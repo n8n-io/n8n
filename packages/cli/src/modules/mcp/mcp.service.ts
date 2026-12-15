@@ -36,17 +36,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { InstanceSettings } from 'n8n-core';
-<<<<<<< HEAD
 import { ManualExecutionCancelledError, type FeatureFlags, type IRun } from 'n8n-workflow';
-import type z from 'zod';
-=======
-import {
-	ManualExecutionCancelledError,
-	type FeatureFlags,
-	type INode,
-	type IRun,
-} from 'n8n-workflow';
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';

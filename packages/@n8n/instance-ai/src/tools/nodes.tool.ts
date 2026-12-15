@@ -116,35 +116,7 @@ const executeNodeFieldsShape = {
 		),
 };
 
-<<<<<<< HEAD
 const executeNodeInputSchema = z.object(executeNodeFieldsShape);
-=======
-// Only when the host can pass files to node runs. See `createExecuteNodeTool`.
-const executeNodeFileFieldsShape = {
-	input: z
-		.array(
-			z.object({
-				json: z.record(z.string(), z.unknown()),
-				files: inputItemFilesSchema,
-			}),
-		)
-		.optional()
-		.describe(INPUT_ITEMS_DESCRIPTION),
-	storeFiles: z
-		.boolean()
-		.optional()
-		.describe(
-			'Store the files (binary data) of the output items as conversation files, at most 10. ' +
-				'The result lists them in `files`, and the `binary` metadata of each output item gives the fileId of its file. ' +
-				'Without it, binary output is metadata only and is lost after the run.',
-		),
-};
-
-const executeNodeInputSchema = z.object({
-	...executeNodeFieldsShape,
-	...executeNodeFileFieldsShape,
-});
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 type ExecuteInput = z.infer<typeof executeNodeInputSchema>;
 

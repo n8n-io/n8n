@@ -194,16 +194,10 @@ export class ListAgentMemoryEntriesQueryDto extends Z.class({
 	sourceFacetId: z.string().min(1).max(255).optional(),
 }) {}
 
-<<<<<<< HEAD
 /** Cross-agent n8n Chat thread list: cursor + limit only, no status/origin/scope filters. */
-=======
-const threadCursorTimestamp = isoDateTime();
-
-/** Cross-agent n8n Chat thread list: no status, origin, or scope filters. */
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 export class ListN8nChatThreadsQueryDto extends Z.class({
 	// The cursor is a thread's `updatedAt` ISO string (see `paginateByUpdatedAt`).
-	cursor: z.string().datetime().optional(),
+	cursor: isoDateTime().optional(),
 	limit: z.string().optional(),
 	/** Filters threads to one agent. */
 	agentId: z.string().min(1).max(128).optional(),

@@ -276,25 +276,9 @@ export const WORKFLOW_TEST_CASE_KEYS = Object.keys(evalTestCaseObjectSchema.shap
 // `seed` union — so the old two-refine pair is down to this one rule, keyed off
 // the discriminant: only `replay` brings its own live turn.)
 export const EvalTestCaseSchema = evalTestCaseObjectSchema
-<<<<<<< HEAD
 	.refine((c) => c.seed?.mode === 'replay' || c.conversation !== undefined, {
 		message:
 			'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace)',
-=======
-	.refine(
-		(c) => c.seed?.mode === 'replay' || c.conversation !== undefined || c.agentRun !== undefined,
-		{
-			message:
-				'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace) — or agentRun, which has none',
-		},
-	)
-	// A direct Agent run skips the assistant turn, so every assistant-only field
-	// would be silently ignored — fail at load instead.
-	.superRefine((c, ctx) => {
-		for (const issue of findAgentRunIssues(c)) {
-			ctx.addIssue({ code: 'custom', ...issue });
-		}
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	})
 	// An inline seed that carries nothing restores nothing, and the case then grades
 	// as an unseeded build — green for the wrong reason. `messages` is optional (a

@@ -194,39 +194,18 @@ const readOnlyIdSchema = readOnlyPublicSchema(logStreamingDestinationRequestRead
 // Responses carry stored destinations, which can predate the stricter host checks.
 export const logStreamingDestinationPublicSchema = z
 	.discriminatedUnion('type', [
-<<<<<<< HEAD
 		publicWebhookSchema.extend({
 			id: idSchema,
-			url: storedDestinationHostSchemas.url.openapi(webhookDocs.url),
+			url: withDocs(storedDestinationHostSchemas.url, webhookDocs.url),
 		}),
 		publicSyslogSchema.extend({
 			id: idSchema,
-			host: storedDestinationHostSchemas.host.openapi(syslogDocs.host),
+			host: withDocs(storedDestinationHostSchemas.host, syslogDocs.host),
 		}),
 		publicSentrySchema.extend({
 			id: idSchema,
-			dsn: storedDestinationHostSchemas.url.openapi(sentryDocs.dsn),
+			dsn: withDocs(storedDestinationHostSchemas.url, sentryDocs.dsn),
 		}),
-=======
-		publicWebhookSchema
-			.extend({
-				id: idSchema,
-				url: withDocs(storedDestinationHostSchemas.url, webhookDocs.url),
-			})
-			.openapi('LogStreamingWebhookDestination'),
-		publicSyslogSchema
-			.extend({
-				id: idSchema,
-				host: withDocs(storedDestinationHostSchemas.host, syslogDocs.host),
-			})
-			.openapi('LogStreamingSyslogDestination'),
-		publicSentrySchema
-			.extend({
-				id: idSchema,
-				dsn: withDocs(storedDestinationHostSchemas.url, sentryDocs.dsn),
-			})
-			.openapi('LogStreamingSentryDestination'),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	])
 	.openapi(logStreamingDestinationDocs);
 const createLogStreamingDestinationPublicSchema = z

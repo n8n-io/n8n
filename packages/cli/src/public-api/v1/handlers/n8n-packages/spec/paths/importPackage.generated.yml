@@ -33,16 +33,7 @@ requestBody:
           package:
             type: string
             format: binary
-<<<<<<< HEAD
-=======
             description: Gzip-compressed tar package (`.n8np`).
-          skillIds:
-            type: string
-            description: Import only these Skills. Send a JSON array. An empty array selects none. Omit to use the package selection.
-          deletedSkillIds:
-            type: string
-            description: Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
           projectId:
             type: string
             description: Target project id. Omit or send empty to import into the caller's personal project.

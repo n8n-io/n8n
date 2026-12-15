@@ -324,30 +324,6 @@ const serializedBindingsSchema = z
 export const importResultSchema = z.object({
 	package: importPackageSummarySchema,
 	agents: z.array(importedAgentSummarySchema),
-<<<<<<< HEAD
-=======
-	preferences: z
-		.array(
-			z.discriminatedUnion('scope', [
-				z
-					.object({
-						id: z.guid(),
-						scope: z.literal('project'),
-						projectId: z.string().min(1),
-						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-					})
-					.openapi('ImportedProjectPreference'),
-				z
-					.object({
-						id: z.guid(),
-						scope: z.enum(['instance', 'user']),
-						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-					})
-					.openapi('ImportedInstanceOrUserPreference'),
-			]),
-		)
-		.optional(),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	counts: z.object({
 		agents: z.object({
 			created: z.number().int().nonnegative(),

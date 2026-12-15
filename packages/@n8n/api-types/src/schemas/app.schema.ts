@@ -29,20 +29,12 @@ export const appSchema = z.object({
 	projectId: z.string(),
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
-<<<<<<< HEAD
 	visibility: appVisibilitySchema,
-	draftVersionId: z.string().uuid().nullable(),
-	publishedVersionId: z.string().uuid().nullable(),
-	publishedUrl: z.string().url().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
-=======
 	draftVersionId: z.guid().nullable(),
 	publishedVersionId: z.guid().nullable(),
 	publishedUrl: z.url().nullable(),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 });
 export type AppResponse = z.infer<typeof appSchema>;
 
@@ -59,14 +51,7 @@ export const appVersionSchema = z.object({
 });
 export type AppVersionResponse = z.infer<typeof appVersionSchema>;
 
-<<<<<<< HEAD
-export const appPreviewResponseSchema = z.object({ url: z.string().url() });
-=======
-export const appPreviewResponseSchema = z.object({
-	url: z.url(),
-	authorizeUrl: z.url(),
-});
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+export const appPreviewResponseSchema = z.object({ url: z.url() });
 export type AppPreviewResponse = z.infer<typeof appPreviewResponseSchema>;
 
 export const APP_INSPECTOR_MESSAGE_SOURCE = 'n8n-app-inspector';

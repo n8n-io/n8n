@@ -3,7 +3,7 @@ import type { TriggerOutputs, WorkflowDocument, WorkflowGraph } from '@n8n/engin
 import { isRecord } from '@n8n/utils/is-record';
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import type { IBinaryData, INodeExecutionData } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** On the data plane, binary data is a reference into the binary data store, never the bytes. */
 function isStoredBinary(value: unknown): value is IBinaryData {

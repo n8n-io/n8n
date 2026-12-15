@@ -1,9 +1,4 @@
-<<<<<<< HEAD
-import { z } from 'zod';
-=======
-import { findCustomModelDefaults, hasCustomModelDefaults } from '@n8n/api-types';
 import { z } from 'zod/v3';
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 const customModelReasoningEffortSchema = z.enum([
 	'none',

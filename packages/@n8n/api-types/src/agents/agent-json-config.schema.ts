@@ -1,9 +1,5 @@
-<<<<<<< HEAD
-=======
 import '../openapi-extend';
 
-import { nodeNameToToolName } from 'n8n-workflow';
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 import { z, type ZodError } from 'zod';
 
 import { isDraftAgentConfig } from './agent-config-lifecycle';

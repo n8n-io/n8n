@@ -89,23 +89,6 @@ const runAction = z.object({
 		.describe('Max wait time in milliseconds (default 300000, max 600000)'),
 });
 
-<<<<<<< HEAD
-=======
-const MOCK_INPUT_DESCRIPTION =
-	'Items to feed the target node, as `{ json }` items, skipping every node above it. Good for ' +
-	'studying one node on its own: probing an edge case, or holding the input ' +
-	'still while upstream data changes between runs. The result shows the node ' +
-	'handles THIS input; it shows nothing about what the workflow really ' +
-	'produces, so use reuseExecutionId or a chain run when that is the ' +
-	'question. This does not make a write node safe: the node still runs for ' +
-	'real, only its input is invented.';
-
-const mockInputItem = z.object({ json: z.record(z.string(), z.unknown()) });
-
-// Only when the host can pass files to runs. See `actionSchemaFor`.
-const mockInputItemWithFiles = mockInputItem.extend({ files: inputItemFilesSchema });
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 const runStepAction = z.object({
 	action: z
 		.literal('run-step')
@@ -135,7 +118,7 @@ const runStepAction = z.object({
 				'to the same workflow.',
 		),
 	mockInput: z
-		.array(z.record(z.unknown()))
+		.array(z.record(z.string(), z.unknown()))
 		.optional()
 		.describe(
 			'Items to feed the target node, skipping every node above it. Good for ' +
@@ -594,26 +577,10 @@ const neverSuspend = async (): Promise<never> => {
 	throw new Error('This execution tool cannot ask for approval');
 };
 
-<<<<<<< HEAD
-=======
-/** The input schema of an action, without the file fields when the host cannot store files. */
-function actionSchemaFor(context: InstanceAiContext, action: ExecutionToolAction): ActionSchema {
-	if (workflowFilesOf(context)) return ACTION_SCHEMAS[action];
-	if (action === 'run') return runAction.omit({ files: true });
-	if (action === 'get-node-output') return getNodeOutputAction.omit({ storeFiles: true });
-	if (action === 'run-step') {
-		return runStepAction.extend({
-			mockInput: z.array(mockInputItem).optional().describe(MOCK_INPUT_DESCRIPTION),
-		});
-	}
-	return ACTION_SCHEMAS[action];
-}
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 /** Builds the tool for one execution action. */
 export function createExecutionTool(context: InstanceAiContext, action: ExecutionToolAction) {
 	const name = EXECUTION_TOOL_NAME_BY_ACTION[action];
-	const schema: z.ZodDiscriminatedUnionOption<'action'> = ACTION_SCHEMAS[action];
+	const schema: ActionSchema = ACTION_SCHEMAS[action];
 	const tool = new Tool(name)
 		.description(getActionDescription(action))
 		.input(sanitizeInputSchema(schema.omit({ action: true })));

@@ -145,12 +145,7 @@ const allActions = [
 	deleteAction,
 ] as const;
 
-<<<<<<< HEAD
-type FullInput = z.infer<z.ZodDiscriminatedUnion<'action', typeof allActions>>;
-=======
 type FullInput = z.infer<(typeof allActions)[number]>;
-export type EvalConfigToolAction = FullInput['action'];
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 const confirmationSuspendSchema = z.object({
 	requestId: z.string(),

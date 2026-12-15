@@ -73,10 +73,10 @@ export const promotionReviewSummarySchema = z.object({
 	environment: z.object({ id: n8nIdSchema, name: z.string() }).nullable(),
 	createdBy: reviewUserSchema.nullable(),
 	approvedBy: reviewUserSchema.nullable(),
-	createdAt: z.string().datetime(),
-	approvedAt: z.string().datetime().nullable(),
+	createdAt: isoDateTime(),
+	approvedAt: isoDateTime().nullable(),
 	/** Time of the latest state change. NULL until the first change. */
-	lastStateChangeAt: z.string().datetime().nullable(),
+	lastStateChangeAt: isoDateTime().nullable(),
 	remote: promotionReviewRemoteSchema.nullable(),
 });
 export type PromotionReviewSummary = z.infer<typeof promotionReviewSummarySchema>;
@@ -97,18 +97,6 @@ export class ListPromotionReviewsQueryDto extends Z.class({
 	limit: z.coerce.number().int().positive().max(100).optional(),
 }) {}
 
-<<<<<<< HEAD
-=======
-export class ListPromotionReviewsQueryDto extends Z.class(
-	{
-		state: promotionReviewTabSchema.prefault('open'),
-		limit: publicApiPaginationSchema.limit,
-		cursor: z.string().max(2048).optional(),
-	},
-	{ strict: true },
-) {}
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 const commitShaSchema = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 export const promotionReviewWarningSchema = z.enum([

@@ -202,44 +202,6 @@ describe('McpSkillToolsService', () => {
 		).not.toHaveProperty('availableToMCP');
 	});
 
-<<<<<<< HEAD
-=======
-	describe('workflow mention hint', () => {
-		const workflowMentionHint =
-			"To make a project skill run an n8n workflow, link the workflow in the instructions as [Workflow name](n8n://workflow/<workflow-id>). Instance skills can't use workflows.";
-
-		async function instructionsDescriptions() {
-			const registered: Array<Parameters<RegisterToolFn>[0]> = [];
-			await service.registerTools((tool) => registered.push(tool), user, true);
-			const schemaOf = (name: string) =>
-				registered.find((tool) => tool.name === name)?.config.inputSchema as Record<
-					string,
-					z.ZodType
-				>;
-			const createSkill = schemaOf('create_skill').skill as z.ZodObject;
-			return {
-				create: createSkill.shape.instructions.description,
-				update: schemaOf('update_skill').instructions.description,
-			};
-		}
-
-		it('tells the client how to mention a workflow when the flag is on', async () => {
-			workflowsInSkillsGate.isEnabled.mockResolvedValue(true);
-
-			expect(await instructionsDescriptions()).toEqual({
-				create: workflowMentionHint,
-				update: workflowMentionHint,
-			});
-		});
-
-		it('says nothing about workflow mentions when the flag is off', async () => {
-			workflowsInSkillsGate.isEnabled.mockResolvedValue(false);
-
-			expect(await instructionsDescriptions()).toEqual({ create: undefined, update: undefined });
-		});
-	});
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	describe('search_n8n_skills', () => {
 		it('lists the skills with the filters the client sent', async () => {
 			skillService.list.mockResolvedValue({ count: 1, data: [listItem] });

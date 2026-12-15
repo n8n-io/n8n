@@ -118,7 +118,6 @@ describe('list-credentials MCP tool', () => {
 					{} as never,
 				);
 
-<<<<<<< HEAD
 				expect(result.structuredContent).toMatchObject({ data: [{ id: 'cred-1' }] });
 				expect(JSON.stringify(result.structuredContent)).not.toContain('description');
 				const dataSchema = tool.config.outputSchema!.data as z.ZodArray<z.ZodObject<z.ZodRawShape>>;
@@ -129,18 +128,6 @@ describe('list-credentials MCP tool', () => {
 				]);
 			},
 		);
-=======
-			expect(result.structuredContent).toMatchObject({
-				data: [{ id: 'cred-1', description: 'Read-only reporting account' }],
-			});
-			const dataSchema = tool.config.outputSchema!.data as z.ZodArray<z.ZodObject>;
-			expect(dataSchema.element.shape).toHaveProperty('description');
-			expect(tool.config.description).toContain('read their descriptions');
-			expect(result.content).toEqual([
-				{ type: 'text', text: JSON.stringify(result.structuredContent) },
-			]);
-		});
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 		test('formats credentials and never includes data', async () => {
 			const { credentialsService } = createMocks([

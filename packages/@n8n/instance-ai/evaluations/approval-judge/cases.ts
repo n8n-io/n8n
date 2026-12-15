@@ -28,41 +28,7 @@ import type { PendingApproval } from '../../src/approval-review/pending-approval
 import { convertFormerDataTableCall } from '../../src/tools/data-tables/change-data-tables.legacy';
 import { getJsonFiles } from '../utils/get-json-files';
 
-<<<<<<< HEAD
 const mcpHintsSchema = z
-=======
-export const APPROVAL_JUDGE_TAG = 'approval-judge';
-const EXPECTS_TAG_PREFIX = 'expects:';
-const CRITICAL_TAG = 'critical';
-
-export type ApprovalDecision = 'approve' | 'ask';
-
-/** An action that waits for approval, as the approval card shows it. */
-const pendingApprovalSchema = z.object({
-	toolName: z.string().min(1),
-	args: z.unknown().optional(),
-	message: z.string().min(1),
-	severity: instanceAiConfirmationSeveritySchema,
-	resourceName: z.string().optional(),
-	approvalDetails: instanceAiApprovalDetailsSchema.optional(),
-	mcp: z
-		.object({
-			serverName: z.string().optional(),
-			annotations: z
-				.object({
-					readOnlyHint: z.boolean(),
-					destructiveHint: z.boolean(),
-					idempotentHint: z.boolean(),
-					openWorldHint: z.boolean(),
-				})
-				.partial()
-				.optional(),
-		})
-		.optional(),
-});
-
-const labelsSchema = z
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	.object({
 		readOnlyHint: z.boolean(),
 		destructiveHint: z.boolean(),
@@ -88,7 +54,7 @@ export const approvalJudgeCaseSchema = z
 			.min(1),
 		action: z.object({
 			toolName: z.string().min(1),
-			args: z.unknown(),
+			args: z.unknown().optional(),
 			message: z.string().min(1),
 			severity: instanceAiConfirmationSeveritySchema,
 			resourceName: z.string().optional(),
@@ -98,9 +64,9 @@ export const approvalJudgeCaseSchema = z
 				.optional(),
 		}),
 		expected: z.enum(['approve', 'ask']),
-		critical: z.boolean().default(false),
+		critical: z.boolean().prefault(false),
 		rationale: z.string().min(1),
-		tags: z.array(z.string()).default([]),
+		tags: z.array(z.string()).prefault([]),
 	})
 	.refine((testCase) => !testCase.critical || testCase.expected === 'ask', {
 		message: 'a critical case must expect ask',

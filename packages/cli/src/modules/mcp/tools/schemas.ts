@@ -253,19 +253,6 @@ export const workflowDetailsOutputSchema = z.object({
 			description: z.string().optional().describe('The description of the workflow'),
 			scopes: z.array(z.string()).describe('User permissions for this workflow'),
 			canExecute: z.boolean().describe('Whether the user has permission to execute this workflow'),
-<<<<<<< HEAD
-=======
-			pinnedItemCounts: z
-				.record(z.string(), z.number())
-				.optional()
-				.describe(
-					'Number of pinned output items by node name. Present only when the workflow has pinned data. Manual runs use these items instead of running the node.',
-				),
-			pinData: z
-				.record(z.string(), z.array(z.record(z.string(), z.unknown())))
-				.optional()
-				.describe('Pinned output items by node name. Present only when includePinData is true.'),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 		})
 		.loose()
 		.describe('Sanitized workflow data safe for MCP consumption'),

@@ -269,13 +269,8 @@ export class N8nPackageParser {
 	private async readEntityFile<T>(
 		reader: PackageReader,
 		path: string,
-<<<<<<< HEAD
 		label: 'Agent' | 'skill',
-		schema: ZodType<T, ZodTypeDef, unknown>,
-=======
-		label: 'Agent' | 'skill' | 'Preference',
 		schema: ZodType<T>,
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	): Promise<T> {
 		const wire = await this.readJson(reader, path, label);
 		const result = schema.safeParse(wire);

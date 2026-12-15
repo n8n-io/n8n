@@ -63,7 +63,6 @@ const SeedProjectSchema = z.object({
 		.refine((name) => name.trim() === name, { message: 'project name must be trimmed' }),
 });
 
-<<<<<<< HEAD
 const SeedDataTableSchema = z.object({
 	/** The table's id as it appears in the trace — the value baked into the
 	 *  seed workflow's data-table node. Rewritten to the recreated table's id on
@@ -76,18 +75,6 @@ const SeedDataTableSchema = z.object({
 	// Schema only — rows are intentionally not seeded (the table exists empty,
 	// which is all the workflow node needs). Real rows are the highest-PII part
 	// of a trace and are kept out of the eval instance entirely.
-=======
-/** The restore DTO's own table schema (id 8–64 characters, name at most 128,
- *  at most 50 columns, optional synthetic rows), so a table the restore would
- *  refuse fails at case load instead. The `id` is the one baked into the seed's
- *  workflow and Agent tool nodes; the restore rewrites it to the new table's id.
- *  Rows must be synthetic: real rows are the highest-PII part of a trace, and a
- *  replay seed never carries them. Each cell is checked against its column here. */
-const SeedDataTableSchema = instanceAiEvalSeedDataTableSchema.superRefine((table, ctx) => {
-	for (const issue of findSeedTableRowIssues(table)) {
-		ctx.addIssue({ code: 'custom', ...issue });
-	}
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 });
 
 /** A content block. Only `type` is ours to require — the block shapes belong to
@@ -202,19 +189,7 @@ export const ConversationSeedSchema = z.object({
 	folders: z.array(instanceAiEvalSeedFolderSchema).max(20).prefault([]),
 	/** Agents the history built, recreated (and bound to the thread) on restore, so
 	 *  the live turn edits one that already exists. */
-<<<<<<< HEAD
-	agents: z.array(instanceAiEvalSeedAgentSchema).default([]),
-=======
-	agents: z
-		.array(instanceAiEvalSeedAgentSchema)
-		.prefault([])
-		.superRefine((agents, ctx) => {
-			// Refused here, at case load, rather than by the restore mid-run.
-			for (const message of findSeedKnowledgeFileIssues(agents)) {
-				ctx.addIssue({ code: 'custom', message });
-			}
-		}),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+	agents: z.array(instanceAiEvalSeedAgentSchema).prefault([]),
 	/** Team projects created before the live turn, so a project-scope case has a
 	 *  second project the user can SEE but must not be able to write to. Unlike
 	 *  every other artifact here these are instance-level, not thread-scoped, so

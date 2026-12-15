@@ -1,10 +1,5 @@
 import type { HttpRequestClient } from '@n8n/backend-network';
-<<<<<<< HEAD
-import { z } from 'zod';
-=======
 import { z } from 'zod/v3';
-import { isRecord } from '@n8n/utils/is-record';
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { connectionUnavailable, unsupportedQuery } from '../../integration-helpers';
 

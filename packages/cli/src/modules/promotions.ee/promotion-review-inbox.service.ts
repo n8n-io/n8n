@@ -5,11 +5,6 @@ import {
 	type InboxPromotionReviewItem,
 	type PromotionReviewRemoteError,
 	type PromotionReviewState,
-<<<<<<< HEAD
-=======
-	promotionReviewTabSchema,
-	isoDateTime,
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
@@ -480,86 +475,7 @@ export class PromotionReviewInboxService {
 	}
 }
 
-<<<<<<< HEAD
 const canRead = (user: User) => hasGlobalScope(user, 'promotions:readReviews');
-=======
-/** NULL when the user can read no review. */
-const visibilityOf = (access: ReviewAccess): PromotionReviewVisibility | null => {
-	if (access.instanceRead) return { scope: 'all' };
-	if (access.readProjectIds.size === 0) return null;
-	return { scope: 'projects', projectIds: [...access.readProjectIds] };
-};
-
-/** A review without a project holds a promotion of the whole instance. It needs the instance role. */
-const coversReview = (
-	instance: boolean,
-	projectIds: ReadonlySet<string>,
-	review: PromotionReview,
-) => instance || (review.projectId !== null && projectIds.has(review.projectId));
-
-const canReadReview = (access: ReviewAccess, review: PromotionReview) =>
-	coversReview(access.instanceRead, access.readProjectIds, review);
-
-const isApprover = (access: ReviewAccess, review: PromotionReview) =>
-	coversReview(access.instanceApprove, access.approveProjectIds, review);
-
-const isFinished = (review: PromotionReview) =>
-	review.state === 'merged' || review.state === 'closed';
-
-/**
- * Whether the user may approve the review, whatever its state. Nobody who made a run in a
- * review can approve it, except instance owners and admins.
- */
-const eligibilityOf = (
-	access: ReviewAccess,
-	review: PromotionReview,
-	runs: PromotionRun[],
-): PromotionReviewViewerApproval => {
-	if (!isApprover(access, review)) return 'notAllowed';
-	const madeRun = runs.some((run) => run.createdById === access.userId);
-	return madeRun && !access.isInstanceAdmin ? 'madeRun' : 'allowed';
-};
-
-/** What the Inbox shows. An ended review has nothing left to approve. */
-const approvalOf = (access: ReviewAccess, review: PromotionReview, runs: PromotionRun[]) =>
-	isFinished(review) ? 'notAllowed' : eligibilityOf(access, review, runs);
-
-const canClose = (access: ReviewAccess, review: PromotionReview) =>
-	review.createdById === access.userId || isApprover(access, review);
-
-const toPublicItem = ({
-	type: _,
-	viewerApproval: __,
-	viewerCanClose: ___,
-	...review
-}: InboxPromotionReviewItem): PromotionReviewItem => review;
-
-/** The last review of a page. The next page starts after it in the Inbox order. */
-const cursorSchema = z
-	.object({
-		state: promotionReviewTabSchema,
-		updatedAt: isoDateTime(),
-		id: z.guid(),
-	})
-	.strict();
-type ReviewCursor = z.infer<typeof cursorSchema>;
-
-const encodeCursor = (cursor: ReviewCursor) =>
-	Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
-
-const decodeCursor = (cursor: string, state: ReviewCursor['state']): ReviewCursor => {
-	try {
-		const parsed = cursorSchema.parse(
-			JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')),
-		);
-		// A cursor of the other tab would start the page at a review of that tab.
-		if (parsed.state === state) return parsed;
-	} catch {
-		// Not a cursor that this list wrote. The error below answers it.
-	}
-	throw new BadRequestError('An invalid cursor was provided');
-};
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 const failed = (remoteError: PromotionReviewRemoteError): RemoteView => ({
 	mergeRequest: null,

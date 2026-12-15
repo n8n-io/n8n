@@ -82,18 +82,10 @@ type UpdateSkillInput = z.infer<z.ZodObject<typeof updateSkillInput>>;
 
 type SkillAvailabilityFlags = { assistantSkillsEnabled: boolean; mcpSkillsEnabled: boolean };
 
-<<<<<<< HEAD
 function withAvailabilityInputs<
-	T extends { availableToAssistant: z.ZodTypeAny; availableToMCP: z.ZodTypeAny },
+	T extends { availableToAssistant: z.ZodType; availableToMCP: z.ZodType },
 >(shape: T, { assistantSkillsEnabled, mcpSkillsEnabled }: SkillAvailabilityFlags) {
 	const { availableToAssistant, availableToMCP, ...rest } = shape;
-=======
-function withAvailabilityInputs<T extends { availableToMCP: z.ZodType }>(
-	shape: T,
-	{ mcpSkillsEnabled }: SkillAvailabilityFlags,
-) {
-	const { availableToMCP, ...rest } = shape;
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	return {
 		...rest,
 		...(assistantSkillsEnabled ? { availableToAssistant } : {}),

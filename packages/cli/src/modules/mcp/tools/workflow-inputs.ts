@@ -46,19 +46,6 @@ export const webhookWorkflowInputSchema = z
 	})
 	.strict();
 
-<<<<<<< HEAD
-=======
-export const subWorkflowInputSchema = z
-	.object({
-		workflowInputs: z
-			.record(z.string(), z.unknown())
-			.describe(
-				'Input fields for workflows with a "When Executed by Another Workflow" trigger. Pass {} when the trigger declares no fields.',
-			),
-	})
-	.strict();
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 export const workflowInputsSchema = z.union([
 	chatWorkflowInputSchema,
 	formWorkflowInputSchema,

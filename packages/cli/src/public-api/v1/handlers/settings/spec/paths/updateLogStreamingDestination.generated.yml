@@ -97,7 +97,6 @@ requestBody:
                             - type: number
                             - type: boolean
                             - {}
-                            - {}
                           description: Parameter value. Usually a string; numbers, booleans and null are also accepted.
                           example: Bearer <token>
                       required:
@@ -132,7 +131,6 @@ requestBody:
                             - type: string
                             - type: number
                             - type: boolean
-                            - {}
                             - {}
                           description: Parameter value. Usually a string; numbers, booleans and null are also accepted.
                           example: Bearer <token>

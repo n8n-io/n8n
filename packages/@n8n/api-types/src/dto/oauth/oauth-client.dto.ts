@@ -24,11 +24,6 @@ const oauthClientShape = {
 	grantedAt: z.number(),
 	/** Scopes granted on the consent screen. */
 	scopes: z.array(z.string()),
-<<<<<<< HEAD
-=======
-	/** ISO time of the last instance MCP or trigger request with this grant; `null` if never used. */
-	lastUsedAt: isoDateTime().nullable(),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	/** Consent owner; present only when listing with ownership=all. */
 	owner: oauthClientOwnerShape.optional(),
 };

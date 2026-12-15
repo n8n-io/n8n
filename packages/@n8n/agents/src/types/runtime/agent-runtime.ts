@@ -113,13 +113,7 @@ export interface AgentRuntimeConfig {
 	observationLog?: ObservationLogMemoryConfig;
 	observationalMemory?: ObservationalMemoryConfig;
 	episodicMemory?: EpisodicMemoryConfig;
-<<<<<<< HEAD
-	structuredOutput?: z.ZodType | JSONSchema7;
-=======
-	/** Dates memory. See {@link MemoryClock}. Default: the real clock. */
-	memoryClock?: MemoryClock;
 	structuredOutput?: AnyZodSchema | JSONSchema7;
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;

@@ -1270,107 +1270,55 @@ importers:
     dependencies:
       '@ai-sdk/alibaba':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 2.0.75(zod@3.25.76)
+        version: 2.0.75(zod@4.6.7)
       '@ai-sdk/amazon-bedrock':
         specifier: 'catalog:'
-        version: 5.0.123(zod@3.25.76)
+        version: 5.0.123(zod@4.6.7)
       '@ai-sdk/anthropic':
         specifier: 'catalog:'
-        version: 4.0.87(zod@3.25.76)
+        version: 4.0.87(zod@4.6.7)
       '@ai-sdk/azure':
         specifier: 'catalog:'
-        version: 4.0.109(zod@3.25.76)
+        version: 4.0.109(zod@4.6.7)
       '@ai-sdk/cohere':
         specifier: 'catalog:'
-        version: 4.0.68(zod@3.25.76)
+        version: 4.0.68(zod@4.6.7)
       '@ai-sdk/deepseek':
         specifier: 'catalog:'
-        version: 3.0.72(zod@3.25.76)
+        version: 3.0.72(zod@4.6.7)
       '@ai-sdk/gateway':
         specifier: 'catalog:'
-        version: 4.0.123(zod@3.25.76)
+        version: 4.0.123(zod@4.6.7)
       '@ai-sdk/google':
         specifier: 'catalog:'
-        version: 4.0.104(zod@3.25.76)
+        version: 4.0.104(zod@4.6.7)
       '@ai-sdk/google-vertex':
         specifier: 'catalog:'
-        version: 5.0.121(supports-color@8.1.1)(zod@3.25.76)
+        version: 5.0.121(supports-color@8.1.1)(zod@4.6.7)
       '@ai-sdk/groq':
         specifier: 'catalog:'
-        version: 4.0.69(zod@3.25.76)
+        version: 4.0.69(zod@4.6.7)
       '@ai-sdk/minimax':
         specifier: 'catalog:'
-        version: 3.0.64(zod@3.25.76)
+        version: 3.0.64(zod@4.6.7)
       '@ai-sdk/mistral':
         specifier: 'catalog:'
-        version: 4.0.71(zod@3.25.76)
+        version: 4.0.71(zod@4.6.7)
       '@ai-sdk/moonshotai':
         specifier: 'catalog:'
-        version: 3.0.76(zod@3.25.76)
+        version: 3.0.76(zod@4.6.7)
       '@ai-sdk/openai':
         specifier: 'catalog:'
-        version: 4.0.104(zod@3.25.76)
+        version: 4.0.104(zod@4.6.7)
       '@ai-sdk/openai-compatible':
         specifier: 'catalog:'
-        version: 3.0.77(zod@3.25.76)
+        version: 3.0.77(zod@4.6.7)
       '@ai-sdk/otel':
         specifier: 'catalog:'
-        version: 1.0.150(zod@3.25.76)
+        version: 1.0.150(zod@4.6.7)
       '@ai-sdk/provider-utils':
         specifier: 'catalog:'
-        version: 5.0.70(zod@3.25.76)
-=======
-        version: 2.0.96(zod@4.6.7)
-      '@ai-sdk/amazon-bedrock':
-        specifier: 'catalog:'
-        version: 5.0.151(zod@4.6.7)
-      '@ai-sdk/anthropic':
-        specifier: 'catalog:'
-        version: 4.0.112(zod@4.6.7)
-      '@ai-sdk/azure':
-        specifier: 'catalog:'
-        version: 4.0.134(zod@4.6.7)
-      '@ai-sdk/cohere':
-        specifier: 'catalog:'
-        version: 4.0.89(zod@4.6.7)
-      '@ai-sdk/deepseek':
-        specifier: 'catalog:'
-        version: 3.0.92(zod@4.6.7)
-      '@ai-sdk/gateway':
-        specifier: 'catalog:'
-        version: 4.0.158(zod@4.6.7)
-      '@ai-sdk/google':
-        specifier: 'catalog:'
-        version: 4.0.129(zod@4.6.7)
-      '@ai-sdk/google-vertex':
-        specifier: 'catalog:'
-        version: 5.0.150(supports-color@8.1.1)(zod@4.6.7)
-      '@ai-sdk/groq':
-        specifier: 'catalog:'
-        version: 4.0.89(zod@4.6.7)
-      '@ai-sdk/minimax':
-        specifier: 'catalog:'
-        version: 3.0.89(zod@4.6.7)
-      '@ai-sdk/mistral':
-        specifier: 'catalog:'
-        version: 4.0.92(zod@4.6.7)
-      '@ai-sdk/moonshotai':
-        specifier: 'catalog:'
-        version: 3.0.98(zod@4.6.7)
-      '@ai-sdk/openai':
-        specifier: 'catalog:'
-        version: 4.0.126(zod@4.6.7)
-      '@ai-sdk/openai-compatible':
-        specifier: 'catalog:'
-        version: 3.0.97(zod@4.6.7)
-      '@ai-sdk/otel':
-        specifier: 'catalog:'
-        version: 1.0.185(zod@4.6.7)
-      '@ai-sdk/provider-utils':
-        specifier: 'catalog:'
-        version: 5.0.86(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 5.0.70(zod@4.6.7)
       '@ai-sdk/xai':
         specifier: 'catalog:'
         version: 4.0.59(zod@4.6.7)
@@ -1397,11 +1345,7 @@ importers:
         version: link:../utils
       '@openrouter/ai-sdk-provider':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 3.0.0(ai@7.0.150(zod@3.25.76))(zod@3.25.76)
-=======
-        version: 3.0.0(ai@7.0.185(zod@4.6.7))(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 3.0.0(ai@7.0.150(zod@4.6.7))(zod@4.6.7)
       '@opentelemetry/context-async-hooks':
         specifier: ^2.7.1
         version: 2.11.0(@opentelemetry/api@1.9.1)
@@ -1416,11 +1360,7 @@ importers:
         version: 2.10.0(@opentelemetry/api@1.9.1)
       ai:
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 7.0.150(zod@3.25.76)
-=======
-        version: 7.0.185(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 7.0.150(zod@4.6.7)
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -1429,14 +1369,7 @@ importers:
         version: 10.9.1(supports-color@8.1.1)
       langsmith:
         specifier: 0.6.0
-<<<<<<< HEAD
-        version: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-=======
         version: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      lodash:
-        specifier: 4.18.1
-        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
       undici:
         specifier: catalog:undici-v7
         version: 7.30.5
@@ -1549,11 +1482,7 @@ importers:
         version: 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       '@langchain/community':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(b74af72c0d3e20973dc0a19f6fb16c00)
-=======
-        version: 1.1.27(d039672c22fe8e6781320bf31e1ebf77)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(cd9305e4bdce098d25cc7dac12a2fb22)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -1624,12 +1553,6 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.1(@vitest/browser@5.0.1)(vitest@5.0.1)
-<<<<<<< HEAD
-=======
-      ai:
-        specifier: 'catalog:'
-        version: 7.0.185(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
       axios:
         specifier: 1.20.0
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -3560,11 +3483,7 @@ importers:
         version: 3.1.1
       ai:
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 7.0.150(zod@3.25.76)
-=======
-        version: 7.0.185(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 7.0.150(zod@4.6.7)
       csv-parse:
         specifier: 'catalog:'
         version: 7.0.2
@@ -3610,14 +3529,7 @@ importers:
         version: 1.5.6(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))
       '@langchain/core':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-=======
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@n8n/eslint-config':
-        specifier: workspace:*
-        version: link:../eslint-config
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../oxlint-config
@@ -4176,7 +4088,7 @@ importers:
         version: 12.1.0(supports-color@8.1.1)
       '@getzep/zep-cloud':
         specifier: 1.0.6
-        version: 1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)
+        version: 1.0.6(7b871d7ce2a2d9fa4388f2da93433cc1)
       '@getzep/zep-js':
         specifier: 2.0.2
         version: 2.0.2(encoding@0.1.13)
@@ -4206,11 +4118,7 @@ importers:
         version: 1.0.1(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(encoding@0.1.13)
       '@langchain/community':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(ff6bdbb9ad2bfcc3a41dca65e11b1667)
-=======
-        version: 1.1.27(ae82df92a91a99b768af1a76e9e9ab43)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(fdc13b4ec26bdda9a84387f951937121)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -4375,7 +4283,7 @@ importers:
         version: 9.0.3
       langchain:
         specifier: 'catalog:'
-        version: 1.2.30(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+        version: 1.2.30(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       lodash:
         specifier: 4.18.1
         version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
@@ -5232,17 +5140,10 @@ importers:
         version: 1.4.2(supports-color@8.1.1)
       '@ai-sdk/anthropic':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 4.0.87(zod@3.25.76)
+        version: 4.0.87(zod@4.6.7)
       '@ai-sdk/openai-compatible':
         specifier: 'catalog:'
-        version: 3.0.77(zod@3.25.76)
-=======
-        version: 4.0.112(zod@4.6.7)
-      '@ai-sdk/openai-compatible':
-        specifier: 'catalog:'
-        version: 3.0.97(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 3.0.77(zod@4.6.7)
       '@asteasolutions/zod-to-openapi':
         specifier: 'catalog:'
         version: 9.1.0(zod@4.6.7)
@@ -5257,47 +5158,25 @@ importers:
         version: 4.8.0(supports-color@8.1.1)
       '@chat-adapter/discord':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 4.39.0(ai@7.0.150(zod@3.25.76))(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@3.25.76)
+        version: 4.39.0(ai@7.0.150(zod@4.6.7))(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)
       '@chat-adapter/linear':
         specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.150(zod@3.25.76))(graphql@16.11.0)(supports-color@8.1.1)(zod@3.25.76)
+        version: 4.39.0(ai@7.0.150(zod@4.6.7))(graphql@16.11.0)(supports-color@8.1.1)(zod@4.6.7)
       '@chat-adapter/slack':
         specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.150(zod@3.25.76))(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@3.25.76)
+        version: 4.39.0(ai@7.0.150(zod@4.6.7))(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)
       '@chat-adapter/state-memory':
         specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
+        version: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       '@chat-adapter/teams':
         specifier: 'catalog:'
-        version: 4.39.0(patch_hash=aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af)(ai@7.0.150(zod@3.25.76))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@3.25.76)
+        version: 4.39.0(patch_hash=aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af)(ai@7.0.150(zod@4.6.7))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)
       '@chat-adapter/telegram':
         specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
+        version: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       '@chat-adapter/whatsapp':
         specifier: 'catalog:'
-        version: 4.39.0(patch_hash=bdf07d60cf43691d7f5bff5111d1205d36f62849bea742680713771330455cc7)(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-        version: 4.39.0(ai@7.0.185(zod@4.6.7))(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)
-      '@chat-adapter/linear':
-        specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.185(zod@4.6.7))(graphql@16.11.0)(supports-color@8.1.1)(zod@4.6.7)
-      '@chat-adapter/slack':
-        specifier: 'catalog:'
-        version: 4.39.0(patch_hash=e84522568840661c950855d13926184bc980f9aafb088d3900624e88b660e5b5)(ai@7.0.185(zod@4.6.7))(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)
-      '@chat-adapter/state-memory':
-        specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      '@chat-adapter/teams':
-        specifier: 'catalog:'
-        version: 4.39.0(patch_hash=aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af)(ai@7.0.185(zod@4.6.7))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)
-      '@chat-adapter/telegram':
-        specifier: 'catalog:'
-        version: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      '@chat-adapter/whatsapp':
-        specifier: 'catalog:'
-        version: 4.39.0(patch_hash=bdf07d60cf43691d7f5bff5111d1205d36f62849bea742680713771330455cc7)(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 4.39.0(patch_hash=bdf07d60cf43691d7f5bff5111d1205d36f62849bea742680713771330455cc7)(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       '@google-cloud/secret-manager':
         specifier: 6.0.1
         version: 6.0.1(supports-color@8.1.1)
@@ -5516,11 +5395,7 @@ importers:
         version: 2.112.3(@opentelemetry/api@1.9.1)
       ai:
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 7.0.150(zod@3.25.76)
-=======
-        version: 7.0.185(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 7.0.150(zod@4.6.7)
       bcryptjs:
         specifier: 2.4.3
         version: 2.4.3
@@ -5532,11 +5407,7 @@ importers:
         version: 5.4.4
       chat:
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-        version: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+        version: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       class-transformer:
         specifier: 0.5.1
         version: 0.5.1
@@ -8266,12 +8137,6 @@ importers:
       vitest-mock-extended:
         specifier: 'catalog:'
         version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
-<<<<<<< HEAD
-=======
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
   packages/modules/execution-limits/backend:
     dependencies:
@@ -8342,191 +8207,6 @@ importers:
       vitest-mock-extended:
         specifier: 'catalog:'
         version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
-<<<<<<< HEAD
-=======
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/modules/execution-limits/frontend:
-    dependencies:
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
-      '@n8n/composables':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/composables
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-constants':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-constants
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
-      '@n8n/rest-api-client':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/rest-api-client
-      '@n8n/stores':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/stores
-      pinia:
-        specifier: catalog:frontend
-        version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-      vue-router:
-        specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@6.0.2))
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@n8n/vitest-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/vitest-config
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      '@vitejs/plugin-vue':
-        specifier: catalog:frontend
-        version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))(vue@3.5.47(typescript@6.0.2))
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
-
-  packages/modules/html-display-mode/frontend:
-    dependencies:
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      n8n-workflow:
-        specifier: workspace:*
-        version: link:../../../workflow
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
   packages/modules/inbox/frontend:
     dependencies:
@@ -8954,121 +8634,6 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-<<<<<<< HEAD
-=======
-      vitest-mock-extended:
-        specifier: 'catalog:'
-        version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/modules/mcp-servers/frontend:
-    dependencies:
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
-      '@n8n/composables':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/composables
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-constants':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-constants
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/frontend-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-utils
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
-      '@n8n/rest-api-client':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/rest-api-client
-      '@n8n/stores':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/stores
-      '@n8n/telemetry':
-        specifier: workspace:*
-        version: link:../../../@n8n/telemetry
-      '@n8n/utils':
-        specifier: workspace:*
-        version: link:../../../@n8n/utils
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-      vue-i18n:
-        specifier: catalog:frontend
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
-      vue-router:
-        specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@6.0.2))
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/user-event':
-        specifier: catalog:frontend
-        version: 14.6.1(@testing-library/dom@10.4.1)
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
       vue-tsc:
         specifier: ^2.2.8
         version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
@@ -10891,58 +10456,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-<<<<<<< HEAD
-=======
-  scripts/experimental/rig:
-    dependencies:
-      '@clack/prompts':
-        specifier: ^1.9.0
-        version: 1.9.0
-      '@n8n/utils':
-        specifier: workspace:*
-        version: link:../../../packages/@n8n/utils
-      chokidar:
-        specifier: 4.0.3
-        version: 4.0.3
-      citty:
-        specifier: 'catalog:'
-        version: 0.1.6
-      n8n-containers:
-        specifier: workspace:*
-        version: link:../../../packages/quality/environments/containers
-      picocolors:
-        specifier: 'catalog:'
-        version: 1.0.1
-      tsx:
-        specifier: 'catalog:'
-        version: 4.19.3
-      typescript:
-        specifier: catalog:typescript-tooling
-        version: '@typescript/typescript6@6.0.2'
-      yaml:
-        specifier: 'catalog:'
-        version: 2.8.3
-    devDependencies:
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../packages/@n8n/oxlint-config
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.0.2
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 packages:
 
   '@1password/connect@1.4.2':
@@ -11040,23 +10553,8 @@ packages:
     peerDependencies:
       zod: 4.6.7
 
-<<<<<<< HEAD
   '@ai-sdk/mistral@4.0.71':
     resolution: {integrity: sha512-QYNBPjcFFs9QjBQqsOPPkPumjdsYck4YU2WAbJDJR5uSv0WHi3dgQJTCE6UTd6mLYWX+b80+p20BO2usHvc1nA==}
-=======
-  '@ai-sdk/mistral@4.0.92':
-    resolution: {integrity: sha512-Ty7ji8gludw3geIzj3wrn7T/qLmG0ZGFV2mMmJOUF/NElt0ITUdgCPizzAzL9KRcCtEaNrpu8XoOU9smlzNa7w==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      livekit-client: ^2.23.0
-      zod: 4.6.7
-    peerDependenciesMeta:
-      livekit-client:
-        optional: true
-
-  '@ai-sdk/moonshotai@3.0.98':
-    resolution: {integrity: sha512-b5py7K4pgUnFNph5jceXwQ54cmJQJVbjrBiUaeTpLsfOfvmCDEnUZ2NmGEVQ00rjHg7zISKYFfc8ekjia8t2Ng==}
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
     engines: {node: '>=22'}
     peerDependencies:
       zod: 4.6.7
@@ -11077,13 +10575,13 @@ packages:
     resolution: {integrity: sha512-GZ57KdfEfdHcM+Kkf1KsXq8T2KM2uG6BwPvWzL25F5uKjozpflol6hjxveKEf9v9YtbaKYi+t1PeaQ1g0jOThw==}
     engines: {node: '>=22'}
     peerDependencies:
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@ai-sdk/openai@4.0.104':
     resolution: {integrity: sha512-8oPwGh/zAdFrgyeGjTHlJMRm+DBwby3GkdGzN3vcNv4OwVtc1767mcM+7B2+gOxtloasZH+03gl+HPngQyQTMg==}
     engines: {node: '>=22'}
     peerDependencies:
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@ai-sdk/otel@1.0.150':
     resolution: {integrity: sha512-dvNBn+JS9nZrLe7BOXBc+mbBTM0ZoG4lv1MKXz1jRkkZD+oUyL6Y9zH8/+6VdIKaj5Jp1upRRkfIjyTSOh2jYQ==}
@@ -11099,7 +10597,7 @@ packages:
     resolution: {integrity: sha512-EUzV6GXutGcesWKOY8tRKgijfuv1LUBpqAquMh5k0n74NCjDbca5d5ZG12qhVtM2X5UwM4B2ZMP2XpnAwZlA8Q==}
     engines: {node: '>=22'}
     peerDependencies:
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@ai-sdk/provider-utils@5.0.70':
     resolution: {integrity: sha512-nU213UNVHWDoEKIZ5Hm3uGPmfW7EBHC2GkIJJEDKh4HLQWgh/eizrW2jmY4efxWf7Tf/yTzKD0t6sd4kVUKlyQ==}
@@ -28142,233 +27640,122 @@ snapshots:
 
   '@adobe/css-tools@4.4.0': {}
 
-<<<<<<< HEAD
-  '@ai-sdk/alibaba@2.0.75(zod@3.25.76)':
+  '@ai-sdk/alibaba@2.0.75(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/amazon-bedrock@5.0.123(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/anthropic': 4.0.87(zod@3.25.76)
-      '@ai-sdk/openai': 4.0.101(zod@3.25.76)
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-=======
-  '@ai-sdk/alibaba@2.0.96(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/amazon-bedrock@5.0.151(zod@4.6.7)':
+  '@ai-sdk/amazon-bedrock@5.0.123(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/anthropic': 4.0.112(zod@4.6.7)
-      '@ai-sdk/openai': 4.0.126(zod@4.6.7)
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@ai-sdk/anthropic': 4.0.87(zod@4.6.7)
+      '@ai-sdk/openai': 4.0.101(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       '@smithy/eventstream-codec': 4.4.14
       '@smithy/util-utf8': 4.4.14
       aws4fetch: 1.0.20
       zod: 4.6.7
 
-<<<<<<< HEAD
-  '@ai-sdk/anthropic@4.0.87(zod@3.25.76)':
+  '@ai-sdk/anthropic@4.0.87(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/azure@4.0.109(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/deepseek': 3.0.72(zod@3.25.76)
-      '@ai-sdk/openai': 4.0.101(zod@3.25.76)
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/cohere@4.0.68(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/deepseek@3.0.72(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/gateway@4.0.123(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-=======
-  '@ai-sdk/anthropic@4.0.112(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/azure@4.0.134(zod@4.6.7)':
+  '@ai-sdk/azure@4.0.109(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/deepseek': 3.0.92(zod@4.6.7)
-      '@ai-sdk/openai': 4.0.126(zod@4.6.7)
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/deepseek': 3.0.72(zod@4.6.7)
+      '@ai-sdk/openai': 4.0.101(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/cohere@4.0.89(zod@4.6.7)':
+  '@ai-sdk/cohere@4.0.68(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/deepseek@3.0.92(zod@4.6.7)':
+  '@ai-sdk/deepseek@3.0.72(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/gateway@4.0.158(zod@4.6.7)':
+  '@ai-sdk/gateway@4.0.123(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       '@vercel/oidc': 3.2.0
       zod: 4.6.7
 
-<<<<<<< HEAD
-  '@ai-sdk/google-vertex@5.0.121(supports-color@8.1.1)(zod@3.25.76)':
+  '@ai-sdk/google-vertex@5.0.121(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/anthropic': 4.0.87(zod@3.25.76)
-      '@ai-sdk/google': 4.0.104(zod@3.25.76)
-      '@ai-sdk/openai-compatible': 3.0.77(zod@3.25.76)
+      '@ai-sdk/anthropic': 4.0.87(zod@4.6.7)
+      '@ai-sdk/google': 4.0.104(zod@4.6.7)
+      '@ai-sdk/openai-compatible': 3.0.77(zod@4.6.7)
       '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       google-auth-library: 10.9.1(supports-color@8.1.1)
-      zod: 3.25.76
-    transitivePeerDependencies:
-      - supports-color
-
-  '@ai-sdk/google@4.0.104(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/groq@4.0.69(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/minimax@3.0.64(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/anthropic': 4.0.87(zod@3.25.76)
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/mistral@4.0.71(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/moonshotai@3.0.76(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/openai-compatible@3.0.77(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/openai@4.0.101(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ai-sdk/openai@4.0.104(zod@3.25.76)':
-=======
-  '@ai-sdk/google-vertex@5.0.150(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/anthropic': 4.0.112(zod@4.6.7)
-      '@ai-sdk/google': 4.0.129(zod@4.6.7)
-      '@ai-sdk/openai-compatible': 3.0.97(zod@4.6.7)
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
-      google-auth-library: 11.3.4(supports-color@8.1.1)
       zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
 
-  '@ai-sdk/google@4.0.129(zod@4.6.7)':
+  '@ai-sdk/google@4.0.104(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/groq@4.0.89(zod@4.6.7)':
+  '@ai-sdk/groq@4.0.69(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/minimax@3.0.89(zod@4.6.7)':
+  '@ai-sdk/minimax@3.0.64(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/anthropic': 4.0.112(zod@4.6.7)
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/anthropic': 4.0.87(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/mistral@4.0.92(zod@4.6.7)':
+  '@ai-sdk/mistral@4.0.71(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/moonshotai@3.0.98(zod@4.6.7)':
+  '@ai-sdk/moonshotai@3.0.76(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/openai-compatible@3.0.97(zod@4.6.7)':
+  '@ai-sdk/openai-compatible@3.0.77(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/openai@4.0.126(zod@4.6.7)':
+  '@ai-sdk/openai@4.0.101(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.33
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/otel@1.0.185(zod@4.6.7)':
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+  '@ai-sdk/openai@4.0.104(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.34
-      '@ai-sdk/provider-utils': 5.0.70(zod@3.25.76)
-      zod: 3.25.76
+      '@ai-sdk/provider-utils': 5.0.70(zod@4.6.7)
+      zod: 4.6.7
 
-  '@ai-sdk/otel@1.0.150(zod@3.25.76)':
+  '@ai-sdk/otel@1.0.150(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.33
       '@opentelemetry/api': 1.9.1
-<<<<<<< HEAD
-      ai: 7.0.150(zod@3.25.76)
-=======
-      ai: 7.0.185(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      ai: 7.0.150(zod@4.6.7)
     transitivePeerDependencies:
       - zod
 
@@ -28381,32 +27768,23 @@ snapshots:
       undici: 7.30.5
       zod: 4.6.7
 
-<<<<<<< HEAD
-  '@ai-sdk/provider-utils@5.0.67(zod@3.25.76)':
-=======
-  '@ai-sdk/provider-utils@5.0.86(zod@4.6.7)':
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+  '@ai-sdk/provider-utils@5.0.67(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.33
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
-<<<<<<< HEAD
       eventsource-parser: 3.0.8
       undici: 7.30.5
-      zod: 3.25.76
+      zod: 4.6.7
 
-  '@ai-sdk/provider-utils@5.0.70(zod@3.25.76)':
+  '@ai-sdk/provider-utils@5.0.70(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.34
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.0.8
       undici: 7.30.5
-      zod: 3.25.76
-=======
-      eventsource-parser: 3.1.1
       zod: 4.6.7
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
   '@ai-sdk/provider@4.0.15':
     dependencies:
@@ -30845,17 +30223,10 @@ snapshots:
 
   '@cfworker/json-schema@4.1.0': {}
 
-<<<<<<< HEAD
-  '@chat-adapter/discord@4.39.0(ai@7.0.150(zod@3.25.76))(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@3.25.76)':
+  '@chat-adapter/discord@4.39.0(ai@7.0.150(zod@4.6.7))(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/discord@4.39.0(ai@7.0.185(zod@4.6.7))(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)':
-    dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       discord-api-types: 0.37.120
       discord-interactions: 4.4.0
       discord.js: 14.27.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
@@ -30867,19 +30238,11 @@ snapshots:
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/linear@4.39.0(ai@7.0.150(zod@3.25.76))(graphql@16.11.0)(supports-color@8.1.1)(zod@3.25.76)':
+  '@chat-adapter/linear@4.39.0(ai@7.0.150(zod@4.6.7))(graphql@16.11.0)(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
+      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       '@linear/sdk': 76.0.0(graphql@16.11.0)
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/linear@4.39.0(ai@7.0.185(zod@4.6.7))(graphql@16.11.0)(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      '@linear/sdk': 76.0.0(graphql@16.11.0)
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - graphql
@@ -30887,36 +30250,21 @@ snapshots:
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/shared@4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)':
+  '@chat-adapter/shared@4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/shared@4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - supports-color
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/slack@4.39.0(ai@7.0.150(zod@3.25.76))(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@3.25.76)':
+  '@chat-adapter/slack@4.39.0(ai@7.0.150(zod@4.6.7))(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
+      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       '@slack/socket-mode': 2.0.7(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)
       '@slack/web-api': 7.19.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/slack@4.39.0(patch_hash=e84522568840661c950855d13926184bc980f9aafb088d3900624e88b660e5b5)(ai@7.0.185(zod@4.6.7))(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(zod@4.6.7)':
-    dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      '@slack/socket-mode': 2.0.7(bufferutil@4.0.9)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)
-      '@slack/web-api': 7.19.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - bufferutil
@@ -30926,39 +30274,23 @@ snapshots:
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/state-memory@4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)':
+  '@chat-adapter/state-memory@4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/state-memory@4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - supports-color
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/teams@4.39.0(patch_hash=aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af)(ai@7.0.150(zod@3.25.76))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@3.25.76)':
+  '@chat-adapter/teams@4.39.0(patch_hash=aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af)(ai@7.0.150(zod@4.6.7))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/teams@4.39.0(patch_hash=aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af)(ai@7.0.185(zod@4.6.7))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
       '@microsoft/teams.api': 2.0.16(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@microsoft/teams.apps': 2.0.16(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@microsoft/teams.cards': 2.0.16
       '@microsoft/teams.graph-endpoints': 2.0.16
-<<<<<<< HEAD
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - debug
@@ -30966,34 +30298,20 @@ snapshots:
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/telegram@4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)':
+  '@chat-adapter/telegram@4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/telegram@4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - supports-color
       - workflow
       - zod
 
-<<<<<<< HEAD
-  '@chat-adapter/whatsapp@4.39.0(patch_hash=bdf07d60cf43691d7f5bff5111d1205d36f62849bea742680713771330455cc7)(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)':
+  '@chat-adapter/whatsapp@4.39.0(patch_hash=bdf07d60cf43691d7f5bff5111d1205d36f62849bea742680713771330455cc7)(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
-=======
-  '@chat-adapter/whatsapp@4.39.0(patch_hash=bdf07d60cf43691d7f5bff5111d1205d36f62849bea742680713771330455cc7)(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)':
-    dependencies:
-      '@chat-adapter/shared': 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
-      chat: 4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@chat-adapter/shared': 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - supports-color
@@ -32147,30 +31465,29 @@ snapshots:
       - aws-crt
       - encoding
 
-<<<<<<< HEAD
-  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(b74af72c0d3e20973dc0a19f6fb16c00)':
+  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(cd9305e4bdce098d25cc7dac12a2fb22)':
     dependencies:
       '@browserbasehq/stagehand': empty-npm-package@1.0.0
       '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
-      '@langchain/classic': 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/openai': 1.4.1(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      '@langchain/classic': 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      '@langchain/openai': 1.4.1(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       binary-extensions: 2.2.0
       flat: 5.0.2
       ibm-cloud-sdk-core: 5.5.0(supports-color@8.1.1)
       js-yaml: 4.3.3
-      langsmith: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      langsmith: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       math-expression-evaluator: 2.0.7
-      openai: 6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76)
+      openai: 6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7)
       uuid: 13.0.1
-      zod: 3.25.76
+      zod: 4.6.7
     optionalDependencies:
       '@aws-crypto/sha256-js': 5.2.0
       '@aws-sdk/client-s3': 3.1111.0
       '@aws-sdk/credential-provider-node': 3.972.80
       '@azure/storage-blob': 12.32.0(supports-color@8.1.1)
       '@browserbasehq/sdk': 2.12.0(encoding@0.1.13)
-      '@getzep/zep-cloud': 1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)
+      '@getzep/zep-cloud': 1.0.6(7b871d7ce2a2d9fa4388f2da93433cc1)
       '@getzep/zep-js': 2.0.2(encoding@0.1.13)
       '@google-cloud/storage': 7.12.1(encoding@0.1.13)(supports-color@8.1.1)
       '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
@@ -32215,10 +31532,7 @@ snapshots:
       - '@smithy/hash-node'
       - peggy
 
-  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(ff6bdbb9ad2bfcc3a41dca65e11b1667)':
-=======
-  '@langchain/community@1.1.27(ae82df92a91a99b768af1a76e9e9ab43)':
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(fdc13b4ec26bdda9a84387f951937121)':
     dependencies:
       '@browserbasehq/stagehand': empty-npm-package@1.0.0
       '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
@@ -32241,12 +31555,8 @@ snapshots:
       '@azure/search-documents': 12.1.0(supports-color@8.1.1)
       '@azure/storage-blob': 12.32.0(supports-color@8.1.1)
       '@browserbasehq/sdk': 2.12.0(encoding@0.1.13)
-<<<<<<< HEAD
-      '@getzep/zep-cloud': 1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)
-      '@getzep/zep-js': 2.0.2(encoding@0.1.13)
-=======
       '@getzep/zep-cloud': 1.0.6(7b871d7ce2a2d9fa4388f2da93433cc1)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@getzep/zep-js': 2.0.2(encoding@0.1.13)
       '@google-cloud/storage': 7.12.1(encoding@0.1.13)(supports-color@8.1.1)
       '@huggingface/inference': 4.0.5
       '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
@@ -32293,77 +31603,7 @@ snapshots:
       - '@smithy/hash-node'
       - peggy
 
-<<<<<<< HEAD
-  '@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))':
-=======
-  '@langchain/community@1.1.27(d039672c22fe8e6781320bf31e1ebf77)':
-    dependencies:
-      '@browserbasehq/stagehand': empty-npm-package@1.0.0
-      '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
-      '@langchain/classic': 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/openai': 1.4.1(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      binary-extensions: 2.2.0
-      flat: 5.0.2
-      ibm-cloud-sdk-core: 5.5.0(supports-color@8.1.1)
-      js-yaml: 4.3.3
-      langsmith: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      math-expression-evaluator: 2.0.7
-      openai: 6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7)
-      uuid: 13.0.1
-      zod: 4.6.7
-    optionalDependencies:
-      '@aws-crypto/sha256-js': 5.2.0
-      '@aws-sdk/client-s3': 3.1111.0
-      '@aws-sdk/credential-provider-node': 3.972.80
-      '@azure/storage-blob': 12.32.0(supports-color@8.1.1)
-      '@browserbasehq/sdk': 2.12.0(encoding@0.1.13)
-      '@getzep/zep-cloud': 1.0.6(7b871d7ce2a2d9fa4388f2da93433cc1)
-      '@google-cloud/storage': 7.12.1(encoding@0.1.13)(supports-color@8.1.1)
-      '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
-      '@mozilla/readability': 0.6.0
-      '@pinecone-database/pinecone': 5.1.2
-      '@qdrant/js-client-rest': 1.19.0(typescript@7.0.2)
-      '@smithy/eventstream-codec': 4.4.14
-      '@smithy/protocol-http': 5.3.12
-      '@smithy/signature-v4': 5.7.2
-      '@smithy/util-utf8': 4.4.14
-      '@supabase/supabase-js': 2.112.3(@opentelemetry/api@1.9.1)
-      '@zilliz/milvus2-sdk-node': 2.5.7
-      chromadb: 3.2.0
-      cohere-ai: 7.14.0(encoding@0.1.13)
-      crypto-js: 4.2.0
-      d3-dsv: 3.0.2
-      discord.js: 14.27.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
-      epub2: 3.0.2(ts-toolbelt@9.6.0)
-      fast-xml-parser: 5.12.1
-      google-auth-library: 10.9.1(supports-color@8.1.1)
-      html-to-text: 9.0.5
-      ignore: 7.0.5
-      ioredis: 6.0.0(supports-color@8.1.1)
-      jsdom: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
-      jsonwebtoken: 9.0.3
-      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      mammoth: 1.12.1
-      mongodb: 7.9.1(@aws-sdk/credential-providers@3.808.0)(socks@2.8.9)
-      mysql2: 3.26.1(@types/node@20.19.41)
-      pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
-      pg: 8.21.0(pg-native@3.8.0)
-      pg-copy-streams: 7.0.0
-      playwright: 1.62.1
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.0.2)(utf-8-validate@5.0.10)
-      redis: 4.6.14
-      weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
-      ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
-    transitivePeerDependencies:
-      - '@opentelemetry/api'
-      - '@opentelemetry/exporter-trace-otlp-proto'
-      - '@opentelemetry/sdk-trace-base'
-      - '@smithy/hash-node'
-      - peggy
-
   '@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))':
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
     dependencies:
       '@cfworker/json-schema': 4.1.0
       '@standard-schema/spec': 1.1.0
@@ -32505,13 +31745,8 @@ snapshots:
 
   '@langchain/qdrant@1.0.1(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@typescript/typescript6@6.0.2)':
     dependencies:
-<<<<<<< HEAD
-      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@qdrant/js-client-rest': 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)
-=======
       '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@qdrant/js-client-rest': 1.19.0(@typescript/typescript6@6.0.2)
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+      '@qdrant/js-client-rest': 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)
       uuid: 13.0.1
     transitivePeerDependencies:
       - typescript
@@ -33393,17 +32628,10 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
-<<<<<<< HEAD
-  '@openrouter/ai-sdk-provider@3.0.0(ai@7.0.150(zod@3.25.76))(zod@3.25.76)':
+  '@openrouter/ai-sdk-provider@3.0.0(ai@7.0.150(zod@4.6.7))(zod@4.6.7)':
     dependencies:
-      ai: 7.0.150(zod@3.25.76)
-      zod: 3.25.76
-=======
-  '@openrouter/ai-sdk-provider@3.0.0(ai@7.0.185(zod@4.6.7))(zod@4.6.7)':
-    dependencies:
-      ai: 7.0.185(zod@4.6.7)
+      ai: 7.0.150(zod@4.6.7)
       zod: 4.6.7
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
   '@opentelemetry/api-logs@0.211.0':
     dependencies:
@@ -37848,21 +37076,12 @@ snapshots:
       clean-stack: 2.2.0
       indent-string: 4.0.0
 
-<<<<<<< HEAD
-  ai@7.0.150(zod@3.25.76):
+  ai@7.0.150(zod@4.6.7):
     dependencies:
-      '@ai-sdk/gateway': 4.0.123(zod@3.25.76)
+      '@ai-sdk/gateway': 4.0.123(zod@4.6.7)
       '@ai-sdk/provider': 4.0.33
-      '@ai-sdk/provider-utils': 5.0.67(zod@3.25.76)
-      zod: 3.25.76
-=======
-  ai@7.0.185(zod@4.6.7):
-    dependencies:
-      '@ai-sdk/gateway': 4.0.158(zod@4.6.7)
-      '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.67(zod@4.6.7)
       zod: 4.6.7
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
   ajv-draft-04@1.0.0(ajv@8.20.0):
     optionalDependencies:
@@ -38672,11 +37891,7 @@ snapshots:
     dependencies:
       '@kurkle/color': 0.3.2
 
-<<<<<<< HEAD
-  chat@4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76):
-=======
-  chat@4.39.0(ai@7.0.185(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7):
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
+  chat@4.39.0(ai@7.0.150(zod@4.6.7))(supports-color@8.1.1)(zod@4.6.7):
     dependencies:
       '@workflow/serde': 4.1.0-beta.2
       mdast-util-to-string: 4.0.0
@@ -38686,13 +37901,8 @@ snapshots:
       remend: 1.3.0
       unified: 11.0.5
     optionalDependencies:
-<<<<<<< HEAD
-      ai: 7.0.150(zod@3.25.76)
-      zod: 3.25.76
-=======
-      ai: 7.0.185(zod@4.6.7)
+      ai: 7.0.150(zod@4.6.7)
       zod: 4.6.7
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
     transitivePeerDependencies:
       - supports-color
 

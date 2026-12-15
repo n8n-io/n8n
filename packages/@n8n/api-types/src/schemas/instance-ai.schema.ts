@@ -1770,27 +1770,6 @@ export type InstanceAiAppSubject = z.infer<typeof instanceAiAppSubjectSchema>;
 export const instanceAiAgentSubjectSchema = instanceAiAgentAttachmentSchema;
 export type InstanceAiAgentSubject = z.infer<typeof instanceAiAgentSubjectSchema>;
 
-<<<<<<< HEAD
-=======
-export const INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY = 'instanceAiMcpServerTarget';
-
-export const instanceAiMcpServerTargetSchema = z.object({
-	serverId: z.guid(),
-	projectId: z.string().min(1),
-	name: z.string().max(255).optional(),
-});
-export type InstanceAiMcpServerTarget = z.infer<typeof instanceAiMcpServerTargetSchema>;
-
-/** A custom MCP server that its page hands off to a thread. A thread works on one server. */
-export const instanceAiMcpServerSubjectSchema = z.object({
-	type: z.literal('mcpServer'),
-	id: z.guid(),
-	projectId: z.string().min(1).max(64),
-	name: z.string().max(255).optional(),
-});
-export type InstanceAiMcpServerSubject = z.infer<typeof instanceAiMcpServerSubjectSchema>;
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 /**
  * The resource of the page that opened a thread: an agent or an app. The
  * Assistant agent binds it in the thread metadata, so its tools work on that
@@ -3229,61 +3208,6 @@ export class InstanceAiEvalExecutionRequest extends Z.class({
 	seededDataTableIds: z.array(z.string().min(1)).max(20).optional(),
 }) {}
 
-<<<<<<< HEAD
-=======
-/**
- * One request to the admin API of the AI Gym that runs in the eval instance. The eval
- * harness creates, seeds and reads the tenant of a simulated-services run with it.
- */
-export class InstanceAiEvalSimAdminRequest extends Z.class({
-	method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-	path: z
-		.string()
-		.max(1024)
-		.regex(/^\/_(sim|gym)\/v1\//),
-	body: z.unknown().optional(),
-}) {}
-
-export interface InstanceAiEvalSimAdminResult {
-	status: number;
-	body: unknown;
-}
-
-/**
- * One request to a simulated service, sent inside a tenant of the AI Gym that runs in the
- * eval instance. The eval harness reads back the data it seeded the way a workflow reads it.
- */
-export class InstanceAiEvalSimRequestRequest extends Z.class({
-	tenant: z.string().min(1).max(128),
-	method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-	url: z.url().max(4096),
-	headers: z.record(z.string(), z.string()).optional(),
-	body: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string()]).optional(),
-}) {}
-
-export interface InstanceAiEvalSimRequestResult {
-	status: number;
-	body: unknown;
-}
-
-/**
- * The first poll of a polling start node against simulated services, as when its workflow
- * is published: the node records where it starts reading. The caller then adds the records
- * that arrive, and runs the workflow with the returned state (`pollState`).
- */
-export class InstanceAiEvalSimPollRequest extends Z.class({
-	/** The polling trigger node the scenario starts from. */
-	startNodeName: z.string().min(1).max(256),
-	...simRunFields,
-}) {}
-
-export interface InstanceAiEvalSimPollResult {
-	/** The workflow's static data after the poll; empty when the poll failed. */
-	pollState: Record<string, unknown>;
-	error?: string;
-}
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 // ---------------------------------------------------------------------------
 // Eval agent execution — run a built first-class Agent for one scenario turn.
 // Tool-side HTTP is mocked at the wire (same layer as workflow eval); the
@@ -3349,135 +3273,6 @@ export interface InstanceAiEvalThreadMemoryResponse {
 	cursor: { lastObservedMessageId: string; lastObservedAt: string } | null;
 }
 
-<<<<<<< HEAD
-=======
-/**
- * How a direct Agent run treats the seeded config. Shared with the
- * eval harness's `agentRun` case field.
- */
-export const instanceAiEvalAgentRunOptionsSchema = z.object({
-	/** Keep the Agent's memory config. Omitted or false: memory is stripped.
-	 *  The eval harness sets it on every direct Agent run; cases do not. */
-	keepMemory: z.boolean().optional(),
-	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
-	 *  replace), then validated against the Agent JSON config schema. */
-	configOverrides: z.record(z.string(), z.unknown()).optional(),
-	/** The time the Agent sees as now, so a date-dependent case gives the same
-	 *  result on any day. Omitted: the real clock. */
-	now: isoDateTime({ offset: true }).optional(),
-	/** The timezone the Agent sees with `now`. Omitted: the instance timezone. */
-	timezone: StrictTimeZoneSchema.optional(),
-	/** Runs the Agent as the builder preview chat: preview chat policy, preview
-	 *  approvals and MCP guard, plus any preview-only tools (such as the assistant
-	 *  hand-off, AGENT-1689). */
-	previewChat: z.boolean().optional(),
-});
-
-export type InstanceAiEvalAgentRunOptions = z.infer<typeof instanceAiEvalAgentRunOptionsSchema>;
-
-/** The clock a direct Agent run pins (`agentRun.now` and `agentRun.timezone`). */
-export interface InstanceAiEvalAgentPinnedClock {
-	now: string;
-	timezone?: string;
-}
-
-/**
- * What the eval does when a tool call of the Agent asks for approval:
- * `approve` grants every request (the default), `deny` refuses every one, and
- * `{ deny: [...] }` refuses the listed tools and grants the others. Tool names
- * are the names the Agent calls, after `call_tool` resolves them.
- */
-export const instanceAiEvalAgentApprovalPolicySchema = z.union([
-	z.enum(['approve', 'deny']),
-	z.object({ deny: z.array(z.string().min(1)).min(1).max(50) }).strict(),
-]);
-
-export type InstanceAiEvalAgentApprovalPolicy = z.infer<
-	typeof instanceAiEvalAgentApprovalPolicySchema
->;
-
-export const instanceAiEvalAgentThreadTurnSchema = z.object({
-	threadId: z.guid(),
-	/** The simulated user. A plain id: integration-style ids turn episodic memory off. */
-	resourceId: z.string().min(1).max(255),
-	/** The user's message. Required to continue a thread. Omitted on a thread's
-	 *  first turn: the seed's generated opening message is sent. */
-	message: z.string().min(1).max(20_000).optional(),
-	/** The turn this request is, 1-based. 1 opens the thread. A later turn must
-	 *  follow the thread the server holds, or it is refused (unknown or expired
-	 *  thread, or a turn out of step), so history is never silently lost. */
-	expectedTurn: z.number().int().min(1).max(1000),
-	/** The scenario's last request for this resource id. After a successful turn
-	 *  the server drops the resource's world and threads. Without `message`, on a
-	 *  thread it holds: only that release, no turn runs. */
-	final: z.boolean().optional(),
-});
-
-export type InstanceAiEvalAgentThreadTurn = z.infer<typeof instanceAiEvalAgentThreadTurnSchema>;
-
-/** Where a multi-turn run's turn landed. */
-export interface InstanceAiEvalAgentThreadEcho {
-	threadId: string;
-	resourceId: string;
-	/** 1-based count of user messages in the thread, this one included. */
-	turn: number;
-	/** The message the Agent received this turn. */
-	userMessage: string;
-}
-
-/** A background memory task that ended during the turn. */
-export interface InstanceAiEvalAgentMemoryTask {
-	taskKind: 'observer' | 'reflector' | 'episodic';
-	outcome: 'completed' | 'skipped' | 'failed';
-	error?: string;
-}
-
-/** What an eval Agent's memory holds for the simulated user after a turn. */
-export interface InstanceAiEvalAgentMemoryState {
-	/** Active observations of every thread of the resource, oldest first. */
-	observations: Array<{ threadId: string; marker: string; text: string }>;
-	/** Active episodic memory entries of the resource, oldest first. */
-	episodicEntries: Array<{ content: string; createdAt: string }>;
-	/** Flagged memories not yet turned into entries. */
-	pendingCandidates: number;
-	/** Memory tasks that ended during this turn. */
-	tasks: InstanceAiEvalAgentMemoryTask[];
-	/** Set by the harness when the last memory turn could not read the store:
-	 *  this is the state after an earlier turn. */
-	stale?: boolean;
-	/** Set by the harness when no memory turn could read the store: the lists
-	 *  are empty because nothing was read. */
-	unavailable?: boolean;
-}
-
-/** One model call made beside the agent loop: title, observer, reflector, episodic. */
-export interface InstanceAiEvalAgentSideCallUsage {
-	task: 'title' | 'observer' | 'reflector' | 'episodic';
-	model: string;
-	inputTokens: number;
-	outputTokens: number;
-	/** USD, when the model has known pricing. */
-	cost?: number;
-}
-
-/** One parent turn that received the results of settled background jobs. */
-export interface InstanceAiEvalAgentBackgroundWake {
-	/** The jobs whose results this wake delivered. */
-	jobs: Array<Pick<AgentBackgroundJobDto, 'title' | 'status'>>;
-	/** The parent's reply in this wake turn. */
-	finalText: string;
-	/** The entries of `toolCalls` that this wake added. They follow the entries of earlier turns. */
-	toolCallCount: number;
-}
-
-/** The wake turns that ran after a turn started background jobs. */
-export interface InstanceAiEvalAgentBackgroundWakes {
-	/** The parent's reply before the first wake, usually a progress message. */
-	firstReplyText: string;
-	wakes: InstanceAiEvalAgentBackgroundWake[];
-}
-
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 export interface InstanceAiEvalAgentExecutionResult {
 	runId: string;
 	/** The run completed without framework/model errors. Tool-level errors live on toolCalls[].error. */
@@ -3506,39 +3301,6 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	 * variant's ceiling — the old 900_000 cap truncated a `complex` case's budget.
 	 */
 	timeoutMs: z.number().int().min(30_000).max(3_600_000).optional(),
-<<<<<<< HEAD
-=======
-	/**
-	 * Multi-turn runs. Omitted: one turn, as before. Set: the turn is
-	 * part of an eval thread the server keeps between requests. A new `threadId`
-	 * opens a thread; a known one continues it. Every thread of one `resourceId`
-	 * (the simulated user) shares one generated world (seed + tool mocks).
-	 */
-	thread: instanceAiEvalAgentThreadTurnSchema.optional(),
-	/** Memory and config variants of the run. Omitted: memory stripped. */
-	agentRun: instanceAiEvalAgentRunOptionsSchema.optional(),
-	/** What to do with tool calls that ask for approval. Omitted: approve all. */
-	approvals: instanceAiEvalAgentApprovalPolicySchema.optional(),
-	/**
-	 * With memory on and `thread` set: before responding, wait for the turn's
-	 * background memory work (observer, reflector, episodic) to finish, and fail
-	 * the turn with "memory not settled" if flagged memories are still pending.
-	 * The harness sets it on the last turn of every session but the final one.
-	 */
-	awaitMemory: z.boolean().optional(),
-}) {}
-
-/**
- * Sends the node requests of a build thread to simulated services: the lookups of a node's
- * options, the credential tests and the workflow runs that the Assistant starts.
- */
-export class InstanceAiEvalThreadSimRequest extends Z.class({
-	threadId: z.guid(),
-	/** The AI Gym tenant that holds the accounts of the thread's user. */
-	simTenant: z.string().min(1).max(64),
-	/** The simulated services the user has an account on. A request to any other host goes out as usual. */
-	services: z.array(z.string().min(1).max(64)).min(1).max(50),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 }) {}
 
 export class InstanceAiEvalCredentialAllowlistRequest extends Z.class({

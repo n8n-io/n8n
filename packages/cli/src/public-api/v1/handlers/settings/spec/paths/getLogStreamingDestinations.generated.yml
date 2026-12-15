@@ -96,7 +96,6 @@ responses:
                                     - type: number
                                     - type: boolean
                                     - {}
-                                    - {}
                                   description: Parameter value. Usually a string; numbers, booleans and null are also accepted.
                                   example: Bearer <token>
                               required:
@@ -131,7 +130,6 @@ responses:
                                     - type: string
                                     - type: number
                                     - type: boolean
-                                    - {}
                                     - {}
                                   description: Parameter value. Usually a string; numbers, booleans and null are also accepted.
                                   example: Bearer <token>

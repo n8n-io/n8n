@@ -11,13 +11,8 @@ import type {
 	INodeParameters,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-<<<<<<< HEAD
 import { nodeNameToToolName } from 'n8n-workflow';
-import { z } from 'zod';
-=======
-import { NodeHelpers, nodeNameToToolName } from 'n8n-workflow';
 import { z } from 'zod/v3';
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { resolveToolNodeType, type EphemeralNodeExecutor } from '@/node-execution';
 import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-services';

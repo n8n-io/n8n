@@ -98,16 +98,9 @@ const RestoreThreadEnvelope = z.object({
 		threadId: z.string(),
 		restored: z.number(),
 		workflowIds: z.array(z.string()),
-<<<<<<< HEAD
-		dataTableIds: z.array(z.string()).default([]),
-		agentIds: z.array(z.string()).default([]),
-		folderIds: z.array(z.string()).default([]),
-=======
 		dataTableIds: z.array(z.string()).prefault([]),
 		agentIds: z.array(z.string()).prefault([]),
 		folderIds: z.array(z.string()).prefault([]),
-		knowledgeFileCount: z.number().prefault(0),
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	}),
 });
 

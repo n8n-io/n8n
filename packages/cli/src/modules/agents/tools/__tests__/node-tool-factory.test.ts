@@ -1,13 +1,8 @@
 import type { AgentJsonToolConfig, AgentToolSkippedFile } from '@n8n/api-types';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-<<<<<<< HEAD
 import { hasPolicyRefusalMarker, type INodeTypes } from 'n8n-workflow';
-import { z } from 'zod';
-=======
-import { hasPolicyRefusalMarker, type INodeType, type INodeTypes } from 'n8n-workflow';
 import { z } from 'zod/v3';
->>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import type { EphemeralNodeExecutor } from '@/node-execution';
 import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-services';
