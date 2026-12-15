@@ -887,7 +887,8 @@ describe('AgentMessageList — observation masking', () => {
 		list.setToolCallResult('a', 'build instructions');
 		list.setToolCallError('b', new Error('schema unavailable'));
 
-		const restored = AgentMessageList.deserialize(list.serialize());
+		const checkpoint = JSON.stringify(list.serialize());
+		const restored = AgentMessageList.deserialize(JSON.parse(checkpoint));
 		const last = restored.messages().at(-1)!;
 		restored.maskObservedMessages({
 			lastObservedAt: last.createdAt,
@@ -896,6 +897,11 @@ describe('AgentMessageList — observation masking', () => {
 		const prompt = JSON.stringify(restored.forLlm('base').messages);
 		expect(prompt).toContain('build instructions');
 		expect(prompt).toContain('schema unavailable');
+
+		restored.markToolResultsSeen();
+		const nextPrompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(nextPrompt).not.toContain('build instructions');
+		expect(nextPrompt).not.toContain('schema unavailable');
 	});
 
 	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
