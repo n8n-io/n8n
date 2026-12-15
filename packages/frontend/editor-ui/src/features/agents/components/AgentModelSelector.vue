@@ -250,11 +250,14 @@ const selectedLabel = computed(
 );
 
 const triggerCredentialTypeName = computed(() => {
-	if (selectedModel) return getProviderCredentialTypes(selectedModel.provider)[0];
-	if (selectedInstalledModel) {
-		return credentialsStore.getCredentialById(selectedInstalledModel.credentialId)?.type ?? null;
+	switch (true) {
+		case selectedModel !== null:
+			return getProviderCredentialTypes(selectedModel.provider)[0];
+		case selectedInstalledModel !== null:
+			return credentialsStore.getCredentialById(selectedInstalledModel.credentialId)?.type ?? null;
+		default:
+			return null;
 	}
-	return null;
 });
 
 const projectForPermissions = computed(() => {
@@ -308,7 +311,7 @@ const freeOpenAiCreditsDescription = computed(() =>
 
 /** Set when every credential type is restricted, so no credential can run the models. */
 function getCredentialTypesRestriction(
-	credentialTypes: string[],
+	credentialTypes: readonly string[],
 ): CredentialTypeAvailability | null {
 	const restrictions = credentialTypes.map((credentialType) =>
 		credentialTypeRestriction(credentialType),
@@ -340,6 +343,40 @@ function restrictedCredentialsName(item: MenuItem): string {
 function requestContactAdmin(subject: string, audience: ContactAudience) {
 	dropdownRef.value?.close();
 	contactAdmin.value = { subject, audience };
+}
+
+/** Puts a "Connect to" header above the credentials and a "Models" header above the models. */
+function withSectionHeaders(
+	id: string,
+	displayName: string,
+	connectItems: MenuItem[],
+	modelsSection: MenuItem[],
+): MenuItem[] {
+	const connectHeader: MenuItem[] = connectItems.length
+		? [
+				{
+					id: `${id}::header::connect`,
+					label: i18n.baseText('agents.modelSelector.connectTo', {
+						interpolate: { provider: displayName },
+					}),
+					header: true,
+					disabled: true,
+				},
+			]
+		: [];
+	const modelsHeader: MenuItem[] = modelsSection.length
+		? [
+				{
+					id: `${id}::header::models`,
+					label: i18n.baseText('agents.modelSelector.models'),
+					header: true,
+					disabled: true,
+					// Separator above the models section when a connect section precedes it.
+					divided: connectItems.length > 0,
+				},
+			]
+		: [];
+	return [...connectHeader, ...connectItems, ...modelsHeader, ...modelsSection];
 }
 
 function providerToMenuItem(provider: AgentModelProvider): MenuItem {
@@ -507,32 +544,7 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 		...credentialItems,
 		...createCredentialItems,
 	];
-	const connectHeader: MenuItem[] = connectItems.length
-		? [
-				{
-					id: `${provider}::header::connect`,
-					label: i18n.baseText('agents.modelSelector.connectTo', {
-						interpolate: { provider: definition.displayName },
-					}),
-					header: true,
-					disabled: true,
-				},
-			]
-		: [];
-
 	const modelsSection: MenuItem[] = [...modelItems, ...statusItems];
-	const modelsHeader: MenuItem[] = modelsSection.length
-		? [
-				{
-					id: `${provider}::header::models`,
-					label: i18n.baseText('agents.modelSelector.models'),
-					header: true,
-					disabled: true,
-					// Separator above the models section when a connect section precedes it.
-					divided: connectItems.length > 0,
-				},
-			]
-		: [];
 
 	return {
 		id: provider,
@@ -557,7 +569,7 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					}
 				: undefined,
 		},
-		children: [...connectHeader, ...connectItems, ...modelsHeader, ...modelsSection],
+		children: withSectionHeaders(provider, definition.displayName, connectItems, modelsSection),
 	};
 }
 
@@ -649,33 +661,7 @@ function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
 			credentialType,
 			connectedLabel: isSelectedGroup ? i18n.baseText('agents.modelSelector.connected') : undefined,
 		},
-		children: [
-			...(connectItems.length
-				? [
-						{
-							id: `${groupId}::header::connect`,
-							label: i18n.baseText('agents.modelSelector.connectTo', {
-								interpolate: { provider: group.displayName },
-							}),
-							header: true,
-							disabled: true,
-						},
-					]
-				: []),
-			...connectItems,
-			...(modelsSection.length
-				? [
-						{
-							id: `${groupId}::header::models`,
-							label: i18n.baseText('agents.modelSelector.models'),
-							header: true,
-							disabled: true,
-							divided: connectItems.length > 0,
-						},
-					]
-				: []),
-			...modelsSection,
-		],
+		children: withSectionHeaders(groupId, group.displayName, connectItems, modelsSection),
 	};
 }
 
@@ -953,21 +939,24 @@ async function onSelect(id: string) {
 }
 
 function onSelectInstalled(nodeType: string, { action, value }: ParsedMenuItemId) {
-	if (action === 'configure') {
-		openNewCredential(value, (credentialId) =>
-			emit('selectInstalledCredential', nodeType, credentialId),
-		);
-		return;
-	}
-	if (action === 'select') {
-		emit('selectInstalledCredential', nodeType, value);
-		return;
-	}
-	const credentialId = installedChatModels.find(
-		(group) => group.nodeType === nodeType,
-	)?.credentialId;
-	if (action === 'model' && credentialId) {
-		emit('changeInstalled', { nodeType, model: value, credentialId });
+	switch (action) {
+		case 'configure':
+			openNewCredential(value, (credentialId) =>
+				emit('selectInstalledCredential', nodeType, credentialId),
+			);
+			break;
+		case 'select':
+			emit('selectInstalledCredential', nodeType, value);
+			break;
+		case 'model': {
+			const credentialId = installedChatModels.find(
+				(group) => group.nodeType === nodeType,
+			)?.credentialId;
+			if (credentialId) emit('changeInstalled', { nodeType, model: value, credentialId });
+			break;
+		}
+		default:
+			break;
 	}
 }
 

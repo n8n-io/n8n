@@ -1,3 +1,4 @@
+import type { AgentProviderModelsResponse } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
@@ -9,8 +10,12 @@ import { useInstalledChatModels } from '../composables/useInstalledChatModels';
 type Credential = { id: string; name: string; type: string };
 
 const credentialsByType = vi.hoisted(() => ({ value: {} as Record<string, Credential[]> }));
-const getChatModelNodes = vi.hoisted(() => vi.fn());
-const getProviderModels = vi.hoisted(() => vi.fn());
+const getChatModelNodes = vi.hoisted(() =>
+	vi.fn<typeof import('../composables/useAgentApi')['getChatModelNodes']>(),
+);
+const getProviderModels = vi.hoisted(() =>
+	vi.fn<typeof import('../composables/useAgentApi')['getProviderModels']>(),
+);
 
 vi.mock('../composables/useAgentApi', () => ({ getChatModelNodes, getProviderModels }));
 
@@ -23,6 +28,14 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 				.find((credential) => credential.id === id),
 	}),
 }));
+
+function modelsResponse(...ids: string[]): AgentProviderModelsResponse {
+	return {
+		provider: 'community',
+		verified: true,
+		models: ids.map((id) => ({ id, name: id, toolCall: true })),
+	};
+}
 
 const gatewayNode = {
 	nodeType: 'CUSTOM.gatewayChatModel',
@@ -77,10 +90,12 @@ describe('useInstalledChatModels', () => {
 		await flushPromises();
 		expect(groups.value[0]?.credentialId).toBe('cred-b');
 
-		// The model list of the new credential shows before the user saves it with a model.
 		selectCredential('CUSTOM.gatewayChatModel', 'cred-a');
 		await flushPromises();
-		expect(groups.value[0]?.credentialId).toBe('cred-a');
+		expect(
+			groups.value[0]?.credentialId,
+			'the picked credential shows its models before the user saves it with a model',
+		).toBe('cred-a');
 		expect(getProviderModels).toHaveBeenLastCalledWith(
 			expect.anything(),
 			'project-1',
@@ -94,11 +109,7 @@ describe('useInstalledChatModels', () => {
 		const { groups } = useInstalledChatModels(projectId, null);
 		await flushPromises();
 
-		getProviderModels.mockResolvedValue({
-			provider: 'community',
-			verified: true,
-			models: [{ id: 'project-2-model', name: 'Project 2 Model' }],
-		});
+		getProviderModels.mockResolvedValue(modelsResponse('project-2-model'));
 		projectId.value = 'project-2';
 		await flushPromises();
 
@@ -108,31 +119,23 @@ describe('useInstalledChatModels', () => {
 			'community',
 			'cred-a',
 		);
-		expect(groups.value[0]?.models).toEqual([{ id: 'project-2-model', name: 'Project 2 Model' }]);
+		expect(groups.value[0]?.models).toEqual([{ id: 'project-2-model', name: 'project-2-model' }]);
 	});
 
 	it('ignores a model list that arrives after a project switch', async () => {
-		let resolveOldList: (value: unknown) => void = () => {};
+		let resolveOldList: (value: AgentProviderModelsResponse) => void = () => {};
 		getProviderModels.mockReturnValueOnce(new Promise((resolve) => (resolveOldList = resolve)));
 		const projectId = ref('project-1');
 		const { groups } = useInstalledChatModels(projectId, null);
 		await flushPromises();
 
-		getProviderModels.mockResolvedValue({
-			provider: 'community',
-			verified: true,
-			models: [{ id: 'project-2-model', name: 'Project 2 Model' }],
-		});
+		getProviderModels.mockResolvedValue(modelsResponse('project-2-model'));
 		projectId.value = 'project-2';
 		await flushPromises();
-		resolveOldList({
-			provider: 'community',
-			verified: true,
-			models: [{ id: 'project-1-model', name: 'Project 1 Model' }],
-		});
+		resolveOldList(modelsResponse('project-1-model'));
 		await flushPromises();
 
-		expect(groups.value[0]?.models).toEqual([{ id: 'project-2-model', name: 'Project 2 Model' }]);
+		expect(groups.value[0]?.models).toEqual([{ id: 'project-2-model', name: 'project-2-model' }]);
 	});
 
 	it('marks the models of a node as unavailable when the node cannot list them', async () => {

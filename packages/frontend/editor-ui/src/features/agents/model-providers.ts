@@ -1,5 +1,6 @@
 import {
 	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
+	type AgentChatModelNode,
 	type AgentModelProvider,
 	type AgentModelsUnavailableReason,
 } from '@n8n/api-types';
@@ -80,20 +81,17 @@ export function getProviderCredentialTypes(
 export const CHAT_MODEL_NODE_PROVIDER = 'community';
 
 /** An installed chat model node in the model picker, with the models of its selected credential. */
-export interface InstalledChatModelGroup {
-	nodeType: string;
-	displayName: string;
-	credentialTypes: string[];
+export type InstalledChatModelGroup = AgentChatModelNode & {
 	credentialId: string | null;
 	models: Array<{ id: string; name: string }>;
 	isLoading: boolean;
 	/** The node could not list its models, as opposed to listing none. */
 	unavailable: boolean;
-}
+};
 
-export interface InstalledChatModelSelection {
+export type InstalledChatModelSelection = {
 	/** `null` when the saved credential is gone, so its type cannot select the node. */
 	nodeType: string | null;
 	model: string;
 	credentialId: string;
-}
+};

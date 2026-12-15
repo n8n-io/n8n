@@ -10,11 +10,7 @@ import {
 } from '@/features/agents/model-providers';
 import { getChatModelNodes, getProviderModels } from './useAgentApi';
 
-interface ModelList {
-	models: InstalledChatModelGroup['models'];
-	isLoading: boolean;
-	unavailable: boolean;
-}
+type ModelList = Pick<InstalledChatModelGroup, 'models' | 'isLoading' | 'unavailable'>;
 
 /**
  * Chat model nodes from community packages and custom extensions, for the agent model picker.
@@ -27,15 +23,17 @@ export function useInstalledChatModels(
 	const rootStore = useRootStore();
 	const credentialsStore = useCredentialsStore();
 	const nodes = ref<AgentChatModelNode[]>([]);
-	const pickedCredentials = ref<Record<string, string>>({});
-	const modelLists = ref<Record<string, ModelList>>({});
+	/** Keyed by node type. */
+	const pickedCredentials = ref(new Map<string, string>());
+	/** Keyed by credential id. */
+	const modelLists = ref(new Map<string, ModelList>());
 
 	watch(
 		() => toValue(projectId),
 		async (id) => {
 			// Model lists and credentials belong to a project.
-			modelLists.value = {};
-			pickedCredentials.value = {};
+			modelLists.value = new Map();
+			pickedCredentials.value = new Map();
 			if (!id) return;
 			const loaded = await getChatModelNodes(rootStore.restApiContext, id).catch(() => []);
 			// The user can switch projects while the request runs.
@@ -56,16 +54,13 @@ export function useInstalledChatModels(
 	 */
 	function credentialIdOf(node: AgentChatModelNode): string | null {
 		const usableIds = credentialsOf(node).map(({ id }) => id);
-		const candidates = [pickedCredentials.value[node.nodeType], toValue(boundCredentialId)];
+		const candidates = [pickedCredentials.value.get(node.nodeType), toValue(boundCredentialId)];
 		return candidates.find((id) => id && usableIds.includes(id)) ?? usableIds[0] ?? null;
 	}
 
 	async function loadModels(credentialId: string) {
 		const id = toValue(projectId);
-		modelLists.value = {
-			...modelLists.value,
-			[credentialId]: { models: [], isLoading: true, unavailable: false },
-		};
+		modelLists.value.set(credentialId, { models: [], isLoading: true, unavailable: false });
 		try {
 			const response = await getProviderModels(
 				rootStore.restApiContext,
@@ -75,23 +70,21 @@ export function useInstalledChatModels(
 			);
 			if (toValue(projectId) !== id) return;
 			const models = response.models.map(({ id, name }) => ({ id, name }));
-			modelLists.value = {
-				...modelLists.value,
-				[credentialId]: { models, isLoading: false, unavailable: response.unavailable === true },
-			};
+			modelLists.value.set(credentialId, {
+				models,
+				isLoading: false,
+				unavailable: response.unavailable === true,
+			});
 		} catch {
 			if (toValue(projectId) !== id) return;
-			modelLists.value = {
-				...modelLists.value,
-				[credentialId]: { models: [], isLoading: false, unavailable: true },
-			};
+			modelLists.value.set(credentialId, { models: [], isLoading: false, unavailable: true });
 		}
 	}
 
 	const groups = computed<InstalledChatModelGroup[]>(() =>
 		nodes.value.map((node) => {
 			const credentialId = credentialIdOf(node);
-			const list = credentialId ? modelLists.value[credentialId] : undefined;
+			const list = credentialId ? modelLists.value.get(credentialId) : undefined;
 			return {
 				...node,
 				credentialId,
@@ -104,12 +97,12 @@ export function useInstalledChatModels(
 
 	watchEffect(() => {
 		for (const { credentialId } of groups.value) {
-			if (credentialId && !(credentialId in modelLists.value)) void loadModels(credentialId);
+			if (credentialId && !modelLists.value.has(credentialId)) void loadModels(credentialId);
 		}
 	});
 
 	function selectCredential(nodeType: string, credentialId: string) {
-		pickedCredentials.value = { ...pickedCredentials.value, [nodeType]: credentialId };
+		pickedCredentials.value.set(nodeType, credentialId);
 	}
 
 	/** The group of a saved `community/<model>` config, found by the type of its credential. */

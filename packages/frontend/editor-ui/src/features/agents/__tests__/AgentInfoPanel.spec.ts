@@ -169,7 +169,7 @@ const gatewayGroup = {
 	isLoading: false,
 	unavailable: false,
 };
-const selectInstalledCredentialMock = vi.fn();
+const selectInstalledCredentialMock = vi.fn<(nodeType: string, credentialId: string) => void>();
 
 vi.mock('@/features/agents/composables/useInstalledChatModels', () => ({
 	useInstalledChatModels: () => ({
@@ -864,8 +864,10 @@ describe('AgentInfoPanel', () => {
 				'CUSTOM.gatewayChatModel',
 				'gateway-cred-2',
 			);
-			// The new credential can offer other models, so only a model pick saves it.
-			expect(wrapper.emitted('update:config')).toBeUndefined();
+			expect(
+				wrapper.emitted('update:config'),
+				'the new credential can offer other models, so only a model pick saves it',
+			).toBeUndefined();
 		});
 	});
 });

@@ -181,7 +181,6 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	};
 });
 
-/** Removes the settings of the current model that the next model does not support. */
 function settingsForModelChange(
 	model: string,
 	supportsReasoning: AgentCatalogModel['reasoning'],
