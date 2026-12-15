@@ -162,6 +162,16 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			expect(claimed?.reason).toBe('publish');
 		});
 
+		it('sets the reason publish when a user publish lands on a pending transfer record', async () => {
+			const workflow = await createActiveWorkflow();
+			await repository.enqueue(workflow.id, 'v-old', 'transfer');
+
+			await repository.enqueue(workflow.id, 'v-new', 'publish');
+
+			const claimed = await repository.claimNextPendingRecord();
+			expect(claimed).toMatchObject({ reason: 'publish', publishedVersionId: 'v-new' });
+		});
+
 		it('keeps a pending record untouched when the reconciler re-enqueues over it', async () => {
 			const workflow = await createActiveWorkflow();
 			assert(workflow.activeVersionId);

@@ -713,6 +713,7 @@ describe('WorkflowPublicationApplier', () => {
 			['startup', 'init'],
 			['leadership-takeover', 'leadershipChange'],
 			['reconcile', 'update'],
+			['transfer', 'update'],
 		] as const)('reason %s activates with mode %s', async (reason, expectedMode) => {
 			setTriggerSets([], [triggerNode('a')]);
 
@@ -748,20 +749,23 @@ describe('WorkflowPublicationApplier', () => {
 				workflowPublishedVersionRepository.findOne.mockResolvedValue(null);
 			});
 
-			test('reason publish activates with mode activate', async () => {
-				setTriggerSets([], [triggerNode('a')]);
+			test.each(['publish', 'transfer'] as const)(
+				'reason %s activates with mode activate',
+				async (reason) => {
+					setTriggerSets([], [triggerNode('a')]);
 
-				await applier.apply(makeRecord({ reason: 'publish' }), abort);
+					await applier.apply(makeRecord({ reason }), abort);
 
-				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-					expect.objectContaining({ id: 'wf-1' }),
-					newVersion,
-					new Set(['a']),
-					'activate',
-					abort,
-					new Set(),
-				);
-			});
+					expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+						expect.objectContaining({ id: 'wf-1' }),
+						newVersion,
+						new Set(['a']),
+						'activate',
+						abort,
+						new Set(),
+					);
+				},
+			);
 
 			test('a record without a reason (pre-migration row) activates with mode activate', async () => {
 				setTriggerSets([], [triggerNode('a')]);
@@ -821,18 +825,21 @@ describe('WorkflowPublicationApplier', () => {
 			},
 		);
 
-		test('reason publish passes no retried trigger nodes to the activator', async () => {
-			await applier.apply(makeRecord({ reason: 'publish' }), abort);
+		test.each(['publish', 'transfer'] as const)(
+			'reason %s passes no retried trigger nodes to the activator',
+			async (reason) => {
+				await applier.apply(makeRecord({ reason }), abort);
 
-			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				newVersion,
-				new Set(['a']),
-				expect.any(String),
-				abort,
-				new Set(),
-			);
-		});
+				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'wf-1' }),
+					newVersion,
+					new Set(['a']),
+					expect.any(String),
+					abort,
+					new Set(),
+				);
+			},
+		);
 	});
 
 	test('reconciles by registering desired non-webhook triggers missing from memory', async () => {
