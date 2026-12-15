@@ -1,9 +1,9 @@
 import type AjvType from 'ajv';
 import type { ValidateFunction } from 'ajv';
 import type { JSONSchema7 } from 'json-schema';
-import type { ZodType } from 'zod';
 
 import { isZodSchema } from './zod';
+import type { AnyZodSchema } from '../types/sdk/tool';
 
 export type ParseResult<T = unknown> =
 	| { success: true; data: T }
@@ -103,7 +103,7 @@ function schemaCompileError(error: string): ParseResult {
  * Returns a unified success/failure result, with parsed data on success.
  */
 export async function parseWithSchema(
-	schema: ZodType | JSONSchema7,
+	schema: AnyZodSchema | JSONSchema7,
 	data: unknown,
 	options: ParseOptions = {},
 ): Promise<ParseResult> {

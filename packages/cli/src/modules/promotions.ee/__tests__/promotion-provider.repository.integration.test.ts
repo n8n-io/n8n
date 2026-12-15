@@ -3,6 +3,7 @@ import { BaseRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionConflictError } from '../database/promotion-conflict.error';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -27,7 +28,7 @@ describe('PromotionProviderRepository', () => {
 	});
 
 	beforeEach(async () => {
-		await environmentRepository.delete({});
+		await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 		await providerRows.delete({});
 	});
 
@@ -166,14 +167,17 @@ describe('PromotionProviderRepository', () => {
 
 		it('refuses to delete a provider that an environment still references', async () => {
 			const inserted = await repository.insertProvider(sampleProvider(), {});
-			await environmentRepository.insertEnvironment({
-				name: 'Production',
-				scope: 'projects',
-				providerId: inserted.id,
-				remote: { schemaVersion: 1, remoteUrl: 'https://gitlab.example.com/org/repo.git' },
-				direction: 'promote',
-				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-			});
+			await environmentRepository.insertEnvironment(
+				{
+					name: 'Production',
+					scope: 'projects',
+					providerId: inserted.id,
+					remote: { schemaVersion: 1, remoteUrl: 'https://gitlab.example.com/org/repo.git' },
+					direction: 'promote',
+					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+				},
+				{},
+			);
 
 			const deletion = repository.deleteProvider(inserted.id, {});
 			if (Container.get(DataSource).options.type === 'postgres') {

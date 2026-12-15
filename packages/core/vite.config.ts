@@ -11,7 +11,7 @@ export default mergeConfig(
 		// Pin `zod` and `n8n-workflow` to their CJS build so cross-boundary `instanceof`
 		// (`ZodType`, `UserError`) holds against the externalized CJS dist. See
 		// `cjsPinAliases` in @n8n/vitest-config/node for the rationale.
-		{ pinCjs: ['zod', 'n8n-workflow'] },
+		{ pinCjs: ['zod', 'zod/v3', 'n8n-workflow'] },
 	),
 	{
 		resolve: {

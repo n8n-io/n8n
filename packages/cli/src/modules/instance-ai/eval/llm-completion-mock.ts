@@ -14,7 +14,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { isUnknownArray } from '@n8n/utils/is-unknown-array';
 import type { EvalLlmMockHandler, EvalMockHttpResponse } from 'n8n-core';
 import { OperationalError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { redactSecretKeys, redactSecretValuePatterns } from './request-sanitizer';
 import {

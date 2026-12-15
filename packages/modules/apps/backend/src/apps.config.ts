@@ -1,5 +1,5 @@
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const positiveInteger = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const rateLimit = z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);

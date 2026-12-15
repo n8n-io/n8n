@@ -17,6 +17,7 @@ import {
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 	dbTxNowLiteral,
+	parseDbTime,
 } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
@@ -39,6 +40,8 @@ export interface ClaimableLease {
 	key: string;
 	data: Record<string, unknown>;
 	failedStartAttempts: number;
+	revokedAt: Date | null;
+	lockedAt: Date;
 }
 
 export interface LeaseAssignment {
@@ -81,6 +84,8 @@ export interface StoredLeaseDigest {
 	key: string;
 	dataHash: string;
 	removed: boolean;
+	held: boolean;
+	revoked: boolean;
 }
 
 export interface LeaseRemovalResult {
@@ -154,7 +159,7 @@ export class LeaseRepository {
 		return row !== undefined;
 	}
 
-	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
+	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key, each with the database time of this statement. */
 	async lockAndFetchClaimable(
 		filter: ClaimableFilter,
 		limit: number,
@@ -171,11 +176,16 @@ export class LeaseRepository {
 		if (this.isPostgres) {
 			query.setLock('pessimistic_write').setOnLocked('skip_locked');
 		}
-		const rows = await query.getMany();
-		return rows.map((row) => ({
+		query.addSelect(dbStatementStartLiteral(this.isPostgres), 'lockedAt');
+		const { entities, raw } = await query.getRawAndEntities<{ lockedAt: Date | string }>();
+		if (raw.length === 0) return [];
+		const lockedAt = parseDbTime(raw[0].lockedAt);
+		return entities.map((row) => ({
 			key: row.key,
 			data: row.data,
 			failedStartAttempts: row.failedStartAttempts,
+			revokedAt: row.revokedAt,
+			lockedAt,
 		}));
 	}
 
@@ -453,7 +463,7 @@ export class LeaseRepository {
 		return rows.map((row) => row.key);
 	}
 
-	/** Returns the stored data hash and removal mark of each key that has a lease row. */
+	/** Returns the stored data hash, removal mark, holder presence and revoke mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
@@ -464,12 +474,18 @@ export class LeaseRepository {
 		for (const batch of chunk(keys, DIGEST_CHUNK_SIZE)) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.dataHash', 'l.removedAt'])
+				.select(['l.key', 'l.dataHash', 'l.removedAt', 'l.leaseSessionId', 'l.revokedAt'])
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.key IN (:...keys)', { keys: batch })
 				.getMany();
 			for (const row of rows) {
-				digests.push({ key: row.key, dataHash: row.dataHash, removed: row.removedAt !== null });
+				digests.push({
+					key: row.key,
+					dataHash: row.dataHash,
+					removed: row.removedAt !== null,
+					held: row.leaseSessionId !== null,
+					revoked: row.revokedAt !== null,
+				});
 			}
 		}
 		return digests;

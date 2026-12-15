@@ -26,6 +26,7 @@ import type { TypeAvailabilityPolicySnapshot } from '../type-availability-policy
 import {
 	PERSONAL_PROJECT_POLICY,
 	TypeAvailabilityPolicyService,
+	type ComposedTypeVerdict,
 } from '../type-availability-policy.service';
 
 const KIND = 'node-types';
@@ -3381,6 +3382,115 @@ describe('TypeAvailabilityPolicyService', () => {
 			const result = await service.evaluateComposedTypes(KIND, PROJECT_ID, []);
 
 			expect(result).toEqual([]);
+		});
+	});
+
+	describe('availabilityFor', () => {
+		const verdict = (overrides: Partial<ComposedTypeVerdict>): ComposedTypeVerdict => ({
+			name: 'n8n-nodes-base.slack',
+			action: 'allow',
+			scope: 'instance',
+			matchedRuleId: null,
+			optInAvailable: false,
+			...overrides,
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+			delete (loadNodesAndCredentials as { knownCredentials?: unknown }).knownCredentials;
+		});
+
+		it('evaluates every known node type, including synthesized tool variants', async () => {
+			Object.defineProperty(loadNodesAndCredentials, 'knownNodes', {
+				configurable: true,
+				value: {
+					'n8n-nodes-base.slack': { className: 'Slack', sourcePath: '' },
+					'n8n-nodes-base.slackTool': { className: 'Slack', sourcePath: '' },
+				},
+			});
+			const evaluate = vi.spyOn(service, 'evaluateComposedTypes').mockResolvedValue([]);
+
+			await service.availabilityFor(NODE_TYPES_KIND, 'project-1');
+
+			expect(evaluate).toHaveBeenCalledWith(NODE_TYPES_KIND, 'project-1', [
+				'n8n-nodes-base.slack',
+				'n8n-nodes-base.slackTool',
+			]);
+		});
+
+		it('evaluates every known credential type', async () => {
+			Object.defineProperty(loadNodesAndCredentials, 'knownCredentials', {
+				configurable: true,
+				value: {
+					slackApi: { className: 'SlackApi', sourcePath: '' },
+					githubApi: { className: 'GithubApi', sourcePath: '' },
+				},
+			});
+			const evaluate = vi.spyOn(service, 'evaluateComposedTypes').mockResolvedValue([]);
+
+			await service.availabilityFor(CREDENTIAL_TYPES_KIND, 'project-1');
+
+			expect(evaluate).toHaveBeenCalledWith(CREDENTIAL_TYPES_KIND, 'project-1', [
+				'slackApi',
+				'githubApi',
+			]);
+		});
+
+		it('reports an available type without a reason', async () => {
+			vi.spyOn(service, 'evaluateComposedTypes').mockResolvedValue([
+				verdict({ matchedRuleId: 'r1' }),
+			]);
+
+			const result = await service.availabilityFor(NODE_TYPES_KIND, 'project-1');
+
+			expect(result).toStrictEqual([{ name: 'n8n-nodes-base.slack', available: true }]);
+		});
+
+		it('reports the denying scope and rule of an unavailable type', async () => {
+			vi.spyOn(service, 'evaluateComposedTypes').mockResolvedValue([
+				verdict({ action: 'deny', scope: 'project', matchedRuleId: 'r1' }),
+			]);
+
+			const result = await service.availabilityFor(NODE_TYPES_KIND, 'project-1');
+
+			expect(result).toStrictEqual([
+				{ name: 'n8n-nodes-base.slack', available: false, scope: 'project', matchedRuleId: 'r1' },
+			]);
+		});
+
+		it('omits matchedRuleId when the scope default action denied', async () => {
+			vi.spyOn(service, 'evaluateComposedTypes').mockResolvedValue([
+				verdict({ action: 'deny', scope: 'project' }),
+			]);
+
+			const result = await service.availabilityFor(NODE_TYPES_KIND, 'project-1');
+
+			expect(result).toStrictEqual([
+				{ name: 'n8n-nodes-base.slack', available: false, scope: 'project' },
+			]);
+		});
+
+		it('marks an unmet delegation as opt-in available', async () => {
+			vi.spyOn(service, 'evaluateComposedTypes').mockResolvedValue([
+				verdict({
+					action: 'deny',
+					scope: 'instance',
+					matchedRuleId: 'delegate-rule',
+					optInAvailable: true,
+				}),
+			]);
+
+			const result = await service.availabilityFor(NODE_TYPES_KIND, 'project-1');
+
+			expect(result).toStrictEqual([
+				{
+					name: 'n8n-nodes-base.slack',
+					available: false,
+					scope: 'instance',
+					matchedRuleId: 'delegate-rule',
+					optInAvailable: true,
+				},
+			]);
 		});
 	});
 
