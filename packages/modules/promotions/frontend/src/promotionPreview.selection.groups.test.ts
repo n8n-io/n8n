@@ -7,7 +7,7 @@ import {
 	toggleGroup,
 	type SelectionState,
 } from './promotionPreview.selection';
-import { buildPreviewTree } from './promotionPreview.tree';
+import { buildPreviewTree, flattenPreviewTree } from './promotionPreview.tree';
 
 /** The fixture has two credentials that no user can select, so one variant makes them selectable. */
 function graphOf({ selectableCredentials = false } = {}) {
@@ -21,9 +21,13 @@ function graphOf({ selectableCredentials = false } = {}) {
 		),
 	};
 	const graph = buildSelectionGraph(withCredentials, 'promote');
-	const tree = buildPreviewTree(withCredentials, { workflows: 'Workflows', group: (id) => id });
-	const members = (id: string) => tree.find((item) => item.id === id)?.memberKeys ?? [];
-	return { graph, members };
+	const tree = buildPreviewTree(withCredentials, { shared: 'Shared', group: (id) => id });
+	const members = (id: string) =>
+		flattenPreviewTree(tree).find(({ item }) => item.id === id)?.item.memberKeys ?? [];
+	// The workflows of the project, as the project heading toggles them with its dependencies.
+	const workflows = () =>
+		members('section:project:p1').filter((key) => key.startsWith('workflow:'));
+	return { graph, members, workflows };
 }
 
 const state = (...keys: string[]): SelectionState => ({ mode: 'custom', selected: new Set(keys) });
@@ -31,8 +35,8 @@ const state = (...keys: string[]): SelectionState => ({ mode: 'custom', selected
 describe('promotion preview groups', () => {
 	describe('groupCheck', () => {
 		it('should count the included workflows and leave projects and folders out', () => {
-			const { graph, members } = graphOf();
-			const workflows = members('section:workflows');
+			const { graph, workflows: projectWorkflows } = graphOf();
+			const workflows = projectWorkflows();
 
 			expect(workflows.every((key) => key.startsWith('workflow:'))).toBe(true);
 			const none = groupCheck(graph, resolveInclusion(graph, new Set()), workflows);
@@ -49,7 +53,7 @@ describe('promotion preview groups', () => {
 			const { graph, members } = graphOf();
 			const inclusion = resolveInclusion(graph, new Set(['workflow:w1']));
 
-			expect(groupCheck(graph, inclusion, members('group:credential'))).toEqual({
+			expect(groupCheck(graph, inclusion, members('group:credential:project:p1'))).toEqual({
 				state: 'indeterminate',
 				included: 1,
 				total: 2,
@@ -58,8 +62,8 @@ describe('promotion preview groups', () => {
 		});
 
 		it('should not let users toggle a group whose resources are all blocked', () => {
-			const { graph, members } = graphOf();
-			const workflows = members('section:workflows');
+			const { graph, workflows: projectWorkflows } = graphOf();
+			const workflows = projectWorkflows();
 
 			const check = groupCheck(
 				graph,
@@ -74,8 +78,8 @@ describe('promotion preview groups', () => {
 
 	describe('toggleGroup', () => {
 		it('should select every workflow, then clear them all when every one is included', () => {
-			const { graph, members } = graphOf();
-			const workflows = members('section:workflows');
+			const { graph, workflows: projectWorkflows } = graphOf();
+			const workflows = projectWorkflows();
 			const toggle = (current: SelectionState) =>
 				toggleGroup(current, graph, resolveInclusion(graph, current.selected), workflows);
 
@@ -86,8 +90,8 @@ describe('promotion preview groups', () => {
 		});
 
 		it('should select the rest of a partly selected group', () => {
-			const { graph, members } = graphOf();
-			const workflows = members('section:workflows');
+			const { graph, workflows: projectWorkflows } = graphOf();
+			const workflows = projectWorkflows();
 			const current = state('workflow:w2');
 
 			const next = toggleGroup(
@@ -101,8 +105,8 @@ describe('promotion preview groups', () => {
 		});
 
 		it('should not add a blocked workflow', () => {
-			const { graph, members } = graphOf();
-			const workflows = members('section:workflows');
+			const { graph, workflows: projectWorkflows } = graphOf();
+			const workflows = projectWorkflows();
 			const blocked = new Set(['workflow:w2']);
 
 			const next = toggleGroup(
@@ -119,7 +123,7 @@ describe('promotion preview groups', () => {
 
 		it('should keep a credential included while a selected workflow needs it, after the group is cleared', () => {
 			const { graph, members } = graphOf({ selectableCredentials: true });
-			const credentials = members('group:credential');
+			const credentials = members('group:credential:project:p1');
 			const toggle = (current: SelectionState) =>
 				toggleGroup(current, graph, resolveInclusion(graph, current.selected), credentials);
 

@@ -139,7 +139,7 @@ const graph = computed(() =>
 const tree = computed(() =>
 	changes.value
 		? buildPreviewTree(changes.value, {
-				workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
+				shared: i18n.baseText('promotions.preview.tree.section.shared'),
 				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 			})
 		: [],

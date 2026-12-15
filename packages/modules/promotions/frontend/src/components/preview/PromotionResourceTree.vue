@@ -171,6 +171,7 @@ function onToggle(resource: PromotionResource) {
 				<li
 					v-if="item.kind === 'section'"
 					:class="$style.heading"
+					:style="{ '--preview-tree--indent': indent }"
 					data-test-id="promotion-preview-tree-group"
 					:data-group-id="item.id"
 				>
@@ -187,6 +188,7 @@ function onToggle(resource: PromotionResource) {
 						data-test-id="promotion-preview-group-checkbox"
 						@update:model-value="emit('toggleGroup', item.memberKeys ?? [])"
 					/>
+					<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 					<N8nText step="xs" bold color="text-dark" :class="$style.groupLabel">
 						{{ item.label }}
 						<!-- Inside the label, so the total looks like part of the group name. -->
@@ -343,6 +345,8 @@ function onToggle(resource: PromotionResource) {
 	gap: var(--spacing--2xs);
 	min-height: var(--height--sm);
 	padding: 0 var(--spacing--2xs);
+	/* A type group inside a project section lines up with the project's rows. */
+	padding-left: calc(var(--spacing--2xs) + var(--preview-tree--indent, 0) * var(--spacing--xs));
 }
 
 .groupLabel {

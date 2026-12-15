@@ -25,7 +25,7 @@ import { buildPreviewTree } from '../../promotionPreview.tree';
 import PromotionResourceTree from './PromotionResourceTree.vue';
 
 const graph = buildSelectionGraph(billingPreview(), 'promote');
-const tree = buildPreviewTree(billingPreview(), { workflows: 'workflows', group: (id) => id });
+const tree = buildPreviewTree(billingPreview(), { shared: 'shared', group: (id) => id });
 const renderComponent = createComponentRenderer(PromotionResourceTree);
 
 function render(selectedKeys: string[]) {
@@ -161,7 +161,7 @@ describe('PromotionResourceTree', () => {
 		const { getByTestId, findByTestId } = renderComponent({
 			pinia: createTestingPinia(),
 			props: {
-				tree: buildPreviewTree(preview, { workflows: 'workflows', group: (id) => id }),
+				tree: buildPreviewTree(preview, { shared: 'shared', group: (id) => id }),
 				graph: movedGraph,
 				selected: new Set<string>(),
 				inclusion: resolveInclusion(movedGraph, new Set()),
@@ -197,7 +197,7 @@ describe('PromotionResourceTree', () => {
 		const { getByTestId, findByTestId } = renderComponent({
 			pinia: createTestingPinia(),
 			props: {
-				tree: buildPreviewTree(preview, { workflows: 'workflows', group: (id) => id }),
+				tree: buildPreviewTree(preview, { shared: 'shared', group: (id) => id }),
 				graph: movedGraph,
 				selected: new Set<string>(),
 				inclusion: resolveInclusion(movedGraph, new Set()),
@@ -418,7 +418,7 @@ describe('PromotionResourceTree', () => {
 					},
 				},
 				props: {
-					tree: buildPreviewTree(preview, { workflows: 'workflows', group: (id) => id }),
+					tree: buildPreviewTree(preview, { shared: 'shared', group: (id) => id }),
 					graph: movedGraph,
 					selected,
 					inclusion: resolveInclusion(movedGraph, selected),
@@ -552,25 +552,37 @@ describe('PromotionResourceTree', () => {
 			const { getAllByTestId } = render(['workflow:w1']);
 
 			expect(
-				group(getAllByTestId, 'section:workflows').getByTestId('promotion-preview-group-total'),
-			).toHaveTextContent('(4)');
+				group(getAllByTestId, 'section:project:p1').getByTestId('promotion-preview-group-total'),
+			).toHaveTextContent('(7)');
 			expect(
-				group(getAllByTestId, 'group:credential').getByTestId('promotion-preview-group-total'),
+				group(getAllByTestId, 'group:credential:project:p1').getByTestId(
+					'promotion-preview-group-total',
+				),
 			).toHaveTextContent('(2)');
 			expect(
-				group(getAllByTestId, 'section:workflows').queryByText(/of \d+ selected/),
+				group(getAllByTestId, 'section:project:p1').queryByText(/of \d+ selected/),
 			).not.toBeInTheDocument();
 		});
 
-		it('should send the workflows of the group when users click its checkbox', async () => {
+		it('should send the resources of the project when users click its heading checkbox', async () => {
 			const { getAllByTestId, emitted } = render([]);
 
 			await userEvent.click(
-				group(getAllByTestId, 'section:workflows').getByTestId('promotion-preview-group-checkbox'),
+				group(getAllByTestId, 'section:project:p1').getByTestId('promotion-preview-group-checkbox'),
 			);
 
 			expect(emitted().toggleGroup).toEqual([
-				[['workflow:w1', 'workflow:w2', 'workflow:w3', 'workflow:w4']],
+				[
+					[
+						'workflow:w1',
+						'workflow:w2',
+						'workflow:w3',
+						'workflow:w4',
+						'dataTable:t1',
+						'credential:c1',
+						'credential:c2',
+					],
+				],
 			]);
 		});
 

@@ -1,8 +1,13 @@
 import { billingPreview, resource } from './__tests__/preview.fixtures';
 import { buildSelectionGraph } from './promotionPreview.selection';
-import { buildPreviewTree, cardOrder, type PreviewTreeItem } from './promotionPreview.tree';
+import {
+	buildPreviewTree,
+	cardOrder,
+	flattenPreviewTree,
+	type PreviewTreeItem,
+} from './promotionPreview.tree';
 
-const labels = { workflows: 'workflows', group: (id: string) => id };
+const labels = { shared: 'shared', group: (id: string) => id };
 const tree = buildPreviewTree(billingPreview(), labels);
 
 type Outline = string | { [id: string]: Outline[] };
@@ -10,24 +15,24 @@ const outline = (items: PreviewTreeItem[]): Outline[] =>
 	items.map((item) => (item.children ? { [item.id]: outline(item.children) } : item.id));
 
 describe('promotion preview tree', () => {
-	it('should place workflows in their project and folders, and each dependency once under its type', () => {
+	it('should group each project with its folders, workflows and dependencies, and put the rest last', () => {
 		expect(outline(tree)).toEqual([
 			{
-				'section:workflows': [
-					{
-						'project:p1': [
-							{ 'folder:f1': ['workflow:w1', 'workflow:w2'] },
-							{ 'folder:f2': ['workflow:w3'] },
-							'workflow:w4',
-						],
-					},
+				'section:project:p1': [
+					{ 'folder:f1': ['workflow:w1', 'workflow:w2'] },
+					{ 'folder:f2': ['workflow:w3'] },
+					'workflow:w4',
+					{ 'group:credential:project:p1': ['credential:c2', 'credential:c1'] },
+					{ 'group:dataTable:project:p1': ['dataTable:t1'] },
 				],
 			},
-			{ 'group:subWorkflow': ['workflow:w9'] },
-			{ 'group:credential': ['credential:c2', 'credential:c1'] },
-			{ 'group:variable': ['variable:global:API_URL'] },
-			{ 'group:dataTable': ['dataTable:t1'] },
-			{ 'group:tag': ['tag:g1'] },
+			{
+				'section:shared': [
+					{ 'group:subWorkflow': ['workflow:w9'] },
+					{ 'group:variable': ['variable:global:API_URL'] },
+					{ 'group:tag': ['tag:g1'] },
+				],
+			},
 		]);
 	});
 
@@ -40,13 +45,30 @@ describe('promotion preview tree', () => {
 			'workflow:w2',
 			'workflow:w3',
 			'workflow:w4',
-			'workflow:w9',
 			'credential:c2',
 			'credential:c1',
-			'variable:global:API_URL',
 			'dataTable:t1',
+			'workflow:w9',
+			'variable:global:API_URL',
 			'tag:g1',
 		]);
+	});
+
+	it('should indent the rows of a section below its heading', () => {
+		const indents = Object.fromEntries(
+			flattenPreviewTree(tree).map(({ item, indent }) => [item.id, indent]),
+		);
+
+		expect(indents).toMatchObject({
+			'section:project:p1': 0,
+			'folder:f1': 1,
+			'workflow:w1': 2,
+			'group:credential:project:p1': 1,
+			'credential:c1': 1,
+			'section:shared': 0,
+			'group:tag': 1,
+			'tag:g1': 1,
+		});
 	});
 
 	describe('a project without workflows', () => {
@@ -65,29 +87,30 @@ describe('promotion preview tree', () => {
 			selectable: true,
 		});
 
-		it('should show the project as its own row and not under "Workflows"', () => {
+		it('should show the changed project as the first row of its section', () => {
 			expect(outline(buildPreviewTree({ resources: [project, crmKey] }, labels))).toEqual([
-				'project:p1',
-				{ 'group:credential': ['credential:c1'] },
+				{
+					'section:project:p1': [
+						'project:p1',
+						{ 'group:credential:project:p1': ['credential:c1'] },
+					],
+				},
 			]);
-		});
-
-		it('should keep the folders below the project row', () => {
 			expect(outline(buildPreviewTree({ resources: [project, folder] }, labels))).toEqual([
-				{ 'project:p1': ['folder:f1'] },
+				{ 'section:project:p1': ['project:p1', 'folder:f1'] },
 			]);
 		});
 
-		it('should leave out an unchanged project that holds nothing to show', () => {
+		it('should give an unchanged project only a section heading', () => {
 			const unchanged = { ...project, change: 'unchanged' as const };
 			const unchangedFolder = { ...folder, change: 'unchanged' as const };
 
 			expect(
 				outline(buildPreviewTree({ resources: [unchanged, unchangedFolder, crmKey] }, labels)),
-			).toEqual([{ 'group:credential': ['credential:c1'] }]);
-			// A changed folder keeps its unchanged project as the parent row.
+			).toEqual([{ 'section:project:p1': [{ 'group:credential:project:p1': ['credential:c1'] }] }]);
+			// The section heading names the unchanged project, so it gets no row of its own.
 			expect(outline(buildPreviewTree({ resources: [unchanged, folder] }, labels))).toEqual([
-				{ 'project:p1': ['folder:f1'] },
+				{ 'section:project:p1': ['folder:f1'] },
 			]);
 		});
 

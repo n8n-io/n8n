@@ -12778,7 +12778,7 @@
 	"promotions.preview.tree.selectAll": "Select all",
 	"promotions.preview.tree.required": "Required",
 	"promotions.preview.tree.requiredBy": "Required by {names}",
-	"promotions.preview.tree.section.workflows": "Workflows",
+	"promotions.preview.tree.section.shared": "Shared",
 	"promotions.preview.tree.group.select": "Select {group}",
 	"promotions.preview.tree.group.credential": "Credentials",
 	"promotions.preview.tree.group.dataTable": "Data tables",

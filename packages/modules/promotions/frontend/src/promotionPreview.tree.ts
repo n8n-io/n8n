@@ -4,10 +4,10 @@ import type { IconName } from '@n8n/design-system';
 import type { ResourceKey } from './promotionPreview.selection';
 
 /**
- * The resource tree of the promotion preview pages. Projects, folders and workflows follow the
- * project hierarchy: under the heading "Workflows" when the project has workflows, and as a plain
- * project row when it has none. Dependencies are grouped by type and appear once, however many
- * workflows use them.
+ * The resource tree of the promotion preview pages. Each project is a section: its own change,
+ * its folders and workflows, then its dependencies by type. Resources outside every project, such
+ * as global variables, tags and sub-workflows of other projects, share one last section.
+ * Each resource appears once, however many workflows use it.
  */
 
 export type PreviewTreeGroup = 'credential' | 'dataTable' | 'variable' | 'tag' | 'subWorkflow';
@@ -17,11 +17,19 @@ export type PreviewTreeItem = {
 	id: string;
 	label: string;
 	icon?: IconName;
-	/** A section heading groups resources: workflows by project and folder, the others by type. */
+	/** A section heading groups resources: by project, and inside a project by type. */
 	kind: 'section' | 'resource';
 	children?: PreviewTreeItem[];
-	/** A section counts these resources: workflows only in "Workflows", never projects or folders. */
+	/** A section counts and toggles these resources. Projects and folders are left out. */
 	memberKeys?: ResourceKey[];
+	/** The rows of a project section indent below its heading. */
+	indentChildren?: boolean;
+};
+
+export type PreviewTreeLabels = {
+	/** The last section, for resources outside every project. */
+	shared: string;
+	group: (group: PreviewTreeGroup) => string;
 };
 
 /**
@@ -124,48 +132,122 @@ function changedWithParents(resources: PromotionResource[]): PromotionResource[]
 	return resources.filter(({ key }) => kept.has(key));
 }
 
+/** The project that holds the resource, or `null` when it belongs to none. */
+function projectKeyOf(
+	resource: PromotionResource,
+	byKey: ReadonlyMap<ResourceKey, PromotionResource>,
+): ResourceKey | null {
+	const seen = new Set<ResourceKey>();
+	let current: PromotionResource | undefined = resource;
+	while (current && !seen.has(current.key)) {
+		if (current.type === 'project') return current.key;
+		seen.add(current.key);
+		current = current.parentKey === null ? undefined : byKey.get(current.parentKey);
+	}
+	return null;
+}
+
+/**
+ * A section heading counts and toggles the resources a user picks. Projects and folders follow the
+ * resources inside them, so they are left out.
+ */
+const memberKeysOf = (members: PromotionResource[]) =>
+	members.filter((resource) => !isContainer(resource)).map(({ key }) => key);
+
+/** The dependencies of a section, one group for each type. */
+function typeGroups(
+	members: PromotionResource[],
+	idSuffix: string,
+	labels: PreviewTreeLabels,
+): PreviewTreeItem[] {
+	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
+	for (const resource of members) {
+		const group = groupOf(resource);
+		if (group === null) continue;
+		groups.set(group, [...(groups.get(group) ?? []), resource]);
+	}
+	return GROUP_ORDER.flatMap((group) => {
+		const resources = groups.get(group);
+		if (!resources) return [];
+		return [
+			{
+				id: `group:${group}${idSuffix}`,
+				label: labels.group(group),
+				kind: 'section' as const,
+				children: [...resources].sort(byFolderThenName).map((resource) => toItem(resource)),
+				memberKeys: resources.map(({ key }) => key),
+			},
+		];
+	});
+}
+
+/** The folders and workflows of a section, nested as in the project. */
+function hierarchyOf(members: PromotionResource[]): PreviewTreeItem[] {
+	const hierarchy = members.filter((resource) => groupOf(resource) === null);
+	// Without a workflow, an unchanged folder holds nothing to show, so only changed ones and their
+	// parents stay.
+	return hierarchyItems(
+		hierarchy.some(({ type }) => type === 'workflow') ? hierarchy : changedWithParents(hierarchy),
+	);
+}
+
+function projectSection(
+	project: PromotionResource,
+	members: PromotionResource[],
+	labels: PreviewTreeLabels,
+): PreviewTreeItem | undefined {
+	// The project's own change is the first row, so it gets a card and its own checkbox.
+	const own = project.change === 'unchanged' ? [] : [toItem(project)];
+	const children = [
+		...own,
+		...hierarchyOf(members),
+		...typeGroups(members, `:${project.key}`, labels),
+	];
+	if (children.length === 0) return undefined;
+	return {
+		id: `section:${project.key}`,
+		label: project.name,
+		icon: resourceIcon('project'),
+		kind: 'section',
+		children,
+		memberKeys: memberKeysOf(members),
+		indentChildren: true,
+	};
+}
+
 export function buildPreviewTree(
 	preview: Pick<PromotionPreview, 'resources'>,
-	labels: { workflows: string; group: (group: PreviewTreeGroup) => string },
+	labels: PreviewTreeLabels,
 ): PreviewTreeItem[] {
-	const hierarchy: PromotionResource[] = [];
-	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
+	const byKey = new Map(preview.resources.map((resource) => [resource.key, resource]));
+	const projects = preview.resources
+		.filter(({ type }) => type === 'project')
+		.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+
+	const members = new Map<ResourceKey | null, PromotionResource[]>();
 	for (const resource of preview.resources) {
-		const group = groupOf(resource);
-		if (group === null) hierarchy.push(resource);
-		else {
-			const members = groups.get(group) ?? [];
-			members.push(resource);
-			groups.set(group, members);
-		}
+		if (resource.type === 'project') continue;
+		// A sub-workflow of another project is listed only as a reference, so it is shared.
+		const projectKey = groupOf(resource) === 'subWorkflow' ? null : projectKeyOf(resource, byKey);
+		members.set(projectKey, [...(members.get(projectKey) ?? []), resource]);
 	}
 
-	const sections: PreviewTreeItem[] = [];
-	if (hierarchy.some(({ type }) => type === 'workflow')) {
-		sections.push({
-			id: 'section:workflows',
-			label: labels.workflows,
-			kind: 'section',
-			children: hierarchyItems(hierarchy),
-			memberKeys: hierarchy.filter(({ type }) => type === 'workflow').map(({ key }) => key),
-		});
-	} else {
-		// Without a workflow the project is not a list of workflows. Its own row stands at the top,
-		// with the folders below it, so a project or a credential promote does not read "Workflows".
-		// An unchanged project or folder then holds nothing to show, so only changed ones and their
-		// parents stay.
-		sections.push(...hierarchyItems(changedWithParents(hierarchy)));
-	}
+	const sections = projects.flatMap((project) => {
+		const section = projectSection(project, members.get(project.key) ?? [], labels);
+		return section ? [section] : [];
+	});
 
-	for (const group of GROUP_ORDER) {
-		const members = groups.get(group);
-		if (!members) continue;
+	const shared = members.get(null) ?? [];
+	const sharedChildren = [...hierarchyOf(shared), ...typeGroups(shared, '', labels)];
+	if (sharedChildren.length > 0) {
 		sections.push({
-			id: `group:${group}`,
-			label: labels.group(group),
+			id: 'section:shared',
+			label: labels.shared,
+			icon: 'globe',
 			kind: 'section',
-			children: [...members].sort(byFolderThenName).map((resource) => toItem(resource)),
-			memberKeys: members.map(({ key }) => key),
+			children: sharedChildren,
+			memberKeys: memberKeysOf(shared),
+			indentChildren: true,
 		});
 	}
 	return sections;
@@ -199,7 +281,10 @@ export function flattenPreviewTree(
 	return items.flatMap((item) => [
 		{ item, indent },
 		...(item.children
-			? flattenPreviewTree(item.children, item.kind === 'resource' ? indent + 1 : indent)
+			? flattenPreviewTree(
+					item.children,
+					item.kind === 'resource' || item.indentChildren ? indent + 1 : indent,
+				)
 			: []),
 	]);
 }

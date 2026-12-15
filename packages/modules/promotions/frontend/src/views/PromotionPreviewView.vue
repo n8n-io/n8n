@@ -213,7 +213,7 @@ watch(title, (value) => documentTitle.set(value), { immediate: true });
 const tree = computed(() =>
 	preview.value
 		? buildPreviewTree(preview.value, {
-				workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
+				shared: i18n.baseText('promotions.preview.tree.section.shared'),
 				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 			})
 		: [],
