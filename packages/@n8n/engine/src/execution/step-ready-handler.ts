@@ -461,7 +461,7 @@ export class StepReadyHandler {
 					throw new StepInvariantError(
 						execution,
 						step,
-						`continues with action ${position} of round ${earlier}, which is of an unknown kind or shape`,
+						`continues with action ${position} of round ${earlier}, which is of an unknown shape`,
 					);
 				}
 				const spawned = spawnedByAction.get(`${earlier}:${position}`);
@@ -583,22 +583,17 @@ export class StepReadyHandler {
 		step: SpawnedStepRecord,
 		execution: ExecutionRecord,
 	): Promise<StepInputs> {
-		const where = `action ${step.position} of round ${step.round} of step ${step.declaringStepId}`;
 		const [stored, declaringStep] = await Promise.all([
 			this.stepStore.loadAction(step.declaringStepId, step.round, step.position),
 			this.stepStore.loadStep(step.declaringStepId),
 		]);
 		if (stored === null) {
-			throw new StepInvariantError(execution, step, `reads ${where}, which does not exist`);
+			throw new StepInvariantError(execution, step, 'reads an action that does not exist');
 		}
 
 		const declaration = actionDeclaration(stored);
 		if (!declaration) {
-			throw new StepInvariantError(
-				execution,
-				step,
-				`reads ${where}, which is of an unknown kind or shape`,
-			);
+			throw new StepInvariantError(execution, step, 'reads an action of an unknown shape');
 		}
 
 		const declaringInputs = await this.gatherInputs(execution, declaringStep);
@@ -608,7 +603,7 @@ export class StepReadyHandler {
 			throw new StepInvariantError(
 				execution,
 				step,
-				`reads ${where}, whose input slot ${slot} of the declaring step has no item ${itemIndex}`,
+				`reads input item ${itemIndex} of slot ${slot}, which the declaring step does not have`,
 			);
 		}
 

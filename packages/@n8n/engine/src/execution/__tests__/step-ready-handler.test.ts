@@ -2078,7 +2078,7 @@ describe('StepReadyHandler continuations', () => {
 					.fn()
 					.mockResolvedValue([{ ...rounds[0], actions: [toolA, { nodeId: 'tool-b' }] }, rounds[1]]),
 			},
-			'step step-a of node "A" continues with action 1 of round 0, which is of an unknown kind or shape',
+			'step step-a of node "A" continues with action 1 of round 0, which is of an unknown shape',
 		],
 		[
 			'a completed spawned step has no outputs',
@@ -2377,15 +2377,11 @@ describe('StepReadyHandler spawned steps', () => {
 	});
 
 	it.each<[string, Parameters<typeof setup>[0], string]>([
-		[
-			'its round does not exist',
-			{ actions: null },
-			'reads action 1 of round 0 of step step-a, which does not exist',
-		],
+		['its round does not exist', { actions: null }, 'reads an action that does not exist'],
 		[
 			'its action does not exist',
 			{ step: { ...spawnedStep, position: 2 } },
-			'reads action 2 of round 0 of step step-a, which does not exist',
+			'reads an action that does not exist',
 		],
 		[
 			'the inputs of its action are of an unknown kind',
@@ -2395,7 +2391,7 @@ describe('StepReadyHandler spawned steps', () => {
 					{ nodeId: 'b', inputs: { kind: 'unknown', slot: 0, itemIndex: 1 } },
 				],
 			},
-			'which is of an unknown kind or shape',
+			'reads an action of an unknown shape',
 		],
 		...[-1, 1.5, '0'].map((slot): [string, Parameters<typeof setup>[0], string] => [
 			`the slot of its input is ${JSON.stringify(slot)}`,
@@ -2405,7 +2401,7 @@ describe('StepReadyHandler spawned steps', () => {
 					{ nodeId: 'b', inputs: { kind: 'inputItem', slot, itemIndex: 0 } },
 				],
 			},
-			'which is of an unknown kind or shape',
+			'reads an action of an unknown shape',
 		]),
 		...[-1, 1.5, null].map((itemIndex): [string, Parameters<typeof setup>[0], string] => [
 			`the item index of its input is ${JSON.stringify(itemIndex)}`,
@@ -2415,12 +2411,12 @@ describe('StepReadyHandler spawned steps', () => {
 					{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex } },
 				],
 			},
-			'which is of an unknown kind or shape',
+			'reads an action of an unknown shape',
 		]),
 		[
 			'its action names no node',
 			{ actions: [round.actions[0], { inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 } }] },
-			'which is of an unknown kind or shape',
+			'reads an action of an unknown shape',
 		],
 		[
 			'the declaring step has no such input slot',
@@ -2434,17 +2430,17 @@ describe('StepReadyHandler spawned steps', () => {
 					},
 				],
 			},
-			'reads action 1 of round 0 of step step-a, whose input slot 1 of the declaring step has no item 0',
+			'reads input item 0 of slot 1, which the declaring step does not have',
 		],
 		[
 			'the input slot of the declaring step is not a list',
 			{ predecessors: [{ ...triggerRow, outputs: [{ json: { n: 0 } }] }] },
-			'whose input slot 0 of the declaring step has no item 1',
+			'reads input item 1 of slot 0, which the declaring step does not have',
 		],
 		[
 			'the input slot of the declaring step has no such item',
 			{ predecessors: [{ ...triggerRow, outputs: [[{ json: { n: 0 } }]] }] },
-			'whose input slot 0 of the declaring step has no item 1',
+			'reads input item 1 of slot 0, which the declaring step does not have',
 		],
 		[
 			'its target node is not in the graph',
