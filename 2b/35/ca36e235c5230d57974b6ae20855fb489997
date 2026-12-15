@@ -1,0 +1,524 @@
+.agents/skills/design-system/SKILL.md
+  h_f8b427917eda26 2,5
+.agents/skills/design-system/scripts/docs.mjs
+  h_f8b427917eda26 13
+.claude/plugins/n8n/skills/design-system
+  h_f8b427917eda26 1
+package.json
+  h_f8b427917eda26 33
+packages/frontend/@n8n/design-system-docs/README.md
+  h_f8b427917eda26 1,3,7-13,17-23,29-31,34-37,39
+packages/frontend/@n8n/design-system-docs/astro.config.ts
+  h_f8b427917eda26 2,4-12,20-91,93-102,106-145
+packages/frontend/@n8n/design-system-docs/biome.jsonc
+  h_f8b427917eda26 2-6
+packages/frontend/@n8n/design-system-docs/oxlint.config.mts
+  h_f8b427917eda26 1-15
+packages/frontend/@n8n/design-system-docs/package.json
+  h_f8b427917eda26 2,6,8,15-19,22,29-30,34-39,41-53
+packages/frontend/@n8n/design-system-docs/scripts/docs.ts
+  h_f8b427917eda26 11-13,15,19-20,25-27,29-31,33-34,36-39,44-55,59
+packages/frontend/@n8n/design-system-docs/src/components/demos/Alert/AlertDemo.vue
+  h_f8b427917eda26 6-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemo.vue
+  h_f8b427917eda26 9-10,15-25
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemoContent.vue
+  h_f8b427917eda26 10,15-32,37-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemoDestructive.vue
+  h_f8b427917eda26 9-10,15-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemoLoading.vue
+  h_f8b427917eda26 11,15-19,24-35
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleDataRedaction.vue
+  h_f8b427917eda26 12,17-21,25-30,34,38,43-77,82-87,91-93
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleDeleteWorkflow.vue
+  h_f8b427917eda26 2-3,6-15,25,30-32,36-40,45-79,84-91,95-97
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleRevokeApiKey.vue
+  h_f8b427917eda26 11,15-19,24-44,49-54,58-60
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleTopUp.vue
+  h_f8b427917eda26 10,15-32,37-39,43-45
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemo.vue
+  h_f8b427917eda26 6
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemoSizes.vue
+  h_f8b427917eda26 9-15
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarExampleApiKeyOwner.vue
+  h_f8b427917eda26 5-25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemo.vue
+  h_f8b427917eda26 2,6-10,15-18
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemoLabel.vue
+  h_f8b427917eda26 2,6-11,16-19
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemoNew.vue
+  h_f8b427917eda26 2,6-9,14-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemoStatus.vue
+  h_f8b427917eda26 2,6-17,22-25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeExampleCredentialCard.vue
+  h_f8b427917eda26 2,6-13,18-19,23-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeExampleMenu.vue
+  h_f8b427917eda26 2-3,6-10,13,17,22-31,35,38-45,49
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeExamplePublication.vue
+  h_f8b427917eda26 2,5-7,12-25,30-39,43-47,49-54,56-58,62
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemo.vue
+  h_f8b427917eda26 8,13-16,21-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoIconOnly.vue
+  h_f8b427917eda26 6
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoLink.vue
+  h_f8b427917eda26 2,6
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoLoading.vue
+  h_f8b427917eda26 6
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoSizes.vue
+  h_f8b427917eda26 2,6-12,17-20
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoTrigger.vue
+  h_f8b427917eda26 3-8,10-13,18-23,25-37,42-45,49
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoVariants.vue
+  h_f8b427917eda26 2,6-12,17-20
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoWithIcon.vue
+  h_f8b427917eda26 6
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleDateFilter.vue
+  h_f8b427917eda26 2,6-24,29-34,38-40,44-48,52-56
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleDeleteRole.vue
+  h_f8b427917eda26 2,6-19,24-26,30-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleProjectHeader.vue
+  h_f8b427917eda26 2,6-21,27-34,38-43,47-51,55-58,62-65,69-72
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemo.vue
+  h_f8b427917eda26 2,6-8
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoAction.vue
+  h_f8b427917eda26 2,6-11,16-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoAlert.vue
+  h_f8b427917eda26 2-3,9-28,33-37,42
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoDefault.vue
+  h_f8b427917eda26 2-3,9,14-34,39-40,45
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExampleMigrateResult.vue
+  h_f8b427917eda26 2,6-11,16-20
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExamplePublishIssues.vue
+  h_f8b427917eda26 2,6-12,17-18,22-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExampleStaleFields.vue
+  h_f8b427917eda26 2,6-11,16-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemo.vue
+  h_f8b427917eda26 6-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoHeaderFooter.vue
+  h_f8b427917eda26 2,6-11,13-22,27-29,33,38-40,44,48-51
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleWorker.vue
+  h_f8b427917eda26 16-18
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemo.vue
+  h_f8b427917eda26 9-13
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoDisabled.vue
+  h_f8b427917eda26 2,6-14,19-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoLabel.vue
+  h_f8b427917eda26 2-3,10-15,20-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoMultipleOptions.vue
+  h_f8b427917eda26 2-3,6-8,13-26,31-33,37-38
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoNoLabel.vue
+  h_f8b427917eda26 2-3,6-7,12-21,26-27,31-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoSelectAll.vue
+  h_f8b427917eda26 2-3,6-8,16,21-39,44-46,50-51,55-58
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEula.vue
+  h_f8b427917eda26 2-3,9-30,35-36,40-43,47-49
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEventSelection.vue
+  h_f8b427917eda26 2-3,6-12,15,17,22,27-47,52-53,57-60,64-69
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleShowArchived.vue
+  h_f8b427917eda26 2-3,8-9,14-24,29-30,34-37
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemo.vue
+  h_f8b427917eda26 2,11-16,21-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemoCollapse.vue
+  h_f8b427917eda26 2,5-6,10-16,21-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemoCopy.vue
+  h_f8b427917eda26 2-3,5,10,15-24,29-32,35
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemoLanguages.vue
+  h_f8b427917eda26 2,4,8-10,15-18,21
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockExampleChat.vue
+  h_f8b427917eda26 2,12-17,22-25,28
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockExampleToolData.vue
+  h_f8b427917eda26 2,5-13,18-21,26-29,32
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockExampleWebhook.vue
+  h_f8b427917eda26 2,4-9,13-26,31-34,38-40,43
+packages/frontend/@n8n/design-system-docs/src/components/demos/Collapsible/CollapsibleDemo.vue
+  h_f8b427917eda26 9-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/Collapsible/CollapsibleDemoActions.vue
+  h_f8b427917eda26 31-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Collapsible/CollapsibleExampleWebhookInstructions.vue
+  h_f8b427917eda26 12-16
+packages/frontend/@n8n/design-system-docs/src/components/demos/Combobox/ComboboxDemo.vue
+  h_f8b427917eda26 7-9,14-19
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuDemo.vue
+  h_f8b427917eda26 6-8,12,17-24,29-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuDemoAdditionalActions.vue
+  h_f8b427917eda26 2,4-14,19-33,40-41,45,49-64,69-106,111-118,122-124,128-134,138-147,152-153,157-160,164-165
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuDemoNested.vue
+  h_f8b427917eda26 2,5-26,31-35,40-44
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuExampleCanvasNode.vue
+  h_f8b427917eda26 2,5-79,84-95,100-108,112-116,120,124,128-136,140-142
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemo.vue
+  h_f8b427917eda26 4-8,15-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoForm.vue
+  h_f8b427917eda26 4-9,17-18,23,28-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoPaginated.vue
+  h_f8b427917eda26 4-12,25,30-31,36-66,71-73,77-81,85-88
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoStacked.vue
+  h_f8b427917eda26 2,4-13,17-18,22,27-28,33-73,78-80,84,88-90
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoTabs.vue
+  h_f8b427917eda26 2-3,6,9-11,16-30,35-36,39
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogExampleAbout.vue
+  h_f8b427917eda26 4-9,15-17,22-40
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogExampleChannels.vue
+  h_f8b427917eda26 4-14,20-37,49,54-55,60-61,66-114,119-121,125-129,133-136,140-143
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogExampleConfirmPassword.vue
+  h_f8b427917eda26 4-10,19-20,25-26,31-32,37-65
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemo.vue
+  h_f8b427917eda26 2-3,5-56,60-67,72-81
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoActions.vue
+  h_f8b427917eda26 2,5-18,23-35,40,44-51,53-59
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoSearchable.vue
+  h_f8b427917eda26 6-10,15-16,20-23,27,32-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoSelection.vue
+  h_f8b427917eda26 2-3,6-10,12,14-26,30,34-38,43-45
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleChatHistory.vue
+  h_f8b427917eda26 2-3,5,8-12,15,18-26,32,37-96,102-110,114-122,126-130,134,138-140,142-144,146-148,152-155,159-164
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleWorkflow.vue
+  h_f8b427917eda26 2-8,10-55,59-84,90-100,104-110,114-118,122-124,128-131,135-137,141,145-148
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleWorkflowCard.vue
+  h_f8b427917eda26 2-9,12-18,22-42,47-78,84-91,95-98,102-103,107-111,115-121,125,129-135,139
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoDialog.vue
+  h_f8b427917eda26 4-11,15-17,21-23,36-37,42-43,48-49,54-57,62,67-109,114-115,119-121,125,129-131
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoLong.vue
+  h_f8b427917eda26 11-13,18-58,63-67,71-73,77-79,83-87
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoSettings.vue
+  h_f8b427917eda26 10-34,39-42
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoValidation.vue
+  h_f8b427917eda26 11-13,18-30,35-78,83-87,91
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemo.vue
+  h_f8b427917eda26 2,6-16,21-22,26-29
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemoInteractive.vue
+  h_f8b427917eda26 2,6-22,27-28,32-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemoPreview.vue
+  h_f8b427917eda26 2,5-8,13-37,42-46,50-54,58-63,65-67,69-73,77-79
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemoSides.vue
+  h_f8b427917eda26 2,4,8-17,22-24,28-29
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardExampleDocumentation.vue
+  h_f8b427917eda26 2,6-34,39-45,50,54-56
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardExampleMemory.vue
+  h_f8b427917eda26 2,5-15,20-46,51-58,62-66,70-71,75-76,80,84-86
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardExampleTokenUsage.vue
+  h_f8b427917eda26 2-3,8-11,15,20-51,56-68,73-74,78-81,85-89,93,97-99
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemo.vue
+  h_f8b427917eda26 2-3,5,9-36,41-42,45-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoControlGroup.vue
+  h_f8b427917eda26 2-3,9,14-51,56-58,61-65
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoFamiliarActions.vue
+  h_f8b427917eda26 8-30,35-38
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoLabelledAlternative.vue
+  h_f8b427917eda26 6
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoLink.vue
+  h_f8b427917eda26 6-14,19-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoSizes.vue
+  h_f8b427917eda26 6-19,24-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoStates.vue
+  h_f8b427917eda26 6-20,25-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoTooltip.vue
+  h_f8b427917eda26 6-8
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleDismiss.vue
+  h_f8b427917eda26 9,14,19-31,36-42,46
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleMoreActions.vue
+  h_f8b427917eda26 2,5-22,27-39,44-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemo.vue
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoColor.vue
+  h_f8b427917eda26 5-9,13-18,23-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoIconsOnly.vue
+  h_f8b427917eda26 9-15
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoNameInput.vue
+  h_f8b427917eda26 10-18,23-27,31
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoReadOnly.vue
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleAgentHeader.vue
+  h_f8b427917eda26 10-19,24-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleProjectSettings.vue
+  h_f8b427917eda26 5-9,15-27,32-36,40-45,49-51,55
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleSuggestedPrompts.vue
+  h_f8b427917eda26 6-7,13-14,19,24,29,34-57,62-66,70-72,76,80
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemo.vue
+  h_f8b427917eda26 9-12
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoAddons.vue
+  h_f8b427917eda26 2-3,5,9-18,23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoPassword.vue
+  h_f8b427917eda26 9-17,22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoSearch.vue
+  h_f8b427917eda26 9-20,25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoSizes.vue
+  h_f8b427917eda26 8-16,21-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoStates.vue
+  h_f8b427917eda26 8,13-32,37-40
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoTextarea.vue
+  h_f8b427917eda26 12-31,36-39
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputExampleChangePassword.vue
+  h_f8b427917eda26 10,14-16,21-40,45-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputExampleSignin.vue
+  h_f8b427917eda26 2-3,5-6,10-37,42-43,45-52,54-58
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputExampleVersionForm.vue
+  h_f8b427917eda26 2-3,8-9,13-37,42-45,49-51
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemo.vue
+  h_f8b427917eda26 9-19,24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemoControlled.vue
+  h_f8b427917eda26 58,65
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleCoachmark.vue
+  h_f8b427917eda26 20-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleExecutionsFilter.vue
+  h_f8b427917eda26 3,6-8,12-16,50,54
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleStickyColor.vue
+  h_f8b427917eda26 18-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemo.vue
+  h_f8b427917eda26 2-3,5,9-13
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoDefault.vue
+  h_f8b427917eda26 2,6-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoOrientation.vue
+  h_f8b427917eda26 2-3,5-6,10-16,21-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoSingleOption.vue
+  h_f8b427917eda26 2-3,5,9-25,30-32,36-37
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleAddDataTable.vue
+  h_f8b427917eda26 2-3,5,9-24,29-30,34-37,41-43
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleApiKeyScopes.vue
+  h_f8b427917eda26 2-3,5,8-22,27-41,46-49,53-57,61-62
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleDeleteFolder.vue
+  h_f8b427917eda26 2-3,5-6,10-35,40-41,45-48,52-55
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemo.vue
+  h_f8b427917eda26 2,6-10,15-20,23-24,27
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoEdgeFade.vue
+  h_f8b427917eda26 2,4,8-30,35-38,41-43,46-48,51,54-57,60
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoScrollToBottom.vue
+  h_f8b427917eda26 2-3,7-12,17-19,24,29-39,44-48,51-53,56-62,65-67
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoType.vue
+  h_f8b427917eda26 2,4,8-17,22-25,28-30,33-35,38-41,44
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleMetricStrip.vue
+  h_f8b427917eda26 2,5-11,16-29,34-37,40-42,45-51
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExamplePullModal.vue
+  h_f8b427917eda26 2,5-12,17-33,38-47,50-55,58-60,63-65
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleSettingsSidebar.vue
+  h_f8b427917eda26 2,5-20,25-35,40-46,49-52,55-56,59-61,64,67-71,75
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoControls.vue
+  h_f8b427917eda26 2-3,5-6,9-11,15-17,20,27-30,35-45,47-58,60-68,73-80,84-86,90-91,95-101
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoNoResults.vue
+  h_f8b427917eda26 2,6-18,20-32,37-40,44-46,50-57
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoSearchOnly.vue
+  h_f8b427917eda26 2-3,6-8,17-21,24,33-42,47-48,50,52-54,58-59,63-64,69-93,98-102,106-112,116-123,127-128
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoUsage.vue
+  h_f8b427917eda26 2,4-16,19-23,27-30,34,38,47-88,92-94,98-100,103,112-113,117,122,127-141,149-150,152-155,157-159,164-167,172,176-177,181-186,190-191,196-283,288-292,296-297,301,305,309-317,321-325,329-331,335-336,340-345,349-355,359-366,370-371
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemo.vue
+  h_f8b427917eda26 7-9,14-19
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoClearable.vue
+  h_f8b427917eda26 9-11,16,21-32,37-40
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoFlush.vue
+  h_f8b427917eda26 2-3,5,8-11,16-28,33-40,44-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoFooter.vue
+  h_f8b427917eda26 2-3,5,10-12,17-18,23-39,44-47,51-60,62-64
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoGhost.vue
+  h_f8b427917eda26 8-11,16-25,30-37
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoGroups.vue
+  h_f8b427917eda26 9-24,29-36,41
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoLabel.vue
+  h_f8b427917eda26 9-12,16-17,22-43,48-52,56-58,62-65
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoSizes.vue
+  h_f8b427917eda26 2-3,5,8-12,16-18,23-33,38-42,46-49,53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExamplePlanMode.vue
+  h_f8b427917eda26 9,15-21,25,30,35-55,60-68,72-73,77-79
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExampleSkillSourceMove.vue
+  h_f8b427917eda26 11-13,17-20,25-48,53-61,65-67
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExampleWorkflowReviews.vue
+  h_f8b427917eda26 8-9,14-28,33-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/Slider/SliderDemo.vue
+  h_f8b427917eda26 9-18,23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemo.vue
+  h_f8b427917eda26 6-19,24-27,31-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoConditional.vue
+  h_f8b427917eda26 2-3,10-14,19-31,36-38,42-44
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoLabel.vue
+  h_f8b427917eda26 2,6-15,20-22,26-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoSizes.vue
+  h_f8b427917eda26 2,4,8-13,18-21,25-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExampleCapability.vue
+  h_f8b427917eda26 2,5-7,12-21,26-31,35-40,44-47
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExampleDataTable.vue
+  h_f8b427917eda26 2,5-7,12-33,38-42,46-53,57-59,61-66
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExamplePageLoad.vue
+  h_f8b427917eda26 2,6-9,14-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemo.vue
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoCustomLabel.vue
+  h_f8b427917eda26 9-16
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoDisabled.vue
+  h_f8b427917eda26 6-13
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoImmediateEffect.vue
+  h_f8b427917eda26 9-26,31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoOnOff.vue
+  h_f8b427917eda26 10-17,22-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSettingsRow.vue
+  h_f8b427917eda26 9-22,27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSizes.vue
+  h_f8b427917eda26 10-23,28-30
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleNodeParameters.vue
+  h_f8b427917eda26 6-8,13-22,27-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleSecuritySettings.vue
+  h_f8b427917eda26 4-9,16-53,58,62
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemo.vue
+  h_f8b427917eda26 7-8,13-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemoDefault.vue
+  h_f8b427917eda26 2-3,5,7-9,14
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemoOverflow.vue
+  h_f8b427917eda26 2-3,5,7-13,18-20,25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemoTrailingContent.vue
+  h_f8b427917eda26 2-4,6,8-17,22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsExampleAgentBuilder.vue
+  h_f8b427917eda26 2-4,6,8,10-19,24-26,31-32
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsExampleProject.vue
+  h_f8b427917eda26 2-3,5,7-11,16-18,23-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/TagsInput/TagsInputDemo.vue
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemo.vue
+  h_f8b427917eda26 6-11,16-19,23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemoColor.vue
+  h_f8b427917eda26 6-13,18-21,25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemoHeadings.vue
+  h_f8b427917eda26 6-13,18-21,25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemoMessages.vue
+  h_f8b427917eda26 10,15-22,27-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleParameterError.vue
+  h_f8b427917eda26 6-12,17-20,24,28-30
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleSetupPanel.vue
+  h_f8b427917eda26 9-14,19-22,26-29
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleSkillUpload.vue
+  h_f8b427917eda26 9,14-23,28-31,35-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Toggle/ToggleDemo.vue
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system-docs/src/components/demos/ToggleGroup/ToggleGroupDemo.vue
+  h_f8b427917eda26 5,9-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemo.vue
+  h_f8b427917eda26 2,6-8
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoDisabledReason.vue
+  h_f8b427917eda26 2,6-8
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoLabel.vue
+  h_f8b427917eda26 2,6-16,21-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoPlacement.vue
+  h_f8b427917eda26 2,4,8-17,22-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipExampleNodeToolbar.vue
+  h_f8b427917eda26 2,5-8,13-22,27-32
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipExampleVariableRow.vue
+  h_f8b427917eda26 2,6-18,23-30,33-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tree/TreeDemo.vue
+  h_f8b427917eda26 7-15,20-25
+packages/frontend/@n8n/design-system-docs/src/components/docs/AddToAgent.vue
+  h_f8b427917eda26 2-3,5,9,13-25,32-58,63-64,67-68,71,74-81,84,87-88,91,94-100
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeBlock.vue
+  h_f8b427917eda26 2-3,8-13,17,22,24-28,34-35,39,43-55,59-62,66-67,72-105,111-116,120-126,129-130,133-135,138-146,149,152-156,160-161,164-167,171-172,175-180,183-187
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeBlockWrapper.astro
+  h_f8b427917eda26 2-5,9-12,15
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeExample.astro
+  h_f8b427917eda26 2-3,6-8,11-12
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeLink.astro
+  h_f8b427917eda26 7
+packages/frontend/@n8n/design-system-docs/src/components/docs/CopyPage.vue
+  h_f8b427917eda26 3-8,12,15,17-32,35-38,41-50,54-66,70-98,102,107-172,177-179,182-183,186-189,192,195-196,199-207
+packages/frontend/@n8n/design-system-docs/src/components/docs/Heading.astro
+  h_f8b427917eda26 2-3,5-7,11
+packages/frontend/@n8n/design-system-docs/src/components/docs/IconGalery.vue
+  h_f8b427917eda26 2-6,9-13,18,20,22,24,28-35,40-57,61,64-66,70-75,79-90,94-117,121-126,130-132
+packages/frontend/@n8n/design-system-docs/src/components/docs/Nav.astro
+  h_f8b427917eda26 2-4,6,8-10,14-16,20-23,27-28,32-40,43-46,50-52,55,61,92-94
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerCodeBlock.astro
+  h_f8b427917eda26 2-3,6
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerTabs.vue
+  h_f8b427917eda26 2,4-5,7-8,11,13-17,19,23-26,30-32,36-38,42-49,53-54,58-84,89-117,122-127,131-159,163-165,169-171
+packages/frontend/@n8n/design-system-docs/src/components/docs/RefTable.astro
+  h_f8b427917eda26 2-5,8-10
+packages/frontend/@n8n/design-system-docs/src/components/docs/Search.vue
+  h_f8b427917eda26 3-15,18-21,27-28,30,36-37,42,47,51-52,54-55,57,59-64,66,70-105,110-123,127-150,154,156,158-162,166,173-189,193,196-199,202-230
+packages/frontend/@n8n/design-system-docs/src/components/docs/TableOfContents.vue
+  h_f8b427917eda26 2,5,9,15-16,18-21,23,27-30,34-39,41,45-56,60-61,65-66,71-124,128,131-135,139-151,155-161,165-169,173,176,180-191,196-198,203-204,208,212-215,219-222,226-230,232,237,241-243
+packages/frontend/@n8n/design-system-docs/src/components/docs/ThemeToggle.vue
+  h_f8b427917eda26 3-33,38-39,43-45,49,51-52,54-58,62-83,87,89-91,95-108,112-115,120-135,140-143
+packages/frontend/@n8n/design-system-docs/src/layouts/DocsLayout.astro
+  h_f8b427917eda26 8-10
+packages/frontend/@n8n/design-system-docs/src/layouts/Layout.astro
+  h_f8b427917eda26 3,6-7,11-12
+packages/frontend/@n8n/design-system-docs/src/lib/__tests__/docs-fixture.ts
+  h_f8b427917eda26 1-4,12,14-21,23-25,27-34,36
+packages/frontend/@n8n/design-system-docs/src/lib/code-theme.ts
+  h_f8b427917eda26 3-53
+packages/frontend/@n8n/design-system-docs/src/lib/component-markdown.test.ts
+  h_f8b427917eda26 1-2,4-8,10-11,14-111
+packages/frontend/@n8n/design-system-docs/src/lib/component-markdown.ts
+  h_f8b427917eda26 1-8,11-15,19,24-27,29-31,33-35,37-39,41,46-194,199-200,202
+packages/frontend/@n8n/design-system-docs/src/lib/component-registry.test.ts
+  h_f8b427917eda26 1-2,4,6-9,11-13,15-38,41-93
+packages/frontend/@n8n/design-system-docs/src/lib/component-registry.ts
+  h_f8b427917eda26 1-4,7-9,12-15,19-20,24-26,30-34,37-42,45-104,106-107,109-112,114-146,150,154,158-207
+packages/frontend/@n8n/design-system-docs/src/lib/demo-sources.ts
+  h_f8b427917eda26 1,8,10-12,14
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.test.ts
+  h_f8b427917eda26 1-2,12,14-16,18,21-91
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.ts
+  h_f8b427917eda26 1-3,13-15,19-21,24,28,33,35-37,39-40,42-46,48,56-92,96-101,106-108,113,118-120,125-128,132-144,152-206,211,213-215,220-235,240-322
+packages/frontend/@n8n/design-system-docs/src/lib/docs-files.test.ts
+  h_f8b427917eda26 1-3,6-10,13-16,19-22,24-26,28-31,33-36,39-45,47-49,52-55,57-61,64-70,72-76,78-82,84-85
+packages/frontend/@n8n/design-system-docs/src/lib/docs-files.ts
+  h_f8b427917eda26 1-2,10,13-14,19,24,29,31,36-45,50,55-56,58-61,63,65-67,69-70,72
+packages/frontend/@n8n/design-system-docs/src/lib/docs-markdown.test.ts
+  h_f8b427917eda26 1-3,5-6,10-18,21-22,24-27,29-31,33-36,38-43,45-48,50-52,55-59,61-65,67-71,73-75,78-83
+packages/frontend/@n8n/design-system-docs/src/lib/docs-markdown.ts
+  h_f8b427917eda26 1-8,16-18,22-25,29,31,36,38-41,46,51,56-62,67-94,99,101-103,105-106,108,113,118-119,121-123,125-128,133-152,157-160,162
+packages/frontend/@n8n/design-system-docs/src/pages/components/[slug].md.ts
+  h_f8b427917eda26 1-3,6-8,12,14-16,18-20
+packages/frontend/@n8n/design-system-docs/src/pages/components/_template.mdx
+  h_f8b427917eda26 71-73
+packages/frontend/@n8n/design-system-docs/src/pages/components/dialog.mdx
+  h_f8b427917eda26 38
+packages/frontend/@n8n/design-system-docs/src/pages/components/spinner.mdx
+  h_f8b427917eda26 38-39,48-50,70,97,99-102
+packages/frontend/@n8n/design-system-docs/src/pages/components/tabs.mdx
+  h_f8b427917eda26 32
+packages/frontend/@n8n/design-system-docs/src/pages/design.md.ts
+  h_f8b427917eda26 1-2,6-8
+packages/frontend/@n8n/design-system-docs/src/pages/index.md.ts
+  h_f8b427917eda26 1-2,6-8
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/[slug].md.ts
+  h_f8b427917eda26 1-3,6-8,12,14-16,18-20
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/forms.mdx
+  h_f8b427917eda26 38,61,78
+packages/frontend/@n8n/design-system-docs/src/pages/registry.json.ts
+  h_f8b427917eda26 4-7,11,15,17-18,20-25,27,29-35,37-43,45,47-51,53-58,62-64
+packages/frontend/@n8n/design-system-docs/src/plugins/remark-code-block.mjs
+  h_f8b427917eda26 1-2,5-7,9-29,31-57
+packages/frontend/@n8n/design-system-docs/src/plugins/remark-headings.mjs
+  h_f8b427917eda26 1-2,5-100
+packages/frontend/@n8n/design-system-docs/src/styles/docs.css
+  h_f8b427917eda26 3-4,10-12,16-19,23-33,37-47,51-58,63-87,91,95-110,115-116,120,124,128-326,330-331,334-338,341-347
+packages/frontend/@n8n/design-system-docs/src/styles/global.scss
+  h_f8b427917eda26 1
+packages/frontend/@n8n/design-system-docs/src/vue-app.ts
+  h_f8b427917eda26 1-3,6-7,10-11
+packages/frontend/@n8n/design-system-docs/tsconfig.json
+  h_f8b427917eda26 2-19
+packages/frontend/@n8n/design-system-docs/tsconfig.vue.json
+  h_f8b427917eda26 1-6
+packages/frontend/@n8n/design-system-docs/turbo.json
+  h_f8b427917eda26 2-11
+packages/frontend/@n8n/design-system-docs/vitest.config.ts
+  h_f8b427917eda26 1,3-4
+packages/frontend/@n8n/design-system-docs/vize-lint.config.mjs
+  h_f8b427917eda26 1-3
+packages/frontend/@n8n/design-system/src/composables/useScrollEdges.ts
+  h_f8b427917eda26 69-70
+packages/frontend/AGENTS.md
+  h_f8b427917eda26 20
+pnpm-lock.yaml
+  h_f8b427917eda26 871-873,1928,1931,6484-6571,11564-11573,11651-11665,11669-11671,11688-11698,11723-11732,12345-12348,12357-12360,12369-12372,12377-12380,12389-12392,12397-12402,12413-12416,12421-12424,12433-12436,12447-12452,12459-12462,12467-12470,12477-12482,12489-12492,12497-12500,12521-12524,12529-12532,12541-12545,12556-12561,12568-12573,12580-12596,12603-12608,12657-12662,12689-12692,12701-12704,12709-12712,13223-13243,14916-14922,16821-16823,19006-19012,19020-19026,19174-19178,19182-19211,19215-19220,19229-19250,19283-19314,19324-19326,19336-19338,19342-19344,19351-19353,19360-19370,19382-19384,19412-19414,19718-19722,19780-19784,19831-19834,20186-20188,20593-20596,21339-21342,21688-21690,21771-21773,22279-22281,22426-22429,22548-22551,23259-23262,23684-23686,23772-23775,24336-24338,24448-24450,25295-25298,25626-25628,25881-25884,25903-25907,26369-26371,26400-26405,27075-27078,27257-27264,27301-27304,27936-27941,28075-28077,28081-28083,28170-28173,28365-28384,28401-28412,28543-28647,28651-28653,28676-28683,28965-28968,28992-28995,29093-29096,29124-29127,29140-29143,29459-29475,29549-29583,29606-29632,29647,29653,29669-29677,29691,29694,29700-29701,29723-29724,29736-29764,31553-31554,31577-31596,31624-31631,31641-31644,31657-31664,31673-31698,31712-31713,31716-31723,31736-31742,31757-31765,31773-31776,31781-31782,31787-31804,31812-31818,31824-31825,31836-31837,31840-31844,31855-31858,31867-31875,31883-31887,31893-31912,31918-31927,31975-31996,32032-32037,32056-32067,32078-32082,32783-32805,34553-34558,35966-35967,38498-38509,38522-38527,38714-38722,38727-38766,38769-38772,38807-38834,38874-38931,38956-38963,38979-38983,38996-39007,39018-39022,39030-39044,39096-39105,39148-39149,39391-39392,39440-39443,39493-39494,39708,39710,39714,39769,39967-39968,40402-40407,41206-41210,41593-41597,41676-41677,42540-42543,42704-42705,42835-42836,43805-43806,44180-44181,44297-44298,44869-44879,45119-45125,46321-46329,46788-46789,47030-47031,47074-47075,47727-47735,47794-47797,48703-48704,48901-48911,48964-48967,49820-49825,49971-49975,49982-49987,50045-50049,50230-50252,50266-50294,50424-50529,50532-50533,50556-50563,50935-50940,50957-50961,51030-51044,51060-51061,51089-51097
+pnpm-workspace.yaml
+  h_f8b427917eda26 324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2b35ca36e235c5230d57974b6ae20855fb489997",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

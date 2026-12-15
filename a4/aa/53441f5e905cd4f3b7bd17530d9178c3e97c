@@ -1,0 +1,24 @@
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_db46c628b45151::t_e7b71fdc2fa86c 1-14,19-27,29-76,78-114,123,131-134,140-149,151-154,161-164,166-170,172-181,183-227,229-291,293-296,298-334,338-357,363-366
+  s_db46c628b45151::t_7cf1d823e3b951 15-18
+  s_db46c628b45151::t_1a1df5b8da331c 116-122,124-130
+  s_db46c628b45151::t_bbb28256c41fb2 155-157,165
+  s_db46c628b45151::t_393d120350f5fd 292
+  s_db46c628b45151::t_2a08cfd40f39f3 28,77,115,135-139,150,171,182,228,297,335-337,358-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a4aa53441f5e905cd4f3b7bd17530d9178c3e97c",
+  "prompts": {},
+  "sessions": {
+    "s_db46c628b45151": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0dac0961-2739-4360-9efc-6d09ccd808b8",
+        "model": "grok-4.6"
+      },
+      "human_author": null
+    }
+  }
+}

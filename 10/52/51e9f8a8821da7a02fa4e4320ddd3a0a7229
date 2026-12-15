@@ -1,0 +1,20 @@
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.test.ts
+  h_f8b427917eda26 926-1002
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.vue
+  h_f8b427917eda26 227-253,530
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/component-dropdown-menu.md
+  h_f8b427917eda26 63-68
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue
+  h_f8b427917eda26 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "105251e9f8a8821da7a02fa4e4320ddd3a0a7229",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

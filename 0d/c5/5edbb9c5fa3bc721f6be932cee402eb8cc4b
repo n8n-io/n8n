@@ -1,0 +1,19 @@
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_2b4105044356ff::t_e43e7889f9be4d 1485-1486
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0dc55edbb9c5fa3bc721f6be932cee402eb8cc4b",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

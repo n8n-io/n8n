@@ -1,0 +1,34 @@
+packages/@n8n/api-types/src/agents/agent-caller-workflow.ts
+  h_f8b427917eda26 10-17
+packages/cli/src/modules/agents/agents.controller.ts
+  h_f8b427917eda26 2,166
+packages/cli/src/modules/workflow-index/__tests__/workflow-dependency-query.service.test.ts
+  h_f8b427917eda26 58-69,71-75
+packages/cli/src/modules/workflow-index/workflow-dependency-query.service.ts
+  h_f8b427917eda26 2,638-641,650-651
+packages/cli/test/integration/agents/agent-caller-workflows.api.test.ts
+  h_f8b427917eda26 73-101,114
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 12462
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTriggersList.test.ts
+  h_f8b427917eda26 136,325-331,346-349,360-397,399-402,411-414,425-428
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  h_f8b427917eda26 94-104,420-434
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  h_f8b427917eda26 2,587-588
+packages/frontend/editor-ui/src/features/agents/composables/useAgentWorkflowCallers.test.ts
+  h_f8b427917eda26 5,38-44,65,74-86,118,137,140-141,143,149,156
+packages/frontend/editor-ui/src/features/agents/composables/useAgentWorkflowCallers.ts
+  h_f8b427917eda26 27-28,48,53-56,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a3f681755ee4016c354b5f39ba22eab65063ce5",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

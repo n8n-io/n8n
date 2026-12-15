@@ -1,0 +1,14 @@
+knip.ts
+  h_8a472ace01776f 80-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ea3f1d0456d64456cbd59d6e7ebad45efe2af87",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

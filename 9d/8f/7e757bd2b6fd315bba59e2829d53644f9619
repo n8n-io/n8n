@@ -1,0 +1,20 @@
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-auth-schemes.test.ts
+  h_8a472ace01776f 80-85,505-516,596-597,600-601,619-620,628
+packages/cli/src/modules/agents/simulation/gym/AUTH-SCHEMES.md
+  h_8a472ace01776f 37-40,75-77,79-82,124,141,161,163-164,187,193,197,270,273,278
+packages/core/src/execution-engine/__tests__/eval-mock-helpers.test.ts
+  h_8a472ace01776f 653-665
+packages/core/src/execution-engine/eval-mock-helpers.ts
+  h_8a472ace01776f 188,200-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d8f7e757bd2b6fd315bba59e2829d53644f9619",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.test.ts
+  h_f8b427917eda26 117,2622,2629-2630,2638,2648-2651,2656,2662-2667
+packages/frontend/editor-ui/src/features/agents/components/AgentChatActivity.vue
+  h_f8b427917eda26 10-11,54,150-151
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  h_f8b427917eda26 913,1105
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/hostEventRenderers.test.ts
+  h_f8b427917eda26 124,129-130,143,166
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/interactionRegistry.ts
+  h_f8b427917eda26 278-279,308
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.vue
+  h_f8b427917eda26 36-37,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "277792196253ee42cecb07aef67cec579daf8039",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

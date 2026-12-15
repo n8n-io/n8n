@@ -1,0 +1,65 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_aab3e0a9be8085::t_ed62349a382867 4600,5792-5793
+docker/images/n8n/Dockerfile.debian
+  s_aab3e0a9be8085::t_ed62349a382867 11-12,15,61,74-82,84
+packages/cli/src/observability/__tests__/traces-sampler.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 1-101
+packages/cli/src/observability/otel-sdk.ts
+  s_aab3e0a9be8085::t_ed62349a382867 204-211,220-223
+packages/modules/otel/frontend/src/otel.store.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 38,43,136-142
+packages/modules/otel/frontend/src/otel.store.ts
+  s_aab3e0a9be8085::t_ed62349a382867 47,57,69-73,80,92,106,154
+packages/cli/src/modules/otel/otel-settings.service.ts
+  s_aab3e0a9be8085::t_ed62349a382867 16-17
+packages/modules/otel/frontend/src/otel.api.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 30
+packages/cli/src/modules/otel/README.md
+  s_aab3e0a9be8085::t_ed62349a382867 40-42,44-47,110-155
+packages/modules/otel/frontend/src/otel.api.ts
+  s_aab3e0a9be8085::t_ed62349a382867 24
+docker/AGENTS.md
+  s_aab3e0a9be8085::t_ed62349a382867 35,52-54
+packages/cli/src/modules/otel/__tests__/otel.service.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 144-152,674-750
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRules.vue
+  s_aab3e0a9be8085::t_ed62349a382867 11,192-198,200-209,350-385,388-421,423-437
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 67,680-695
+packages/cli/src/modules/otel/__tests__/otel.service.provider.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 8,115-126,134,140-141,169-181,195,199,203,207-208,210,216-242
+docker/docker-bake.hcl
+  s_aab3e0a9be8085::t_ed62349a382867 44-46,160
+packages/cli/src/modules/otel/otel.service.ts
+  s_aab3e0a9be8085::t_ed62349a382867 13,39,69-70,87-90,93,116-139,268
+packages/cli/src/modules/otel/otel-settings.controller.ts
+  s_aab3e0a9be8085::t_ed62349a382867 5,18,30,39-44
+packages/cli/src/observability/traces-sampler.ts
+  s_aab3e0a9be8085::t_ed62349a382867 1-64
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRules.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 488
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine.spec.ts
+  s_aab3e0a9be8085::t_ed62349a382867 1-3,5-10,20,22-33,35-59,80,91-93,151-202
+packages/cli/src/modules/otel/__tests__/otel-settings.controller.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 42,47-58,90
+packages/cli/src/observability/__tests__/otel-sdk.test.ts
+  s_aab3e0a9be8085::t_ed62349a382867 97-98,253-276
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.vue
+  s_aab3e0a9be8085::t_ed62349a382867 162-167,693,699
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9619f366d522c18af8ec1e71b8eb400dae5f7560",
+  "prompts": {},
+  "sessions": {
+    "s_aab3e0a9be8085": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a72da849-d37a-4171-b7cc-f2894cb59ae2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

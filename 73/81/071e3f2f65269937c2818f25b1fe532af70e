@@ -1,0 +1,34 @@
+packages/@n8n/ai-gym-ts/src/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 1-250
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 37,41-46
+packages/@n8n/ai-gym-ts/src/__tests__/worker-gym.test.ts
+  h_8a472ace01776f 56-61
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 374
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 2,26-27,31
+packages/@n8n/ai-gym-ts/src/services/all.ts
+  h_8a472ace01776f 1-7
+packages/@n8n/ai-gym-ts/src/services/google-sheets.ts
+  h_8a472ace01776f 1-1228
+packages/@n8n/ai-gym-ts/src/worker/worker-entry.ts
+  h_8a472ace01776f 7,18
+packages/@n8n/ai-gym-ts/src/worker/worker-gym.ts
+  h_8a472ace01776f 16
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 109,117,119-121,157-169,629-630,633-780,796,815,817-818,865-866,907-909,1223-1254,1382-1420,2086-2090,2267,2272,2348-2354,2371-2376
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 15,19,60,67,159-209,295-304,310-315,317,367-371,379-390,392,417,431,540-584
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7381071e3f2f65269937c2818f25b1fe532af70e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

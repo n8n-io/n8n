@@ -1,0 +1,38 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 10989-10990
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_8a472ace01776f 8391,8402,8404,8410,8641,8649-8650,8656-8658,8662,8666-8667
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatSafeTesting.test.ts
+  h_8a472ace01776f 3,307-349
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestChatPage.test.ts
+  h_8a472ace01776f 22,25,32,42-46,115-141
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestRunEmptyState.test.ts
+  h_8a472ace01776f 54-56,58,62-63,65,77,102-104,166-205
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  h_8a472ace01776f 663-666,669-672
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_8a472ace01776f 123,304-308,1872-1876,2408,2436
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_8a472ace01776f 86-87,155-164
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestRunEmptyState.vue
+  h_8a472ace01776f 5,13,23-26,32,42-46,51,56-63,66-78,94-98,101-108,113,123-129,140,148-149,152,176-177,180,265-266
+packages/frontend/editor-ui/src/features/agents/components/chatMode/testSimulationBackend.ts
+  h_8a472ace01776f 2-7,9,11-24
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTestRunTools.ts
+  h_8a472ace01776f 5-9,27-28,36,50,54,72
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTestScenarios.ts
+  h_8a472ace01776f 79-85,95,104,116
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 3832,3839,4017-4020,4027
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d584fcac8509a55e740ac7ed93f85a715de84ac0",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

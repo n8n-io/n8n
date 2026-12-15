@@ -1,0 +1,18 @@
+.github/scripts/docker/ai-gym-native-smoke-check.mjs
+  h_8a472ace01776f 1-43
+scripts/build-n8n.mjs
+  h_8a472ace01776f 260-261,263,267,270,273,275,287,291-293,297-304,493-495
+scripts/smoke-n8n-image.mjs
+  h_8a472ace01776f 148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad04f3ba1e0da7b67c872499a6cc4430fc0d81e7",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
