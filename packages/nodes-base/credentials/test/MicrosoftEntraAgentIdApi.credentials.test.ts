@@ -179,6 +179,15 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 		expect(cachedToken?.typeOptions).toEqual({ expirable: true, password: true });
 	});
 
+	it.each(['authentication', 'flow'])(
+		'does not accept an expression for the selector %s',
+		(name) => {
+			expect(
+				credential.properties.find((property) => property.name === name)?.noDataExpression,
+			).toBe(true);
+		},
+	);
+
 	describe('on-behalf-of flow', () => {
 		const onBehalfOf = {
 			...autonomous,

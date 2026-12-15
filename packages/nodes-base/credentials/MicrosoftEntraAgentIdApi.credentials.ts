@@ -179,6 +179,8 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 			displayName: 'Blueprint Authentication',
 			name: 'authentication',
 			type: 'options',
+			// The form shows fields for the selected value. An expression has no value there.
+			noDataExpression: true,
 			options: [
 				{ name: 'Client Secret', value: 'clientSecret' },
 				{ name: 'Certificate', value: 'certificate' },
@@ -247,6 +249,8 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 			displayName: 'Acts As',
 			name: 'flow',
 			type: 'options',
+			// The form shows fields for the selected value. An expression has no value there.
+			noDataExpression: true,
 			options: [
 				{
 					name: 'The Agent Identity',
