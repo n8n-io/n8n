@@ -541,6 +541,8 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user the credential resolved to. Absent when the credential never named a trusted user. */
 		user?: UserLike;
 		apiKeyId?: string;
+		/** Login of the service account that sent the request. Absent for people and when no credential was verified. */
+		loginId?: string;
 		method: string;
 		endpoint: string;
 		reason: AuthRequestRejectionReason;
