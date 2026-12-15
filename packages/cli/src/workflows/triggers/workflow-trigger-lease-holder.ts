@@ -139,10 +139,9 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 
 		if (lease.signal.aborted) return;
 
-		this.registry.shareStaticData(workflow, new Set([nodeId]));
-
 		await workflow.expression.acquireIsolate();
 		try {
+			this.registry.shareStaticData(workflow, new Set([nodeId]));
 			await this.registry.addTriggers(
 				workflowId,
 				workflow,

@@ -9,7 +9,7 @@ import type { Lease } from '@n8n/leases';
 import type { LeaseTransaction } from '@n8n/backend-module-durable-leases';
 import type { LeasedTriggerRegistry } from 'n8n-core';
 import type { INode, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
-import { Workflow } from 'n8n-workflow';
+import { Workflow, WorkflowExpression } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -142,15 +142,20 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		await held;
 	});
 
-	it('shares the static data of triggers already armed for the workflow before arming', async () => {
+	it('shares the static data of triggers already armed for the workflow directly before arming', async () => {
+		const acquireIsolate = vi.spyOn(WorkflowExpression.prototype, 'acquireIsolate');
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 
 		const armed = registry.addTriggers.mock.calls[0][1];
 		expect(registry.shareStaticData).toHaveBeenCalledWith(armed, new Set([nodeId]));
+		expect(acquireIsolate.mock.invocationCallOrder[0]).toBeLessThan(
+			registry.shareStaticData.mock.invocationCallOrder[0],
+		);
 		expect(registry.shareStaticData.mock.invocationCallOrder[0]).toBeLessThan(
 			registry.addTriggers.mock.invocationCallOrder[0],
 		);
+		acquireIsolate.mockRestore();
 		abort.abort();
 		await held;
 	});
