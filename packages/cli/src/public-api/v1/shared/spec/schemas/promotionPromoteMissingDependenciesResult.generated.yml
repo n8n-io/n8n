@@ -13,12 +13,10 @@ properties:
     items:
       $ref: promotionMissingDependency.generated.yml
     minItems: 1
-    maxItems: 10000
   dependencyWarnings:
     type: array
     items:
       $ref: promotionDependencyWarning.generated.yml
-    maxItems: 10000
 required:
   - status
   - environmentId

@@ -75,7 +75,6 @@ responses:
                   - availableToMCP
                   - createdAt
                   - updatedAt
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

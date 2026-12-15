@@ -3,7 +3,6 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { credentialDescriptionSchema } from '../../schemas/credential-description.schema';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * A plain value (boolean, number, string) can only be a setting of the credential type, or the
@@ -22,7 +21,7 @@ const serializedCredentialDataValueSchema: z.ZodType<SerializedCredentialDataVal
 		z.string(),
 		z.number(),
 		z.boolean(),
-		z.array(serializedCredentialDataValueSchema).max(ARRAY_MAX_LENGTH),
+		z.array(serializedCredentialDataValueSchema),
 		z.record(z.string(), serializedCredentialDataValueSchema),
 	]),
 );
@@ -43,7 +42,7 @@ export const serializedCredentialSchema = z
 		description: credentialDescriptionSchema.optional(),
 		data: serializedCredentialDataSchema.optional(),
 		/** Names of the fields that have a value on the source but are not in the package. */
-		omittedFields: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
+		omittedFields: z.array(z.string().min(1)).optional(),
 		dataIsComplete: z.boolean().optional(),
 	})
 	.strict();

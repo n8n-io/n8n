@@ -48,7 +48,6 @@ properties:
             - type
             - index
           additionalProperties: false
-        maxItems: 10000
     required:
       - id
       - name
@@ -96,7 +95,6 @@ properties:
             - type
             - index
           additionalProperties: false
-        maxItems: 10000
     required:
       - id
       - name
@@ -134,7 +132,6 @@ properties:
           reorder-columns: promotionDataTableReorderColumnsChange.generated.yml
           rename-table: promotionDataTableRenameTableChange.generated.yml
       type: object
-    maxItems: 10000
 required:
   - key
   - type

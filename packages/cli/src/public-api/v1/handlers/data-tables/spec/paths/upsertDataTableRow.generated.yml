@@ -85,7 +85,6 @@ requestBody:
                     - condition
                     - value
                 minItems: 1
-                maxItems: 10000
             required:
               - filters
             description: Filter conditions to match an existing row. If no row matches, n8n inserts a new row.
@@ -150,7 +149,6 @@ responses:
                   - updatedAt
                   - dryRunState
                 additionalProperties: {}
-              maxItems: 10000
               description: 'Returned when dryRun is true: one entry per row per before/after state'
             - type: array
               items:
@@ -173,7 +171,6 @@ responses:
                   - updatedAt
                 additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
-              maxItems: 10000
               description: Returned when returnData is true and dryRun is false
   '400':
     $ref: ../../../../shared/spec/responses/badRequest.yml

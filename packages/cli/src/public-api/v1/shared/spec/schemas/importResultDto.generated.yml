@@ -44,7 +44,6 @@ properties:
         - projectId
         - status
         - followingAgentCount
-    maxItems: 10000
   agents:
     type: array
     items:
@@ -67,7 +66,6 @@ properties:
             required:
               - type
               - id
-          maxItems: 10000
         sourceAgentId:
           type: string
           description: Agent ID in the package.
@@ -134,7 +132,6 @@ properties:
                 reused: importedAgentReusedChannel.generated.yml
                 setup-required: importedAgentSetupRequiredChannel.generated.yml
             type: object
-          maxItems: 10000
           description: Channel outcome for each external channel in the imported definition. A credential from the package never connects a channel. Empty for skipped Agents.
       required:
         - sourceAgentId
@@ -145,7 +142,6 @@ properties:
         - status
         - publishing
         - channels
-    maxItems: 10000
   preferences:
     type: array
     items:
@@ -159,7 +155,6 @@ properties:
           instance: importedInstanceOrUserPreference.generated.yml
           user: importedInstanceOrUserPreference.generated.yml
       type: object
-    maxItems: 10000
   counts:
     type: object
     properties:
@@ -297,7 +292,6 @@ properties:
         - isArchived
         - publishing
         - status
-    maxItems: 10000
   removedWorkflows:
     type: array
     items:
@@ -327,7 +321,6 @@ properties:
         - projectId
         - parentFolderId
         - deletion
-    maxItems: 10000
     description: Workflows removed from the target during this import.
   removedFolders:
     type: array
@@ -349,7 +342,6 @@ properties:
         - name
         - projectId
         - parentFolderId
-    maxItems: 10000
     description: Folders the package does not define that reconciliation left empty, removed by `folderConflictPolicy=overwrite`. A folder still holding anything survives, so target-only content is never swept up. Empty under every other policy.
   folders:
     type: array
@@ -380,7 +372,6 @@ properties:
         - name
         - parentFolderId
         - status
-    maxItems: 10000
     description: Folder shells created or skipped in the target project.
   projects:
     type: array
@@ -408,7 +399,6 @@ properties:
         - localId
         - name
         - status
-    maxItems: 10000
     description: Project shells created, or matched and then updated or left as-is (see `projectConflictPolicy`). Present for project packages; empty when importing loose workflows/folders.
   bindings:
     type: object
@@ -439,31 +429,26 @@ properties:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Source credential ids from the package that matched existing credentials on the target instance.
       stubbed:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Source credential ids for which empty placeholder credentials were created in the target project.
       seeded:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Source credential ids for which credentials were created in the target project with all their source data from the bundled expression values.
       incomplete:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Source credential ids for which credentials were created in the target project with bundled expression values, but the package does not confirm that it carries all source data. These credentials need input. The import does not publish the imported version of workflows that use them (`incomplete-credential`).
       updated:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Source credential ids whose matched credential this import changed under `credentialConflictPolicy=overwrite`. These ids are not listed under `matched`. Empty for other policies.
     required:
       - matched
@@ -495,31 +480,26 @@ properties:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Variable names that resolved to an existing variable (importing project's scope first, then global) and were left untouched. A resolved variable this import rewrote is listed under `updated` instead.
       missing:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Variable names still unresolved after import. Under `variableMissingMode=do-nothing` these are warnings — the import still succeeds and nothing is created. A successful `create-stub` or `create-with-value` import normally leaves this empty.
       created:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Variable names created with a package value under `variableMissingMode=create-with-value`. Empty stubs are listed under `stubbed`.
       stubbed:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Variable names created with an empty value by this import under `variableMissingMode=create-stub`, or because `create-with-value` had no exported value. Empty for other outcomes.
       updated:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Variable names whose existing value this import replaced with the package value under `variableConflictPolicy=overwrite`. Empty for other policies.
     required:
       - matched
@@ -535,31 +515,26 @@ properties:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Tags that resolved to an existing tag with the same id and name; attached as-is.
       created:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Tags created by this import, by name, under `tagMissingMode=create`.
       renamed:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Target tags renamed to the package name under `tagConflictPolicy=rename`; listed by their new name.
       reconciled:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Existing target tags re-keyed to the package (source) id on a name collision under `tagConflictPolicy=rename`; their name, workflow and folder taggings are kept.
       skipped:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: Tags dropped from the import — not created, not renamed, and not attached to any imported workflow — under `tagMissingMode=do-nothing` or `tagConflictPolicy=skip`.
     required:
       - matched

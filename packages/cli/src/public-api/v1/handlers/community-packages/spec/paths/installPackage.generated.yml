@@ -56,7 +56,6 @@ responses:
                   latestVersion:
                     type: number
                 additionalProperties: {}
-              maxItems: 10000
               description: Nodes included in this package
             createdAt:
               type: string
@@ -94,7 +93,6 @@ responses:
                       - type
                       - blockedOn
                       - optInAvailable
-                  maxItems: 10000
                   description: Blocked node types from this package. Lists only the node types that are blocked.
               required:
                 - nodeTypes

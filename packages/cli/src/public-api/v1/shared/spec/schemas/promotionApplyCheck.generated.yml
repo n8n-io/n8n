@@ -37,11 +37,9 @@ properties:
             required:
               - key
               - value
-          maxItems: 10000
       required:
         - id
         - name
-    maxItems: 10000
     description: Projects in the package that do not exist on this instance. The check keeps their metadata without checking project creation rules. The project creation API can reject invalid values.
   missingBindings:
     type: array
@@ -55,7 +53,6 @@ properties:
           credential: promotionMissingCredentialBinding.generated.yml
           variable: promotionMissingVariableBinding.generated.yml
       type: object
-    maxItems: 10000
   accessRequirements:
     type: array
     items:
@@ -103,12 +100,10 @@ properties:
                     - id
                     - name
                 minItems: 1
-                maxItems: 10000
             required:
               - project
               - workflows
           minItems: 1
-          maxItems: 10000
         code:
           type: string
           enum:
@@ -120,7 +115,6 @@ properties:
         - credentialType
         - consumers
         - code
-    maxItems: 10000
   conflicts:
     type: array
     items:
@@ -166,17 +160,14 @@ properties:
           project-not-on-branch: promotionProjectConflict.generated.yml
           moved: promotionMovedConflict.generated.yml
       type: object
-    maxItems: 10000
   warnings:
     type: array
     items:
       $ref: promotionApplyWarning.generated.yml
-    maxItems: 10000
   missingDependencies:
     type: array
     items:
       $ref: promotionMissingDependency.generated.yml
-    maxItems: 10000
     description: Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. An entry of the group `outside-access` is only in this list.
 required:
   - missingProjects

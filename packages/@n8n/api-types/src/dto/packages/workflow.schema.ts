@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const credentialReferenceSchema = z.object({
 	id: z.string().nullable(),
@@ -43,16 +42,13 @@ const connectionLeafSchema = z.object({
 
 const connectionsSchema = z.record(
 	z.string(),
-	z.record(
-		z.string(),
-		z.array(z.array(connectionLeafSchema).max(ARRAY_MAX_LENGTH).nullable()).max(ARRAY_MAX_LENGTH),
-	),
+	z.record(z.string(), z.array(z.array(connectionLeafSchema).nullable())),
 );
 
 export const nodeGroupSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
-	nodeIds: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH),
+	nodeIds: z.array(z.string().min(1)),
 	description: z.string().optional(),
 });
 
@@ -61,13 +57,13 @@ export const serializedWorkflowSchema = z.object({
 	name: z.string().min(1),
 	// Export omits an empty description. On import, an absent key clears the description.
 	description: z.string().nullable().optional(),
-	nodes: z.array(nodeSchema).max(ARRAY_MAX_LENGTH),
+	nodes: z.array(nodeSchema),
 	connections: connectionsSchema,
-	nodeGroups: z.array(nodeGroupSchema).max(ARRAY_MAX_LENGTH).optional(),
+	nodeGroups: z.array(nodeGroupSchema).optional(),
 	settings: z.record(z.string(), z.unknown()).optional(),
 	parentFolderId: z.string().nullable(),
 	isArchived: z.boolean(),
-	tagIds: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
+	tagIds: z.array(z.string().min(1)).optional(),
 });
 
 export type SerializedWorkflow = z.infer<typeof serializedWorkflowSchema>;

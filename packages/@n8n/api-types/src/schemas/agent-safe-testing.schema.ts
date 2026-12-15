@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /** PostHog flag: agent draft runs are test runs that send nothing to real services. */
 export const AGENT_SAFE_TESTING_FLAG = '140_agent_safe_testing';
@@ -73,7 +72,6 @@ export const toolCallSimulationSchema = z
 		/** Each value at most once, in the order of the enum. Absent when the backend reports none. */
 		evidence: z
 			.array(toolCallEvidenceSchema)
-			.max(ARRAY_MAX_LENGTH)
 			.min(1)
 			.refine(
 				(items) =>
@@ -162,6 +160,6 @@ export type AgentTestRunCommitActionResult = z.infer<typeof agentTestRunCommitAc
 
 export const agentTestRunCommitResponseSchema = z.object({
 	committedAt: z.string(),
-	results: z.array(agentTestRunCommitActionResultSchema).max(ARRAY_MAX_LENGTH),
+	results: z.array(agentTestRunCommitActionResultSchema),
 });
 export type AgentTestRunCommitResponse = z.infer<typeof agentTestRunCommitResponseSchema>;

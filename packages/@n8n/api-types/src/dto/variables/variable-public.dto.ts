@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 import { Z } from '../../zod-class';
 import { projectPublicSchema } from '../project/project-public.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const variablePublicSchema = z.object({
 	id: z.string().openapi({ readOnly: true }),
@@ -16,6 +15,6 @@ export const variablePublicSchema = z.object({
 export type VariablePublic = z.infer<typeof variablePublicSchema>;
 
 export class VariableListPublicDto extends Z.class({
-	data: z.array(variablePublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(variablePublicSchema),
 	nextCursor: z.string().nullable(),
 }) {}

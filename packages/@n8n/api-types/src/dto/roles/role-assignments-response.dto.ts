@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const roleProjectAssignmentSchema = z.object({
 	projectId: z.string(),
@@ -19,7 +18,7 @@ const roleProjectAssignmentSchema = z.object({
 export type RoleProjectAssignment = z.infer<typeof roleProjectAssignmentSchema>;
 
 export class RoleAssignmentsResponseDto extends Z.class({
-	projects: z.array(roleProjectAssignmentSchema).max(ARRAY_MAX_LENGTH),
+	projects: z.array(roleProjectAssignmentSchema),
 	totalProjects: z.number(),
 }) {}
 

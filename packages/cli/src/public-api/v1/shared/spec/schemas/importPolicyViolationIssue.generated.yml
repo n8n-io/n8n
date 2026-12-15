@@ -47,7 +47,6 @@ properties:
         - kind
         - checkId
         - message
-    maxItems: 10000
 required:
   - type
   - sourceWorkflowId

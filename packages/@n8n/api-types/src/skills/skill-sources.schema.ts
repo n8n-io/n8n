@@ -4,7 +4,6 @@ import { optionalSkillTelemetry } from './skill-telemetry.schema';
 import { Z } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
 import type { ProjectIcon } from '../schemas/project.schema';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 /**
  * Why a Skill Sync action failed, or why one skill could not come in. Telemetry and the
@@ -141,7 +140,7 @@ const skillSourceDuplicateSchema = z.discriminatedUnion('kind', [
 	}),
 	z.object({
 		kind: z.literal('warning'),
-		projects: z.array(z.object({ id: z.string(), name: z.string() })).max(ARRAY_MAX_LENGTH),
+		projects: z.array(z.object({ id: z.string(), name: z.string() })),
 	}),
 ]);
 
@@ -149,23 +148,19 @@ export const skillSourceMovePreviewSchema = z.object({
 	skillCount: z.number(),
 	canMove: z.boolean(),
 	/** A null name or destination hides a skill the user cannot read. */
-	nameConflicts: z
-		.array(
-			z.object({
-				moving: z.object({ id: z.string(), name: z.string().nullable() }),
-				existing: z.object({ id: z.string(), name: z.string() }).nullable(),
-			}),
-		)
-		.max(ARRAY_MAX_LENGTH),
-	usageConflicts: z
-		.array(
-			z.object({
-				skill: z.object({ id: z.string(), name: z.string().nullable() }),
-				agents: z.array(z.object({ id: z.string(), name: z.string() })).max(ARRAY_MAX_LENGTH),
-				hiddenAgents: z.number(),
-			}),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	nameConflicts: z.array(
+		z.object({
+			moving: z.object({ id: z.string(), name: z.string().nullable() }),
+			existing: z.object({ id: z.string(), name: z.string() }).nullable(),
+		}),
+	),
+	usageConflicts: z.array(
+		z.object({
+			skill: z.object({ id: z.string(), name: z.string().nullable() }),
+			agents: z.array(z.object({ id: z.string(), name: z.string() })),
+			hiddenAgents: z.number(),
+		}),
+	),
 	duplicate: skillSourceDuplicateSchema,
 	credential: z.object({
 		required: z.boolean(),
@@ -599,16 +594,14 @@ export type SkillSourceAcceptResponse = SkillUpdateAgents & {
 /** A refused source delete names only the agents that the user may read. */
 export const skillSourceDeleteBlockSchema = z.object({
 	reason: z.literal('skills_in_use'),
-	agents: z
-		.array(
-			z.object({
-				agentId: z.string(),
-				agentName: z.string(),
-				projectId: z.string(),
-				projectName: z.string(),
-			}),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	agents: z.array(
+		z.object({
+			agentId: z.string(),
+			agentName: z.string(),
+			projectId: z.string(),
+			projectName: z.string(),
+		}),
+	),
 	hiddenAgents: z.number().int().nonnegative(),
 });
 

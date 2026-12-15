@@ -8,7 +8,6 @@ import {
 	instanceGatewayResourceDecisionSchema,
 	mcpConnectResumeSchema,
 } from '../../schemas/instance-ai.schema';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * Plain approval/denial. Also carries optional `userInput` for:
@@ -25,16 +24,14 @@ const approvalConfirmSchema = instanceAiApprovalResumeSchema.extend({
 /** Q&A wizard submission (inputType='questions'). */
 const questionsConfirmSchema = z.object({
 	kind: z.literal('questions'),
-	answers: z
-		.array(
-			z.object({
-				questionId: z.string(),
-				selectedOptions: z.array(z.string()).max(ARRAY_MAX_LENGTH),
-				customText: z.string().optional(),
-				skipped: z.boolean().optional(),
-			}),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	answers: z.array(
+		z.object({
+			questionId: z.string(),
+			selectedOptions: z.array(z.string()),
+			customText: z.string().optional(),
+			skipped: z.boolean().optional(),
+		}),
+	),
 });
 
 /** Map of credential type → credential ID (e.g. `{ slackApi: 'cred-1', githubApi: 'cred-2' }`). */
@@ -88,7 +85,7 @@ const setupWorkflowApplyConfirmSchema = z.object({
 	nodeParameters: nodeParametersRecord,
 	/** Nodes whose cards the user actively skipped in this panel. Without this the backend
 	 *  can only see that they're still unconfigured, which reads as "ask again". */
-	skippedNodes: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	skippedNodes: z.array(z.string()).optional(),
 });
 
 const mcpConnectConfirmSchema = mcpConnectResumeSchema.extend({

@@ -8,7 +8,6 @@ import {
 } from '../../schemas/execution-limit-settings.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const MAX_PROJECTS_PER_REQUEST = 100;
 const MAX_PROJECT_ID_LENGTH = 36;
@@ -49,7 +48,7 @@ const executionLimitPolicySchema = z.object({
 export class ExecutionLimitPolicyDto extends Z.class(executionLimitPolicySchema.shape) {}
 
 export class ExecutionLimitPolicyListDto extends Z.class({
-	data: z.array(executionLimitPolicySchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(executionLimitPolicySchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -76,7 +75,7 @@ const projectOfPolicySchema = z.object({
 });
 
 export class ExecutionLimitPolicyProjectListDto extends Z.class({
-	data: z.array(projectOfPolicySchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(projectOfPolicySchema),
 	nextCursor: z.string().nullable(),
 }) {}
 

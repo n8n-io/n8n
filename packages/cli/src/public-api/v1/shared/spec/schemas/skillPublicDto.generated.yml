@@ -52,7 +52,6 @@ properties:
       required:
         - path
         - content
-    maxItems: 10000
   skillHash:
     type: string
 required:

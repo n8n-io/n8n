@@ -34,7 +34,6 @@ properties:
       required:
         - id
         - name
-    maxItems: 10000
 required:
   - kind
   - code

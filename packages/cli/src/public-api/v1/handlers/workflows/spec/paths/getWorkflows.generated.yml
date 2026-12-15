@@ -420,7 +420,6 @@ responses:
                         - name
                         - createdAt
                         - updatedAt
-                    maxItems: 10000
                   shared:
                     type: array
                     items:
@@ -444,7 +443,6 @@ responses:
                         - projectId
                         - createdAt
                         - updatedAt
-                    maxItems: 10000
                   activeVersion:
                     type: object
                     nullable: true
@@ -622,7 +620,6 @@ responses:
                   - meta
                   - shared
                   - activeVersion
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

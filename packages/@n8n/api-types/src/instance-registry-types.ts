@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from './schemas/array-limits';
 
 // Versioned schema (V1 with all fields from RFC)
 const InstanceRegistrationSchemaV1 = z
@@ -31,23 +30,19 @@ export const instanceRegistrationSchema = z.discriminatedUnion('schemaVersion', 
 export type InstanceRegistration = z.infer<typeof instanceRegistrationSchema>;
 
 const ClusterVersionMismatchSchema = z.object({
-	versions: z
-		.array(
-			z.object({
-				version: z.string(),
-				instances: z
-					.array(
-						z.object({
-							instanceKey: z.string(),
-							hostId: z.string(),
-							instanceType: z.enum(['main', 'worker', 'webhook', 'engine']),
-							instanceRole: z.enum(['leader', 'follower', 'unset']),
-						}),
-					)
-					.max(ARRAY_MAX_LENGTH),
-			}),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	versions: z.array(
+		z.object({
+			version: z.string(),
+			instances: z.array(
+				z.object({
+					instanceKey: z.string(),
+					hostId: z.string(),
+					instanceType: z.enum(['main', 'worker', 'webhook', 'engine']),
+					instanceRole: z.enum(['leader', 'follower', 'unset']),
+				}),
+			),
+		}),
+	),
 });
 
 // Version mismatch type (for REST API response)
@@ -64,7 +59,7 @@ const ClusterCheckWarningSchema = z.object({
 const ClusterCheckResultSchema = z.object({
 	check: z.string(),
 	executedAt: z.number(),
-	warnings: z.array(ClusterCheckWarningSchema).max(ARRAY_MAX_LENGTH),
+	warnings: z.array(ClusterCheckWarningSchema),
 	status: z.enum(['succeeded', 'failed']),
 });
 
@@ -77,7 +72,7 @@ const ClusterCheckSummarySchema = z.record(z.string(), ClusterCheckResultSchema)
 export type ClusterCheckSummary = z.infer<typeof ClusterCheckSummarySchema>;
 
 const ClusterInfoResponseSchema = z.object({
-	instances: z.array(instanceRegistrationSchema).max(ARRAY_MAX_LENGTH),
+	instances: z.array(instanceRegistrationSchema),
 	checks: ClusterCheckSummarySchema,
 });
 

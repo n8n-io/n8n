@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const insightsSummaryTypeSchema = z.enum([
 	'total',
@@ -46,29 +45,27 @@ export type InsightsSummary = z.infer<typeof insightsSummarySchema>;
 
 export const insightsByWorkflowDataSchemas = {
 	count: z.number(),
-	data: z
-		.array(
-			z
-				.object({
-					// Workflow id will be null if the workflow has been deleted
-					workflowId: z.string().nullable(),
-					workflowName: z.string(),
-					// Whether the requesting user can read this workflow
-					hasReadAccess: z.boolean(),
-					// Project id will be null if the project has been deleted
-					projectId: z.string().nullable(),
-					projectName: z.string(),
-					total: z.number(),
-					succeeded: z.number(),
-					failed: z.number(),
-					failureRate: z.number(),
-					runTime: z.number(),
-					averageRunTime: z.number(),
-					timeSaved: z.number(),
-				})
-				.strict(),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	data: z.array(
+		z
+			.object({
+				// Workflow id will be null if the workflow has been deleted
+				workflowId: z.string().nullable(),
+				workflowName: z.string(),
+				// Whether the requesting user can read this workflow
+				hasReadAccess: z.boolean(),
+				// Project id will be null if the project has been deleted
+				projectId: z.string().nullable(),
+				projectName: z.string(),
+				total: z.number(),
+				succeeded: z.number(),
+				failed: z.number(),
+				failureRate: z.number(),
+				runTime: z.number(),
+				averageRunTime: z.number(),
+				timeSaved: z.number(),
+			})
+			.strict(),
+	),
 } as const;
 
 export const insightsByWorkflowSchema = z.object(insightsByWorkflowDataSchemas).strict();

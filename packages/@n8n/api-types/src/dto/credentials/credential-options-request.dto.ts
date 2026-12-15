@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 import { jsonValueSchema } from '../../schemas/json-value.schema';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const jsonObjectSchema = z.object({}).catchall(jsonValueSchema);
 const credentialDataSchema: z.ZodType<ICredentialDataDecryptedObject> = z.record(
@@ -12,9 +11,9 @@ const credentialDataSchema: z.ZodType<ICredentialDataDecryptedObject> = z.record
 		z.string(),
 		z.number(),
 		z.boolean(),
-		z.array(z.string()).max(ARRAY_MAX_LENGTH),
+		z.array(z.string()),
 		jsonObjectSchema,
-		z.array(jsonObjectSchema).max(ARRAY_MAX_LENGTH),
+		z.array(jsonObjectSchema),
 	]),
 );
 

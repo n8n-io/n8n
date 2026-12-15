@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /** The user as the Public API publishes it. `role` is present only when the caller asks for it. */
 export const userPublicSchema = z.object({
@@ -29,7 +28,7 @@ export const userPublicSchema = z.object({
 export class UserPublicDto extends Z.class(userPublicSchema.shape) {}
 
 export class UserListPublicDto extends Z.class({
-	data: z.array(userPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(userPublicSchema),
 	nextCursor: z.string().nullable().openapi({
 		description:
 			'Paginate through users by setting the cursor parameter to a nextCursor attribute returned by a previous request. Default value fetches the first page of the collection.',

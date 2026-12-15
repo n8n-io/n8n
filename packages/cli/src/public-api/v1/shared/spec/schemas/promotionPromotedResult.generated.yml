@@ -72,12 +72,10 @@ properties:
           type: string
       required:
         - message
-    maxItems: 10000
   missingDependencies:
     type: array
     items:
       $ref: promotionMissingDependency.generated.yml
-    maxItems: 10000
     description: The confirmed missing dependencies. The branch does not hold them.
 required:
   - status

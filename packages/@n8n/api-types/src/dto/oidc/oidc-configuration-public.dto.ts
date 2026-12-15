@@ -8,7 +8,6 @@ import {
 	oidcConfigurationUpdateFieldDocs,
 } from './oidc-configuration-public.openapi';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const oidcConfigurationPublicSchema = z
 	.object({
@@ -19,7 +18,6 @@ export const oidcConfigurationPublicSchema = z
 		prompt: z.enum(OIDC_PROMPT_VALUES).openapi(oidcConfigurationFieldDocs.prompt),
 		authenticationContextClassReference: z
 			.array(z.string())
-			.max(ARRAY_MAX_LENGTH)
 			.openapi(oidcConfigurationFieldDocs.authenticationContextClassReference),
 		additionalScopes: z.string().openapi(oidcConfigurationFieldDocs.additionalScopes),
 		emailVerifiedRequired: z.boolean().openapi(oidcConfigurationFieldDocs.emailVerifiedRequired),
@@ -42,7 +40,6 @@ const updateOidcConfigurationSchema = z
 		prompt: z.enum(OIDC_PROMPT_VALUES).openapi(oidcConfigurationUpdateFieldDocs.prompt),
 		authenticationContextClassReference: z
 			.array(z.string())
-			.max(ARRAY_MAX_LENGTH)
 			.openapi(oidcConfigurationUpdateFieldDocs.authenticationContextClassReference),
 		additionalScopes: z.string().openapi(oidcConfigurationUpdateFieldDocs.additionalScopes),
 		emailVerifiedRequired: z.boolean().openapi(oidcConfigurationFieldDocs.emailVerifiedRequired),

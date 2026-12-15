@@ -25,7 +25,6 @@ requestBody:
                 - running
                 - waiting
             minItems: 1
-            maxItems: 10000
             description: Array of execution statuses to stop. Must include at least one status.
             example:
               - queued

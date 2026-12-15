@@ -11,7 +11,6 @@ import {
 } from './execution-public.openapi';
 import { objectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const anyObjectSchema = objectGuardSchema<Record<string, unknown>>();
 
@@ -82,7 +81,7 @@ export const executionListItemPublicSchema = executionPublicSchema
 	});
 
 export class ExecutionListPublicDto extends Z.class({
-	data: z.array(executionListItemPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(executionListItemPublicSchema),
 	nextCursor: z
 		.string()
 		.nullable()

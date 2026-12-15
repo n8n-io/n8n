@@ -4,12 +4,11 @@ import { n8nIdSchema } from './schemas/id.schema';
 import type { ProjectIcon } from './schemas/project.schema';
 import type { SelfHealingResultOutcome } from './self-healing-results';
 import { Z } from './zod-class';
-import { ARRAY_MAX_LENGTH } from './schemas/array-limits';
 
 export class UpdateSelfHealingConfigurationDto extends Z.class({
 	scope: z.enum(['all', 'selected']),
-	workflowIds: z.array(z.string().min(1).max(36)).max(ARRAY_MAX_LENGTH).prefault([]),
-	reviewerIds: z.array(z.guid()).max(ARRAY_MAX_LENGTH).prefault([]),
+	workflowIds: z.array(z.string().min(1).max(36)).prefault([]),
+	reviewerIds: z.array(z.guid()).prefault([]),
 	includeAllProjectMembers: z.boolean().prefault(false),
 	includeSubWorkflows: z.boolean().prefault(false),
 }) {}

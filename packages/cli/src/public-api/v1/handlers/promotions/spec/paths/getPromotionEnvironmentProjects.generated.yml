@@ -29,7 +29,6 @@ responses:
                 type: string
                 minLength: 1
                 maxLength: 36
-              maxItems: 10000
           required:
             - projectIds
   '401':

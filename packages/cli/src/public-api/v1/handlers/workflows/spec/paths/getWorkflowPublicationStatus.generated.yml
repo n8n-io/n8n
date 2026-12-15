@@ -69,7 +69,6 @@ responses:
                   - nodeId
                   - status
                   - errorMessage
-              maxItems: 10000
               description: The status of each trigger in the workflow.
           required:
             - status

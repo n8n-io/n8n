@@ -23,7 +23,6 @@ properties:
         - id
         - name
         - isArchived
-    maxItems: 10000
 required:
   - type
   - sourceWorkflowId

@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { projectTypeSchema } from './project.schema';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 // Enums
 
@@ -130,7 +129,7 @@ const affectedWorkflowSchema = z.object({
 	numberOfExecutions: z.number(),
 	lastUpdatedAt: z.date(),
 	lastExecutedAt: z.date().optional(),
-	issues: z.array(breakingChangeWorkflowIssueSchema).max(ARRAY_MAX_LENGTH),
+	issues: z.array(breakingChangeWorkflowIssueSchema),
 	// Absent when no owner is known for the workflow.
 	owner: workflowOwnerSchema.optional(),
 	// The project that owns the workflow, so an owner picker can list its members.
@@ -146,19 +145,19 @@ const ruleResultBaseSchema = z.object({
 	ruleDescription: z.string(),
 	ruleImpact: breakingChangeRuleImpactSchema,
 	ruleDocumentationUrl: z.string().optional(),
-	recommendations: z.array(recommendationSchema).max(ARRAY_MAX_LENGTH),
+	recommendations: z.array(recommendationSchema),
 	// True when an automated migration is registered for this rule, so the UI
 	// can offer a "Migrate" action instead of prose-only advice.
 	migratable: z.boolean(),
 });
 
 const instanceRuleResultsSchema = ruleResultBaseSchema.extend({
-	instanceIssues: z.array(breakingChangeInstanceIssueSchema).max(ARRAY_MAX_LENGTH),
+	instanceIssues: z.array(breakingChangeInstanceIssueSchema),
 });
 export type BreakingChangeInstanceRuleResult = z.infer<typeof instanceRuleResultsSchema>;
 
 const workflowRuleResultsSchema = ruleResultBaseSchema.extend({
-	affectedWorkflows: z.array(affectedWorkflowSchema).max(ARRAY_MAX_LENGTH),
+	affectedWorkflows: z.array(affectedWorkflowSchema),
 });
 export type BreakingChangeWorkflowRuleResult = z.infer<typeof workflowRuleResultsSchema>;
 
@@ -173,7 +172,7 @@ const ruleDetailWorkflowSchema = affectedWorkflowSchema.extend({
 export type BreakingChangeRuleDetailWorkflow = z.infer<typeof ruleDetailWorkflowSchema>;
 
 const ruleDetailResultSchema = workflowRuleResultsSchema.extend({
-	affectedWorkflows: z.array(ruleDetailWorkflowSchema).max(ARRAY_MAX_LENGTH),
+	affectedWorkflows: z.array(ruleDetailWorkflowSchema),
 	assistantAction: breakingChangeAssistantActionSchema,
 });
 export type BreakingChangeRuleDetailResult = z.infer<typeof ruleDetailResultSchema>;
@@ -182,8 +181,8 @@ const breakingChangeReportDataSchema = {
 	generatedAt: z.date(),
 	targetVersion: z.string(),
 	currentVersion: z.string(),
-	instanceResults: z.array(instanceRuleResultsSchema).max(ARRAY_MAX_LENGTH),
-	workflowResults: z.array(workflowRuleResultsSchema).max(ARRAY_MAX_LENGTH),
+	instanceResults: z.array(instanceRuleResultsSchema),
+	workflowResults: z.array(workflowRuleResultsSchema),
 } as const;
 
 const breakingChangeReportSchema = z.object(breakingChangeReportDataSchema).strict();
@@ -193,17 +192,15 @@ const breakingChangeLightReportDataSchema = {
 	generatedAt: z.date().optional(),
 	targetVersion: z.string(),
 	currentVersion: z.string(),
-	instanceResults: z.array(instanceRuleResultsSchema).max(ARRAY_MAX_LENGTH),
-	workflowResults: z
-		.array(
-			workflowRuleResultsSchema.omit({ affectedWorkflows: true }).extend({
-				// Workflows with an open or notified finding for the rule.
-				nbAffectedWorkflows: z.number(),
-				// Workflows with a won't fix finding for the rule.
-				nbWontFixWorkflows: z.number(),
-			}),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	instanceResults: z.array(instanceRuleResultsSchema),
+	workflowResults: z.array(
+		workflowRuleResultsSchema.omit({ affectedWorkflows: true }).extend({
+			// Workflows with an open or notified finding for the rule.
+			nbAffectedWorkflows: z.number(),
+			// Workflows with a won't fix finding for the rule.
+			nbWontFixWorkflows: z.number(),
+		}),
+	),
 } as const;
 
 const breakingChangeLightReportSchema = z.object(breakingChangeLightReportDataSchema).strict();
@@ -233,11 +230,11 @@ const workflowMigrationResultSchema = z.object({
 	// versionId of the new workflow version created by the migration.
 	newVersionId: z.string(),
 	// Ids of the nodes that were rewritten.
-	migratedNodeIds: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	migratedNodeIds: z.array(z.string()),
 	// Parameters that could not be carried over (empty for lossless migrations).
-	unmapped: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	unmapped: z.array(z.string()),
 	// Behavior/output changes the user should be aware of.
-	notes: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	notes: z.array(z.string()),
 	// True when the migration can be published in one click: it was lossless (no
 	// unmapped/notes), the migrated version was the one currently published, and
 	// the result still validates for activation (real trigger, no node errors).

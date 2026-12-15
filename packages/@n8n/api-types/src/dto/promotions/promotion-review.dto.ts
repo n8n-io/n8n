@@ -9,7 +9,6 @@ import {
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * The state of a Promotion Review. `open` and `changes_requested` mirror the
@@ -105,7 +104,7 @@ export type PromotionReviewItem = z.infer<typeof promotionReviewItemSchema>;
 export class PromotionReviewPublicDto extends Z.class(promotionReviewItemSchema.shape) {}
 
 export class PromotionReviewListPublicDto extends Z.class({
-	data: z.array(promotionReviewItemSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(promotionReviewItemSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -144,17 +143,17 @@ export type PromotionReviewOutcome = z.infer<typeof promotionReviewOutcomeSchema
 export const promotionReviewChangesSchema = z.object({
 	baselineCommitSha: commitShaSchema,
 	headCommitSha: commitShaSchema,
-	resources: z.array(promotionResourceSchema).max(ARRAY_MAX_LENGTH),
-	dependencies: z.array(promotionResourceDependencySchema).max(ARRAY_MAX_LENGTH),
+	resources: z.array(promotionResourceSchema),
+	dependencies: z.array(promotionResourceDependencySchema),
 	/** Why the changes cannot be listed. The resources are then empty. */
-	warnings: z.array(promotionReviewWarningSchema).max(ARRAY_MAX_LENGTH),
+	warnings: z.array(promotionReviewWarningSchema),
 	/** NULL while the review is open. */
 	outcome: promotionReviewOutcomeSchema.nullable(),
 	/**
 	 * What the author confirmed as missing at Promote, as the current user sees it. It leaves out
 	 * entries that are no longer missing or no longer on this instance.
 	 */
-	missingDependencies: z.array(promotionMissingDependencySchema).max(ARRAY_MAX_LENGTH),
+	missingDependencies: z.array(promotionMissingDependencySchema),
 });
 export type PromotionReviewChanges = z.infer<typeof promotionReviewChangesSchema>;
 

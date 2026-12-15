@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 /**
  * Single source of truth for the rich-card contract spoken by every
@@ -68,8 +67,8 @@ export const richCardComponentSchema = z.union([
 	z
 		.object({
 			type: z.literal('fields'),
-			fields: z.array(richCardFieldPairSchema).max(ARRAY_MAX_LENGTH).min(1).optional(),
-			items: z.array(richCardFieldPairSchema).max(ARRAY_MAX_LENGTH).min(1).optional(),
+			fields: z.array(richCardFieldPairSchema).min(1).optional(),
+			items: z.array(richCardFieldPairSchema).min(1).optional(),
 		})
 		.strict()
 		.refine((component) => component.fields !== undefined || component.items !== undefined, {
@@ -103,7 +102,7 @@ export const richCardComponentSchema = z.union([
 			id: z.string().optional(),
 			label: z.string().optional(),
 			placeholder: z.string().optional(),
-			options: z.array(richCardSelectOptionSchema).max(ARRAY_MAX_LENGTH).min(1),
+			options: z.array(richCardSelectOptionSchema).min(1),
 		})
 		.strict(),
 	z
@@ -112,7 +111,7 @@ export const richCardComponentSchema = z.union([
 			id: z.string().optional(),
 			label: z.string().optional(),
 			placeholder: z.string().optional(),
-			options: z.array(richCardSelectOptionSchema).max(ARRAY_MAX_LENGTH).min(1),
+			options: z.array(richCardSelectOptionSchema).min(1),
 		})
 		.strict(),
 ]);
@@ -122,7 +121,7 @@ export const richCardSchema = z
 		awaitResponse: z.boolean().optional(),
 		title: z.string().optional(),
 		message: z.string().optional(),
-		components: z.array(richCardComponentSchema).max(ARRAY_MAX_LENGTH).min(1),
+		components: z.array(richCardComponentSchema).min(1),
 	})
 	.strict()
 	.describe(

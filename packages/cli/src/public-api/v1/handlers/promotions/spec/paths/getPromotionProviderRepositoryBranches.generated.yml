@@ -52,7 +52,6 @@ responses:
                 required:
                   - name
                   - isDefault
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

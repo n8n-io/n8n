@@ -13,7 +13,6 @@ import type { AgentSkill } from './types';
 import type { ProjectIcon, ProjectType } from '../schemas/project.schema';
 import { paginationSchema, publicApiPaginationSchema } from '../dto/pagination/pagination.dto';
 import { Z } from '../zod-class';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 export const SKILLS_MAX_PAGE_SIZE = 100;
 export const MCP_SKILLS_EXTENSION_FLAG = '128_mcp_skills_extension';
@@ -218,7 +217,7 @@ const sourceIdList = z
 	.string()
 	.optional()
 	.transform((value) => (value ? value.split(',') : undefined))
-	.pipe(z.array(z.guid()).max(ARRAY_MAX_LENGTH).optional());
+	.pipe(z.array(z.guid()).optional());
 
 export class ListSkillsQueryDto extends Z.class({
 	skip: paginationSchema.skip,
@@ -394,17 +393,15 @@ const skillListPublicItemShape = {
 };
 
 export class SkillListPublicDto extends Z.class({
-	data: z.array(z.object(skillListPublicItemShape)).max(ARRAY_MAX_LENGTH),
+	data: z.array(z.object(skillListPublicItemShape)),
 	nextCursor: z.string().nullable(),
 }) {}
 
 export class SkillPublicDto extends Z.class({
 	...skillListPublicItemShape,
 	instructions: z.string(),
-	references: z
-		.array(
-			z.object({ path: z.string(), content: z.string(), isBinary: z.literal(true).optional() }),
-		)
-		.max(ARRAY_MAX_LENGTH),
+	references: z.array(
+		z.object({ path: z.string(), content: z.string(), isBinary: z.literal(true).optional() }),
+	),
 	skillHash: z.string(),
 }) {}

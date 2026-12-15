@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * How the package moved. GitHub, GitLab and plain Git are all `git`. The
@@ -14,7 +13,7 @@ export type PromotionRunType = z.infer<typeof promotionRunTypeSchema>;
  */
 export const promotionRunContentsSchema = z
 	.object({
-		projectIds: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
+		projectIds: z.array(z.string().min(1)).optional(),
 	})
 	.strict();
 export type PromotionRunContents = z.infer<typeof promotionRunContentsSchema>;

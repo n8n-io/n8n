@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * Body of POST and PUT /scim/v2/Users.
@@ -9,10 +8,7 @@ import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
  * instance role, and an IdP that sends roles must not get an error.
  */
 export class ScimUserCreateDto extends Z.class({
-	schemas: z
-		.array(z.string())
-		.max(ARRAY_MAX_LENGTH)
-		.prefault(['urn:ietf:params:scim:schemas:core:2.0:User']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:schemas:core:2.0:User']),
 	externalId: z.string().optional(),
 	userName: z.string(),
 	name: z
@@ -35,7 +31,6 @@ export class ScimUserCreateDto extends Z.class({
 				display: z.string().optional(),
 			}),
 		)
-		.max(ARRAY_MAX_LENGTH)
 		.optional(),
 	// No default: a PUT that omits `active` must keep the current state.
 	// The service treats an omitted value as true only on create.

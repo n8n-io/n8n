@@ -10,7 +10,6 @@ import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const promotionDirectionSchema = z.enum(['apply', 'promote']);
 export type PromotionDirection = z.infer<typeof promotionDirectionSchema>;
@@ -198,13 +197,10 @@ const promotionEnvironmentFields = {
 	scope: promotionEnvironmentScopeSchema,
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
-	projects: z
-		.array(z.object({ id: n8nIdSchema, name: z.string() }))
-		.max(ARRAY_MAX_LENGTH)
-		.openapi({
-			description:
-				'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
-		}),
+	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).openapi({
+		description:
+			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
+	}),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 };
@@ -248,7 +244,7 @@ export const PromotionEnvironmentPublicDto = {
 export type PromotionEnvironmentPublicDto = z.infer<typeof promotionEnvironmentPublicSchema>;
 
 export class PromotionEnvironmentListPublicDto extends Z.class({
-	data: z.array(promotionEnvironmentSummarySchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(promotionEnvironmentSummarySchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -262,7 +258,7 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 ) {}
 
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
-	projectIds: z.array(n8nIdSchema).max(ARRAY_MAX_LENGTH),
+	projectIds: z.array(n8nIdSchema),
 }) {}
 
 /** Projects in the Apply package whose IDs do not exist on this instance. */
@@ -270,5 +266,5 @@ export class PromotionMissingProjectListPublicDto extends Z.class({
 	environmentId: n8nIdSchema,
 	/** `null` when the branch has no package yet. */
 	git: promotionGitResultSchema.nullable(),
-	data: z.array(promotionMissingProjectSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(promotionMissingProjectSchema),
 }) {}

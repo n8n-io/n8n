@@ -31,7 +31,6 @@ requestBody:
             type: array
             items:
               type: string
-            maxItems: 10000
 responses:
   '200':
     description: Operation successful.

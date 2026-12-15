@@ -5,7 +5,6 @@ import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const STOPPABLE_PUBLIC_EXECUTION_STATUSES = ['queued', 'running', 'waiting'] as const;
 
@@ -21,7 +20,6 @@ export const STOPPABLE_PUBLIC_TO_INTERNAL_STATUS = {
 export class StopManyExecutionsPublicDto extends Z.class({
 	status: z
 		.array(z.enum(STOPPABLE_PUBLIC_EXECUTION_STATUSES))
-		.max(ARRAY_MAX_LENGTH)
 		.min(1, 'must include at least one status')
 		.openapi({
 			description: 'Array of execution statuses to stop. Must include at least one status.',

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /**
  * Stable, well-known id of the system-managed N8N self-connect credential resolver
@@ -27,16 +26,14 @@ export const credentialResolverTypeSchema = z.object({
 	name: credentialResolverTypeNameSchema,
 	displayName: z.string().trim().min(1).max(255),
 	description: z.string().trim().max(1024).optional(),
-	options: z.array(z.record(z.string(), z.unknown())).max(ARRAY_MAX_LENGTH).optional(),
+	options: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
-export const credentialResolverTypesSchema = z
-	.array(credentialResolverTypeSchema)
-	.max(ARRAY_MAX_LENGTH);
+export const credentialResolverTypesSchema = z.array(credentialResolverTypeSchema);
 
 export type CredentialResolverType = z.infer<typeof credentialResolverTypeSchema>;
 
-export const credentialResolversSchema = z.array(credentialResolverSchema).max(ARRAY_MAX_LENGTH);
+export const credentialResolversSchema = z.array(credentialResolverSchema);
 
 export type CredentialResolver = z.infer<typeof credentialResolverSchema>;
 
@@ -45,9 +42,9 @@ export const credentialResolverAffectedWorkflowSchema = z.object({
 	name: z.string(),
 });
 
-export const credentialResolverAffectedWorkflowsSchema = z
-	.array(credentialResolverAffectedWorkflowSchema)
-	.max(ARRAY_MAX_LENGTH);
+export const credentialResolverAffectedWorkflowsSchema = z.array(
+	credentialResolverAffectedWorkflowSchema,
+);
 
 export type CredentialResolverAffectedWorkflow = z.infer<
 	typeof credentialResolverAffectedWorkflowSchema

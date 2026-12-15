@@ -46,7 +46,6 @@ requestBody:
                 - id
                 - action
                 - selector
-            maxItems: 10000
         required:
           - rules
 responses:

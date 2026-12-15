@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 /**
  * Human-in-the-loop approval selection. Absent means no approval required.
@@ -11,7 +10,7 @@ export const AgentApprovalSchema = z.discriminatedUnion('mode', [
 	z
 		.object({
 			mode: z.literal('selected'),
-			tools: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).min(1),
+			tools: z.array(z.string().min(1)).min(1),
 		})
 		.strict(),
 ]);
@@ -55,10 +54,7 @@ export const AgentChatAccessEntrySchema = z
 export type AgentChatAccessEntry = z.infer<typeof AgentChatAccessEntrySchema>;
 
 /** An unset list allows everyone. An empty list allows no one. */
-export const AgentChatAllowlistSchema = z
-	.array(AgentChatAccessEntrySchema)
-	.max(ARRAY_MAX_LENGTH)
-	.optional();
+export const AgentChatAllowlistSchema = z.array(AgentChatAccessEntrySchema).optional();
 
 export const AGENT_TELEGRAM_ACCESS_MODES = ['private', 'public'] as const;
 
@@ -83,7 +79,6 @@ export const AgentTelegramSettingsSchema = z
 						'Enter a valid Telegram user ID (numbers only) or username (letters, numbers, underscores)',
 					),
 			)
-			.max(ARRAY_MAX_LENGTH)
 			.prefault([])
 			.transform((items) => [...new Set(items)]),
 		sessionIdleTimeoutMinutes,

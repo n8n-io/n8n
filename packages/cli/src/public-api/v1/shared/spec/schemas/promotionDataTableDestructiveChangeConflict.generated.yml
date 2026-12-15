@@ -43,12 +43,10 @@ properties:
               - id
               - name
           minItems: 1
-          maxItems: 10000
       required:
         - project
         - workflows
     minItems: 1
-    maxItems: 10000
   changes:
     type: array
     items:
@@ -70,7 +68,6 @@ properties:
           rename-table: promotionDataTableRenameTableChange.generated.yml
       type: object
     minItems: 1
-    maxItems: 10000
 required:
   - kind
   - code

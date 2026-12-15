@@ -23,7 +23,6 @@ import {
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 // `icon` is a JSON column, so a strict schema would strip a stored `color` and answer 500 for a
 // legacy shape. Check only the basic type, and let `.openapi()` document the shape.
@@ -42,7 +41,7 @@ export const projectPublicSchema = z.object({
 	type: projectTypeSchema.openapi(projectFieldDocs.type),
 	icon: projectIconPublicSchema,
 	description: z.string().nullable().openapi(projectFieldDocs.description),
-	customTelemetryTags: z.array(projectCustomTelemetryTagPublicSchema).max(ARRAY_MAX_LENGTH),
+	customTelemetryTags: z.array(projectCustomTelemetryTagPublicSchema),
 	creatorId: z.string().nullable().openapi(projectFieldDocs.creatorId),
 	createdAt: isoDateTime().openapi(projectFieldDocs.createdAt),
 	updatedAt: isoDateTime().openapi(projectFieldDocs.updatedAt),
@@ -53,14 +52,14 @@ export type ProjectPublic = z.infer<typeof projectPublicSchema>;
 export class ProjectPublicDto extends Z.class(projectPublicSchema.shape) {}
 
 export class ProjectListPublicDto extends Z.class({
-	data: z.array(projectPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(projectPublicSchema),
 	nextCursor: z.string().nullable().openapi(projectListFieldDocs.nextCursor),
 }) {}
 
 export class CreatedProjectPublicDto extends Z.class({
 	...projectPublicSchema.shape,
 	role: z.string().openapi(createdProjectFieldDocs.role),
-	scopes: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi(createdProjectFieldDocs.scopes),
+	scopes: z.array(z.string()).openapi(createdProjectFieldDocs.scopes),
 }) {}
 
 export class CreateProjectPublicDto extends Z.class(

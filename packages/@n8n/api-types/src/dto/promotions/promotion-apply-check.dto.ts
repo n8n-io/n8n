@@ -9,7 +9,6 @@ import {
 	tagUnresolvedKindSchema,
 } from '../packages/import-blocking-issue.schema';
 import { variableTypeSchema, variableValueSchema } from '../variables/base.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const sourceId = z.string().min(1);
 
@@ -26,18 +25,15 @@ export const promotionInstanceProjectSchema = z.object({
 export const promotionMissingProjectSchema = promotionBindingProjectSchema.extend({
 	icon: z.object({ type: projectIconSchema.shape.type, value: z.string() }).optional(),
 	description: z.string().optional(),
-	customTelemetryTags: z
-		.array(z.object({ key: z.string(), value: z.string() }))
-		.max(ARRAY_MAX_LENGTH)
-		.optional(),
+	customTelemetryTags: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
 });
 const workflowSchema = z.object({ id: sourceId, name: z.string() });
 
 export const promotionBindingConsumerSchema = z.object({
 	project: promotionBindingProjectSchema,
-	workflows: z.array(workflowSchema).max(ARRAY_MAX_LENGTH).min(1),
+	workflows: z.array(workflowSchema).min(1),
 });
-const consumersSchema = z.array(promotionBindingConsumerSchema).max(ARRAY_MAX_LENGTH).min(1);
+const consumersSchema = z.array(promotionBindingConsumerSchema).min(1);
 
 export const promotionVariableScopeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('global') }).openapi('PromotionGlobalVariableScope'),
@@ -68,13 +64,10 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 		z.string(),
 		z.number(),
 		z.boolean(),
-		z
-			.array(z.lazy(() => promotionCredentialDataValueSchema))
-			.max(ARRAY_MAX_LENGTH)
-			.openapi({
-				type: 'array',
-				items: promotionCredentialDataValueRef,
-			}),
+		z.array(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
+			type: 'array',
+			items: promotionCredentialDataValueRef,
+		}),
 		z
 			.record(
 				z.string(),
@@ -106,7 +99,7 @@ const credentialSchema = z.object({
 });
 
 export const promotionMissingCredentialBindingSchema = credentialSchema.extend({
-	consumers: z.array(promotionBindingConsumerSchema).max(ARRAY_MAX_LENGTH).openapi({
+	consumers: z.array(promotionBindingConsumerSchema).openapi({
 		description:
 			'Workflows that use the credential. Empty for a selected credential that no workflow uses.',
 	}),
@@ -132,9 +125,9 @@ const credentialConflictSchema = z.object({
 	kind: z.literal('credential'),
 	sourceId: sourceId.nullable(),
 	name: z.string(),
-	expectedTypes: z.array(z.string()).max(ARRAY_MAX_LENGTH).min(1),
+	expectedTypes: z.array(z.string()).min(1),
 	filePath: z.string().optional(),
-	referenceFiles: z.array(z.string()).max(ARRAY_MAX_LENGTH).min(1),
+	referenceFiles: z.array(z.string()).min(1),
 	consumers: consumersSchema,
 });
 
@@ -230,7 +223,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			kind: z.literal('variable'),
 			code: z.literal('missing-definition'),
 			name: z.string().min(1),
-			referenceFiles: z.array(z.string()).max(ARRAY_MAX_LENGTH).min(1),
+			referenceFiles: z.array(z.string()).min(1),
 			consumers: consumersSchema,
 		})
 		.openapi('PromotionVariableMissingDefinitionConflict'),
@@ -240,7 +233,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			code: z.literal('project-not-team'),
 			project: promotionBindingProjectSchema,
 			filePath: z.string(),
-			workflows: z.array(workflowSchema).max(ARRAY_MAX_LENGTH),
+			workflows: z.array(workflowSchema),
 		})
 		.openapi('PromotionProjectNotTeamConflict'),
 	/** A full apply deletes each team project that the package does not hold. */
@@ -259,7 +252,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			name: z.string(),
 			consumers: consumersSchema,
 			/** Every change that the import would make, destructive or not. */
-			changes: z.array(promotionDataTableChangeSchema).max(ARRAY_MAX_LENGTH).min(1),
+			changes: z.array(promotionDataTableChangeSchema).min(1),
 		})
 		.openapi('PromotionDataTableDestructiveChangeConflict'),
 	/** The import refuses these workflows. `reason` holds the import detail, for logs and support. */
@@ -288,7 +281,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			id: sourceId,
 			name: z.string(),
 			reason: z.enum(['create', 'update']),
-			consumers: z.array(promotionBindingConsumerSchema).max(ARRAY_MAX_LENGTH),
+			consumers: z.array(promotionBindingConsumerSchema),
 		})
 		.openapi('PromotionFolderForbiddenConflict'),
 	z
@@ -416,7 +409,7 @@ export const promotionMissingDependencySchema = z
 			description:
 				'Only in the Apply preview of a project, for a workflow entry. The entry holds only when the selection includes (`target-selected`) or does not include (`target-not-selected`) the workflow with this `id`. Without it, the entry holds for every selection.',
 		}),
-		consumers: z.array(promotionBindingConsumerSchema).max(ARRAY_MAX_LENGTH).openapi({
+		consumers: z.array(promotionBindingConsumerSchema).openapi({
 			description:
 				'Workflows that use the dependency. Empty only for a selected credential that no workflow uses.',
 		}),
@@ -452,35 +445,27 @@ export const promotionApplyWarningSchema = z
  */
 export const promotionApplyCheckSchema = z
 	.object({
-		missingProjects: z
-			.array(promotionMissingProjectSchema)
-			.max(ARRAY_MAX_LENGTH)
-			.openapi({
-				description:
-					'Projects in the package that do not exist on this instance. ' +
-					'The check keeps their metadata without checking project creation rules. ' +
-					'The project creation API can reject invalid values.',
-			}),
-		missingBindings: z
-			.array(
-				z.discriminatedUnion('kind', [
-					promotionMissingCredentialBindingSchema.openapi('PromotionMissingCredentialBinding'),
-					promotionMissingVariableBindingSchema.openapi('PromotionMissingVariableBinding'),
-				]),
-			)
-			.max(ARRAY_MAX_LENGTH),
-		accessRequirements: z.array(promotionBindingAccessRequirementSchema).max(ARRAY_MAX_LENGTH),
-		conflicts: z.array(promotionBindingConflictSchema).max(ARRAY_MAX_LENGTH),
-		warnings: z.array(promotionApplyWarningSchema).max(ARRAY_MAX_LENGTH),
-		missingDependencies: z
-			.array(promotionMissingDependencySchema)
-			.max(ARRAY_MAX_LENGTH)
-			.openapi({
-				description:
-					'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
-					'An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. ' +
-					'An entry of the group `outside-access` is only in this list.',
-			}),
+		missingProjects: z.array(promotionMissingProjectSchema).openapi({
+			description:
+				'Projects in the package that do not exist on this instance. ' +
+				'The check keeps their metadata without checking project creation rules. ' +
+				'The project creation API can reject invalid values.',
+		}),
+		missingBindings: z.array(
+			z.discriminatedUnion('kind', [
+				promotionMissingCredentialBindingSchema.openapi('PromotionMissingCredentialBinding'),
+				promotionMissingVariableBindingSchema.openapi('PromotionMissingVariableBinding'),
+			]),
+		),
+		accessRequirements: z.array(promotionBindingAccessRequirementSchema),
+		conflicts: z.array(promotionBindingConflictSchema),
+		warnings: z.array(promotionApplyWarningSchema),
+		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+			description:
+				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
+				'An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. ' +
+				'An entry of the group `outside-access` is only in this list.',
+		}),
 	})
 	// One component for the Apply results and the Apply preview.
 	.openapi('PromotionApplyCheck');
@@ -491,9 +476,9 @@ export const promotionPreviewCheckSchema = promotionApplyCheckSchema.extend({
 	 * Workflows that the branch holds in one project and this instance holds in another, where one of
 	 * the two is this project. Apply cannot move them between projects.
 	 */
-	movedWorkflows: z.array(crossProjectMoveSchema).max(ARRAY_MAX_LENGTH),
+	movedWorkflows: z.array(crossProjectMoveSchema),
 	/** Folders that the branch and this instance hold in different projects, as for workflows. */
-	movedFolders: z.array(crossProjectMoveSchema).max(ARRAY_MAX_LENGTH),
+	movedFolders: z.array(crossProjectMoveSchema),
 });
 
 export type PromotionBindingProject = z.infer<typeof promotionBindingProjectSchema>;

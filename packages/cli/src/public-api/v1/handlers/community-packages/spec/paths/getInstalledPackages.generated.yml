@@ -41,7 +41,6 @@ responses:
                     latestVersion:
                       type: number
                   additionalProperties: {}
-                maxItems: 10000
                 description: Nodes included in this package
               createdAt:
                 type: string

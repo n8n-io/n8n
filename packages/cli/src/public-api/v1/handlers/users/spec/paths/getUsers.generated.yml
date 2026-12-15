@@ -86,7 +86,6 @@ responses:
                   - createdAt
                   - updatedAt
                   - mfaEnabled
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

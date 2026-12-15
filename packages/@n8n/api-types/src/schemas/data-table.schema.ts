@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
 
 import type { ListDataTableQueryDto } from '../dto';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const insertRowReturnType = z.union([z.literal('all'), z.literal('count'), z.literal('id')]);
 
@@ -42,7 +41,7 @@ export const dataTableColumnSchema = dataTableCreateColumnSchema.extend({
 export const dataTableSchema = z.object({
 	id: dataTableIdSchema,
 	name: dataTableNameSchema,
-	columns: z.array(dataTableColumnSchema).max(ARRAY_MAX_LENGTH),
+	columns: z.array(dataTableColumnSchema),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 });

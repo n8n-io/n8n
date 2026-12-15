@@ -5,7 +5,6 @@ properties:
   nodes:
     type: array
     items: {}
-    maxItems: 10000
   createdAt:
     type: string
   description:

@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 import { projectIconSchema } from './project.schema';
 import { userSettingsSchema } from './user-settings.schema';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const ROLE = {
 	Owner: 'global:owner',
@@ -39,7 +38,7 @@ export const userDetailSchema = userBaseSchema.extend({
 	signInType: z.string().optional(),
 	settings: userSettingsSchema.nullable().optional(),
 	personalizationAnswers: z.object({}).loose().nullable().optional(),
-	projectRelations: z.array(userProjectSchema).max(ARRAY_MAX_LENGTH).nullable().optional(),
+	projectRelations: z.array(userProjectSchema).nullable().optional(),
 	mfaEnabled: z.boolean().optional(),
 	lastActiveAt: z.string().nullable().optional(),
 	inviteAcceptUrl: z.string().optional(),
@@ -62,7 +61,7 @@ export const usersListStatusCountsSchema = z.object({
 export const usersListSchema = z.object({
 	/** Number of users that match every filter. */
 	count: z.number(),
-	items: z.array(userDetailSchema).max(ARRAY_MAX_LENGTH),
+	items: z.array(userDetailSchema),
 	/** Only when the request sets `includeStatusCounts`. */
 	statusCounts: usersListStatusCountsSchema.optional(),
 });

@@ -11,7 +11,6 @@ import {
 } from './project-member-public.openapi';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const projectMemberPublicSchema = z
 	.object({
@@ -28,7 +27,7 @@ export const projectMemberPublicSchema = z
 export class ProjectMemberPublicDto extends Z.class(projectMemberPublicSchema.shape) {}
 
 export class ProjectMemberListPublicDto extends Z.class({
-	data: z.array(projectMemberPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(projectMemberPublicSchema),
 	nextCursor: z.string().nullable().openapi(projectMemberListFieldDocs.nextCursor),
 }) {}
 
@@ -47,7 +46,6 @@ export class AddProjectMembersPublicDto extends Z.class({
 				role: projectMemberRoleSchema,
 			}),
 		)
-		.max(ARRAY_MAX_LENGTH)
 		.min(1)
 		.openapi(addProjectMembersFieldDocs.relations),
 }) {}

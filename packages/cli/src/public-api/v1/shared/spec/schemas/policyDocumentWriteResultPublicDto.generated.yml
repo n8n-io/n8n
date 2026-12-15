@@ -35,7 +35,6 @@ properties:
             - id
             - action
             - selector
-        maxItems: 10000
       version:
         type: integer
         minimum: 0
@@ -70,7 +69,6 @@ properties:
           notLoaded: policyRuleNotLoadedWarning.generated.yml
           blockedByInstance: policyRuleBlockedByInstanceWarning.generated.yml
       type: object
-    maxItems: 10000
 required:
   - policy
   - warnings

@@ -48,7 +48,6 @@ responses:
                     type: array
                     items:
                       type: string
-                    maxItems: 10000
                   createdAt:
                     type: string
                     format: date-time
@@ -64,7 +63,6 @@ responses:
                   - projectIds
                   - createdAt
                   - updatedAt
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

@@ -3,7 +3,6 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const roleMappingRulePublicSchema = z.object({
 	id: z.string(),
@@ -11,7 +10,7 @@ export const roleMappingRulePublicSchema = z.object({
 	role: z.string(),
 	type: z.enum(['instance', 'project']),
 	order: z.number().int(),
-	projectIds: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	projectIds: z.array(z.string()),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 });
@@ -19,7 +18,7 @@ export const roleMappingRulePublicSchema = z.object({
 export class RoleMappingRulePublicDto extends Z.class(roleMappingRulePublicSchema.shape) {}
 
 export class RoleMappingRuleListPublicDto extends Z.class({
-	data: z.array(roleMappingRulePublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(roleMappingRulePublicSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 

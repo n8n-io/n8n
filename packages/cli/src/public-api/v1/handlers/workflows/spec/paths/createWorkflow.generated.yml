@@ -101,7 +101,6 @@ requestBody:
                   type: array
                   items:
                     type: number
-                  maxItems: 10000
                   example:
                     - -100
                     - 80
@@ -130,7 +129,6 @@ requestBody:
                           - key
                           - value
                         additionalProperties: false
-                      maxItems: 10000
                   additionalProperties: false
                 extendsCredential:
                   type: string
@@ -143,7 +141,6 @@ requestBody:
                   format: date-time
                   readOnly: true
               additionalProperties: false
-            maxItems: 10000
             description: Nodes that make up the workflow
           connections:
             type: object
@@ -266,7 +263,6 @@ requestBody:
                     - key
                     - value
                   additionalProperties: false
-                maxItems: 10000
               credentialResolverId:
                 type: string
                 description: ID of the credential resolver that resolves credentials for this workflow. This is a derived, internal setting managed through the credential resolver configuration rather than something intended to be set programmatically. It is included in workflow responses for reference, but any value sent when creating or updating a workflow is ignored.
@@ -293,14 +289,12 @@ requestBody:
                   type: array
                   items:
                     type: string
-                  maxItems: 10000
                   description: IDs of the nodes that belong to this group
               required:
                 - id
                 - name
                 - nodeIds
               additionalProperties: false
-            maxItems: 10000
             description: Visual groupings of nodes shown as frames on the canvas
           staticData:
             anyOf:
@@ -399,7 +393,6 @@ requestBody:
                   format: date-time
                   readOnly: true
               additionalProperties: false
-            maxItems: 10000
             description: Accepted for compatibility and ignored. The owner share is derived from the target project.
           activeVersion:
             type: object
@@ -911,7 +904,6 @@ responses:
                   - name
                   - createdAt
                   - updatedAt
-              maxItems: 10000
             shared:
               type: array
               items:
@@ -973,7 +965,6 @@ responses:
                           required:
                             - key
                             - value
-                        maxItems: 10000
                       creatorId:
                         type: string
                         nullable: true
@@ -1009,7 +1000,6 @@ responses:
                   - project
                   - createdAt
                   - updatedAt
-              maxItems: 10000
             activeVersion:
               type: object
               nullable: true
@@ -1178,7 +1168,6 @@ responses:
                       - event
                       - userId
                       - createdAt
-                  maxItems: 10000
               required:
                 - versionId
                 - workflowId

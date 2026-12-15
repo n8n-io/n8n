@@ -31,7 +31,6 @@ import { clientMintedAgentIdSchema } from '../agents/dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
 import { Z } from '../zod-class';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 // ---------------------------------------------------------------------------
 // Credits
@@ -445,7 +444,6 @@ export const INSTANCE_CONTEXT_SURFACE_DEPTH: Record<InstanceContextSurface, 0 | 
 export const instanceContextReachSchema = z.object({
 	surfaces: z
 		.array(instanceContextSurfaceSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.describe('Surfaces called this turn, de-duplicated, in first-call order. Empty if none.'),
 });
 
@@ -527,7 +525,7 @@ export const runFinishPayloadSchema = z.object({
 	 * deliverable. Surfaced to the UI so the artifacts panel can dim these
 	 * entries and label them as archived.
 	 */
-	archivedWorkflowIds: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	archivedWorkflowIds: z.array(z.string()).optional(),
 });
 
 export const agentSpawnedTargetResourceSchema = z.object({
@@ -554,7 +552,7 @@ export type InstanceAiAgentChange = z.infer<typeof agentChangeSchema>;
 export const agentSpawnedPayloadSchema = z.object({
 	parentId: z.string().describe("Orchestrator's agentId"),
 	role: z.string().describe('Free-form role description'),
-	tools: z.array(z.string()).max(ARRAY_MAX_LENGTH).describe('Tool names the sub-agent received'),
+	tools: z.array(z.string()).describe('Tool names the sub-agent received'),
 	taskId: z.string().optional().describe('Background task ID (only for background agents)'),
 	// Display metadata — enriched identity for the UI
 	kind: instanceAiAgentKindSchema.optional().describe('Agent kind for card dispatch'),
@@ -692,7 +690,7 @@ export const credentialSetupHintSchema = z.object({
 		qs: z.record(z.string(), z.string()).optional(),
 		body: z.record(z.string(), z.unknown()).optional(),
 	}),
-	placeholders: z.array(credentialPlaceholderDefSchema).max(ARRAY_MAX_LENGTH).min(1),
+	placeholders: z.array(credentialPlaceholderDefSchema).min(1),
 	/** The provider page where the user creates/copies the secret. Not rendered
 	 *  in the form — handed to the AI help thread so it can point the user at
 	 *  the exact page the recipe research already verified. */
@@ -716,9 +714,7 @@ export type InstanceAiCredentialSetupHint = z.infer<typeof credentialSetupHintSc
 export const credentialRequestSchema = z.object({
 	credentialType: z.string(),
 	reason: z.string(),
-	existingCredentials: z
-		.array(z.object({ id: z.string(), name: z.string() }))
-		.max(ARRAY_MAX_LENGTH),
+	existingCredentials: z.array(z.object({ id: z.string(), name: z.string() })),
 	suggestedName: z.string().optional(),
 	setupHint: credentialSetupHintSchema.optional(),
 	preferNew: z.boolean().optional(),
@@ -735,7 +731,7 @@ export type InstanceAiCredentialFlow = z.infer<typeof credentialFlowSchema>;
 
 export const credentialDestinationSchema = z.object({
 	origin: exactHttpOriginSchema,
-	nodeNames: z.array(z.string().trim().min(1).max(255)).max(ARRAY_MAX_LENGTH).min(1),
+	nodeNames: z.array(z.string().trim().min(1).max(255)).min(1),
 });
 export type InstanceAiCredentialDestination = z.infer<typeof credentialDestinationSchema>;
 
@@ -766,10 +762,7 @@ export const workflowSetupNodeSchema = z.object({
 		id: z.string(),
 	}),
 	credentialType: z.string().optional(),
-	existingCredentials: z
-		.array(z.object({ id: z.string(), name: z.string() }))
-		.max(ARRAY_MAX_LENGTH)
-		.optional(),
+	existingCredentials: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 	setupHint: credentialSetupHintSchema.optional(),
 	isTrigger: z.boolean(),
 	isFirstTrigger: z.boolean().optional(),
@@ -788,7 +781,7 @@ export const workflowSetupNodeSchema = z.object({
 			error: z.string().optional(),
 		})
 		.optional(),
-	parameterIssues: z.record(z.string(), z.array(z.string()).max(ARRAY_MAX_LENGTH)).optional(),
+	parameterIssues: z.record(z.string(), z.array(z.string())).optional(),
 	editableParameters: z
 		.array(
 			z.object({
@@ -804,11 +797,9 @@ export const workflowSetupNodeSchema = z.object({
 							value: z.union([z.string(), z.number(), z.boolean()]),
 						}),
 					)
-					.max(ARRAY_MAX_LENGTH)
 					.optional(),
 			}),
 		)
-		.max(ARRAY_MAX_LENGTH)
 		.optional(),
 	needsAction: z
 		.boolean()
@@ -842,7 +833,7 @@ export const taskItemSchema = z.object({
 export type TaskItem = z.infer<typeof taskItemSchema>;
 
 export const taskListSchema = z.object({
-	tasks: z.array(taskItemSchema).max(ARRAY_MAX_LENGTH).describe('Ordered list of tasks'),
+	tasks: z.array(taskItemSchema).describe('Ordered list of tasks'),
 });
 
 export type TaskList = z.infer<typeof taskListSchema>;
@@ -873,7 +864,7 @@ export const gatewayConfirmationRequiredWirePayloadSchema = z.object({
 	resource: z.string(),
 	description: z.string(),
 	/** Available decision options. */
-	options: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	options: z.array(z.string()),
 	/** The user's saved login for the site. Only for `host-with-saved-login`. */
 	savedLogin: z
 		.object({
@@ -891,7 +882,7 @@ export type GatewayConfirmationRequiredWirePayload = z.infer<
 
 export const gatewayConfirmationRequiredPayloadSchema =
 	gatewayConfirmationRequiredWirePayloadSchema.extend({
-		options: z.array(instanceGatewayResourceDecisionSchema).max(ARRAY_MAX_LENGTH),
+		options: z.array(instanceGatewayResourceDecisionSchema),
 	});
 
 export type GatewayConfirmationRequiredPayload = z.infer<
@@ -918,19 +909,18 @@ export const mcpConnectServerSchema = z.object({
 				value: z.string(),
 			}),
 		)
-		.max(ARRAY_MAX_LENGTH)
 		.min(1),
 });
 export type InstanceAiMcpConnectServer = z.infer<typeof mcpConnectServerSchema>;
 
 export const mcpConnectRequestSchema = z.object({
-	servers: z.array(mcpConnectServerSchema).max(ARRAY_MAX_LENGTH).min(1),
+	servers: z.array(mcpConnectServerSchema).min(1),
 });
 export type InstanceAiMcpConnectRequest = z.infer<typeof mcpConnectRequestSchema>;
 
 export const mcpConnectResumeSchema = z.object({
 	approved: z.boolean(),
-	connectedSlugs: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	connectedSlugs: z.array(z.string()).optional(),
 });
 export type InstanceAiMcpConnectResume = z.infer<typeof mcpConnectResumeSchema>;
 
@@ -994,7 +984,6 @@ export const testListenerCardSchema = z.object({
 				method: z.string().min(1),
 			}),
 		)
-		.max(ARRAY_MAX_LENGTH)
 		.min(1),
 	/** ISO timestamp at which the listener deregisters itself. */
 	deadlineAt: isoDateTime(),
@@ -1005,7 +994,7 @@ export const instanceAiQuestionSchema = z.object({
 	id: z.string(),
 	question: z.string(),
 	type: z.enum(['single', 'multi', 'text']),
-	options: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	options: z.array(z.string()).optional(),
 	/** Hides Skip and blocks Next until the question has an answer. */
 	required: z.boolean().optional(),
 	/** Label of the built-in free-text row; the card shows "Something else" without it. */
@@ -1015,10 +1004,7 @@ export const instanceAiQuestionSchema = z.object({
 	 * `questionId` picks the list. A free-text or unknown answer falls back to `options`.
 	 */
 	optionsByAnswer: z
-		.object({
-			questionId: z.string(),
-			options: z.record(z.string(), z.array(z.string()).max(ARRAY_MAX_LENGTH)),
-		})
+		.object({ questionId: z.string(), options: z.record(z.string(), z.array(z.string())) })
 		.optional(),
 });
 export type InstanceAiQuestion = z.infer<typeof instanceAiQuestionSchema>;
@@ -1047,7 +1033,7 @@ export const confirmationRequestPayloadSchema = z.object({
 	targetApproval: instanceAiTargetApprovalSchema
 		.optional()
 		.describe('Target-agent tool approval details rendered instead of the outer tool call'),
-	credentialRequests: z.array(credentialRequestSchema).max(ARRAY_MAX_LENGTH).optional(),
+	credentialRequests: z.array(credentialRequestSchema).optional(),
 	requireUserSelection: z
 		.boolean()
 		.optional()
@@ -1071,7 +1057,6 @@ export const confirmationRequestPayloadSchema = z.object({
 		),
 	questions: z
 		.array(instanceAiQuestionSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.optional()
 		.describe('Structured questions for the Q&A wizard (inputType=questions)'),
 	introMessage: z.string().optional().describe('Intro text shown above questions'),
@@ -1093,7 +1078,6 @@ export const confirmationRequestPayloadSchema = z.object({
 		),
 	setupRequests: z
 		.array(workflowSetupNodeSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.optional()
 		.describe('Per-node setup cards for workflow credential/parameter configuration'),
 	workflowId: z
@@ -1204,16 +1188,12 @@ export const errorPayloadSchema = z.object({
 const mcpObjectInputSchema = z.object({
 	type: z.literal('object'),
 	properties: z.record(z.string(), z.unknown()),
-	required: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	required: z.array(z.string()).optional(),
 });
 
 // Union schemas produced by z.discriminatedUnion / z.union via zodToJsonSchema
-const mcpAnyOfInputSchema = z.object({
-	anyOf: z.array(mcpObjectInputSchema).max(ARRAY_MAX_LENGTH),
-});
-const mcpOneOfInputSchema = z.object({
-	oneOf: z.array(mcpObjectInputSchema).max(ARRAY_MAX_LENGTH),
-});
+const mcpAnyOfInputSchema = z.object({ anyOf: z.array(mcpObjectInputSchema) });
+const mcpOneOfInputSchema = z.object({ oneOf: z.array(mcpObjectInputSchema) });
 
 const mcpInputSchema = z.union([mcpObjectInputSchema, mcpAnyOfInputSchema, mcpOneOfInputSchema]);
 
@@ -1263,9 +1243,9 @@ const mcpBlobResourceContentSchema = z.object({
 });
 
 export const mcpToolCallResultSchema = z.object({
-	content: z
-		.array(z.union([mcpTextContentSchema, mcpImageContentSchema, mcpBlobResourceContentSchema]))
-		.max(ARRAY_MAX_LENGTH),
+	content: z.array(
+		z.union([mcpTextContentSchema, mcpImageContentSchema, mcpBlobResourceContentSchema]),
+	),
 	structuredContent: z.record(z.string(), z.unknown()).optional(),
 	isError: z.boolean().optional(),
 });
@@ -1332,7 +1312,7 @@ export const ASSISTANT_WORKFLOWS_ARCHIVED_EVENT = 'workflows-archived';
 export const ASSISTANT_RUN_EVENT = 'assistant-run';
 
 export const workflowsArchivedPayloadSchema = z.object({
-	workflowIds: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	workflowIds: z.array(z.string()),
 });
 
 /** Host event of an Assistant agent turn with the LangSmith ids of the turn's trace. */
@@ -1378,14 +1358,14 @@ const instanceAiNodeVersionChangeSchema = z.object({
 	nodeName: z.string(),
 	fromVersion: z.number(),
 	toVersion: z.number(),
-	outcomes: z.array(instanceAiNodeVersionOutcomeSchema).max(ARRAY_MAX_LENGTH),
+	outcomes: z.array(instanceAiNodeVersionOutcomeSchema),
 	/** Past the limits of a save, the number of rows of this node that are not listed. */
 	outcomesOmitted: z.number().optional(),
 });
 export type InstanceAiNodeVersionChange = z.infer<typeof instanceAiNodeVersionChangeSchema>;
 
 export const instanceAiNodeVersionChangesResultSchema = z.object({
-	nodeVersionChanges: z.array(instanceAiNodeVersionChangeSchema).max(ARRAY_MAX_LENGTH).optional(),
+	nodeVersionChanges: z.array(instanceAiNodeVersionChangeSchema).optional(),
 });
 export type InstanceAiNodeVersionChangesResult = z.infer<
 	typeof instanceAiNodeVersionChangesResultSchema
@@ -1415,10 +1395,7 @@ export const setupItemSchema = z.discriminatedUnion('kind', [
 		credentialType: z.string(),
 		appDisplayName: z.string().optional(),
 		preferNew: z.boolean().optional(),
-		nodeBindings: z
-			.array(z.object({ nodeName: z.string() }))
-			.max(ARRAY_MAX_LENGTH)
-			.optional(),
+		nodeBindings: z.array(z.object({ nodeName: z.string() })).optional(),
 		setupHint: credentialSetupHintSchema.optional(),
 		/** Why the app is needed, e.g. "for the docs search". */
 		reason: z.string().optional(),
@@ -1428,7 +1405,7 @@ export const setupItemSchema = z.discriminatedUnion('kind', [
 		...setupItemBase,
 		kind: z.literal('parameters'),
 		nodeName: z.string(),
-		parameterNames: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+		parameterNames: z.array(z.string()),
 	}),
 ]);
 export type InstanceAiSetupItem = z.infer<typeof setupItemSchema>;
@@ -1442,7 +1419,6 @@ export const setupItemsPayloadSchema = z.object({
 	 *  failing the whole event — deployed clients keep the items they know. */
 	items: z
 		.array(setupItemSchema.nullable().catch(null))
-		.max(ARRAY_MAX_LENGTH)
 		.transform((items) => items.filter((item): item is InstanceAiSetupItem => item !== null)),
 });
 
@@ -1467,17 +1443,12 @@ const workflowDraftConnectionSchema = z.object({
 /** An unsaved workflow compiled from the builder's source file, shaped for the canvas. */
 export const instanceAiWorkflowDraftSchema = z.object({
 	name: z.string(),
-	nodes: z.array(workflowDraftNodeSchema).max(ARRAY_MAX_LENGTH),
+	nodes: z.array(workflowDraftNodeSchema),
 	connections: z.record(
 		z.string(),
-		z.record(
-			z.string(),
-			z
-				.array(z.array(workflowDraftConnectionSchema).max(ARRAY_MAX_LENGTH).nullable().optional())
-				.max(ARRAY_MAX_LENGTH),
-		),
+		z.record(z.string(), z.array(z.array(workflowDraftConnectionSchema).nullable().optional())),
 	),
-	nodeGroups: z.array(nodeGroupSchema).max(ARRAY_MAX_LENGTH).optional(),
+	nodeGroups: z.array(nodeGroupSchema).optional(),
 });
 export type InstanceAiWorkflowDraft = z.infer<typeof instanceAiWorkflowDraftSchema>;
 
@@ -1555,7 +1526,6 @@ const appliedPreferenceSchema = z.object({
 const appliedPreferencesBase = {
 	preferences: z
 		.array(appliedPreferenceSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.describe('Every preference the request carried, instance first, then personal, then projects'),
 	/** Characters in the rendered block. Reviews the caps against real conversations. */
 	renderedLength: z.number(),
@@ -2161,7 +2131,7 @@ export type InstanceAiThreadArtifactsContext = z.infer<
 export const instanceAiPromptConfigurationSchema = z.object({
 	version: z.string(),
 	systemPromptVersion: z.string(),
-	skillVariants: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	skillVariants: z.array(z.string()),
 	skillsHash: z.string(),
 	fallbackFrom: z.string().optional(),
 });
@@ -3633,13 +3603,7 @@ export class InstanceAiEvalSimRequestRequest extends Z.class({
 	method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
 	url: z.url().max(4096),
 	headers: z.record(z.string(), z.string()).optional(),
-	body: z
-		.union([
-			z.record(z.string(), z.unknown()),
-			z.array(z.unknown()).max(ARRAY_MAX_LENGTH),
-			z.string(),
-		])
-		.optional(),
+	body: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string()]).optional(),
 }) {}
 
 export interface InstanceAiEvalSimRequestResult {
@@ -4013,7 +3977,7 @@ const instanceAiEvalSeedWorkflowSchema = z.object({
 				.object({
 					id: z.string().min(1),
 					name: z.string().min(1),
-					nodeIds: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+					nodeIds: z.array(z.string()),
 					description: z.string().max(155).optional(),
 				})
 				.strict(),

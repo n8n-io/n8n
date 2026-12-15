@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /** Resources that the Assistant created. A resource counts once, however often it was built. */
 const createdCountsShape = {
@@ -42,7 +41,7 @@ export type AssistantUsageDay = z.infer<typeof assistantUsageDaySchema>;
 export const assistantUsageResponseSchema = z.object({
 	summary: assistantUsageSummarySchema,
 	/** Every day of the range, with zeros for days without usage. */
-	byDay: z.array(assistantUsageDaySchema).max(ARRAY_MAX_LENGTH),
+	byDay: z.array(assistantUsageDaySchema),
 });
 export type AssistantUsageResponse = z.infer<typeof assistantUsageResponseSchema>;
 
@@ -63,7 +62,7 @@ export type AssistantUsageUser = z.infer<typeof assistantUsageUserSchema>;
 /** One page of the users who used the Assistant in the range. */
 export const assistantUsageUsersResponseSchema = z.object({
 	count: z.number(),
-	data: z.array(assistantUsageUserSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(assistantUsageUserSchema),
 });
 export type AssistantUsageUsersResponse = z.infer<typeof assistantUsageUsersResponseSchema>;
 
@@ -82,6 +81,6 @@ export type AssistantUsageProject = z.infer<typeof assistantUsageProjectSchema>;
 /** One page of the projects with usage in the range. */
 export const assistantUsageProjectsResponseSchema = z.object({
 	count: z.number(),
-	data: z.array(assistantUsageProjectSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(assistantUsageProjectSchema),
 });
 export type AssistantUsageProjectsResponse = z.infer<typeof assistantUsageProjectsResponseSchema>;

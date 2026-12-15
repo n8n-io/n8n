@@ -80,12 +80,10 @@ responses:
                     type: array
                     items:
                       type: string
-                    maxItems: 10000
                   remoteFolderPath:
                     type: array
                     items:
                       type: string
-                    maxItems: 10000
                   owner:
                     type: object
                     properties:
@@ -165,7 +163,6 @@ responses:
                             - kind
                             - checkId
                             - message
-                        maxItems: 10000
                       checkErrors:
                         type: array
                         items:
@@ -178,7 +175,6 @@ responses:
                           required:
                             - checkId
                             - correlationId
-                        maxItems: 10000
                     required:
                       - violations
                       - checkErrors
@@ -191,7 +187,6 @@ responses:
                   - location
                   - conflict
                   - updatedAt
-              maxItems: 10000
           required:
             - data
   '400':

@@ -4,7 +4,6 @@ import { z } from 'zod';
 
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /** GitLab accepts at most 100 items per request. */
 export const MAX_PROMOTION_DISCOVERY_ITEMS_PER_PAGE = 100;
@@ -45,7 +44,7 @@ export const promotionRepositorySchema = z.object({
 export type PromotionRepository = z.infer<typeof promotionRepositorySchema>;
 
 export class PromotionRepositoryListPublicDto extends Z.class({
-	data: z.array(promotionRepositorySchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(promotionRepositorySchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -56,6 +55,6 @@ export const promotionBranchSchema = z.object({
 export type PromotionBranch = z.infer<typeof promotionBranchSchema>;
 
 export class PromotionBranchListPublicDto extends Z.class({
-	data: z.array(promotionBranchSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(promotionBranchSchema),
 	nextCursor: z.string().nullable(),
 }) {}

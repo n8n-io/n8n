@@ -68,7 +68,6 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/promotionResource.generated.yml
-              maxItems: 10000
             dependencies:
               type: array
               items:
@@ -85,7 +84,6 @@ responses:
                   - workflowKey
                   - resourceKey
                   - included
-              maxItems: 10000
             blocker:
               type: object
               properties:
@@ -146,7 +144,6 @@ responses:
                           - project
                           - projectExists
                           - instanceProject
-                      maxItems: 10000
                     movedFolders:
                       type: array
                       items:
@@ -185,7 +182,6 @@ responses:
                           - project
                           - projectExists
                           - instanceProject
-                      maxItems: 10000
                   required:
                     - movedWorkflows
                     - movedFolders
@@ -193,13 +189,11 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/promotionMissingDependency.generated.yml
-              maxItems: 10000
               description: Promote only. The credentials, sub-workflows and error workflows of other projects that the workflows of this project use, and that are not on the branch after the Promote. Use `consumers` to find the entries of a selection.
             warnings:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/promotionDependencyWarning.generated.yml
-              maxItems: 10000
               description: Promote only. References from the workflows of this project to a credential, workflow or variable that does not exist on this instance.
             revision:
               type: string

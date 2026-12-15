@@ -14,12 +14,11 @@ import {
 } from './retried-execution-public.openapi';
 import { objectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const executionAnnotationPublicSchema = z.object({
 	id: z.number(),
 	vote: z.string().nullable().openapi(executionAnnotationVoteOpenApi),
-	tags: z.array(z.object({ id: z.string(), name: z.string() })).max(ARRAY_MAX_LENGTH),
+	tags: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 
 export const retriedExecutionPublicSchema = z.object({

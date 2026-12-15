@@ -32,7 +32,6 @@ requestBody:
             type: array
             items:
               type: string
-            maxItems: 10000
         required:
           - displayName
           - roleType

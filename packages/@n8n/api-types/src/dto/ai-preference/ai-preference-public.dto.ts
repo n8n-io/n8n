@@ -7,7 +7,6 @@ import {
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import { AiPreferenceRequestDto } from './ai-preference-request.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const aiPreferencePublicSchema = z.object({
 	id: z.string(),
@@ -23,7 +22,7 @@ const aiPreferencePublicSchema = z.object({
 export class AiPreferencePublicDto extends Z.class(aiPreferencePublicSchema.shape) {}
 
 export class AiPreferenceListPublicDto extends Z.class({
-	data: z.array(aiPreferencePublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(aiPreferencePublicSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 

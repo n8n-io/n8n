@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import type { Iso8601DateTimeString } from './datetime';
 import type { WorkflowReviewEligibleReviewer } from './workflow-review-eligible-reviewer';
-import { ARRAY_MAX_LENGTH } from './schemas/array-limits';
 
 export type WorkflowReviewWorkflowCauseActivityType =
 	| 'workflow.archived'
@@ -54,14 +53,14 @@ const workflowReviewActivityWorkflowVersionSchema = z.object({
 	workflowVersionId: z.string(),
 });
 export const workflowReviewOpenedActivityDataSchema = z.object({
-	workflowVersions: z.array(workflowReviewActivityWorkflowVersionSchema).max(ARRAY_MAX_LENGTH),
+	workflowVersions: z.array(workflowReviewActivityWorkflowVersionSchema),
 });
 export type WorkflowReviewOpenedActivityData = z.infer<
 	typeof workflowReviewOpenedActivityDataSchema
 >;
 
 export const workflowReviewDecisionActivityDataSchema = z.object({
-	workflowVersions: z.array(workflowReviewActivityWorkflowVersionSchema).max(ARRAY_MAX_LENGTH),
+	workflowVersions: z.array(workflowReviewActivityWorkflowVersionSchema),
 	note: z.string().nullable(),
 });
 export type WorkflowReviewDecisionActivityData = z.infer<

@@ -41,7 +41,6 @@ requestBody:
                 - userId
                 - role
             minItems: 1
-            maxItems: 10000
             description: A list of userIds and roles to add to the project.
         required:
           - relations

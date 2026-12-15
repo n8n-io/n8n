@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { listDataTablesQueryDocs } from './data-table-public.openapi';
 import { Z } from '../../zod-class';
 import { paginationSchema, publicApiPaginationSchema } from '../pagination/pagination.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const VALID_SORT_OPTIONS = [
 	'name:asc',
@@ -23,9 +22,9 @@ export type ListDataTableQuerySortOptions = (typeof VALID_SORT_OPTIONS)[number];
 
 const filterSchema = z
 	.object({
-		id: z.union([z.string(), z.array(z.string()).max(ARRAY_MAX_LENGTH)]).optional(),
-		name: z.union([z.string(), z.array(z.string()).max(ARRAY_MAX_LENGTH)]).optional(),
-		projectId: z.union([z.string(), z.array(z.string()).max(ARRAY_MAX_LENGTH)]).optional(),
+		id: z.union([z.string(), z.array(z.string())]).optional(),
+		name: z.union([z.string(), z.array(z.string())]).optional(),
+		projectId: z.union([z.string(), z.array(z.string())]).optional(),
 		// todo: can probably include others here as well?
 	})
 	.strict();

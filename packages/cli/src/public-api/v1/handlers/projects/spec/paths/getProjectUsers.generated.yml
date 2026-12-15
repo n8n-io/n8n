@@ -79,7 +79,6 @@ responses:
                   - updatedAt
                   - role
                 description: A project member (user with their role in the project).
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

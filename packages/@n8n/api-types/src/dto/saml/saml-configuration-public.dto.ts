@@ -3,7 +3,6 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const samlBindingSchema = z.enum(['redirect', 'post']);
 const signatureActionSchema = z.enum(['before', 'after', 'prepend', 'append']);
@@ -28,7 +27,7 @@ const mappingShape = {
 	n8nInstanceRole: z.string().openapi({
 		description: 'SAML attribute mapped to the n8n instance role.',
 	}),
-	n8nProjectRoles: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
+	n8nProjectRoles: z.array(z.string()).openapi({
 		description: 'SAML attributes mapped to n8n project roles, formatted as `<projectId>:<role>`.',
 	}),
 };
@@ -155,7 +154,7 @@ const updateMappingSchema = z
 			description:
 				'SAML attribute mapped to the n8n instance role. Use an empty string when unused.',
 		}),
-		n8nProjectRoles: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
+		n8nProjectRoles: z.array(z.string()).openapi({
 			description:
 				'SAML attributes mapped to n8n project roles, formatted as `<projectId>:<role>`. Use an empty array when unused.',
 		}),

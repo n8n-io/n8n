@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const versionSchema = z.number().int().nonnegative();
 
@@ -12,7 +11,7 @@ const policyAttachmentInputSchema = z.object({
 });
 
 const replaceAttachmentsShape = {
-	attachments: z.array(policyAttachmentInputSchema).max(ARRAY_MAX_LENGTH),
+	attachments: z.array(policyAttachmentInputSchema),
 	version: versionSchema,
 };
 

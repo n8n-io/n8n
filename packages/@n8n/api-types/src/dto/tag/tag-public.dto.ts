@@ -5,7 +5,6 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 import { tagFieldDocs, tagRequestReadOnlyFieldDocs } from './tag-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const tagPublicSchema = z.object({
 	id: z.string().openapi(tagFieldDocs.id),
@@ -17,7 +16,7 @@ export const tagPublicSchema = z.object({
 export class TagPublicDto extends Z.class(tagPublicSchema.shape) {}
 
 export class TagListPublicDto extends Z.class({
-	data: z.array(tagPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(tagPublicSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 

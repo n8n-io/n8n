@@ -77,11 +77,9 @@ responses:
                       required:
                         - key
                         - value
-                    maxItems: 10000
                 required:
                   - id
                   - name
-              maxItems: 10000
           required:
             - environmentId
             - git

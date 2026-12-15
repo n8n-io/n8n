@@ -19,13 +19,11 @@ properties:
         - originVersionId
         - versionId
         - version
-    maxItems: 10000
   addedVersionIds:
     type: array
     items:
       type: string
       format: uuid
-    maxItems: 10000
   preservationVersionId:
     type: string
     nullable: true

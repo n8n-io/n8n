@@ -2,7 +2,6 @@ import type { IRunExecutionData, IWorkflowBase, NodeExecutionSchema } from 'n8n-
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const QUICK_REPLY_TYPES = ['all-good', 'new-suggestion'] as const;
 
@@ -85,7 +84,7 @@ export class AiBuilderChatRequestDto extends Z.class({
 				})
 				.optional(),
 			valuesExcluded: z.boolean().optional(),
-			pinnedNodes: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+			pinnedNodes: z.array(z.string()).optional(),
 
 			selectedNodes: z
 				.custom<SelectedNodeContext[]>((input) => {
@@ -118,8 +117,6 @@ export class AiBuilderChatRequestDto extends Z.class({
 			.optional(),
 		quickReplyType: z.enum(QUICK_REPLY_TYPES).optional(),
 		mode: z.enum(['build', 'plan']).optional(),
-		resumeData: z
-			.union([z.record(z.string(), z.unknown()), z.array(z.unknown()).max(ARRAY_MAX_LENGTH)])
-			.optional(),
+		resumeData: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional(),
 	}),
 }) {}

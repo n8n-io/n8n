@@ -69,7 +69,6 @@ responses:
                   - updatedAt
                 additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

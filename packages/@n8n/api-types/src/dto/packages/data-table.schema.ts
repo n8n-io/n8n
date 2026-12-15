@@ -7,7 +7,6 @@ import {
 	dataTableIdSchema,
 	dataTableNameSchema,
 } from '../../schemas/data-table.schema';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const reservedColumnNames = new Set(
 	[...DATA_TABLE_SYSTEM_COLUMNS, DATA_TABLE_SYSTEM_TESTING_COLUMN].map((name) =>
@@ -31,7 +30,7 @@ export const serializedDataTableSchema = z
 	.object({
 		id: dataTableIdSchema.min(1),
 		name: dataTableNameSchema,
-		columns: z.array(serializedDataTableColumnSchema).max(ARRAY_MAX_LENGTH),
+		columns: z.array(serializedDataTableColumnSchema),
 	})
 	.strict()
 	.superRefine(({ columns }, ctx) => {

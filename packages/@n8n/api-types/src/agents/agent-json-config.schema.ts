@@ -21,7 +21,6 @@ import {
 } from './sub-agent.schema';
 import { jsonValueSchema } from '../schemas/json-value.schema';
 import { mcpToolPermissionsSchema } from '../schemas/mcp-tool-permissions.schema';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 export const MANAGED_CREDENTIAL_TOKEN = 'managed' as const;
 
@@ -185,7 +184,7 @@ const SubAgentsConfigSchema = z
 			.describe(
 				`Maximum number of child sub-agent runs this parent agent may run in parallel. Defaults to ${SUB_AGENT_MAX_CHILDREN_DEFAULT} when unset.`,
 			),
-		agents: z.array(SubAgentConfigSchema).max(ARRAY_MAX_LENGTH).optional(),
+		agents: z.array(SubAgentConfigSchema).optional(),
 		modelsByDifficulty: z
 			.object({
 				low: SubAgentDifficultyModelConfigSchema.optional(),
@@ -559,7 +558,7 @@ const toolGuardrailBaseShape = {
 	/** Absent runs the kind's default scope. `both` runs before and after. */
 	stage: z.enum(['before', 'after', 'both']).optional(),
 	/** Covers every tool when absent. At least one ref when present. */
-	tools: z.array(ToolGuardrailToolRefSchema).max(ARRAY_MAX_LENGTH).min(1).optional(),
+	tools: z.array(ToolGuardrailToolRefSchema).min(1).optional(),
 	/**
 	 * The human-review configuration the `approval` response routes flagged
 	 * content to. Required for `approval`, rejected for every other response.
@@ -671,14 +670,14 @@ export const ToolGuardrailConfigSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('keywords'),
 		...toolGuardrailBaseShape,
 		response: toolGuardrailResponseSchema('keywords'),
-		keywords: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).min(1),
+		keywords: z.array(z.string().min(1)).min(1),
 	}),
 	z.object({
 		kind: z.literal('pii'),
 		...toolGuardrailBaseShape,
 		response: toolGuardrailResponseSchema('pii'),
 		type: z.enum(['all', 'selected']),
-		entities: z.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES)).max(ARRAY_MAX_LENGTH).min(1).optional(),
+		entities: z.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES)).min(1).optional(),
 	}),
 	z.object({
 		kind: z.literal('secretKeys'),
@@ -690,8 +689,8 @@ export const ToolGuardrailConfigSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('urls'),
 		...toolGuardrailBaseShape,
 		response: toolGuardrailResponseSchema('urls'),
-		allowedUrls: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
-		allowedSchemes: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
+		allowedUrls: z.array(z.string().min(1)).optional(),
+		allowedSchemes: z.array(z.string().min(1)).optional(),
 		blockUserinfo: z.boolean().optional(),
 		allowSubdomains: z.boolean().optional(),
 	}),
@@ -734,7 +733,7 @@ export const ModelGuardrailConfigSchema = z.discriminatedUnion('kind', [
 			kind: z.literal('keywords'),
 			...modelGuardrailBaseShape,
 			response: toolGuardrailResponseSchema('keywords'),
-			keywords: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).min(1),
+			keywords: z.array(z.string().min(1)).min(1),
 		})
 		.strict(),
 	z
@@ -743,11 +742,7 @@ export const ModelGuardrailConfigSchema = z.discriminatedUnion('kind', [
 			...modelGuardrailBaseShape,
 			response: toolGuardrailResponseSchema('pii'),
 			type: z.enum(['all', 'selected']),
-			entities: z
-				.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES))
-				.max(ARRAY_MAX_LENGTH)
-				.min(1)
-				.optional(),
+			entities: z.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES)).min(1).optional(),
 		})
 		.strict(),
 	z
@@ -763,8 +758,8 @@ export const ModelGuardrailConfigSchema = z.discriminatedUnion('kind', [
 			kind: z.literal('urls'),
 			...modelGuardrailBaseShape,
 			response: toolGuardrailResponseSchema('urls'),
-			allowedUrls: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
-			allowedSchemes: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).optional(),
+			allowedUrls: z.array(z.string().min(1)).optional(),
+			allowedSchemes: z.array(z.string().min(1)).optional(),
 			blockUserinfo: z.boolean().optional(),
 			allowSubdomains: z.boolean().optional(),
 		})
@@ -830,7 +825,6 @@ export const AGENT_DESCRIPTION_MAX_LENGTH = 512;
 export const AgentJsonConfigBaseSchema = z.object({
 	hitlConfigurations: z
 		.array(AgentHitlConfigurationSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length, {
 			message: 'Human review IDs must be unique',
 		})
@@ -846,7 +840,6 @@ export const AgentJsonConfigBaseSchema = z.object({
 	subAgents: SubAgentsConfigSchema.optional(),
 	tools: z
 		.array(AgentJsonToolConfigSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.superRefine((tools, ctx) => {
 			const customIds = tools.filter((t) => t.type === 'custom').map((t) => t.id);
 			const seen = new Set<string>();
@@ -863,7 +856,6 @@ export const AgentJsonConfigBaseSchema = z.object({
 		.optional(),
 	skills: z
 		.array(AgentJsonSkillConfigSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.superRefine((skills, ctx) => {
 			const seen = new Set<string>();
 			for (const skill of skills) {
@@ -877,11 +869,10 @@ export const AgentJsonConfigBaseSchema = z.object({
 			}
 		})
 		.optional(),
-	tasks: z.array(AgentJsonTaskConfigSchema).max(ARRAY_MAX_LENGTH).optional(),
+	tasks: z.array(AgentJsonTaskConfigSchema).optional(),
 	providerTools: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 	integrations: z
 		.array(AgentIntegrationConfigSchema)
-		.max(ARRAY_MAX_LENGTH)
 		.refine(
 			(integrations) => integrations.filter((entry) => entry.type === 'n8n_chat').length <= 1,
 			{
@@ -938,7 +929,6 @@ export const AgentJsonConfigBaseSchema = z.object({
 					budget: BudgetGuardrailConfigSchema.optional(),
 					tools: z
 						.array(ToolGuardrailConfigSchema)
-						.max(ARRAY_MAX_LENGTH)
 						.superRefine((guardrails, ctx) => {
 							const seen = new Set<string>();
 							for (let index = 0; index < guardrails.length; index++) {
@@ -984,7 +974,6 @@ export const AgentJsonConfigBaseSchema = z.object({
 						.optional(),
 					main: z
 						.array(ModelGuardrailConfigSchema)
-						.max(ARRAY_MAX_LENGTH)
 						.superRefine((guardrails, ctx) => {
 							const seen = new Set<string>();
 							for (let index = 0; index < guardrails.length; index++) {

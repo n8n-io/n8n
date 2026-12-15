@@ -4,7 +4,6 @@ import { z } from 'zod';
 
 import { auditReportFieldDocs, auditRequestFieldDocs } from './audit-public.openapi';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const SECURITY_AUDIT_CATEGORIES = [
 	'credentials',
@@ -22,7 +21,7 @@ export class GenerateAuditPublicDto extends Z.class({
 				.int()
 				.optional()
 				.openapi(auditRequestFieldDocs.daysAbandonedWorkflow),
-			categories: z.array(z.enum(SECURITY_AUDIT_CATEGORIES)).max(ARRAY_MAX_LENGTH).optional(),
+			categories: z.array(z.enum(SECURITY_AUDIT_CATEGORIES)).optional(),
 		})
 		.optional(),
 }) {
@@ -70,7 +69,7 @@ const riskLocationSchema = z.discriminatedUnion('kind', [
 		.openapi('AuditCustomNodeRiskLocation'),
 ]);
 
-const versionNodeArraySchema = z.array(z.unknown()).max(ARRAY_MAX_LENGTH);
+const versionNodeArraySchema = z.array(z.unknown());
 
 // Registered under a refId so the generator emits it once as a shared component instead of
 // inlining it under each of the five named risk reports below.
@@ -94,14 +93,14 @@ const riskReportSectionSchema = z.object({
 	title: z.string(),
 	description: z.string(),
 	recommendation: z.string(),
-	location: z.array(riskLocationSchema).max(ARRAY_MAX_LENGTH).optional(),
+	location: z.array(riskLocationSchema).optional(),
 	settings: z.record(z.string(), z.unknown()).optional(),
-	nextVersions: z.array(versionSchema).max(ARRAY_MAX_LENGTH).optional(),
+	nextVersions: z.array(versionSchema).optional(),
 });
 
 const riskReportSchema = z.object({
 	risk: z.enum(SECURITY_AUDIT_CATEGORIES),
-	sections: z.array(riskReportSectionSchema).max(ARRAY_MAX_LENGTH),
+	sections: z.array(riskReportSectionSchema),
 });
 
 const auditReportsPublicSchema = z.object({

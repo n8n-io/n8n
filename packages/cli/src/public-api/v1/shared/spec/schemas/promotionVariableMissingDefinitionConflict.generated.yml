@@ -16,7 +16,6 @@ properties:
     items:
       type: string
     minItems: 1
-    maxItems: 10000
   consumers:
     type: array
     items:
@@ -47,12 +46,10 @@ properties:
               - id
               - name
           minItems: 1
-          maxItems: 10000
       required:
         - project
         - workflows
     minItems: 1
-    maxItems: 10000
 required:
   - kind
   - code

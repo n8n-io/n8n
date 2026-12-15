@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { isRecord } from '@n8n/utils/is-record';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 export const AGENT_DECISION_TRIGGER_NODE_TYPE = 'n8n-nodes-base.agentDecisionTrigger';
 
@@ -24,7 +23,6 @@ export const AgentApprovalRouteSchema = z.preprocess(
 				type: z.literal('configuration'),
 				configurationIds: z
 					.array(z.string().min(1))
-					.max(ARRAY_MAX_LENGTH)
 					.min(1)
 					.refine((ids) => new Set(ids).size === ids.length, 'Select each human review once'),
 			})

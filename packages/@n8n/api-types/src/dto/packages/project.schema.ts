@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const projectIconSchema = z.object({
 	type: z.enum(['emoji', 'icon']),
@@ -16,7 +15,7 @@ export const serializedProjectSchema = z.object({
 	name: z.string().min(1),
 	description: z.string().optional(),
 	icon: projectIconSchema.optional(),
-	customTelemetryTags: z.array(customTelemetryTagSchema).max(ARRAY_MAX_LENGTH).optional(),
+	customTelemetryTags: z.array(customTelemetryTagSchema).optional(),
 });
 
 export type SerializedProject = z.infer<typeof serializedProjectSchema>;

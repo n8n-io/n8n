@@ -55,7 +55,6 @@ responses:
                     apply: ../../../../shared/spec/schemas/promotionApplyEnvironmentSummary.generated.yml
                     promote: ../../../../shared/spec/schemas/promotionPromoteEnvironmentSummary.generated.yml
                 type: object
-              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

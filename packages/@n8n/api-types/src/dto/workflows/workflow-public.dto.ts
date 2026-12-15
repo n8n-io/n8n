@@ -21,7 +21,6 @@ import { nullableObjectGuardSchema, objectGuardSchema } from '../../schemas/obje
 import { Z } from '../../zod-class';
 import { projectPublicSchema } from '../project/project-public.dto';
 import { tagPublicSchema } from '../tag/tag-public.dto';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 // These fields can look different for every workflow, so we only check
 // whether each one is the right basic type (a list or an object), not what's
@@ -84,7 +83,7 @@ export const activeWorkflowVersionPublicSchema = z.object({
 	autosaved: z.boolean(),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
-	workflowPublishHistory: z.array(workflowPublishHistoryPublicSchema).max(ARRAY_MAX_LENGTH),
+	workflowPublishHistory: z.array(workflowPublishHistoryPublicSchema),
 });
 
 export const workflowPublicSchema = z.object({
@@ -107,8 +106,8 @@ export const workflowPublicSchema = z.object({
 	staticData: staticDataPublicSchema,
 	pinData: pinDataPublicSchema.optional(),
 	meta: metaPublicSchema,
-	tags: z.array(tagPublicSchema).max(ARRAY_MAX_LENGTH).optional(),
-	shared: z.array(sharedWorkflowPublicSchema).max(ARRAY_MAX_LENGTH),
+	tags: z.array(tagPublicSchema).optional(),
+	shared: z.array(sharedWorkflowPublicSchema),
 	activeVersion: activeWorkflowVersionPublicSchema.nullable(),
 });
 
@@ -146,10 +145,7 @@ export class WorkflowPublishPublicDto extends Z.class(workflowPublishPublicSchem
 
 // Update returns the publish history only when it re-published, so both shapes must pass.
 export const updatedWorkflowActiveVersionPublicSchema = activeWorkflowVersionPublicSchema.extend({
-	workflowPublishHistory: z
-		.array(workflowPublishHistoryPublicSchema)
-		.max(ARRAY_MAX_LENGTH)
-		.optional(),
+	workflowPublishHistory: z.array(workflowPublishHistoryPublicSchema).optional(),
 });
 
 export const updatedWorkflowPublicSchema = workflowPublicSchema.omit({ shared: true }).extend({
@@ -183,7 +179,7 @@ export const workflowListItemPublicSchema = workflowPublicSchema
 		activeVersion: true,
 	})
 	.extend({
-		shared: z.array(workflowListItemSharedPublicSchema).max(ARRAY_MAX_LENGTH),
+		shared: z.array(workflowListItemSharedPublicSchema),
 		activeVersion: workflowListItemActiveVersionPublicSchema.nullable(),
 		parentFolder: workflowParentFolderRefPublicSchema
 			.nullable()
@@ -192,6 +188,6 @@ export const workflowListItemPublicSchema = workflowPublicSchema
 	});
 
 export class WorkflowListPublicDto extends Z.class({
-	data: z.array(workflowListItemPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(workflowListItemPublicSchema),
 	nextCursor: z.string().nullable(),
 }) {}

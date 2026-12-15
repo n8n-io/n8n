@@ -60,7 +60,6 @@ import {
 	workflowVersionNameSchema,
 	workflowVersionDescriptionSchema,
 } from '../schemas/workflow-version.schema';
-import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 export class AgentsSettingsDto extends Z.class({
 	enabled: z.boolean(),
@@ -247,7 +246,7 @@ export const agentExecutionPublicItemSchema = z.object({
 export class AgentExecutionPublicItemDto extends Z.class(agentExecutionPublicItemSchema.shape) {}
 
 export class AgentExecutionListPublicDto extends Z.class({
-	data: z.array(agentExecutionPublicItemSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(agentExecutionPublicItemSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -537,11 +536,9 @@ const agentIntegrationResponseMetadata: ZodOpenAPIMetadata = {
 const agentActiveVersionResponseSchema = z
 	.object({
 		versionId: z.string(),
-		integrations: z
-			.array(
-				z.custom<AgentIntegrationConfig>(isPlainObject).openapi(agentIntegrationResponseMetadata),
-			)
-			.max(ARRAY_MAX_LENGTH),
+		integrations: z.array(
+			z.custom<AgentIntegrationConfig>(isPlainObject).openapi(agentIntegrationResponseMetadata),
+		),
 	})
 	.nullable();
 
@@ -592,7 +589,7 @@ const agentBuilderStateShape = {
 	hasVersionHistory: z.boolean(),
 	skills: z.record(z.string(), z.custom<AgentSkill>(isPlainObject)),
 	skillHashes: z.record(z.string(), z.string()),
-	outdatedSkillIds: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	outdatedSkillIds: z.array(z.string()),
 	skillVersions: agentSkillVersionsSchema,
 	/** Whether the owner shares this agent's traces with the n8n team. */
 	collectTraces: z.boolean(),
@@ -656,7 +653,7 @@ export class AgentListPublicItemDto extends Z.class(agentListPublicItemSchema.sh
 
 /** Response of the Public API `GET /agents`: one cursor page of agents. */
 export class AgentListPublicDto extends Z.class({
-	data: z.array(agentListPublicItemSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(agentListPublicItemSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -691,7 +688,7 @@ export class ListAgentVersionsPublicQueryDto extends Z.class({
 
 /** Response of the Public API `GET /agents/:agentId/versions`: one cursor page of versions. */
 export class AgentVersionListPublicDto extends Z.class({
-	data: z.array(agentVersionListItemPublicSchema).max(ARRAY_MAX_LENGTH),
+	data: z.array(agentVersionListItemPublicSchema),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -718,7 +715,7 @@ const agentListItemShape = {
 	name: z.string(),
 	projectId: z.string(),
 	parentFolderId: z.string().nullable().optional(),
-	folderPath: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	folderPath: z.array(z.string()).optional(),
 	project: agentListItemProjectResponseSchema,
 	availableInMCP: z.boolean(),
 	isArchived: z.boolean(),
@@ -1168,10 +1165,7 @@ export class AgentChatQueueSteerDto extends Z.class({
 
 export class AgentChatQueueReorderDto extends Z.class({
 	targetQueueId: z.string().regex(/^[1-9]\d*$/),
-	expectedQueueIds: z
-		.array(z.string().regex(/^[1-9]\d*$/))
-		.max(ARRAY_MAX_LENGTH)
-		.min(2),
+	expectedQueueIds: z.array(z.string().regex(/^[1-9]\d*$/)).min(2),
 }) {}
 
 /** Request body to replay held write actions from a test run against real services. */

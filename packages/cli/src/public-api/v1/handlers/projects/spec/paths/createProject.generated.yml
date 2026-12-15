@@ -61,7 +61,6 @@ requestBody:
               required:
                 - key
                 - value
-            maxItems: 10000
           type:
             type: string
             readOnly: true
@@ -123,7 +122,6 @@ responses:
                 required:
                   - key
                   - value
-              maxItems: 10000
             creatorId:
               type: string
               nullable: true
@@ -144,7 +142,6 @@ responses:
               type: array
               items:
                 type: string
-              maxItems: 10000
               description: Scopes the caller holds in the new project.
           required:
             - id

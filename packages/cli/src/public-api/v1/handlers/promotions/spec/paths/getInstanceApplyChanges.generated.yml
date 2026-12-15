@@ -59,7 +59,6 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/promotionResource.generated.yml
-              maxItems: 10000
             dependencies:
               type: array
               items:
@@ -76,7 +75,6 @@ responses:
                   - workflowKey
                   - resourceKey
                   - included
-              maxItems: 10000
             check:
               allOf:
                 - $ref: ../../../../shared/spec/schemas/promotionApplyCheck.generated.yml
@@ -120,7 +118,6 @@ responses:
                           - project
                           - projectExists
                           - instanceProject
-                      maxItems: 10000
                     movedFolders:
                       type: array
                       items:
@@ -159,7 +156,6 @@ responses:
                           - project
                           - projectExists
                           - instanceProject
-                      maxItems: 10000
                   required:
                     - movedWorkflows
                     - movedFolders

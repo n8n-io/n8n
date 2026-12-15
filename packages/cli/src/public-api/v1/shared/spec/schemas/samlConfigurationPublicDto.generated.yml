@@ -35,7 +35,6 @@ properties:
         type: array
         items:
           type: string
-        maxItems: 10000
         description: SAML attributes mapped to n8n project roles, formatted as `<projectId>:<role>`.
     required:
       - email

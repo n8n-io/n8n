@@ -51,7 +51,6 @@ requestBody:
                 - id
                 - action
                 - selector
-            maxItems: 10000
           version:
             type: integer
             minimum: 0

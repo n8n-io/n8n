@@ -19,7 +19,6 @@ responses:
               type: array
               items:
                 type: string
-              maxItems: 10000
               description: Event names that can be streamed to a destination.
               example:
                 - n8n.workflow.started

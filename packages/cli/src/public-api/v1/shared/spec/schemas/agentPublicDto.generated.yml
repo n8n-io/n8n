@@ -86,7 +86,6 @@ properties:
           required:
             - type
             - credentialId
-        maxItems: 10000
     required:
       - versionId
       - integrations

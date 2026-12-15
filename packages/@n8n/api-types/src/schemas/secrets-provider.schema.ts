@@ -1,6 +1,5 @@
 import type { IDataObject, INodeProperties } from 'n8n-workflow';
 import { z } from 'zod';
-import { ARRAY_MAX_LENGTH } from './array-limits';
 
 // #region ENUMS & CONSTANTS
 // ==========
@@ -83,11 +82,11 @@ export const secretProviderConnectionSchema = z.object({
 	type: secretsProviderTypeSchema,
 	state: secretsProviderStateSchema,
 	isEnabled: z.boolean(),
-	projects: z.array(connectionProjectSummarySchema).max(ARRAY_MAX_LENGTH),
+	projects: z.array(connectionProjectSummarySchema),
 	settings: z.object({}).catchall(z.any()) satisfies z.ZodType<IDataObject>,
 	secretsCount: z.number(),
-	secrets: z.array(secretSummarySchema).max(ARRAY_MAX_LENGTH).optional(),
-	scopes: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	secrets: z.array(secretSummarySchema).optional(),
+	scopes: z.array(z.string()).optional(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });
@@ -104,7 +103,7 @@ export const secretProviderTypeResponseSchema = z.object({
 	type: secretsProviderTypeSchema,
 	displayName: z.string(),
 	icon: z.string(),
-	properties: z.array(z.any()).max(ARRAY_MAX_LENGTH) satisfies z.ZodType<INodeProperties[]>,
+	properties: z.array(z.any()) satisfies z.ZodType<INodeProperties[]>,
 });
 export type SecretProviderTypeResponse = z.infer<typeof secretProviderTypeResponseSchema>;
 
@@ -112,10 +111,7 @@ export type SecretProviderTypeResponse = z.infer<typeof secretProviderTypeRespon
  * Secret completions response - maps providerKey to a list of secret names
  * Example: { providerA: ["secret1", "secret2"], providerB: ["secret3"] }
  */
-export const secretCompletionsResponseSchema = z.record(
-	z.string(),
-	z.array(z.string()).max(ARRAY_MAX_LENGTH),
-);
+export const secretCompletionsResponseSchema = z.record(z.string(), z.array(z.string()));
 export type SecretCompletionsResponse = z.infer<typeof secretCompletionsResponseSchema>;
 
 /**

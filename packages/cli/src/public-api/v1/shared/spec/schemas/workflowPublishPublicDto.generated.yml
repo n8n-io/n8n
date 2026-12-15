@@ -319,7 +319,6 @@ properties:
         - name
         - createdAt
         - updatedAt
-    maxItems: 10000
   activeVersion:
     type: object
     nullable: true
@@ -488,7 +487,6 @@ properties:
             - event
             - userId
             - createdAt
-        maxItems: 10000
     required:
       - versionId
       - workflowId

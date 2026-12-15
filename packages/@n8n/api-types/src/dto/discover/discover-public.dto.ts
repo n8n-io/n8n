@@ -4,7 +4,6 @@ import { z } from 'zod';
 
 import { discoverQueryFieldDocs, discoverResponseFieldDocs } from './discover-public.openapi';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const discoverEndpointPublicSchema = z.object({
 	method: z.string(),
@@ -17,17 +16,17 @@ const discoverEndpointPublicSchema = z.object({
 });
 
 const discoverResourcePublicSchema = z.object({
-	operations: z.array(z.string()).max(ARRAY_MAX_LENGTH),
-	endpoints: z.array(discoverEndpointPublicSchema).max(ARRAY_MAX_LENGTH),
+	operations: z.array(z.string()),
+	endpoints: z.array(discoverEndpointPublicSchema),
 });
 
 const discoverFilterPublicSchema = z.object({
 	description: z.string(),
-	values: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	values: z.array(z.string()),
 });
 
 export const discoverDataPublicSchema = z.object({
-	scopes: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi(discoverResponseFieldDocs.scopes),
+	scopes: z.array(z.string()).openapi(discoverResponseFieldDocs.scopes),
 	resources: z.record(z.string(), discoverResourcePublicSchema),
 	filters: z
 		.record(z.string(), discoverFilterPublicSchema)

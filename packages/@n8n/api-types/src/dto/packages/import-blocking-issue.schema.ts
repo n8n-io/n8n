@@ -53,7 +53,6 @@ import {
 } from './import-blocking-issue.openapi';
 import { dataTableColumnTypeSchema } from '../../schemas/data-table.schema';
 import { policyViolationSchema } from '../../schemas/policy-violation.schema';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const packageRequirementConsumerSchema = z
 	.object({
@@ -85,15 +84,13 @@ const workflowLineageConflictIssueSchema = z
 		type: z.literal('workflow-lineage-conflict'),
 		sourceWorkflowId: z.string(),
 		projectId: z.string(),
-		existingWorkflows: z
-			.array(
-				z.object({
-					id: z.string(),
-					name: z.string(),
-					isArchived: z.boolean(),
-				}),
-			)
-			.max(ARRAY_MAX_LENGTH),
+		existingWorkflows: z.array(
+			z.object({
+				id: z.string(),
+				name: z.string(),
+				isArchived: z.boolean(),
+			}),
+		),
 	})
 	.openapi(workflowLineageConflictIssueOpenApi);
 
@@ -161,7 +158,7 @@ const credentialUnresolvedIssueSchema = z
 		targetId: z.string().optional().openapi(credentialUnresolvedFieldDocs.targetId),
 		expectedType: z.string().optional().openapi(credentialUnresolvedFieldDocs.expectedType),
 		actualType: z.string().optional().openapi(credentialUnresolvedFieldDocs.actualType),
-		usedBy: z.array(packageRequirementConsumerSchema).max(ARRAY_MAX_LENGTH),
+		usedBy: z.array(packageRequirementConsumerSchema),
 	})
 	.openapi(credentialUnresolvedIssueOpenApi);
 
@@ -170,15 +167,9 @@ const credentialConflictIssueSchema = z
 		type: z.literal('credential-conflict'),
 		kind: z.enum(['differs', 'divergent']).openapi(credentialConflictFieldDocs.kind),
 		targetId: z.string().openapi(credentialConflictFieldDocs.targetId),
-		sourceIds: z
-			.array(z.string())
-			.max(ARRAY_MAX_LENGTH)
-			.openapi(credentialConflictFieldDocs.sourceIds),
+		sourceIds: z.array(z.string()).openapi(credentialConflictFieldDocs.sourceIds),
 		name: z.string().openapi(credentialConflictFieldDocs.name),
-		usedBy: z
-			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
-			.openapi(credentialConflictFieldDocs.usedBy),
+		usedBy: z.array(packageRequirementConsumerSchema).openapi(credentialConflictFieldDocs.usedBy),
 	})
 	.openapi(credentialConflictIssueOpenApi);
 
@@ -186,14 +177,10 @@ const credentialUpdateForbiddenIssueSchema = z
 	.object({
 		type: z.literal('credential-update-forbidden'),
 		targetId: z.string().openapi(credentialUpdateForbiddenFieldDocs.targetId),
-		sourceIds: z
-			.array(z.string())
-			.max(ARRAY_MAX_LENGTH)
-			.openapi(credentialUpdateForbiddenFieldDocs.sourceIds),
+		sourceIds: z.array(z.string()).openapi(credentialUpdateForbiddenFieldDocs.sourceIds),
 		name: z.string().openapi(credentialUpdateForbiddenFieldDocs.name),
 		usedBy: z
 			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
 			.openapi(credentialUpdateForbiddenFieldDocs.usedBy),
 	})
 	.openapi(credentialUpdateForbiddenIssueOpenApi);
@@ -267,10 +254,7 @@ const folderWriteForbiddenIssueSchema = z
 		name: z.string(),
 		projectId: z.string().openapi(folderWriteForbiddenFieldDocs.projectId),
 		action: z.enum(['create', 'update']).openapi(folderWriteForbiddenFieldDocs.action),
-		usedBy: z
-			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
-			.openapi(folderWriteForbiddenFieldDocs.usedBy),
+		usedBy: z.array(packageRequirementConsumerSchema).openapi(folderWriteForbiddenFieldDocs.usedBy),
 	})
 	.openapi(folderWriteForbiddenIssueOpenApi);
 
@@ -349,7 +333,6 @@ const dataTableUnresolvedIssueSchema = z
 			.openapi(dataTableUnresolvedFieldDocs.existingProjectId),
 		missingColumns: z
 			.array(z.string())
-			.max(ARRAY_MAX_LENGTH)
 			.optional()
 			.openapi(dataTableUnresolvedFieldDocs.missingColumns),
 		typeMismatches: z
@@ -360,17 +343,11 @@ const dataTableUnresolvedIssueSchema = z
 					actualType: z.string(),
 				}),
 			)
-			.max(ARRAY_MAX_LENGTH)
 			.optional()
 			.openapi(dataTableUnresolvedFieldDocs.typeMismatches),
-		extraColumns: z
-			.array(z.string())
-			.max(ARRAY_MAX_LENGTH)
-			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.extraColumns),
+		extraColumns: z.array(z.string()).optional().openapi(dataTableUnresolvedFieldDocs.extraColumns),
 		overwriteChanges: z
 			.array(dataTableSchemaOperationSchema)
-			.max(ARRAY_MAX_LENGTH)
 			.optional()
 			.openapi(dataTableUnresolvedFieldDocs.overwriteChanges),
 		missingScope: z
@@ -386,7 +363,7 @@ const dataTableUnresolvedIssueSchema = z
 			.object({ id: z.string(), name: z.string() })
 			.optional()
 			.openapi(dataTableUnresolvedFieldDocs.column),
-		usedBy: z.array(packageRequirementConsumerSchema).max(ARRAY_MAX_LENGTH),
+		usedBy: z.array(packageRequirementConsumerSchema),
 	})
 	.openapi(dataTableUnresolvedIssueOpenApi);
 
@@ -410,10 +387,7 @@ const tagUnresolvedIssueSchema = z
 			.openapi(tagUnresolvedFieldDocs.missingScope),
 		existingTagId: z.string().optional().openapi(tagUnresolvedFieldDocs.existingTagId),
 		existingName: z.string().optional().openapi(tagUnresolvedFieldDocs.existingName),
-		usedBy: z
-			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
-			.openapi(tagUnresolvedFieldDocs.usedBy),
+		usedBy: z.array(packageRequirementConsumerSchema).openapi(tagUnresolvedFieldDocs.usedBy),
 	})
 	.openapi(tagUnresolvedIssueOpenApi);
 
@@ -421,7 +395,7 @@ const variableUnresolvedIssueSchema = z
 	.object({
 		type: z.literal('variable-unresolved'),
 		name: z.string().openapi(variableUnresolvedFieldDocs.name),
-		usedBy: z.array(packageRequirementConsumerSchema).max(ARRAY_MAX_LENGTH),
+		usedBy: z.array(packageRequirementConsumerSchema),
 	})
 	.openapi(variableUnresolvedIssueOpenApi);
 
@@ -430,7 +404,7 @@ const variableConflictIssueSchema = z
 		type: z.literal('variable-conflict'),
 		name: z.string().openapi(variableConflictFieldDocs.name),
 		projectId: z.string().optional().openapi(variableConflictFieldDocs.projectId),
-		usedBy: z.array(packageRequirementConsumerSchema).max(ARRAY_MAX_LENGTH),
+		usedBy: z.array(packageRequirementConsumerSchema),
 	})
 	.openapi(variableConflictIssueOpenApi);
 
@@ -441,10 +415,9 @@ const variableLimitExceededIssueSchema = z
 		// Can be negative after a licence downgrade, so no `.nonnegative()`.
 		remaining: z.number().int().openapi(variableLimitExceededFieldDocs.remaining),
 		requested: z.number().int().openapi(variableLimitExceededFieldDocs.requested),
-		names: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi(variableLimitExceededFieldDocs.names),
+		names: z.array(z.string()).openapi(variableLimitExceededFieldDocs.names),
 		usedBy: z
 			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
 			.openapi(variableLimitExceededFieldDocs.usedBy),
 	})
 	.openapi(variableLimitExceededIssueOpenApi);
@@ -454,10 +427,7 @@ const missingNodeTypeIssueSchema = z
 		type: z.literal('missing-node-type'),
 		nodeType: z.string().openapi(missingNodeTypeFieldDocs.nodeType),
 		typeVersion: z.number().openapi(missingNodeTypeFieldDocs.typeVersion),
-		usedBy: z
-			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
-			.openapi(missingNodeTypeFieldDocs.usedBy),
+		usedBy: z.array(packageRequirementConsumerSchema).openapi(missingNodeTypeFieldDocs.usedBy),
 	})
 	.openapi(missingNodeTypeIssueOpenApi);
 
@@ -466,7 +436,7 @@ const policyViolationIssueSchema = z
 		type: z.literal('policy-violation'),
 		sourceWorkflowId: z.string().openapi(policyViolationFieldDocs.sourceWorkflowId),
 		name: z.string(),
-		violations: z.array(policyViolationSchema).max(ARRAY_MAX_LENGTH),
+		violations: z.array(policyViolationSchema),
 	})
 	.openapi(policyViolationIssueOpenApi);
 
@@ -486,9 +456,8 @@ const credentialPolicyViolationIssueSchema = z
 		credentialType: z.string(),
 		usedBy: z
 			.array(packageRequirementConsumerSchema)
-			.max(ARRAY_MAX_LENGTH)
 			.openapi(credentialPolicyViolationFieldDocs.usedBy),
-		violations: z.array(policyViolationSchema).max(ARRAY_MAX_LENGTH),
+		violations: z.array(policyViolationSchema),
 	})
 	.openapi(credentialPolicyViolationIssueOpenApi);
 
@@ -510,7 +479,7 @@ export const importBlockingIssueSchema = z
 				sourceAgentId: z.string(),
 				projectId: z.string(),
 				sourceTaskId: z.string().optional(),
-				targetIds: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+				targetIds: z.array(z.string()),
 			})
 			.openapi('ImportAgentConflictIssue'),
 		z
@@ -537,7 +506,7 @@ export const importBlockingIssueSchema = z
 				type: z.literal('agent-policy-violation'),
 				sourceAgentId: z.string(),
 				name: z.string(),
-				violations: z.array(policyViolationSchema).max(ARRAY_MAX_LENGTH),
+				violations: z.array(policyViolationSchema),
 			})
 			.openapi('ImportAgentPolicyViolationIssue'),
 		workflowConflictIssueSchema.openapi('ImportWorkflowConflictIssue'),
