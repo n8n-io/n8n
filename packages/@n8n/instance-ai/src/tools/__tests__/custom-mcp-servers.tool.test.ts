@@ -20,6 +20,7 @@ const server: McpServerResponse = {
 	name: 'Marketing Tools',
 	slug: 'marketing-tools',
 	description: 'Tools for the campaign team',
+	draftVersionId: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a06',
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-21T00:00:00.000Z',
 };

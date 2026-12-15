@@ -29,7 +29,7 @@ type ServerRow = {
  * version, so instances of the previous release keep working during a rolling deploy, and the
  * down migration has the values. A later migration drops them.
  */
-export class AddMcpServerVersions1797327283478 implements ReversibleMigration {
+export class AddMcpServerVersions1797359385379 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createVersionTable(context);
 		await this.createPublishEventTable(context);
