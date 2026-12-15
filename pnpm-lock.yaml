@@ -1215,6 +1215,8 @@ overrides:
   '@langchain/langgraph-checkpoint': 1.1.6
   ioredis: 6.0.0
 
+packageExtensionsChecksum: sha256-Lp1j6YtRct/zMd6xj9XPHbdK9WRvBmcwf4HIv4lIWPc=
+
 patchedDependencies:
   '@chat-adapter/slack@4.39.0': e84522568840661c950855d13926184bc980f9aafb088d3900624e88b660e5b5
   '@chat-adapter/teams@4.39.0': aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af
@@ -31817,6 +31819,7 @@ snapshots:
       p-debounce: 2.1.0
       p-map: 4.0.0
       p-queue: 6.6.2
+      playwright: 1.66.0
       pluralize: 8.0.0
       pretty-ms: 7.0.1
       proxy-from-env: 1.1.0
