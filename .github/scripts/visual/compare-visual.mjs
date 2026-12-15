@@ -14,7 +14,7 @@
  * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR and RUNNER_TEMP.
  * Outputs: `changed`, `new` and `errors`, as counts.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
@@ -36,8 +36,8 @@ export const ARTIFACT_NAME = 'visual-test-diffs';
 const MISMATCH = 'Screenshot does not match the stored reference';
 /** Vitest prints this, and leaves unhandled errors out of its JSON report. */
 const UNHANDLED_ERRORS = /Vitest caught \d+ unhandled errors?/;
-/** The render log is printed after the run, so it must fit in memory. */
-const RENDER_LOG_MAX_BYTES = 256 * 1024 * 1024;
+/** Enough log to hold the banner when a chunk boundary splits it. */
+const LOG_TAIL_LENGTH = 512;
 const MISSING = 'No existing reference screenshot found';
 /** `<name>-<kind>-<browser>-<platform>.png`, the names Vitest gives in the diff directory. */
 const DIFF_FILE = /^(.+)-(actual|diff|reference)(-[^-]+-[^-]+\.png)$/;
@@ -219,8 +219,8 @@ export function buildDiffArtifact({ result, diffDir, referenceDir, artifactDir }
  * @param {string} reportFile
  * @param {string[]} [extraArgs]
  */
-function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
-	const result = spawnSync(
+export async function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
+	const child = spawn(
 		'pnpm',
 		[
 			'--filter',
@@ -233,19 +233,28 @@ function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
 		],
 		{
 			cwd,
-			encoding: 'utf8',
-			maxBuffer: RENDER_LOG_MAX_BYTES,
 			stdio: ['ignore', 'pipe', 'pipe'],
 			env: { ...process.env, CI: 'true', N8N_VISUAL_REFERENCE_DIR: referenceDir },
 		},
 	);
-	if (result.error) throw result.error;
-	process.stdout.write(result.stdout);
-	process.stderr.write(result.stderr);
-	return {
-		code: result.status ?? 1,
-		unhandledErrors: UNHANDLED_ERRORS.test(`${result.stdout}${result.stderr}`),
+	// Stream the log as it comes, so a render that hangs until the timeout still
+	// leaves it in the job log, and look for the unhandled-errors banner in it.
+	let unhandledErrors = false;
+	let tail = '';
+	/** @param {NodeJS.WriteStream} out */
+	const forward = (out) => (/** @type {Buffer} */ chunk) => {
+		out.write(chunk);
+		tail = `${tail}${chunk.toString()}`;
+		if (UNHANDLED_ERRORS.test(tail)) unhandledErrors = true;
+		tail = tail.slice(-LOG_TAIL_LENGTH);
 	};
+	child.stdout.on('data', forward(process.stdout));
+	child.stderr.on('data', forward(process.stderr));
+	const code = await new Promise((resolve, reject) => {
+		child.on('error', reject);
+		child.on('close', (status) => resolve(status ?? 1));
+	});
+	return { code, unhandledErrors };
 }
 
 /**
@@ -255,7 +264,7 @@ function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
  * @param {string} referenceDir
  * @param {string} tempDir
  */
-function renderBase(baseRef, referenceDir, tempDir) {
+async function renderBase(baseRef, referenceDir, tempDir) {
 	const worktree = path.join(tempDir, 'visual-base');
 	sh('git', ['worktree', 'add', '--detach', worktree, baseRef]);
 	mkdirSync(referenceDir, { recursive: true });
@@ -272,9 +281,12 @@ function renderBase(baseRef, referenceDir, tempDir) {
 		return;
 	}
 	// `-u` goes last, because it reads the next word as its value.
-	const { code } = runVisualTests(worktree, referenceDir, path.join(referenceDir, BASE_REPORT), [
-		'-u',
-	]);
+	const { code } = await runVisualTests(
+		worktree,
+		referenceDir,
+		path.join(referenceDir, BASE_REPORT),
+		['-u'],
+	);
 	console.log(`The base render exited with ${code}. That does not fail this job.`);
 }
 
@@ -304,17 +316,17 @@ function listFiles(dir) {
 		.map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)));
 }
 
-export function main() {
+export async function main() {
 	const baseRef = ensureEnvVar('BASE_REF');
 	const referenceDir = ensureEnvVar('REFERENCE_DIR');
 	const artifactDir = ensureEnvVar('DIFF_ARTIFACT_DIR');
 	const tempDir = ensureEnvVar('RUNNER_TEMP');
 
-	renderBase(baseRef, referenceDir, tempDir);
+	await renderBase(baseRef, referenceDir, tempDir);
 
 	const headReportFile = path.join(tempDir, 'visual-head-report.json');
 	rmSync(DIFF_DIR, { recursive: true, force: true });
-	const head = runVisualTests(process.cwd(), referenceDir, headReportFile);
+	const head = await runVisualTests(process.cwd(), referenceDir, headReportFile);
 
 	const result = classify({
 		headReport: readReport(headReportFile),
@@ -349,5 +361,5 @@ export function main() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	main();
+	await main();
 }

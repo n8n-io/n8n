@@ -21,22 +21,37 @@ const { run } = await import('./handle-visual-approval-label.mjs');
 const OWNER = 'n8n-io';
 const REPO = 'n8n';
 const HEAD_SHA = 'abc123';
-const CHECK_RUN = { id: 7, name: 'Visual tests / Visual tests', status: 'completed' };
+const GATE = 'Visual tests / Visual tests';
+
+/** A `ci-pull-requests.yml` run of the head commit on the PR branch. */
+const ciRun = (id, status) => ({
+	id,
+	status,
+	created_at: `2026-12-03T10:0${id % 10}:00Z`,
+	head_branch: 'feature',
+	head_repository: { full_name: `${OWNER}/${REPO}` },
+});
 
 /**
- * @param {{ labeledBy?: string, authorPermission?: string, checkRun?: object | null, runStatuses?: string[],
- *           headShaAfterWait?: string }} [options]
- *   `runStatuses` are the CI run's statuses, one for each poll.
+ * @param {{ labeledBy?: string, authorPermission?: string, runs?: object[][],
+ *           jobs?: Record<number, object[]>, headShaAfterWait?: string }} [options]
+ *   `runs[n]` is what GitHub lists after the handler slept `n` times. `jobs` lists the jobs of each run.
  */
 function fakeOctokit({
 	labeledBy = 'reviewer',
 	authorPermission = 'read',
-	checkRun = CHECK_RUN,
-	runStatuses = ['completed'],
+	runs = [[ciRun(99, 'completed')]],
+	jobs = {
+		99: [
+			{ id: 3, name: 'Visual tests / Render screenshots' },
+			{ id: 7, name: GATE },
+		],
+	},
 	headShaAfterWait = HEAD_SHA,
 } = {}) {
+	const now = () => runs[Math.min(sleep.mock.callCount(), runs.length - 1)];
 	const pages = {
-		listEvents: [
+		listEvents: () => [
 			{
 				event: 'labeled',
 				label: { name: 'visual:approved' },
@@ -44,15 +59,9 @@ function fakeOctokit({
 				created_at: '2026-12-03T11:00:00Z',
 			},
 		],
-		listWorkflowRuns: [
-			{
-				created_at: '2026-12-03T10:00:00Z',
-				head_branch: 'feature',
-				head_repository: { full_name: `${OWNER}/${REPO}` },
-			},
-		],
+		listWorkflowRuns: () => now(),
+		listJobsForWorkflowRun: ({ run_id }) => jobs[run_id] ?? [],
 	};
-	let polls = 0;
 	const pullRequest = (sha) => ({
 		data: {
 			labels: [{ name: 'visual:approved' }],
@@ -61,16 +70,15 @@ function fakeOctokit({
 		},
 	});
 	return {
-		paginate: async (method) => pages[method],
+		paginate: mock.fn(async (method, params) => pages[method](params)),
 		rest: {
 			pulls: {
 				// The approval check reads the PR first, and the wait reads it after the run ends.
-				get: mock.fn(async () => pullRequest(polls > 0 ? headShaAfterWait : HEAD_SHA)),
+				get: mock.fn(async () =>
+					pullRequest(sleep.mock.callCount() > 0 ? headShaAfterWait : HEAD_SHA),
+				),
 			},
 			issues: { listEvents: 'listEvents' },
-			checks: {
-				listForRef: mock.fn(async () => ({ data: { check_runs: checkRun ? [checkRun] : [] } })),
-			},
 			repos: {
 				getCollaboratorPermissionLevel: async ({ username }) => ({
 					data: { permission: { reviewer: 'write', author: authorPermission }[username] ?? 'read' },
@@ -78,10 +86,7 @@ function fakeOctokit({
 			},
 			actions: {
 				listWorkflowRuns: 'listWorkflowRuns',
-				getJobForWorkflowRun: async () => ({ data: { run_id: 99 } }),
-				getWorkflowRun: mock.fn(async () => ({
-					data: { status: runStatuses[Math.min(polls++, runStatuses.length - 1)] },
-				})),
+				listJobsForWorkflowRun: 'listJobsForWorkflowRun',
 				reRunJobForWorkflowRun: mock.fn(async () => {}),
 			},
 		},
@@ -113,15 +118,6 @@ describe('handle-visual-approval-label', () => {
 		const octokit = fakeOctokit();
 		await handle(octokit, pullRequestEvent('labeled'));
 
-		assert.deepEqual(octokit.rest.checks.listForRef.mock.calls[0].arguments, [
-			{
-				owner: OWNER,
-				repo: REPO,
-				ref: HEAD_SHA,
-				check_name: 'Visual tests / Visual tests',
-				per_page: 1,
-			},
-		]);
 		assert.deepEqual(octokit.rest.actions.reRunJobForWorkflowRun.mock.calls[0].arguments, [
 			{ owner: OWNER, repo: REPO, job_id: 7 },
 		]);
@@ -130,16 +126,66 @@ describe('handle-visual-approval-label', () => {
 	});
 
 	it('waits for the CI run to end, then re-runs Visual tests', async () => {
-		const octokit = fakeOctokit({ runStatuses: ['in_progress', 'in_progress', 'completed'] });
+		const octokit = fakeOctokit({
+			runs: [[ciRun(99, 'in_progress')], [ciRun(99, 'in_progress')], [ciRun(99, 'completed')]],
+		});
 		await handle(octokit, pullRequestEvent('labeled'));
 
 		assert.equal(sleep.mock.callCount(), 2);
 		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 1);
 	});
 
+	it('re-runs the gate of the newest CI run, never of an older one', async () => {
+		const older = ciRun(98, 'completed');
+		const octokit = fakeOctokit({
+			// The newer run has no gate job until its render ends.
+			runs: [
+				[older, ciRun(99, 'in_progress')],
+				[older, ciRun(99, 'completed')],
+			],
+			jobs: { 98: [{ id: 6, name: GATE }], 99: [{ id: 7, name: GATE }] },
+		});
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.deepEqual(
+			octokit.rest.actions.reRunJobForWorkflowRun.mock.calls.map(
+				(call) => call.arguments[0].job_id,
+			),
+			[7],
+		);
+	});
+
+	it('waits for a CI run that starts during the wait', async () => {
+		const octokit = fakeOctokit({
+			runs: [
+				[ciRun(98, 'in_progress')],
+				[ciRun(98, 'completed'), ciRun(99, 'queued')],
+				[ciRun(98, 'completed'), ciRun(99, 'completed')],
+			],
+			jobs: { 98: [{ id: 6, name: GATE }], 99: [{ id: 7, name: GATE }] },
+		});
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.equal(sleep.mock.callCount(), 2);
+		assert.deepEqual(
+			octokit.rest.actions.reRunJobForWorkflowRun.mock.calls.map(
+				(call) => call.arguments[0].job_id,
+			),
+			[7],
+		);
+	});
+
+	it('does nothing when the newest CI run has no Visual tests job', async () => {
+		const octokit = fakeOctokit({ jobs: { 99: [{ id: 3, name: 'Unit tests' }] } });
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 0);
+		assert.match(summaries(), /has no `Visual tests \/ Visual tests` job/);
+	});
+
 	it('does not re-run when the PR head moved during the wait', async () => {
 		const octokit = fakeOctokit({
-			runStatuses: ['in_progress', 'completed'],
+			runs: [[ciRun(99, 'in_progress')], [ciRun(99, 'completed')]],
 			headShaAfterWait: 'def456',
 		});
 		await handle(octokit, pullRequestEvent('labeled'));
@@ -149,7 +195,7 @@ describe('handle-visual-approval-label', () => {
 	});
 
 	it('says what to do when the CI run does not end in time', async () => {
-		const octokit = fakeOctokit({ runStatuses: ['in_progress'] });
+		const octokit = fakeOctokit({ runs: [[ciRun(99, 'in_progress')]] });
 		await assert.rejects(
 			handle(octokit, pullRequestEvent('labeled')),
 			/did not end in 40 minutes\. Re-run the failed `Visual tests \/ Visual tests` job from the Checks tab/,
@@ -202,17 +248,6 @@ describe('handle-visual-approval-label', () => {
 
 		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 1);
 		assert.equal(removeLabel.mock.callCount(), 0);
-	});
-
-	it('waits while Visual tests is still running, then re-runs it', async () => {
-		const octokit = fakeOctokit({
-			checkRun: { ...CHECK_RUN, status: 'in_progress' },
-			runStatuses: ['in_progress', 'completed'],
-		});
-		await handle(octokit, pullRequestEvent('labeled'));
-
-		assert.equal(sleep.mock.callCount(), 1);
-		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 1);
 	});
 
 	it('tells a fork PR that a removed label needs a manual re-run', async () => {

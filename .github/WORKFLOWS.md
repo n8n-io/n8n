@@ -579,11 +579,13 @@ The label approves the head commit when both of these are true:
 `handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
 (`handle-visual-approval-label.mjs`):
 
-- When a valid person adds the label, it re-runs only the `Visual tests` job.
-  That job keeps the render job's outputs, so the re-run takes seconds.
-  GitHub re-runs a job only after its whole CI run has ended, so the handler
-  waits for the run to end (up to 40 minutes). If the PR gets a newer commit
-  meanwhile, it does nothing.
+- When a valid person adds the label, it re-runs only the `Visual tests` job
+  of the newest CI run of the head commit. That job keeps the render job's
+  outputs, so the re-run takes seconds. GitHub re-runs a job only after its
+  whole CI run has ended, so the handler waits for that run to end (up to 40
+  minutes). It never re-runs an older run of the same commit, because the
+  re-run would cancel the newer run. If the PR gets a newer commit meanwhile,
+  it does nothing.
 - When someone without write access adds the label, it removes the label and
   posts the reason as one PR comment.
 - When someone removes the label, it re-runs `Visual tests`.

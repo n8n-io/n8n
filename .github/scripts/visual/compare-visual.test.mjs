@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { buildDiffArtifact, classify, readReport, renderSummary } from './compare-visual.mjs';
+import {
+	buildDiffArtifact,
+	classify,
+	readReport,
+	renderSummary,
+	runVisualTests,
+} from './compare-visual.mjs';
 
 const BUTTON = 'components/N8nButton/Button.stories.ts';
 const MISMATCH =
@@ -152,6 +158,33 @@ describe('classify', () => {
 	it('passes a clean run', () => {
 		const result = classify({ headReport: report(), headExitCode: 0, diffFiles: [] });
 		assert.deepEqual(result, { changed: [], new: [], errors: [] });
+	});
+});
+
+describe('runVisualTests', () => {
+	it('returns the exit code and finds the unhandled-errors banner across chunks', async () => {
+		const root = mkdtempSync(path.join(tmpdir(), 'visual-run-'));
+		const savedPath = process.env.PATH;
+		try {
+			// A fake pnpm that writes the coloured banner in two pieces, then fails.
+			writeFileSync(
+				path.join(root, 'pnpm'),
+				[
+					'#!/usr/bin/env node',
+					"process.stdout.write('\\x1b[31mVitest caught 2 unhan');",
+					"setTimeout(() => { process.stdout.write('dled errors during the test run.\\n'); process.exit(1); }, 50);",
+				].join('\n'),
+				{ mode: 0o755 },
+			);
+			process.env.PATH = `${root}${path.delimiter}${savedPath}`;
+			assert.deepEqual(await runVisualTests(root, root, path.join(root, 'report.json')), {
+				code: 1,
+				unhandledErrors: true,
+			});
+		} finally {
+			process.env.PATH = savedPath;
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 
