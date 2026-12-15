@@ -152,6 +152,7 @@ function createAwaitingEmitter(
 			);
 
 			if (isTriggerEventDuplicate(run)) {
+				// A succeeded duplicate is already processed; an in-progress one is retried after the pause.
 				if (run.outcome === 'succeeded') return ADVANCE;
 
 				await pauseBeforeRetry();
@@ -222,6 +223,7 @@ function resolveDeduplication(
 	};
 }
 
+/** The execution timeout in whole seconds, or the default when it is unset or too long for a timer. */
 function resolveWindowSeconds(executionTimeoutSeconds: number | undefined): number {
 	const usable =
 		executionTimeoutSeconds !== undefined &&
@@ -231,6 +233,7 @@ function resolveWindowSeconds(executionTimeoutSeconds: number | undefined): numb
 	return usable ? Math.ceil(executionTimeoutSeconds) : DEFAULT_EXECUTION_TIMEOUT_SECONDS;
 }
 
+/** The final run statuses after which a repeat of the message is skipped, taken from the offset resolve mode. */
 function resolveAcceptedStatuses(options: DataEmitterOptions): ExecutionStatus[] {
 	if (options.resolveOffsetMode === 'onSuccess') return ['success'];
 	if (options.resolveOffsetMode === 'onStatus') {

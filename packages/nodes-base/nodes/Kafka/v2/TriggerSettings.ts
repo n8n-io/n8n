@@ -173,6 +173,7 @@ export function getSettings(this: ITriggerFunctions): KafkaTriggerSettings {
 	const configuredGroupId = this.getNodeParameter('groupId') as string;
 
 	const workflowId = this.getWorkflow().id;
+	// Manual runs and unsaved workflows have no stable scope to deduplicate in.
 	const deduplication: DeduplicationScope | undefined =
 		!isManualRun && workflowId && isDeduplicatingVersion(this.getNode().typeVersion)
 			? { workflowId, nodeId: this.getNode().id, groupId: configuredGroupId }

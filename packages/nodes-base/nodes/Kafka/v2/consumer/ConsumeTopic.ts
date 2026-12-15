@@ -275,6 +275,7 @@ async function processBatch(
 			return;
 		}
 
+		// A key identifies one message, so a multi-message chunk carries none.
 		const verdict =
 			chunk.length === 1
 				? await emit(items, {
