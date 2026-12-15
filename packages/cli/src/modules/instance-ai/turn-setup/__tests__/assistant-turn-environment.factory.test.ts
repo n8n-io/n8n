@@ -603,6 +603,17 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			);
 		});
 
+		it('passes on whether the chat shows the node version change list', async () => {
+			const { factory, fields } = createSetupFactory();
+
+			await factory.create({ ...params, nodeVersionChangesShownInChat: true }, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
+			);
+		});
+
 		it('keeps the MCP settings of a user who picked Manual', async () => {
 			const { factory, fields } = createSetupFactory();
 			fields.approvalModeService.resolveMode.mockReturnValue('manual');
