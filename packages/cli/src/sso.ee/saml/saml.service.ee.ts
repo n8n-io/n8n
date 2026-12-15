@@ -2,7 +2,7 @@ import type { SamlPreferences, SamlPreferencesAttributeMapping } from '@n8n/api-
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { Settings, User } from '@n8n/db';
-import { isValidEmail, SettingsRepository, UserRepository } from '@n8n/db';
+import { AuthIdentityRepository, isValidEmail, SettingsRepository, UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { truncate } from '@n8n/utils';
@@ -20,6 +20,7 @@ import type {
 import { SAML_PREFERENCES_DB_KEY } from './constants';
 import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.error';
 import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
+import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import {
 	createUserFromSamlAttributes,
 	getMappedSamlAttributesFromFlowResult,
@@ -41,6 +42,7 @@ import { isSsoJustInTimeProvisioningEnabled, reloadAuthenticationMethod } from '
 
 import { AuthError } from '@/errors/response-errors/auth.error';
 import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { EventService } from '@/events/event.service';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { UrlService } from '@/services/url.service';
 
@@ -94,6 +96,8 @@ export class SamlService {
 		private readonly settingsRepository: SettingsRepository,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly provisioningService: ProvisioningService,
+		private readonly authIdentityRepository: AuthIdentityRepository,
+		private readonly eventService: EventService,
 	) {}
 
 	async init(): Promise<void> {
@@ -217,45 +221,70 @@ export class SamlService {
 				throw new BadRequestError('Invalid email format');
 			}
 
+			// The SAML identity is the key of an account, so resolve it before the email
+			const identity = await this.authIdentityRepository.findByProviderIdWithUser(
+				attributes.userPrincipalName,
+				'saml',
+			);
+			if (identity?.user) {
+				if (identity.user.email?.toLowerCase() !== lowerCasedEmail) {
+					// The identity is authoritative. A different asserted email usually means the
+					// identity provider sends one principal name for more than one person.
+					this.logger.warn(
+						'SAML login: asserted email differs from the user linked to this identity',
+						{
+							userId: identity.user.id,
+							providerId: attributes.userPrincipalName,
+						},
+					);
+					this.eventService.emit('user-login-email-conflict', {
+						user: identity.user,
+						authenticationMethod: 'saml',
+						assertedEmail: lowerCasedEmail,
+					});
+				}
+				await this.applySsoProvisioning(identity.user, attributes);
+				return {
+					authenticatedUser: identity.user,
+					attributes,
+					onboardingRequired: false,
+				};
+			}
+
 			const user = await this.userRepository.findOne({
 				where: { email: lowerCasedEmail },
 				relations: ['authIdentities', 'role'],
 			});
 			if (user) {
-				// Login path for existing users that are fully set up and that have a SAML authIdentity set up
-				if (
-					user.authIdentities.find(
-						(e) => e.providerType === 'saml' && e.providerId === attributes.userPrincipalName,
-					)
-				) {
-					await this.applySsoProvisioning(user, attributes);
-					return {
-						authenticatedUser: user,
-						attributes,
-						onboardingRequired: false,
-					};
-				} else {
-					// Login path for existing users that are NOT fully set up for SAML
-					const updatedUser = await updateUserFromSamlAttributes(user, attributes);
-					const onboardingRequired = !updatedUser.firstName || !updatedUser.lastName;
-					await this.applySsoProvisioning(updatedUser, attributes);
-					return {
-						authenticatedUser: updatedUser,
-						attributes,
-						onboardingRequired,
-					};
-				}
-			} else {
-				// New users to be created JIT based on SAML attributes
-				if (isSsoJustInTimeProvisioningEnabled()) {
-					const newUser = await createUserFromSamlAttributes(attributes);
-					await this.applySsoProvisioning(newUser, attributes);
-					return {
-						authenticatedUser: newUser,
-						attributes,
-						onboardingRequired: true,
-					};
-				}
+				// No identity matches this principal, so the link to the existing user
+				// rests on the email alone. The identity provider must vouch for it.
+				this.assertEmailVerified(attributes.emailVerified, lowerCasedEmail);
+				this.logger.info(
+					'SAML login: linking the asserted principal to an existing user by email',
+					{
+						userId: user.id,
+						providerId: attributes.userPrincipalName,
+					},
+				);
+				const updatedUser = await updateUserFromSamlAttributes(user, attributes);
+				const onboardingRequired = !updatedUser.firstName || !updatedUser.lastName;
+				await this.applySsoProvisioning(updatedUser, attributes);
+				return {
+					authenticatedUser: updatedUser,
+					attributes,
+					onboardingRequired,
+				};
+			}
+
+			// New users to be created JIT based on SAML attributes
+			if (isSsoJustInTimeProvisioningEnabled()) {
+				const newUser = await createUserFromSamlAttributes(attributes);
+				await this.applySsoProvisioning(newUser, attributes);
+				return {
+					authenticatedUser: newUser,
+					attributes,
+					onboardingRequired: true,
+				};
 			}
 		}
 
@@ -264,6 +293,22 @@ export class SamlService {
 			attributes,
 			onboardingRequired: false,
 		};
+	}
+
+	/**
+	 * Throws when the identity provider did not verify the email that links this login
+	 * to an existing user. By default only an explicit `false` is rejected;
+	 * `emailVerifiedRequired` also rejects an absent or unknown value.
+	 */
+	private assertEmailVerified(emailVerified: string | undefined, email: string): void {
+		const value =
+			typeof emailVerified === 'string' ? emailVerified.trim().toLowerCase() : undefined;
+		const isVerified = value === 'true';
+		const isExplicitlyUnverified = value === 'false';
+
+		if (isExplicitlyUnverified || (this._samlPreferences.emailVerifiedRequired && !isVerified)) {
+			throw new SamlEmailNotVerifiedError(email);
+		}
 	}
 
 	private async applySsoProvisioning(user: User, attributes: SamlPreferencesAttributeMapping) {
@@ -382,7 +427,14 @@ export class SamlService {
 	async loadPreferencesWithoutValidation(prefs: Partial<SamlPreferences>) {
 		this._samlPreferences.loginBinding = prefs.loginBinding ?? this._samlPreferences.loginBinding;
 		this._samlPreferences.metadata = prefs.metadata ?? this._samlPreferences.metadata;
-		this._samlPreferences.mapping = prefs.mapping ?? this._samlPreferences.mapping;
+		if (prefs.mapping) {
+			// The settings form does not know `emailVerified` yet, so keep the stored
+			// value when the mapping arrives without it. An empty string clears it.
+			this._samlPreferences.mapping = {
+				...prefs.mapping,
+				emailVerified: prefs.mapping.emailVerified ?? this._samlPreferences.mapping?.emailVerified,
+			};
+		}
 		this._samlPreferences.ignoreSSL = prefs.ignoreSSL ?? this._samlPreferences.ignoreSSL;
 		this._samlPreferences.acsBinding = prefs.acsBinding ?? this._samlPreferences.acsBinding;
 		this._samlPreferences.signatureConfig =
@@ -393,6 +445,8 @@ export class SamlService {
 			prefs.wantAssertionsSigned ?? this._samlPreferences.wantAssertionsSigned;
 		this._samlPreferences.wantMessageSigned =
 			prefs.wantMessageSigned ?? this._samlPreferences.wantMessageSigned;
+		this._samlPreferences.emailVerifiedRequired =
+			prefs.emailVerifiedRequired ?? this._samlPreferences.emailVerifiedRequired;
 		if (prefs.metadataUrl) {
 			this._samlPreferences.metadataUrl = prefs.metadataUrl;
 		} else if (prefs.metadata) {

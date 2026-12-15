@@ -1,33 +1,44 @@
 diff --git a/_baseSet.js b/_baseSet.js
-index 99f4fbf9c347a74594f975df62ee353d06c85c55..316f9e8b537e294230c5123789c224c41a7034e8 100644
+index 99f4fbf9c347a74594f975df62ee353d06c85c55..797c8db0a14690934da53c00817930699332067d 100644
 --- a/_baseSet.js
 +++ b/_baseSet.js
-@@ -37,7 +37,7 @@ function baseSet(object, path, value, customizer) {
+@@ -2,6 +2,7 @@ var assignValue = require('./_assignValue'),
+     castPath = require('./_castPath'),
+     isIndex = require('./_isIndex'),
+     isObject = require('./isObject'),
++    isPrototype = require('./_isPrototype'),
+     toKey = require('./_toKey');
+ 
+ /**
+@@ -37,7 +38,9 @@ function baseSet(object, path, value, customizer) {
        var objValue = nested[key];
        newValue = customizer ? customizer(objValue, key, nested) : undefined;
        if (newValue === undefined) {
 -        newValue = isObject(objValue)
-+        newValue = isObject(objValue) && Object.prototype.hasOwnProperty.call(nested, key)
++        // Only reuse own plain data; functions and prototype objects are replaced.
++        newValue = isObject(objValue) && Object.prototype.hasOwnProperty.call(nested, key) &&
++            typeof objValue != 'function' && !isPrototype(objValue)
            ? objValue
            : (isIndex(path[index + 1]) ? [] : {});
        }
 diff --git a/_baseUnset.js b/_baseUnset.js
-index 9217fc296754ff4a227f6ad07c6129a4b3d45580..4bd522e26fafcfc947929d64609353e434c0c0ba 100644
+index 9217fc296754ff4a227f6ad07c6129a4b3d45580..279bf8fac8af26821511bb3e609ccc621a1f22a4 100644
 --- a/_baseUnset.js
 +++ b/_baseUnset.js
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,6 @@
  var castPath = require('./_castPath'),
++    isPrototype = require('./_isPrototype'),
      last = require('./last'),
 -    parent = require('./_parent'),
      toKey = require('./_toKey');
  
  /** Used for built-in method references. */
-@@ -46,7 +45,15 @@ function baseUnset(object, path) {
+@@ -46,7 +46,18 @@ function baseUnset(object, path) {
      }
    }
  
 -  var obj = parent(object, path);
-+  // Only follow own properties while walking the path.
++  // Only follow own plain data while walking the path.
 +  var obj = object;
 +  for (index = 0; index < length - 1; index++) {
 +    key = toKey(path[index]);
@@ -35,29 +46,34 @@ index 9217fc296754ff4a227f6ad07c6129a4b3d45580..4bd522e26fafcfc947929d64609353e4
 +      return true;
 +    }
 +    obj = obj[key];
++    if (typeof obj == 'function' || isPrototype(obj)) {
++      return true;
++    }
 +  }
    return obj == null || delete obj[toKey(last(path))];
  }
  
 diff --git a/lodash.js b/lodash.js
-index 902bfd4ee8f96898526f4776b061ce1d1c189ecc..9899e2a125ccdb8bcaca0820bf534f286348b22b 100644
+index 902bfd4ee8f96898526f4776b061ce1d1c189ecc..6a95030d79a9b51aea86f4da1ae63c2bd506044e 100644
 --- a/lodash.js
 +++ b/lodash.js
-@@ -4045,7 +4045,7 @@
+@@ -4045,7 +4045,9 @@
            var objValue = nested[key];
            newValue = customizer ? customizer(objValue, key, nested) : undefined;
            if (newValue === undefined) {
 -            newValue = isObject(objValue)
-+            newValue = isObject(objValue) && Object.prototype.hasOwnProperty.call(nested, key)
++            // Only reuse own plain data; functions and prototype objects are replaced.
++            newValue = isObject(objValue) && Object.prototype.hasOwnProperty.call(nested, key) &&
++                typeof objValue != 'function' && !isPrototype(objValue)
                ? objValue
                : (isIndex(path[index + 1]) ? [] : {});
            }
-@@ -4402,7 +4402,15 @@
+@@ -4402,7 +4404,18 @@
          }
        }
  
 -      var obj = parent(object, path);
-+      // Only follow own properties while walking the path.
++      // Only follow own plain data while walking the path.
 +      var obj = object;
 +      for (index = 0; index < length - 1; index++) {
 +        key = toKey(path[index]);
@@ -65,6 +81,9 @@ index 902bfd4ee8f96898526f4776b061ce1d1c189ecc..9899e2a125ccdb8bcaca0820bf534f28
 +          return true;
 +        }
 +        obj = obj[key];
++        if (typeof obj == 'function' || isPrototype(obj)) {
++          return true;
++        }
 +      }
        return obj == null || delete obj[toKey(last(path))];
      }

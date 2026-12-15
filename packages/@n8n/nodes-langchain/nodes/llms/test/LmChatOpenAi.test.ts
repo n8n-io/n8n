@@ -113,7 +113,12 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					timeout: 60000,
 					maxRetries: 2,
-					configuration: {},
+					configuration: expect.objectContaining({
+						baseURL: 'https://api.openai.com/v1',
+						organization: '',
+						project: null,
+						fetch: expect.any(Function),
+					}),
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					modelKwargs: {},
 					onFailedAttempt: expect.any(Function),
@@ -179,7 +184,12 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					timeout: 60000,
 					maxRetries: 2,
-					configuration: {},
+					configuration: expect.objectContaining({
+						baseURL: 'https://api.openai.com/v1',
+						organization: '',
+						project: null,
+						fetch: expect.any(Function),
+					}),
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					modelKwargs: {},
 					onFailedAttempt: expect.any(Function),
@@ -211,12 +221,14 @@ describe('LmChatOpenAi', () => {
 					baseURL: customBaseURL,
 					timeout: 30000,
 					maxRetries: 5,
-					configuration: {
+					configuration: expect.objectContaining({
 						baseURL: customBaseURL,
+						organization: '',
+						project: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
-					},
+					}),
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					modelKwargs: {},
 					onFailedAttempt: expect.any(Function),
@@ -247,12 +259,14 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					timeout: 60000,
 					maxRetries: 2,
-					configuration: {
+					configuration: expect.objectContaining({
 						baseURL: customURL,
+						organization: '',
+						project: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
-					},
+					}),
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					modelKwargs: {},
 					onFailedAttempt: expect.any(Function),
@@ -284,11 +298,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					timeout: 60000,
 					maxRetries: 2,
-					configuration: {
+					configuration: expect.objectContaining({
 						defaultHeaders: {
 							'X-Custom-Header': 'custom-value',
 						},
-					},
+					}),
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					modelKwargs: {},
 					onFailedAttempt: expect.any(Function),
@@ -329,7 +343,12 @@ describe('LmChatOpenAi', () => {
 					topP: 0.9,
 					timeout: 45000,
 					maxRetries: 3,
-					configuration: {},
+					configuration: expect.objectContaining({
+						baseURL: 'https://api.openai.com/v1',
+						organization: '',
+						project: null,
+						fetch: expect.any(Function),
+					}),
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					modelKwargs: {
 						response_format: { type: 'json_object' },
@@ -435,12 +454,12 @@ describe('LmChatOpenAi', () => {
 
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
-					configuration: {
+					configuration: expect.objectContaining({
 						baseURL: optionsBaseURL,
 						fetchOptions: {
 							dispatcher: {},
 						},
-					},
+					}),
 				}),
 			);
 		});

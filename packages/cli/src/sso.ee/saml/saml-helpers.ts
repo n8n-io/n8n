@@ -104,17 +104,22 @@ export async function updateUserFromSamlAttributes(
 ): Promise<User> {
 	if (!attributes.email) throw new AuthError('Email is required to update user');
 	if (!user) throw new AuthError('User not found');
-	let samlAuthIdentity = user?.authIdentities.find((e) => e.providerType === 'saml');
+	const samlAuthIdentity = user.authIdentities.find((e) => e.providerType === 'saml');
+	const authIdentityRepository = Container.get(AuthIdentityRepository);
+	const providerId = attributes.userPrincipalName;
 	if (!samlAuthIdentity) {
-		samlAuthIdentity = new AuthIdentity();
-		samlAuthIdentity.providerId = attributes.userPrincipalName;
-		samlAuthIdentity.providerType = 'saml';
-		samlAuthIdentity.user = user;
-		user.authIdentities.push(samlAuthIdentity);
-	} else {
-		samlAuthIdentity.providerId = attributes.userPrincipalName;
+		const identity = AuthIdentity.create(user, providerId, 'saml');
+		await authIdentityRepository.insert(identity);
+		user.authIdentities.push(identity);
+	} else if (samlAuthIdentity.providerId !== providerId) {
+		const replaced = await authIdentityRepository.replaceSamlPrincipal(
+			user.id,
+			samlAuthIdentity.providerId,
+			providerId,
+		);
+		if (!replaced) throw new AuthError('Could not update SAML identity');
+		samlAuthIdentity.providerId = providerId;
 	}
-	await Container.get(AuthIdentityRepository).save(samlAuthIdentity, { transaction: false });
 	user.firstName = attributes.firstName;
 	user.lastName = attributes.lastName;
 	const resultUser = await Container.get(UserRepository).save(user, { transaction: false });
@@ -161,6 +166,15 @@ export function getMappedSamlAttributesFromFlowResult(
 			lastName,
 			userPrincipalName,
 		};
+		if (attributeMapping.emailVerified) {
+			const emailVerified = attributes[attributeMapping.emailVerified];
+			if (Array.isArray(emailVerified)) {
+				const [value, ...rest] = emailVerified.map((entry) => entry.trim().toLowerCase());
+				result.attributes.emailVerified = rest.every((entry) => entry === value) ? value : 'false';
+			} else {
+				result.attributes.emailVerified = emailVerified;
+			}
+		}
 		if (jitClaimNames.instanceRole && typeof attributes[jitClaimNames.instanceRole] === 'string') {
 			result.attributes.n8nInstanceRole = attributes[jitClaimNames.instanceRole] as string;
 		}

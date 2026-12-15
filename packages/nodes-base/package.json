@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-base",
-  "version": "1.121.66",
+  "version": "1.121.68",
   "description": "Base nodes of n8n",
   "main": "index.js",
   "scripts": {
@@ -926,9 +926,9 @@
     "mime-types": "catalog:",
     "minifaker": "1.34.1",
     "moment-timezone": "0.5.48",
-    "mongodb": "6.11.0",
+    "mongodb": "catalog:",
     "mqtt": "5.16.0",
-    "mssql": "10.0.2",
+    "mssql": "10.0.6",
     "mysql2": "catalog:",
     "n8n-workflow": "workspace:*",
     "node-html-markdown": "1.2.0",

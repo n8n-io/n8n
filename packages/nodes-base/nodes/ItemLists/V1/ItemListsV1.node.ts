@@ -15,7 +15,7 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { flattenKeys, shuffleArray, compareItems } from '@utils/utilities';
+import { flattenKeys, shuffleArray, compareItems, getOwnValue } from '@utils/utilities';
 
 import * as summarize from './summarize.operation';
 import { sortByCode } from '../V3/helpers/utils';
@@ -974,7 +974,7 @@ return 0;`,
 							values[_outputFieldName] = [];
 							for (let i = 0; i < length; i++) {
 								if (!disableDotNotation) {
-									let value = get(items[i].json, fieldToAggregate);
+									let value = getOwnValue(items[i].json, fieldToAggregate);
 
 									if (!keepMissing) {
 										if (Array.isArray(value)) {
@@ -990,7 +990,7 @@ return 0;`,
 										values[_outputFieldName].push(value);
 									}
 								} else {
-									let value = items[i].json[fieldToAggregate];
+									let value = getOwnValue(items[i].json, fieldToAggregate, true);
 
 									if (!keepMissing) {
 										if (Array.isArray(value)) {

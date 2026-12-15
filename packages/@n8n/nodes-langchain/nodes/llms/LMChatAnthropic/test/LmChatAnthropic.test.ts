@@ -123,6 +123,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},

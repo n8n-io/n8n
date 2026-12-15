@@ -162,7 +162,8 @@ export class LoadNodesAndCredentials {
 			return undefined;
 		}
 		const pathPrefix = `/icons/${packageName}/`;
-		const filePath = path.resolve(loader.directory, url.substring(pathPrefix.length));
+		const urlPath = url.split(/[?#]/, 1)[0];
+		const filePath = path.resolve(loader.directory, urlPath.substring(pathPrefix.length));
 
 		return isContainedWithin(loader.directory, filePath) ? filePath : undefined;
 	}

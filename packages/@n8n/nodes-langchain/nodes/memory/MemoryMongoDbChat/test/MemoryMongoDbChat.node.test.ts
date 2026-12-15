@@ -69,11 +69,11 @@ describe('MemoryMongoDbChat', () => {
 		expect(mockMongoClient.db).toHaveBeenCalledWith('credential-db');
 	});
 
-	it('trims the connection string and node database value', async () => {
+	it('trims the connection string, removes obsolete options, and trims the node database value', async () => {
 		const context = createContext(
 			{
 				configurationType: 'connectionString',
-				connectionString: '  mongodb://localhost:27017  ',
+				connectionString: '  mongodb://localhost:27017/?useNewUrlParser=true&w=1  ',
 				database: 'credential-db',
 				host: '',
 				user: '',
@@ -86,7 +86,7 @@ describe('MemoryMongoDbChat', () => {
 
 		await new MemoryMongoDbChat().supplyData.call(context, 0);
 
-		expect(MongoClient).toHaveBeenCalledWith('mongodb://localhost:27017');
+		expect(MongoClient).toHaveBeenCalledWith('mongodb://localhost:27017/?w=1');
 		expect(mockMongoClient.db).toHaveBeenCalledWith('node-db');
 	});
 });

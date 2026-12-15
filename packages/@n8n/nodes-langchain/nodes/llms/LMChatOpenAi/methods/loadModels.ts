@@ -3,7 +3,14 @@ import OpenAI from 'openai';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../../vendors/OpenAi/helpers/credentials';
 import { shouldIncludeModel } from '../../../vendors/OpenAi/helpers/modelFiltering';
+import { getRequiredApiKey } from '@utils/helpers';
 import { getProxyAgent } from '@utils/httpProxyAgent';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	guardedFetch,
+	organizationHeaders,
+} from '@utils/host-env-guard';
 
 export async function searchModels(
 	this: ILoadOptionsFunctions,
@@ -18,7 +25,12 @@ export async function searchModels(
 
 	const openai = new OpenAI({
 		baseURL,
-		apiKey: credentials.apiKey as string,
+		apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
+		...getOpenAiClientIdentity(credentials.organizationId),
+		fetch: guardedFetch({
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+		}),
 		fetchOptions: {
 			dispatcher: getProxyAgent(baseURL),
 		},

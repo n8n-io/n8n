@@ -85,11 +85,14 @@ describe('AzureOpenAIEmbeddings', () => {
 					azureOpenAIApiKey: 'test-api-key',
 					azureOpenAIApiVersion: 'v1',
 					azureOpenAIBasePath: 'https://test-resource-name.openai.azure.com/openai/deployments',
-					configuration: {
+					configuration: expect.objectContaining({
+						organization: '',
+						project: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: expect.any(MockProxyAgent),
 						},
-					},
+					}),
 				}),
 			);
 		});

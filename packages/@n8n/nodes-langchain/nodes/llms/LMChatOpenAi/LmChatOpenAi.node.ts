@@ -10,7 +10,14 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import { getRequiredApiKey } from '@utils/helpers';
 import { getProxyAgent } from '@utils/httpProxyAgent';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	guardedFetch,
+	organizationHeaders,
+} from '@utils/host-env-guard';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../vendors/OpenAi/helpers/credentials';
@@ -740,32 +747,39 @@ export class LmChatOpenAi implements INodeType {
 
 		const options = this.getNodeParameter('options', itemIndex, {}) as ModelOptions;
 
-		const configuration: ClientOptions = {};
+		const configuration: ClientOptions = {
+			...getOpenAiClientIdentity(credentials.organizationId),
+		};
 
 		if (options.baseURL) {
 			assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
-		if (configuration.baseURL) {
-			configuration.fetchOptions = {
-				dispatcher: getProxyAgent(configuration.baseURL ?? 'https://api.openai.com/v1'),
-			};
-		}
+		configuration.fetchOptions = {
+			dispatcher: getProxyAgent(configuration.baseURL),
+		};
 		let customHeaderName: string | undefined;
+		const customHeaders: Record<string, string> = {};
 		if (
 			credentials.header &&
 			typeof credentials.headerName === 'string' &&
 			credentials.headerName &&
 			typeof credentials.headerValue === 'string'
 		) {
-			configuration.defaultHeaders = {
-				[credentials.headerName]: credentials.headerValue,
-			};
+			customHeaders[credentials.headerName] = credentials.headerValue;
+			configuration.defaultHeaders = customHeaders;
 			customHeaderName = credentials.headerName;
 		}
+		configuration.fetch = guardedFetch({
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...customHeaders,
+		});
 
 		// Extra options to send to OpenAI, that are not directly supported by LangChain
 		const modelKwargs: Record<string, unknown> = {};
@@ -789,7 +803,7 @@ export class LmChatOpenAi implements INodeType {
 		]);
 
 		const fields: ChatOpenAIFields = {
-			apiKey: credentials.apiKey as string,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			model: modelName,
 			...includedOptions,
 			timeout: options.timeout ?? 60000,

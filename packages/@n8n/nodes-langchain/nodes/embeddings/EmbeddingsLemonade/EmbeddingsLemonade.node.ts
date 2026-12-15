@@ -9,6 +9,7 @@ import {
 
 import type { LemonadeApiCredentialsType } from '../../../credentials/LemonadeApi.credentials';
 
+import { bearerAuthHeaders, getOpenAiClientIdentity, guardedFetch } from '@utils/host-env-guard';
 import { logWrapper } from '@utils/logWrapper';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
 
@@ -56,7 +57,9 @@ export class EmbeddingsLemonade implements INodeType {
 
 		// Build configuration object separately like official OpenAI nodes
 		const configuration: any = {
-			baseURL: credentials.baseUrl,
+			baseURL: credentials.baseUrl || 'http://localhost:8000/api/v1',
+			fetch: guardedFetch(bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 		};
 
 		// Add custom headers if API key is provided

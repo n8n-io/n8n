@@ -89,9 +89,11 @@ describe('GET /workflows/:workflowId/test-runs', () => {
 
 	test('should retrieve list of test runs for a workflow with pagination', async () => {
 		const testRun1 = await testRunRepository.createTestRun(workflowUnderTest.id);
-		// Mark as running just to make a slight delay between the runs
 		await testRunRepository.markAsRunning(testRun1.id);
 		const testRun2 = await testRunRepository.createTestRun(workflowUnderTest.id);
+		await testRunRepository.update(testRun1.id, {
+			createdAt: new Date(testRun2.createdAt.getTime() - 1000),
+		});
 
 		// Fetch the first page
 		const resp = await authOwnerAgent.get(`/workflows/${workflowUnderTest.id}/test-runs?take=1`);

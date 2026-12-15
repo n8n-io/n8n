@@ -7,6 +7,7 @@ import type { EventService } from '@/events/event.service';
 import type { AuthlessRequest } from '@/requests';
 import type { UrlService } from '@/services/url.service';
 
+import { SamlEmailNotVerifiedError } from '../../errors/saml-email-not-verified.error';
 import type { SamlService } from '../../saml.service.ee';
 import { getServiceProviderConfigTestReturnUrl } from '../../service-provider.ee';
 import type { SamlUserAttributes } from '../../types';
@@ -163,6 +164,29 @@ describe('SAML Login Flow', () => {
 
 		expect(authService.issueCookie).toHaveBeenCalledWith(res, user, true, 'test-browser-id');
 		expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/custom/redirect');
+	});
+
+	test('Should name the account and the reason when the login is denied for an unverified email', async () => {
+		const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+		const res = mock<Response>({
+			status: jest.fn().mockReturnThis(),
+			json: jest.fn().mockReturnThis(),
+		});
+
+		samlService.handleSamlLogin.mockRejectedValueOnce(
+			new SamlEmailNotVerifiedError('test@example.com'),
+		);
+
+		await controller.acsPost(req, res, { RelayState: '/' });
+
+		expect(authService.issueCookie).not.toHaveBeenCalled();
+		expect(res.redirect).not.toHaveBeenCalled();
+		expect(res.status).toHaveBeenCalledWith(401);
+		expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+			userEmail: 'test@example.com',
+			authenticationMethod: 'saml',
+			reason: 'Email address is not verified by the identity provider',
+		});
 	});
 
 	describe('Redirect URL Validation', () => {

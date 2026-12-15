@@ -1,7 +1,7 @@
 {
   "name": "@n8n/stores",
   "type": "module",
-  "version": "1.30.37",
+  "version": "1.30.38",
   "files": [
     "dist"
   ],

@@ -161,9 +161,11 @@ export class CredentialsPermissionChecker {
 		// A user with instance-wide credential listing can use any credential.
 		if (hasGlobalScope(user, 'credential:list')) return;
 
-		const accessibleCredentials = await this.credentialsFinderService.findCredentialsForUser(user, [
-			'credential:read',
-		]);
+		const accessibleCredentials = await this.credentialsFinderService.findCredentialsForUser(
+			user,
+			['credential:read'],
+			{ excludeSeeOnlyRoles: true },
+		);
 		const accessibleSet = new Set(accessibleCredentials.map((cred) => cred.id));
 
 		for (const credentialsId of workflowCredIds) {
