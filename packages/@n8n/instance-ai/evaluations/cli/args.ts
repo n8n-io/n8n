@@ -5,7 +5,7 @@
 // Validates and normalizes arguments into a typed CliArgs interface.
 // ---------------------------------------------------------------------------
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { DEFAULT_MCP_BUILD_TIMEOUT_MS, isolatedClaudeAuthError } from './mcp-builder';
 import { ASSISTANT_RUNTIMES, type AssistantRuntime } from '../clients/assistant-agents-api';

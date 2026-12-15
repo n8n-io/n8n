@@ -103,13 +103,15 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 							toolName: 'inspect_attachment',
 							toolCallId: 'inspect-1',
 							input: { file: 'attachment-xyz' },
-							state: 'resolved',
-							output: 'No device details found.',
+							state: 'pending',
 						},
 					],
 				},
 			]);
+			list.setToolCallResult('inspect-1', 'No device details found.');
 			await orchestrator.maybeObserveMidRun(list, options);
+			expect(JSON.stringify(list.forLlm('base'))).toContain('No device details found.');
+			list.clearUnseenToolHosts();
 			expect(await store.getCursor(THREAD_ID)).not.toBeNull();
 
 			const nextRun = new AgentMessageList();
@@ -519,7 +521,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		});
 		await orchestrator.maybeObserveMidRun(list, runOptions());
 		expect(observe).toHaveBeenCalledTimes(1);
-		expect(list.llmVisibleMessages()).toHaveLength(0);
+		expect(JSON.stringify(list.forLlm('base').messages)).toContain('done');
 	});
 
 	it('defers observation after the turn save fails and recovers on the next run', async () => {

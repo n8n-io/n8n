@@ -22,6 +22,7 @@ import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
+import { OAuthTokenService } from '../oauth-token.service';
 
 /**
  * The client-credentials grant, from the token request to the use of the token. Nothing is mocked
@@ -619,6 +620,49 @@ describe('with the feature flag on', () => {
 		});
 	});
 
+	describe('a token that is already issued', () => {
+		const tokenOf = async (secret: string): Promise<string> =>
+			(await login(client.id, secret)).body.access_token;
+
+		test('stops when its credential is revoked, and the token of another credential keeps working', async () => {
+			const [first] = await credentials.findBy({ clientId: client.id });
+			await createCredential(OTHER_SECRET);
+			const ofFirst = await tokenOf(SECRET);
+			const ofSecond = await tokenOf(OTHER_SECRET);
+			expect((await probePublicApi(ofFirst)).statusCode).toBe(200);
+			expect((await probePublicApi(ofSecond)).statusCode).toBe(200);
+
+			await credentials.update({ id: first.id }, { revokedAt: new Date() });
+
+			expect((await probePublicApi(ofFirst)).statusCode).toBe(401);
+			expect((await probePublicApi(ofSecond)).statusCode).toBe(200);
+		});
+
+		// Dynamic credentials verify a token without the pipeline of the surfaces.
+		test('stops for the verifier of dynamic credentials when its credential is revoked', async () => {
+			const token = await tokenOf(SECRET);
+			const verify = async () =>
+				await Container.get(OAuthTokenService).verifyOAuthAccessToken(
+					token,
+					publicApi.getResourceUrl(),
+				);
+			expect((await verify()).user?.id).toBe(account.id);
+
+			await credentials.update({ clientId: client.id }, { revokedAt: new Date() });
+
+			expect((await verify()).context?.reason).toBe('token_not_found_in_db');
+		});
+
+		test('stops when its account is disabled', async () => {
+			const token = await tokenOf(SECRET);
+			expect((await probePublicApi(token)).statusCode).toBe(200);
+
+			await Container.get(UserRepository).update({ id: account.id }, { disabled: true });
+
+			expect((await probePublicApi(token)).statusCode).toBe(401);
+		});
+	});
+
 	describe('the audit events', () => {
 		const SUCCEEDED = 'service-account-login-succeeded';
 		const FAILED = 'service-account-login-failed';
@@ -640,6 +684,44 @@ describe('with the feature flag on', () => {
 			vi.restoreAllMocks();
 		});
 
+		describe('of a request that uses the token', () => {
+			const CREATED = 'workflow-created';
+
+			const createWorkflow = async (token: string) =>
+				await testServer
+					.publicApiAgentWithoutApiKey()
+					.set('Authorization', `Bearer ${token}`)
+					.post('/workflows')
+					.send({ name: 'Deploy', nodes: [], connections: {}, settings: { executionOrder: 'v1' } });
+
+			const loginIdsOf = (name: string) =>
+				emitted(name).map((payload) => (payload as { loginId?: string }).loginId);
+
+			test('name the login with the id of the token, the same for each request', async () => {
+				const { body } = await login(client.id, SECRET);
+				const tokenId = claimsOf(body.access_token).jti;
+
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+
+				expect(loginIdsOf(SUCCEEDED)).toEqual([tokenId]);
+				expect(loginIdsOf(CREATED)).toEqual([tokenId, tokenId]);
+			});
+
+			test('name a different login for the token of a second login', async () => {
+				const first = (await login(client.id, SECRET)).body.access_token;
+				const second = (await login(client.id, SECRET)).body.access_token;
+
+				expect((await createWorkflow(first)).statusCode).toBe(200);
+				expect((await createWorkflow(second)).statusCode).toBe(200);
+
+				const [firstLogin, secondLogin] = loginIdsOf(CREATED);
+				expect(firstLogin).toBe(claimsOf(first).jti);
+				expect(secondLogin).toBe(claimsOf(second).jti);
+				expect(firstLogin).not.toBe(secondLogin);
+			});
+		});
+
 		test('record a successful login with the client, the credential, the login id and the resource', async () => {
 			const [credential] = await credentials.findBy({ clientId: client.id });
 
@@ -652,6 +734,7 @@ describe('with the feature flag on', () => {
 					credentialId: credential.id,
 					loginId: claimsOf(body.access_token).jti,
 					resource: publicApi.getResourceUrl(),
+					surface: 'public-api',
 					clientIp: expect.any(String),
 				}),
 			]);

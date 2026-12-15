@@ -176,6 +176,24 @@ vi.mock('@n8n/i18n', () => ({
 }));
 
 describe('AgentChatMessageList', () => {
+	it('shows the active model check stage', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: { messages: [], messagingState: 'checkingInput' },
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingInput',
+		);
+
+		await wrapper.setProps({ messagingState: 'checkingOutput' });
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingOutput',
+		);
+
+		await wrapper.setProps({ messagingState: 'idle' });
+		expect(wrapper.find('[data-testid="agent-chat-model-check-status"]').exists()).toBe(false);
+	});
+
 	it('shows the reply files as chips on the assistant message', () => {
 		const message: ChatMessage = {
 			id: 'reply',

@@ -31,12 +31,14 @@ export const RoleMappingRuleSchema = z.object({
 });
 export type RoleMappingRule = z.infer<typeof RoleMappingRuleSchema>;
 
+// `sso-login` is the n8n sign-in itself: only the SSO settings save writes it.
 export const SurfaceIdSchema = z.enum([
 	'public-api',
 	'instance-mcp',
 	'trigger',
 	'apps',
 	'mcp-servers',
+	'sso-login',
 ]);
 export type SurfaceId = z.infer<typeof SurfaceIdSchema>;
 
@@ -45,7 +47,6 @@ export type ManagedBy = z.infer<typeof ManagedBySchema>;
 
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 export const HttpsUrl = z
-	.string()
 	.url()
 	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
 
@@ -62,18 +63,24 @@ export const Oauth2AuthenticationSchema = z.object({
 				tokenEndpoint: HttpsUrl.optional(),
 			}),
 		])
-		.default({ mode: 'auto' }),
+		.prefault({ mode: 'auto' }),
 	keys: z
 		.discriminatedUnion('kind', [
 			z.object({ kind: z.literal('jwks-uri') }),
 			z.object({ kind: z.literal('local-keystore') }),
 		])
-		.default({ kind: 'jwks-uri' }),
+		.prefault({ kind: 'jwks-uri' }),
 	// A union with one member, so introspection can be added later without a version bump.
 	verification: z
 		.discriminatedUnion('mode', [z.object({ mode: z.literal('jwt') })])
-		.default({ mode: 'jwt' }),
+		.prefault({ mode: 'jwt' }),
 	allowedTokenTypes: z.array(z.string().min(1)).min(1).default(['at+jwt', 'application/at+jwt']),
+	/**
+	 * What n8n does with a token that has no `typ` header. A `typ` that is present must be in
+	 * `allowedTokenTypes`. `accept-unless-id-token` refuses a token that carries an ID token claim.
+	 * An ID token can carry none of these claims, so also set an audience that only n8n accepts.
+	 */
+	missingTokenType: z.enum(['reject', 'accept-unless-id-token']).default('reject'),
 	algorithms: z
 		.array(JwtAlgorithmSchema)
 		.min(1)
@@ -107,7 +114,7 @@ export const SurfaceSettingsSchema = z.object({
 	audiences: z.array(z.string().min(1)).min(1).optional(),
 });
 /** A key present means the source is accepted on that surface. Unregistered keys are rejected by zod. */
-export const SurfacesSchema = z.record(SurfaceIdSchema, SurfaceSettingsSchema);
+export const SurfacesSchema = z.partialRecord(SurfaceIdSchema, SurfaceSettingsSchema);
 export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
 
 /**
@@ -115,9 +122,12 @@ export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
  * node parameters use. `={{ $claims.email ?? $claims.upn }}` covers IdPs whose claims differ.
  */
 const claimSource = z.string().min(1);
-/** The binding key stays a plain claim name, so re-keying a source is a one-token, auditable change. */
+/**
+ * A plain claim name. The binding key uses one, so re-keying a source is a one-token, auditable
+ * change. The sub-identity uses one, so audit shows a value that the token holds.
+ */
 const claimName = claimSource.refine((value) => !value.startsWith('='), {
-	message: 'subject must be a claim name, not an expression',
+	message: 'must be a claim name, not an expression',
 });
 
 export const ClaimMappingSchema = z.object({
@@ -127,6 +137,8 @@ export const ClaimMappingSchema = z.object({
 	displayName: claimSource.default('name'),
 	clientId: claimSource.default('client_id'),
 	scopes: claimSource.default('scope'),
+	/** Tells the logins of one service account apart. The default is the token id. */
+	subIdentity: claimName.default('jti'),
 });
 export type ClaimMapping = z.infer<typeof ClaimMappingSchema>;
 
@@ -140,41 +152,76 @@ export type RoleMapping = z.infer<typeof RoleMappingSchema>;
 
 const IdentityV1Schema = z.object({
 	subject: z.enum(['n8n-user-id', 'binding']).default('binding'),
-	claimMapping: ClaimMappingSchema.default({}),
+	claimMapping: ClaimMappingSchema.prefault({}),
 	linkByEmail: z.enum(['off', 'verified-only', 'any']).default('verified-only'),
-	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).default({}),
-	roleMapping: RoleMappingSchema.default({}),
+	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).prefault({}),
+	roleMapping: RoleMappingSchema.prefault({}),
+	/** What to do with a service account token that has no usable sub-identity. */
+	missingSubIdentity: z.enum(['accept', 'refuse']).default('accept'),
 });
 export const IdentitySchema = IdentityV1Schema.extend({
-	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).default({}),
+	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).prefault({}),
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
+
+export const OidcPromptSchema = z.enum(['none', 'login', 'consent', 'select_account', 'create']);
+
+/** The OIDC sign-in of the n8n SSO login: its switch, its client and its settings. */
+export const OidcSsoLoginSchema = z.object({
+	enabled: z.boolean().default(false),
+	emailVerifiedRequired: z.boolean().optional(),
+	// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
+	discoveryEndpoint: z.url(),
+	clientId: z.string().min(1),
+	// Plain text: the whole config document is encrypted at rest.
+	clientSecret: z.string().min(1),
+	prompt: OidcPromptSchema.default('select_account'),
+	acrValues: z.array(z.string()).default([]),
+	additionalScopes: z.string().default(''),
+	rpInitiatedLogoutEnabled: z.boolean().default(false),
+});
+export type OidcSsoLogin = z.infer<typeof OidcSsoLoginSchema>;
+
+/**
+ * What only the n8n SSO login reads, under the key of its surface. Each protocol has its own part,
+ * because one issuer can serve both an OIDC and a SAML login. The SSO client stays out of
+ * `authentication.client`, because a provider often registers a different client for triggers.
+ * Only the SSO settings save writes this block.
+ */
+export const SsoLoginSettingsSchema = z.object({
+	oidc: OidcSsoLoginSchema.optional(),
+});
+export type SsoLoginSettings = z.infer<typeof SsoLoginSettingsSchema>;
 
 export const TrustedSourceConfigV1Schema = z.object({
 	version: z.literal(1),
 	// No default: the authentication method is an explicit choice.
 	authentication: AuthenticationSchema,
 	surfaces: SurfacesSchema,
-	identity: IdentityV1Schema.default({}),
+	identity: IdentityV1Schema.prefault({}),
 });
 export type TrustedSourceConfigV1 = z.infer<typeof TrustedSourceConfigV1Schema>;
 export type TrustedSourceConfigV1Input = z.input<typeof TrustedSourceConfigV1Schema>;
 export const TrustedSourceConfigV2Schema = TrustedSourceConfigV1Schema.extend({
 	version: z.literal(2),
-	identity: IdentitySchema.default({}),
+	identity: IdentitySchema.prefault({}),
 });
 export type TrustedSourceConfigV2 = z.infer<typeof TrustedSourceConfigV2Schema>;
 export type TrustedSourceConfigV2Input = z.input<typeof TrustedSourceConfigV2Schema>;
-/** Same document as v2. The version marks system rows that have the `mcp-servers` surface. */
+/**
+ * Same document as v2. The version marks system rows that have the `mcp-servers` surface. The
+ * optional `sso-login` block needs no version: an older process strips it.
+ */
 export const TrustedSourceConfigV3Schema = TrustedSourceConfigV2Schema.extend({
 	version: z.literal(3),
+	'sso-login': SsoLoginSettingsSchema.optional(),
 });
 export type TrustedSourceConfigV3 = z.infer<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigV3Input = z.input<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigInput = z.input<typeof TrustedSourceConfigSchema>;
 
-const ownerRoleIssue = (path: Array<string | number>): z.IssueData => ({
-	code: z.ZodIssueCode.custom,
+const ownerRoleIssue = (path: Array<string | number>) => ({
+	code: 'custom' as const,
 	message: 'provisioning never assigns the instance owner role',
 	path,
 });
@@ -205,7 +252,7 @@ export const TrustedSourceConfigSchema = z
 			!authentication.discovery.metadataUrl
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'manual discovery with jwks-uri keys requires jwksUri or metadataUrl',
 				path: ['authentication', 'discovery'],
 			});
@@ -213,21 +260,21 @@ export const TrustedSourceConfigSchema = z
 		// Without a lookup, provisioning would create a second user for an email that exists.
 		if (provisionPerson === 'jit' && identity.linkByEmail === 'off') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'jit provisioning requires email linking',
 				path: ['identity', 'linkByEmail'],
 			});
 		}
 		if (provisionPerson === 'jit' && identity.roleMapping.mode === 'off') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'jit provisioning requires a role-mapping mode',
 				path: ['identity', 'roleMapping', 'mode'],
 			});
 		}
 		if (identity.roleMapping.mode !== 'off' && !identity.roleMapping.fallbackInstanceRole) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'a role-mapping mode requires a fallback role',
 				path: ['identity', 'roleMapping', 'fallbackInstanceRole'],
 			});
@@ -240,7 +287,7 @@ export const TrustedSourceConfigSchema = z
 			if (rule.role === GLOBAL_OWNER_ROLE_SLUG) ctx.addIssue(ownerRoleIssue([...path, 'role']));
 			if (rule.projectId !== undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'an instance role rule must not set projectId',
 					path: [...path, 'projectId'],
 				});
@@ -249,7 +296,7 @@ export const TrustedSourceConfigSchema = z
 		identity.roleMapping.projectRoleRules.forEach((rule, index) => {
 			if (rule.projectId === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'a project role rule requires projectId',
 					path: ['identity', 'roleMapping', 'projectRoleRules', index, 'projectId'],
 				});
@@ -267,7 +314,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		if (managedBy === 'system') return;
 		if (config.identity.subject === 'n8n-user-id') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: "identity.subject 'n8n-user-id' is only allowed on system-managed sources",
 				path: ['identity', 'subject'],
 			});
@@ -276,7 +323,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		if (config.authentication.type === 'oauth2') {
 			if (config.authentication.keys.kind === 'local-keystore') {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message:
 						"authentication.keys.kind 'local-keystore' is only allowed on system-managed sources",
 					path: ['authentication', 'keys', 'kind'],
@@ -284,13 +331,36 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			}
 			if (config.authentication.client?.kind === 'virtual') {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: "authentication.client.kind 'virtual' is only allowed on system-managed sources",
 					path: ['authentication', 'client', 'kind'],
 				});
 			}
 		}
 	});
+
+/**
+ * The config an admin may send through the trusted-sources API. The SSO login surface and
+ * settings are written only by the SSO settings save, so the API refuses them.
+ */
+export const apiTrustedSourceConfigSchema = trustedSourceConfigSchemaFor('admin').superRefine(
+	(config, ctx) => {
+		if (config.surfaces['sso-login'] !== undefined) {
+			ctx.addIssue({
+				code: 'custom',
+				message: "surface 'sso-login' is set from the SSO settings, not the trusted-sources API",
+				path: ['surfaces', 'sso-login'],
+			});
+		}
+		if (config.version === 3 && config['sso-login'] !== undefined) {
+			ctx.addIssue({
+				code: 'custom',
+				message: "'sso-login' is set from the SSO settings, not the trusted-sources API",
+				path: ['sso-login'],
+			});
+		}
+	},
+);
 
 /** What a step knows about the row besides its document. */
 export type ConfigMigrationContext = { managedBy: ManagedBy };

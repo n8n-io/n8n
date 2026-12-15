@@ -12,6 +12,7 @@ export { ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH, ASSISTANT_RUNTIMES } from './e
 export type { AssistantRuntime } from './events/instance-ai';
 export { INTERNAL_API_USAGE_JSON_FIELDS } from './events/internal-api';
 export { PUBLIC_API_USAGE_JSON_FIELDS } from './events/public-api';
+export { SERVICE_ACCOUNT_USAGE_JSON_FIELDS } from './events/service-accounts';
 export { POLICY_KINDS } from './events/type-availability-policies';
 export type { PolicyKind, RestrictedTypeSurface } from './events/type-availability-policies';
 export type { SelfHealingEntryAction, SelfHealingEntrySource } from './events/self-healing';

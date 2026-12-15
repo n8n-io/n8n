@@ -10,12 +10,11 @@ import type {
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
 
-import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
 import { useAgentCapabilitiesSubSectionsFlag } from '../composables/useAgentCapabilitiesSubSectionsFlag';
-import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
+import type { SetupTask } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
 	AgentJsonConfig,
 	AgentJsonVectorStoreConfig,
@@ -29,7 +28,7 @@ import { getAgentTasks } from '../composables/useAgentApi';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
 import type { AgentHitlContext } from './agent-hitl.types';
@@ -55,7 +54,6 @@ import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
-import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 
@@ -81,11 +79,8 @@ const props = defineProps<{
 	executionsDescription: string;
 	generatingEvalCases?: boolean;
 	tasksReloadKey?: number;
-	tasks?: Array<SetupTask<SetupTaskId>>;
 	artifactMode?: boolean;
-	chatFirst?: boolean;
 	isPreviewOpen?: boolean;
-	hidePreviewButton?: boolean;
 	preventScroll?: boolean;
 	embeddedAiBuilding?: boolean;
 	/** No agent row exists yet, so agent-scoped endpoints would 404. */
@@ -161,7 +156,7 @@ const emit = defineEmits<{
 	'remove-tool': [index: number];
 	'remove-skill': [id: string];
 	'upload-files': [files: File[]];
-	'delete-file': [file: AgentFileDto, options?: { confirmed: boolean }];
+	'delete-file': [file: AgentFileDto];
 	'add-vector-store': [];
 	'edit-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
@@ -178,12 +173,10 @@ const emit = defineEmits<{
 	'open-preview': [source: 'primary' | 'icon'];
 	'close-preview': [];
 	'publish-agent': [];
-	'setup-task-action': [task: SetupTask];
 }>();
 
 const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
-const testButtonPrimaryColorExperiment = useTestButtonPrimaryColorExperiment();
 
 /**
  * Write access to the agent's human-review configurations for the guardrail
@@ -208,12 +201,6 @@ const guardrailApprovalContext: AgentHitlContext = {
 	ensureAgentPersisted: () => props.ensureAgentPersisted?.() ?? Promise.resolve(),
 };
 
-// AGENT-1437 scopes the treatment to the standalone agent page. The same
-// component also renders inside the Assistant artifact builder, which must
-// keep the existing outlined button.
-const showPrimaryColorTestButton = computed(
-	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
-);
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
@@ -332,7 +319,6 @@ defineExpose({ onSetupTaskAction });
 			$style.editorColumn,
 			{
 				[$style.embeddedAiBuilding]: props.embeddedAiBuilding,
-				[$style.chatFirst]: props.chatFirst,
 			},
 		]"
 		:aria-label="i18n.baseText('agents.builder.editorColumn.ariaLabel')"
@@ -348,19 +334,12 @@ defineExpose({ onSetupTaskAction });
 						@update:config="emit('update:config', $event)"
 					/>
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
-						<AgentSetupTasks
-							v-if="tasks && tasks.length > 0"
-							:agent-id="agentId"
-							:tasks="tasks"
-							@action="emit('setup-task-action', $event)"
-						/>
 						<AgentTestButton
-							v-if="!props.hidePreviewButton && !isTriggerRedesignEnabled"
 							:disabled-reason="props.previewDisabledReason"
 							:is-runnable="props.agent?.isRunnable === true"
 							:is-preview-open="props.isPreviewOpen"
 							:validation-issues="props.configValidationIssues ?? []"
-							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							:variant="props.artifactMode ? 'outline' : 'solid'"
 							:schedules="scheduleTestTargets.schedules"
 							:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 							test-id="agent-header-preview-btn"
@@ -421,13 +400,14 @@ defineExpose({ onSetupTaskAction });
 						:description="i18n.baseText('agents.builder.triggers.description')"
 						data-testid="agent-triggers-panel"
 					>
-						<template #header-actions>
+						<template v-if="!isTriggerRedesignEnabled" #header-actions>
 							<AgentTestButton
 								:disabled-reason="props.previewDisabledReason"
-								:icon-only="!isTriggerRedesignEnabled"
+								icon-only
 								:is-runnable="props.agent?.isRunnable === true"
-								:is-preview-open="isTriggerRedesignEnabled && props.isPreviewOpen"
+								:is-preview-open="false"
 								:validation-issues="props.configValidationIssues ?? []"
+								:variant="props.artifactMode ? 'outline' : 'solid'"
 								:schedules="scheduleTestTargets.schedules"
 								:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 								test-id="agent-triggers-preview-chat-button"
@@ -598,7 +578,7 @@ defineExpose({ onSetupTaskAction });
 							:deleting-file-id="deletingAgentFileId"
 							data-testid="agent-files-card"
 							@upload-files="emit('upload-files', $event)"
-							@delete-file="(file, options) => emit('delete-file', file, options)"
+							@delete-file="(file) => emit('delete-file', file)"
 						/>
 					</AgentPanel>
 					<AgentKnowledgeCollectionsPanel
@@ -795,7 +775,8 @@ defineExpose({ onSetupTaskAction });
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	overflow: auto;
+	overflow-x: hidden;
+	overflow-y: auto;
 	scrollbar-gutter: stable;
 	@include scrollbar-mixins.hoverable-scroll-bar;
 }
@@ -867,12 +848,7 @@ defineExpose({ onSetupTaskAction });
 	align-items: center;
 	flex-wrap: wrap;
 	gap: var(--spacing--sm);
-}
-
-.chatFirst .identityContent {
-	flex-direction: column;
-	text-align: center;
-	gap: var(--spacing--xs);
+	margin-inline-start: auto;
 }
 
 .tabsRow {
@@ -891,14 +867,6 @@ defineExpose({ onSetupTaskAction });
 }
 
 .mainTabs {
-	width: 100%;
-}
-
-.setupTasks {
-	padding-inline: var(--agent-builder-content-padding-inline);
-	padding-block-end: var(--spacing--lg);
-	max-width: var(--agent-builder-content-max-width);
-	margin: 0 auto;
 	width: 100%;
 }
 </style>

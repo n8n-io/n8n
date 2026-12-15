@@ -16,7 +16,14 @@ const projectRoleField: Partial<INodeProperties> = {
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
-		| { exclude?: string; flatten?: string; fields?: Fields; default?: true }
+		| {
+				exclude?: string;
+				flatten?: string;
+				pagination?: 'offset';
+				eslintDisable?: string[];
+				fields?: Fields;
+				default?: true;
+		  }
 		| undefined;
 }
 
@@ -140,11 +147,15 @@ export const overrides = {
 	unassignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	updateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 
-	createFolder: { exclude: 'Not reviewed yet' },
-	deleteFolder: { exclude: 'Not reviewed yet' },
-	getFolder: { exclude: 'Not reviewed yet' },
-	listFolders: { exclude: 'Not reviewed yet' },
-	updateFolder: { exclude: 'Not reviewed yet' },
+	listFolders: {
+		default: true,
+		pagination: 'offset',
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+		fields: {
+			take: { default: 100 },
+			select: { placeholder: '["name","workflowCount"]' },
+		},
+	},
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
@@ -172,14 +183,9 @@ export const overrides = {
 	replaceNodeTypePolicyAttachments: { exclude: 'Not reviewed yet' },
 	updateNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
 
-	addUsersToProject: { default: true, flatten: 'relations', fields: { role: projectRoleField } },
-	changeUserRoleInProject: { exclude: 'Not reviewed yet' },
-	createProject: { exclude: 'Not reviewed yet' },
-	deleteProject: { exclude: 'Not reviewed yet' },
-	deleteUserFromProject: { exclude: 'Not reviewed yet' },
-	getProjectUsers: { exclude: 'Not reviewed yet' },
-	getProjects: { exclude: 'Not reviewed yet' },
-	updateProject: { exclude: 'Not reviewed yet' },
+	addUsersToProject: { flatten: 'relations', fields: { role: projectRoleField } },
+	changeUserRoleInProject: { fields: { role: projectRoleField } },
+	getProjects: { default: true },
 
 	addProjectToPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	applyPackage: { exclude: 'Not reviewed yet' },
@@ -200,6 +206,7 @@ export const overrides = {
 	getPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentMissingProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentProjects: { exclude: 'Not reviewed yet' },
+	getPromotionEnvironmentApplyPackageProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironments: { exclude: 'Not reviewed yet' },
 	getPromotionProvider: { exclude: 'Not reviewed yet' },
 	getPromotionProviderRepositories: { exclude: 'Not reviewed yet' },
@@ -258,11 +265,7 @@ export const overrides = {
 	pullSourceControl: { exclude: 'Not reviewed yet' },
 	pushSourceControl: { exclude: 'Not reviewed yet' },
 
-	createTag: { exclude: 'Not reviewed yet' },
-	deleteTag: { exclude: 'Not reviewed yet' },
-	getTag: { exclude: 'Not reviewed yet' },
-	getTags: { exclude: 'Not reviewed yet' },
-	updateTag: { exclude: 'Not reviewed yet' },
+	getTags: { default: true },
 
 	changeRole: { exclude: 'Not reviewed yet' },
 	createUser: { exclude: 'Not reviewed yet' },
@@ -270,10 +273,7 @@ export const overrides = {
 	getUser: { default: true },
 	getUsers: { exclude: 'Not reviewed yet' },
 
-	createVariable: { exclude: 'Not reviewed yet' },
-	deleteVariable: { exclude: 'Not reviewed yet' },
-	getVariables: { exclude: 'Not reviewed yet' },
-	updateVariable: { exclude: 'Not reviewed yet' },
+	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
 	archiveWorkflow: { exclude: 'Not reviewed yet' },
@@ -284,7 +284,6 @@ export const overrides = {
 	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	runWorkflow: { exclude: 'Not reviewed yet' },
 	transferWorkflow: { exclude: 'Not reviewed yet' },
 	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
 	updateWorkflowTags: { exclude: 'Not reviewed yet' },
