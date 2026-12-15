@@ -212,8 +212,12 @@ function nodeVersionTag(nodeType: NodeError['node']): string {
 	});
 }
 
-// Only the tags that sanitizeHtml keeps count as markup, so text like `<column name>` stays plain text.
-const HTML_TAG_PATTERN = new RegExp(`</?(?:${ALLOWED_HTML_TAGS.join('|')})\\b[^>]*>`, 'i');
+// Markup is a tag that sanitizeHtml keeps, or any closing tag, like those of an HTML error page.
+// Text like `<column name>` is neither, so it stays plain text.
+const HTML_TAG_PATTERN = new RegExp(
+	`<(?:/[a-z][^>]*|(?:${ALLOWED_HTML_TAGS.join('|')})\\b[^>]*)>`,
+	'i',
+);
 const LINE_BREAK_PATTERN = /\r?\n/g;
 
 function prepareDescription(description: string): string {

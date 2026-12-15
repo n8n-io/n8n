@@ -224,6 +224,31 @@ describe('NodeErrorView.vue', () => {
 			).toContain('<br>Then try again');
 		});
 
+		it('shows each line of a description with a placeholder that starts like a tag name', () => {
+			expect(renderDescription({ description: 'Set <param name>\nThen try again' })).toContain(
+				'<br>Then try again',
+			);
+		});
+
+		it('shows each line of a description with a slash after an angle bracket', () => {
+			expect(renderDescription({ description: 'Ratio must be </2>\nThen try again' })).toContain(
+				'<br>Then try again',
+			);
+		});
+
+		it('adds no line breaks to an HTML error page', () => {
+			const page =
+				'<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n<center><h1>502 Bad Gateway</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n';
+
+			expect(renderDescription({ description: page })).not.toContain('<br>');
+		});
+
+		it('adds no line breaks to a description with an upper-case tag', () => {
+			expect(renderDescription({ description: 'First line<BR>\nSecond line' })).toBe(
+				'First line<br>\nSecond line',
+			);
+		});
+
 		it('adds no line breaks to a description with HTML markup', () => {
 			expect(renderDescription({ description: '<ul>\n<li>One</li>\n<li>Two</li>\n</ul>' })).toBe(
 				'<ul>\n<li>One</li>\n<li>Two</li>\n</ul>',
