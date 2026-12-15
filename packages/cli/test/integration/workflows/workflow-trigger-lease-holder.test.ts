@@ -117,7 +117,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			fencingToken: 1,
 			signal: abort.signal,
 			ready,
-			isHeld: vi.fn(),
+			isHeld: async () => true,
 		};
 		const done = holder.hold(lease);
 		held.push({ abort, done });
@@ -175,17 +175,17 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(row.versionId).toBe(workflow.versionId);
 		expect(republishedVersionId).not.toBe(workflow.versionId);
 		const runWorkflow = vi
-			.spyOn(Container.get(WorkflowExecutionService), 'runWorkflow')
+			.spyOn(Container.get(WorkflowExecutionService), 'runFencedWorkflow')
 			.mockResolvedValue('exec-1');
 
 		await startHold(workflow.id, 'node-a');
 		emitters.get('node-a')?.([[{ json: { value: 1 } }]]);
 
 		await vi.waitFor(() => expect(runWorkflow).toHaveBeenCalledTimes(1));
-		expect(runWorkflow.mock.calls[0][0]).toEqual(
+		expect(runWorkflow.mock.calls[0][1]).toEqual(
 			expect.objectContaining({ id: workflow.id, versionId: republishedVersionId }),
 		);
-		expect(runWorkflow.mock.calls[0][1]).toEqual(expect.objectContaining({ id: 'node-a' }));
+		expect(runWorkflow.mock.calls[0][2]).toEqual(expect.objectContaining({ id: 'node-a' }));
 	});
 
 	it('keeps the other leased node of the workflow armed when one hold ends', async () => {

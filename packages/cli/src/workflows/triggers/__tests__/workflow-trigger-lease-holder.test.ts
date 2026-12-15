@@ -14,6 +14,7 @@ import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-po
 import type { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
 import type { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowTriggerLeaseHolder } from '@/workflows/triggers/workflow-trigger-lease-holder';
+import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { workflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
 
 import { createNodeTypes, logger, node } from './trigger-test-utils';
@@ -204,8 +205,8 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(lease.ready).not.toHaveBeenCalled();
 	});
 
-	it('hands the registration a run function that calls the workflow execution service', async () => {
-		workflowExecutionService.runWorkflow.mockResolvedValue('exec-1');
+	it('hands the registration a run function that runs the workflow through the lease fence', async () => {
+		workflowExecutionService.runFencedWorkflow.mockResolvedValue('exec-1');
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 
@@ -215,7 +216,8 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		const result = await runWorkflow?.(workflowData, triggerNode, [[]], additionalData, 'trigger');
 
 		expect(result).toBe('exec-1');
-		expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
+		expect(workflowExecutionService.runFencedWorkflow).toHaveBeenCalledWith(
+			lease,
 			workflowData,
 			triggerNode,
 			[[]],
@@ -224,6 +226,71 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		);
 		abort.abort();
 		await held;
+	});
+
+	it('disarms and returns when the lease check refuses an execution after ready', async () => {
+		const refusal = new LeasedTriggerStartRefusedError();
+		workflowExecutionService.runFencedWorkflow.mockRejectedValue(refusal);
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
+
+		const { runWorkflow } = contextOptions();
+		await expect(
+			runWorkflow?.(
+				mock<WorkflowEntity>(),
+				node(nodeId, 'trigger'),
+				[[]],
+				additionalData,
+				'trigger',
+			),
+		).rejects.toBe(refusal);
+
+		await expect(held).resolves.toBeUndefined();
+		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
+	});
+
+	it('skips ready, disarms and returns when the lease check refuses an execution while arming', async () => {
+		workflowExecutionService.runFencedWorkflow.mockRejectedValue(
+			new LeasedTriggerStartRefusedError(),
+		);
+		registry.addTriggers.mockImplementation(async () => {
+			await contextOptions()
+				.runWorkflow?.(
+					mock<WorkflowEntity>(),
+					node(nodeId, 'trigger'),
+					[[]],
+					additionalData,
+					'trigger',
+				)
+				.catch(() => {});
+		});
+
+		await expect(holder.hold(lease)).resolves.toBeUndefined();
+
+		expect(lease.ready).not.toHaveBeenCalled();
+		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
+	});
+
+	it('keeps holding when the run function fails with another error', async () => {
+		const failure = new Error('start failed');
+		workflowExecutionService.runFencedWorkflow.mockRejectedValue(failure);
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
+
+		const { runWorkflow } = contextOptions();
+		await expect(
+			runWorkflow?.(
+				mock<WorkflowEntity>(),
+				node(nodeId, 'trigger'),
+				[[]],
+				additionalData,
+				'trigger',
+			),
+		).rejects.toBe(failure);
+
+		expect(registry.removeTriggers).not.toHaveBeenCalled();
+		abort.abort();
+		await expect(held).resolves.toBeUndefined();
 	});
 
 	it('rethrows the runtime failure when disarming fails too', async () => {

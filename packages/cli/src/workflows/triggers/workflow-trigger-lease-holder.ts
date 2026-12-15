@@ -8,6 +8,7 @@ import type { Lease, LeaseHandler } from '@n8n/leases';
 import { LeasedTriggerRegistry } from 'n8n-core';
 import { Workflow } from 'n8n-workflow';
 
+import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { NodeTypes } from '@/node-types';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
@@ -48,12 +49,12 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		const [row] = await this.repository.findByPositions([position]);
 		if (!row) {
 			throw new UnexpectedError('Workflow trigger registration no longer exists', {
-				extra: position,
+				extra: { ...position },
 			});
 		}
 		if (row.registrationId !== lease.data.registrationId) {
 			throw new UnexpectedError('Workflow trigger registration was replaced', {
-				extra: position,
+				extra: { ...position },
 			});
 		}
 		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.
@@ -79,8 +80,23 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 			throw new UnexpectedError('Trigger node is no longer a leased trigger', { extra });
 		}
 
-		const runWorkflow: TriggerRunWorkflow = async (...args) =>
-			await this.workflowExecutionService.runWorkflow(...args);
+		let startRefused = false;
+		let refuseStart: () => void = () => {};
+		const refused = new Promise<void>((resolve) => {
+			refuseStart = () => {
+				startRefused = true;
+				resolve();
+			};
+		});
+
+		const runWorkflow: TriggerRunWorkflow = async (...args) => {
+			try {
+				return await this.workflowExecutionService.runFencedWorkflow(lease, ...args);
+			} catch (error) {
+				if (error instanceof LeasedTriggerStartRefusedError) refuseStart();
+				throw error;
+			}
+		};
 
 		let firstFailure: Error | undefined;
 		let failRuntime: (error: Error) => void = () => {};
@@ -142,8 +158,10 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		try {
 			// A failure reported while arming throws here, so the lease never becomes ready.
 			if (firstFailure) throw firstFailure;
-			await lease.ready();
-			await Promise.race([this.aborted(lease.signal), failed]);
+			if (!startRefused) {
+				await lease.ready();
+				await Promise.race([this.aborted(lease.signal), refused, failed]);
+			}
 		} finally {
 			try {
 				// Only this node: other nodes of the workflow can be held by other leases.
