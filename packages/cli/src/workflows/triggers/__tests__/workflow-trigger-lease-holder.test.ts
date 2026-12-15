@@ -145,7 +145,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		const settled = held.catch((error: unknown) => error);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 
-		await contextOptions().onTriggerFailure({ error: failure } as never);
+		contextOptions().onTriggerFailure({ error: failure } as never);
 
 		expect(await settled).toBe(failure);
 		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
@@ -154,7 +154,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 	it('fails the start and disarms when a trigger reports an error while arming', async () => {
 		const failure = new Error('connection lost');
 		registry.addTriggers.mockImplementation(async () => {
-			await contextOptions().onTriggerFailure({ error: failure } as never);
+			contextOptions().onTriggerFailure({ error: failure } as never);
 		});
 
 		await expect(holder.hold(lease)).rejects.toBe(failure);
@@ -227,7 +227,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		const settled = held.catch((error: unknown) => error);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 
-		await contextOptions().onTriggerFailure({ error: failure } as never);
+		contextOptions().onTriggerFailure({ error: failure } as never);
 
 		expect(await settled).toBe(failure);
 		expect(registry.removeTriggers).toHaveBeenCalledTimes(1);
