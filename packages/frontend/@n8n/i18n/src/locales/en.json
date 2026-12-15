@@ -2421,6 +2421,7 @@
 	"executionsFilter.engine": "Engine",
 	"executionsFilter.engine.all": "Any engine",
 	"executionsFilter.version": "Version",
+	"executionsFilter.engine.v2Excluded": "Engine v2 executions aren’t included in these results.",
 	"executionsFilter.version.all": "Any version",
 	"executionsFilter.version.select": "Select Version",
 	"executionsFilter.version.hint": "Filter executions by the workflow version they ran on.",
