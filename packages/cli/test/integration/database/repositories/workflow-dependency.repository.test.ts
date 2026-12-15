@@ -440,16 +440,25 @@ describe('WorkflowDependencyRepository', () => {
 		};
 
 		it('should return each calling workflow once, sorted by name', async () => {
-			const published = await createWorkflow({ name: 'Bravo', versionId: 'v1', nodes: [] });
+			const published = await createActiveWorkflow({ name: 'Bravo', nodes: [] });
 			const draftOnly = await createWorkflow({ name: 'Alpha', versionId: 'v1', nodes: [] });
 			await addAgentCalls(published.id, null, ['agent-1', 'agent-1']);
-			await addAgentCalls(published.id, 'current-version', ['agent-1']);
+			await addAgentCalls(published.id, published.versionId, ['agent-1']);
 			await addAgentCalls(draftOnly.id, null, ['agent-1']);
 
 			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual([
 				{ workflowId: draftOnly.id, workflowName: 'Alpha', published: false },
 				{ workflowId: published.id, workflowName: 'Bravo', published: true },
 			]);
+		});
+
+		it('should ignore published rows of a version that is not the current published version', async () => {
+			const workflow = await createActiveWorkflow({ name: 'Stale', nodes: [] });
+			await addAgentCalls(workflow.id, 'old-version', ['agent-1']);
+
+			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual(
+				[],
+			);
 		});
 
 		it('should find calls from the Message an Agent tool node', async () => {

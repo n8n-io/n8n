@@ -120,6 +120,9 @@ export class WorkflowDependencyRepository {
 			})
 			.andWhere(`${this.agentIdFromDependencyInfo()} = :agentId`, { agentId })
 			.andWhere('workflow.isArchived = :isArchived', { isArchived: false })
+			.andWhere(
+				'(dependency.publishedVersionId IS NULL OR dependency.publishedVersionId = workflow.activeVersionId)',
+			)
 			.getRawMany<{
 				workflowId: string;
 				workflowName: string;
