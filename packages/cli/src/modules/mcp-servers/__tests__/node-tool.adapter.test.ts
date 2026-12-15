@@ -11,7 +11,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { validateNodeToolConfigs } from '@/modules/agents/utils/node-tool-validation';
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';

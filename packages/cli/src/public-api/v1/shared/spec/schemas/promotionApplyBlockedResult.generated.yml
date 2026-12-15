@@ -1,0 +1,27 @@
+type: object
+properties:
+  environmentId:
+    type: string
+    minLength: 1
+    maxLength: 36
+  git:
+    type: object
+    properties:
+      commitSha:
+        type: string
+      branchName:
+        type: string
+    required:
+      - commitSha
+      - branchName
+  status:
+    type: string
+    enum:
+      - blocked
+  check:
+    $ref: promotionApplyCheck.generated.yml
+required:
+  - environmentId
+  - git
+  - status
+  - check

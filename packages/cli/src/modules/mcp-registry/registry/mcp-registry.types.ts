@@ -1,5 +1,5 @@
 import type { McpRegistryBindingEndpoint } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { McpRegistryServerEntity } from './mcp-registry-server.entity';
 

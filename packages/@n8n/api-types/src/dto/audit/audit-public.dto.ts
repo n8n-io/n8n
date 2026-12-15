@@ -36,29 +36,37 @@ export class GenerateAuditPublicDto extends Z.class({
 }
 
 const riskLocationSchema = z.discriminatedUnion('kind', [
-	z.object({
-		kind: z.literal('node'),
-		workflowId: z.string(),
-		workflowName: z.string(),
-		nodeId: z.string(),
-		nodeName: z.string(),
-		nodeType: z.string(),
-	}),
-	z.object({
-		kind: z.literal('credential'),
-		id: z.string(),
-		name: z.string(),
-	}),
-	z.object({
-		kind: z.literal('community'),
-		nodeType: z.string(),
-		packageUrl: z.string(),
-	}),
-	z.object({
-		kind: z.literal('custom'),
-		nodeType: z.string(),
-		filePath: z.string(),
-	}),
+	z
+		.object({
+			kind: z.literal('node'),
+			workflowId: z.string(),
+			workflowName: z.string(),
+			nodeId: z.string(),
+			nodeName: z.string(),
+			nodeType: z.string(),
+		})
+		.openapi('AuditNodeRiskLocation'),
+	z
+		.object({
+			kind: z.literal('credential'),
+			id: z.string(),
+			name: z.string(),
+		})
+		.openapi('AuditCredentialRiskLocation'),
+	z
+		.object({
+			kind: z.literal('community'),
+			nodeType: z.string(),
+			packageUrl: z.string(),
+		})
+		.openapi('AuditCommunityNodeRiskLocation'),
+	z
+		.object({
+			kind: z.literal('custom'),
+			nodeType: z.string(),
+			filePath: z.string(),
+		})
+		.openapi('AuditCustomNodeRiskLocation'),
 ]);
 
 const versionNodeArraySchema = z.array(z.unknown());
