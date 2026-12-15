@@ -3,14 +3,19 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { JsonValue } from '../common';
 import { labelNode } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
-import type { RoundRecordedEvent, StepMessage, WorkQueuePublisher } from '../queue';
+import type {
+	OrchestrationMessage,
+	RoundRecordedEvent,
+	StepMessage,
+	WorkQueuePublisher,
+} from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
-import { isLiveExecutionStatus } from './execution.types';
+import { isLiveExecutionStatus, stepKeyId, type StepSlots } from './execution.types';
 import { loadStepAndExecution } from './load-step-and-execution';
 import { missingRoundError, resumeDeclaringStep, waitedRound } from './round-resume';
 import { refreshLiveStatusAndAnnounceWait } from './step-events';
 import { StepInvariantError } from './step-invariant.error';
-import type { StepRecord, StepStore } from './step-store';
+import type { NewSpawnedStep, StepRecord, StepStore } from './step-store';
 import { validateStepContext } from './validate-step-context';
 
 /**
@@ -19,7 +24,9 @@ import { validateStepContext } from './validate-step-context';
  *
  * Creates one spawned step for each action of the round, and announces each
  * new step with `step:ready`. The orchestrator creates the spawned steps, as it
- * creates graph steps, so no step lands in an execution that has ended. The
+ * creates graph steps, so no step lands in an execution that has ended. A step
+ * of a seeded node does not run: as a seeded graph step, it is created
+ * `completed` with the seeded outputs and announced with `step:settled`. The
  * last spawned step to settle wakes the declaring step, see
  * `resumeAfterSettledRound`. A round without actions has no such step, so the
  * handler wakes the declaring step itself.
@@ -36,6 +43,7 @@ export class RoundRecordedHandler {
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
 		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
+		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 	) {}
 
@@ -88,22 +96,66 @@ export class RoundRecordedHandler {
 		actions: JsonValue[],
 	): Promise<void> {
 		const graphNodeIds = new Set(execution.graph.nodes.map((node) => node.id));
+		const nodeIds = actions.map((action, position) =>
+			actionTarget(execution, graphNodeIds, step, round, position, action),
+		);
+		const seededOutputs = await this.loadSeededOutputs(execution, step, nodeIds);
+		const steps = nodeIds.map((nodeId): NewSpawnedStep => {
+			const outputs = seededOutputs.get(nodeId);
+			if (outputs) return { nodeId, status: 'completed', outputs };
+			return { nodeId, status: 'queued' };
+		});
 		// A repeated event creates no step: the store skips the steps that exist.
 		const created = await this.stepStore.createSpawnedSteps({
 			executionId: execution.id,
 			declaringStepId: step.id,
 			iteration: step.iteration,
 			round,
-			nodeIds: actions.map((action, position) =>
-				actionTarget(execution, graphNodeIds, step, round, position, action),
-			),
+			steps,
 		});
 
 		// Published only after the rows exist, so a consumer can always load them.
-		// If we crash before this, the reconciler announces the queued steps.
-		for (const { id } of created) {
-			await this.stepQueue.publish({ type: 'step:ready', executionId: execution.id, stepId: id });
+		// If we crash before this, the reconciler announces the steps.
+		for (const { id: stepId, position } of created) {
+			const message = { executionId: execution.id, stepId };
+			if (steps[position].status === 'queued') {
+				await this.stepQueue.publish({ type: 'step:ready', ...message });
+			} else {
+				await this.orchestrationQueue.publish({ type: 'step:settled', ...message });
+			}
 		}
+	}
+
+	/**
+	 * The seeded outputs of the seeded target nodes, by node id. A seed is keyed by
+	 * node and pass, but a spawned step takes the iteration of its declaring step,
+	 * so every spawned step of a seeded node gets the pass at iteration 0.
+	 */
+	private async loadSeededOutputs(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		nodeIds: string[],
+	): Promise<Map<string, StepSlots>> {
+		const seededNodeIds = [...new Set(nodeIds)].filter((nodeId) =>
+			execution.graph.seeded.includes(nodeId),
+		);
+		if (seededNodeIds.length === 0) return new Map();
+
+		const keys = seededNodeIds.map((nodeId) => ({ nodeId, iteration: 0 }));
+		const seeded = await this.executionStore.loadSeededOutputs(execution.id, keys);
+		return new Map(
+			keys.map((key) => {
+				const outputs = seeded.get(stepKeyId(key));
+				if (!outputs) {
+					throw new StepInvariantError(
+						execution,
+						step,
+						`declared an action on seeded node ${labelNode(execution.graph, key.nodeId)}, which has no seeded outputs at iteration 0`,
+					);
+				}
+				return [key.nodeId, outputs];
+			}),
+		);
 	}
 }
 

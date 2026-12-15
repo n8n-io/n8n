@@ -249,7 +249,7 @@ describe('settled step with no message (integration)', () => {
 			declaringStepId: stepIds['node-a'],
 			iteration: 0,
 			round: 0,
-			nodeIds: ['tool'],
+			steps: [{ nodeId: 'tool', status: 'queued' }],
 		});
 		await stepStore.claimStep(spawned.id);
 		await stepStore.completeStep(spawned.id, 1, [[{ json: {} }]], null);

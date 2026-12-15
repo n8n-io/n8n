@@ -8,6 +8,7 @@ import type {
 	ExecutionStatus,
 	StepStatus,
 } from '../../execution/execution.types';
+import type { NewSpawnedSteps } from '../../execution/step-store';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution, WorkflowStepExecution, WorkflowStepRound } from '../entities';
 import { generateId } from '../generate-id';
@@ -283,17 +284,17 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 					.getRepository(WorkflowExecution)
 					.update({ id: executionId }, { status: executionStatus });
 			}
-			return {
+			const spawn: NewSpawnedSteps = {
 				executionId,
-				stepId,
-				spawn: {
-					executionId,
-					declaringStepId: stepId,
-					iteration: 2,
-					round: 0,
-					nodeIds: ['tool-a', 'tool-b'],
-				},
+				declaringStepId: stepId,
+				iteration: 2,
+				round: 0,
+				steps: [
+					{ nodeId: 'tool-a', status: 'queued' },
+					{ nodeId: 'tool-b', status: 'completed', outputs: [[{ json: { seeded: true } }]] },
+				],
 			};
+			return { executionId, stepId, spawn };
 		}
 
 		const loadSpawned = async (declaringStepId: string) =>
@@ -301,7 +302,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 				.getRepository(WorkflowStepExecution)
 				.find({ where: { declaringStepId }, order: { position: 'ASC' } });
 
-		it('creates one queued spawned step for each target node, keyed by its position', async () => {
+		it('creates one spawned step for each action, keyed by its position, queued or completed with its seeded outputs', async () => {
 			const { executionId, stepId, spawn } = await seedRound();
 
 			const created = await store.createSpawnedSteps(spawn);
@@ -321,7 +322,12 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 					outputs: null,
 					attempt: 1,
 				}),
-				expect.objectContaining({ nodeId: 'tool-b', position: 1, status: 'queued' }),
+				expect.objectContaining({
+					nodeId: 'tool-b',
+					position: 1,
+					status: 'completed',
+					outputs: [[{ json: { seeded: true } }]],
+				}),
 			]);
 			expect(rows.every(({ staleAfter }) => staleAfter instanceof Date)).toBe(true);
 		});
@@ -338,7 +344,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		it('creates nothing when no target nodes are given', async () => {
 			const { stepId, spawn } = await seedRound();
 
-			expect(await store.createSpawnedSteps({ ...spawn, nodeIds: [] })).toEqual([]);
+			expect(await store.createSpawnedSteps({ ...spawn, steps: [] })).toEqual([]);
 
 			expect(await loadSpawned(stepId)).toEqual([]);
 		});
@@ -362,7 +368,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 				steps.create({ executionId, nodeId: 'other', iteration: 0, status: 'failed' }),
 			);
 
-			expect(await store.createSpawnedSteps(spawn)).toHaveLength(spawn.nodeIds.length);
+			expect(await store.createSpawnedSteps(spawn)).toHaveLength(spawn.steps.length);
 		});
 
 		it('waits out a concurrently committing end of the execution and creates nothing', async () => {
@@ -398,7 +404,10 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 				declaringStepId: stepId,
 				iteration: 0,
 				round: 0,
-				nodeIds: ['tool-a', 'tool-b'],
+				steps: [
+					{ nodeId: 'tool-a', status: 'queued' },
+					{ nodeId: 'tool-b', status: 'queued' },
+				],
 			});
 			const steps = dataSource.getRepository(WorkflowStepExecution);
 			await steps.update(

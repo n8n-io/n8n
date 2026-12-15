@@ -354,6 +354,7 @@ export function createEngineRuntime({
 					executionStore,
 					stepStore,
 					stepPublisher,
+					orchestrationPublisher,
 					lifecycleEventPublisherFactory,
 				),
 			),

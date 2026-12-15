@@ -565,17 +565,20 @@ describe('StartExecutionService', () => {
 	});
 
 	describe('seeded steps', () => {
-		// `island` is in the graph but the trigger does not reach it.
+		// The trigger reaches neither `island`, which has no edges, nor `stray` and `stray-end`.
 		const graph: WorkflowGraph = {
 			nodes: [
 				{ id: 'trigger', name: 'Manual Trigger', type: 'trigger', config: {} },
 				{ id: 'a', name: 'A', type: 'v1-node', config: {} },
 				{ id: 'b', name: 'B', type: 'v1-node', config: {} },
 				{ id: 'island', name: 'Island', type: 'v1-node', config: {} },
+				{ id: 'stray', name: 'Stray', type: 'v1-node', config: {} },
+				{ id: 'stray-end', name: 'Stray End', type: 'v1-node', config: {} },
 			],
 			edges: [
 				{ from: 'trigger', to: 'a', outputIndex: 0, inputIndex: 0 },
 				{ from: 'a', to: 'b', outputIndex: 0, inputIndex: 0 },
+				{ from: 'stray', to: 'stray-end', outputIndex: 0, inputIndex: 0 },
 			],
 		};
 		const admittance: AdmittanceService = {
@@ -606,30 +609,65 @@ describe('StartExecutionService', () => {
 			expect(store.createExecution).toHaveBeenCalledWith(expect.objectContaining({ seededSteps }));
 		});
 
+		it('persists a seed for a node without edges, which the trigger does not reach', async () => {
+			const store = makeStore();
+			const service = new StartExecutionService(admittance, store, makeStepStore(), makeQueue());
+			const seededSteps = { island: [[[{ json: { seeded: true } }]]] };
+
+			await service.start({ ...base, seededSteps });
+
+			expect(store.createExecution).toHaveBeenCalledWith(
+				expect.objectContaining({ graph: { ...graph, seeded: ['island'] }, seededSteps }),
+			);
+		});
+
 		it.each([
-			{ name: 'a node that is not in the graph', nodeId: 'ghost' },
-			{ name: 'a node the trigger does not reach', nodeId: 'island' },
-			{ name: 'the trigger', nodeId: 'trigger' },
-		])('rejects seeding $name without persisting or publishing', async ({ nodeId }) => {
+			{ name: 'a node that is not in the graph', nodeId: 'ghost', reason: /not in the graph/ },
+			{
+				name: 'a node with edges the trigger does not reach',
+				nodeId: 'stray',
+				reason: /Seeded step names node "Stray", which the trigger does not reach/,
+			},
+			{
+				name: 'a node with only incoming edges the trigger does not reach',
+				nodeId: 'stray-end',
+				reason: /Seeded step names node "Stray End", which the trigger does not reach/,
+			},
+			{ name: 'the trigger', nodeId: 'trigger', reason: /The trigger cannot be seeded/ },
+		])('rejects seeding $name without persisting or publishing', async ({ nodeId, reason }) => {
 			const store = makeStore();
 			const queue = makeQueue();
 			const service = new StartExecutionService(admittance, store, makeStepStore(), queue);
 
-			await expect(service.start({ ...base, seededSteps: { [nodeId]: [[]] } })).rejects.toThrow(
-				GraphValidationError,
-			);
+			const start = service.start({ ...base, seededSteps: { [nodeId]: [[]] } });
+
+			await expect(start).rejects.toThrow(GraphValidationError);
+			await expect(start).rejects.toThrow(reason);
 			expect(store.createExecution).not.toHaveBeenCalled();
 			expect(queue.publish).not.toHaveBeenCalled();
 		});
 
 		it.each([
-			{ name: 'no passes', passes: [], reason: /no passes/ },
-			{ name: 'two passes', passes: [[], []], reason: /Node "A" is seeded with 2 passes/ },
-		])('rejects a node outside any loop seeded with $name', async ({ passes, reason }) => {
+			{ name: 'no passes', nodeId: 'a', passes: [], reason: /no passes/ },
+			{
+				name: 'two passes',
+				nodeId: 'a',
+				passes: [[], []],
+				reason: /Node "A" is seeded with 2 passes/,
+			},
+			{
+				name: 'two passes, on a node without edges',
+				nodeId: 'island',
+				passes: [[], []],
+				reason: /Node "Island" is seeded with 2 passes/,
+			},
+		])('rejects a node outside any loop seeded with $name', async ({ nodeId, passes, reason }) => {
 			const store = makeStore();
 			const service = new StartExecutionService(admittance, store, makeStepStore(), makeQueue());
 
-			await expect(service.start({ ...base, seededSteps: { a: passes } })).rejects.toThrow(reason);
+			await expect(service.start({ ...base, seededSteps: { [nodeId]: passes } })).rejects.toThrow(
+				reason,
+			);
 			expect(store.createExecution).not.toHaveBeenCalled();
 		});
 
