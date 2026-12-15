@@ -1,0 +1,2 @@
+- Follow rules and guides in @AGENTS.md (relative to this file).
+- Always include `ui-review` (`.agents/skills/ui-review`) skill in review

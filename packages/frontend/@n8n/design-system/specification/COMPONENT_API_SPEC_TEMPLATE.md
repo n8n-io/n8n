@@ -1,39 +1,62 @@
 ```
 Copy this file next to the template and call it `component-<component-name-kebap-case>.md`.
 
-This component specification describes the public API of a component intended to be added to the component library of our design system. To be made available for review in a GitHub pull request before implementation.
+This component specification describes the public API of a component intended to be added to the component library of our design system. This should be kept up to date with the component.
 ```
 
 # Component name
 _Short description of the component goes here_
 
-- **Reference:** [Some Base UI Component](https://element-plus.org/en-US/component/checkbox)
-
 ## Why?
 _Explain what this component does and why we need it_
 
-## Public API Definition
+## Interface
+_Show the props/event/slots for this component. Add comment explaining reason why for each one. Include @default if optional. Optionally add a tree diagram showing the components structure._
 
-**Props**
+```typescript
+interface ComponentProps {
+  /** Use specific types over generics where possible */
+  modelValue: Value;
+  /** Variant types are better than booleans. @default 'default' */
+  variant:'default' | 'secondary';
+  /** Comment when a prop is optional because it be replaced by a slot */
+  label?:string;  
+}
 
-- `modelValue`: `boolean` | `default: false`
-- `label?`: `string` | provided via slot
-- `disabled?`: `boolean` | `default: false`
-- `tooltipText?`: `string`
-- `size?`: `'small' | 'medium'` | `default: 'medium'`
+interface ComponentEvents {  
+  'update:modelValue': [value: Value];  
+}
 
-**Events**
+interface TabsSlots {
+  default?: () => unknown;
+}
+```
 
-- `update:modelValue(value: boolean)`
-- `change(value: boolean)`
+### Structure
+_Define the component strucutre, including any other compontents used in it's markup. Prefer tree diagrams. This helps define the components construction_
 
-**Slots**
+```
+Component
+├── N8nSpinner: loading 
+├── Empty (when items is empty)
+└── N8nScrollArea: Group
+    └── List
+        ├── N8nText: Heading
+        ├── ComponentRow
+        │   ├── label, detail, actions                
+        └── N8nButton: load-more 
+```
 
-- `label`: `{ label?: string | undefined; }`
 
+## Behaviour
+_List statements of what the component should do. Use Given-When-Then structure (e.g Given the dropdown is open, whe the user presses Escape, then it closes and the trigger gets focus). This will inform the test cases._
 
-### Examples
+## Usage
+_List any specific usage scenarios. These will inform our design pattern documentation_
 
 ```vue
 <Component  size="medium" label="Subscribe to newsletter" />
 ```
+
+## Notes
+_List any open questions, no-gos, and references to libraries e.g Reka UI_

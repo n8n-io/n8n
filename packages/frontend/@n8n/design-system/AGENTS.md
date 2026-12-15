@@ -6,7 +6,7 @@
 - **Must** add a comment to each public interface. The comment tells what the interface is for.
 - **Must** put the stories and the tests in the component folder, next to the component, for example `N8nButton/Button.stories.ts` and `N8nButton/Button.test.ts`.
 - **Must** add i18n translations for all user-facing strings. This includes accessible labels.
-- **Must** load the `content-design` skill (`.agents/skills/content-design`) when you write copy.
+- **Must** follow the `content-design` skill (`.agents/skills/content-design`) when you write copy.
 - **Must** use `--n8n-<component>--<property>` for public CSS variables from components that can be customised by callers (e.g `--n8n-button--background-color`). Internal variables don't require the prefix.
 
 - **Should** add `N8n*` prefix to any publicly available Core components.
