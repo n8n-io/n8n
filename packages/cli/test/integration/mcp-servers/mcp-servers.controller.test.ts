@@ -149,11 +149,13 @@ describe('POST /projects/:projectId/mcp-servers', () => {
 	it('refuses a slug that another server uses, also a deleted server', async () => {
 		const other = await createTeamProject();
 		const server = await createServer(body, other.id);
-		await ownerAgent.post(serversPath()).send(body).expect(409);
+		const taken = await ownerAgent.post(serversPath()).send(body).expect(409);
+		expect(taken.body.message).toBe('Another MCP server uses this URL. Choose another URL.');
 
 		await ownerAgent.delete(`${serversPath(other.id)}/${server.id}`).expect(200);
 
-		await ownerAgent.post(serversPath()).send(body).expect(409);
+		const reserved = await ownerAgent.post(serversPath()).send(body).expect(409);
+		expect(reserved.body.message).toBe('This URL is reserved. Choose another URL.');
 	});
 });
 

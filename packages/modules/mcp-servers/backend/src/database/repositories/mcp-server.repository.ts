@@ -120,6 +120,9 @@ export class McpServerRepository {
 	 */
 	async insert(row: NewMcpServer, ctx: OperationContext = {}): Promise<McpServer> {
 		const manager = this.table.managerFor(ctx);
+		// The deprecated slug copy is unique, so check the slug first to tell `taken` from `reserved`.
+		const status = await this.slugStatusIn(manager, row.slug, undefined);
+		if (status !== 'free') throw this.slugError(status);
 		const server = manager.create(McpServer, {
 			...row,
 			id: uuidv7(),
