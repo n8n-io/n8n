@@ -799,7 +799,9 @@ describe('DerivedPackageReader', () => {
 			).rejects.toThrow('manifest.json is not valid JSON');
 			expect(broken).toHaveBeenCalledTimes(1);
 
-			expect(await reader.readAtCommit({ commitSha: 'sha-failed' }, async () => files())).not.toBeNull();
+			expect(
+				await reader.readAtCommit({ commitSha: 'sha-failed' }, async () => files()),
+			).not.toBeNull();
 		});
 
 		it('keeps at most 16 packages', async () => {
