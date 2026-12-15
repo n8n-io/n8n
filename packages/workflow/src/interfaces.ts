@@ -1690,7 +1690,9 @@ export interface ITriggerFunctions
 		responsePromise?:
 			| IDeferredPromise<IExecuteResponsePromiseData>
 			| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>,
-		donePromise?: IDeferredPromise<IRun> | IDeferredPromise<IRun | TriggerEventDuplicate>,
+		donePromise?:
+			| IDeferredPromise<IRun>
+			| IDeferredPromise<IRun | TriggerEventDuplicate | undefined>,
 		deduplication?: string | EmitDeduplication,
 	): void;
 	/**
