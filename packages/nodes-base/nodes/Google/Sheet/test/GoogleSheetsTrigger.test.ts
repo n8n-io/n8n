@@ -7,7 +7,11 @@ import { mockDeep } from 'vitest-mock-extended';
 
 import { getGoogleAccessToken } from '../../GenericFunctions';
 import { GoogleSheetsTrigger } from '../GoogleSheetsTrigger.node';
-import { BINARY_MIME_TYPE, MAX_REVISION_FILE_SIZE_BYTES } from '../GoogleSheetsTrigger.utils';
+import {
+	BINARY_MIME_TYPE,
+	MAX_REVISION_FILE_SIZE_BYTES,
+	sheetBinaryToArrayOfArraysInWorker,
+} from '../GoogleSheetsTrigger.utils';
 
 // Mock only the service-account token mint so the service-account branch in the
 // shared transport does not perform real JWT signing / token network calls.
@@ -16,6 +20,21 @@ import { BINARY_MIME_TYPE, MAX_REVISION_FILE_SIZE_BYTES } from '../GoogleSheetsT
 vi.mock('../../GenericFunctions', () => ({
 	getGoogleAccessToken: vi.fn().mockResolvedValue({ access_token: 'x' }),
 }));
+
+const { actualParseRevision } = vi.hoisted(() => ({
+	actualParseRevision: {
+		fn: undefined as typeof sheetBinaryToArrayOfArraysInWorker | undefined,
+	},
+}));
+
+vi.mock('../GoogleSheetsTrigger.utils', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../GoogleSheetsTrigger.utils')>();
+	actualParseRevision.fn = actual.sheetBinaryToArrayOfArraysInWorker;
+	return {
+		...actual,
+		sheetBinaryToArrayOfArraysInWorker: vi.fn(actual.sheetBinaryToArrayOfArraysInWorker),
+	};
+});
 
 describe('GoogleSheetsTrigger', () => {
 	const baseUrl = 'https://sheets.googleapis.com';
@@ -33,6 +52,10 @@ describe('GoogleSheetsTrigger', () => {
 		// assertions on getGoogleAccessToken only see the current test's calls.
 		vi.mocked(getGoogleAccessToken).mockClear();
 		vi.mocked(getGoogleAccessToken).mockResolvedValue({ access_token: 'x' });
+		vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockClear();
+		if (actualParseRevision.fn) {
+			vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockImplementation(actualParseRevision.fn);
+		}
 	});
 
 	afterEach(() => {
@@ -1095,105 +1118,54 @@ describe('GoogleSheetsTrigger', () => {
 			expect(workflowStaticData.lastRevision).toBe(2);
 		});
 
-		it('should defer without error and preserve the saved revision when the worker queue stays busy for the poll budget', async () => {
-			const rowCount = 25_000;
-			const columnCount = 20;
-			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
-			const largePreviousRows: Array<Array<string | number>> = [header];
-			for (let row = 1; row <= rowCount; row++) {
-				largePreviousRows.push(Array.from({ length: columnCount }, (_, col) => row * 100 + col));
-			}
-			const largeCurrentRows = largePreviousRows.map((row) => row.slice());
-			largeCurrentRows[1][1] = 999_999;
+		it('should defer with a warning and preserve the saved revision when the worker queue is busy', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
 
-			const largeRevisionBuffer = buildPreviousRevisionBuffer(largePreviousRows, true);
-			const smallRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
-
-			const largePreviousExportUrl = `${exportHost}${previousExportPath}?id=largeDocId&exportFormat=xlsx`;
-			const largeNextExportUrl = `${exportHost}${previousExportPath}?id=largeDocId&rev=2`;
-			const smallPreviousExportUrl = `${exportHost}${previousExportPath}?id=smallDocId&exportFormat=xlsx`;
-			const smallNextExportUrl = `${exportHost}${previousExportPath}?id=smallDocId&rev=2`;
-
-			const largeSheetsScope = nock(baseUrl)
-				.get('/v4/spreadsheets/largeDocId')
-				.query({ fields: 'sheets.properties' })
-				.reply(200, {
-					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
-				})
-				.get((uri) => uri.startsWith('/v4/spreadsheets/largeDocId/values/testSheetName!A:ZZZ'))
-				.reply(200, JSON.stringify({ values: largeCurrentRows }), {
-					'Content-Type': 'application/json',
-				});
-			const largeDriveScope = nock(driveBaseUrl)
-				.get('/drive/v3/files/largeDocId/revisions')
-				.query(true)
-				.reply(200, {
-					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: largeNextExportUrl } }],
-				});
-
-			let markLargeExportServed!: () => void;
-			const largeExportServed = new Promise<void>((resolve) => {
-				markLargeExportServed = resolve;
-			});
-			const largeExportScope = nock(exportHost)
-				.get(previousExportPath)
-				.query((query) => query.id === 'largeDocId')
-				.reply(
-					200,
-					() => {
-						markLargeExportServed();
-						return largeRevisionBuffer;
-					},
-					{ 'Content-Type': BINARY_MIME_TYPE },
-				);
-
-			const smallSheetsScope = nock(baseUrl)
-				.get('/v4/spreadsheets/smallDocId')
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
 				.query({ fields: 'sheets.properties' })
 				.times(2)
 				.reply(200, {
 					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
 				})
-				.get((uri) => uri.startsWith('/v4/spreadsheets/smallDocId/values/testSheetName!A:ZZZ'))
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
 				.times(2)
 				.reply(200, { values: [['name'], ['banana']] });
-			const smallDriveScope = nock(driveBaseUrl)
-				.get('/drive/v3/files/smallDocId/revisions')
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
 				.query(true)
 				.times(2)
 				.reply(200, {
-					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: smallNextExportUrl } }],
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
 				});
-			const smallExportScope = nock(exportHost)
+			const exportScope = nock(exportHost)
 				.get(previousExportPath)
-				.query((query) => query.id === 'smallDocId')
+				.query(true)
 				.times(2)
-				.reply(200, smallRevisionBuffer, { 'Content-Type': BINARY_MIME_TYPE });
+				.reply(200, previousRevisionBuffer, { 'Content-Type': BINARY_MIME_TYPE });
 
-			const largeStaticData = {
-				documentId: 'largeDocId',
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
 				sheetId: 1,
 				lastRevision: 1,
-				lastRevisionLink: largePreviousExportUrl,
+				lastRevisionLink: previousExportUrl,
 			};
-			const smallStaticData = {
-				documentId: 'smallDocId',
-				sheetId: 1,
-				lastRevision: 1,
-				lastRevisionLink: smallPreviousExportUrl,
-			};
-			const initialSmallStaticData = { ...smallStaticData };
+			const initialStaticData = { ...workflowStaticData };
 
-			const largePoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+			vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockResolvedValueOnce({ status: 'busy' });
+
+			const deferredResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
 				credential: mockDeep(),
 				mode: 'trigger',
-				workflowStaticData: largeStaticData,
-				pollBudgetMs: 15_000,
+				workflow: { id: 'workflow-busy-1' },
+				workflowStaticData,
 				node: {
-					id: 'busy-large-trigger-node',
+					id: 'queued-trigger-node',
+					name: 'Google Sheets Trigger Busy',
 					parameters: {
 						authentication: 'triggerOAuth2',
-						documentId: 'largeDocId',
+						documentId: 'testDocumentId',
 						sheetName: 1,
 						event: 'anyUpdate',
 						options: { dataLocationOnSheet: null },
@@ -1201,20 +1173,28 @@ describe('GoogleSheetsTrigger', () => {
 				},
 			});
 
-			await largeExportServed;
-			// Let the large poll finish receiving the response and acquire the worker slot.
-			await new Promise((resolve) => setTimeout(resolve, 30));
+			expect(deferredResult.response).toBeNull();
+			expect(workflowStaticData).toEqual(initialStaticData);
+			expect(deferredResult.logger.warn).toHaveBeenCalledWith(
+				'Google Sheets Trigger deferred poll because the revision parser worker was busy',
+				{
+					workflowId: 'workflow-busy-1',
+					nodeName: 'Google Sheets Trigger Busy',
+				},
+			);
 
-			const deferredSmallResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+			// The next poll retries against the preserved revision and emits the change.
+			const retriedResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
 				credential: mockDeep(),
 				mode: 'trigger',
-				workflowStaticData: smallStaticData,
-				pollBudgetMs: 25,
+				workflow: { id: 'workflow-busy-1' },
+				workflowStaticData,
 				node: {
-					id: 'queued-small-trigger-node',
+					id: 'queued-trigger-node',
+					name: 'Google Sheets Trigger Busy',
 					parameters: {
 						authentication: 'triggerOAuth2',
-						documentId: 'smallDocId',
+						documentId: 'testDocumentId',
 						sheetName: 1,
 						event: 'anyUpdate',
 						options: { dataLocationOnSheet: null },
@@ -1222,44 +1202,12 @@ describe('GoogleSheetsTrigger', () => {
 				},
 			});
 
-			expect(deferredSmallResult.response).toBeNull();
-			expect(smallStaticData).toEqual(initialSmallStaticData);
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
 
-			const largeResult = await largePoll;
-			expect(largeResult.response?.[0]?.[0]?.json).toMatchObject({
-				row_number: 2,
-				change_type: 'updated',
-				col_0: 100,
-				col_1: 999_999,
-			});
-			expect(largeStaticData.lastRevision).toBe(2);
-
-			// The next poll of the small trigger retries against the preserved revision.
-			const retriedSmallResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
-				credential: mockDeep(),
-				mode: 'trigger',
-				workflowStaticData: smallStaticData,
-				pollBudgetMs: 5_000,
-				node: {
-					id: 'queued-small-trigger-node',
-					parameters: {
-						authentication: 'triggerOAuth2',
-						documentId: 'smallDocId',
-						sheetName: 1,
-						event: 'anyUpdate',
-						options: { dataLocationOnSheet: null },
-					},
-				},
-			});
-
-			largeSheetsScope.done();
-			largeDriveScope.done();
-			largeExportScope.done();
-			smallSheetsScope.done();
-			smallDriveScope.done();
-			smallExportScope.done();
-
-			expect(retriedSmallResult.response).toEqual([
+			expect(retriedResult.logger.warn).not.toHaveBeenCalled();
+			expect(retriedResult.response).toEqual([
 				[
 					{
 						json: {
@@ -1270,13 +1218,13 @@ describe('GoogleSheetsTrigger', () => {
 					},
 				],
 			]);
-			expect(smallStaticData).toEqual({
-				documentId: 'smallDocId',
+			expect(workflowStaticData).toEqual({
+				documentId: 'testDocumentId',
 				sheetId: 1,
 				lastRevision: 2,
-				lastRevisionLink: smallNextExportUrl,
+				lastRevisionLink: nextExportUrl,
 			});
-		}, 20_000);
+		});
 	});
 
 	describe('node description', () => {

@@ -6,6 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import type { Mock } from 'vitest';
 import {
 	BINARY_MIME_TYPE,
+	MAX_INLINE_REVISION_FILE_SIZE_BYTES,
 	arrayOfArraysToJson,
 	compareRevisions,
 	getRevisionFile,
@@ -222,12 +223,33 @@ describe('GoogleSheetsTrigger.utils', () => {
 	describe('sheetBinaryToArrayOfArraysInWorker', () => {
 		const node = mock<INode>();
 
-		const buildWorkbookBuffer = async (rows: Array<Array<string | number>>) => {
+		const buildWorkbookBuffer = async (rows: Array<Array<string | number>>, compression = true) => {
 			const realXlsx = await vi.importActual<typeof import('@e965/xlsx')>('@e965/xlsx');
 			const worksheet = realXlsx.utils.aoa_to_sheet(rows);
 			const workbook = realXlsx.utils.book_new();
 			realXlsx.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
-			return realXlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+			return realXlsx.write(workbook, { type: 'buffer', bookType: 'xlsx', compression }) as Buffer;
+		};
+
+		// Builds a valid workbook larger than MAX_INLINE_REVISION_FILE_SIZE_BYTES
+		// while keeping Sheet1 small (the worker only parses the requested sheet).
+		const buildWorkerWorkbookBuffer = async (rows: Array<Array<string | number>>) => {
+			const realXlsx = await vi.importActual<typeof import('@e965/xlsx')>('@e965/xlsx');
+			const workbook = realXlsx.utils.book_new();
+			realXlsx.utils.book_append_sheet(workbook, realXlsx.utils.aoa_to_sheet(rows), 'Sheet1');
+			const paddingRows = Array.from({ length: 800 }, (_, i) => [i, i + 1, i + 2, i + 3, i + 4]);
+			realXlsx.utils.book_append_sheet(
+				workbook,
+				realXlsx.utils.aoa_to_sheet(paddingRows),
+				'Padding',
+			);
+			const buffer = realXlsx.write(workbook, {
+				type: 'buffer',
+				bookType: 'xlsx',
+				compression: false,
+			}) as Buffer;
+			expect(buffer.byteLength).toBeGreaterThan(MAX_INLINE_REVISION_FILE_SIZE_BYTES);
+			return buffer;
 		};
 
 		const toStandaloneBuffer = (raw: Buffer) => {
@@ -236,8 +258,76 @@ describe('GoogleSheetsTrigger.utils', () => {
 			return standalone;
 		};
 
+		it('should parse small revisions inline without spawning a worker or waiting on the worker queue', async () => {
+			const realXlsx = await vi.importActual<typeof import('@e965/xlsx')>('@e965/xlsx');
+			(XLSX.read as Mock).mockImplementation(realXlsx.read);
+			(XLSX.utils.sheet_to_json as Mock).mockImplementation(realXlsx.utils.sheet_to_json);
+
+			const heavyRows: Array<Array<string | number>> = [['Name', 'Value']];
+			for (let i = 1; i <= 15_000; i++) {
+				heavyRows.push([`row_${i}`, i]);
+			}
+			const heavyBuffer = toStandaloneBuffer(await buildWorkbookBuffer(heavyRows, false));
+			const smallRaw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			expect(smallRaw.byteLength).toBeLessThanOrEqual(MAX_INLINE_REVISION_FILE_SIZE_BYTES);
+			const smallBuffer = toStandaloneBuffer(smallRaw);
+			const completionOrder: string[] = [];
+
+			const workerParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				heavyBuffer,
+				'Sheet1',
+				undefined,
+				15_000,
+			).then((result) => {
+				completionOrder.push('worker');
+				return result;
+			});
+
+			const inlineResult = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				smallBuffer,
+				'Sheet1',
+				undefined,
+				5_000,
+			).then((result) => {
+				completionOrder.push('inline');
+				return result;
+			});
+
+			expect(inlineResult).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
+			expect(smallBuffer.byteLength).toBe(smallRaw.byteLength);
+
+			const missingResult = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				smallRaw,
+				'RenamedSheet',
+				undefined,
+				5_000,
+			);
+			expect(missingResult).toEqual({ status: 'missingSheet' });
+
+			const truncatedZip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+			await expect(
+				sheetBinaryToArrayOfArraysInWorker(node, truncatedZip, 'Sheet1', undefined, 5_000),
+			).rejects.toThrow('Failed to parse previous spreadsheet revision:');
+
+			const workerResult = await workerParse;
+			expect(workerResult.status).toBe('parsed');
+			expect(completionOrder).toEqual(['inline', 'worker']);
+		}, 15_000);
+
 		it('should transfer a standalone revision buffer to the worker without cloning', async () => {
-			const raw = await buildWorkbookBuffer([
+			const raw = await buildWorkerWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
@@ -259,10 +349,11 @@ describe('GoogleSheetsTrigger.utils', () => {
 				],
 			});
 			expect(standalone.byteLength).toBe(0);
+			expect(XLSX.read).not.toHaveBeenCalled();
 		});
 
 		it('should parse pooled and subarray revision buffers without detaching the outer buffer', async () => {
-			const raw = await buildWorkbookBuffer([
+			const raw = await buildWorkerWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
@@ -305,7 +396,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 		});
 
 		it('should return missingSheet when the requested sheet is absent from the revision workbook', async () => {
-			const raw = await buildWorkbookBuffer([
+			const raw = await buildWorkerWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
@@ -343,7 +434,8 @@ describe('GoogleSheetsTrigger.utils', () => {
 		});
 
 		it('should surface a NodeOperationError when the worker fails to parse corrupt revision data', async () => {
-			const truncatedZip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+			const truncatedZip = Buffer.alloc(MAX_INLINE_REVISION_FILE_SIZE_BYTES + 1);
+			Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]).copy(truncatedZip);
 
 			const result = sheetBinaryToArrayOfArraysInWorker(
 				node,
@@ -355,6 +447,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 
 			await expect(result).rejects.toBeInstanceOf(NodeOperationError);
 			await expect(result).rejects.toThrow('Failed to parse previous spreadsheet revision:');
+			expect(XLSX.read).not.toHaveBeenCalled();
 		});
 
 		it('should serialize concurrent revision parses so only one worker runs at a time', async () => {
@@ -363,7 +456,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 				firstRows.push([`row_${i}`, i]);
 			}
 			const firstRaw = await buildWorkbookBuffer(firstRows);
-			const secondRaw = await buildWorkbookBuffer([
+			const secondRaw = await buildWorkerWorkbookBuffer([
 				['Name', 'Age'],
 				['Grace', 42],
 			]);
@@ -420,13 +513,13 @@ describe('GoogleSheetsTrigger.utils', () => {
 				firstRows.push([`row_${i}`, i]);
 			}
 			const firstBuffer = toStandaloneBuffer(await buildWorkbookBuffer(firstRows));
-			const busyRaw = await buildWorkbookBuffer([
+			const busyRaw = await buildWorkerWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
 			const busyBuffer = toStandaloneBuffer(busyRaw);
 			const thirdBuffer = toStandaloneBuffer(
-				await buildWorkbookBuffer([
+				await buildWorkerWorkbookBuffer([
 					['Name', 'Age'],
 					['Linus', 55],
 				]),
@@ -470,6 +563,71 @@ describe('GoogleSheetsTrigger.utils', () => {
 				],
 			});
 		}, 15_000);
+
+		it('should return busy when a queued parse wakes up with remaining budget and times out in its worker', async () => {
+			const firstBuffer = toStandaloneBuffer(
+				await buildWorkerWorkbookBuffer([
+					['Name', 'Age'],
+					['Ada', 36],
+				]),
+			);
+			const slowRows: Array<Array<string | number>> = [
+				Array.from({ length: 20 }, (_, col) => `col_${col}`),
+			];
+			for (let row = 1; row <= 45_000; row++) {
+				slowRows.push(Array.from({ length: 20 }, (_, col) => row * 100 + col));
+			}
+			const queuedSlowBuffer = toStandaloneBuffer(await buildWorkbookBuffer(slowRows));
+			const afterBuffer = toStandaloneBuffer(
+				await buildWorkerWorkbookBuffer([
+					['Name', 'Age'],
+					['Linus', 55],
+				]),
+			);
+
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				firstBuffer,
+				'Sheet1',
+				undefined,
+				15_000,
+			);
+			const queuedParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				queuedSlowBuffer,
+				'Sheet1',
+				undefined,
+				700,
+			);
+
+			const [parsedFirst, queuedResult] = await Promise.all([firstParse, queuedParse]);
+			expect(parsedFirst).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
+			expect(queuedResult).toEqual({ status: 'busy' });
+			// Confirm the queued call actually acquired the slot and transferred its buffer.
+			expect(queuedSlowBuffer.byteLength).toBe(0);
+
+			// Confirm the worker slot is cleanly released after terminating the queued worker.
+			const afterResult = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				afterBuffer,
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			expect(afterResult).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Linus', 55],
+				],
+			});
+		}, 20_000);
 	});
 
 	describe('arrayOfArraysToJson', () => {

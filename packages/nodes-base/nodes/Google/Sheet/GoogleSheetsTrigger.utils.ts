@@ -7,12 +7,17 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import type { RevisionWorkerData, RevisionWorkerResponse } from './GoogleSheetsTrigger.worker';
+import { sheetBinaryToArrayOfArrays } from './GoogleSheetsTrigger.xlsx';
 import type { SheetDataRow, SheetRangeData } from './v2/helpers/GoogleSheets.types';
 import { apiRequest } from './v2/transport';
 
-export { sheetBinaryToArrayOfArrays } from './GoogleSheetsTrigger.xlsx';
+export { sheetBinaryToArrayOfArrays };
 
 export const BINARY_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+// Parse small revisions inline to avoid worker startup overhead (~80-90 ms)
+// and single-slot queue contention for typical small sheets. Even maximally
+// compressed 128 KB exports parse in ~100 ms or less on the main thread.
+export const MAX_INLINE_REVISION_FILE_SIZE_BYTES = 128 * 1024;
 // SheetJS expands compressed XLSX roughly 30-35x in V8 heap; 25 MB keeps
 // parsing safely within a 1 GB default worker heap (2 GB container) while
 // still covering ~100k x 30 sheets (~20-22 MB compressed).
@@ -185,6 +190,19 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		throw revisionTimeoutError(node);
 	}
 
+	if (data.byteLength <= MAX_INLINE_REVISION_FILE_SIZE_BYTES) {
+		try {
+			const rows = sheetBinaryToArrayOfArrays(data, sheetName, range);
+			return rows === undefined ? { status: 'missingSheet' } : { status: 'parsed', rows };
+		} catch (error: unknown) {
+			const message = error instanceof Error ? error.message : String(error);
+			throw new NodeOperationError(
+				node,
+				`Failed to parse previous spreadsheet revision: ${message}`,
+			);
+		}
+	}
+
 	const deadline = Date.now() + budgetMs;
 	const slot = await acquireRevisionWorkerSlot(deadline);
 	if (slot === 'busy') {
@@ -216,11 +234,11 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		});
 		worker = activeWorker;
 
-		const rows = await new Promise<string[][] | undefined>((resolve, reject) => {
-			const finishResolve = (parsedRows: string[][] | undefined) => {
+		const result = await new Promise<RevisionParseResult>((resolve, reject) => {
+			const finishResolve = (parseResult: RevisionParseResult) => {
 				if (settled) return;
 				settled = true;
-				resolve(parsedRows);
+				resolve(parseResult);
 			};
 			const finishReject = (error: unknown) => {
 				if (settled) return;
@@ -228,11 +246,23 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 				reject(error);
 			};
 
-			timer = setTimeout(() => finishReject(revisionTimeoutError(node)), remainingBudgetMs);
+			timer = setTimeout(() => {
+				if (slot === 'queued') {
+					// Part of this poll's budget went to waiting behind another trigger's
+					// parse, so defer instead of blaming this sheet's size.
+					finishResolve({ status: 'busy' });
+					return;
+				}
+				finishReject(revisionTimeoutError(node));
+			}, remainingBudgetMs);
 
 			activeWorker.once('message', (response: RevisionWorkerResponse) => {
 				if (response.ok) {
-					finishResolve(response.rows);
+					finishResolve(
+						response.rows === undefined
+							? { status: 'missingSheet' }
+							: { status: 'parsed', rows: response.rows },
+					);
 					return;
 				}
 				finishReject(
@@ -257,7 +287,7 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 			});
 		});
 
-		return rows === undefined ? { status: 'missingSheet' } : { status: 'parsed', rows };
+		return result;
 	} finally {
 		if (timer) clearTimeout(timer);
 		if (worker) {

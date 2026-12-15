@@ -716,6 +716,13 @@ export class GoogleSheetsTrigger implements INodeType {
 					// Another trigger's revision parse held the worker slot for the rest
 					// of this poll's budget. Defer without advancing lastRevision so the
 					// next poll retries the same revision without a misleading parse error.
+					this.logger.warn(
+						'Google Sheets Trigger deferred poll because the revision parser worker was busy',
+						{
+							workflowId: this.getWorkflow().id,
+							nodeName: this.getNode().name,
+						},
+					);
 					return null;
 				}
 
