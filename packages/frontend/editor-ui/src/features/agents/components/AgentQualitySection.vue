@@ -6,7 +6,6 @@
  * the comparison runs, then its numbers. A finished model opens its comparison from the `comparison`
  * query, and "Apply to draft" sets the model of the agent.
  */
-import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -48,7 +47,6 @@ const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] 
 const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
-const toast = useToast();
 const { catalog } = useModelCatalog();
 
 const queryString = (key: string) => {
