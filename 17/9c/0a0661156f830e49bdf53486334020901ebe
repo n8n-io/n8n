@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/features/execution/logs/components/LogsOverviewPanel.test.ts
+  s_c1770008a55c35::t_ecbfba5ec298e7 344-393
+  s_c1770008a55c35::t_b9a84bc68adf8b 5-6
+packages/frontend/editor-ui/src/features/execution/logs/components/LogsOverviewRow.vue
+  s_c1770008a55c35::t_ba31dd485288b9 19
+  s_c1770008a55c35::t_be8a61c0a2b9d1 167-168,171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "179c0a0661156f830e49bdf53486334020901ebe",
+  "prompts": {},
+  "sessions": {
+    "s_c1770008a55c35": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4ae600e-d172-4661-8774-09b36c929558",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
