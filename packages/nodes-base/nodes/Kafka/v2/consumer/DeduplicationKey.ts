@@ -11,13 +11,14 @@ export interface KafkaMessageCoordinates {
 	timestamp: string;
 }
 
-/** Builds the key that identifies one message. Node versions share the keys, so a format change needs a new prefix (`t2`). */
+/** Builds the key that identifies one message. */
 export function buildDeduplicationKey(
 	scope: DeduplicationScope,
 	message: KafkaMessageCoordinates,
 ): string {
 	// Long keys are passed whole: the store shortens them.
 	return [
+		// Node versions share the keys, so a format change needs a new prefix (`t2`).
 		't1',
 		encodeURIComponent(scope.workflowId),
 		encodeURIComponent(scope.nodeId),

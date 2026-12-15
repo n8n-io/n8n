@@ -158,7 +158,6 @@ function createAwaitingEmitter(
 			);
 
 			if (isTriggerEventDuplicate(run)) {
-				// A succeeded duplicate is already processed; an in-progress one is retried after the pause.
 				if (run.outcome === 'succeeded') return ADVANCE;
 
 				await pauseBeforeRetry();
