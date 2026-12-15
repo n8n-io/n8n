@@ -157,7 +157,20 @@ vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
-		getCatalogForPicker: () => ({}),
+		getCatalogForPicker: () => ({
+			openai: {
+				models: [
+					{
+						provider: 'openai',
+						model: 'gpt-5-mini',
+						name: 'GPT-5 mini',
+						description: null,
+						createdAt: null,
+						metadata: { functionCalling: true, available: true },
+					},
+				],
+			},
+		}),
 		getModelsForPicker: () => ({
 			anthropic: {
 				models: [
@@ -231,6 +244,7 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 		template: '<div data-testid="agent-model-picker" />',
 		props: {
 			models: { type: null, default: null },
+			catalog: { type: null, default: null },
 			selected: { type: null, default: null },
 			credentialName: { type: null, default: undefined },
 			credentialMissing: { type: Boolean, default: false },
@@ -865,6 +879,15 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('defaultModelKey')).toBe(
 			'anthropic/claude-sonnet-5-5',
 		);
+	});
+
+	it('passes the public catalog to the new picker, for the provider preview', () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel(config);
+
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('catalog')).toEqual([
+			expect.objectContaining({ key: 'openai/gpt-5-mini', name: 'GPT-5 mini' }),
+		]);
 	});
 
 	it('saves the model and the credential that the new picker selects', async () => {

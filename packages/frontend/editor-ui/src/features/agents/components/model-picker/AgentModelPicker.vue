@@ -367,11 +367,8 @@ const providerChoices = computed(() => {
  * New matches start at the first one: the provider list goes back to its top, like the
  * model list. Without it, a search typed into a scrolled list would hide its top matches.
  */
-const providerScroll = useTemplateRef<HTMLElement>('providerScroll');
-watch(providerChoices, async () => {
-	await nextTick();
-	if (providerScroll.value) providerScroll.value.scrollTop = 0;
-});
+const providerScroll = useTemplateRef('providerScroll');
+watch(providerChoices, async () => await providerScroll.value?.scrollToTop());
 
 /** One line under each provider's name: its newest models in the public catalog. */
 const providerPreviewLines = computed(
@@ -643,7 +640,12 @@ defineExpose({ open: openPicker });
 						<template #prefix><N8nIcon icon="search" /></template>
 					</N8nInput>
 					<!-- The list scrolls under the search, like the model list. -->
-					<div v-if="providerChoices.length > 0" ref="providerScroll" :class="$style.scroll">
+					<N8nScrollArea
+						v-if="providerChoices.length > 0"
+						ref="providerScroll"
+						edge-fade="bottom"
+						:class="$style.scroll"
+					>
 						<N8nListbox
 							:label="i18n.baseText('agents.modelPicker.credential.chooseProvider')"
 							@update:model-value="chooseCredentialProvider"
@@ -672,7 +674,7 @@ defineExpose({ open: openPicker });
 								</template>
 							</N8nListboxItem>
 						</N8nListbox>
-					</div>
+					</N8nScrollArea>
 					<N8nEmptyState
 						v-else
 						:icon="{ type: 'icon', value: 'search' }"
@@ -755,17 +757,15 @@ defineExpose({ open: openPicker });
 				</div>
 
 				<div :class="[$style.step, $style.listStep]">
-					<N8nScrollArea v-if="allRows.length > 0" :class="$style.scroll">
-						<div :class="$style.scrollContent">
-							<ModelPickerList
-								:rows="allRows"
-								:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
-								:selected-key="selectedKey"
-								:maxima="maxima"
-								:page-size="100"
-								@select="selectModel"
-							/>
-						</div>
+					<N8nScrollArea v-if="allRows.length > 0" edge-fade="bottom" :class="$style.scroll">
+						<ModelPickerList
+							:rows="allRows"
+							:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
+							:selected-key="selectedKey"
+							:maxima="maxima"
+							:page-size="100"
+							@select="selectModel"
+						/>
 					</N8nScrollArea>
 					<N8nEmptyState
 						v-else-if="visibleModels.length > 0"
@@ -844,15 +844,6 @@ defineExpose({ open: openPicker });
 @use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
 @use '@n8n/design-system/css/mixins/utils';
-
-/*
- * Every list of the picker that scrolls fades out at its bottom edge, the design system's
- * hint that it goes on. The fade is three rows long, so the list is seen thinning out well
- * before its edge. The space under the last row keeps its text clear of the fade at the
- * end of the list.
- */
-$list-fade: calc(var(--spacing--xl) * 3);
-$list-fade-clearance: calc(var(--spacing--xl) * 2.5);
 
 /* The credential form is a page, not a list. A shorter fade leaves the last field in view readable. */
 $form-fade: var(--spacing--2xl);
@@ -1094,26 +1085,15 @@ $form-fade-clearance: var(--spacing--xl);
 	min-width: var(--spacing--4xl);
 }
 
-/* A list that scrolls in the room it is given, with the fade at its bottom edge. */
+/*
+ * A list that scrolls in the room it is given. While it goes on, it fades out at its bottom
+ * edge over three rows, so the list is seen thinning out well before its edge.
+ */
 .scroll {
+	--scroll-area--fade-size: calc(var(--spacing--xl) * 3);
+
 	flex: 1;
 	min-height: 0;
-
-	@include scrollbar-mixins.scroll-mask(bottom, $list-fade);
-}
-
-/* The model list scrolls in a scroll area. The provider list scrolls in a plain element. */
-.scrollContent,
-.providerChoice .scroll {
-	padding-bottom: $list-fade-clearance;
-}
-
-.providerChoice .scroll {
-	/* Positioned, so the hidden labels of the rows scroll with the list and add no height to the page. */
-	position: relative;
-	overflow-y: auto;
-
-	@include scrollbar-mixins.scroll-bar;
 }
 
 .passive {
