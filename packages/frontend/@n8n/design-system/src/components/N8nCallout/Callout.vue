@@ -48,6 +48,8 @@ const classes = computed(() => [
 const slots = useSlots();
 // A full-width message has nothing after it to space from, so the space would only pad the right edge.
 const hasTrailingSpace = computed(() => !props.fullWidth || !!slots.actions);
+// Written as text, so a callout that is not full width renders the same nodes as before.
+const NBSP = '\u00a0';
 
 const getIcon = computed(
 	() => props.icon ?? CALLOUT_DEFAULT_ICONS?.[props.theme] ?? CALLOUT_DEFAULT_ICONS.info,
@@ -76,7 +78,7 @@ const getIconSize = computed<IconSize>(() => {
 			<N8nText size="small" :class="$style.text">
 				<slot />
 			</N8nText>
-			<template v-if="hasTrailingSpace"> &nbsp; </template>
+			{{ hasTrailingSpace ? NBSP : '' }}
 			<slot name="actions" />
 		</div>
 

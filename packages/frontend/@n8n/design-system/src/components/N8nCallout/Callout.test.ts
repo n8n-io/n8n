@@ -137,13 +137,22 @@ describe('components', () => {
 			const callout = wrapper.container.querySelector('.n8n-callout');
 			expect(callout?.className).toMatch(/fullWidth/);
 		});
-		it('should not add a trailing space after a full-width message', () => {
+		it('should not add a non-breaking space after a full-width message', () => {
 			const wrapper = render(N8nCallout, {
 				props: { theme: 'info', fullWidth: true },
 				slots: { default: 'Message' },
 			});
 			const messageSection = wrapper.container.querySelector('.n8n-callout > div');
-			expect(messageSection?.textContent).toBe('Message');
+			expect(messageSection?.textContent?.trim()).toBe('Message');
+			expect(messageSection?.textContent).not.toContain('\u00a0');
+		});
+		it('should keep the non-breaking space after a message by default', () => {
+			const wrapper = render(N8nCallout, {
+				props: { theme: 'info' },
+				slots: { default: 'Message' },
+			});
+			const messageSection = wrapper.container.querySelector('.n8n-callout > div');
+			expect(messageSection?.textContent).toContain('\u00a0');
 		});
 		it('should not stretch the message by default', () => {
 			const wrapper = render(N8nCallout, {
