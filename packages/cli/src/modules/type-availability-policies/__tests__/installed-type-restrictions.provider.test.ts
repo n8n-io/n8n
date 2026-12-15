@@ -31,13 +31,16 @@ const verdicts = (
 		deniedBy?: ComposedTypeVerdict['scope'];
 	} = {},
 ): ComposedTypeVerdict[] =>
-	names.map((name) => ({
-		name,
-		action: denied.includes(name) ? 'deny' : 'allow',
-		scope: denied.includes(name) ? deniedBy : 'instance',
-		matchedRuleId: null,
-		optInAvailable: denied.includes(name) && optInAvailable,
-	}));
+	names.map((name) => {
+		const isDenied = denied.includes(name);
+		return {
+			name,
+			action: isDenied ? 'deny' : 'allow',
+			scope: isDenied ? deniedBy : 'instance',
+			matchedRuleId: null,
+			optInAvailable: isDenied && optInAvailable,
+		};
+	});
 
 describe('toRestrictedTypes', () => {
 	it('returns nothing when no scope denies a type', () => {
