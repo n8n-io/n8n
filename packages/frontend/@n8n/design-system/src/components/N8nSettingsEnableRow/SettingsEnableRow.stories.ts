@@ -24,6 +24,9 @@ type Story = StoryObj<typeof meta>;
 const frame = (inner: string) => `<div style="max-width: 45rem;">${inner}</div>`;
 
 export const Default: Story = {
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: '[role="switch"]' }] },
+	},
 	args: {
 		title: 'Enable Agents',
 		description: 'Allow users to build and run agents on this instance.',

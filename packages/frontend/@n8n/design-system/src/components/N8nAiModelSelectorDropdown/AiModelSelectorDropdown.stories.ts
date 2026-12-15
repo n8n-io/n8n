@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, ref, watch } from 'vue';
 
 import { items } from './AiModelSelectorDropdown.stories.utils';
@@ -170,5 +171,15 @@ export const MissingCredentials: Story = {
 		selectedLabel: 'Claude Sonnet 4.6',
 		selectedCredentialName: undefined,
 		credentialsMissing: true,
+	},
+};
+
+/** The open menu, for the visual tests. The menu teleports to `body`, so the screenshot is of the viewport. */
+export const DefaultOpen: Story = {
+	...Default,
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button'));
+		await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
 	},
 };

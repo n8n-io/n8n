@@ -417,6 +417,9 @@ export const ExpandableChevron: Story = {
 };
 
 export const Hoverable: Story = {
+	parameters: {
+		visual: { states: [{ name: 'hover', action: 'hover', selector: '[data-hoverable]' }] },
+	},
 	render: (args) => ({
 		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton },
 		setup: () => ({ args }),
@@ -475,6 +478,9 @@ export const ConfigureWithStatus: Story = {
 };
 
 export const RevealActionsOnHover: Story = {
+	parameters: {
+		visual: { states: [{ name: 'hover', action: 'hover', selector: '[data-hoverable]' }] },
+	},
 	render: (args) => ({
 		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton, N8nIcon },
 		setup: () => ({ args }),

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { defineComponent, ref, computed } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton';
@@ -158,6 +159,22 @@ export const Items = {
 	args: {
 		items: plainItems,
 		modelValue: undefined,
+	},
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: '[role="combobox"]' }] },
+	},
+} satisfies Story;
+
+/** The open list, for the visual tests. The list teleports to `body`, so the screenshot is of the viewport. */
+export const ItemsOpen = {
+	...Items,
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('combobox'));
+		await waitFor(
+			async () =>
+				await expect(within(document.body).getByRole('option', { name: 'Option 1' })).toBeVisible(),
+		);
 	},
 } satisfies Story;
 

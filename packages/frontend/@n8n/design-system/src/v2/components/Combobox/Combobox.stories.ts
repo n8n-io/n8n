@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, onUnmounted, reactive, ref } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton/Button.vue';
@@ -332,12 +333,27 @@ export const Items = {
 		modelValue: undefined,
 	},
 	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: 'input' }] },
 		docs: {
 			description: {
 				story:
 					'Items as `{ label, value }` objects. The selected model value is the item `value`, while `label` is shown in the list and trigger.',
 			},
 		},
+	},
+} satisfies Story;
+
+/** The open list, for the visual tests. The list teleports to `body`, so the screenshot is of the viewport. */
+export const ItemsOpen = {
+	...Items,
+	name: 'Items open',
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button'));
+		await waitFor(
+			async () =>
+				await expect(within(document.body).getByRole('option', { name: 'Backlog' })).toBeVisible(),
+		);
 	},
 } satisfies Story;
 

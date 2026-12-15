@@ -42,6 +42,9 @@ export const Default = {
 		modelValue: ['workflow', 'production'],
 		placeholder: 'Add tags...',
 	},
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: 'input' }] },
+	},
 } satisfies Story;
 
 export const ControlledUncontrolled = {

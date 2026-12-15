@@ -116,6 +116,9 @@ Default.args = {
 	placeholder: 'Type your message here...',
 	maxLength: 1000,
 };
+Default.parameters = {
+	visual: { states: [{ name: 'focus', action: 'focus', selector: 'textarea' }] },
+};
 
 export const SingleLine = Template.bind({});
 SingleLine.args = {
