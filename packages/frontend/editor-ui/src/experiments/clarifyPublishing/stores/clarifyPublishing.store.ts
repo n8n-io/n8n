@@ -5,6 +5,7 @@ import { STORES } from '@n8n/stores';
 
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 
 /** Marks the success toast that can carry the "Publish workflow" button. */
 export const CLARIFY_PUBLISHING_TOAST_CLASS = 'clarify-publishing-toast';
@@ -13,7 +14,6 @@ export const CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS = `content-toast ${CLARIFY_PU
 export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_PUBLISHING, () => {
 	const posthogStore = usePostHog();
 
-	/** Enrollment only. Local display conditions are separate, see `isNudgeActive`. */
 	const isVariantAEnabled = computed(() =>
 		posthogStore.isVariantEnabled(
 			CLARIFY_PUBLISHING_EXPERIMENT.name,
@@ -21,16 +21,12 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 		),
 	);
 
-	/** The "Enable" wording arm. It styles the Publish button like variant A, without the message. */
 	const isVariantBEnabled = computed(() =>
 		posthogStore.isVariantEnabled(
 			CLARIFY_PUBLISHING_EXPERIMENT.name,
 			CLARIFY_PUBLISHING_EXPERIMENT.variantB,
 		),
 	);
-
-	/** Both arms get the styled Publish button, under the same conditions. */
-	const isStylingEnabled = computed(() => isVariantAEnabled.value || isVariantBEnabled.value);
 
 	/**
 	 * The workflow that the header shows as ready to publish right now (the same state that
@@ -65,16 +61,59 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 		workflowsWithManualRun.value[workflowId] = true;
 	}
 
+	/**
+	 * Whether the workflow was ever published: `true` or `false` once known, absent while unknown.
+	 * The experience is for the first publish only, so it needs a known `false`.
+	 */
+	const publishedBefore = ref<Record<string, boolean>>({});
+
+	const pendingPublishHistory = new Map<string, Promise<void>>();
+
+	/** Called when the header sees a published version: the workflow has been published. */
+	function markPublished(workflowId: string) {
+		publishedBefore.value[workflowId] = true;
+	}
+
+	/**
+	 * Reads the publish history once per workflow. Any event, `activated` or `deactivated`,
+	 * means the workflow was published before. A failed request leaves the answer unknown.
+	 */
+	async function loadPublishHistory(workflowId: string) {
+		if (workflowId in publishedBefore.value) return;
+
+		const pending = pendingPublishHistory.get(workflowId);
+		if (pending) return await pending;
+
+		const request = (async () => {
+			try {
+				const events = await useWorkflowHistoryStore().getPublishTimeline(workflowId, { take: 1 });
+				// A publish seen meanwhile (`markPublished`) wins over an empty history.
+				publishedBefore.value[workflowId] = publishedBefore.value[workflowId] || events.length > 0;
+			} catch {
+				// Unknown: the experience stays hidden for this workflow.
+			} finally {
+				pendingPublishHistory.delete(workflowId);
+			}
+		})();
+		pendingPublishHistory.set(workflowId, request);
+		return await request;
+	}
+
 	function hasSuccessfulManualExecution(workflowId: string) {
 		return workflowsWithManualRun.value[workflowId] === true;
 	}
 
 	/**
-	 * Whether the header shows the styled Publish button (both arms). Variant A adds the message.
+	 * Whether the header shows the styled Publish button and the message (variant A only).
 	 * `canPublishNow` comes from the header: it is the same state that enables the Publish button.
 	 */
 	function isNudgeActive(workflowId: string, canPublishNow: boolean) {
-		return isStylingEnabled.value && canPublishNow && hasSuccessfulManualExecution(workflowId);
+		return (
+			isVariantAEnabled.value &&
+			canPublishNow &&
+			publishedBefore.value[workflowId] === false &&
+			hasSuccessfulManualExecution(workflowId)
+		);
 	}
 
 	/** Whether the "Publish workflow" button belongs on the success toast of this workflow. Variant A only. */
@@ -87,8 +126,10 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 
 	return {
 		isVariantAEnabled,
+		publishedBefore,
+		markPublished,
+		loadPublishHistory,
 		isVariantBEnabled,
-		isStylingEnabled,
 		publishableWorkflowId,
 		setWorkflowPublishable,
 		isToastNudgeActive,

@@ -29,17 +29,17 @@ describe('useClarifyPublishingI18n', () => {
 		expect(i18n.baseText('activationModal.workflowPublished')).toBe('Workflow published');
 	});
 
-	it('uses the Enable wording for variant-b', () => {
+	it('uses the Turn on wording for variant-b', () => {
 		setFlag('variant-b');
 		const i18n = useClarifyPublishingI18n();
 
-		expect(i18n.baseText('workflows.publish')).toBe('Enable');
-		expect(i18n.baseText('workflows.unpublish')).toBe('Disable');
-		expect(i18n.baseText('generic.published')).toBe('Enabled');
-		expect(i18n.baseText('workflowHistory.item.active')).toBe('Enabled');
-		expect(i18n.baseText('workflows.publishModal.title')).toBe('Enable workflow');
-		expect(i18n.baseText('workflows.publishModal.noChanges')).toBe('No changes to enable');
-		expect(i18n.baseText('activationModal.workflowPublished')).toBe('Workflow enabled');
+		expect(i18n.baseText('workflows.publish')).toBe('Turn on');
+		expect(i18n.baseText('workflows.unpublish')).toBe('Turn off');
+		expect(i18n.baseText('generic.published')).toBe('On');
+		expect(i18n.baseText('workflowHistory.item.active')).toBe('On');
+		expect(i18n.baseText('workflows.publishModal.title')).toBe('Turn on workflow');
+		expect(i18n.baseText('workflows.publishModal.noChanges')).toBe('No changes to turn on');
+		expect(i18n.baseText('activationModal.workflowPublished')).toBe('Workflow turned on');
 	});
 
 	it('shares one variant key between surfaces that use the same word', () => {
@@ -52,26 +52,26 @@ describe('useClarifyPublishingI18n', () => {
 		expect(i18n.baseText('generic.published')).toBe(i18n.baseText('workflowHistory.item.active'));
 	});
 
-	it('uses the Enable wording across the version history', () => {
+	it('uses the Turn on wording across the version history', () => {
 		setFlag('variant-b');
 		const i18n = useClarifyPublishingI18n();
 
-		expect(i18n.baseText('workflowHistory.item.actions.unpublish')).toBe('Disable workflow');
-		expect(i18n.baseText('workflowHistory.item.actions.publish')).toBe('Enable version');
-		expect(i18n.baseText('workflowHistory.tab.publishTimeline')).toBe('Enable Timeline');
-		expect(i18n.baseText('workflowHistory.item.active')).toBe('Enabled');
-		expect(i18n.baseText('workflowHistory.publishTimeline.event.activated')).toBe('Enabled');
-		expect(i18n.baseText('workflowHistory.publishTimeline.event.deactivated')).toBe('Disabled');
+		expect(i18n.baseText('workflowHistory.item.actions.unpublish')).toBe('Turn off workflow');
+		expect(i18n.baseText('workflowHistory.item.actions.publish')).toBe('Turn on version');
+		expect(i18n.baseText('workflowHistory.tab.publishTimeline')).toBe('On/Off Timeline');
+		expect(i18n.baseText('workflowHistory.item.active')).toBe('On');
+		expect(i18n.baseText('workflowHistory.publishTimeline.event.activated')).toBe('Turned on');
+		expect(i18n.baseText('workflowHistory.publishTimeline.event.deactivated')).toBe('Turned off');
 		expect(
 			i18n.baseText('workflowHistory.publishTimeline.event.activatedVersion', {
 				interpolate: { version: 'v2' },
 			}),
-		).toBe('Enabled v2');
+		).toBe('Turned on v2');
 		expect(
 			i18n.baseText('workflowHistory.publishTimeline.event.deactivatedVersion', {
 				interpolate: { version: 'v2' },
 			}),
-		).toBe('Disabled v2');
+		).toBe('Turned off v2');
 	});
 
 	it('keeps the regular version history wording outside variant-b', () => {
@@ -82,17 +82,17 @@ describe('useClarifyPublishingI18n', () => {
 		expect(i18n.baseText('workflowHistory.tab.publishTimeline')).toBe('Publish Timeline');
 	});
 
-	it('uses the Enable wording on the workflows list', () => {
+	it('uses the Turn on wording on the workflows list', () => {
 		setFlag('variant-b');
 		const i18n = useClarifyPublishingI18n();
 
-		expect(i18n.baseText('menuActions.publish')).toBe('Enable');
-		expect(i18n.baseText('menuActions.unpublish')).toBe('Disable');
-		expect(i18n.baseText('workflows.published')).toBe('Enabled');
-		expect(i18n.baseText('workflows.filters.status.active')).toBe('Enabled');
-		expect(i18n.baseText('workflows.filters.status.deactivated')).toBe('Disabled');
-		expect(i18n.baseText('workflows.publicationStatus.partial')).toBe('Partial enable');
-		expect(i18n.baseText('workflows.publicationStatus.failed')).toBe('Failed enable');
+		expect(i18n.baseText('menuActions.publish')).toBe('Turn on');
+		expect(i18n.baseText('menuActions.unpublish')).toBe('Turn off');
+		expect(i18n.baseText('workflows.published')).toBe('On');
+		expect(i18n.baseText('workflows.filters.status.active')).toBe('On');
+		expect(i18n.baseText('workflows.filters.status.deactivated')).toBe('Off');
+		expect(i18n.baseText('workflows.publicationStatus.partial')).toBe('Partly on');
+		expect(i18n.baseText('workflows.publicationStatus.failed')).toBe('Failed to turn on');
 	});
 
 	it('keeps the regular wording on the workflows list outside variant-b', () => {

@@ -10,9 +10,16 @@ function setFlag(value: string | boolean | undefined) {
 		value === undefined ? {} : { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value } };
 }
 
+const mockGetPublishTimeline = vi.fn();
+
+vi.mock('@/features/workflows/workflowHistory/workflowHistory.store', () => ({
+	useWorkflowHistoryStore: () => ({ getPublishTimeline: mockGetPublishTimeline }),
+}));
+
 describe('clarifyPublishing store', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
+		mockGetPublishTimeline.mockReset().mockResolvedValue([]);
 	});
 
 	it.each([
@@ -38,22 +45,22 @@ describe('clarifyPublishing store', () => {
 
 		expect(store.isVariantAEnabled).toBe(isA);
 		expect(store.isVariantBEnabled).toBe(isB);
-		expect(store.isStylingEnabled).toBe(isA || isB);
 	});
 
-	it('styles the button in variant-b too, but keeps the success toast button for variant-a', () => {
+	it('keeps the styling and the toast button out of variant-b', () => {
 		const store = useClarifyPublishingStore();
 		setFlag('variant-b');
 		store.setWorkflowPublishable('wf-1', true);
 		store.recordSuccessfulManualExecution('wf-1');
 
-		expect(store.isNudgeActive('wf-1', true)).toBe(true);
+		expect(store.isNudgeActive('wf-1', true)).toBe(false);
 		expect(store.isToastNudgeActive('wf-1')).toBe(false);
 	});
 
 	it('is active only when enrolled, publishable and the workflow ran successfully', () => {
 		const store = useClarifyPublishingStore();
 		setFlag('variant-a');
+		store.publishedBefore = { 'wf-1': false, 'wf-2': false };
 		store.setWorkflowPublishable('wf-1', true);
 
 		expect(store.isNudgeActive('wf-1', true)).toBe(false);
@@ -71,6 +78,7 @@ describe('clarifyPublishing store', () => {
 	it('shows the state right after the run, without a delay', () => {
 		const store = useClarifyPublishingStore();
 		setFlag('variant-a');
+		store.publishedBefore = { 'wf-1': false, 'wf-2': false };
 		store.setWorkflowPublishable('wf-1', true);
 
 		store.recordSuccessfulManualExecution('wf-1');
@@ -107,6 +115,7 @@ describe('clarifyPublishing store', () => {
 		it('count again with a new run once the workflow is publishable', () => {
 			const store = useClarifyPublishingStore();
 			setFlag('variant-a');
+			store.publishedBefore = { 'wf-1': false, 'wf-2': false };
 
 			store.recordSuccessfulManualExecution('wf-1');
 			store.setWorkflowPublishable('wf-1', true);
@@ -126,10 +135,103 @@ describe('clarifyPublishing store', () => {
 		});
 	});
 
+	describe('first publish only', () => {
+		const arrange = (store: ReturnType<typeof useClarifyPublishingStore>) => {
+			setFlag('variant-a');
+			store.setWorkflowPublishable('wf-1', true);
+			store.recordSuccessfulManualExecution('wf-1');
+		};
+
+		it('stays hidden while it is unknown whether the workflow was published', () => {
+			const store = useClarifyPublishingStore();
+			arrange(store);
+
+			expect(store.isNudgeActive('wf-1', true)).toBe(false);
+			expect(store.isToastNudgeActive('wf-1')).toBe(false);
+		});
+
+		it('shows once the history is empty', async () => {
+			const store = useClarifyPublishingStore();
+			arrange(store);
+
+			await store.loadPublishHistory('wf-1');
+
+			expect(mockGetPublishTimeline).toHaveBeenCalledWith('wf-1', { take: 1 });
+			expect(store.isNudgeActive('wf-1', true)).toBe(true);
+			expect(store.isToastNudgeActive('wf-1')).toBe(true);
+		});
+
+		it.each([['activated'], ['deactivated']])(
+			'stays hidden when the history has a %s event',
+			async (event) => {
+				mockGetPublishTimeline.mockResolvedValue([{ event }]);
+				const store = useClarifyPublishingStore();
+				arrange(store);
+
+				await store.loadPublishHistory('wf-1');
+
+				expect(store.publishedBefore['wf-1']).toBe(true);
+				expect(store.isNudgeActive('wf-1', true)).toBe(false);
+				expect(store.isToastNudgeActive('wf-1')).toBe(false);
+			},
+		);
+
+		it('stays unknown, and hidden, when the request fails', async () => {
+			mockGetPublishTimeline.mockRejectedValue(new Error('offline'));
+			const store = useClarifyPublishingStore();
+			arrange(store);
+
+			await store.loadPublishHistory('wf-1');
+
+			expect(store.publishedBefore['wf-1']).toBeUndefined();
+			expect(store.isNudgeActive('wf-1', true)).toBe(false);
+		});
+
+		it('asks once per workflow, also for parallel calls', async () => {
+			const store = useClarifyPublishingStore();
+
+			await Promise.all([store.loadPublishHistory('wf-1'), store.loadPublishHistory('wf-1')]);
+			await store.loadPublishHistory('wf-1');
+
+			expect(mockGetPublishTimeline).toHaveBeenCalledTimes(1);
+		});
+
+		it('hides it at once when the workflow gets published, also after an unpublish', async () => {
+			const store = useClarifyPublishingStore();
+			arrange(store);
+			await store.loadPublishHistory('wf-1');
+			expect(store.isNudgeActive('wf-1', true)).toBe(true);
+
+			store.markPublished('wf-1');
+
+			// The workflow is unpublished again, and the run record is still there.
+			expect(store.isNudgeActive('wf-1', true)).toBe(false);
+			expect(store.isToastNudgeActive('wf-1')).toBe(false);
+		});
+
+		it('keeps a publish seen during the request', async () => {
+			let resolve: (events: unknown[]) => void = () => {};
+			mockGetPublishTimeline.mockReturnValue(
+				new Promise((r) => {
+					resolve = r;
+				}),
+			);
+			const store = useClarifyPublishingStore();
+
+			const loading = store.loadPublishHistory('wf-1');
+			store.markPublished('wf-1');
+			resolve([]);
+			await loading;
+
+			expect(store.publishedBefore['wf-1']).toBe(true);
+		});
+	});
+
 	describe('success toast button', () => {
 		it('is active for the workflow the header reports as publishable, once it has run', () => {
 			const store = useClarifyPublishingStore();
 			setFlag('variant-a');
+			store.publishedBefore = { 'wf-1': false, 'wf-2': false };
 			store.setWorkflowPublishable('wf-1', true);
 
 			expect(store.isToastNudgeActive('wf-1')).toBe(false);
@@ -164,6 +266,7 @@ describe('clarifyPublishing store', () => {
 		it('ignores a "not publishable" report about a workflow that is no longer the reported one', () => {
 			const store = useClarifyPublishingStore();
 			setFlag('variant-a');
+			store.publishedBefore = { 'wf-1': false, 'wf-2': false };
 			store.setWorkflowPublishable('wf-1', true);
 			store.setWorkflowPublishable('wf-2', true);
 			store.recordSuccessfulManualExecution('wf-2');

@@ -527,11 +527,20 @@ const onPublishButtonClick = async () => {
 	openPublishModal();
 };
 
+// Experiment cleanup (169_clarify_publishing)
+/** `variant-b` names the publish action "Update" once the workflow is published. */
+const publishActionKey = computed<BaseTextKey>(() =>
+	clarifyPublishingStore.isVariantBEnabled && activeVersion.value
+		? 'workflows.publish.clarifyPublishing.variantB.update'
+		: 'workflows.publish',
+);
+// EOF Experiment cleanup
+
 const publishButtonConfig = computed(() => {
 	// Published workflows run as the publisher, so check credentials before permissions.
 	if (unusableCredentialReason.value) {
 		return {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: !!activeVersion.value,
@@ -562,7 +571,11 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: false,
 		},
 		'published-no-changes': {
-			text: i18n.baseText('generic.published'),
+			// Experiment cleanup (169_clarify_publishing)
+			text: clarifyPublishingStore.isVariantBEnabled
+				? i18n.baseText('workflows.publish.clarifyPublishing.variantB.update')
+				: i18n.baseText('generic.published'),
+			// EOF Experiment cleanup
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -571,7 +584,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: true,
 		},
 		'published-with-changes': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: true,
 			loading: false,
 			showIndicator: true,
@@ -580,7 +593,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: false,
 		},
 		'published-node-issues': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -589,7 +602,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: true,
 		},
 		'published-invalid-trigger': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -670,11 +683,23 @@ const showSubmitForReview = computed(
 	() => mustSubmitForReview.value && !shouldDisablePublishButton.value,
 );
 
-const publishButtonText = computed(() =>
-	showSubmitForReview.value
-		? i18n.baseText('workflows.submitForReview')
-		: publishButtonConfig.value.text,
-);
+const publishButtonText = computed(() => {
+	if (showSubmitForReview.value) return i18n.baseText('workflows.submitForReview');
+
+	// Experiment cleanup (169_clarify_publishing)
+	// `variant-b`: a published workflow that cannot be updated shows its state ("On").
+	if (
+		clarifyPublishingStore.isVariantBEnabled &&
+		shouldDisablePublishButton.value &&
+		publishButtonConfig.value.text ===
+			i18n.baseText('workflows.publish.clarifyPublishing.variantB.update')
+	) {
+		return i18n.baseText('workflows.publish.clarifyPublishing.variantB.published');
+	}
+	// EOF Experiment cleanup
+
+	return publishButtonConfig.value.text;
+});
 
 // Experiment cleanup (169_clarify_publishing)
 /** Sticky notes are nodes in the document, but they do nothing: a workflow needs two real nodes. */
@@ -698,15 +723,11 @@ const canPublishNow = computed(
 		!showSubmitForReview.value,
 );
 
-// Styling of the Publish button, for both arms.
+// Styling of the Publish button and the message, variant A only.
 const showPublishNudge = computed(() =>
 	clarifyPublishingStore.isNudgeActive(props.id, canPublishNow.value),
 );
 
-// The message next to the button is part of variant A only.
-const showPublishMessage = computed(
-	() => showPublishNudge.value && clarifyPublishingStore.isVariantAEnabled,
-);
 // EOF Experiment cleanup
 
 /**
@@ -812,7 +833,7 @@ const versionMenuActions = computed<Array<ActionDropdownItem<VERSION_ACTIONS>>>(
 			id: VERSION_ACTIONS.PUBLISH,
 			label: showSubmitForReview.value
 				? i18n.baseText('workflows.submitForReview')
-				: i18n.baseText('workflows.publish'),
+				: i18n.baseText(publishActionKey.value),
 			shortcut: { shiftKey: true, keys: ['P'] },
 			disabled: shouldDisablePublishButton.value,
 			tooltip: publishDisabledReason.value || undefined,
@@ -999,6 +1020,25 @@ watch(
 	{ immediate: true },
 );
 onBeforeUnmount(() => clarifyPublishingStore.setWorkflowPublishable(props.id, false));
+
+// The experience is for the first publish only. A published version proves a past publish. For
+// an unpublished workflow, the publish history tells it. The prefetch has the answer ready
+// before the first run.
+watch(
+	[
+		() => props.id,
+		() => props.isNewWorkflow,
+		() => !!activeVersion.value,
+		() => clarifyPublishingStore.isVariantAEnabled,
+	],
+	([id, isNew, isPublished, enrolled]) => {
+		if (!enrolled || isNew || !id) return;
+
+		if (isPublished) clarifyPublishingStore.markPublished(id);
+		else void clarifyPublishingStore.loadPublishHistory(id);
+	},
+	{ immediate: true },
+);
 // EOF Experiment cleanup
 
 onMounted(() => {
@@ -1050,7 +1090,7 @@ onBeforeUnmount(() => {
 				:leave-active-class="$style.publishNudgeActive"
 			>
 				<div
-					v-if="showPublishMessage"
+					v-if="showPublishNudge"
 					:class="$style.publishNudge"
 					data-test-id="workflow-publish-nudge"
 				>
@@ -1064,7 +1104,7 @@ onBeforeUnmount(() => {
 			<div
 				:class="[
 					$style.buttonGroup,
-					clarifyPublishingStore.isStylingEnabled && $style.nudgeTransition,
+					clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
 					showPublishNudge && $style.buttonGroupNudge,
 				]"
 				:data-publish-nudge="showPublishNudge || undefined"
@@ -1106,7 +1146,7 @@ onBeforeUnmount(() => {
 					<N8nButton
 						:class="[
 							$style.groupButtonLeft,
-							clarifyPublishingStore.isStylingEnabled && $style.nudgeTransition,
+							clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
 						]"
 						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
@@ -1154,7 +1194,7 @@ onBeforeUnmount(() => {
 						<N8nIconButton
 							:class="[
 								$style.groupButtonRight,
-								clarifyPublishingStore.isStylingEnabled && $style.nudgeTransition,
+								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
 							]"
 							:variant="showPublishNudge ? 'brand' : 'ghost'"
 							icon="chevron-down"

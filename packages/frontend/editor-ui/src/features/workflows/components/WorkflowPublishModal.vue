@@ -15,6 +15,8 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { telemetry } from '@/app/plugins/telemetry';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 // Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+import type { BaseTextKey } from '@n8n/i18n';
 import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
 // EOF Experiment cleanup
 import {
@@ -75,6 +77,22 @@ const foundTriggers = computed(() =>
 const containsTrigger = computed((): boolean => {
 	return foundTriggers.value.length > 0;
 });
+
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingStore = useClarifyPublishingStore();
+/** `variant-b` names the action "Update" once the workflow is published. */
+const isUpdate = computed(
+	() => clarifyPublishingStore.isVariantBEnabled && !!workflowDocumentStore.value?.activeVersion,
+);
+const submitLabelKey = computed<BaseTextKey>(() =>
+	isUpdate.value ? 'workflows.publish.clarifyPublishing.variantB.update' : 'workflows.publish',
+);
+const headerKey = computed<BaseTextKey>(() =>
+	isUpdate.value
+		? 'workflows.publish.clarifyPublishing.variantB.updateModalTitle'
+		: 'workflows.publishModal.title',
+);
+// EOF Experiment cleanup
 
 const wfHasAnyChanges = computed(() => {
 	return (
@@ -301,7 +319,7 @@ async function handlePublish() {
 	<N8nDialog
 		:open="modalOpen"
 		size="medium"
-		:header="i18n.baseText('workflows.publishModal.title')"
+		:header="i18n.baseText(headerKey)"
 		:close-on-overlay-click="false"
 		@update:open="onDialogOpenUpdate"
 	>
@@ -376,7 +394,7 @@ async function handlePublish() {
 				:form="PUBLISH_FORM_ID"
 				:disabled="isPublishDisabled"
 				:loading="publishing"
-				:label="i18n.baseText('workflows.publish')"
+				:label="i18n.baseText(submitLabelKey)"
 				data-test-id="workflow-publish-button"
 			/>
 		</N8nDialogFooter>

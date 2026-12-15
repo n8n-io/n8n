@@ -32,6 +32,7 @@ interface Options {
 	publishable?: boolean;
 	ran?: boolean;
 	workflowId?: string;
+	publishedBefore?: boolean;
 	toasts?: string;
 }
 
@@ -40,6 +41,7 @@ async function setup({
 	publishable = true,
 	ran = true,
 	workflowId = WORKFLOW_ID,
+	publishedBefore = false,
 	toasts = TOAST('clarify-publishing-toast', 16),
 }: Options = {}) {
 	appRoot = document.createElement('div');
@@ -51,6 +53,7 @@ async function setup({
 	setActivePinia(pinia);
 	usePostHog().overrides = { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value: flag } };
 	const store = useClarifyPublishingStore();
+	store.publishedBefore = { [workflowId]: publishedBefore };
 
 	unmount = renderComponent({ pinia }).unmount;
 
@@ -80,13 +83,14 @@ describe('ClarifyPublishingToastNudge', () => {
 		expect(button.closest('.el-notification')).toBe(appRoot?.firstElementChild);
 	});
 
-	it('uses the brand button of the header Publish button, without colour overrides', async () => {
+	it('uses the solid button, without colour overrides or a border animation', async () => {
 		const { root } = await setup();
 
 		const button = root.getByTestId('clarify-publishing-toast-action');
 
-		expect(button.className).toMatch(/brand/);
-		expect(button.className).not.toMatch(/success|solid|destructive|outline/);
+		expect(button.className).toMatch(/solid/);
+		expect(button.className).not.toMatch(/brand|success|destructive|outline/);
+		expect(appRoot?.querySelector('svg')).toBeNull();
 		expect(button.getAttribute('style') ?? '').not.toMatch(/--button--/);
 	});
 
@@ -102,6 +106,7 @@ describe('ClarifyPublishingToastNudge', () => {
 	it.each<[string, Options]>([
 		['the control arm', { flag: 'control' }],
 		['the variant-b arm', { flag: 'variant-b' }],
+		['a workflow that was published before', { publishedBefore: true }],
 		['a workflow that is not ready to publish', { publishable: false }],
 		['a workflow that has not run successfully', { ran: false }],
 		['a toast of another workflow', { workflowId: 'other-workflow' }],

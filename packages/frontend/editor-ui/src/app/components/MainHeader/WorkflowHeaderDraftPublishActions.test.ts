@@ -3049,7 +3049,7 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 	});
 	// Experiment cleanup (169_clarify_publishing)
 	describe('Clarify publishing experiment', () => {
-		const NUDGE_MESSAGE = 'Publish your workflow so it runs automatically';
+		const NUDGE_MESSAGE = 'Make it run on its own';
 		let clarifyPublishingStore: ReturnType<typeof useClarifyPublishingStore>;
 		let posthogStore: ReturnType<typeof usePostHog>;
 
@@ -3084,6 +3084,8 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			clarifyPublishingStore = useClarifyPublishingStore();
 			posthogStore = usePostHog();
 			clarifyPublishingStore.workflowsWithManualRun = {};
+			// The history of the workflow is empty: it was never published.
+			clarifyPublishingStore.publishedBefore = { '1': false };
 			setFlag('variant-a');
 			// The state a run reaches.
 			clarifyPublishingStore.workflowsWithManualRun = { '1': true };
@@ -3094,6 +3096,7 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 		afterEach(() => {
 			setFlag(undefined);
 			clarifyPublishingStore.workflowsWithManualRun = {};
+			clarifyPublishingStore.publishedBefore = {};
 			clarifyPublishingStore.publishableWorkflowId = undefined;
 		});
 
@@ -3174,6 +3177,48 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expectNudgeHidden(renderComponent());
 		});
 
+		it('hides every part of the state for a workflow that was published before', () => {
+			clarifyPublishingStore.publishedBefore = { '1': true };
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state while it is unknown whether it was published', () => {
+			clarifyPublishingStore.publishedBefore = {};
+			vi.spyOn(clarifyPublishingStore, 'loadPublishHistory').mockResolvedValue();
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('reads the publish history of an unpublished workflow, for variant-a only', () => {
+			clarifyPublishingStore.publishedBefore = {};
+			const load = vi.spyOn(clarifyPublishingStore, 'loadPublishHistory').mockResolvedValue();
+
+			renderComponent();
+			expect(load).toHaveBeenCalledWith('1');
+
+			load.mockClear();
+			setFlag('control');
+			renderComponent();
+			expect(load).not.toHaveBeenCalled();
+		});
+
+		it('stays hidden after the workflow was published and unpublished again', async () => {
+			const utils = renderComponent();
+			expect(utils.getByTestId('workflow-publish-nudge')).toBeInTheDocument();
+
+			workflowDocumentStore.setActiveState({
+				activeVersionId: 'version-1',
+				activeVersion: createMockActiveVersion('version-1'),
+			});
+			await nextTick();
+			workflowDocumentStore.setActiveState({ activeVersionId: null, activeVersion: null });
+			await nextTick();
+
+			expect(clarifyPublishingStore.publishedBefore['1']).toBe(true);
+			expectNudgeHidden(utils);
+		});
+
 		it('hides every part of the state for the control arm', () => {
 			setFlag('control');
 
@@ -3245,23 +3290,24 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 				setFlag('variant-b');
 			});
 
-			it('styles the buttons like variant-a, without the message', () => {
+			it('does not apply the custom styling or the message, even after a manual run', () => {
 				const { getByTestId, queryByTestId, queryByText } = renderComponent();
 
 				expect(queryByTestId('workflow-publish-nudge')).not.toBeInTheDocument();
 				expect(queryByText(NUDGE_MESSAGE)).not.toBeInTheDocument();
-				expect(getByTestId('workflow-open-publish-modal-button').className).toMatch(/brand/);
-				expect(getByTestId('version-menu-button').className).toMatch(/brand/);
+				expect(getByTestId('workflow-open-publish-modal-button').className).not.toMatch(/brand/);
+				expect(getByTestId('version-menu-button').className).not.toMatch(/brand/);
+				expect(document.querySelector('[data-publish-nudge="true"]')).not.toBeInTheDocument();
 			});
 
-			it('says Enable on the button', () => {
+			it('says Turn on on the button', () => {
 				const { getByTestId } = renderComponent();
 
-				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Enable');
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Turn on');
 				expect(getByTestId('workflow-open-publish-modal-button')).not.toHaveTextContent('Publish');
 			});
 
-			it('says Enabled once the workflow is published without changes', () => {
+			it('says On once the workflow is published without changes, as the button is disabled', () => {
 				workflowDocumentStore.setActiveState({
 					activeVersionId: 'version-1',
 					activeVersion: createMockActiveVersion('version-1'),
@@ -3269,7 +3315,46 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 
 				const { getByTestId } = renderComponent();
 
-				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Enabled');
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('On');
+			});
+
+			it('says On when a published workflow with changes cannot be updated', () => {
+				workflowDocumentStore.setVersionData({ versionId: 'v2', name: null, description: null });
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				const { getByTestId } = renderComponent({
+					props: {
+						...defaultWorkflowProps,
+						workflowPermissions: { ...defaultWorkflowProps.workflowPermissions, publish: false },
+					},
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('On');
+			});
+
+			it('says Update when the published workflow has changes, and Publish for control', () => {
+				workflowDocumentStore.setVersionData({ versionId: 'v2', name: null, description: null });
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				const utils = renderComponent();
+				expect(utils.getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Update');
+				utils.unmount();
+
+				setFlag('control');
+				const control = renderComponent();
+				expect(control.getByTestId('workflow-open-publish-modal-button')).toHaveTextContent(
+					'Publish',
+				);
 			});
 
 			it('keeps the regular wording and no styling for the control arm', () => {
@@ -3281,14 +3366,12 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 				expect(getByTestId('workflow-open-publish-modal-button').className).not.toMatch(/brand/);
 			});
 
-			it('hides the styling when the workflow has a single node', () => {
+			it('changes the wording whatever the state of the workflow', () => {
 				setNodes(triggerNode);
 
 				const { getByTestId } = renderComponent();
 
-				expect(getByTestId('workflow-open-publish-modal-button').className).not.toMatch(/brand/);
-				// The wording changes for every variant-b user, whatever the styling does.
-				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Enable');
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Turn on');
 			});
 		});
 

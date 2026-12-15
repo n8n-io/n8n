@@ -4,12 +4,13 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
 
 /**
- * The "Enable" wording of `variant-b`: each regular text key maps to one variant key.
+ * The "Turn on" wording of `variant-b`: each regular text key maps to one variant key.
  * A variant key is the single source of its wording. Keys that name the same word on
  * several surfaces map to the same variant key, so a change here reaches all of them:
- * - `publish` (Enable): header button, version menu item, publish modal button.
- * - `published` (Enabled): header button when published, header tooltip.
- * - `unpublish` (Disable): version menu item, disable confirmation button.
+ * - `publish` (Turn on): header button, version menu item, publish modal button.
+ * - `published` (On): status pills, history labels, status filter.
+ * - `unpublish` (Turn off): version menu item, confirmation button.
+ * - `update` (Update): the same button for a workflow that is already published.
  */
 const VARIANT_B_WORDING: Partial<Record<BaseTextKey, BaseTextKey>> = {
 	// Publish
@@ -62,27 +63,27 @@ const VARIANT_B_WORDING: Partial<Record<BaseTextKey, BaseTextKey>> = {
 	'workflowHistory.tab.publishTimeline':
 		'workflows.publish.clarifyPublishing.variantB.historyTabTimeline',
 	'workflowHistory.item.publishedAtLabel':
-		'workflows.publish.clarifyPublishing.variantB.historyEnabledAtLabel',
+		'workflows.publish.clarifyPublishing.variantB.historyTurnedOnAtLabel',
 	'workflowHistory.item.publishedBy':
-		'workflows.publish.clarifyPublishing.variantB.historyEnabledBy',
+		'workflows.publish.clarifyPublishing.variantB.historyTurnedOnBy',
 	'workflowHistory.publishModal.title':
 		'workflows.publish.clarifyPublishing.variantB.historyPublishModalTitle',
 	'workflowHistory.publishTimeline.empty':
 		'workflows.publish.clarifyPublishing.variantB.timelineEmpty',
 	'workflowHistory.publishTimeline.event.activatedVersion':
-		'workflows.publish.clarifyPublishing.variantB.timelineEnabledVersion',
+		'workflows.publish.clarifyPublishing.variantB.timelineTurnedOnVersion',
 	'workflowHistory.publishTimeline.event.activatedDeletedVersion':
-		'workflows.publish.clarifyPublishing.variantB.timelineEnabledDeletedVersion',
+		'workflows.publish.clarifyPublishing.variantB.timelineTurnedOnDeletedVersion',
 	'workflowHistory.publishTimeline.event.activatedDeletedVersion.tooltip':
-		'workflows.publish.clarifyPublishing.variantB.timelineEnabledDeletedVersionTooltip',
+		'workflows.publish.clarifyPublishing.variantB.timelineTurnedOnDeletedVersionTooltip',
 	'workflowHistory.publishTimeline.event.deactivated':
-		'workflows.publish.clarifyPublishing.variantB.disabled',
+		'workflows.publish.clarifyPublishing.variantB.timelineTurnedOff',
 	'workflowHistory.publishTimeline.event.deactivatedVersion':
-		'workflows.publish.clarifyPublishing.variantB.timelineDisabledVersion',
+		'workflows.publish.clarifyPublishing.variantB.timelineTurnedOffVersion',
 	'workflowHistory.publishTimeline.deletedVersionsDisclaimer.tooltip':
 		'workflows.publish.clarifyPublishing.variantB.timelineDisclaimerTooltip',
 	'workflowHistory.publishTimeline.event.activated':
-		'workflows.publish.clarifyPublishing.variantB.published',
+		'workflows.publish.clarifyPublishing.variantB.timelineTurnedOn',
 	'workflows.published': 'workflows.publish.clarifyPublishing.variantB.published',
 	// Workflows list: card menu, status pill and status filter
 	'menuActions.publish': 'workflows.publish.clarifyPublishing.variantB.publish',
@@ -94,7 +95,7 @@ const VARIANT_B_WORDING: Partial<Record<BaseTextKey, BaseTextKey>> = {
 	'workflows.item.publish.notAvailable':
 		'workflows.publish.clarifyPublishing.variantB.noVersionToPublish',
 	'workflows.filters.status.active': 'workflows.publish.clarifyPublishing.variantB.published',
-	'workflows.filters.status.deactivated': 'workflows.publish.clarifyPublishing.variantB.disabled',
+	'workflows.filters.status.deactivated': 'workflows.publish.clarifyPublishing.variantB.off',
 };
 
 /**
