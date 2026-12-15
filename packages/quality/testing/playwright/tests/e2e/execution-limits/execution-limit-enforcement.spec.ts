@@ -236,7 +236,7 @@ test.describe(
 			expect(Date.now() - limitReachedAt).toBeLessThanOrEqual(12_000);
 
 			await expect
-				.poll(async () => (await limits.getProjectUsage(project.id)).workflowExecutions, POLL)
+				.poll(async () => (await limits.getProjectUsage(project.id)).executions, POLL)
 				.toBe(accepted);
 		});
 
@@ -247,10 +247,10 @@ test.describe(
 			const workflowC = await webhookWorkflow(mainZero, projectC.id);
 			const workflowD = await webhookWorkflow(mainZero, projectD.id);
 
-			const { workflowExecutions } = await limits.getInstanceUsage();
+			const { executions } = await limits.getInstanceUsage();
 			await limits.setInstanceLimit({
 				periodUnit: 'month',
-				maxExecutions: workflowExecutions + 2,
+				maxExecutions: executions + 2,
 			});
 
 			await expect
