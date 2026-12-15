@@ -616,7 +616,7 @@ describe('AgentSkillModal', () => {
 			container.querySelector(
 				'[data-testid="agent-skill-reference-nav-item-references-reference-md"]',
 			),
-		).toHaveTextContent('references/reference.md');
+		).toHaveTextContent('reference.md');
 		expect(
 			container.querySelector('[data-testid="agent-skill-reference-name-input"] input'),
 		).toHaveValue('reference');
@@ -2370,7 +2370,7 @@ describe('AgentSkillModal from Settings', () => {
 		expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue('cold-email');
 		expect(
 			getByTestId('agent-skill-reference-nav-item-references-frameworks-md'),
-		).toHaveTextContent('references/frameworks.md');
+		).toHaveTextContent('frameworks.md');
 		await waitFor(() => expect(getByTestId('agent-skill-viewer')).toBeInTheDocument());
 		await fireEvent.click(getByTestId('agent-skill-create-save'));
 
