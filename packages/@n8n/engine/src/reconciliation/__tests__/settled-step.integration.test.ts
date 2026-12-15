@@ -221,6 +221,46 @@ describe('settled step with no message (integration)', () => {
 		expect(execute.mock.calls[0][0].node.id).toBe('node-b');
 	});
 
+	it('wakes the declaring step when the message of the last settled spawned step of its round was lost', async () => {
+		const toolNode = { id: 'tool', name: 'Tool', type: 'v1-node' } as const;
+		const graph: WorkflowGraph = {
+			nodes: [triggerNode, nodeA, toolNode],
+			edges: [{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 }],
+		};
+		const { executionId, stepIds, stepStore } = await createExecutionWithSteps(graph, [
+			completedTrigger,
+			{ nodeId: 'node-a', iteration: 0, status: 'queued' },
+		]);
+		await stepStore.acknowledgeSettledStep(stepIds.trigger);
+		await stepStore.claimStep(stepIds['node-a']);
+		await stepStore.recordRound(stepIds['node-a'], 1, {
+			actions: [{ nodeId: 'tool', inputs: { kind: 'raw', value: [[]] }, metadata: null }],
+			payload: 'round 0',
+		});
+		const [spawned] = await stepStore.createSpawnedSteps({
+			executionId,
+			declaringStepId: stepIds['node-a'],
+			iteration: 0,
+			round: 0,
+			nodeIds: ['tool'],
+		});
+		await stepStore.claimStep(spawned.id);
+		await stepStore.completeStep(spawned.id, 1, [[{ json: {} }]], null);
+		const execute = vi.fn<IStepExecutor['execute']>().mockResolvedValue({ outputs: [[]] });
+		const runtime = createRuntime(execute);
+
+		runtime.start();
+		try {
+			await waitForStatus(executionId, 'completed');
+			await waitForAcknowledgement(executionId);
+		} finally {
+			await runtime.stop();
+		}
+
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(execute.mock.calls[0][0].node.id).toBe('node-a');
+	});
+
 	it('acknowledges every settled step of an execution that lost no message', async () => {
 		const execute = vi.fn<IStepExecutor['execute']>().mockResolvedValue({ outputs: [[]] });
 		const runtime = createRuntime(execute);

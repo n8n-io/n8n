@@ -97,7 +97,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check for relevant changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: ci-filter
         with:
           mode: filter
@@ -543,15 +543,9 @@ jobs:
     if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-slim
     steps:
-      - name: Checkout CI filter
-        if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
-        with:
-          sparse-checkout: .github/actions/ci-filter
-          sparse-checkout-cone-mode: false
       - name: Validate required checks
         if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}

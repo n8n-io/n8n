@@ -8,6 +8,7 @@ import {
 	destroyCommand,
 	editCommand,
 	lsCommand,
+	pruneCommand,
 	resetCommand,
 	useCommand,
 } from './commands/lifecycle';
@@ -49,6 +50,7 @@ const rig = defineCommand({
 		use: useCommand,
 		reset: resetCommand,
 		destroy: destroyCommand,
+		prune: pruneCommand,
 		clone: cloneCommand,
 		edit: editCommand,
 		up: upCommand,
