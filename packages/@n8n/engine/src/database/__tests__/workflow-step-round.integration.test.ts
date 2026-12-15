@@ -1,7 +1,7 @@
 import type { DataSource, QueryRunner } from '@n8n/typeorm';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type {
 	ActionsDeclaration,
@@ -354,16 +354,15 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			},
 		);
 
-		it('creates nothing once a graph step of the execution has failed', async () => {
-			const { executionId, stepId, spawn } = await seedRound();
+		it('creates the steps while a graph step of the execution has failed', async () => {
+			// Only the orchestrator ends the execution, when it handles the failure.
+			const { executionId, spawn } = await seedRound();
 			const steps = dataSource.getRepository(WorkflowStepExecution);
 			await steps.save(
 				steps.create({ executionId, nodeId: 'other', iteration: 0, status: 'failed' }),
 			);
 
-			expect(await store.createSpawnedSteps(spawn)).toEqual([]);
-
-			expect(await loadSpawned(stepId)).toEqual([]);
+			expect(await store.createSpawnedSteps(spawn)).toHaveLength(spawn.nodeIds.length);
 		});
 
 		it('waits out a concurrently committing end of the execution and creates nothing', async () => {
@@ -390,6 +389,153 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		});
 	});
 
+	describe('continuing the declaring step', () => {
+		async function seedSpawnedRound(status: StepStatus) {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			const [first, second] = await store.createSpawnedSteps({
+				executionId,
+				declaringStepId: stepId,
+				iteration: 0,
+				round: 0,
+				nodeIds: ['tool-a', 'tool-b'],
+			});
+			const steps = dataSource.getRepository(WorkflowStepExecution);
+			await steps.update(
+				{ id: first.id },
+				{ status: 'completed', outputs: [[{ json: { a: 1 } }]] },
+			);
+			await steps.update(
+				{ id: second.id },
+				{ status, error: status === 'failed' ? { name: 'Error', message: 'boom' } : null },
+			);
+			return { stepId };
+		}
+
+		it.each<[StepStatus, number]>([
+			['running', 1],
+			['cancelled', 1],
+			['failed', 2],
+		])(
+			'counts the actions of round 0 and its spawned steps with an outcome when one action is %s',
+			async (status, settled) => {
+				const { stepId } = await seedSpawnedRound(status);
+
+				expect(await store.loadRoundProgress(stepId, 0)).toEqual({
+					actionCount: 2,
+					settledCount: settled,
+				});
+				expect(await store.loadRoundProgress(stepId, 1)).toBeNull();
+			},
+		);
+
+		it('counts zero actions and zero settled steps for a round without actions', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, { actions: [], payload: 'empty' });
+
+			expect(await store.loadRoundProgress(stepId, 0)).toEqual({
+				actionCount: 0,
+				settledCount: 0,
+			});
+		});
+
+		it('reads the spawned steps of a round through the spawned-step key index', async () => {
+			const { stepId } = await seedSpawnedRound('completed');
+			const query = vi.spyOn(dataSource.manager, 'query').mockResolvedValueOnce([]);
+			await store.loadRoundProgress(stepId, 0);
+			const [sql, parameters] = query.mock.calls[0];
+			query.mockRestore();
+
+			// A few rows fit in one page, and there the planner reads the whole
+			// table instead of an index. Disabling that shows which index the
+			// query can use. `SET LOCAL` ends with the transaction, so the pooled
+			// connection does not keep it.
+			const session = dataSource.createQueryRunner();
+			try {
+				await session.startTransaction();
+				await session.query('SET LOCAL enable_seqscan = off');
+				const [row]: Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }> = await session.query(
+					`EXPLAIN (FORMAT JSON) ${sql}`,
+					parameters,
+				);
+				expect(indexNames(row['QUERY PLAN'][0].Plan)).toContain(
+					'uniq_workflow_step_execution_spawned_key',
+				);
+			} finally {
+				if (session.isTransactionActive) await session.rollbackTransaction();
+				await session.release();
+			}
+		});
+
+		it('wakes a step waiting on round 0 once across two concurrent calls, with a new queued threshold and the same attempt', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			await dataSource.getRepository(WorkflowStepExecution).update({ id: stepId }, { attempt: 2 });
+			const staleness = { queuedMs: 10_000, runningStepMs: 50_000 };
+			const stalenessStore = new TypeOrmStepStore(
+				dataSource.getRepository(WorkflowStepExecution),
+				staleness,
+			);
+
+			const before = Date.now();
+			const woken = await Promise.all([
+				stalenessStore.resumeAfterRound(stepId, 0),
+				stalenessStore.resumeAfterRound(stepId, 0),
+			]);
+			const after = Date.now();
+
+			expect(woken.sort()).toEqual([false, true]);
+			const step = await loadStep(stepId);
+			expect(step.status).toBe('queued');
+			expect(step.resumeCause).toEqual({ kind: 'round', round: 0 });
+			expect(step.staleAfter?.getTime()).toBeGreaterThanOrEqual(before + staleness.queuedMs);
+			expect(step.staleAfter?.getTime()).toBeLessThanOrEqual(after + staleness.queuedMs);
+			expect(step.attempt).toBe(2);
+		});
+
+		it.each<[string, StepStatus, number]>([
+			['waits on round 1', 'waiting', 1],
+			['is running', 'running', 0],
+			['was cancelled', 'cancelled', 0],
+		])('does not wake a step for round 0 that %s', async (_, status, waitRound) => {
+			const { stepId } = await seedRunningStep();
+			await dataSource
+				.getRepository(WorkflowStepExecution)
+				.update({ id: stepId }, { status, waitDeclaration: { round: waitRound } });
+
+			expect(await store.resumeAfterRound(stepId, 0)).toBe(false);
+
+			expect((await loadStep(stepId)).status).toBe(status);
+		});
+
+		it('loads the rounds of a step in round order, and the outcomes of its spawned steps', async () => {
+			const { stepId } = await seedSpawnedRound('failed');
+			await setStatus(stepId, 'running');
+			await store.recordRound(stepId, 1, { actions: [], payload: 'second' });
+
+			expect(await store.loadRounds(stepId)).toEqual([
+				{ round: 0, ...round },
+				{ round: 1, actions: [], payload: 'second' },
+			]);
+			expect(await store.loadSpawnedStepOutcomes(stepId)).toEqual([
+				{
+					round: 0,
+					position: 0,
+					status: 'completed',
+					outputs: [[{ json: { a: 1 } }]],
+					error: null,
+				},
+				{
+					round: 0,
+					position: 1,
+					status: 'failed',
+					outputs: null,
+					error: { name: 'Error', message: 'boom' },
+				},
+			]);
+		});
+	});
+
 	it('leaves a round wait to the engine: the deadline sweep neither sees nor resumes it', async () => {
 		const { stepId } = await seedRunningStep();
 		await store.recordRound(stepId, 1, round);
@@ -403,3 +549,15 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		expect(step.waitDeclaration).toEqual({ round: 0 });
 	});
 });
+
+interface PlanNode {
+	'Index Name'?: string;
+	Plans?: PlanNode[];
+}
+
+function indexNames(node: PlanNode): string[] {
+	return [
+		...(node['Index Name'] ? [node['Index Name']] : []),
+		...(node.Plans ?? []).flatMap(indexNames),
+	];
+}

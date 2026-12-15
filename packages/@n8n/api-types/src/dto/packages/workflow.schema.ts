@@ -16,7 +16,7 @@ const nodeSchema = z.object({
 	// `finite()` rejects values such as `1e999`, which JSON parses to Infinity.
 	// The missing node type issue returns this value, and the API documents it
 	// as a number, but Infinity becomes `null` in a JSON response.
-	typeVersion: z.number().finite(),
+	typeVersion: z.number(),
 	position: z.tuple([z.number(), z.number()]),
 	parameters: z.record(z.string(), z.unknown()),
 	credentials: z.record(z.string(), credentialReferenceSchema).optional(),

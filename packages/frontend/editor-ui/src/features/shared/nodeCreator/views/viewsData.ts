@@ -432,7 +432,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: MANUAL_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDescription'),
-					icon: 'fa:mouse-pointer',
+					icon: 'node:manual-trigger',
 				},
 			},
 			{
@@ -453,7 +453,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: SCHEDULE_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDescription'),
-					icon: 'fa:clock',
+					icon: 'node:schedule-trigger',
 				},
 			},
 			{
@@ -489,7 +489,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDescription'),
-					icon: 'fa:sign-out-alt',
+					icon: 'node:sub-workflow-trigger',
 				},
 			},
 			{
@@ -501,7 +501,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: CHAT_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDescription'),
-					icon: 'fa:comments',
+					icon: 'node:chat-trigger',
 				},
 			},
 			...(evaluationTriggerNode ? [evaluationTriggerNode] : []),

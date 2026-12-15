@@ -469,7 +469,7 @@ export class WorkflowsController {
 		// TypeScript reflection doesn't work with plain Zod schemas
 		const parseResult = ManualRunDto.safeParse(req.body);
 		if (!parseResult.success) {
-			throw new BadRequestError(parseResult.error.errors[0].message);
+			throw new BadRequestError(parseResult.error.issues[0].message);
 		}
 		const body = parseResult.data;
 
