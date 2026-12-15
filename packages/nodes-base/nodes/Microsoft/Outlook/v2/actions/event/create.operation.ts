@@ -6,7 +6,7 @@ import { NodeOperationError, requestPath } from 'n8n-workflow';
 import { updateDisplayOptions } from '@utils/utilities';
 
 import { calendarRLC, eventAttendeesField, eventLocationField } from '../../descriptions';
-import { prepareEventFields } from '../../helpers/utils';
+import { prepareAllDayRange, prepareEventFields } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
 
 export const properties: INodeProperties[] = [
@@ -31,6 +31,8 @@ export const properties: INodeProperties[] = [
 		type: 'dateTime',
 		required: true,
 		default: DateTime.now().plus({ minutes: 30 }).toISO(),
+		description:
+			'For all-day events, select the first day after the event. Example: for an event from 20 to 23 December, select 24 December.',
 	},
 	{
 		displayName: 'Additional Fields',
@@ -240,12 +242,8 @@ export async function execute(this: IExecuteFunctions, index: number) {
 
 	const endpoint = requestPath`/calendars/${calendarId}/events`;
 
-	let timeZone = 'UTC';
-
-	if (additionalFields.timeZone) {
-		timeZone = additionalFields.timeZone as string;
-		delete additionalFields.timeZone;
-	}
+	const timeZone = (additionalFields.timeZone as string) || 'UTC';
+	delete additionalFields.timeZone;
 
 	if (additionalFields.body) {
 		additionalFields.body = {
@@ -260,17 +258,13 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	let endDateTime = this.getNodeParameter('endDateTime', index) as string;
 
 	if (additionalFields.isAllDay) {
-		startDateTime = DateTime.fromISO(startDateTime, { zone: timeZone }).toFormat('yyyy-MM-dd');
-		endDateTime = DateTime.fromISO(endDateTime, { zone: timeZone }).toFormat('yyyy-MM-dd');
-
-		const minimalWholeDayDuration = 24;
-		const duration = DateTime.fromISO(startDateTime, { zone: timeZone }).diff(
-			DateTime.fromISO(endDateTime, { zone: timeZone }),
-		).hours;
-
-		if (duration < minimalWholeDayDuration) {
-			endDateTime = DateTime.fromISO(startDateTime, { zone: timeZone }).plus({ hours: 24 }).toISO();
-		}
+		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
+			this.getNode(),
+			index,
+			startDateTime,
+			endDateTime,
+			timeZone,
+		));
 	}
 
 	const body: IDataObject = {
