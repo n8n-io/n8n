@@ -12,10 +12,17 @@ describe('toMcpRegistryServerResponse', () => {
 		});
 	});
 
+	it('names the service that serves an AI Gateway action', () => {
+		expect(toMcpRegistryServerResponse(readWebPageAiGatewayActionMockServer)).toMatchObject({
+			provider: { name: 'Firecrawl', websiteUrl: 'https://firecrawl.dev' },
+		});
+	});
+
 	it('does not mark a vendor AI Gateway server', () => {
 		const response = toMcpRegistryServerResponse(braveSearchAiGatewayMockServer);
 
 		expect(response).not.toBeNull();
 		expect(response).not.toHaveProperty('aiGatewayKind');
+		expect(response).not.toHaveProperty('provider');
 	});
 });

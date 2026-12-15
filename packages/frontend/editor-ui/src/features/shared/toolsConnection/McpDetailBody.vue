@@ -22,6 +22,24 @@ const usesAiGateway = computed(() => {
 		(credentials.length > 0 && credentials.every(({ aiGateway }) => aiGateway))
 	);
 });
+// A Gateway credits action names the service that does the task, e.g. "Search the web via Brave Search".
+const serverName = computed(() => {
+	const service = props.item.title;
+	if (usesAiGateway.value && props.item.provider) {
+		return i18n.baseText('tools.connection.detail.aiGatewayActionServer', {
+			interpolate: { service, provider: props.item.provider.name },
+		});
+	}
+	if (usesAiGateway.value) {
+		return i18n.baseText('tools.connection.detail.aiGatewayServer', { interpolate: { service } });
+	}
+	return i18n.baseText(
+		props.item.isOfficial
+			? 'tools.connection.detail.officialServer'
+			: 'tools.connection.detail.server',
+		{ interpolate: { service } },
+	);
+});
 const hasPublisher = computed(() => usesAiGateway.value || Boolean(props.item.publisher));
 const hasMetadata = computed(() => hasPublisher.value || Boolean(props.item.version));
 </script>
@@ -30,16 +48,7 @@ const hasMetadata = computed(() => hasPublisher.value || Boolean(props.item.vers
 	<div :class="$style.container">
 		<div :class="$style.identity">
 			<N8nText :class="$style.serverName" tag="h3">
-				{{
-					i18n.baseText(
-						usesAiGateway
-							? 'tools.connection.detail.aiGatewayServer'
-							: item.isOfficial
-								? 'tools.connection.detail.officialServer'
-								: 'tools.connection.detail.server',
-						{ interpolate: { service: item.title } },
-					)
-				}}
+				{{ serverName }}
 			</N8nText>
 
 			<p
@@ -48,7 +57,13 @@ const hasMetadata = computed(() => hasPublisher.value || Boolean(props.item.vers
 				data-test-id="tools-connection-detail-metadata"
 			>
 				<span v-if="usesAiGateway" :class="$style.publisher">
-					{{ i18n.baseText('tools.connection.detail.maintainedByN8n') }}
+					{{
+						item.provider
+							? i18n.baseText('tools.connection.detail.maintainedBy', {
+									interpolate: { maintainer: item.provider.name },
+								})
+							: i18n.baseText('tools.connection.detail.maintainedByN8n')
+					}}
 				</span>
 				<span v-else-if="item.publisher" :class="$style.publisher">
 					{{ i18n.baseText('tools.connection.detail.publishedBy') }}

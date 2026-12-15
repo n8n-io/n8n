@@ -914,6 +914,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 				registryServer && (registryServer.isOfficial || registryServer.websiteUrl)
 					? { name: registryServer.title, url: registryServer.websiteUrl }
 					: undefined,
+			provider: registryServer?.provider,
 			version: registryServer?.version,
 		};
 		return item;
@@ -970,6 +971,7 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 			server.isOfficial || server.websiteUrl
 				? { name: server.title, url: server.websiteUrl }
 				: undefined,
+		provider: server.provider,
 		version: server.version,
 	};
 }

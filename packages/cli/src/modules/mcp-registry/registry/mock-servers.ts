@@ -241,6 +241,7 @@ export const readWebPageAiGatewayActionMockServer = {
 	tools: [{ name: 'read_web_page', title: 'Read web page', annotations: { readOnlyHint: true } }],
 	tags: ['web-scraping', 'read-page'],
 	aiGatewayKind: 'action',
+	provider: { name: 'Firecrawl', websiteUrl: 'https://firecrawl.dev' },
 } satisfies McpRegistryServer;
 
 /** A registry server whose AI Gateway twin is `firecrawlAiGatewayMockServer`. */

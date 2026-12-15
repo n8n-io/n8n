@@ -38,5 +38,6 @@ export function toMcpRegistryServerResponse(
 		status: server.status,
 		tags: server.tags,
 		...(isAiGatewayAction(server) ? { aiGatewayKind: 'action' as const } : {}),
+		...(server.provider ? { provider: server.provider } : {}),
 	};
 }

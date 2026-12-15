@@ -135,6 +135,8 @@ const mcpRegistryServerBaseSchema = z.object({
 	requiredCapabilities: optionalField(z.array(z.string())),
 	// Set on an AI Gateway row for a server built for one task (an action).
 	aiGatewayKind: optionalField(z.literal('action')),
+	// Set on an AI Gateway action row: the service that serves the action.
+	provider: optionalField(z.object({ name: z.string(), websiteUrl: optionalField(z.string()) })),
 	// The API returns either a bare array or a `{ data }` envelope, and omits
 	// `data` entirely when there are no tags. Anything stricter drops the whole
 	// server over optional metadata.

@@ -45,6 +45,13 @@ export interface McpRegistryServerResponse {
 	tags?: string[];
 	/** Set for an AI Gateway action: a server built for one task, shown apart from other servers. */
 	aiGatewayKind?: 'action';
+	/** The service that serves an AI Gateway action, e.g. Brave Search for "Search the web". */
+	provider?: McpRegistryServerProviderResponse;
+}
+
+export interface McpRegistryServerProviderResponse {
+	name: string;
+	websiteUrl?: string;
 }
 
 export const mcpRegistryDiscoveryRequestSchema = z

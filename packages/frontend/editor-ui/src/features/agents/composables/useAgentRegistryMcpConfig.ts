@@ -180,6 +180,7 @@ export function useAgentRegistryMcpConfig(
 				server.isOfficial || server.websiteUrl
 					? { name: server.title, url: server.websiteUrl }
 					: undefined,
+			provider: server.provider,
 			version: server.version,
 		};
 	});

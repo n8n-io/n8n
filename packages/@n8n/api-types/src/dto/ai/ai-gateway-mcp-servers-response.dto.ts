@@ -15,6 +15,8 @@ const aiGatewayMcpServerShape = {
 	version: z.string(),
 	updatedAt: z.string(),
 	websiteUrl: z.string().optional(),
+	// The service that serves an action, e.g. Brave Search for "Search the web".
+	provider: z.object({ name: z.string(), websiteUrl: z.string().optional() }).optional(),
 	icons: z.array(
 		z.object({
 			src: z.string(),
