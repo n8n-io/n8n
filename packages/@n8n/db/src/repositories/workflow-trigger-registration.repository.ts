@@ -1,9 +1,9 @@
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
+import chunk from 'lodash/chunk';
 
 import { WorkflowTriggerRegistration } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
-import { chunkIds } from '../utils/chunk-ids';
 import { BaseRepository } from './base-repository';
 
 class WorkflowTriggerRegistrationTable extends BaseRepository<WorkflowTriggerRegistration> {
@@ -24,6 +24,9 @@ export interface WorkflowTriggerRegistrationPosition {
 	workflowId: string;
 	nodeId: string;
 }
+
+// Each position adds an OR term, and SQLite rejects expressions nested deeper than 1000.
+const POSITION_QUERY_BATCH_SIZE = 500;
 
 const toRow = (entity: WorkflowTriggerRegistration): WorkflowTriggerRegistrationRow => ({
 	workflowId: entity.workflowId,
@@ -118,10 +121,10 @@ export class WorkflowTriggerRegistrationRepository {
 	): Promise<WorkflowTriggerRegistrationRow[]> {
 		const manager = this.table.managerFor(ctx);
 		const rows: WorkflowTriggerRegistrationRow[] = [];
-		for (const chunk of chunkIds([...positions])) {
+		for (const batch of chunk(positions, POSITION_QUERY_BATCH_SIZE)) {
 			const found = await manager.findBy(
 				WorkflowTriggerRegistration,
-				chunk.map(({ workflowId, nodeId }) => ({ workflowId, nodeId })),
+				batch.map(({ workflowId, nodeId }) => ({ workflowId, nodeId })),
 			);
 			rows.push(...found.map(toRow));
 		}

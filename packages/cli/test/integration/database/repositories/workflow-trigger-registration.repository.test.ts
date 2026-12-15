@@ -165,6 +165,14 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 				].sort(),
 			);
 		});
+		it('finds rows among more positions than one query holds', async () => {
+			await upsert(workflowId, 'v1', [entry('node-a')]);
+			const missing = Array.from({ length: 1500 }, (_, i) => ({ workflowId, nodeId: `node-${i}` }));
+
+			const rows = await repository.findByPositions([...missing, { workflowId, nodeId: 'node-a' }]);
+
+			expect(rows.map((row) => row.nodeId)).toEqual(['node-a']);
+		});
 	});
 
 	describe('pageAfter', () => {
