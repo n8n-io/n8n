@@ -7,7 +7,12 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import type { RevisionWorkerData, RevisionWorkerResponse } from './GoogleSheetsTrigger.worker';
-import { sheetBinaryToArrayOfArrays } from './GoogleSheetsTrigger.xlsx';
+import {
+	countA1RangeCells,
+	sheetBinaryToArrayOfArrays,
+	trySheetBinaryToArrayOfArraysInline,
+	type InlineSheetParseResult,
+} from './GoogleSheetsTrigger.xlsx';
 import type { SheetDataRow, SheetRangeData } from './v2/helpers/GoogleSheets.types';
 import { apiRequest } from './v2/transport';
 
@@ -15,13 +20,33 @@ export { sheetBinaryToArrayOfArrays };
 
 export const BINARY_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // Parse small revisions inline to avoid worker startup overhead (~80-90 ms)
-// and single-slot queue contention for typical small sheets. Even maximally
-// compressed 128 KB exports parse in ~100 ms or less on the main thread.
+// and single-slot queue contention for typical small sheets. Inline parsing is
+// gated on compressed size, uncompressed ZIP size, and effective A1 cell count
+// so small exports with large grids or wide ranges still go to the worker.
 export const MAX_INLINE_REVISION_FILE_SIZE_BYTES = 128 * 1024;
+export const MAX_INLINE_REVISION_UNCOMPRESSED_BYTES = 1024 * 1024;
+export const MAX_INLINE_REVISION_CELLS = 50_000;
 // SheetJS expands compressed XLSX roughly 30-35x in V8 heap; 25 MB keeps
 // parsing safely within a 1 GB default worker heap (2 GB container) while
 // still covering ~100k x 30 sheets (~20-22 MB compressed).
 export const MAX_REVISION_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+// Bound retained revision buffers waiting for the single worker slot so many
+// concurrent large-sheet triggers cannot accumulate unbounded main-process memory.
+export const MAX_QUEUED_REVISION_BYTES = MAX_REVISION_FILE_SIZE_BYTES * 2;
+export const MAX_REVISION_WORKER_WAITERS = 16;
+
+// Only classify a queued worker timeout as `busy` when queue waiting consumed
+// more than half of the poll's budget; otherwise the sheet's own parse used
+// most of the budget and should surface `revisionTimeoutError`.
+const MIN_PARSE_BUDGET_SHARE_FOR_TIMEOUT_ERROR = 0.5;
+
+const ZIP_EOCD_SIGNATURE = 0x06054b50;
+const ZIP_CENTRAL_DIRECTORY_HEADER_SIGNATURE = 0x02014b50;
+const ZIP_EOCD_MIN_SIZE = 22;
+const ZIP_MAX_COMMENT_LENGTH = 65_535;
+const ZIP_CENTRAL_DIRECTORY_HEADER_MIN_SIZE = 46;
+const ZIP64_SENTINEL_16 = 0xffff;
+const ZIP64_SENTINEL_32 = 0xffffffff;
 
 type DiffData = Array<{
 	rowIndex: number;
@@ -124,6 +149,94 @@ function toTransferableRevisionBuffer(data: Buffer): ArrayBuffer {
 	return copy.buffer;
 }
 
+// Whitelist check for inline parsing: read the ZIP Central Directory to bound
+// total uncompressed XML bytes before calling XLSX.read on the main thread.
+// Any non-ZIP, ZIP64, or malformed buffer returns false and falls through to
+// the worker.
+function isZipWithinUncompressedLimit(data: Buffer, maxUncompressedBytes: number): boolean {
+	if (data.byteLength < ZIP_EOCD_MIN_SIZE) {
+		return false;
+	}
+
+	const minEocdOffset = Math.max(0, data.byteLength - ZIP_EOCD_MIN_SIZE - ZIP_MAX_COMMENT_LENGTH);
+	let eocdOffset = -1;
+	for (let offset = data.byteLength - ZIP_EOCD_MIN_SIZE; offset >= minEocdOffset; offset--) {
+		if (
+			data.readUInt32LE(offset) === ZIP_EOCD_SIGNATURE &&
+			offset + ZIP_EOCD_MIN_SIZE + data.readUInt16LE(offset + 20) === data.byteLength
+		) {
+			eocdOffset = offset;
+			break;
+		}
+	}
+	if (eocdOffset === -1) {
+		return false;
+	}
+
+	const diskNumber = data.readUInt16LE(eocdOffset + 4);
+	const centralDirDisk = data.readUInt16LE(eocdOffset + 6);
+	const entryCount = data.readUInt16LE(eocdOffset + 10);
+	const centralDirSize = data.readUInt32LE(eocdOffset + 12);
+	const centralDirOffset = data.readUInt32LE(eocdOffset + 16);
+
+	if (
+		diskNumber !== 0 ||
+		centralDirDisk !== 0 ||
+		entryCount === ZIP64_SENTINEL_16 ||
+		centralDirSize === ZIP64_SENTINEL_32 ||
+		centralDirOffset === ZIP64_SENTINEL_32 ||
+		centralDirOffset + centralDirSize > eocdOffset
+	) {
+		return false;
+	}
+
+	const centralDirEnd = centralDirOffset + centralDirSize;
+	let pos = centralDirOffset;
+	let totalUncompressed = 0;
+
+	for (let i = 0; i < entryCount; i++) {
+		if (pos + ZIP_CENTRAL_DIRECTORY_HEADER_MIN_SIZE > centralDirEnd) {
+			return false;
+		}
+		if (data.readUInt32LE(pos) !== ZIP_CENTRAL_DIRECTORY_HEADER_SIGNATURE) {
+			return false;
+		}
+
+		const uncompressedSize = data.readUInt32LE(pos + 24);
+		if (uncompressedSize === ZIP64_SENTINEL_32) {
+			return false;
+		}
+		totalUncompressed += uncompressedSize;
+		if (totalUncompressed > maxUncompressedBytes) {
+			return false;
+		}
+
+		const fileNameLength = data.readUInt16LE(pos + 28);
+		const extraFieldLength = data.readUInt16LE(pos + 30);
+		const commentLength = data.readUInt16LE(pos + 32);
+		pos +=
+			ZIP_CENTRAL_DIRECTORY_HEADER_MIN_SIZE + fileNameLength + extraFieldLength + commentLength;
+		if (pos > centralDirEnd) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+function canAttemptInlineRevisionParse(data: Buffer, range: string | undefined): boolean {
+	if (data.byteLength > MAX_INLINE_REVISION_FILE_SIZE_BYTES) {
+		return false;
+	}
+	if (range !== undefined) {
+		const rangeCells = countA1RangeCells(range);
+		if (rangeCells === undefined || rangeCells > MAX_INLINE_REVISION_CELLS) {
+			return false;
+		}
+	}
+	return isZipWithinUncompressedLimit(data, MAX_INLINE_REVISION_UNCOMPRESSED_BYTES);
+}
+
 export type RevisionParseResult =
 	| { status: 'parsed'; rows: string[][] }
 	| { status: 'missingSheet' }
@@ -131,25 +244,42 @@ export type RevisionParseResult =
 
 type SlotAcquisition = 'immediate' | 'queued' | 'busy';
 
+interface RevisionWorkerWaiter {
+	byteLength: number;
+	wake: () => void;
+}
+
 // Run at most one revision worker at a time across all trigger nodes so
 // concurrent polls on different sheets cannot stack unpacked SheetJS heaps
 // and trigger a container OOM kill.
 let revisionWorkerBusy = false;
-const revisionWorkerWaiters: Array<() => void> = [];
+let queuedRevisionBytes = 0;
+const revisionWorkerWaiters: RevisionWorkerWaiter[] = [];
 
 function releaseRevisionWorkerSlot(): void {
 	const next = revisionWorkerWaiters.shift();
 	if (next) {
-		next();
+		queuedRevisionBytes -= next.byteLength;
+		next.wake();
 	} else {
 		revisionWorkerBusy = false;
 	}
 }
 
-async function acquireRevisionWorkerSlot(deadline: number): Promise<SlotAcquisition> {
+async function acquireRevisionWorkerSlot(
+	deadline: number,
+	byteLength: number,
+): Promise<SlotAcquisition> {
 	if (!revisionWorkerBusy) {
 		revisionWorkerBusy = true;
 		return 'immediate';
+	}
+
+	if (
+		revisionWorkerWaiters.length >= MAX_REVISION_WORKER_WAITERS ||
+		queuedRevisionBytes + byteLength > MAX_QUEUED_REVISION_BYTES
+	) {
+		return 'busy';
 	}
 
 	const remainingMs = deadline - Date.now();
@@ -158,19 +288,24 @@ async function acquireRevisionWorkerSlot(deadline: number): Promise<SlotAcquisit
 	}
 
 	return await new Promise<SlotAcquisition>((resolve) => {
-		const wake = () => {
-			clearTimeout(waitTimer);
-			resolve('queued');
+		const waiter: RevisionWorkerWaiter = {
+			byteLength,
+			wake: () => {
+				clearTimeout(waitTimer);
+				resolve('queued');
+			},
 		};
 		const waitTimer = setTimeout(() => {
-			const idx = revisionWorkerWaiters.indexOf(wake);
+			const idx = revisionWorkerWaiters.indexOf(waiter);
 			if (idx !== -1) {
 				revisionWorkerWaiters.splice(idx, 1);
+				queuedRevisionBytes -= waiter.byteLength;
 			}
 			resolve('busy');
 		}, remainingMs);
 
-		revisionWorkerWaiters.push(wake);
+		queuedRevisionBytes += byteLength;
+		revisionWorkerWaiters.push(waiter);
 	});
 }
 
@@ -190,10 +325,15 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		throw revisionTimeoutError(node);
 	}
 
-	if (data.byteLength <= MAX_INLINE_REVISION_FILE_SIZE_BYTES) {
+	if (canAttemptInlineRevisionParse(data, range)) {
+		let inlineResult: InlineSheetParseResult;
 		try {
-			const rows = sheetBinaryToArrayOfArrays(data, sheetName, range);
-			return rows === undefined ? { status: 'missingSheet' } : { status: 'parsed', rows };
+			inlineResult = trySheetBinaryToArrayOfArraysInline(
+				data,
+				sheetName,
+				range,
+				MAX_INLINE_REVISION_CELLS,
+			);
 		} catch (error: unknown) {
 			const message = error instanceof Error ? error.message : String(error);
 			throw new NodeOperationError(
@@ -201,10 +341,13 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 				`Failed to parse previous spreadsheet revision: ${message}`,
 			);
 		}
+		if (inlineResult.status !== 'tooManyCells') {
+			return inlineResult;
+		}
 	}
 
 	const deadline = Date.now() + budgetMs;
-	const slot = await acquireRevisionWorkerSlot(deadline);
+	const slot = await acquireRevisionWorkerSlot(deadline, data.byteLength);
 	if (slot === 'busy') {
 		return { status: 'busy' };
 	}
@@ -246,10 +389,14 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 				reject(error);
 			};
 
+			const queueStarved =
+				slot === 'queued' &&
+				remainingBudgetMs < budgetMs * MIN_PARSE_BUDGET_SHARE_FOR_TIMEOUT_ERROR;
+
 			timer = setTimeout(() => {
-				if (slot === 'queued') {
-					// Part of this poll's budget went to waiting behind another trigger's
-					// parse, so defer instead of blaming this sheet's size.
+				if (queueStarved) {
+					// Waiting behind another trigger consumed most of this poll's budget,
+					// so defer instead of blaming this sheet's size.
 					finishResolve({ status: 'busy' });
 					return;
 				}

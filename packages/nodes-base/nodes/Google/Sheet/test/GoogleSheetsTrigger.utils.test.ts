@@ -1,12 +1,15 @@
 import * as XLSX from '@e965/xlsx';
 import type { INode, IPollFunctions } from 'n8n-workflow';
 import { NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+import { EventEmitter } from 'node:events';
+import type { Worker as NodeWorker, WorkerOptions } from 'node:worker_threads';
 import { mock } from 'vitest-mock-extended';
 
 import type { Mock } from 'vitest';
 import {
 	BINARY_MIME_TYPE,
 	MAX_INLINE_REVISION_FILE_SIZE_BYTES,
+	MAX_REVISION_FILE_SIZE_BYTES,
 	arrayOfArraysToJson,
 	compareRevisions,
 	getRevisionFile,
@@ -14,6 +17,30 @@ import {
 	sheetBinaryToArrayOfArraysInWorker,
 } from '../GoogleSheetsTrigger.utils';
 import { apiRequest } from '../v2/transport';
+
+const { workerFactory } = vi.hoisted(() => ({
+	workerFactory: {
+		create: undefined as
+			| ((filename: string | URL, options?: WorkerOptions) => NodeWorker)
+			| undefined,
+	},
+}));
+
+vi.mock('node:worker_threads', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('node:worker_threads')>();
+	class DelegatingWorker {
+		constructor(filename: string | URL, options?: WorkerOptions) {
+			if (workerFactory.create) {
+				return workerFactory.create(filename, options);
+			}
+			return new actual.Worker(filename, options);
+		}
+	}
+	return {
+		...actual,
+		Worker: DelegatingWorker,
+	};
+});
 
 vi.mock('../v2/transport', () => ({
 	apiRequest: {
@@ -28,8 +55,18 @@ vi.mock('@e965/xlsx', () => ({
 	},
 }));
 
+class FakeRevisionWorker extends EventEmitter {
+	readonly terminate = vi.fn().mockResolvedValue(0);
+
+	constructor(readonly options?: WorkerOptions) {
+		super();
+	}
+}
+
 describe('GoogleSheetsTrigger.utils', () => {
 	afterEach(() => {
+		workerFactory.create = undefined;
+		vi.useRealTimers();
 		vi.clearAllMocks();
 	});
 
@@ -316,6 +353,13 @@ describe('GoogleSheetsTrigger.utils', () => {
 			);
 			expect(missingResult).toEqual({ status: 'missingSheet' });
 
+			(XLSX.read as Mock).mockImplementationOnce(() => {
+				throw new Error('Corrupt worksheet XML');
+			});
+			await expect(
+				sheetBinaryToArrayOfArraysInWorker(node, smallRaw, 'Sheet1', undefined, 5_000),
+			).rejects.toThrow('Failed to parse previous spreadsheet revision: Corrupt worksheet XML');
+
 			const truncatedZip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
 			await expect(
 				sheetBinaryToArrayOfArraysInWorker(node, truncatedZip, 'Sheet1', undefined, 5_000),
@@ -564,70 +608,364 @@ describe('GoogleSheetsTrigger.utils', () => {
 			});
 		}, 15_000);
 
-		it('should return busy when a queued parse wakes up with remaining budget and times out in its worker', async () => {
-			const firstBuffer = toStandaloneBuffer(
-				await buildWorkerWorkbookBuffer([
-					['Name', 'Age'],
-					['Ada', 36],
-				]),
-			);
-			const slowRows: Array<Array<string | number>> = [
-				Array.from({ length: 20 }, (_, col) => `col_${col}`),
-			];
-			for (let row = 1; row <= 45_000; row++) {
-				slowRows.push(Array.from({ length: 20 }, (_, col) => row * 100 + col));
-			}
-			const queuedSlowBuffer = toStandaloneBuffer(await buildWorkbookBuffer(slowRows));
-			const afterBuffer = toStandaloneBuffer(
-				await buildWorkerWorkbookBuffer([
-					['Name', 'Age'],
-					['Linus', 55],
-				]),
-			);
+		it('should route small exports with a large sheet dimension to the worker instead of running sheet_to_json inline', async () => {
+			const realXlsx = await vi.importActual<typeof import('@e965/xlsx')>('@e965/xlsx');
+			(XLSX.read as Mock).mockImplementation(realXlsx.read);
+			(XLSX.utils.sheet_to_json as Mock).mockImplementation(realXlsx.utils.sheet_to_json);
 
-			const firstParse = sheetBinaryToArrayOfArraysInWorker(
-				node,
-				firstBuffer,
-				'Sheet1',
-				undefined,
-				15_000,
-			);
-			const queuedParse = sheetBinaryToArrayOfArraysInWorker(
-				node,
-				queuedSlowBuffer,
-				'Sheet1',
-				undefined,
-				700,
-			);
+			const worksheet = realXlsx.utils.aoa_to_sheet([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			worksheet['!ref'] = 'A1:Z3000';
+			const workbook = realXlsx.utils.book_new();
+			realXlsx.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
+			const raw = realXlsx.write(workbook, {
+				type: 'buffer',
+				bookType: 'xlsx',
+				compression: true,
+			}) as Buffer;
+			expect(raw.byteLength).toBeLessThanOrEqual(MAX_INLINE_REVISION_FILE_SIZE_BYTES);
 
-			const [parsedFirst, queuedResult] = await Promise.all([firstParse, queuedParse]);
-			expect(parsedFirst).toEqual({
-				status: 'parsed',
-				rows: [
-					['Name', 'Age'],
-					['Ada', 36],
-				],
-			});
-			expect(queuedResult).toEqual({ status: 'busy' });
-			// Confirm the queued call actually acquired the slot and transferred its buffer.
-			expect(queuedSlowBuffer.byteLength).toBe(0);
-
-			// Confirm the worker slot is cleanly released after terminating the queued worker.
-			const afterResult = await sheetBinaryToArrayOfArraysInWorker(
+			const standalone = toStandaloneBuffer(raw);
+			const result = await sheetBinaryToArrayOfArraysInWorker(
 				node,
-				afterBuffer,
+				standalone,
 				'Sheet1',
 				undefined,
 				5_000,
 			);
-			expect(afterResult).toEqual({
+
+			expect(result).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age', ...Array<string>(24).fill('')],
+					['Ada', 36, ...Array<string>(24).fill('')],
+				],
+			});
+			expect(XLSX.utils.sheet_to_json).not.toHaveBeenCalled();
+			expect(standalone.byteLength).toBe(0);
+		});
+
+		it.each(['A1:Z200000', 'A:Z'])(
+			'should route small exports with large or open-ended A1 range %s directly to the worker',
+			async (range) => {
+				const raw = await buildWorkbookBuffer([
+					['Name', 'Age'],
+					['Ada', 36],
+				]);
+				expect(raw.byteLength).toBeLessThanOrEqual(MAX_INLINE_REVISION_FILE_SIZE_BYTES);
+
+				const createdWorkers: FakeRevisionWorker[] = [];
+				workerFactory.create = (_filename, options) => {
+					const fake = new FakeRevisionWorker(options);
+					createdWorkers.push(fake);
+					return fake as unknown as NodeWorker;
+				};
+
+				const parsePromise = sheetBinaryToArrayOfArraysInWorker(node, raw, 'Sheet1', range, 5_000);
+				await Promise.resolve();
+
+				expect(createdWorkers).toHaveLength(1);
+				expect(XLSX.read).not.toHaveBeenCalled();
+				expect(XLSX.utils.sheet_to_json).not.toHaveBeenCalled();
+
+				createdWorkers[0].emit('message', {
+					ok: true,
+					rows: [
+						['Name', 'Age'],
+						['Ada', 36],
+					],
+				});
+
+				await expect(parsePromise).resolves.toEqual({
+					status: 'parsed',
+					rows: [
+						['Name', 'Age'],
+						['Ada', 36],
+					],
+				});
+				await new Promise((resolve) => setImmediate(resolve));
+			},
+		);
+
+		it('should route small exports whose ZIP uncompressed size exceeds the inline cap directly to the worker', async () => {
+			const raw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			expect(raw.byteLength).toBeLessThanOrEqual(MAX_INLINE_REVISION_FILE_SIZE_BYTES);
+
+			// Patch the first Central Directory entry's uncompressed size above 1 MB.
+			const patched = Buffer.from(raw);
+			const cdOffset = patched.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+			expect(cdOffset).toBeGreaterThan(0);
+			patched.writeUInt32LE(2 * 1024 * 1024, cdOffset + 24);
+
+			const createdWorkers: FakeRevisionWorker[] = [];
+			workerFactory.create = (_filename, options) => {
+				const fake = new FakeRevisionWorker(options);
+				createdWorkers.push(fake);
+				return fake as unknown as NodeWorker;
+			};
+
+			const parsePromise = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				patched,
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			await Promise.resolve();
+
+			expect(createdWorkers).toHaveLength(1);
+			expect(XLSX.read).not.toHaveBeenCalled();
+
+			createdWorkers[0].emit('message', { ok: true, rows: [['Name'], ['Ada']] });
+			await expect(parsePromise).resolves.toEqual({ status: 'parsed', rows: [['Name'], ['Ada']] });
+			await new Promise((resolve) => setImmediate(resolve));
+		});
+
+		it('should return busy when a queued parse waits more than half its budget before timing out in its worker', async () => {
+			vi.useFakeTimers();
+			const createdWorkers: FakeRevisionWorker[] = [];
+			workerFactory.create = (_filename, options) => {
+				const fake = new FakeRevisionWorker(options);
+				createdWorkers.push(fake);
+				return fake as unknown as NodeWorker;
+			};
+
+			const workerBuffer = () => Buffer.alloc(MAX_INLINE_REVISION_FILE_SIZE_BYTES + 1);
+
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+			const queuedParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				1_000,
+			);
+
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(1);
+
+			// Queue wait consumes 600 ms (> 50% of 1000 ms budget).
+			await vi.advanceTimersByTimeAsync(600);
+			createdWorkers[0].emit('message', {
+				ok: true,
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
+			await expect(firstParse).resolves.toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
+
+			// Wait for terminate().finally(releaseRevisionWorkerSlot) to hand off the slot.
+			await vi.advanceTimersByTimeAsync(0);
+			expect(createdWorkers).toHaveLength(2);
+
+			// Remaining 400 ms expires in the worker.
+			await vi.advanceTimersByTimeAsync(400);
+			await expect(queuedParse).resolves.toEqual({ status: 'busy' });
+			expect(createdWorkers[1].terminate).toHaveBeenCalledTimes(1);
+
+			// Confirm the worker slot is cleanly released after terminating the queued worker.
+			await vi.advanceTimersByTimeAsync(0);
+			const afterParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(3);
+			createdWorkers[2].emit('message', {
+				ok: true,
+				rows: [
+					['Name', 'Age'],
+					['Linus', 55],
+				],
+			});
+			await expect(afterParse).resolves.toEqual({
 				status: 'parsed',
 				rows: [
 					['Name', 'Age'],
 					['Linus', 55],
 				],
 			});
-		}, 20_000);
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		it('should throw a timeout error when a queued parse waits less than half its budget before timing out in its worker', async () => {
+			vi.useFakeTimers();
+			const createdWorkers: FakeRevisionWorker[] = [];
+			workerFactory.create = (_filename, options) => {
+				const fake = new FakeRevisionWorker(options);
+				createdWorkers.push(fake);
+				return fake as unknown as NodeWorker;
+			};
+
+			const workerBuffer = () => Buffer.alloc(MAX_INLINE_REVISION_FILE_SIZE_BYTES + 1);
+
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+			const queuedParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				1_000,
+			);
+			// Attach rejection handler eagerly to avoid unhandledRejection while advancing fake timers.
+			const queuedOutcome = queuedParse.then(
+				(value) => ({ ok: true as const, value }),
+				(error: unknown) => ({ ok: false as const, error }),
+			);
+
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(1);
+
+			// Short queue wait (200 ms of 1000 ms budget); the parse itself gets 800 ms (80%).
+			await vi.advanceTimersByTimeAsync(200);
+			createdWorkers[0].emit('message', { ok: true, rows: [['Name'], ['Ada']] });
+			await expect(firstParse).resolves.toEqual({ status: 'parsed', rows: [['Name'], ['Ada']] });
+
+			await vi.advanceTimersByTimeAsync(0);
+			expect(createdWorkers).toHaveLength(2);
+
+			// Remaining 800 ms expires in the worker -> real timeout error, not silent busy.
+			await vi.advanceTimersByTimeAsync(800);
+			const result = await queuedOutcome;
+			expect(result.ok).toBe(false);
+			if (!result.ok) {
+				expect(result.error).toBeInstanceOf(NodeOperationError);
+				expect(result.error).toMatchObject({
+					message: 'Timed out while processing previous spreadsheet revision',
+				});
+			}
+			expect(createdWorkers[1].terminate).toHaveBeenCalledTimes(1);
+
+			// Confirm the worker slot is cleanly released after the timeout error.
+			await vi.advanceTimersByTimeAsync(0);
+			const afterParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(3);
+			createdWorkers[2].emit('message', { ok: true, rows: [['Name'], ['Linus']] });
+			await expect(afterParse).resolves.toEqual({
+				status: 'parsed',
+				rows: [['Name'], ['Linus']],
+			});
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		it('should return busy immediately when the worker queue reaches its retained-byte limit and reclaim bytes on timeout', async () => {
+			vi.useFakeTimers();
+			const createdWorkers: FakeRevisionWorker[] = [];
+			workerFactory.create = (_filename, options) => {
+				const fake = new FakeRevisionWorker(options);
+				createdWorkers.push(fake);
+				return fake as unknown as NodeWorker;
+			};
+
+			const largeRevisionSize = MAX_REVISION_FILE_SIZE_BYTES - 1024;
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				Buffer.alloc(largeRevisionSize),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+			const queuedFirst = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				Buffer.alloc(largeRevisionSize),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+			const queuedExpiring = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				Buffer.alloc(largeRevisionSize),
+				'Sheet1',
+				undefined,
+				500,
+			);
+
+			// Two ~25 MB queued buffers already approach the 50 MB queue cap; a third must return busy immediately.
+			const overflowResult = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				Buffer.alloc(largeRevisionSize),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+			expect(overflowResult).toEqual({ status: 'busy' });
+			expect(createdWorkers).toHaveLength(1);
+
+			// When the second queued waiter expires, its retained bytes must be released so a replacement can queue.
+			await vi.advanceTimersByTimeAsync(500);
+			await expect(queuedExpiring).resolves.toEqual({ status: 'busy' });
+
+			const queuedReplacement = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				Buffer.alloc(largeRevisionSize),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+
+			// Drain active + queued parses and verify queued bytes accounting resets cleanly.
+			createdWorkers[0].emit('message', { ok: true, rows: [['1']] });
+			await expect(firstParse).resolves.toEqual({ status: 'parsed', rows: [['1']] });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(createdWorkers).toHaveLength(2);
+
+			createdWorkers[1].emit('message', { ok: true, rows: [['2']] });
+			await expect(queuedFirst).resolves.toEqual({ status: 'parsed', rows: [['2']] });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(createdWorkers).toHaveLength(3);
+
+			createdWorkers[2].emit('message', { ok: true, rows: [['3']] });
+			await expect(queuedReplacement).resolves.toEqual({ status: 'parsed', rows: [['3']] });
+			await vi.advanceTimersByTimeAsync(0);
+
+			// After draining, another large parse runs normally.
+			const afterParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				Buffer.alloc(largeRevisionSize),
+				'Sheet1',
+				undefined,
+				10_000,
+			);
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(4);
+			createdWorkers[3].emit('message', { ok: true, rows: [['4']] });
+			await expect(afterParse).resolves.toEqual({ status: 'parsed', rows: [['4']] });
+			await vi.advanceTimersByTimeAsync(0);
+		});
 	});
 
 	describe('arrayOfArraysToJson', () => {
