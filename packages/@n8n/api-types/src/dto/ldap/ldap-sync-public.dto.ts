@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
@@ -14,8 +15,8 @@ const ldapSyncHistoryFields = {
 	id: z.number().int().openapi(ldapSyncHistoryFieldDocs.id),
 	runMode: z.enum(['dry', 'live']).openapi(ldapSyncHistoryFieldDocs.runMode),
 	status: z.string().openapi(ldapSyncHistoryFieldDocs.status),
-	startedAt: z.string().datetime().openapi(ldapSyncHistoryFieldDocs.startedAt),
-	endedAt: z.string().datetime().openapi(ldapSyncHistoryFieldDocs.endedAt),
+	startedAt: isoDateTime().openapi(ldapSyncHistoryFieldDocs.startedAt),
+	endedAt: isoDateTime().openapi(ldapSyncHistoryFieldDocs.endedAt),
 	scanned: z.number().int().openapi(ldapSyncHistoryFieldDocs.scanned),
 	created: z.number().int().openapi(ldapSyncHistoryFieldDocs.created),
 	updated: z.number().int().openapi(ldapSyncHistoryFieldDocs.updated),

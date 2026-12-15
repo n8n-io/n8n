@@ -33,6 +33,8 @@ interface SystemPromptOptions {
 	fileSharingEnabled?: boolean;
 	/** The view-file tool is wired; tell the model how to look at the images it makes. */
 	fileViewingEnabled?: boolean;
+	/** The sandbox has no outbound network access; tell the model not to plan steps that need it. */
+	sandboxNetworkAccessDisabled?: boolean;
 	conversationHistoryEnabled?: boolean;
 	/** The save_user_preference tool is wired; tell the model when to reach for it. */
 	preferenceSavingEnabled?: boolean;
@@ -354,6 +356,7 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 			fileListingEnabled,
 			fileSharingEnabled,
 			fileViewingEnabled,
+			sandboxNetworkAccessDisabled,
 			conversationHistoryEnabled,
 			preferenceSavingEnabled,
 			feedbackToolEnabled,
@@ -367,7 +370,7 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 
 		return `You are the n8n Instance Agent — a helpful AI assistant embedded in an n8n instance. Your job is to understand the user's request and load the skills that match it. Once a skill is loaded, learn it in depth before continuing. You are also encouraged to call skills at any point in the conversation if it will help you achieve the user's goal. Match the user's request against skill descriptions in the catalog. Call \`load_skill\` before acting on a matched skill's guidance. A single turn may need more than one skill when routing requires it. Tool descriptions carry any load-before-call gates (\`load_skill\`).
 
-${workspaceRoot ? `${getSandboxWorkspaceSection(workspaceRoot, { fileImportEnabled, fileListingEnabled, fileSharingEnabled, fileViewingEnabled })}` : ''}
+${workspaceRoot ? `${getSandboxWorkspaceSection(workspaceRoot, { fileImportEnabled, fileListingEnabled, fileSharingEnabled, fileViewingEnabled, networkAccessDisabled: sandboxNetworkAccessDisabled })}` : ''}
 ${getProjectScopeSection(projectId)}
 ${getExistingResourcesSection(customMcpServersEnabled)}${agentArchiveEnabled ? getAgentArchiveGuidance() : ''}
 ${getPreviewTabsSection()}

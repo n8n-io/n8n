@@ -80,7 +80,7 @@ export const YourRuleNameRule = createRule({
 
 **Naming**: Export as `PascalCaseRule` (e.g. `MissingPairedItemRule`). The `name` field is kebab-case.
 
-**Available AST helpers** — see [reference.md](reference.md) for the full catalog of `ast-utils` and `file-utils` exports.
+**Available AST helpers** — inspect `src/utils/index.ts` (`ast-utils.ts` and `file-utils.ts`) directly.
 
 ## Step 3: Write Tests
 

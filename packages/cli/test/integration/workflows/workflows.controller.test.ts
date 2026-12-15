@@ -4565,7 +4565,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect(response.body.path).toContain('versionId');
-		expect(response.body.message).toContain('Required');
+		expect(response.body.message).toContain('expected string, received undefined');
 	});
 
 	test('should return 404 when workflow does not exist', async () => {

@@ -49,7 +49,7 @@ import {
 	preferenceUserName,
 } from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
-import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncFlag';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
 import { parseScope } from '@/features/settings/context/skills.utils';
 import {
 	skillNavigationQuery,

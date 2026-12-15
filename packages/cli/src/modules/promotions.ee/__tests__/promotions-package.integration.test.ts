@@ -116,6 +116,7 @@ import {
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, initCredentialsTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -166,6 +167,7 @@ mockInstance(ActiveWorkflowManager);
 
 let providerRepository: PromotionProviderRepository;
 let environmentRepository: PromotionEnvironmentRepository;
+const environmentRows = () => Container.get(DataSource).getRepository(PromotionEnvironment);
 let linkRepository: PromotionEnvironmentProjectRepository;
 let projectRepository: ProjectRepository;
 let projectService: ProjectService;
@@ -209,7 +211,7 @@ beforeEach(async () => {
 	// Delete children before parents to satisfy the foreign keys.
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository.delete({});
-	await environmentRepository.delete({});
+	await environmentRows().delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
@@ -343,16 +345,22 @@ async function createInstanceEnvironments(
 		providerId: provider.id,
 		remote: { schemaVersion: 1 as const, remoteUrl },
 	};
-	const apply = await environmentRepository.insertEnvironment({
-		...fields,
-		direction: 'apply',
-		settings: { schemaVersion: 1, branchName: branches.apply },
-	});
-	const promote = await environmentRepository.insertEnvironment({
-		...fields,
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: branches.promote, createBranchOnPromotion },
-	});
+	const apply = await environmentRepository.insertEnvironment(
+		{
+			...fields,
+			direction: 'apply',
+			settings: { schemaVersion: 1, branchName: branches.apply },
+		},
+		{},
+	);
+	const promote = await environmentRepository.insertEnvironment(
+		{
+			...fields,
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: branches.promote, createBranchOnPromotion },
+		},
+		{},
+	);
 	return { apply, promote };
 }
 
@@ -1086,7 +1094,7 @@ describe('Promote and Apply', () => {
 			mock<InstanceSettings>({ n8nFolder: path.join(testRoot, 'instance') }),
 		);
 		await expect(reloadedDirectory.readDescriptor(environmentId)).resolves.toBeNull();
-		await environmentRepository.update(environmentId, {
+		await environmentRows().update(environmentId, {
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 		});
 		// No Connect: the next Promote replaces the untrusted checkout by itself.
@@ -6238,7 +6246,7 @@ describe('Promote from a clean checkout', () => {
 		expect(refusedCommit).toMatch(/^[0-9a-f]{40}$/);
 		expect((await remoteGit.raw(['for-each-ref', 'refs/heads/n8n-promotion/'])).trim()).toBe('');
 
-		await environmentRepository.update(environments.promote.id, {
+		await environmentRows().update(environments.promote.id, {
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 		});
 		const result = await service.promote(environments.promote.id, owner, {
@@ -6574,14 +6582,21 @@ describe('Promotion base branch listing', () => {
 			},
 		]);
 
-		const projectPromote = await environmentRepository.insertEnvironment({
-			name: 'Project production',
-			scope: 'projects',
-			providerId: instance.promote.providerId,
-			remote: { schemaVersion: 1, remoteUrl: remote.bareDir },
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
-		});
+		const projectPromote = await environmentRepository.insertEnvironment(
+			{
+				name: 'Project production',
+				scope: 'projects',
+				providerId: instance.promote.providerId,
+				remote: { schemaVersion: 1, remoteUrl: remote.bareDir },
+				direction: 'promote',
+				settings: {
+					schemaVersion: 1,
+					baseBranchName: 'production',
+					createBranchOnPromotion: false,
+				},
+			},
+			{},
+		);
 		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 		onTestFinished(() => {
 			vi.unstubAllEnvs();
@@ -6780,7 +6795,7 @@ describe('Promotion base branch listing', () => {
 		await remote.git.add(['--all']);
 		await remote.git.commit('Export production project');
 		await remote.git.push('origin', 'production');
-		await environmentRepository.update(environments.promote.id, {
+		await environmentRows().update(environments.promote.id, {
 			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
 		});
 
