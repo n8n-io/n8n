@@ -457,6 +457,9 @@ function onToggle(resource: PromotionResource) {
 }
 
 .text {
+	/* About the width of "…": too narrow for a letter before it. */
+	--preview-tree--path-min: 1.2em;
+
 	display: flex;
 	align-items: baseline;
 	gap: var(--spacing--3xs);
@@ -470,8 +473,20 @@ function onToggle(resource: PromotionResource) {
 	white-space: nowrap;
 }
 
+/* The path gives way first, down to a lone "…". Only then does the name shrink: it keeps its full
+   width, but leaves room for that "…". */
 .path {
-	flex-shrink: 1;
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.label {
+	flex: 0 0 auto;
+	max-width: 100%;
+}
+
+.path + .label {
+	max-width: calc(100% - var(--preview-tree--path-min) - var(--spacing--3xs));
 }
 
 /* The checkbox mutes its own label when disabled. The name and its icon are a separate button, so they need the same token. */
