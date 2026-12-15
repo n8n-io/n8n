@@ -401,6 +401,10 @@ export class InstanceAiPage extends BasePage {
 		return this.getPreviewCanvas().locator('[data-test-id="canvas-node"]');
 	}
 
+	getPreviewCanvasStickies(): Locator {
+		return this.getPreviewCanvas().getByTestId('sticky');
+	}
+
 	getPreviewRunningNodes(): Locator {
 		return this.getPreviewCanvas().locator(
 			'[data-test-id="canvas-node"].running, [data-test-id="canvas-node"].waiting',

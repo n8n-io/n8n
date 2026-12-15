@@ -89,6 +89,8 @@ test.describe(
 				const canvasNodesBehind = n8n.instanceAi.getPreviewCanvasNodes();
 				const nodeCountBefore = await canvasNodesBehind.count();
 				expect(nodeCountBefore).toBeGreaterThan(0);
+				const stickiesBehind = n8n.instanceAi.getPreviewCanvasStickies();
+				const stickyCountBefore = await stickiesBehind.count();
 
 				await n8n.instanceAi.getExecutionsMenuButton().click();
 				await n8n.instanceAi.getExecutionsMenuItems().first().click();
@@ -113,6 +115,7 @@ test.describe(
 				await expect(dialog).toBeHidden();
 
 				await expect(canvasNodesBehind).toHaveCount(nodeCountBefore);
+				await expect(stickiesBehind).toHaveCount(stickyCountBefore);
 			},
 		);
 	},
