@@ -132,7 +132,7 @@ export class SubAgentBackgroundRunner {
 		const expected: ExpectedBackgroundJobState = { status: 'running' };
 		this.jobService.registerAbortController(jobId, abortController);
 		void this.dispatch(jobId, abortController, expected, async () => {
-			const job = await this.jobRepository.findById(jobId);
+			const job = await this.jobRepository.findById(jobId, {});
 			if (job?.status !== 'running') {
 				abortController.abort();
 				abortController.signal.throwIfAborted();
@@ -264,7 +264,7 @@ export class SubAgentBackgroundRunner {
 						budgetForwarded: true,
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.
-							const currentJob = await this.jobRepository.findById(job.id);
+							const currentJob = await this.jobRepository.findById(job.id, {});
 							const currentSuspension =
 								currentJob?.status === 'suspended' &&
 								!currentJob.pauseRequestId &&
@@ -328,6 +328,7 @@ export class SubAgentBackgroundRunner {
 					'suspended',
 					openSuspension.expiresAt,
 					reservationTimeoutAt,
+					{},
 				))
 			) {
 				throw new UserError('This background task has already resumed');
@@ -383,7 +384,7 @@ export class SubAgentBackgroundRunner {
 						budgetForwarded: true,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						beforeResume: async () => {
-							const current = await this.jobRepository.findById(job.id);
+							const current = await this.jobRepository.findById(job.id, {});
 							if (
 								current?.status !== 'suspended' ||
 								current.pauseRequestId !== pauseRequestId ||
@@ -402,6 +403,7 @@ export class SubAgentBackgroundRunner {
 									'running',
 									timeoutAt,
 									reservationTimeoutAt,
+									{},
 								))
 							) {
 								throw new UserError('This background task has already ended');

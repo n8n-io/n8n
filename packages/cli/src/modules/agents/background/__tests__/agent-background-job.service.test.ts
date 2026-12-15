@@ -182,7 +182,12 @@ describe('markMailConsumed', () => {
 			expect(count).toBe(active ? 0 : 1);
 			if (active) expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 			else
-				expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+				expect(jobRepository.markMailConsumed).toHaveBeenCalledWith(
+					'thread-1',
+					['job-1'],
+					false,
+					{},
+				);
 		},
 	);
 });
@@ -201,6 +206,7 @@ describe('user pause', () => {
 				'draft-chat:user-1',
 				'stop-1',
 				jobIds,
+				{},
 			);
 			expect(jobRepository.requestPauseForActiveJobs).not.toHaveBeenCalled();
 		},
@@ -292,6 +298,7 @@ describe('user pause', () => {
 				job.id,
 				expect.objectContaining({ status: status === 'success' ? 'completed' : 'failed' }),
 				undefined,
+				{},
 			);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		},
@@ -598,6 +605,7 @@ describe('user pause', () => {
 				[paused.id],
 				expect.any(Date),
 				MAX_RUNNING_JOBS_PER_THREAD,
+				{},
 			);
 		} else {
 			expect(jobRepository.reservePausedGroup).not.toHaveBeenCalled();
@@ -766,10 +774,12 @@ describe('background task notifications', () => {
 			Container.set(ExecutionService, executions);
 
 			if (stopSession) await service.cancelForSession(job.parentAgentId, 'thread-1');
-			else
+			else {
 				await expect(service.cancelFromTool('thread-1', job.id, { id, source })).resolves.toBe(
 					expected,
 				);
+				expect(jobRepository.findByParentThread).toHaveBeenCalledWith('thread-1', [job.id], {});
+			}
 			expect(executions.stop).toHaveBeenCalledTimes(
 				stopSession === 'foreground' || (!stopSession && expected === 'cancelled') ? 1 : 0,
 			);
@@ -781,7 +791,7 @@ describe('background task notifications', () => {
 					job.parentAgentId,
 					{ allowConcurrentTurn: true },
 				);
-				expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1');
+				expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1', {});
 				if (!stopSession) {
 					expect(checkpointStorage.cancelSuspended.mock.invocationCallOrder[0]).toBeLessThan(
 						executions.stop.mock.invocationCallOrder[0],
@@ -840,6 +850,7 @@ describe('registerSubAgentJob', () => {
 			'job-1',
 			{ status: 'cancelled' },
 			undefined,
+			{},
 		);
 	});
 
@@ -866,6 +877,7 @@ describe('registerSubAgentJob', () => {
 				'job-1',
 				{ status: 'cancelled' },
 				undefined,
+				{},
 			);
 			if (byUser) {
 				expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
@@ -923,6 +935,7 @@ describe('registerSubAgentJob', () => {
 					'job-1',
 					{ status: 'cancelled' },
 					undefined,
+					{},
 				);
 			} else expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
 
@@ -1085,6 +1098,7 @@ describe('listForThread', () => {
 			'job-1',
 			expect.objectContaining({ status: 'failed' }),
 			expect.objectContaining({ status: 'running', timeoutAt: expect.any(Date) }),
+			{},
 		);
 		expect(jobs[0].status).toBe('failed');
 	});
@@ -1144,7 +1158,7 @@ describe('listCurrentGroupForThread', () => {
 				expect.objectContaining({ id: finished.id }),
 				expect.objectContaining({ id: running.id }),
 			]);
-			expect(list).toHaveBeenCalledWith('agent-1', 'thread-1');
+			expect(list).toHaveBeenCalledWith('agent-1', 'thread-1', {});
 			const terminal = { ...running, status, settledAt: new Date(4000) };
 			list.mockResolvedValue([finished, terminal]);
 			expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([
@@ -1274,6 +1288,7 @@ describe('open suspension', () => {
 			deadline,
 			'child-run',
 			'state',
+			{},
 		);
 	});
 
@@ -1305,6 +1320,7 @@ describe('open suspension', () => {
 			'job-1',
 			{ status: 'failed', error },
 			{ status: 'suspended', timeoutAt: job.timeoutAt },
+			{},
 		);
 	});
 
@@ -1345,6 +1361,7 @@ describe('open suspension', () => {
 			expect.any(String),
 			'child-run',
 			'state',
+			{},
 		);
 		expect(jobRepository.suspendIfRunning).not.toHaveBeenCalled();
 	});
@@ -1440,7 +1457,7 @@ describe('cancel', () => {
 		else await service.cancelForSession('agent-1', 'thread-1');
 
 		expect(executionService.stop).toHaveBeenCalledExactlyOnceWith('exec-1', ['workflow-1']);
-		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledExactlyOnceWith('exec-1', {});
 		expect(
 			jobRepository.settleIfActive.mock.calls.map(([id, settlement]) => [id, settlement.status]),
 		).toEqual(
@@ -1517,8 +1534,9 @@ describe('cancel', () => {
 			'job-1',
 			{ status: 'cancelled' },
 			undefined,
+			{},
 		);
-		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		expect(controller.signal.aborted).toBe(true);
 		expect(resumedController.signal.aborted).toBe(true);
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
@@ -1549,7 +1567,7 @@ describe('cancel', () => {
 			service.registerAbortController('job-1', controller);
 
 			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('cancelled');
-			expect(jobRepository.findByParentThread).toHaveBeenCalledWith('thread-1', ['job-1']);
+			expect(jobRepository.findByParentThread).toHaveBeenCalledWith('thread-1', ['job-1'], {});
 			expect(controller.signal.aborted).toBe(true);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 			expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
@@ -1672,6 +1690,7 @@ describe('cancel', () => {
 			'job-1',
 			{ status: 'cancelled' },
 			undefined,
+			{},
 		);
 		expect(controller.signal.aborted).toBe(false);
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
@@ -1724,6 +1743,7 @@ describe('reconcile', () => {
 			'job-1',
 			expect.objectContaining({ status: 'failed', error: expect.stringContaining('Timed out') }),
 			expect.objectContaining({ status: 'running', timeoutAt: expect.any(Date) }),
+			{},
 		);
 	});
 
@@ -1746,22 +1766,27 @@ describe('reconcile', () => {
 			'job-2',
 			expect.objectContaining({ status: 'failed' }),
 			expect.objectContaining({ status: 'running', timeoutAt: expect.any(Date) }),
+			{},
 		);
 	});
 
 	it('fails orphaned sub-agent jobs whose child run errored', async () => {
 		const { service, jobRepository, executionRepository } = setup();
-		jobRepository.findRunningJobs.mockResolvedValue([makeJob()]);
+		jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+			kind === 'subagent' ? [makeJob()] : [],
+		);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 			new Map([['child-thread-1', { status: 'error', timeline: null }]]),
 		);
 
 		await service.reconcile();
 
+		expect(jobRepository.findRunningJobs).toHaveBeenCalledWith('subagent', {});
 		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
 			'job-1',
 			expect.objectContaining({ status: 'failed' }),
 			expect.objectContaining({ status: 'running', timeoutAt: expect.any(Date) }),
+			{},
 		);
 	});
 
@@ -1893,6 +1918,7 @@ describe('registerWorkflowJob', () => {
 				childExecutionId: 'exec-1',
 				workflowId: 'workflow-1',
 			}),
+			{},
 		);
 		// No timeout: the execution's own lifecycle governs how long it may wait.
 		expect(jobRepository.insertWorkflowJobOrGetExisting.mock.calls[0][0]).not.toHaveProperty(
@@ -1950,6 +1976,7 @@ describe('settleWorkflowJobByExecutionId', () => {
 				result: '{"Send":[{"sent":true}]}',
 			},
 			undefined,
+			{},
 		);
 	});
 
@@ -1970,6 +1997,7 @@ describe('settleWorkflowJobByExecutionId', () => {
 				result: '{"Set":[{"ok":true}]}',
 			},
 			undefined,
+			{},
 		);
 	});
 
@@ -1999,6 +2027,7 @@ describe('settleWorkflowJobByExecutionId', () => {
 				'wf-job-1',
 				{ status: 'completed', files: [file], skippedFiles: null },
 				undefined,
+				{},
 			);
 		});
 
@@ -2044,6 +2073,7 @@ describe('settleWorkflowJobByExecutionId', () => {
 				'wf-job-1',
 				{ status: 'completed', files: null, skippedFiles: [skipped] },
 				undefined,
+				{},
 			);
 		});
 
@@ -2072,6 +2102,7 @@ describe('settleWorkflowJobByExecutionId', () => {
 				'wf-job-1',
 				{ status: 'completed', files: null, skippedFiles: null },
 				undefined,
+				{},
 			);
 		});
 
@@ -2140,6 +2171,7 @@ describe('settleWorkflowJobByExecutionId', () => {
 				'wf-job-1',
 				expect.objectContaining({ status: 'completed', files: [file] }),
 				undefined,
+				{},
 			);
 		});
 	});
@@ -2170,9 +2202,12 @@ describe('cancel — workflow jobs', () => {
 
 		expect(outcome).toBe('cancelled');
 		expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
-		expect(jobRepository.settleIfActive).toHaveBeenCalledWith('wf-job-1', {
-			status: 'cancelled',
-		});
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'wf-job-1',
+			{ status: 'cancelled' },
+			undefined,
+			{},
+		);
 		expect(executionService.stop.mock.invocationCallOrder[0]).toBeLessThan(
 			jobRepository.settleIfActive.mock.invocationCallOrder[0],
 		);
@@ -2259,6 +2294,7 @@ describe('reconcile — workflow jobs', () => {
 			'wf-job-2',
 			{ status: 'cancelled', result: null },
 			undefined,
+			{},
 		);
 		expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 	});
@@ -2301,6 +2337,7 @@ describe('reconcile — workflow jobs', () => {
 				job.id,
 				expect.objectContaining({ status: 'completed', result: JSON.stringify({ approved }) }),
 				undefined,
+				{},
 			);
 			expect(fileBridge.adoptFromItems).not.toHaveBeenCalled();
 		},
@@ -2327,6 +2364,7 @@ describe('reconcile — workflow jobs', () => {
 			'wf-job-1',
 			expect.objectContaining({ status: 'completed', result: '{"Set":[{"ok":true}]}' }),
 			undefined,
+			{},
 		);
 	});
 
@@ -2346,6 +2384,7 @@ describe('reconcile — workflow jobs', () => {
 				error: expect.stringContaining('outcome is unknown'),
 			}),
 			undefined,
+			{},
 		);
 	});
 
@@ -2363,6 +2402,7 @@ describe('reconcile — workflow jobs', () => {
 			'wf-job-1',
 			expect.objectContaining({ status: 'completed', result: null }),
 			undefined,
+			{},
 		);
 	});
 
@@ -2390,6 +2430,7 @@ describe('reconcile — workflow jobs', () => {
 			'wf-job-2',
 			expect.objectContaining({ status: 'failed' }),
 			undefined,
+			{},
 		);
 	});
 
@@ -2434,6 +2475,7 @@ describe('listForThread — workflow jobs', () => {
 			'wf-job-1',
 			expect.objectContaining({ status: 'cancelled' }),
 			undefined,
+			{},
 		);
 		expect(jobs[0].status).toBe('cancelled');
 		expect(jobs[0].childExecutionId).toBe('exec-1');
@@ -2625,6 +2667,7 @@ describe('approval request expiry', () => {
 			job.id,
 			{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
 			{ status: 'running', timeoutAt: job.timeoutAt },
+			{},
 		);
 		expect(resumes.resumeIfSuspended).toHaveBeenCalledWith(marker, 'canceled');
 		expect(executionService.stop.mock.invocationCallOrder[0]).toBeLessThan(
@@ -2673,7 +2716,7 @@ describe('approval request expiry', () => {
 		const { service, job, checkpointStorage, jobRepository, resumes } = expiredApproval();
 		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
 		await service.expireApprovalJob(job);
-		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1');
+		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1', {});
 		expect(resumes.resumeIfSuspended).not.toHaveBeenCalled();
 	});
 
@@ -2703,6 +2746,7 @@ describe('approval request expiry', () => {
 			job.id,
 			{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
 			undefined,
+			{},
 		);
 	});
 
@@ -2723,6 +2767,7 @@ describe('approval request expiry', () => {
 		});
 		expect(jobRepository.insertWorkflowJobOrGetExisting).toHaveBeenCalledWith(
 			expect.objectContaining({ kind: 'approval', timeoutAt: job.timeoutAt }),
+			{},
 		);
 	});
 });
@@ -2796,6 +2841,7 @@ it('reserves selected plan jobs and releases tasks after they resume', async () 
 		[job.id],
 		expect.any(Date),
 		MAX_RUNNING_JOBS_PER_THREAD,
+		{},
 	);
 	expect(result).toMatchObject({
 		status: 'ready',
@@ -2822,7 +2868,11 @@ describe('approval receipt retention', () => {
 		async (state) => {
 			const { service, jobRepository, checkpointStorage } = setup();
 			const job = makeWorkflowJob({ kind: 'approval', status: 'completed', parentRunId: 'run-1' });
-			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([job]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'runId' in parent && parent.runId === 'run-1' && parent.agentId === 'agent-1'
+					? [job]
+					: [],
+			);
 			checkpointStorage.getStatus.mockResolvedValue(
 				state === 'not-found' || state === 'expired'
 					? { status: state }
@@ -2843,6 +2893,12 @@ describe('approval receipt retention', () => {
 						} as never),
 			);
 			await service.consumeSettledApprovals('run-1', 'agent-1');
+			if (state !== 'not-found') {
+				expect(jobRepository.findUnconsumedSettledApprovals).toHaveBeenCalledWith(
+					{ runId: 'run-1', agentId: 'agent-1' },
+					{},
+				);
+			}
 			expect(jobRepository.consumeApprovalJob).toHaveBeenCalledTimes(
 				state === 'expired' || state === 'consumed' ? 1 : 0,
 			);
@@ -2921,6 +2977,7 @@ describe('approval jobs', () => {
 			job.id,
 			expect.objectContaining({ status: 'cancelled' }),
 			undefined,
+			{},
 		);
 	});
 
@@ -2941,6 +2998,7 @@ describe('approval jobs', () => {
 			'wf-job-1',
 			expect.objectContaining({ status: 'completed', result: '{"approved":true}' }),
 			undefined,
+			{},
 		);
 	});
 
@@ -2971,6 +3029,7 @@ describe('approval jobs', () => {
 			'wf-job-1',
 			expect.objectContaining({ status: 'failed', error: expect.any(String) }),
 			undefined,
+			{},
 		);
 	});
 
@@ -3009,6 +3068,7 @@ describe('approval jobs', () => {
 					settledAt: stoppedAt,
 				}),
 				undefined,
+				{},
 			);
 		});
 
@@ -3028,10 +3088,12 @@ describe('approval jobs', () => {
 				job.id,
 				expect.objectContaining({ status: 'completed', settledAt: stoppedAt }),
 				undefined,
+				{},
 			);
 			expect(jobRepository.settleIfActive).not.toHaveBeenCalledWith(
 				job.id,
 				{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
+				expect.anything(),
 				expect.anything(),
 			);
 		});
@@ -3046,6 +3108,7 @@ describe('approval jobs', () => {
 				job.id,
 				{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
 				{ status: 'running', timeoutAt: job.timeoutAt },
+				{},
 			);
 		});
 	});
@@ -3061,7 +3124,12 @@ describe('approval jobs', () => {
 			await service.cancelApprovalByExecutionId('exec-1', 'agent-1', 'run-1');
 
 			expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
-			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(job.id, { status: 'cancelled' });
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				job.id,
+				{ status: 'cancelled' },
+				undefined,
+				{},
+			);
 		});
 
 		it.each([

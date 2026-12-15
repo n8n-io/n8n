@@ -60,7 +60,7 @@ export class AppsService {
 		}
 		await this.assertProjectExists(projectId);
 		this.assertValidNamespace(dto.namespace);
-		const app = await this.appRepository.createApp(projectId, { ...dto, id: options.id });
+		const app = await this.appRepository.createApp(projectId, { ...dto, id: options.id }, {});
 		this.logger.debug('Created app.', { projectId, appId: app.id });
 		this.events.emit('app-created', {
 			...options.actor,
@@ -77,14 +77,14 @@ export class AppsService {
 
 	async getApp(projectId: string, appId: string): Promise<AppResponse> {
 		this.assertValidAppId(appId);
-		const app = await this.appRepository.findInProject(projectId, appId);
+		const app = await this.appRepository.findInProject(projectId, appId, {});
 		if (!app) throw new NotFoundError('App not found');
 		return toResponse(app, this.hosts);
 	}
 
 	async listApps(projectId: string, query: ListAppsQueryDto): Promise<AppListResponse> {
 		await this.assertProjectExists(projectId);
-		const { data, count } = await this.appRepository.list([projectId], query);
+		const { data, count } = await this.appRepository.list([projectId], query, {});
 		return { data: data.map((app) => toResponse(app, this.hosts)), count };
 	}
 
@@ -95,7 +95,7 @@ export class AppsService {
 
 	async listAppsForUser(user: User, query: ListAppsQueryDto): Promise<AppListResponse> {
 		const projectIds = await this.projectScopeService.getProjectIds(user, ['app:list']);
-		const { data, count } = await this.appRepository.list(projectIds, query);
+		const { data, count } = await this.appRepository.list(projectIds, query, {});
 		return { data: data.map((app) => toResponse(app, this.hosts)), count };
 	}
 
@@ -171,7 +171,7 @@ export class AppsService {
 	}
 
 	private async assertProjectExists(projectId: string) {
-		if (!(await this.appRepository.projectExists(projectId))) {
+		if (!(await this.appRepository.projectExists(projectId, {}))) {
 			throw new NotFoundError('Project not found');
 		}
 	}

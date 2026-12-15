@@ -70,7 +70,6 @@ import {
 	AI_GATEWAY_MANAGED_TAG,
 	CONFIG_EVALUATIONS_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
@@ -2061,7 +2060,7 @@ import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-pro
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
-import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
@@ -9491,12 +9490,16 @@ describe('resolveExperimentGates', () => {
 		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
 		getFeatureFlagForInstance.mockReset();
 		// One stub for every token: the PostHog client, the module registry, and the flag gate.
-		vi.spyOn(Container, 'get').mockReturnValue({
-			getFeatureFlags,
-			getFeatureFlagForInstance,
-			isActive: () => true,
-			isEnabled: vi.fn().mockResolvedValue(customMcpServers),
-		});
+		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
+			token === SkillSyncGate
+				? { isEnabled: false }
+				: {
+						getFeatureFlags,
+						getFeatureFlagForInstance,
+						isActive: () => true,
+						isEnabled: vi.fn().mockResolvedValue(customMcpServers),
+					},
+		);
 		return getFeatureFlags;
 	}
 
@@ -9511,7 +9514,6 @@ describe('resolveExperimentGates', () => {
 		[INSTANCE_AI_CONCISE_STYLE_FLAG]: INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 		[INSTANCE_AI_SETUP_PANEL_FLAG]: INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 		[INSTANCE_AI_NODE_USAGE_FLAG]: true,
-		[INSTANCE_AI_APPROVAL_MODES_FLAG]: true,
 		[NODE_VERSION_PICKER_FLAG]: true,
 	};
 
@@ -9527,7 +9529,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelVariant: 'variant',
 			nodeUsageEnabled: true,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: true,
 			nodeVersionChangesEnabled: true,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
@@ -9538,26 +9539,21 @@ describe('resolveExperimentGates', () => {
 		expect(getFeatureFlagForInstance).not.toHaveBeenCalled();
 	});
 
-	it.each([true, false])(
-		'reads skill sources %s from the Skill Sync gate, with the flags of the turn',
-		async (enabled) => {
-			const flags = { [INSTANCE_AI_NODE_USAGE_FLAG]: true };
-			const getFeatureFlags = vi.fn().mockResolvedValue(flags);
-			getFeatureFlagForInstance.mockReset().mockResolvedValue(false);
-			const isEnabledForFlags = vi.fn().mockReturnValue(enabled);
-			vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
-				token === SkillSyncFlagGate
-					? { isEnabledForFlags }
-					: { getFeatureFlags, getFeatureFlagForInstance },
-			);
+	it.each([true, false])('reads skill sources %s from the Skill Sync gate', async (enabled) => {
+		const flags = { [INSTANCE_AI_NODE_USAGE_FLAG]: true };
+		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
+		getFeatureFlagForInstance.mockReset().mockResolvedValue(false);
+		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
+			token === SkillSyncGate
+				? { isEnabled: enabled }
+				: { getFeatureFlags, getFeatureFlagForInstance },
+		);
 
-			const gates = await createAdapter().resolveExperimentGates(user);
+		const gates = await createAdapter().resolveExperimentGates(user);
 
-			expect(isEnabledForFlags).toHaveBeenCalledWith(flags);
-			expect(gates.skillSourcesEnabled).toBe(enabled ? true : undefined);
-			expect(getFeatureFlags).toHaveBeenCalledTimes(1);
-		},
-	);
+		expect(gates.skillSourcesEnabled).toBe(enabled ? true : undefined);
+		expect(getFeatureFlags).toHaveBeenCalledTimes(1);
+	});
 
 	it.each([true, false])('reads workflows in skills %s from its flag gate', async (enabled) => {
 		const getFeatureFlags = vi.fn().mockResolvedValue({});
@@ -9566,7 +9562,7 @@ describe('resolveExperimentGates', () => {
 		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
 			token === WorkflowsInSkillsFlagGate
 				? { isEnabled }
-				: { getFeatureFlags, getFeatureFlagForInstance, isEnabledForFlags: () => false },
+				: { getFeatureFlags, getFeatureFlagForInstance, isEnabled: false },
 		);
 
 		const gates = await createAdapter().resolveExperimentGates(user);
@@ -9626,7 +9622,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelVariant: 'control',
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9680,14 +9675,6 @@ describe('resolveExperimentGates', () => {
 		});
 	});
 
-	it('opens the approval modes gate only on a boolean true', async () => {
-		stubContainer({ ...allEnabled, [INSTANCE_AI_APPROVAL_MODES_FLAG]: 'variant' });
-
-		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
-			approvalModesEnabled: false,
-		});
-	});
-
 	it('opens the node version changes gate only on a boolean true', async () => {
 		stubContainer({ ...allEnabled, [NODE_VERSION_PICKER_FLAG]: 'variant' });
 
@@ -9707,7 +9694,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9726,7 +9712,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,

@@ -26,7 +26,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_execution_message_links](public.agent_execution_message_links.md) | 5 |  | BASE TABLE |
 | [public.agent_execution_statistics](public.agent_execution_statistics.md) | 2 |  | BASE TABLE |
 | [public.agent_execution_statistics_delta](public.agent_execution_statistics_delta.md) | 2 |  | BASE TABLE |
-| [public.agent_execution_threads](public.agent_execution_threads.md) | 21 |  | BASE TABLE |
+| [public.agent_execution_threads](public.agent_execution_threads.md) | 22 |  | BASE TABLE |
 | [public.agent_file_grants](public.agent_file_grants.md) | 4 |  | BASE TABLE |
 | [public.agent_files](public.agent_files.md) | 10 |  | BASE TABLE |
 | [public.agent_gold_case](public.agent_gold_case.md) | 9 |  | BASE TABLE |
@@ -140,6 +140,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
+| [public.model_usage](public.model_usage.md) | 30 |  | BASE TABLE |
 | [public.oauth_access_tokens](public.oauth_access_tokens.md) | 5 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
 | [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
@@ -807,6 +808,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  varchar_32_ testTaskId
   varchar_255_ title
   integer totalCompletionTokens
   double_precision totalCost
@@ -1971,6 +1973,38 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
   uuid userId FK
   varchar_36_ workflowId FK
+}
+"public.model_usage" {
+  uuid accountableUserId
+  varchar_36_ agentId
+  integer cacheReadTokens
+  integer cacheWriteLongTtlTokens
+  integer cacheWriteTokens
+  varchar_64_ callId
+  varchar_32_ callerType
+  varchar_32_ capturedBy
+  varchar_36_ credentialId
+  integer durationMs
+  double_precision estimatedCostUsd
+  varchar_36_ executionId
+  varchar_32_ executionMode
+  timestamp_3__with_time_zone finishedAt
+  integer inputTokens
+  varchar_32_ managedBy
+  varchar_255_ model
+  text nodeName
+  text nodeType
+  integer outputTokens
+  varchar_36_ projectId
+  varchar_64_ provider
+  varchar_255_ providerResponseId
+  integer reasoningTokens
+  timestamp_3__with_time_zone startedAt
+  varchar_128_ threadId
+  json units
+  boolean usageEstimated
+  uuid userId
+  varchar_36_ workflowId
 }
 "public.oauth_access_tokens" {
   varchar clientId FK

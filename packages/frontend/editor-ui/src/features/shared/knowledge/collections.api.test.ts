@@ -9,8 +9,11 @@ import {
 	fetchProjectCollections,
 	getCollection,
 	getCollectionFileContent,
+	getCollectionTransferPreview,
 	listCollectionAgents,
 	listCollectionFiles,
+	replaceCollectionFile,
+	transferCollection,
 	updateCollection,
 	uploadCollectionFiles,
 } from './collections.api';
@@ -105,6 +108,22 @@ describe('collections.api', () => {
 		expect(formData.getAll('files')).toEqual(files);
 	});
 
+	it('replaces one file with a "files" part sent to the route of the file', async () => {
+		vi.mocked(makeRestApiRequest).mockResolvedValue({ id: 'f2' });
+		const file = new File(['a'], 'a.txt');
+
+		await replaceCollectionFile(context, 'proj-1', 'c1', 'f1', file);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PUT',
+			'/projects/proj-1/knowledge/collections/c1/files/f1',
+			expect.any(FormData),
+		);
+		const formData = vi.mocked(makeRestApiRequest).mock.calls[0][3] as FormData;
+		expect(formData.getAll('files')).toEqual([file]);
+	});
+
 	it('reads the text of one file of a collection', async () => {
 		const content = { content: 'Refunds', truncated: false };
 		vi.mocked(makeRestApiRequest).mockResolvedValue(content);
@@ -167,6 +186,36 @@ describe('collections.api', () => {
 			context,
 			'DELETE',
 			'/projects/proj-1/knowledge/collections/c1',
+		);
+	});
+
+	it('asks the preview of a move with the destination in the query', async () => {
+		const preview = { agents: [], nameInUse: false };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(preview);
+
+		await expect(getCollectionTransferPreview(context, 'proj-1', 'c1', 'proj-2')).resolves.toBe(
+			preview,
+		);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/knowledge/collections/c1/transfer-preview',
+			{ destinationProjectId: 'proj-2' },
+		);
+	});
+
+	it('moves a collection with the destination in the body', async () => {
+		const moved = { id: 'c1', homeProject: { id: 'proj-2' } };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(moved);
+
+		await expect(transferCollection(context, 'proj-1', 'c1', 'proj-2')).resolves.toBe(moved);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PUT',
+			'/projects/proj-1/knowledge/collections/c1/transfer',
+			{ destinationProjectId: 'proj-2' },
 		);
 	});
 });

@@ -6,7 +6,7 @@ import { computed } from 'vue';
 
 import { cancelSystemAgentBackgroundJob } from '@/features/agents/composables/useAgentApi';
 
-import type { CloudBrowserTask } from '../composables/useCloudBrowserTasks';
+import type { CloudBrowserTask } from '@/features/ai/instanceAi/composables/useCloudBrowserTasks';
 import { ASSISTANT_AGENT_ID, ASSISTANT_BROWSER_AGENT_ID } from './assistantAgentThreads';
 
 /** The browser jobs of an Assistant thread, as the tasks of the Browsers card and the browser tabs. */
