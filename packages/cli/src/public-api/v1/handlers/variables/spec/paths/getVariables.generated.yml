@@ -12,9 +12,10 @@ parameters:
   - $ref: ../../../../shared/spec/parameters/cursor.yml
   - schema:
       type: string
-      description: Return only the variables of this project. Use `null` to return only global variables.
       example: VmwOO9HeTEj20kxM
+      description: Return only the variables of this project. Use `null` to return only global variables.
     required: false
+    description: Return only the variables of this project. Use `null` to return only global variables.
     name: projectId
     in: query
   - schema:
@@ -23,6 +24,7 @@ parameters:
         - empty
       description: Use `empty` to return only the variables that have no value
     required: false
+    description: Use `empty` to return only the variables that have no value
     name: state
     in: query
 responses:

@@ -102,7 +102,7 @@ export class AgentWakeService {
 	}
 
 	async drainUnconsumed(): Promise<void> {
-		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail();
+		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail({});
 
 		for (const threadId of threadIds) this.scheduleLocal(threadId);
 	}
@@ -111,12 +111,25 @@ export class AgentWakeService {
 		return this.activeWakes.has(threadId);
 	}
 
+	/**
+	 * Run a wake that another caller drives, such as the eval harness. Like a
+	 * production wake, it gets no background-update cues for the results it delivers.
+	 */
+	async runAsActiveWake<T>(threadId: string, run: () => Promise<T>): Promise<T> {
+		this.activeWakes.add(threadId);
+		try {
+			return await run();
+		} finally {
+			this.activeWakes.delete(threadId);
+		}
+	}
+
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
-		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		const pending = await this.jobRepository.findWakeableUnconsumed(threadId, {});
 		if (
 			pending.length === 0 &&
-			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId })).length === 0
+			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId }, {})).length === 0
 		)
 			return;
 		await this.requestWake(threadId);
@@ -136,8 +149,8 @@ export class AgentWakeService {
 		if (this.activeWakes.has(threadId)) return [];
 
 		const [pending, stopIds] = await Promise.all([
-			this.jobRepository.findWakeableUnconsumed(threadId),
-			this.jobRepository.findRequestedStopIds(threadId, resourceId),
+			this.jobRepository.findWakeableUnconsumed(threadId, {}),
+			this.jobRepository.findRequestedStopIds(threadId, resourceId, {}),
 		]);
 		const unseenJobs = pending.filter(
 			(job) =>
@@ -211,7 +224,7 @@ export class AgentWakeService {
 
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));
-		let pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		let pending = await this.jobRepository.findWakeableUnconsumed(threadId, {});
 
 		pending = pending.filter((job) => !job.pauseRequestId || !owned.has(job.pauseRequestId));
 		const stopped = pending.filter((job) => job.pauseRequestId);
@@ -220,7 +233,7 @@ export class AgentWakeService {
 			// A worker can stop after settlement and before it replaces older checkpoints.
 			for (const job of stopped) await this.backgroundJobService.retainLatestStopGroup(job);
 
-			pending = (await this.jobRepository.findWakeableUnconsumed(threadId)).filter(
+			pending = (await this.jobRepository.findWakeableUnconsumed(threadId, {})).filter(
 				(job) => !job.pauseRequestId || !owned.has(job.pauseRequestId),
 			);
 		}
@@ -285,7 +298,8 @@ export class AgentWakeService {
 			);
 			if (running || suspendedCheckpoint !== null) return;
 			await this.runWake(agent, identity, jobs, threadId, first.parentResourceId, signal, {
-				onAdmitted: async () => await this.jobRepository.claimForWake(threadId, ids, wakeAttemptId),
+				onAdmitted: async () =>
+					await this.jobRepository.claimForWake(threadId, ids, wakeAttemptId, {}),
 				onRuntimeStarted: () => {
 					started = true;
 				},
@@ -372,7 +386,7 @@ export class AgentWakeService {
 
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {
 		try {
-			await this.jobRepository.releaseWakeClaim(threadId, wakeAttemptId);
+			await this.jobRepository.releaseWakeClaim(threadId, wakeAttemptId, {});
 		} catch (error) {
 			// Recovery then treats the results as received. No replay is safer than a lost retry.
 			this.logger.warn('Failed to release background job results after a failed wake', {
@@ -426,6 +440,7 @@ export class AgentWakeService {
 				job.id,
 				approval.runId,
 				approval.serializedState,
+				{},
 			);
 			this.failures.delete(job.parentThreadId);
 			this.scheduleLocal(job.parentThreadId);
@@ -522,7 +537,7 @@ export class AgentWakeService {
 		}
 
 		const deliveredIds = new Set(jobs.map((job) => job.id));
-		return !(await this.jobRepository.findByParentThread(threadId)).some(
+		return !(await this.jobRepository.findByParentThread(threadId, undefined, {})).some(
 			(job) =>
 				this.hasSameParentIdentity(job, first) &&
 				(['running', 'suspended', 'paused'].includes(job.status) ||

@@ -1,5 +1,5 @@
 import type { ModelMessage, ToolSet } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Tool } from '../../../sdk/tool';
 import type { AgentRuntimeConfig } from '../../../types/runtime/agent-runtime';
@@ -465,5 +465,160 @@ describe('native tool catalog', () => {
 			new AgentMessageList(),
 		);
 		expect(tools.aiTools.recall_memory.providerOptions?.anthropic?.deferLoading).toBe(true);
+	});
+
+	it.each([
+		[
+			'Anthropic anthropic.tool_search',
+			'anthropic.tool_search',
+			[{ type: 'tool_reference', toolName: 'workflow_lookup' }],
+		],
+		[
+			'Anthropic tool_search_tool_bm25',
+			'tool_search_tool_bm25',
+			[{ type: 'tool_reference', toolName: 'workflow_lookup' }],
+		],
+		[
+			'OpenAI openai.tool_search',
+			'openai.tool_search',
+			{ tools: [{ type: 'function', name: 'workflow_lookup' }] },
+		],
+	])(
+		'strips historical %s blocks when continuing in tool-catalog mode without mutating stored history',
+		async (_label, searchToolName, searchOutput) => {
+			const list = new AgentMessageList();
+			list.addHistory([
+				{ role: 'user', content: [{ type: 'text', text: 'Look up the workflow.' }] },
+				{
+					role: 'assistant',
+					content: [
+						{
+							type: 'tool-call',
+							toolCallId: 'search_only',
+							toolName: searchToolName,
+							input: { query: 'workflow' },
+							providerExecuted: true,
+							state: 'resolved',
+							output: searchOutput,
+						},
+					],
+				},
+				{
+					role: 'assistant',
+					content: [
+						{
+							type: 'tool-call',
+							toolCallId: 'search_with_call',
+							toolName: searchToolName,
+							input: { query: 'workflow' },
+							providerExecuted: true,
+							state: 'resolved',
+							output: searchOutput,
+						},
+						{
+							type: 'tool-call',
+							toolCallId: 'client_call_1',
+							toolName: 'workflow_lookup',
+							input: { query: 'orders' },
+							state: 'resolved',
+							output: { query: 'orders' },
+						},
+						{
+							type: 'tool-call',
+							toolCallId: 'web_1',
+							toolName: 'anthropic.web_search_20250305',
+							input: { query: 'n8n' },
+							providerExecuted: true,
+							state: 'resolved',
+							output: [],
+						},
+					],
+				},
+				{ role: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
+			]);
+			list.addInput([{ role: 'user', content: [{ type: 'text', text: 'Do it again.' }] }]);
+			const before = structuredClone(list.serialize());
+
+			const { context, aiProviderTools } = makeContext({
+				nativeToolDeferral: undefined,
+				toolDeferral: { mode: 'tool-catalog' },
+				tools: [makeTool('workspace_read_file')],
+				deferredTools: [makeTool('workflow_lookup')],
+			});
+			const tools = await context.buildToolLoopContext(aiProviderTools);
+			const prompt = context.buildModelPrompt({
+				list,
+				tools,
+				instructionProviderOptions: undefined,
+				hostVolatileInstructions: undefined,
+			});
+
+			const allToolParts = prompt.messages.flatMap((message) =>
+				Array.isArray(message.content)
+					? message.content.filter(
+							(part) => part.type === 'tool-call' || part.type === 'tool-result',
+						)
+					: [],
+			);
+			expect(allToolParts.map((part) => part.toolName)).not.toContain(searchToolName);
+			// Client tool calls and non-search provider tools stay intact.
+			expect(allToolParts.map((part) => part.toolName)).toContain('workflow_lookup');
+			expect(allToolParts.map((part) => part.toolName)).toContain('anthropic.web_search_20250305');
+			// Assistant message that only contained the stripped search is dropped.
+			expect(
+				prompt.messages.some(
+					(message) =>
+						message.role === 'assistant' &&
+						Array.isArray(message.content) &&
+						message.content.length === 0,
+				),
+			).toBe(false);
+			// Stored history is preserved unchanged.
+			expect(list.serialize()).toEqual(before);
+		},
+	);
+
+	it('preserves client-executed tools named tool_search when native deferral is off', async () => {
+		const list = new AgentMessageList();
+		list.addHistory([
+			{ role: 'user', content: [{ type: 'text', text: 'Search tools.' }] },
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'client_search_1',
+						toolName: 'tool_search',
+						input: { query: 'orders' },
+						state: 'resolved',
+						output: { ok: true },
+					},
+				],
+			},
+		]);
+		list.addInput([{ role: 'user', content: [{ type: 'text', text: 'Continue.' }] }]);
+
+		const { context, aiProviderTools } = makeContext({
+			nativeToolDeferral: undefined,
+			toolDeferral: { mode: 'tool-catalog' },
+			tools: [makeTool('tool_search')],
+		});
+		const tools = await context.buildToolLoopContext(aiProviderTools);
+		const prompt = context.buildModelPrompt({
+			list,
+			tools,
+			instructionProviderOptions: undefined,
+			hostVolatileInstructions: undefined,
+		});
+
+		const clientCall = prompt.messages.find(
+			(message) =>
+				message.role === 'assistant' &&
+				Array.isArray(message.content) &&
+				message.content.some(
+					(part) => part.type === 'tool-call' && part.toolCallId === 'client_search_1',
+				),
+		);
+		expect(clientCall).toBeDefined();
 	});
 });

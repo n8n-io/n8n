@@ -13,7 +13,7 @@
  */
 import { Agent, Tool, type AgentDbMessage, type ExecutionOptions } from '@n8n/agents';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { UNTRUSTED_CONTENT_DOCTRINE } from './shared-prompts';

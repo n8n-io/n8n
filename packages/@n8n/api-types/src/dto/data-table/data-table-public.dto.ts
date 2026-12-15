@@ -2,6 +2,7 @@ import '../../openapi-extend';
 
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	clearDataTableRowsFieldDocs,
@@ -28,7 +29,7 @@ import {
 import {
 	dataTableColumnNameSchema,
 	dataTableColumnTypeSchema,
-	dataTableColumnValueSchema,
+	dataTableRowSchema,
 	dataTableNameSchema,
 	insertRowReturnType,
 } from '../../schemas/data-table.schema';
@@ -39,8 +40,8 @@ const dataTableColumnPublicSchema = z.object({
 	name: z.string().openapi(dataTableColumnFieldDocs.name),
 	type: z.string().openapi(dataTableColumnFieldDocs.type),
 	index: z.number().openapi(dataTableColumnFieldDocs.index),
-	createdAt: z.string().datetime().openapi(dataTableColumnFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(dataTableColumnFieldDocs.updatedAt),
+	createdAt: isoDateTime().openapi(dataTableColumnFieldDocs.createdAt),
+	updatedAt: isoDateTime().openapi(dataTableColumnFieldDocs.updatedAt),
 });
 
 export const dataTablePublicSchema = z.object({
@@ -48,8 +49,8 @@ export const dataTablePublicSchema = z.object({
 	name: z.string().openapi(dataTableFieldDocs.name),
 	columns: z.array(dataTableColumnPublicSchema).openapi(dataTableFieldDocs.columns),
 	projectId: z.string().openapi(dataTableFieldDocs.projectId),
-	createdAt: z.string().datetime().openapi(dataTableFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(dataTableFieldDocs.updatedAt),
+	createdAt: isoDateTime().openapi(dataTableFieldDocs.createdAt),
+	updatedAt: isoDateTime().openapi(dataTableFieldDocs.updatedAt),
 	sizeBytes: z.number().openapi(dataTableFieldDocs.sizeBytes),
 });
 
@@ -131,10 +132,10 @@ export class UpdateDataTableColumnPublicDto implements UpdateDataTableColumnPubl
 export const dataTableRowPublicSchema = z
 	.object({
 		id: z.number().int().openapi(dataTableRowFieldDocs.id),
-		createdAt: z.string().datetime().openapi(dataTableRowFieldDocs.createdAt),
-		updatedAt: z.string().datetime().openapi(dataTableRowFieldDocs.updatedAt),
+		createdAt: isoDateTime().openapi(dataTableRowFieldDocs.createdAt),
+		updatedAt: isoDateTime().openapi(dataTableRowFieldDocs.updatedAt),
 	})
-	.passthrough()
+	.loose()
 	.openapi({
 		description:
 			'A data table row with system columns (id, createdAt, updatedAt) and user-defined columns',
@@ -146,13 +147,10 @@ export class DataTableRowListPublicDto extends Z.class({
 }) {}
 
 export class CreateDataTableRowsPublicDto extends Z.class({
-	data: z
-		.array(z.record(dataTableColumnNameSchema, dataTableColumnValueSchema))
-		.min(1)
-		.openapi(createDataTableRowsFieldDocs.data),
+	data: z.array(dataTableRowSchema).min(1).openapi(createDataTableRowsFieldDocs.data),
 	returnType: insertRowReturnType
-		.optional()
-		.default('count')
+
+		.prefault('count')
 		.openapi(createDataTableRowsFieldDocs.returnType),
 }) {}
 
@@ -190,7 +188,7 @@ const legacyFilterConditionSchema = z.union([
 ]);
 
 const publicUpsertUpdateFilterSchema = z.object({
-	type: dataTableFilterTypeSchema.default('and'),
+	type: dataTableFilterTypeSchema.prefault('and'),
 	filters: z
 		.array(dataTableFilterRecordSchema.extend({ condition: legacyFilterConditionSchema }))
 		.min(1, 'filter must not be empty'),
@@ -198,24 +196,27 @@ const publicUpsertUpdateFilterSchema = z.object({
 
 export class UpsertDataTableRowPublicDto extends Z.class({
 	filter: publicUpsertUpdateFilterSchema.openapi(upsertDataTableRowFieldDocs.filter),
-	data: z
-		.record(dataTableColumnNameSchema, dataTableColumnValueSchema)
+	data: dataTableRowSchema
 		.refine((obj) => Object.keys(obj).length > 0, { message: 'data must not be empty' })
 		.openapi(upsertDataTableRowFieldDocs.data),
-	returnData: z.boolean().optional().default(false).openapi(upsertDataTableRowFieldDocs.returnData),
-	dryRun: z.boolean().optional().default(false).openapi(upsertDataTableRowFieldDocs.dryRun),
+	returnData: z
+		.boolean()
+
+		.prefault(false)
+		.openapi(upsertDataTableRowFieldDocs.returnData),
+	dryRun: z.boolean().prefault(false).openapi(upsertDataTableRowFieldDocs.dryRun),
 }) {}
 
 const dataTableRowWithStatePublicSchema = z
 	.object({
 		id: z.number().int().nullable().openapi(dataTableRowFieldDocs.id),
-		createdAt: z.string().datetime().nullable().openapi(dataTableRowFieldDocs.createdAt),
-		updatedAt: z.string().datetime().nullable().openapi(dataTableRowFieldDocs.updatedAt),
+		createdAt: isoDateTime().nullable().openapi(dataTableRowFieldDocs.createdAt),
+		updatedAt: isoDateTime().nullable().openapi(dataTableRowFieldDocs.updatedAt),
 		dryRunState: z.enum(['before', 'after']).openapi({
 			description: 'Whether this entry shows the row state before or after the change',
 		}),
 	})
-	.passthrough();
+	.loose();
 
 const upsertDataTableRowResponseSchema = z.union([
 	z.boolean().openapi({ description: 'Returned when returnData is false and dryRun is false' }),
@@ -241,12 +242,15 @@ export class UpsertDataTableRowResponsePublicDto {
 
 export class UpdateDataTableRowPublicDto extends Z.class({
 	filter: publicUpsertUpdateFilterSchema.openapi(updateDataTableRowFieldDocs.filter),
-	data: z
-		.record(dataTableColumnNameSchema, dataTableColumnValueSchema)
+	data: dataTableRowSchema
 		.refine((obj) => Object.keys(obj).length > 0, { message: 'data must not be empty' })
 		.openapi(updateDataTableRowFieldDocs.data),
-	returnData: z.boolean().optional().default(false).openapi(updateDataTableRowFieldDocs.returnData),
-	dryRun: z.boolean().optional().default(false).openapi(updateDataTableRowFieldDocs.dryRun),
+	returnData: z
+		.boolean()
+
+		.prefault(false)
+		.openapi(updateDataTableRowFieldDocs.returnData),
+	dryRun: z.boolean().prefault(false).openapi(updateDataTableRowFieldDocs.dryRun),
 }) {}
 
 const updateDataTableRowResponseSchema = z.union([
@@ -308,14 +312,8 @@ const publicRowFilterQueryValidator = z.string().transform((val, ctx) => {
 
 export class DeleteDataTableRowsPublicQueryDto extends Z.class({
 	filter: publicRowFilterQueryValidator.openapi(deleteDataTableRowsQueryDocs.filter),
-	returnData: booleanFromString
-		.optional()
-		.default('false')
-		.openapi(deleteDataTableRowsQueryDocs.returnData),
-	dryRun: booleanFromString
-		.optional()
-		.default('false')
-		.openapi(deleteDataTableRowsQueryDocs.dryRun),
+	returnData: booleanFromString.prefault('false').openapi(deleteDataTableRowsQueryDocs.returnData),
+	dryRun: booleanFromString.prefault('false').openapi(deleteDataTableRowsQueryDocs.dryRun),
 }) {}
 
 const deleteDataTableRowsResponseSchema = z.union([
