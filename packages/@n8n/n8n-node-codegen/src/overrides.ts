@@ -7,6 +7,7 @@ const entrySchema = z
 	.object({
 		exclude: z.string().optional(),
 		flatten: z.string().optional(),
+		pagination: z.literal('offset').optional(),
 		fields: fieldsSchema.optional(),
 		default: z.literal(true).optional(),
 	})

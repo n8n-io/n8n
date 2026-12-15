@@ -42,6 +42,8 @@ flowchart LR
   - `flatten`: the object, or the list that the operation sends with one
     item. Its fields become fields of the node. See
     [Send one item of a list](#send-one-item-of-a-list).
+  - `pagination: 'offset'`: the operation gets pages with `skip` and `take`.
+    See [Get pages with an offset](#get-pages-with-an-offset).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
   - `default: true`: the operation is the default operation of its resource.
@@ -117,6 +119,18 @@ full new state, for example the tags of a workflow.
 With `generateAudit: { flatten: 'additionalOptions' }`, these become fields of
 the node, and the node sends them in `additionalOptions`. When the object is
 optional, its fields are in `Options`.
+
+### Get pages with an offset
+
+The generator finds the operations that get pages with `cursor` in the spec.
+The public API uses `cursor` for lists, but some operations get pages with an
+offset. For example, `listFolders` takes `skip` and `take`. With
+`listFolders: { pagination: 'offset' }`, the node gets a `Return All` field.
+When it is off, the `Limit` field sends `take`, from 1. When it is on, n8n gets
+pages of 100 items, or of the `maximum` of `take` when it is smaller, and stops
+after a page with fewer items. The node does not show `skip`. `Limit` is a
+number field, also when the spec gives a string. The names `skip` and `take`
+come from `skipParameter` and `takeParameter` in `src/n8n-node.config.ts`.
 
 ### Defaults
 
@@ -205,6 +219,7 @@ you add it to the node.
 | Add or remove the enum on the items of a list | The field changes between a JSON field and a multi-select field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
+| Add `pagination` to an operation, or remove it | `Return All` appears or disappears, and the limit field moves. |
 | Change `defaultResource`, or move `default: true` to another operation | A workflow that kept the default gets another resource or operation. |
 | Add, change, or remove a field in `fields` or in `'*'` | The type, the default, or the stored format of the field can change. |
 | Remove an operation from the node or from the spec | The node cannot find the operation. |
