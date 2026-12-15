@@ -12,6 +12,7 @@ import { deriveVerificationClaim } from './claim';
 import type { ExecutionRunResult } from './types';
 import { emitWorkflowVerificationMetric } from './verification-metric';
 import type { InstanceAiContext } from '../../../types';
+import { getMultiTriggerCoverage } from '../../../workflow-loop/verification-progress';
 import type {
 	VerificationClaim,
 	WorkflowBuildOutcome,
@@ -26,6 +27,7 @@ import type {
  * than the stored gaps and are all in them: for example, a Webhook workflow whose writes
  * ran for real and whose only gap is the injected trigger input. A narrow or
  * failed ad hoc run (one branch, saved pins) says less than the claim it would replace.
+ * A workflow with several triggers keeps a merged claim, so only a `verified` run replaces it.
  */
 export async function recordLiveRunVerification(args: {
 	context: InstanceAiContext;
@@ -70,7 +72,8 @@ export async function recordLiveRunVerification(args: {
 		// update, because a verification can start or finish during the run.
 		const shouldRecord = (current: WorkflowBuildOutcome) =>
 			current.verification?.status !== 'running' &&
-			(claim.level === 'verified' || narrowsGaps(claim, current.verification?.claim));
+			(claim.level === 'verified' ||
+				(!getMultiTriggerCoverage(current) && narrowsGaps(claim, current.verification?.claim)));
 		if (!shouldRecord(outcome)) return undefined;
 
 		const storedClaim = await workflowTaskService.recordVerification(

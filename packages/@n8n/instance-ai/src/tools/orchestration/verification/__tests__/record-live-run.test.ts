@@ -212,6 +212,34 @@ describe('recordLiveRunVerification', () => {
 		);
 	});
 
+	it('does not record a narrower run when the stored claim merges the runs of several triggers', async () => {
+		const stored = makeOutcome({
+			triggerNodes: [
+				{ nodeName: 'Every Morning', nodeType: 'n8n-nodes-base.webhook' },
+				{ nodeName: 'On Form', nodeType: 'n8n-nodes-base.formTrigger' },
+			],
+			verificationProgress: {},
+		});
+		stored.verification?.claim?.simulatedNodes.push({
+			nodeName: 'Every Morning',
+			reason: WEBHOOK_TRIGGER_SIMULATION_REASON,
+		});
+		const { context, workflowTaskService } = createContext({ outcome: stored });
+
+		const claim = await recordLiveRunVerification({
+			context,
+			workflowId: 'wf_1',
+			triggerNodeName: 'Every Morning',
+			result: makeRunResult({
+				injectedTriggerNodeName: 'Every Morning',
+				injectedTriggerIsWebhook: true,
+			}),
+		});
+
+		expect(claim).toBeUndefined();
+		expect(workflowTaskService.recordVerification).not.toHaveBeenCalled();
+	});
+
 	it('keeps the unreached nodes and the unproven fix target when it records a narrower run', async () => {
 		// The stored check simulated the write and did not reach Log Row, the node the user asked about.
 		// The live run wrote for real, but it also did not reach Log Row.
