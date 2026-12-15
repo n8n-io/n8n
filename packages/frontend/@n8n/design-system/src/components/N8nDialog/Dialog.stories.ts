@@ -17,6 +17,7 @@ import { N8nAlertDialog } from '../N8nAlertDialog';
 import N8nButton from '../N8nButton/Button.vue';
 import N8nCallout from '../N8nCallout/Callout.vue';
 import N8nIcon from '../N8nIcon/Icon.vue';
+import N8nInlineTextEdit from '../N8nInlineTextEdit/InlineTextEdit.vue';
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nInput from '../N8nInput/Input.vue';
 import N8nInputLabel from '../N8nInputLabel/InputLabel.vue';
@@ -886,6 +887,50 @@ export const CustomHeader: Story = {
 	args: {},
 } satisfies Story;
 
+export const EditableTitle: Story = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Put an inline text edit in the title to let the user rename the item. The title keeps its line height in preview and edit mode, so the header does not move.',
+			},
+		},
+	},
+	render: () => ({
+		components: {
+			N8nDialog,
+			N8nDialogBody,
+			N8nDialogHeader,
+			N8nDialogTitle,
+			N8nButton,
+			N8nInlineTextEdit,
+		},
+		setup() {
+			const isOpen = ref(false);
+			const name = ref('Slack account');
+			return { isOpen, name };
+		},
+		template: `
+		<div>
+			<N8nButton variant="solid" label="Open Dialog" @click="isOpen = true" />
+
+			<N8nDialog v-model:open="isOpen" size="medium" aria-label="Slack account">
+				<N8nDialogHeader>
+					<N8nDialogTitle>
+						<N8nInlineTextEdit v-model="name" max-width="100%" />
+					</N8nDialogTitle>
+				</N8nDialogHeader>
+
+				<N8nDialogBody>
+					${contentPlaceholder}
+				</N8nDialogBody>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	args: {},
+} satisfies Story;
+
 export const CustomFooter: Story = {
 	parameters: {
 		docs: {
@@ -1463,6 +1508,7 @@ export const WithoutHeaderOpen = openStory(WithoutHeader, 'Text');
 export const WithoutFooterOpen = openStory(WithoutFooter, 'Open Dialog');
 export const ScrollableContentOpen = openStory(ScrollableContent, 'Full height');
 export const FormOpen = openStory(Form, 'Edit profile');
+export const EditableTitleOpen = openStory(EditableTitle, 'Open Dialog');
 
 // One open story for each size. `DefaultOpen` shows `medium`.
 const sizeOpen = (size: DialogSize) =>

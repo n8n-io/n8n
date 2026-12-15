@@ -279,6 +279,30 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('tracks model input and output check lifecycle events', async () => {
+		let stream: ReturnType<typeof makeControllableSseResponse>;
+		globalThis.fetch = vi.fn(async (_url, init) => {
+			stream = makeControllableSseResponse(
+				[{ type: 'execution-started', executionId: 'execution-1', sessionId: 'thread-1' }],
+				init?.signal ?? null,
+			);
+			return stream.response;
+		}) as typeof fetch;
+		const hook = buildHook();
+
+		const sending = hook.sendMessage('hello');
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+
+		stream!.emit([{ type: 'model-input-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingInput'));
+		stream!.emit([{ type: 'model-input-check-end' }, { type: 'model-output-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingOutput'));
+		stream!.emit([{ type: 'model-output-check-end' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+		stream!.close([{ type: 'done', executionId: 'execution-1' }]);
+		await sending;
+	});
+
 	it.each(['chat', 'n8n-chat'] as const)(
 		'shows a stop notice in %s when another surface stops the execution',
 		async (channel) => {

@@ -10,6 +10,9 @@ export type ItemGroupVariant = 'card' | 'plain';
 /** Placement of the actions relative to the content. */
 export type ItemOrientation = 'horizontal' | 'vertical' | 'auto';
 
+/** Width threshold at which `orientation="auto"` stacks the actions below the content. */
+export type ItemStackBelow = 'default' | 'compact';
+
 /** Min-height and padding of an item. */
 export type ItemSize = 'small' | 'medium';
 
@@ -55,10 +58,16 @@ export interface ItemProps {
 	/**
 	 * Places the actions beside the content (`horizontal`) or below it at full width (`vertical`).
 	 * `auto` is horizontal, and stacks the actions below the content when the item is narrower
-	 * than 34.5rem.
+	 * than the `stackBelow` threshold.
 	 * @default 'horizontal'
 	 */
 	orientation?: ItemOrientation;
+	/**
+	 * Container width threshold at which `orientation="auto"` stacks the actions onto a new line.
+	 * `default` stacks below 34.5rem (for wide controls); `compact` stacks below 25rem (for compact actions).
+	 * @default 'default'
+	 */
+	stackBelow?: ItemStackBelow;
 	/**
 	 * Sets the min-height and the padding. `medium` matches the current settings row.
 	 * @default 'medium'

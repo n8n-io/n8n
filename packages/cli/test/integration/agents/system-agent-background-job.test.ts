@@ -193,7 +193,11 @@ describe('System agent background job', () => {
 		expect(probe.outcomes[1].status).toBe('completed');
 
 		// The result is marked as delivered, so no later wake repeats it.
-		const [job] = await Container.get(AgentBackgroundJobRepository).findByParentThread(thread.id);
+		const [job] = await Container.get(AgentBackgroundJobRepository).findByParentThread(
+			thread.id,
+			undefined,
+			{},
+		);
 		expect(job).toMatchObject({ status: 'completed', parentAgentId: AGENT_ID });
 		expect(job.notifiedAt).not.toBeNull();
 

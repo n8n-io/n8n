@@ -305,8 +305,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 */
 	const warnings = ref<AgentChatWarning[]>([]);
 	const dismissedWarningKeys = new Set<string>();
+	const modelCheckStage = ref<'input' | 'output' | null>(null);
 
-	const messagingState = computed<'idle' | 'waitingFirstChunk' | 'receiving'>(() => {
+	const messagingState = computed<
+		'idle' | 'waitingFirstChunk' | 'receiving' | 'checkingInput' | 'checkingOutput'
+	>(() => {
+		if (modelCheckStage.value === 'input') return 'checkingInput';
+		if (modelCheckStage.value === 'output') return 'checkingOutput';
 		if (!isStreaming.value && !earlySend.value) return 'idle';
 		const lastMsg = messages.value[messages.value.length - 1];
 		if (!lastMsg || lastMsg.role === CHAT_MESSAGE_ROLE.USER) return 'waitingFirstChunk';
@@ -1445,6 +1450,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				streamVersion++;
 				fatalError.value = null;
 				warnings.value = [];
+				modelCheckStage.value = null;
 				if (session.userMessage) {
 					const started = messages.value.some(
 						(message) =>
@@ -1489,6 +1495,18 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (!session.stopReport && !(session.current && holdsOnlyHostEvents(session.current))) {
 					session.current = undefined;
 				}
+				break;
+			case 'model-input-check-start':
+				modelCheckStage.value = 'input';
+				break;
+			case 'model-input-check-end':
+				if (modelCheckStage.value === 'input') modelCheckStage.value = null;
+				break;
+			case 'model-output-check-start':
+				modelCheckStage.value = 'output';
+				break;
+			case 'model-output-check-end':
+				if (modelCheckStage.value === 'output') modelCheckStage.value = null;
 				break;
 			case 'text-start':
 			case 'text-end':
@@ -1944,6 +1962,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	function finalizeStream(session: StreamSession): void {
+		if (abortController.value === session.controller) modelCheckStage.value = null;
 		settleOpenReasoning(session);
 		stopTurn(session);
 		for (const msg of session.minted) {
