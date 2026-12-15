@@ -1,7 +1,7 @@
 import type { SelectContentProps, SelectRootProps } from 'reka-ui';
 
-import type { IconOrEmoji } from '../../../components/N8nIconPicker/types';
 import type { IconSize } from '../../../types/icon';
+import type { IconOrEmoji } from '../../../utils/iconOrEmoji';
 
 /** A single option value. `0` is valid. An empty string is skipped. */
 export type SelectValue = string | number;

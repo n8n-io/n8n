@@ -255,6 +255,7 @@ function onOpenAutoFocus(event: Event) {
 						$style.body,
 						props.stableHeight && $style.bodyStableHeight,
 						props.bodyTone === 'subtle' && $style.bodySubtle,
+						props.bodyTone === 'subtle' && $slots.headerNotice && $style.bodySubtleUnderNotice,
 					]"
 					:style="props.bodyMaxHeight ? { maxHeight: props.bodyMaxHeight } : undefined"
 					:data-flush="props.bodyFlush ? 'true' : undefined"
@@ -377,7 +378,8 @@ function onOpenAutoFocus(event: Event) {
 	padding: 0 var(--spacing--lg) var(--spacing--md);
 }
 
-/* The tint joins the body, which adds its own top padding under the notices. */
+/* The tint joins the body. The body adds no top padding under the notices,
+   so the notices have the same space above and below. */
 .headerNoticeSubtle {
 	padding-block: var(--spacing--xs);
 	background-color: var(--agent-modal--subtle-background);
@@ -563,6 +565,10 @@ function onOpenAutoFocus(event: Event) {
 		border-end-start-radius: var(--radius--lg);
 		border-end-end-radius: var(--radius--lg);
 	}
+}
+
+.body[data-slot='dialog-body'].bodySubtleUnderNotice {
+	padding-block-start: 0;
 }
 
 .bodyStableHeight {

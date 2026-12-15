@@ -41,6 +41,7 @@ import {
 import { nodeViewEventBus } from '@/app/event-bus';
 import CollaborationPane from '@/features/collaboration/collaboration/components/CollaborationPane.vue';
 import TimeAgo from '../TimeAgo.vue';
+import LowBalanceHeaderNotice from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceHeaderNotice.vue';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -1036,6 +1037,7 @@ onBeforeUnmount(() => {
 				@submit-changes="onSubmitChangesFromBanner"
 			/>
 		</div>
+		<LowBalanceHeaderNotice v-if="!isNewWorkflow" :workflow-id="props.id" />
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
 			<!--
 				Experiment cleanup (169_clarify_publishing): the nudge below, `buttonGroupNudge`, `nudgeTransition`,

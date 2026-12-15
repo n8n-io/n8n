@@ -1,4 +1,6 @@
 import type { PolicyAction } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -6,18 +8,14 @@ import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import type { TypeAccessSnapshot } from './policyAccessState';
 import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
+import { TELEMETRY_POLICY_KIND } from '../type-availability-policies.telemetry';
 
 type TypeAccessByKind = Record<
 	RestrictedTypeKind,
 	TypeAccessSnapshot<{ name: string; access: PolicyAction }> | null
 >;
 
-type OpenedTypeAccessDetails = {
-	kind: RestrictedTypeKind;
-	name: string;
-	source: 'table' | 'link';
-	access: PolicyAction;
-};
+type TypeAccessTelemetryScope = { scope: 'instance' } | { scope: 'project'; project_id: string };
 
 /**
  * The tab and the open access dialog of a policy page. Both live in the query, as
@@ -26,15 +24,16 @@ type OpenedTypeAccessDetails = {
 export function useTypeAccessDetails({
 	typeAccess,
 	returnFocus,
-	onOpened,
+	telemetryScope,
 }: {
 	/** The access that the page reads. The dialog of a type that it does not list closes. */
 	typeAccess: TypeAccessByKind;
 	/** Moves the focus to the row of the type whose dialog closed. */
 	returnFocus: (name: string | undefined) => void;
-	/** Runs once for each dialog, when a read of this visit lists its type. */
-	onOpened?: (opened: OpenedTypeAccessDetails) => void;
+	/** The policy page that the dialog opens on, for the event that reports the opening. */
+	telemetryScope: () => TypeAccessTelemetryScope;
 }) {
+	const telemetry = useTelemetry();
 	const route = useRoute();
 	const router = useRouter();
 	const { manageableKinds } = usePolicyAdminAccess();
@@ -119,11 +118,12 @@ export function useTypeAccessDetails({
 			const key = `${opened.kind}:${opened.name}`;
 			if (key === trackedDetails || !opened.entry) return;
 			trackedDetails = key;
-			onOpened?.({
-				kind: opened.kind,
-				name: opened.name,
+			telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_TYPE_ACCESS_DIALOG, {
+				kind: TELEMETRY_POLICY_KIND[opened.kind],
+				type_name: opened.name,
 				source: detailsOpenedFromTable === opened.name ? 'table' : 'link',
-				access: opened.entry.access,
+				current_access: opened.entry.access,
+				...telemetryScope(),
 			});
 			detailsOpenedFromTable = undefined;
 		},

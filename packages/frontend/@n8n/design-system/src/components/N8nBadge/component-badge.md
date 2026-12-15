@@ -1,6 +1,6 @@
 # Component specification
 
-A compact label that identifies a status, category, count, or other metadata. A badge can include leading and trailing icons. It can also act as a button when the user must interact with it.
+A compact label that identifies a status, category, or other metadata. A badge can include leading and trailing icons. It can also act as a button when the user must interact with it.
 
 - **Component Name:** N8nBadge
 - **Figma Component:** TBD
@@ -61,8 +61,7 @@ type BadgeSize = 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge';
 - Clickable badges show a pointer cursor and distinct hover, active, focus-visible, and disabled states.
 - The label stays on one line. Overflowing label text is truncated with an ellipsis when a consumer limits the badge width.
 - Leading and trailing icons do not shrink.
-- `xxsmall` and `xsmall` badges use small (12px) icons. `small` and `medium` badges use medium icons. `large` and `xlarge` badges use xlarge icons.
-- `xxsmall` and `xsmall` badges use `2xs` text. `small` and `medium` badges use `xs` text. `large` and `xlarge` badges use `sm` text.
+- `xxsmall` and `xsmall` badges use small (12px) icons and `2xs` text. `small` and `medium` badges use medium icons and `xs` text. `large` and `xlarge` badges use xlarge icons and `sm` text.
 - The badge supports light and dark color modes through design tokens.
 
 ## Accessibility

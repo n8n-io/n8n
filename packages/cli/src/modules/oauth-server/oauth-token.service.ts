@@ -82,7 +82,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const accessToken = this.mintAccessToken(userId, clientId, audience, scopes);
+		const { token: accessToken } = this.mintAccessToken(userId, clientId, audience, scopes);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
@@ -122,14 +122,23 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		);
 	}
 
-	/** Signs an access token. Each grant uses this method, so the claims are the same for all. */
-	mintAccessToken(userId: string, clientId: string, audience: string, scopes: string[]): string {
-		return this.signingKeyService.signAccessToken(
+	/**
+	 * Signs an access token. Each grant uses this method, so the claims are the same for all.
+	 * Returns the `jti` claim with the token, so that a caller can name the token without it.
+	 */
+	mintAccessToken(
+		userId: string,
+		clientId: string,
+		audience: string,
+		scopes: string[],
+	): { token: string; jti: string } {
+		const jti = randomUUID();
+		const token = this.signingKeyService.signAccessToken(
 			{
 				iss: this.urlService.getInstanceBaseUrl(),
 				sub: userId,
 				client_id: clientId,
-				jti: randomUUID(),
+				jti,
 				iat: Math.floor(Date.now() / 1000),
 				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
 				// RFC 9068 space-delimited scope claim. Always present on new tokens
@@ -139,6 +148,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			},
 			audience,
 		);
+		return { token, jti };
 	}
 
 	/**

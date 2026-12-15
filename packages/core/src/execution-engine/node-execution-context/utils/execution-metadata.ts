@@ -17,13 +17,21 @@ export function setWorkflowExecutionMetadata(
 	}
 	// Currently limited to 10 metadata KVs
 	if (
-		!(key in executionData.resultData.metadata) &&
+		!Object.hasOwn(executionData.resultData.metadata, key) &&
 		Object.keys(executionData.resultData.metadata).length >= KV_LIMIT
 	) {
 		return;
 	}
 	if (typeof key !== 'string') {
 		throw new InvalidExecutionMetadataError('key', key);
+	}
+	// Assigning `__proto__` on a plain object runs the inherited setter and stores nothing
+	if (key === '__proto__') {
+		throw new InvalidExecutionMetadataError(
+			'key',
+			key,
+			`Custom data key "${key}" is a reserved name and cannot be used`,
+		);
 	}
 	if (key.replace(/[\p{L}\p{N}\p{M}_]/gu, '').length !== 0) {
 		throw new InvalidExecutionMetadataError(
@@ -81,6 +89,8 @@ export function getAllWorkflowExecutionMetadata(
 export function getWorkflowExecutionMetadata(
 	executionData: IRunExecutionData,
 	key: string,
-): string {
-	return getAllWorkflowExecutionMetadata(executionData)[String(key).slice(0, KEY_MAX_LENGTH)];
+): string | undefined {
+	const metadata = getAllWorkflowExecutionMetadata(executionData);
+	const storedKey = String(key).slice(0, KEY_MAX_LENGTH);
+	return Object.hasOwn(metadata, storedKey) ? metadata[storedKey] : undefined;
 }
