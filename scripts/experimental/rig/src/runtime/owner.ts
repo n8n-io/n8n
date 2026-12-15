@@ -32,6 +32,13 @@ export const OWNER_HASH_KEY = `${OWNER_KEY_PREFIX}PASSWORD_HASH`;
 
 const FIELDS = Object.keys(OWNER_KEYS) as Array<keyof OwnerCredentials>;
 
+/** The rules n8n checks when a user sets a password, so the owner can change it in n8n later. */
+const PASSWORD_RULES: Array<[RegExp, string]> = [
+	[/^.{8,64}$/s, '8 to 64 characters long'],
+	[/\d/, 'at least 1 number'],
+	[/[A-Z]/, 'at least 1 uppercase letter'],
+];
+
 const FIELD_LABELS: Record<keyof OwnerCredentials, string> = {
 	email: 'email',
 	firstName: 'first name',
@@ -69,6 +76,12 @@ export function saveOwner(paths: EnvPaths, credentials: OwnerCredentials): void 
 	if (empty.length > 0) {
 		throw new RigError(
 			`The owner needs a value for ${empty.map((field) => FIELD_LABELS[field]).join(', ')}. Nothing changed.`,
+		);
+	}
+	const broken = PASSWORD_RULES.filter(([rule]) => !rule.test(credentials.password));
+	if (broken.length > 0) {
+		throw new RigError(
+			`The owner password must be ${broken.map(([, rule]) => rule).join(', ')}. Nothing changed.`,
 		);
 	}
 	const values = storedValues(paths);

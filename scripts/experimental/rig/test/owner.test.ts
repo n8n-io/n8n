@@ -71,14 +71,14 @@ describe('owner credentials', () => {
 
 	it('should save the credentials encrypted in secrets.env, and only the changed ones', () => {
 		const { paths } = makeEnv('saved');
-		saveOwner(paths, { ...DEFAULT_OWNER, password: 'other' });
+		saveOwner(paths, { ...DEFAULT_OWNER, password: 'Other123' });
 		const text = readFileSync(paths.secrets, 'utf8');
 
-		expect(ownerCredentials(paths).password).toBe('other');
+		expect(ownerCredentials(paths).password).toBe('Other123');
 		expect(text).toContain('RIG_OWNER_PASSWORD=enc:v1:');
-		expect(text).not.toContain('other');
+		expect(text).not.toContain('Other123');
 
-		saveOwner(paths, { ...DEFAULT_OWNER, password: 'other' });
+		saveOwner(paths, { ...DEFAULT_OWNER, password: 'Other123' });
 		expect(readFileSync(paths.secrets, 'utf8')).toBe(text);
 	});
 	it('should refuse empty values and save nothing', () => {
@@ -86,6 +86,15 @@ describe('owner credentials', () => {
 
 		expect(() => saveOwner(paths, { ...DEFAULT_OWNER, email: '', lastName: ' ' })).toThrow(
 			'The owner needs a value for email, last name. Nothing changed.',
+		);
+		expect(readFileSync(paths.secrets, 'utf8')).toBe('');
+	});
+
+	it('should refuse a password n8n would reject and save nothing', () => {
+		const { paths } = makeEnv('weak');
+
+		expect(() => saveOwner(paths, { ...DEFAULT_OWNER, password: 'test' })).toThrow(
+			'The owner password must be 8 to 64 characters long, at least 1 number, at least 1 uppercase letter. Nothing changed.',
 		);
 		expect(readFileSync(paths.secrets, 'utf8')).toBe('');
 	});
@@ -154,16 +163,16 @@ describe('rig setup-owner', () => {
 		const { paths } = makeEnv('piped');
 		const result = rig(
 			['setup-owner', '--env', 'piped', '--email', 'me@n8n.io', '--password', '--no-restart'],
-			'Piped1\n',
+			'Piped123\n',
 		);
 
 		expect(result.status).toBe(0);
 		expect(ownerCredentials(paths)).toEqual({
 			...DEFAULT_OWNER,
 			email: 'me@n8n.io',
-			password: 'Piped1',
+			password: 'Piped123',
 		});
-		expect(readFileSync(paths.secrets, 'utf8')).not.toContain('Piped1');
+		expect(readFileSync(paths.secrets, 'utf8')).not.toContain('Piped123');
 	}, 30_000);
 
 	it('should refuse the password on the command line', () => {
