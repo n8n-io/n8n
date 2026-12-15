@@ -1,15 +1,7 @@
-import type { ProjectType } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
-import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
+import { createTeamProject } from '@n8n/backend-test-utils';
 import { DatabaseConfig } from '@n8n/config';
-import {
-	DbLock,
-	DbLockService,
-	ProjectRepository,
-	SettingsRepository,
-	TransactionRunner,
-} from '@n8n/db';
+import { DbLock, ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
@@ -21,7 +13,6 @@ import { ExecutionLimitAuditRepository } from '../execution-limit-audit.reposito
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
-import { ExecutionLimitAssignmentRepository } from '../execution-limit-assignment.repository';
 import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
 import { ExecutionLimitPolicyService } from '../execution-limit-policy.service';
@@ -40,95 +31,39 @@ import {
 	scopePolicyIds,
 } from './policy-rows';
 
-const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
-const ACTOR = { userId: USER_ID, publicApi: false } as const;
-const UNKNOWN_POLICY_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12';
-const SETTINGS_KEY = 'features.executionLimits';
+import {
+	ACTOR,
+	USER_ID,
+	UNKNOWN_POLICY_ID,
+	SETTINGS_KEY,
+	events,
+	readAuditRows,
+	allPolicyRows,
+	policyRows,
+	assignments,
+	settingsRow,
+	spyOnWriteLock,
+	reloadSnapshot,
+	readLimits,
+	policyIdsOf,
+	findPolicyRow,
+	setProjectSpecific,
+	deleteProjectLimits,
+	useServiceTestDb,
+} from './service-setup';
 
 describe('ExecutionLimitsService', () => {
 	let service: ExecutionLimitsService;
 	let policyService: ExecutionLimitPolicyService;
 	let assignmentService: ExecutionLimitAssignmentService;
-	let isLicensedSpy: ReturnType<typeof vi.spyOn>;
-	const events: Array<ExecutionLimitsEventMap['execution-limit-audit-recorded']> = [];
 
-	beforeAll(async () => {
-		// Parallel writes must use separate Postgres connections, or the pool runs them in turn.
-		Container.get(DatabaseConfig).postgresdb.poolSize = 4;
-		await testModules.loadModules(['execution-limits'], {
-			'execution-limits': async () => await import('../execution-limits.module.js'),
-		});
-		await testDb.init();
+	useServiceTestDb();
+
+	beforeAll(() => {
 		service = Container.get(ExecutionLimitsService);
 		policyService = Container.get(ExecutionLimitPolicyService);
 		assignmentService = Container.get(ExecutionLimitAssignmentService);
-		Container.get(EventService).on('execution-limit-audit-recorded', (event) => events.push(event));
 	});
-
-	beforeEach(async () => {
-		isLicensedSpy = vi
-			.spyOn(Container.get(LicenseState), 'isExecutionLimitsLicensed')
-			.mockReturnValue(true);
-		// The delete of a project also deletes its limit.
-		await testDb.truncate(['Project', 'Settings', 'ExecutionLimitAudit']);
-		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).delete({});
-		events.length = 0;
-	});
-
-	afterEach(() => {
-		isLicensedSpy.mockRestore();
-	});
-
-	async function readAuditRows() {
-		return await Container.get(DataSource).manager.find(ExecutionLimitAudit, {
-			select: ['action', 'policyId', 'projectId', 'scope', 'before', 'after', 'updatedBy'],
-			order: { id: 'ASC' },
-		});
-	}
-
-	afterAll(async () => {
-		await testDb.terminate();
-	});
-
-	const allPolicyRows = async () =>
-		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
-	// Leaves out the instance policy, which each write of the instance limit makes or changes.
-	const policyRows = async () => {
-		const instancePolicyIds = await scopePolicyIds('instance');
-		return (await allPolicyRows()).filter(({ id }) => !instancePolicyIds.includes(id));
-	};
-	const assignments = () => Container.get(ExecutionLimitAssignmentRepository);
-	const settingsRow = async () => await Container.get(SettingsRepository).findByKey(SETTINGS_KEY);
-	const spyOnWriteLock = () => {
-		const lockSpy = vi.spyOn(Container.get(DbLockService), 'lockInTransaction');
-		onTestFinished(() => lockSpy.mockRestore());
-		return lockSpy;
-	};
-	const reloadSnapshot = async () => await Container.get(ExecutionLimitsSnapshot).reload();
-	const readLimits = (projectId: string, projectType: ProjectType = 'team') =>
-		Container.get(ExecutionLimitsSnapshot).read(projectId, projectType);
-	const policyIdsOf = async (projectId: string) =>
-		(await assignments().findAssignmentsOfProjects([projectId], {})).map(
-			({ policyId }) => policyId,
-		);
-	const findPolicyRow = async (id: string) =>
-		await Container.get(DataSource)
-			.getRepository(ExecutionLimitPolicy)
-			.findOne({
-				where: { id },
-				select: { id: true, name: true, periodUnit: true, maxExecutions: true },
-			});
-	const setProjectSpecific = async (projectId: string, limits: ExecutionLimits) => {
-		await assignmentService.setProjectSpecificLimits(projectId, limits, ACTOR);
-		const [policyId] = await policyIdsOf(projectId);
-		return policyId;
-	};
-	const deleteProjectLimits = async (projectId: string) =>
-		await Container.get(TransactionRunner).run(
-			{},
-			async (ctx) =>
-				await assignmentService.removePolicyOfDeletedProject(projectId, USER_ID, undefined, ctx),
-		);
 
 	describe('instance limits', () => {
 		it('reads a monthly period with no maximum when there is no instance policy', async () => {
