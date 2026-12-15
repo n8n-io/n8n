@@ -359,6 +359,16 @@
 		font-size: inherit;
 	}
 
+	/* The table does not clip its cells, so the header cells round their own outer corners. Else
+	   their background covers the rounded border of the table. */
+	thead tr:first-child > :first-child:not(:where(.not-prose, .not-prose *)) {
+		border-start-start-radius: calc(var(--n8n-markdown--radius) - 1px);
+	}
+
+	thead tr:first-child > :last-child:not(:where(.not-prose, .not-prose *)) {
+		border-start-end-radius: calc(var(--n8n-markdown--radius) - 1px);
+	}
+
 	thead th:not(:where(.not-prose, .not-prose *)) {
 		color: var(--color--text--shade-1);
 		font-weight: var(--font-weight--medium);

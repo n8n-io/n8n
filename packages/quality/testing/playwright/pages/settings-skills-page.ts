@@ -14,7 +14,10 @@ export class SettingsSkillsPage extends BasePage {
 
 	async openVersion(version: number) {
 		await this.getSkillDialog().getByRole('button', { name: 'Show versions' }).click();
-		await this.getSkillDialog().locator(`[data-testid="skill-version-row-${version}"]`).click();
+		// The version list is the design-system list, which names each row with its version number.
+		await this.getSkillDialog()
+			.locator(`[data-test-id="version-history-item"][data-version-id="${version}"]`)
+			.click();
 	}
 
 	async selectSkillFile(name: string) {

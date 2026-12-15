@@ -36,4 +36,13 @@ describe('Markdown consumer style contracts', () => {
 			ruleBody('.n8n-markdown-table-container:not(:where(.not-prose, .not-prose *))'),
 		).toContain('overflow-x: auto');
 	});
+
+	it('rounds the outer corners of the header cells, so they do not cover the table border', () => {
+		expect(
+			ruleBody('thead tr:first-child > :first-child:not(:where(.not-prose, .not-prose *))'),
+		).toContain('border-start-start-radius: calc(var(--n8n-markdown--radius) - 1px)');
+		expect(
+			ruleBody('thead tr:first-child > :last-child:not(:where(.not-prose, .not-prose *))'),
+		).toContain('border-start-end-radius: calc(var(--n8n-markdown--radius) - 1px)');
+	});
 });
