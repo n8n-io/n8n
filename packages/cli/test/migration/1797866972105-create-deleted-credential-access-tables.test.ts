@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { nanoid } from 'nanoid';
 
-const MIGRATION_NAME = 'CreateDeletedCredentialAccessTables1797019018909';
+const MIGRATION_NAME = 'CreateDeletedCredentialAccessTables1797866972105';
 
 describe('CreateDeletedCredentialAccessTables Migration', () => {
 	let dataSource: DataSource;

@@ -9,7 +9,7 @@ const PROJECT_TABLE = 'project';
  * rows and its `isGlobal` flag. Execution redaction reads it to give the users who
  * could see an execution before the deletion the same access after it.
  */
-export class CreateDeletedCredentialAccessTables1797019018909 implements ReversibleMigration {
+export class CreateDeletedCredentialAccessTables1797866972105 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createDeletedCredentialTable(context);
 		await this.createDeletedCredentialSharingTable(context);
