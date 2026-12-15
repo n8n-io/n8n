@@ -104,19 +104,6 @@ describe('promotion preview tree', () => {
 		]);
 	});
 
-	it('should indent every row of a section one step below its heading', () => {
-		expect(flattenPreviewTree(tree).map(({ item, indent }) => [item.id, indent])).toEqual(
-			expect.arrayContaining([
-				['section:project:p1', 0],
-				['folder:f1', 1],
-				['workflow:w1', 1],
-				['credential:c1', 1],
-				['section:shared', 0],
-				['tag:g1', 1],
-			]),
-		);
-	});
-
 	describe('a project without workflows', () => {
 		const project = resource({ key: 'project:p1', name: 'Platform', change: 'modified' });
 		const folder = resource({

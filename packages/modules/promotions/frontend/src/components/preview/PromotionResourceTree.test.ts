@@ -615,6 +615,30 @@ describe('PromotionResourceTree', () => {
 			).not.toBeInTheDocument();
 		});
 
+		it('should hide the rows of a collapsed project and show how much of it is selected', async () => {
+			const { getAllByTestId, queryAllByTestId } = render(['workflow:w1']);
+			const project = () => group(getAllByTestId, 'section:project:p1');
+			const keys = () =>
+				queryAllByTestId('promotion-preview-tree-row').map(
+					(element) => element.dataset.resourceKey,
+				);
+
+			await userEvent.click(project().getByTestId('promotion-preview-group-collapse'));
+
+			expect(keys()).toEqual(['workflow:w9', 'variable:global:API_URL', 'tag:g1']);
+			// "Invoice reconciliation" with its table, credential and tag: 3 of the 7 project changes.
+			expect(project().getByTestId('promotion-preview-group-total')).toHaveTextContent('(3/7)');
+			expect(project().getByTestId('promotion-preview-group-collapse')).toHaveAttribute(
+				'aria-expanded',
+				'false',
+			);
+
+			await userEvent.click(project().getByTestId('promotion-preview-group-collapse'));
+
+			expect(keys()).toContain('workflow:w1');
+			expect(project().getByTestId('promotion-preview-group-total')).toHaveTextContent('(7)');
+		});
+
 		it('should send the resources of the project when users click its heading checkbox', async () => {
 			const { getAllByTestId, emitted } = render([]);
 

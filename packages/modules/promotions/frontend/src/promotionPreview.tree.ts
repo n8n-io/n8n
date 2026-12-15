@@ -27,8 +27,6 @@ export type PreviewTreeItem = {
 	path?: string[];
 	/** The name of the project that holds the resource, for its full path. */
 	project?: string;
-	/** The rows of a project section indent below its heading. */
-	indentChildren?: boolean;
 };
 
 export type PreviewTreeLabels = {
@@ -202,7 +200,6 @@ function projectSection(
 		kind: 'section',
 		children,
 		memberKeys: memberKeysOf(members),
-		indentChildren: true,
 	};
 }
 
@@ -239,7 +236,6 @@ export function buildPreviewTree(
 			kind: 'section',
 			children: sharedChildren,
 			memberKeys: memberKeysOf(shared),
-			indentChildren: true,
 		});
 	}
 	return sections;
@@ -261,7 +257,7 @@ export function cardOrder(
 
 type PreviewTreeRow = {
 	item: PreviewTreeItem;
-	/** Nesting below sections and folders. Section headings do not indent. */
+	/** Nesting below other resources. Sections do not indent their rows. */
 	indent: number;
 };
 
@@ -273,10 +269,7 @@ export function flattenPreviewTree(
 	return items.flatMap((item) => [
 		{ item, indent },
 		...(item.children
-			? flattenPreviewTree(
-					item.children,
-					item.kind === 'resource' || item.indentChildren ? indent + 1 : indent,
-				)
+			? flattenPreviewTree(item.children, item.kind === 'resource' ? indent + 1 : indent)
 			: []),
 	]);
 }

@@ -12780,6 +12780,8 @@
 	"promotions.preview.tree.requiredBy": "Required by {names}",
 	"promotions.preview.tree.section.shared": "Shared",
 	"promotions.preview.tree.group.select": "Select {group}",
+	"promotions.preview.tree.group.collapse": "Collapse {group}",
+	"promotions.preview.tree.group.expand": "Expand {group}",
 	"promotions.preview.card.noChanges": "No changes. The operation keeps this resource as it is.",
 	"promotions.preview.card.loadFailed": "Couldn't load the changes to this resource.",
 	"promotions.preview.card.stale": "This resource changed after the preview loaded. Refresh the preview to review the current changes.",

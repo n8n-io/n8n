@@ -14,6 +14,7 @@ import {
 	availableKeys,
 	groupCheck,
 	selectableKeys,
+	type GroupCheck,
 	selectionCheck,
 	type DisabledKeys,
 	type Inclusion,
@@ -122,12 +123,24 @@ function onNameEnter(event: MouseEvent, key: ResourceKey) {
 		label instanceof HTMLElement && label.scrollWidth > label.clientWidth ? key : undefined;
 }
 
-const rows = computed(() =>
-	flattenPreviewTree(props.tree).map(({ item, indent }) => {
+/** The sections that users closed. Their rows hide, and the heading keeps its checkbox. */
+const collapsed = ref(new Set<string>());
+
+function toggleCollapsed(id: string) {
+	const next = new Set(collapsed.value);
+	if (!next.delete(id)) next.add(id);
+	collapsed.value = next;
+}
+
+const rows = computed(() => {
+	let section: string | undefined;
+	return flattenPreviewTree(props.tree).map(({ item, indent }) => {
+		if (item.kind === 'section') section = item.id;
 		const resource = props.graph.resources.get(item.id);
 		return {
 			item,
 			indent,
+			section: item.kind === 'section' ? undefined : section,
 			group: item.memberKeys
 				? groupCheck(props.graph, props.inclusion, item.memberKeys, props.disabled)
 				: undefined,
@@ -146,8 +159,17 @@ const rows = computed(() =>
 			location: fullPath(item),
 			change: resource ? changeLabel(resource, props.direction) : undefined,
 		};
-	}),
+	});
+});
+
+const visibleRows = computed(() =>
+	rows.value.filter(({ section }) => section === undefined || !collapsed.value.has(section)),
 );
+
+/** A closed section with part of it selected shows how much, because its rows are hidden. */
+function groupTotal(id: string, { state, included, total }: GroupCheck): string {
+	return collapsed.value.has(id) && state === 'indeterminate' ? `${included}/${total}` : `${total}`;
+}
 
 const available = computed(() => availableKeys(props.graph, props.disabled));
 
@@ -187,19 +209,21 @@ function onToggle(resource: PromotionResource) {
 
 		<ul :class="$style.list" role="list">
 			<template
-				v-for="(
-					{ item, indent, resource, check, marker, group, required, change, parent, location },
-					index
-				) in rows"
+				v-for="{
+					item,
+					indent,
+					section,
+					resource,
+					check,
+					marker,
+					group,
+					required,
+					change,
+					parent,
+					location,
+				} in visibleRows"
 				:key="item.id"
 			>
-				<li
-					v-if="item.kind === 'section' && index > 0"
-					:class="$style.separatorItem"
-					role="presentation"
-				>
-					<span :class="$style.separator" aria-hidden="true" />
-				</li>
 				<li
 					v-if="item.kind === 'section'"
 					:class="$style.heading"
@@ -224,13 +248,40 @@ function onToggle(resource: PromotionResource) {
 						{{ item.label }}
 						<!-- Inside the label, so the total looks like part of the group name. -->
 						<span v-if="group" data-test-id="promotion-preview-group-total"
-							>({{ group.total }})</span
+							>({{ groupTotal(item.id, group) }})</span
 						>
 					</N8nText>
+					<N8nButton
+						variant="ghost"
+						size="xsmall"
+						icon-only
+						:aria-expanded="!collapsed.has(item.id)"
+						:aria-label="
+							i18n.baseText(
+								collapsed.has(item.id)
+									? 'promotions.preview.tree.group.expand'
+									: 'promotions.preview.tree.group.collapse',
+								{ interpolate: { group: item.label } },
+							)
+						"
+						data-test-id="promotion-preview-group-collapse"
+						@click="toggleCollapsed(item.id)"
+					>
+						<template #icon>
+							<N8nIcon
+								:icon="collapsed.has(item.id) ? 'chevron-right' : 'chevron-down'"
+								size="small"
+							/>
+						</template>
+					</N8nButton>
 				</li>
 				<li
 					v-else-if="resource && check && marker"
-					:class="[$style.row, $style.resource, { [$style.inspected]: inspectedKey === item.id }]"
+					:class="[
+						$style.row,
+						$style.resource,
+						{ [$style.inSection]: section, [$style.inspected]: inspectedKey === item.id },
+					]"
 					data-test-id="promotion-preview-tree-row"
 					:data-resource-key="item.id"
 				>
@@ -398,6 +449,20 @@ function onToggle(resource: PromotionResource) {
 	background-color: var(--background--hover);
 }
 
+/* A line along the rows of a section, under the checkbox of its heading. */
+.inSection {
+	position: relative;
+
+	&::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: calc(2 * var(--spacing--2xs));
+		border-left: var(--border-width) solid var(--border-color);
+	}
+}
+
 .inspected,
 .inspected:hover {
 	background-color: var(--background--active);
@@ -425,10 +490,6 @@ function onToggle(resource: PromotionResource) {
 	height: var(--border-width);
 	margin: var(--spacing--2xs) 0;
 	background-color: var(--border-color);
-}
-
-.separatorItem {
-	list-style: none;
 }
 
 .name {
