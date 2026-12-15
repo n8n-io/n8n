@@ -208,6 +208,15 @@ describe('PublicationLifecycleHooks', () => {
 			expect(await hooks.prepareAfterActivate(makeRecord())).toBeUndefined();
 		});
 
+		// An unpublish and a republish of v-2 came in while v-2 applied.
+		test('skips a record that a later publish request replaces', async () => {
+			outboxRepository.hasLaterPublishRequest.mockResolvedValue(true);
+			const record = makeRecord();
+
+			expect(await hooks.prepareAfterActivate(record)).toBeUndefined();
+			expect(outboxRepository.hasLaterPublishRequest).toHaveBeenCalledWith(record);
+		});
+
 		test('logs a failure to prepare instead of throwing', async () => {
 			workflowRepository.findOne.mockRejectedValue(new Error('connection lost'));
 
@@ -279,6 +288,30 @@ describe('PublicationLifecycleHooks', () => {
 				expect.objectContaining({ nodes: draftNodes }),
 				workflowContext,
 				expect.anything(),
+			]);
+		});
+
+		test('uses what the applier loaded when the workflow was deleted in the meantime', async () => {
+			workflowRepository.findOne.mockResolvedValue(null);
+			workflowHistoryRepository.findOneBy.mockResolvedValue(null);
+			publishHistoryRepository.findLatestEvent.mockResolvedValue(null);
+			const deactivatedVersion = mock<WorkflowHistory>({
+				versionId: 'v-2',
+				nodes: versionNodes,
+				connections: {},
+			});
+
+			await fire(
+				hooks.prepareAfterDeactivate(makeRecord(), {
+					workflow: { ...unpublishedWorkflow, isArchived: true },
+					deactivatedVersion,
+				}),
+			);
+
+			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterDeactivate', [
+				expect.objectContaining({ id: 'wf-1', versionId: 'v-2', nodes: versionNodes }),
+				workflowContext,
+				undefined,
 			]);
 		});
 
@@ -388,6 +421,23 @@ describe('PublicationLifecycleHooks', () => {
 					'workflow.afterActivate hook failed, the publication status stays as it is',
 					{ workflowId: 'wf-1', outboxId: 1, error: 'downstream unreachable' },
 				),
+			);
+		});
+
+		test('logs a hook failure that comes after the timeout', async () => {
+			vi.useFakeTimers();
+			let fail = (_error: Error) => {};
+			hooks.dispatch(
+				makeCall(1, async () => await new Promise<void>((_resolve, reject) => (fail = reject))),
+			);
+
+			await vi.advanceTimersByTimeAsync(LIFECYCLE_HOOK_TIMEOUT_MS);
+			fail(new Error('downstream unreachable'));
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'workflow.afterActivate hook failed, the publication status stays as it is',
+				{ workflowId: 'wf-1', outboxId: 1, error: 'downstream unreachable' },
 			);
 		});
 

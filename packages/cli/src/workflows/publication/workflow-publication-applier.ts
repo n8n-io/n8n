@@ -751,8 +751,8 @@ export class WorkflowPublicationApplier {
 		await this.workflowPublishedVersionRepository.removePublishedVersion(record.workflowId);
 
 		return teardownFailures.length > 0
-			? { type: 'unpublished', teardownFailures }
-			: { type: 'unpublished' };
+			? { type: 'unpublished', teardownFailures, workflow, deactivatedVersion: oldVersion }
+			: { type: 'unpublished', workflow, deactivatedVersion: oldVersion };
 	}
 
 	/**

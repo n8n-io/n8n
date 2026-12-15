@@ -212,9 +212,10 @@ describe('PublicationStatusReporter', () => {
 
 		test('unpublished prepares workflow.afterDeactivate and dispatches it once the record is completed', async () => {
 			const record = makeRecord();
-			await reporter.report(record, { type: 'unpublished' });
+			const result: PublicationResult = { type: 'unpublished' };
+			await reporter.report(record, result);
 
-			expect(lifecycleHooks.prepareAfterDeactivate).toHaveBeenCalledWith(record);
+			expect(lifecycleHooks.prepareAfterDeactivate).toHaveBeenCalledWith(record, result);
 			expectPreparedBeforeAndDispatchedAfter(
 				lifecycleHooks.prepareAfterDeactivate,
 				outboxRepository.markCompleted,
@@ -231,8 +232,22 @@ describe('PublicationStatusReporter', () => {
 
 			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
 			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
-			expect(lifecycleHooks.dispatch).not.toHaveBeenCalled();
+			expect(lifecycleHooks.dispatch).not.toHaveBeenCalledWith(expect.anything());
 		});
+
+		test.each<PublicationResult>([
+			{ type: 'completed', triggerStatuses: [activated] },
+			{ type: 'unpublished' },
+		])(
+			'$type dispatches the hook when clearing the activation errors fails after the commit',
+			async (result) => {
+				activationErrorsService.deregister.mockRejectedValueOnce(new Error('LOADING'));
+
+				await expect(reporter.report(makeRecord(), result)).rejects.toThrow('LOADING');
+
+				expect(lifecycleHooks.dispatch).toHaveBeenCalledWith(call);
+			},
+		);
 	});
 
 	describe('external teardown failures', () => {

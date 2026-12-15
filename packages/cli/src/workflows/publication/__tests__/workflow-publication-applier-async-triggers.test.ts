@@ -403,7 +403,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 
 		const result = await applier.apply(makeRecord(), abort);
 
-		expect(result).toEqual({ type: 'unpublished' });
+		expect(result).toMatchObject({ type: 'unpublished' });
 		expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['l']);
 		expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledExactlyOnceWith(
 			'wf-1',

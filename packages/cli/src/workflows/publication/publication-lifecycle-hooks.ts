@@ -2,6 +2,8 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import {
 	UserRepository,
+	type WorkflowEntity,
+	type WorkflowHistory,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationOutboxRepository,
@@ -110,6 +112,9 @@ export class PublicationLifecycleHooks {
 			if (workflow?.activeVersionId !== record.publishedVersionId || !workflow.activeVersion) {
 				return;
 			}
+			// An unpublish and a republish of this version came in while it applied.
+			// Only the last request reports it, so the hook fires once.
+			if (await this.outboxRepository.hasLaterPublishRequest(record)) return;
 
 			const activatedWorkflow = this.workflowRepository.create({
 				...workflow,
@@ -129,9 +134,13 @@ export class PublicationLifecycleHooks {
 		});
 	}
 
-	/** Prepares `workflow.afterDeactivate` for an unpublished record. */
+	/**
+	 * Prepares `workflow.afterDeactivate` for an unpublished record. `applied` is
+	 * what the applier loaded, for a workflow that is deleted in the meantime.
+	 */
 	async prepareAfterDeactivate(
 		record: WorkflowPublicationOutbox,
+		applied: { workflow?: WorkflowEntity; deactivatedVersion?: WorkflowHistory | null } = {},
 	): Promise<LifecycleHookCall | undefined> {
 		return await this.prepareSafely('workflow.afterDeactivate', record, async () => {
 			let deactivatedVersionId: string | null = record.publishedVersionId;
@@ -142,7 +151,9 @@ export class PublicationLifecycleHooks {
 				if (!deactivatedVersionId) return;
 			}
 
-			const workflow = await this.workflowRepository.findOne({ where: { id: record.workflowId } });
+			const workflow =
+				(await this.workflowRepository.findOne({ where: { id: record.workflowId } })) ??
+				applied.workflow;
 			// A republish reports through its own record.
 			if (!workflow || workflow.activeVersionId !== null) return;
 
@@ -162,12 +173,13 @@ export class PublicationLifecycleHooks {
 				}),
 			]);
 
+			const version = deactivatedVersion ?? applied.deactivatedVersion;
 			const deactivatedWorkflow = this.workflowRepository.create({
 				...workflow,
 				versionId: deactivatedVersionId,
 				activeVersion: null,
-				nodes: deactivatedVersion?.nodes ?? workflow.nodes,
-				connections: deactivatedVersion?.connections ?? workflow.connections,
+				nodes: version?.nodes ?? workflow.nodes,
+				connections: version?.connections ?? workflow.connections,
 			});
 			const actor = await this.findActor(unpublish?.userId ?? null);
 
@@ -263,18 +275,15 @@ export class PublicationLifecycleHooks {
 			timer = setTimeout(() => resolve('timeout'), LIFECYCLE_HOOK_TIMEOUT_MS);
 		});
 
-		try {
-			const outcome = await Promise.race([run(), timeout]);
-			if (outcome === 'timeout') {
-				this.logger.warn(
-					`${hook} hook did not finish in ${LIFECYCLE_HOOK_TIMEOUT_MS}ms, the next hooks of this workflow run now`,
-					{ workflowId: record.workflowId, outboxId: record.id },
-				);
-			}
-		} catch (error) {
-			this.logFailure(hook, record, error);
-		} finally {
-			clearTimeout(timer);
+		// The catch is on the call itself, so a failure after the timeout is still logged.
+		const running = run().catch((error: unknown) => this.logFailure(hook, record, error));
+		const outcome = await Promise.race([running, timeout]);
+		clearTimeout(timer);
+		if (outcome === 'timeout') {
+			this.logger.warn(
+				`${hook} hook did not finish in ${LIFECYCLE_HOOK_TIMEOUT_MS}ms, the next hooks of this workflow run now`,
+				{ workflowId: record.workflowId, outboxId: record.id },
+			);
 		}
 	}
 

@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 import { DataSource, Not } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
-import { WorkflowPublicationRetryState } from '../entities';
+import { UNPUBLISH_VERSION_SENTINEL, WorkflowPublicationRetryState } from '../entities';
 import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
 
@@ -89,6 +89,7 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 		targetVersionId: string,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		targetVersionId = await this.resolveTarget(workflowId, targetVersionId, ctx);
 		// A note for another target starts over, so it does not keep the old `fromUserRequest`.
 		await this.managerFor(ctx).delete(WorkflowPublicationRetryState, {
 			workflowId,
@@ -112,6 +113,7 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 		targetVersionId: string,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		targetVersionId = await this.resolveTarget(workflowId, targetVersionId, ctx);
 		const { type } = this.globalConfig.database;
 		const tableName = this.getTableName('workflow_publication_retry_state');
 		const params = type === 'postgresdb' ? '$1, $2' : '?, ?';
@@ -150,6 +152,20 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 
 	async clearRetrySuppression(workflowId: string, ctx: OperationContext = {}): Promise<void> {
 		await this.managerFor(ctx).delete(WorkflowPublicationRetryState, { workflowId });
+	}
+
+	/**
+	 * A retry of a failed user unpublish carries the unpublish sentinel, but the
+	 * note of the user request holds the unpublished version. Its failure keeps
+	 * that note, so the retry that works still reports the user request.
+	 */
+	private async resolveTarget(
+		workflowId: string,
+		targetVersionId: string,
+		ctx: OperationContext,
+	): Promise<string> {
+		if (targetVersionId !== UNPUBLISH_VERSION_SENTINEL) return targetVersionId;
+		return (await this.findUserRequestRetryTarget(workflowId, ctx)) ?? targetVersionId;
 	}
 
 	private getTableName(name: string): string {

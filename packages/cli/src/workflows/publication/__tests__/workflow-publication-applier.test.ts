@@ -199,7 +199,12 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			// The reporter needs what was loaded when the workflow is deleted before it runs.
+			expect(result).toEqual({
+				type: 'unpublished',
+				workflow: expect.objectContaining({ id: 'wf-1', activeVersionId: null }),
+				deactivatedVersion: oldVersion,
+			});
 			expect(durableJobProvisioner.deprovisionOwner).toHaveBeenCalledWith({
 				ownerType: 'workflow',
 				ownerId: 'wf-1',
@@ -227,7 +232,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
@@ -243,7 +248,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
@@ -267,7 +272,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished', teardownFailures: [failure] });
+			expect(result).toMatchObject({ type: 'unpublished', teardownFailures: [failure] });
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 			);
@@ -1584,7 +1589,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.anything(),
 				{ nodes: [triggerNode('a')], connections: {} },

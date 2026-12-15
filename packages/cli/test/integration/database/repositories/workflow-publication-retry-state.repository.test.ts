@@ -1,5 +1,5 @@
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
-import { WorkflowPublicationRetryStateRepository } from '@n8n/db';
+import { UNPUBLISH_VERSION_SENTINEL, WorkflowPublicationRetryStateRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 describe('WorkflowPublicationRetryStateRepository', () => {
@@ -73,6 +73,31 @@ describe('WorkflowPublicationRetryStateRepository', () => {
 			const [note] = await repository.find();
 			expect(note.updatedAt).toEqual(failedAt);
 			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBeNull();
+		});
+
+		// The retry of a user unpublish carries the sentinel, not the unpublished version.
+		it.each(['scheduleRetry', 'suppressRetry'] as const)(
+			'keeps the user unpublish note when its retry fails in %s',
+			async (method) => {
+				const workflow = await createWorkflow();
+				await repository.scheduleRetry(workflow.id, 'version-1');
+				await repository.markFromUserRequest(workflow.id, 'version-1');
+
+				await repository[method](workflow.id, UNPUBLISH_VERSION_SENTINEL);
+
+				expect(await repository.findUserRequestRetryTarget(workflow.id)).toBe('version-1');
+			},
+		);
+
+		it('starts a sentinel note when no user request failed', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+
+			await repository.scheduleRetry(workflow.id, UNPUBLISH_VERSION_SENTINEL);
+
+			expect(await repository.find()).toEqual([
+				expect.objectContaining({ targetVersionId: UNPUBLISH_VERSION_SENTINEL }),
+			]);
 		});
 
 		it('ignores a note that no user request caused', async () => {
