@@ -1,0 +1,35 @@
+packages/@n8n/api-types/src/dto/evaluations/test-run-public.openapi.ts
+  s_bc12246732d798::t_6fdbfba6628875 29
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_bc12246732d798::t_0630156aa85692 113-116
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_bc12246732d798::t_dc87ff38948d7e 30
+packages/nodes-base/nodes/N8n/v2/generated/evaluation.generated.ts
+  s_bc12246732d798::t_cb73952b487450 3-769
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_bc12246732d798::t_cf1adbe5a76a95 51-54
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/cancelTestRun.generated.yml
+  s_bc12246732d798::t_49ffb017fd2220 21
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getTestCases.generated.yml
+  s_bc12246732d798::t_2d78dc43cd784b 22
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getTestRun.generated.yml
+  s_bc12246732d798::t_6b0cfb7ae320c8 20
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getTestRuns.generated.yml
+  s_bc12246732d798::t_3efb737c823f92 27,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7004364a8f5c39c256b304f001e7ec4301aa779c",
+  "prompts": {},
+  "sessions": {
+    "s_bc12246732d798": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "d391ad31-b03b-4490-957a-96fb9c0747b0",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}

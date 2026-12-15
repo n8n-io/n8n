@@ -1,0 +1,29 @@
+packages/cli/test/integration/scheduling/system-task-runner.test.ts
+  s_a40cb0aa01e7dd::t_0ff18b91be436a 234,239,242,245,250
+packages/cli/src/events/maps/system-task-metrics.event-map.ts
+  s_a40cb0aa01e7dd::t_4c4144ee8de434 24-25,27
+packages/cli/src/metrics/prometheus/__tests__/system-task-metrics.service.test.ts
+  s_a40cb0aa01e7dd::t_c441a84acaf430 358
+packages/cli/src/metrics/prometheus/system-task-metrics.service.ts
+  s_a40cb0aa01e7dd::t_4c4144ee8de434 64
+packages/cli/src/scheduling/system-tasks/in-memory-system-task-runner.ts
+  s_a40cb0aa01e7dd::t_4c4144ee8de434 205-214
+packages/cli/src/scheduling/system-tasks/README.md
+  s_a40cb0aa01e7dd::t_4a46a03f93074e 46-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2dd9c7a8aab8631b83d277f923755852955e82ff",
+  "prompts": {},
+  "sessions": {
+    "s_a40cb0aa01e7dd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "44f48f51-e206-4df5-a3ab-33330057b63b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
