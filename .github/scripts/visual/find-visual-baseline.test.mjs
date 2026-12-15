@@ -133,11 +133,16 @@ describe('findBaseline', () => {
 	});
 
 	it('warns and gives no baseline when the base commit is missing', async () => {
+		let listed = false;
 		const { result, lines } = await find({
 			baseRef: '0'.repeat(40),
-			listArtifacts: async () => assert.fail('must not list artifacts'),
+			listArtifacts: async () => {
+				listed = true;
+				return [];
+			},
 			getRun: async (runId) => validRun(runId),
 		});
+		assert.equal(listed, false);
 		assert.deepEqual(result, { key: '', runId: '' });
 		assert.match(lines.at(-1), /^::warning::The baseline lookup failed/);
 	});

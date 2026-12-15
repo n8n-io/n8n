@@ -319,16 +319,23 @@ export function readReport(file) {
 /**
  * Says whether a render wrote every screenshot: its report has tests, and no
  * test or file failed. A baseline with gaps would show the missing screenshots
- * as new on every PR.
+ * as new on every PR. A report of another shape counts as incomplete, because
+ * a stored report comes from outside this job.
  *
  * @param {VitestReport | null} report
  */
 export function isCompleteRender(report) {
+	const files = report?.testResults;
 	return (
-		report !== null &&
-		report.numFailedTests === 0 &&
-		report.testResults.length > 0 &&
-		report.testResults.every((file) => file.status !== 'failed')
+		report?.numFailedTests === 0 &&
+		Array.isArray(files) &&
+		files.length > 0 &&
+		files.every(
+			(file) =>
+				file.status !== 'failed' &&
+				Array.isArray(file.assertionResults) &&
+				file.assertionResults.every((test) => test.status !== 'failed'),
+		)
 	);
 }
 

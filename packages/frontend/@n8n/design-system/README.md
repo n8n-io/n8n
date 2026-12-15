@@ -225,8 +225,10 @@ The first line of the job summary tells where the base screenshots come from:
 - "Baseline: `master` run <link>": the job downloaded the screenshots that a `master` run of
   `Test: Visual baseline` stored for the same visual inputs as your base. This saves the time of
   a second render.
-- "Baseline: rendered in this run": no complete stored baseline matched, so the job rendered the
-  base branch itself, before your branch. The result is the same. Only the job takes longer.
+- "Baseline: rendered in this run": the job found no usable stored baseline, so it rendered the
+  base branch itself, before your branch. This happens when no baseline matches, when the stored
+  baseline is incomplete or unreadable, or when the lookup or the download fails. A warning in the
+  job log gives the reason for the last three. The result is the same. Only the job takes longer.
 
 To read the result:
 

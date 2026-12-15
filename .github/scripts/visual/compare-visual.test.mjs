@@ -224,6 +224,11 @@ describe('isCompleteRender', () => {
 		assert.equal(isCompleteRender(report(failed('Core/Button Default', 'boom'))), false);
 		assert.equal(isCompleteRender(fileReport('failed')), false);
 	});
+
+	it('rejects a report with another shape instead of throwing', () => {
+		assert.equal(isCompleteRender({}), false);
+		assert.equal(isCompleteRender({ numFailedTests: 0, testResults: [{ name: BUTTON }] }), false);
+	});
 });
 
 describe('storedBaselineProblem', () => {

@@ -627,9 +627,10 @@ have to render its base.
   baseline. The input list, the workflow's `paths:` and the package paths of
   the `visual` filter must be equal. `visual/visual-inputs-hash.test.mjs` fails
   when they differ.
-- It runs on a push to `master` that changes an input, every Monday (to replace
-  a baseline that expired) and by hand. It skips the render when a baseline for
-  the same hash exists.
+- It runs on a push to `master` that changes an input, every Monday and by
+  hand. A push skips the render when a baseline for the same hash exists. The
+  Monday and manual runs always store a new copy, so a baseline does not expire
+  between two Monday runs.
 - It uploads a baseline only when every story rendered. Otherwise it uploads
   nothing and warns, and PR jobs render their base.
 - A PR job accepts only an artifact from a `push`, `schedule` or
