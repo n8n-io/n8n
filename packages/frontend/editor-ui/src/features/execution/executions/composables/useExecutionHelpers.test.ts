@@ -105,8 +105,13 @@ describe('useExecutionHelpers()', () => {
 	describe('isExecutionRetriable', () => {
 		const { isExecutionRetriable } = useExecutionHelpers();
 
-		it.each(['crashed', 'error'])('returns true when execution status is %s', (status) => {
-			expect(isExecutionRetriable({ status } as ExecutionSummary)).toEqual(true);
+		it.each(['crashed', 'error'])('allows retry for a v1 execution with status %s', (status) => {
+			expect(isExecutionRetriable({ id: '123', status } as ExecutionSummary)).toBe(true);
+		});
+
+		it.each(['crashed', 'error'])('hides retry for a v2 execution with status %s', (status) => {
+			const id = '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b';
+			expect(isExecutionRetriable({ id, status } as ExecutionSummary)).toBe(false);
 		});
 
 		it.each(['canceled', 'new', 'running', 'success', 'unknown', 'waiting'])(

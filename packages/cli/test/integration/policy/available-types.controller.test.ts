@@ -6,8 +6,10 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
+import { Container } from '@n8n/di';
 import type { Project, User } from '@n8n/db';
 
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
@@ -76,7 +78,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	nodeTypes.getKnownTypes.mockReturnValue(
+	vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
 		Object.fromEntries(KNOWN_TYPES.map((name) => [name, { className: name, sourcePath: '' }])),
 	);
 	nodeTypes.resolveBaseName.mockImplementation((name) => ({

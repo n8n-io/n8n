@@ -27,6 +27,7 @@ const fullyDefaultedDocument = {
 		verification: { mode: 'jwt' },
 		algorithms: [...JwtAlgorithmSchema.options],
 		allowedTokenTypes: ['at+jwt', 'application/at+jwt'],
+		missingTokenType: 'reject',
 		maxTokenLifetimeSeconds: 86400,
 		clockSkewSeconds: 60,
 	},
@@ -121,6 +122,11 @@ describe('TrustedSourceConfigSchema shape', () => {
 			document: withAuthentication({ clockSkewSeconds: 301 }),
 			path: ['authentication', 'clockSkewSeconds'],
 		},
+		{
+			name: 'an unknown missingTokenType',
+			document: withAuthentication({ missingTokenType: 'accept' }),
+			path: ['authentication', 'missingTokenType'],
+		},
 	])('rejects $name', ({ document, path }) => {
 		const result = TrustedSourceConfigSchema.safeParse(document);
 
@@ -140,6 +146,14 @@ describe('TrustedSourceConfigSchema shape', () => {
 			clientId: 'n8n',
 			clientSecret: 's3cret',
 		});
+	});
+
+	test('keeps the missingTokenType that the document sets', () => {
+		const parsed = TrustedSourceConfigSchema.parse(
+			withAuthentication({ missingTokenType: 'accept-unless-id-token' }),
+		);
+
+		expect(parsed.authentication.missingTokenType).toBe('accept-unless-id-token');
 	});
 });
 

@@ -1,11 +1,20 @@
-import type { InstanceAiCloudBrowserLiveViewResponse } from '@n8n/api-types';
+import type {
+	InstanceAiCloudBrowserLiveViewResponse,
+	InstanceAiCloudBrowserLoginToSaveResponse,
+	InstanceAiCloudBrowserReturnControlResponse,
+} from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useEventListener } from '@vueuse/core';
 import { onScopeDispose, reactive, watch, type ComputedRef, type InjectionKey } from 'vue';
 
 import { CLOUD_BROWSER_LIVE_VIEW_RETRY_INTERVAL } from '@/app/constants/durations';
 
-import { fetchCloudBrowserLiveView } from '../instanceAi.api';
+import {
+	fetchCloudBrowserLiveView,
+	fetchCloudBrowserLoginToSave,
+	postCloudBrowserReturnControl,
+	postCloudBrowserTakeOver,
+} from '../instanceAi.api';
 import type { CloudBrowserTask } from './useCloudBrowserTasks';
 
 type LiveResponse = Extract<InstanceAiCloudBrowserLiveViewResponse, { status: 'live' }>;
@@ -39,6 +48,35 @@ export const CloudBrowserLiveViewsKey: InjectionKey<CloudBrowserLiveViews> =
 export const CloudBrowserLiveViewRefreshKey: InjectionKey<(taskId: string) => void> = Symbol(
 	'CloudBrowserLiveViewRefresh',
 );
+
+/** Lets the user take control of a task's browser and give it back. */
+export interface CloudBrowserControl {
+	takeOver: (taskId: string) => Promise<void>;
+	/** Gives control back, with what the user changed, and saves their login when they ask for it. */
+	returnControl: (
+		taskId: string,
+		options: { note?: string; shouldSaveLogin?: boolean },
+	) => Promise<InstanceAiCloudBrowserReturnControlResponse>;
+	/** The site of the login that the user can save before they give control back, if any. */
+	findLoginToSave: (taskId: string) => Promise<InstanceAiCloudBrowserLoginToSaveResponse>;
+}
+
+/** Without it, the live view of a browser is watch-only. */
+export const CloudBrowserControlKey: InjectionKey<CloudBrowserControl> =
+	Symbol('CloudBrowserControl');
+
+/** The control of the browsers of an Instance AI thread. */
+export function threadCloudBrowserControl(threadId: () => string): CloudBrowserControl {
+	const rootStore = useRootStore();
+	return {
+		takeOver: async (taskId) =>
+			await postCloudBrowserTakeOver(rootStore.restApiContext, threadId(), taskId),
+		returnControl: async (taskId, options) =>
+			await postCloudBrowserReturnControl(rootStore.restApiContext, threadId(), taskId, options),
+		findLoginToSave: async (taskId) =>
+			await fetchCloudBrowserLoginToSave(rootStore.restApiContext, threadId(), taskId),
+	};
+}
 
 /** Set on every live view iframe, with the task id, so a message from the frame leads to its task. */
 const FRAME_TASK_ATTRIBUTE = 'data-cloud-browser-task-id';
