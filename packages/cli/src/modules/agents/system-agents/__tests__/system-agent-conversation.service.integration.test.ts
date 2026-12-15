@@ -100,8 +100,8 @@ describe('SystemAgentConversationService', () => {
 	describe('internal turns', () => {
 		let user: User;
 		const threadId = 'internal-thread';
-		const start = (agentId = AGENT_ID) =>
-			service.startInternalTurn({
+		const start = async (agentId = AGENT_ID) =>
+			await service.startInternalTurn({
 				agentId,
 				threadId,
 				projectId: project.id,
