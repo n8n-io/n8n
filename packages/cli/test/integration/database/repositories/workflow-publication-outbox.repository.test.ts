@@ -343,6 +343,23 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		expect(record?.errorMessage).toBe('boom');
 	});
 
+	describe('hasLaterPublishRequest', () => {
+		it('is true only when a publish or unpublish was requested after the record', async () => {
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			const record = await repository.claimNextPendingRecord();
+			assert(record);
+
+			expect(await repository.hasLaterPublishRequest(record)).toBe(false);
+
+			await repository.enqueue('wf-2', 'v-1', 'publish');
+			await repository.enqueue('wf-1', 'v-1', 'reconcile');
+			expect(await repository.hasLaterPublishRequest(record)).toBe(false);
+
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			expect(await repository.hasLaterPublishRequest(record)).toBe(true);
+		});
+	});
+
 	it('throws when transitioning a record that is not in progress', async () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');
 		const claimed = await repository.claimNextPendingRecord();
