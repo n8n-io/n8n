@@ -3057,6 +3057,7 @@ describe('Execution Lifecycle Hooks', () => {
 			data: IRunExecutionData,
 			isResume: boolean,
 		) => {
+			await hooks.runHook('workflowExecuteStart', [workflow, data]);
 			if (isResume) {
 				await hooks.runHook('workflowExecuteResume', [workflow, data]);
 			} else {
@@ -3098,6 +3099,14 @@ describe('Execution Lifecycle Hooks', () => {
 				});
 
 				await fireStartHooks(hooks, runData, isResume);
+
+				// The stored execution holds the moved ids, for a crash and retry.
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+					parentExecutionId,
+					{ data: runData, status: 'running' },
+					{ requireNotFinished: true, requireNotCanceled: true },
+				);
 
 				// The engine passes the webhook items through to the trigger's run data.
 				runData.resultData.runData = {

@@ -1,11 +1,14 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import { BinaryDataConfig, BinaryDataService } from 'n8n-core';
-import type { IRun } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+import { createRunExecutionData } from 'n8n-workflow';
+import type { INode, IRun, IRunExecutionData } from 'n8n-workflow';
 
 import { DatabaseManager } from '@/binary-data/database.manager';
 import {
 	assignDatabaseFilesToExecution,
+	moveTriggerFilesToExecution,
 	restoreBinaryDataId,
 } from '@/execution-lifecycle/restore-binary-data-id';
 
@@ -306,6 +309,74 @@ for (const mode of ['filesystem', 's3'] as const) {
 		});
 	});
 }
+
+describe('moveTriggerFilesToExecution', () => {
+	const executionId = '999';
+	const movedFileId = 'workflows/1/executions/temp/binary_data/a5c3f1ed';
+	const failedFileId = 'workflows/1/executions/temp/binary_data/b6d4e2fe';
+
+	afterEach(() => {
+		vi.clearAllMocks();
+	});
+
+	const toRunExecutionData = (id: string) =>
+		createRunExecutionData({
+			executionData: {
+				nodeExecutionStack: [
+					{
+						node: mock<INode>(),
+						data: { main: [[{ json: {}, binary: { data: { id, data: '', mimeType: '' } } }]] },
+						source: null,
+					},
+				],
+			},
+			resultData: { runData: {} },
+			binaryDataAccess: [id],
+		});
+
+	const stackBinaryId = (data: IRunExecutionData) =>
+		data.executionData!.nodeExecutionStack[0].data.main[0]![0].binary!.data.id;
+
+	it('should move a file on the execution stack and rewrite its id and its grant', async () => {
+		const data = toRunExecutionData(`s3:${movedFileId}`);
+		const grants = data.binaryDataAccess;
+
+		await expect(moveTriggerFilesToExecution(data, executionId, 'webhook')).resolves.toBe(true);
+
+		const newId = `s3:${movedFileId.replace('temp', executionId)}`;
+		expect(binaryDataService.rename).toHaveBeenCalledWith(
+			movedFileId,
+			movedFileId.replace('temp', executionId),
+		);
+		expect(stackBinaryId(data)).toBe(newId);
+		expect(data.binaryDataAccess).toBe(grants);
+		expect(grants).toEqual([newId]);
+	});
+
+	it('should keep the temporary id of a file whose move fails', async () => {
+		const data = toRunExecutionData(`s3:${failedFileId}`);
+		binaryDataService.rename.mockRejectedValueOnce(new Error('connection lost'));
+
+		await expect(moveTriggerFilesToExecution(data, executionId, 'trigger')).resolves.toBe(false);
+
+		expect(stackBinaryId(data)).toBe(`s3:${failedFileId}`);
+		expect(data.binaryDataAccess).toEqual([`s3:${failedFileId}`]);
+	});
+
+	it.each(['integrated', 'manual', 'retry'] as const)(
+		'should leave a file under the temporary path in `%s` mode',
+		async (executionMode) => {
+			const data = toRunExecutionData(`s3:${movedFileId}`);
+
+			await expect(moveTriggerFilesToExecution(data, executionId, executionMode)).resolves.toBe(
+				false,
+			);
+
+			expect(binaryDataService.rename).not.toHaveBeenCalled();
+			expect(stackBinaryId(data)).toBe(`s3:${movedFileId}`);
+		},
+	);
+});
 
 describe('assignDatabaseFilesToExecution', () => {
 	const executionId = '999';

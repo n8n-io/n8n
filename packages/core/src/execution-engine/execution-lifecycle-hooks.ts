@@ -30,6 +30,18 @@ export type ExecutionLifecycleHookHandlers = {
 		) => Promise<void> | void
 	>;
 
+	/**
+	 * Fired at every start of a run, new or resumed, before `workflowExecuteBefore`
+	 * and `workflowExecuteResume`. Internal: modules cannot subscribe to it.
+	 */
+	workflowExecuteStart: Array<
+		(
+			this: ExecutionLifecycleHooks,
+			workflow: Workflow,
+			data: IRunExecutionData,
+		) => Promise<void> | void
+	>;
+
 	workflowExecuteBefore: Array<
 		(
 			this: ExecutionLifecycleHooks,
@@ -95,6 +107,7 @@ export class ExecutionLifecycleHooks {
 		nodeFetchedData: [],
 		sendResponse: [],
 		workflowExecuteAfter: [],
+		workflowExecuteStart: [],
 		workflowExecuteBefore: [],
 		workflowExecuteResume: [],
 		sendChunk: [],

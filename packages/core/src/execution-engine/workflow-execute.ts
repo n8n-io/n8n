@@ -1756,6 +1756,8 @@ export class WorkflowExecute {
 				this.mode,
 			);
 
+			await hooks.runHook('workflowExecuteStart', [workflow, this.runExecutionData]);
+
 			if (!this.additionalData.restartExecutionId) {
 				await hooks.runHook('workflowExecuteBefore', [workflow, this.runExecutionData]);
 			} else {
