@@ -6,7 +6,7 @@ const i18n = useI18n();
 
 withDefaults(
 	defineProps<{
-		position?: 'inline' | 'standalone';
+		position?: 'inline' | 'standalone' | 'detached';
 		size?: 'small' | 'medium';
 	}>(),
 	{ position: 'inline', size: 'medium' },
@@ -38,6 +38,7 @@ const emit = defineEmits<{
 
 <style lang="scss" module>
 .overrideButton {
+	--from-ai-button-border-color: var(--border-color);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -46,15 +47,19 @@ const emit = defineEmits<{
 	background-color: var(--color--foreground);
 	color: var(--color--foreground--shade-2);
 	cursor: pointer;
-	border: 0;
 
 	&:hover {
+		--from-ai-button-border-color: var(--color--secondary);
 		background-color: var(--color--secondary);
 
 		svg {
 			// ensure enough contrast in both light and dark mode
 			color: var(--color--neutral-250);
 		}
+	}
+
+	&:focus-visible {
+		--from-ai-button-border-color: var(--focus--border-color);
 	}
 }
 
@@ -66,14 +71,23 @@ const emit = defineEmits<{
 	--from-ai-button-size: var(--height--md);
 }
 
+.overrideButton.inline,
+.overrideButton.standalone,
+.overrideButton.detached {
+	border: var(--border-width) var(--border-style) var(--from-ai-button-border-color);
+}
+
 .overrideButton.inline {
 	border-left: 0;
 	border-radius: 0 var(--radius) var(--radius) 0;
 }
 
 .overrideButton.standalone {
-	background-color: var(--color--foreground);
-	border-top: 0;
+	border-bottom: 0;
 	border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.overrideButton.detached {
+	border-radius: var(--radius);
 }
 </style>

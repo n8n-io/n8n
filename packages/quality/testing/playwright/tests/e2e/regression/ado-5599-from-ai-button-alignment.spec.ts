@@ -27,6 +27,11 @@ async function expectButtonAligned(
 	await expect(fromAiButton).toHaveCSS('border-bottom-left-radius', '0px');
 	await expect(fromAiButton).toHaveCSS('border-top-right-radius', radius);
 	await expect(fromAiButton).toHaveCSS('border-bottom-right-radius', radius);
+	await expect(fromAiButton).toHaveCSS('border-top-width', '1px');
+	await expect(fromAiButton).toHaveCSS('border-right-width', '1px');
+	await expect(fromAiButton).toHaveCSS('border-bottom-width', '1px');
+	await expect(fromAiButton).toHaveCSS('border-left-width', '0px');
+	await expect(fromAiButton).toHaveCSS('border-right-style', 'solid');
 }
 
 test.describe(
@@ -83,6 +88,11 @@ test.describe(
 			await expect(button).toHaveCSS('border-top-right-radius', radius);
 			await expect(button).toHaveCSS('border-bottom-left-radius', '0px');
 			await expect(button).toHaveCSS('border-bottom-right-radius', '0px');
+			await expect(button).toHaveCSS('border-top-width', '1px');
+			await expect(button).toHaveCSS('border-right-width', '1px');
+			await expect(button).toHaveCSS('border-left-width', '1px');
+			await expect(button).toHaveCSS('border-bottom-width', '0px');
+			await expect(button).toHaveCSS('border-top-style', 'solid');
 
 			const inputBounds = await input.boundingBox();
 			const buttonBounds = await button.boundingBox();
