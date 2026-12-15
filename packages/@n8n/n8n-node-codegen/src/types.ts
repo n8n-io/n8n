@@ -15,6 +15,8 @@ export interface Schema {
 	items?: Schema;
 	properties?: Record<string, Schema>;
 	anyOf?: Schema[];
+	oneOf?: Schema[];
+	discriminator?: { propertyName: string };
 	required?: string[];
 	[key: string]: unknown;
 }
@@ -29,6 +31,7 @@ export interface ApiParameter {
 	schema: Schema;
 	description?: string;
 	property?: string;
+	variantOf?: { property: string; values: string[] };
 }
 
 export interface SpecGroup {

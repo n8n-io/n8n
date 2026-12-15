@@ -1,7 +1,13 @@
 import type { PromotionResource } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import { DataTableService } from '@n8n/backend-module-data-table';
-import { CredentialsRepository, SharedCredentialsRepository, VariablesRepository } from '@n8n/db';
+import type { User } from '@n8n/db';
+import {
+	CredentialsRepository,
+	SharedCredentialsRepository,
+	VariablesRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { DataTableSerializer } from '@/modules/n8n-packages/entities/data-table/data-table.serializer';
@@ -9,6 +15,7 @@ import { TagImporter } from '@/modules/n8n-packages/entities/tag/tag-importer';
 import { serializeTag } from '@/modules/n8n-packages/entities/tag/tag.exporter';
 import { formatEntityFile } from '@/modules/n8n-packages/io/entity-file-format';
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { resourceKey, variableResourceKey } from './promotion-preview';
 
@@ -31,6 +38,8 @@ export class LocalPackageEntities {
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly variablesRepository: VariablesRepository,
+		private readonly workflowRepository: WorkflowRepository,
+		private readonly workflowFinder: WorkflowFinderService,
 	) {}
 
 	/**
@@ -85,6 +94,18 @@ export class LocalPackageEntities {
 		if (ids.length === 0) return new Map();
 		const credentials = await this.credentialsRepository.findNamesByIds(ids);
 		return new Map(credentials.map(({ id, name }) => [id, name]));
+	}
+
+	/** The local name of each workflow that the user can read. */
+	async readableWorkflowNames(user: User, ids: string[]): Promise<Map<string, string>> {
+		if (ids.length === 0) return new Map();
+		const [workflows, readable] = await Promise.all([
+			this.workflowRepository.findByIds(ids, { fields: ['name'] }),
+			this.workflowFinder.findWorkflowIdsWithScopeForUser(ids, user, ['workflow:read']),
+		]);
+		return new Map(
+			workflows.flatMap(({ id, name }) => (readable.has(id) ? [[id, name] as const] : [])),
+		);
 	}
 
 	/** The local tag that Apply uses for each branch tag: the tag with the same ID, else the tag with the same name. */

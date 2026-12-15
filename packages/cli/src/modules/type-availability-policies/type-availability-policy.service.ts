@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type {
 	InstanceTypeAccess,
 	InstanceTypeAccessResponse,
+	NodeTypeAvailability,
 	NodeTypeAvailabilityScope,
 	ProjectPolicyEffectiveCounts,
 	ProjectPolicyKindSummary,
@@ -30,7 +31,7 @@ import { TypeAvailabilityPolicyScopeRepository } from './database/repositories/t
 import { TypeAvailabilityPolicyRepository } from './database/repositories/type-availability-policy.repository';
 import type { TypeAvailabilityPolicy } from './database/entities/type-availability-policy.entity';
 import type { TypeAvailabilityPolicyScope } from './database/entities/type-availability-policy-scope.entity';
-import { toTeamProjectTypeAccess } from './availability-entry';
+import { toAvailabilityEntry, toTeamProjectTypeAccess } from './availability-entry';
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
 import {
 	toEffectivePolicy,
@@ -1399,6 +1400,18 @@ export class TypeAvailabilityPolicyService {
 		const { verdicts } = await this.evaluateComposedTypesFor(kind, projectId, typeNames);
 
 		return verdicts;
+	}
+
+	/**
+	 * The availability of every known type of the kind in one project, as the builder reads it.
+	 * Reads the known-types registries, not the type descriptions: those are released from memory
+	 * after startup, and availability needs nothing but the names.
+	 */
+	async availabilityFor(kind: string, projectId: string): Promise<NodeTypeAvailability[]> {
+		const typeNames = knownTypeNamesFor(kind, this.loadNodesAndCredentials);
+		const verdicts = await this.evaluateComposedTypes(kind, projectId, typeNames);
+
+		return verdicts.map(toAvailabilityEntry);
 	}
 
 	/**
