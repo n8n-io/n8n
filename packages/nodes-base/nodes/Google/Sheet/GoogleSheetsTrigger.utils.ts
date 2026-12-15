@@ -119,6 +119,13 @@ function toTransferableRevisionBuffer(data: Buffer): ArrayBuffer {
 	return copy.buffer;
 }
 
+export type RevisionParseResult =
+	| { status: 'parsed'; rows: string[][] }
+	| { status: 'missingSheet' }
+	| { status: 'busy' };
+
+type SlotAcquisition = 'immediate' | 'queued' | 'busy';
+
 // Run at most one revision worker at a time across all trigger nodes so
 // concurrent polls on different sheets cannot stack unpacked SheetJS heaps
 // and trigger a container OOM kill.
@@ -134,28 +141,28 @@ function releaseRevisionWorkerSlot(): void {
 	}
 }
 
-async function acquireRevisionWorkerSlot(node: INode, deadline: number): Promise<void> {
+async function acquireRevisionWorkerSlot(deadline: number): Promise<SlotAcquisition> {
 	if (!revisionWorkerBusy) {
 		revisionWorkerBusy = true;
-		return;
+		return 'immediate';
 	}
 
 	const remainingMs = deadline - Date.now();
 	if (remainingMs <= 0) {
-		throw revisionTimeoutError(node);
+		return 'busy';
 	}
 
-	await new Promise<void>((resolve, reject) => {
+	return await new Promise<SlotAcquisition>((resolve) => {
 		const wake = () => {
 			clearTimeout(waitTimer);
-			resolve();
+			resolve('queued');
 		};
 		const waitTimer = setTimeout(() => {
 			const idx = revisionWorkerWaiters.indexOf(wake);
 			if (idx !== -1) {
 				revisionWorkerWaiters.splice(idx, 1);
 			}
-			reject(revisionTimeoutError(node));
+			resolve('busy');
 		}, remainingMs);
 
 		revisionWorkerWaiters.push(wake);
@@ -169,7 +176,7 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	range: string | undefined,
 	budgetMs: number,
 	maxFileSizeBytes: number = MAX_REVISION_FILE_SIZE_BYTES,
-): Promise<string[][] | undefined> {
+): Promise<RevisionParseResult> {
 	if (data.byteLength > maxFileSizeBytes) {
 		throw revisionTooLargeError(node, data.byteLength, maxFileSizeBytes);
 	}
@@ -179,7 +186,10 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	}
 
 	const deadline = Date.now() + budgetMs;
-	await acquireRevisionWorkerSlot(node, deadline);
+	const slot = await acquireRevisionWorkerSlot(deadline);
+	if (slot === 'busy') {
+		return { status: 'busy' };
+	}
 
 	let worker: Worker | undefined;
 	let timer: NodeJS.Timeout | undefined;
@@ -188,6 +198,9 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	try {
 		const remainingBudgetMs = deadline - Date.now();
 		if (remainingBudgetMs <= 0) {
+			if (slot === 'queued') {
+				return { status: 'busy' };
+			}
 			throw revisionTimeoutError(node);
 		}
 
@@ -203,11 +216,11 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		});
 		worker = activeWorker;
 
-		return await new Promise<string[][] | undefined>((resolve, reject) => {
-			const finishResolve = (rows: string[][] | undefined) => {
+		const rows = await new Promise<string[][] | undefined>((resolve, reject) => {
+			const finishResolve = (parsedRows: string[][] | undefined) => {
 				if (settled) return;
 				settled = true;
-				resolve(rows);
+				resolve(parsedRows);
 			};
 			const finishReject = (error: unknown) => {
 				if (settled) return;
@@ -243,6 +256,8 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 				}
 			});
 		});
+
+		return rows === undefined ? { status: 'missingSheet' } : { status: 'parsed', rows };
 	} finally {
 		if (timer) clearTimeout(timer);
 		if (worker) {

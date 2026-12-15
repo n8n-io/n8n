@@ -243,7 +243,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 			]);
 			const standalone = toStandaloneBuffer(raw);
 
-			const rows = await sheetBinaryToArrayOfArraysInWorker(
+			const result = await sheetBinaryToArrayOfArraysInWorker(
 				node,
 				standalone,
 				'Sheet1',
@@ -251,10 +251,13 @@ describe('GoogleSheetsTrigger.utils', () => {
 				5_000,
 			);
 
-			expect(rows).toEqual([
-				['Name', 'Age'],
-				['Ada', 36],
-			]);
+			expect(result).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
 			expect(standalone.byteLength).toBe(0);
 		});
 
@@ -265,43 +268,49 @@ describe('GoogleSheetsTrigger.utils', () => {
 			]);
 			const pooled = Buffer.from(raw);
 
-			const pooledRows = await sheetBinaryToArrayOfArraysInWorker(
+			const pooledResult = await sheetBinaryToArrayOfArraysInWorker(
 				node,
 				pooled,
 				'Sheet1',
 				undefined,
 				5_000,
 			);
-			expect(pooledRows).toEqual([
-				['Name', 'Age'],
-				['Ada', 36],
-			]);
+			expect(pooledResult).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
 
 			const outer = Buffer.alloc(raw.byteLength + 32, 0xff);
 			raw.copy(outer, 16);
 			const view = outer.subarray(16, 16 + raw.byteLength);
 
-			const viewRows = await sheetBinaryToArrayOfArraysInWorker(
+			const viewResult = await sheetBinaryToArrayOfArraysInWorker(
 				node,
 				view,
 				'Sheet1',
 				undefined,
 				5_000,
 			);
-			expect(viewRows).toEqual([
-				['Name', 'Age'],
-				['Ada', 36],
-			]);
+			expect(viewResult).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Ada', 36],
+				],
+			});
 			expect(outer.byteLength).toBe(raw.byteLength + 32);
 		});
 
-		it('should return undefined when the requested sheet is absent from the revision workbook', async () => {
+		it('should return missingSheet when the requested sheet is absent from the revision workbook', async () => {
 			const raw = await buildWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
 
-			const rows = await sheetBinaryToArrayOfArraysInWorker(
+			const result = await sheetBinaryToArrayOfArraysInWorker(
 				node,
 				raw,
 				'RenamedSheet',
@@ -309,7 +318,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 				5_000,
 			);
 
-			expect(rows).toBeUndefined();
+			expect(result).toEqual({ status: 'missingSheet' });
 		});
 
 		it('should reject an oversized revision buffer before spawning a worker', async () => {
@@ -368,9 +377,9 @@ describe('GoogleSheetsTrigger.utils', () => {
 				'Sheet1',
 				undefined,
 				15_000,
-			).then((rows) => {
+			).then((result) => {
 				completionOrder.push('first');
-				return rows;
+				return result;
 			});
 			const secondParse = sheetBinaryToArrayOfArraysInWorker(
 				node,
@@ -378,9 +387,9 @@ describe('GoogleSheetsTrigger.utils', () => {
 				'Sheet1',
 				undefined,
 				15_000,
-			).then((rows) => {
+			).then((result) => {
 				completionOrder.push('second');
-				return rows;
+				return result;
 			});
 
 			await Promise.resolve();
@@ -390,26 +399,32 @@ describe('GoogleSheetsTrigger.utils', () => {
 			const [parsedFirst, parsedSecond] = await Promise.all([firstParse, secondParse]);
 
 			expect(completionOrder).toEqual(['first', 'second']);
-			expect(parsedFirst).toHaveLength(10_001);
-			expect(parsedFirst?.[1]).toEqual(['row_1', 1]);
-			expect(parsedSecond).toEqual([
-				['Name', 'Age'],
-				['Grace', 42],
-			]);
+			expect(parsedFirst.status).toBe('parsed');
+			if (parsedFirst.status === 'parsed') {
+				expect(parsedFirst.rows).toHaveLength(10_001);
+				expect(parsedFirst.rows[1]).toEqual(['row_1', 1]);
+			}
+			expect(parsedSecond).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Grace', 42],
+				],
+			});
 			expect(secondBuffer.byteLength).toBe(0);
 		}, 15_000);
 
-		it('should time out a queued parse without spawning a worker or blocking later parses', async () => {
+		it('should return busy for a queued parse whose budget expires while waiting, without spawning a worker or blocking later parses', async () => {
 			const firstRows: Array<Array<string | number>> = [['Name', 'Value']];
 			for (let i = 1; i <= 15_000; i++) {
 				firstRows.push([`row_${i}`, i]);
 			}
 			const firstBuffer = toStandaloneBuffer(await buildWorkbookBuffer(firstRows));
-			const timedOutRaw = await buildWorkbookBuffer([
+			const busyRaw = await buildWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
-			const timedOutBuffer = toStandaloneBuffer(timedOutRaw);
+			const busyBuffer = toStandaloneBuffer(busyRaw);
 			const thirdBuffer = toStandaloneBuffer(
 				await buildWorkbookBuffer([
 					['Name', 'Age'],
@@ -424,9 +439,9 @@ describe('GoogleSheetsTrigger.utils', () => {
 				undefined,
 				15_000,
 			);
-			const timedOutParse = sheetBinaryToArrayOfArraysInWorker(
+			const busyParse = sheetBinaryToArrayOfArraysInWorker(
 				node,
-				timedOutBuffer,
+				busyBuffer,
 				'Sheet1',
 				undefined,
 				15,
@@ -439,18 +454,21 @@ describe('GoogleSheetsTrigger.utils', () => {
 				15_000,
 			);
 
-			await expect(timedOutParse).rejects.toBeInstanceOf(NodeOperationError);
-			await expect(timedOutParse).rejects.toMatchObject({
-				message: 'Timed out while processing previous spreadsheet revision',
-			});
-			expect(timedOutBuffer.byteLength).toBe(timedOutRaw.byteLength);
+			await expect(busyParse).resolves.toEqual({ status: 'busy' });
+			expect(busyBuffer.byteLength).toBe(busyRaw.byteLength);
 
 			const [parsedFirst, parsedThird] = await Promise.all([firstParse, thirdParse]);
-			expect(parsedFirst).toHaveLength(15_001);
-			expect(parsedThird).toEqual([
-				['Name', 'Age'],
-				['Linus', 55],
-			]);
+			expect(parsedFirst.status).toBe('parsed');
+			if (parsedFirst.status === 'parsed') {
+				expect(parsedFirst.rows).toHaveLength(15_001);
+			}
+			expect(parsedThird).toEqual({
+				status: 'parsed',
+				rows: [
+					['Name', 'Age'],
+					['Linus', 55],
+				],
+			});
 		}, 15_000);
 	});
 

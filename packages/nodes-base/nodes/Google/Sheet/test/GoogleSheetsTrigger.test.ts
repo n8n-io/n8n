@@ -1094,6 +1094,189 @@ describe('GoogleSheetsTrigger', () => {
 			]);
 			expect(workflowStaticData.lastRevision).toBe(2);
 		});
+
+		it('should defer without error and preserve the saved revision when the worker queue stays busy for the poll budget', async () => {
+			const rowCount = 25_000;
+			const columnCount = 20;
+			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
+			const largePreviousRows: Array<Array<string | number>> = [header];
+			for (let row = 1; row <= rowCount; row++) {
+				largePreviousRows.push(Array.from({ length: columnCount }, (_, col) => row * 100 + col));
+			}
+			const largeCurrentRows = largePreviousRows.map((row) => row.slice());
+			largeCurrentRows[1][1] = 999_999;
+
+			const largeRevisionBuffer = buildPreviousRevisionBuffer(largePreviousRows, true);
+			const smallRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+
+			const largePreviousExportUrl = `${exportHost}${previousExportPath}?id=largeDocId&exportFormat=xlsx`;
+			const largeNextExportUrl = `${exportHost}${previousExportPath}?id=largeDocId&rev=2`;
+			const smallPreviousExportUrl = `${exportHost}${previousExportPath}?id=smallDocId&exportFormat=xlsx`;
+			const smallNextExportUrl = `${exportHost}${previousExportPath}?id=smallDocId&rev=2`;
+
+			const largeSheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/largeDocId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/largeDocId/values/testSheetName!A:ZZZ'))
+				.reply(200, JSON.stringify({ values: largeCurrentRows }), {
+					'Content-Type': 'application/json',
+				});
+			const largeDriveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/largeDocId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: largeNextExportUrl } }],
+				});
+
+			let markLargeExportServed!: () => void;
+			const largeExportServed = new Promise<void>((resolve) => {
+				markLargeExportServed = resolve;
+			});
+			const largeExportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query((query) => query.id === 'largeDocId')
+				.reply(
+					200,
+					() => {
+						markLargeExportServed();
+						return largeRevisionBuffer;
+					},
+					{ 'Content-Type': BINARY_MIME_TYPE },
+				);
+
+			const smallSheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/smallDocId')
+				.query({ fields: 'sheets.properties' })
+				.times(2)
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/smallDocId/values/testSheetName!A:ZZZ'))
+				.times(2)
+				.reply(200, { values: [['name'], ['banana']] });
+			const smallDriveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/smallDocId/revisions')
+				.query(true)
+				.times(2)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: smallNextExportUrl } }],
+				});
+			const smallExportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query((query) => query.id === 'smallDocId')
+				.times(2)
+				.reply(200, smallRevisionBuffer, { 'Content-Type': BINARY_MIME_TYPE });
+
+			const largeStaticData = {
+				documentId: 'largeDocId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: largePreviousExportUrl,
+			};
+			const smallStaticData = {
+				documentId: 'smallDocId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: smallPreviousExportUrl,
+			};
+			const initialSmallStaticData = { ...smallStaticData };
+
+			const largePoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData: largeStaticData,
+				pollBudgetMs: 15_000,
+				node: {
+					id: 'busy-large-trigger-node',
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'largeDocId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			await largeExportServed;
+			// Let the large poll finish receiving the response and acquire the worker slot.
+			await new Promise((resolve) => setTimeout(resolve, 30));
+
+			const deferredSmallResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData: smallStaticData,
+				pollBudgetMs: 25,
+				node: {
+					id: 'queued-small-trigger-node',
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'smallDocId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			expect(deferredSmallResult.response).toBeNull();
+			expect(smallStaticData).toEqual(initialSmallStaticData);
+
+			const largeResult = await largePoll;
+			expect(largeResult.response?.[0]?.[0]?.json).toMatchObject({
+				row_number: 2,
+				change_type: 'updated',
+				col_0: 100,
+				col_1: 999_999,
+			});
+			expect(largeStaticData.lastRevision).toBe(2);
+
+			// The next poll of the small trigger retries against the preserved revision.
+			const retriedSmallResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData: smallStaticData,
+				pollBudgetMs: 5_000,
+				node: {
+					id: 'queued-small-trigger-node',
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'smallDocId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			largeSheetsScope.done();
+			largeDriveScope.done();
+			largeExportScope.done();
+			smallSheetsScope.done();
+			smallDriveScope.done();
+			smallExportScope.done();
+
+			expect(retriedSmallResult.response).toEqual([
+				[
+					{
+						json: {
+							row_number: 2,
+							change_type: 'updated',
+							name: 'banana',
+						},
+					},
+				],
+			]);
+			expect(smallStaticData).toEqual({
+				documentId: 'smallDocId',
+				sheetId: 1,
+				lastRevision: 2,
+				lastRevisionLink: smallNextExportUrl,
+			});
+		}, 20_000);
 	});
 
 	describe('node description', () => {

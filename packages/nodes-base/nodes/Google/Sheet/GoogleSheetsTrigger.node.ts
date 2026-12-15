@@ -704,7 +704,7 @@ export class GoogleSheetsTrigger implements INodeType {
 					documentId,
 				);
 
-				const previousRevisionSheetData = await sheetBinaryToArrayOfArraysInWorker(
+				const revisionParseResult = await sheetBinaryToArrayOfArraysInWorker(
 					this.getNode(),
 					previousRevisionBinaryData,
 					sheetName,
@@ -712,13 +712,22 @@ export class GoogleSheetsTrigger implements INodeType {
 					this.getPollBudgetMs(),
 				);
 
-				if (previousRevisionSheetData === undefined) {
+				if (revisionParseResult.status === 'busy') {
+					// Another trigger's revision parse held the worker slot for the rest
+					// of this poll's budget. Defer without advancing lastRevision so the
+					// next poll retries the same revision without a misleading parse error.
+					return null;
+				}
+
+				if (revisionParseResult.status === 'missingSheet') {
 					// The watched tab is absent from the previous revision (for example,
 					// after a rename). Advance to the current revision instead of diffing
 					// against an empty sheet and emitting every row as added.
 					commitRevisionState();
 					return null;
 				}
+
+				const previousRevisionSheetData = revisionParseResult.rows;
 
 				const includeInOutput = this.getNodeParameter('includeInOutput', 'new') as string;
 
