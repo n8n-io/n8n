@@ -138,7 +138,7 @@ export interface RouteMetadata {
 	deprecated?: DeprecationInfo;
 	/** OpenAPI: leave the route out of the generated spec. The route still runs. */
 	hiddenFromSpec?: boolean;
-	/** Public API only: while this returns false, the route answers 404. */
+	/** While this returns false, the route answers 404. */
 	enabledWhen?: () => boolean;
 	args: Arg[];
 	router?: Router;
