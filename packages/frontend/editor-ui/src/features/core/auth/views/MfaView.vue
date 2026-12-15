@@ -7,7 +7,7 @@ import {
 	MFA_FORM,
 } from '@/app/constants';
 import { mfaEventBus } from '../auth.eventBus';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { toRefs } from '@vueuse/core';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -19,6 +19,8 @@ import { N8nButton, N8nCard, N8nFormInputs, N8nText } from '@n8n/design-system';
 
 const props = defineProps<{
 	reportError: boolean;
+	/** True while the parent verifies the submitted code. */
+	verifying: boolean;
 }>();
 
 // #endregion
@@ -29,9 +31,7 @@ const props = defineProps<{
 
 const hasAnyChanges = ref(false);
 const formBus = ref(mfaEventBus);
-const formInputs = ref<null | IFormInputs>(null);
 const showRecoveryCodeForm = ref(false);
-const verifyingMfaCode = ref(false);
 const formError = ref('');
 const { reportError } = toRefs(props);
 const mfaFormRef = ref<{ $el?: HTMLElement } | null>(null);
@@ -87,7 +87,6 @@ const onRecoveryCodeClick = () => {
 	formError.value = '';
 	showRecoveryCodeForm.value = true;
 	hasAnyChanges.value = false;
-	formInputs.value = [mfaRecoveryCodeFieldWithDefaults()];
 	emit('onFormChanged', MFA_FORM.MFA_RECOVERY_CODE);
 };
 
@@ -99,7 +98,6 @@ const onBackClick = () => {
 
 	showRecoveryCodeForm.value = false;
 	hasAnyChanges.value = true;
-	formInputs.value = [mfaCodeFieldWithDefaults()];
 	emit('onBackClick', MFA_FORM.MFA_RECOVERY_CODE);
 	focusMfaCodeAfterPasswordManager();
 };
@@ -137,19 +135,13 @@ const onInput = ({ target: { value, name } }: { target: { value: string; name: s
 		return;
 	}
 
-	verifyingMfaCode.value = true;
 	hasAnyChanges.value = true;
 
 	const dataToSubmit = isSubmittingMfaCode
 		? { mfaCode: value, mfaRecoveryCode: '' }
 		: { mfaCode: '', mfaRecoveryCode: value };
 
-	try {
-		onSubmit(dataToSubmit);
-	} catch (e) {
-	} finally {
-		verifyingMfaCode.value = false;
-	}
+	onSubmit(dataToSubmit);
 };
 
 const mfaRecoveryCodeFieldWithDefaults = () => {
@@ -172,9 +164,31 @@ const mfaCodeFieldWithDefaults = () => {
 	);
 };
 
+// Disable the field during verification. This tells the user that the code was sent.
+const formInputs = computed<IFormInputs>(() => {
+	const field = showRecoveryCodeForm.value
+		? mfaRecoveryCodeFieldWithDefaults()
+		: mfaCodeFieldWithDefaults();
+	return [{ ...field, properties: { ...field.properties, disabled: props.verifying } }];
+});
+
 const onSaveClick = () => {
 	formBus.value.emit('submit');
 };
+
+// A disabled field loses the focus. If the verification fails, focus the field again
+// and select the code, so that the user can type a new code immediately.
+watch(
+	() => props.verifying,
+	(verifying) => {
+		if (verifying) return;
+		const name = showRecoveryCodeForm.value ? 'mfaRecoveryCode' : 'mfaCode';
+		const input = mfaFormRef.value?.$el?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+		input?.focus();
+		input?.select();
+	},
+	{ flush: 'post' },
+);
 
 // #endregion
 
@@ -187,8 +201,6 @@ const {
 // ---------------------------------------------------------------------------
 
 onMounted(() => {
-	formInputs.value = [mfaCodeFieldWithDefaults()];
-
 	focusMfaCodeAfterPasswordManager();
 });
 
@@ -208,7 +220,6 @@ onMounted(() => {
 			</div>
 			<div :class="[$style.formContainer, reportError ? $style.formError : '']">
 				<N8nFormInputs
-					v-if="formInputs"
 					ref="mfaFormRef"
 					data-test-id="mfa-login-form"
 					:inputs="formInputs"
@@ -245,11 +256,12 @@ onMounted(() => {
 					float="left"
 					:label="i18.baseText('mfa.button.back')"
 					size="large"
+					:disabled="verifying"
 					@click="onBackClick"
 				/>
 				<N8nButton
 					float="right"
-					:loading="verifyingMfaCode"
+					:loading="verifying"
 					:label="
 						showRecoveryCodeForm
 							? i18.baseText('mfa.recovery.button.verify')
