@@ -1,6 +1,6 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** One year and two months: last year's month stays whole for a month after this one ends. */
 const USAGE_RETENTION_DAYS_DEFAULT = 430;

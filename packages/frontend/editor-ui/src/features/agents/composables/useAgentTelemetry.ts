@@ -22,6 +22,10 @@ export type KnowledgeUploadClientFailureReason = Extract<
 	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_FAILED_AGENT_KNOWLEDGE_UPLOAD>,
 	{ stage: 'client' }
 >['reason'];
+export type KnowledgeCollectionUploadClientFailureReason = Extract<
+	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD>,
+	{ stage: 'client' }
+>['reason'];
 /** Where the user creates a collection: the collections page, or the knowledge tab of an agent. */
 export type KnowledgeCollectionTelemetrySource =
 	| { source: 'settings' }
@@ -527,7 +531,7 @@ export function useAgentTelemetry() {
 	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
 	function trackFailedKnowledgeCollectionUpload(params: {
 		collectionId: string;
-		reason: KnowledgeUploadClientFailureReason;
+		reason: KnowledgeCollectionUploadClientFailureReason;
 		fileCount: number;
 	}) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD, {

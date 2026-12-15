@@ -16,14 +16,16 @@ const skipValidator = z
 	})
 	.refine((val) => val === undefined || val >= 0, {
 		message: 'Param `skip` must be a non-negative integer',
-	});
+	})
+	.optional();
 
 const typeValidator = z.enum(['personal', 'team']).optional();
 
 const activatedValidator = z
 	.enum(['true', 'false'])
 	.optional()
-	.transform((val) => (val === undefined ? undefined : val === 'true'));
+	.transform((val) => (val === undefined ? undefined : val === 'true'))
+	.optional();
 
 // Custom take validator that defaults to undefined (no limit) for backward
 // compatibility — existing callers that omit `take` receive all projects.
@@ -38,7 +40,8 @@ const takeValidator = z
 	.refine((val) => val === undefined || val >= 0, {
 		message: 'Param `take` must be a non-negative integer',
 	})
-	.transform((val) => (val !== undefined ? Math.min(val, MAX_ITEMS_PER_PAGE) : undefined));
+	.transform((val) => (val !== undefined ? Math.min(val, MAX_ITEMS_PER_PAGE) : undefined))
+	.optional();
 
 const listProjectsQueryShape = {
 	skip: skipValidator,

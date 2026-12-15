@@ -9,7 +9,7 @@ import type {
 import { createRunExecutionData, NodeConnectionTypes, Workflow } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { SupplyDataContext } from '../../supply-data-context';
 import { createNodeAsTool } from '../create-node-as-tool';
