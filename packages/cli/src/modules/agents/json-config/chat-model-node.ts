@@ -28,6 +28,10 @@ const MODEL_PARAMETER_NAMES = ['model', 'modelName'];
 /**
  * Only nodes that the user installed: community packages and custom extensions. Built-in chat
  * model nodes supply LangChain models only, and the built-in providers already cover them.
+ *
+ * @param nodeName The node type name, `<package>.<node>`. For example:
+ *   `n8n-nodes-acme.acmeChatModel` and `@acme/n8n-nodes-ai.acmeChatModel` (community packages),
+ *   `CUSTOM.acmeChatModel` (custom extension). Not `@n8n/n8n-nodes-langchain.lmChatOpenAi`.
  */
 function isInstalledByUser(nodeName: string) {
 	const packageName = nodeName.slice(0, nodeName.lastIndexOf('.'));
