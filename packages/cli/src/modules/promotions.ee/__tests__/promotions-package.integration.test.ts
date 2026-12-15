@@ -5518,6 +5518,53 @@ describe('Promote a project selection — branch effects', () => {
 		);
 	});
 
+	it('shows a data table that the branch holds in another project as unchanged, as the push keeps it there', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const billing = await createTeamProject('Billing', owner);
+		const platform = await createTeamProject('Platform', owner);
+		const table = await Container.get(DataTableService).createDataTable(billing.id, {
+			name: 'Invoices',
+			columns: [{ name: 'email', type: 'string' }],
+		});
+		const sync = await createWorkflow(
+			{ name: 'Sync', nodes: [dataTableNode(table)], connections: {} },
+			platform,
+		);
+		await exportPackageToRemote(remote);
+		const tableFiles = async () =>
+			(await createFixtureGit(remote.bareDir).raw(['ls-tree', '-r', '--name-only', 'main']))
+				.split('\n')
+				.filter((filePath) => filePath.endsWith(PACKAGE_ENTITY_LAYOUT.dataTables.fileName));
+		const [billingTableFile] = await tableFiles();
+		expect(billingTableFile).toContain(`-${billing.id}/`);
+		const tableKey = `dataTable:${table.id}`;
+		const syncKey = `workflow:${sync.id}`;
+
+		const unchanged = await changeService().getPreview(owner, platform.id, 'promote');
+
+		expect(unchanged.resources).toEqual([]);
+
+		await Container.get(WorkflowRepository).update(sync.id, { name: 'Sync v2' });
+		const renamed = await changeService().getPreview(owner, platform.id, 'promote');
+
+		expect(renamed.resources).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ key: syncKey, change: 'modified' }),
+				expect.objectContaining({ key: tableKey, change: 'unchanged' }),
+			]),
+		);
+
+		await service.promoteProjectSelection(platform.id, owner, {
+			workflowIds: [sync.id],
+			commitMessage: 'Rename Sync',
+			confirmMissingDependencies: true,
+		});
+
+		expect(await tableFiles()).toEqual([billingTableFile]);
+	});
+
 	it('stops the promote of every project on a damaged file of the branch', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);

@@ -2,7 +2,7 @@ import { isInProjectSlice, parseBaseBranchFiles, repositoryPathsOf } from '../ba
 import { readBranchIndex } from '../branch-index';
 
 describe('readBranchIndex', () => {
-	it('places workflows and credentials of every project, and names each project from its file', async () => {
+	it('places workflows, credentials and data tables of every project, and names each project from its file', async () => {
 		const readFiles = vi.fn(
 			async (paths: readonly string[]) =>
 				new Map(
@@ -21,9 +21,11 @@ describe('readBranchIndex', () => {
 				'n8n/projects/alpha-p1/workflows/sync-w1/workflow.json',
 				'n8n/projects/alpha-p1/workflows/sync-w1/workflow-metadata.json',
 				'n8n/projects/alpha-p1/credentials/key-c1/credential.json',
+				'n8n/projects/alpha-p1/data-tables/orders-t1/data-table.json',
 				'n8n/projects/beta-p2/project.json',
 				'n8n/projects/beta-p2/folders/ops-f1/workflows/report-w2/workflow.json',
 				'n8n/credentials/global-c2/credential.json',
+				'n8n/data-tables/leads-t2/data-table.json',
 			],
 			readFiles,
 		);
@@ -45,6 +47,10 @@ describe('readBranchIndex', () => {
 			credentials: [
 				{ id: 'c1', target: 'projects/alpha-p1/credentials/key-c1' },
 				{ id: 'c2', target: 'credentials/global-c2' },
+			],
+			dataTables: [
+				{ id: 't1', target: 'projects/alpha-p1/data-tables/orders-t1' },
+				{ id: 't2', target: 'data-tables/leads-t2' },
 			],
 		});
 	});
@@ -81,6 +87,7 @@ describe('readBranchIndex', () => {
 			projects: [{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }],
 			workflows: [{ id: 'w1', target: 'projects/alpha-p1/workflows/sync-w1' }],
 			credentials: [],
+			dataTables: [],
 		});
 	});
 
@@ -89,7 +96,7 @@ describe('readBranchIndex', () => {
 
 		const index = await readBranchIndex(['n8n/manifest.json'], readFiles);
 
-		expect(index).toEqual({ projects: [], workflows: [], credentials: [] });
+		expect(index).toEqual({ projects: [], workflows: [], credentials: [], dataTables: [] });
 		expect(readFiles).not.toHaveBeenCalled();
 	});
 });

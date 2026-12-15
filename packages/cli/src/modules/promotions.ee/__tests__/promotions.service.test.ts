@@ -2153,6 +2153,7 @@ describe('PromotionsService', () => {
 						projects: [{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }],
 						workflows: [],
 						credentials: [],
+						dataTables: [],
 					},
 				});
 				expect(gitService.listFilesAtCommit).toHaveBeenCalledWith(
@@ -2197,6 +2198,7 @@ describe('PromotionsService', () => {
 							projects: [],
 							workflows: [],
 							credentials: [{ id: 'c2', target: 'projects/beta-p2/credentials/key-c2' }],
+							dataTables: [],
 						},
 					}),
 				);

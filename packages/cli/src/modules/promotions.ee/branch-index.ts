@@ -15,14 +15,15 @@ export type BranchPlacements = Readonly<{
 }>;
 
 /**
- * Where the branch holds each project, workflow and credential, across every project. The
- * targets are package paths, as in a manifest. A project read takes it with the slice of its
+ * Where the branch holds each project, workflow, credential and data table, across every project.
+ * The targets are package paths, as in a manifest. A project read takes it with the slice of its
  * project, because a move and the owner of a dependency can be in another project.
  */
 export type BranchIndex = Readonly<{
 	projects: ReadonlyArray<BranchEntry & { name: string }>;
 	workflows: readonly BranchEntry[];
 	credentials: readonly BranchEntry[];
+	dataTables: readonly BranchEntry[];
 }>;
 
 /**
@@ -41,7 +42,7 @@ export async function readBranchIndex(
 	);
 	const targetOf = (filePath: string) =>
 		path.posix.dirname(filePath.slice(PACKAGE_SUBFOLDER.length + 1));
-	const entriesOf = (type: 'workflow' | 'credential') =>
+	const entriesOf = (type: 'workflow' | 'credential' | 'dataTable') =>
 		files
 			.filter((file) => file.type === type)
 			.map(({ entityId, path: filePath }) => ({ id: entityId, target: targetOf(filePath) }));
@@ -59,6 +60,7 @@ export async function readBranchIndex(
 		})),
 		workflows: entriesOf('workflow'),
 		credentials: entriesOf('credential'),
+		dataTables: entriesOf('dataTable'),
 	};
 }
 
