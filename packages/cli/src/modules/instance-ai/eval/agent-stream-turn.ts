@@ -34,8 +34,8 @@ interface SegmentRead {
 	text: string;
 	/** Tool inputs by call id, kept over the turn: a resumed segment carries no `tool-call`. */
 	inputs: Map<string, unknown>;
-	/** Calls whose runtime execution has ended so far in this segment. */
-	executionEnded: Set<string>;
+	/** Inside a model call: its tool results come from the model SDK or provider, not the runtime. */
+	inModelStep: boolean;
 	toolResults: ToolResultChunk[];
 	/** The latest usage report, for a segment whose finish has none. */
 	usage?: TokenUsage;
@@ -76,7 +76,7 @@ async function readSegment(
 	const segment: SegmentRead = {
 		text: '',
 		inputs,
-		executionEnded: new Set(),
+		inModelStep: false,
 		toolResults: [],
 		pendingSuspend: [],
 		hasError: false,
@@ -109,11 +109,17 @@ function addChunk(segment: SegmentRead, chunk: StreamChunk): void {
 		case 'tool-call':
 			segment.inputs.set(chunk.toolCallId, chunk.input);
 			break;
-		case 'tool-execution-end':
-			segment.executionEnded.add(chunk.toolCallId);
+		case 'start-step':
+			segment.inModelStep = true;
+			break;
+		case 'finish-step':
+			segment.inModelStep = false;
 			break;
 		case 'tool-result':
-			if (isRuntimeResult(segment, chunk)) segment.toolResults.push(chunk);
+			// The runtime writes its results after the model call. Results inside the
+			// call come from the model SDK (a call it rejected) or the provider (native
+			// web search), and `generate()` reports neither.
+			if (!segment.inModelStep) segment.toolResults.push(chunk);
 			break;
 		case 'tool-call-suspended':
 			segment.inputs.set(chunk.toolCallId, chunk.input);
@@ -134,15 +140,6 @@ function addChunk(segment: SegmentRead, chunk: StreamChunk): void {
 	}
 }
 
-/**
- * A failure the runtime reported after running the call. The model SDK reports
- * a call it rejected (invalid input) before the runtime gets to it, and
- * `generate()` does not report those.
- */
-function isRuntimeResult(segment: SegmentRead, chunk: ToolResultChunk): boolean {
-	return chunk.isError !== true || segment.executionEnded.has(chunk.toolCallId);
-}
-
 function pendingSuspendOf(chunk: Extract<StreamChunk, { type: 'tool-call-suspended' }>) {
 	return {
 		runId: chunk.runId,
@@ -155,15 +152,14 @@ function pendingSuspendOf(chunk: Extract<StreamChunk, { type: 'tool-call-suspend
 }
 
 /**
- * The tool calls `generate()` reports: those the runtime ran, with their raw
- * output or their error. A call with no tool event ran inside the model
- * provider (native web search), which `generate()` does not report.
+ * The tool calls `generate()` reports: the runtime's errors, and the calls it
+ * ran with their raw output from the tool event.
  */
 function toolCallsOf(segment: SegmentRead, rawOutputs: Map<string, unknown>): ToolCallEntry[] {
 	return segment.toolResults.flatMap((chunk): ToolCallEntry[] => {
-		if (!rawOutputs.has(chunk.toolCallId)) return [];
 		const base = toolCallBase(chunk.toolName, segment.inputs.get(chunk.toolCallId));
 		if (chunk.isError) return [{ ...base, output: undefined, error: errorMessage(chunk.output) }];
+		if (!rawOutputs.has(chunk.toolCallId)) return [];
 		const output = rawOutputs.get(chunk.toolCallId);
 		return [{ ...base, output, ...(chunk.canceled ? { canceled: true } : {}) }];
 	});

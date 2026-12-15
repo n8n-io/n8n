@@ -182,7 +182,9 @@ describe('createStreamTurnReader', () => {
 
 		const result = await reader.read(
 			streamed([
+				{ type: 'start-step' },
 				{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'Slack_Tool', input: {} },
+				{ type: 'finish-step' },
 				executionEnd('tc-1', 'Slack_Tool', true),
 				{
 					type: 'tool-result',
@@ -207,6 +209,7 @@ describe('createStreamTurnReader', () => {
 
 		const result = await reader.read(
 			streamed([
+				{ type: 'start-step' },
 				{
 					type: 'tool-result',
 					toolCallId: 'tc-1',
@@ -214,6 +217,7 @@ describe('createStreamTurnReader', () => {
 					output: new Error('invalid input'),
 					isError: true,
 				},
+				{ type: 'finish-step' },
 				executionEnd('tc-1', 'Slack_Tool', true),
 				finish,
 			]),
@@ -222,11 +226,71 @@ describe('createStreamTurnReader', () => {
 		expect(result.toolCalls).toBeUndefined();
 	});
 
+	it('records a call the runtime failed before running it, once', async () => {
+		const reader = createStreamTurnReader(eventSource());
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'start-step' },
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-1',
+					toolName: 'Slack_Tool',
+					output: new Error('JSON parse failed'),
+					isError: true,
+				},
+				{ type: 'finish-step' },
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-1',
+					toolName: 'Slack_Tool',
+					output: new Error('Tool input must be a valid JSON object string.'),
+					isError: true,
+				},
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'Slack_Tool',
+				input: undefined,
+				output: undefined,
+				error: 'Tool input must be a valid JSON object string.',
+			},
+		]);
+	});
+
+	it('records a call whose tool run threw, with its input', async () => {
+		const reader = createStreamTurnReader(eventSource());
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'start-step' },
+				{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'Slack_Tool', input: { text: 'hi' } },
+				{ type: 'finish-step' },
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-1',
+					toolName: 'Slack_Tool',
+					output: new Error('runner crashed'),
+					isError: true,
+				},
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toEqual([
+			{ tool: 'Slack_Tool', input: { text: 'hi' }, output: undefined, error: 'runner crashed' },
+		]);
+	});
+
 	it('leaves out a failed call of a tool the model provider ran itself', async () => {
 		const reader = createStreamTurnReader(eventSource());
 
 		const result = await reader.read(
 			streamed([
+				{ type: 'start-step' },
 				{ type: 'tool-call', toolCallId: 'ws-1', toolName: 'web_search', input: { query: 'ev' } },
 				executionEnd('ws-1', 'web_search', true),
 				{
@@ -236,6 +300,7 @@ describe('createStreamTurnReader', () => {
 					output: new Error('search failed'),
 					isError: true,
 				},
+				{ type: 'finish-step' },
 				finish,
 			]),
 		);
