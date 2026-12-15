@@ -207,7 +207,7 @@ export interface CloudBrowserCredentialOptions {
 	/** Read at each credential that the browser creates. */
 	policy: () => Promise<CloudBrowserCredentialPolicy>;
 	/** The credentials that the run of the thread can create. Without them, it creates none. */
-	allowed: (threadId: string) => Promise<CloudBrowserAllowedCredentials | undefined>;
+	allowed: (threadId: string) => CloudBrowserAllowedCredentials | undefined;
 	/** Saves a credential as the user, in the project. */
 	create: (
 		userId: string,
@@ -371,7 +371,7 @@ export async function createCloudBrowserTools({
 		if (!userId || !request.success) return { stop: errorResult(NOT_AVAILABLE_MESSAGE) };
 		const { credentialsKey, type, name, data, resolveData } = request.data;
 
-		const allowed = await credentials.allowed(threadId);
+		const allowed = credentials.allowed(threadId);
 		if (!allowed?.credentials.some((listed) => listed.type === type && listed.name === name)) {
 			return { stop: errorResult(notListedMessage(allowed)) };
 		}
@@ -459,7 +459,7 @@ export async function createCloudBrowserTools({
 				// A secret is kept only for a credential that the run can create.
 				if (
 					name === CAPTURE_SECRET_TOOL_NAME &&
-					!(await credentials?.allowed(threadId))?.credentials.length
+					!credentials?.allowed(threadId)?.credentials.length
 				) {
 					return errorResult(NO_CREDENTIALS_TO_CREATE_MESSAGE);
 				}
@@ -515,8 +515,12 @@ export async function createCloudBrowserTools({
 			return errorResult(credentialDeniedMessage(credentialDecision));
 		}
 		ctx.abortSignal?.throwIfAborted();
-		const waiting = await waitWhileUserInControl(threadId, ctx);
-		if (waiting) return waiting;
+		// A new credential uses only the captured secrets, not the page. So it does not wait for
+		// control, and an approval is not lost in that wait.
+		if (name !== CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
+			const waiting = await waitWhileUserInControl(threadId, ctx);
+			if (waiting) return waiting;
+		}
 		// The gate runs again after an answer: the page can be on another hostname by now.
 		return await runOnSession(ctx, threadId, name, args, {
 			credentialApproved: credentialDecision?.approved === true,

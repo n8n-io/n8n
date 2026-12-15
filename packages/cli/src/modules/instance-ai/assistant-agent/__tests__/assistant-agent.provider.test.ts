@@ -10,6 +10,8 @@ import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
 import { UnexpectedError, UserError } from '@n8n/errors';
+
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { ModelConfig } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
@@ -63,6 +65,8 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/permissions')>()),
 	hasGlobalScope: vi.fn(),
 }));
+
+vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
 const user = { id: 'user-1' } as User;
 const thread = { id: 'thread-1', projectId: 'project-1' } as SystemAgentStartTurn['thread'];
@@ -774,6 +778,7 @@ describe('AssistantAgentProvider', () => {
 				createCredential,
 			} as InstanceAiPermissions);
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+			vi.mocked(userHasScopes).mockResolvedValue(true);
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
@@ -912,15 +917,10 @@ describe('AssistantAgentProvider', () => {
 					},
 				],
 			) => mock<CloudBrowserRunOptions>({ getCredentialFields });
-			const allowedOf = (
-				provider: AssistantAgentProvider,
-				threadId: string,
-				agentId = 'assistant-browser',
-			) => provider.cloudBrowserAllowedCredentials({ agentId, threadId });
 
-			it('lists the credentials and their fields for the job, and lets only the job create them, in the project of the thread', async () => {
+			it('lists the credentials and their fields for the job, and lets the job create them in the project of the thread', async () => {
 				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
-				const { provider, cloudBrowser } = await setupCloudBrowser(turn);
+				const { cloudBrowser } = await setupCloudBrowser(turn);
 
 				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
 					status: 'started',
@@ -936,48 +936,23 @@ describe('AssistantAgentProvider', () => {
 						'  - organizationId (Organization ID, string)',
 					].join('\n'),
 				);
-				expect(allowedOf(provider, 'job-thread-1')).toEqual({
+				expect(
+					vi.mocked(turn.startBackgroundJob).mock.calls[0][0].cloudBrowserAllowedCredentials,
+				).toEqual({
 					projectId: 'project-1',
 					credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
 				});
-				expect(allowedOf(provider, 'thread-1')).toBeUndefined();
-				expect(allowedOf(provider, 'job-thread-1', 'other-agent')).toBeUndefined();
 			});
 
 			it('lets a job without credentials create none', async () => {
 				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
-				const { provider, cloudBrowser } = await setupCloudBrowser(turn);
+				const { cloudBrowser } = await setupCloudBrowser(turn);
 
 				await cloudBrowser.startTask(task, runOptions());
 
-				expect(allowedOf(provider, 'job-thread-1')).toBeUndefined();
-			});
-
-			it('lets an ended job create no more credentials', async () => {
-				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
-				const { provider, cloudBrowser } = await setupCloudBrowser(turn);
-				await cloudBrowser.startTask(credentialTask, runOptions());
-
-				provider.formatBackgroundJobsMessage({
-					user,
-					thread: thread as SystemAgentThread,
-					jobs: [
-						{
-							id: 'job-1',
-							title: 'Create the OpenAI credential',
-							status: 'completed',
-							subAgentId: 'assistant-browser',
-							result: 'succeeded: created OpenAI',
-							error: null,
-							files: null,
-							skippedFiles: null,
-							createdAt: new Date('2026-12-09T10:00:00Z'),
-							settledAt: null,
-						} as SystemAgentEndedBackgroundJob,
-					],
-				});
-
-				expect(allowedOf(provider, 'job-thread-1')).toBeUndefined();
+				expect(vi.mocked(turn.startBackgroundJob).mock.calls[0][0]).not.toHaveProperty(
+					'cloudBrowserAllowedCredentials',
+				);
 			});
 
 			it.each([
@@ -1022,6 +997,49 @@ describe('AssistantAgentProvider', () => {
 					expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 				},
 			);
+
+			it('refuses the task, and starts no job, when the user cannot create credentials in the project of the thread', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn);
+				vi.mocked(userHasScopes).mockResolvedValue(false);
+
+				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
+					status: 'rejected',
+					message: 'The user cannot create credentials in the project of this conversation.',
+				});
+				expect(userHasScopes).toHaveBeenCalledWith(user, ['credential:create'], false, {
+					projectId: 'project-1',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('refuses a credential name over 128 characters, and starts no job', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn);
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name: 'a'.repeat(129) }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({
+					status: 'rejected',
+					message: 'A credential name can have at most 128 characters. Use a shorter name.',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('starts a task for a credential name of 128 characters', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const cloudBrowser = await cloudBrowserOf(turn);
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name: 'a'.repeat(128) }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({ status: 'started', taskId: 'job-1' });
+			});
 
 			it('refuses a credential name that contains what looks like a secret, and does not repeat it', async () => {
 				const turn = startTurn();

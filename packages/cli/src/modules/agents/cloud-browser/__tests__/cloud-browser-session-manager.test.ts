@@ -256,6 +256,20 @@ describe('CloudBrowserSessionManager', () => {
 		expect(provider.releaseSession).not.toHaveBeenCalled();
 	});
 
+	it('keeps the credentials of a run, with no session, until the run ends', async () => {
+		const allowed = {
+			projectId: 'project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+		};
+		manager.setAllowedCredentials('thread-1', allowed);
+
+		eventService.emit('agent-run-ended', { threadId: 'thread-2' });
+		expect(manager.getAllowedCredentialsOf('thread-1')).toEqual(allowed);
+
+		eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+		expect(manager.getAllowedCredentialsOf('thread-1')).toBeUndefined();
+	});
+
 	it('ends the session on release, also when the provider fails', async () => {
 		const { toolkit, connection } = fakeToolkit();
 		createBrowserTools.mockReturnValue(toolkit);

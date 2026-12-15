@@ -271,7 +271,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		);
 	});
 
-	it('gives the run no tool that captures secrets or creates credentials when the system agent names no credentials', async () => {
+	it('gives the run no tool that captures secrets or creates credentials when the system agent has no credential policy', async () => {
 		const { service } = setup();
 		const systemAgents = new SystemAgentRegistry();
 		// A provider without the hook. A deep mock would have every hook.
@@ -285,17 +285,12 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(deferredToolNames()).not.toContain('browser_create_credential');
 	});
 
-	it('asks the system agent for the policy and the credentials of the run, with the thread that delegated it', async () => {
+	it('asks the system agent for the policy, and the sessions for the credentials of the run', async () => {
 		const { service } = setup();
 		const systemAgents = new SystemAgentRegistry();
-		const cloudBrowserAllowedCredentials = vi.fn(() => undefined);
 		const cloudBrowserCredentialPolicy = vi.fn(() => 'require_approval' as const);
 		systemAgents.register(
-			mock<SystemAgentProvider>({
-				agentId: 'assistant',
-				cloudBrowserAllowedCredentials,
-				cloudBrowserCredentialPolicy,
-			}),
+			mock<SystemAgentProvider>({ agentId: 'assistant', cloudBrowserCredentialPolicy }),
 		);
 		Container.set(SystemAgentRegistry, systemAgents);
 		// A session whose toolkit has the create tool, so the call reaches the credential gate.
@@ -314,6 +309,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		};
 		const sessions = Container.get(CloudBrowserSessionManager);
 		vi.mocked(sessions.use).mockImplementation(async (_threadId, fn) => await fn(toolkit as never));
+		vi.mocked(sessions.getAllowedCredentialsOf).mockReturnValue(undefined);
 		await service.reconstructFromResolvedSource({
 			config,
 			memoryOwnerAgentId: 'browser-agent',
@@ -346,11 +342,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 
 		await expect(call).rejects.toThrow('This task has no credentials to create.');
 		expect(cloudBrowserCredentialPolicy).toHaveBeenCalledWith('browser-agent');
-		expect(cloudBrowserAllowedCredentials).toHaveBeenCalledWith({
-			agentId: 'browser-agent',
-			threadId: 'thread-1',
-			parentThreadId: 'parent-thread-1',
-		});
+		expect(sessions.getAllowedCredentialsOf).toHaveBeenCalledWith('thread-1');
 	});
 
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {

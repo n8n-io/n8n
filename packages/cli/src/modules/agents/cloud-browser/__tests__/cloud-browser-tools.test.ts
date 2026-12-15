@@ -31,7 +31,7 @@ describe('createCloudBrowserTools', () => {
 	let allowedCredentials: CloudBrowserAllowedCredentials | undefined;
 	const credentials = {
 		policy: vi.fn(async () => credentialPolicy),
-		allowed: vi.fn(async (_threadId: string) => allowedCredentials),
+		allowed: vi.fn((_threadId: string) => allowedCredentials),
 		create: vi.fn(async () => ({ credentialId: 'cred-1' })),
 	};
 	const logger = mock<Logger>();
@@ -547,6 +547,21 @@ describe('createCloudBrowserTools', () => {
 			});
 			expect(credentials.allowed).toHaveBeenCalledWith('thread-1');
 			expect(suspend).not.toHaveBeenCalled();
+			expect(output).toEqual(modelText('{"ok":true,"credentialId":"cred-1"}'));
+		});
+
+		it('saves a credential that the user allowed while they have control of the browser', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+			sessions.markAgentWaitingForUser.mockReturnValue(true);
+
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: true }),
+			);
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(credentials.create).toHaveBeenCalledTimes(1);
 			expect(output).toEqual(modelText('{"ok":true,"credentialId":"cred-1"}'));
 		});
 

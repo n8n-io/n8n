@@ -9,6 +9,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
 import type {
+	CloudBrowserAllowedCredentials,
 	CloudBrowserSession,
 	CloudBrowserSessionOptions,
 	CloudBrowserSessionProvider,
@@ -106,15 +107,23 @@ export class CloudBrowserSessionManager {
 	 */
 	private readonly userNotes = new Map<string, string[]>();
 
+	/**
+	 * The credentials that the run of a thread can create. Kept by thread, so a new session of
+	 * the run can create them too. Kept in memory, like the secrets they are made from.
+	 */
+	private readonly allowedCredentials = new Map<string, CloudBrowserAllowedCredentials>();
+
 	constructor(
 		private readonly aiGatewayProvider: AiGatewayCloudBrowserSessionProvider,
 		eventService: EventService,
 		private readonly logger: Logger,
 		private readonly push: PushProxy,
 	) {
-		// No session outlives the run that it was opened for. Nothing reads its notes after it.
+		// No session outlives the run that it was opened for. Nothing reads its notes or its
+		// credentials after it.
 		eventService.on('agent-run-ended', async ({ threadId }) => {
 			this.userNotes.delete(threadId);
+			this.allowedCredentials.delete(threadId);
 			await this.release(threadId);
 		});
 	}
@@ -368,6 +377,16 @@ export class CloudBrowserSessionManager {
 			sessionId: connected.session.id,
 			windowId,
 		};
+	}
+
+	/** Lets the run of the thread create these credentials, until the run ends. */
+	setAllowedCredentials(threadId: string, allowed: CloudBrowserAllowedCredentials) {
+		this.allowedCredentials.set(threadId, allowed);
+	}
+
+	/** The credentials that the run of the thread can create. None when the run lists none. */
+	getAllowedCredentialsOf(threadId: string): CloudBrowserAllowedCredentials | undefined {
+		return this.allowedCredentials.get(threadId);
 	}
 
 	/** Why the session of the thread closed, unless the agent or its run closed it. */

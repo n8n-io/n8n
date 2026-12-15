@@ -1598,17 +1598,13 @@ export class AgentRuntimeReconstructionService {
 				}),
 			siteApprovalPolicy: async () =>
 				(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
-			// Only a system agent that names the credentials of a run can create them.
-			...(systemAgent?.cloudBrowserAllowedCredentials && {
+			// Only a system agent with a credential policy can create credentials, and only those
+			// that the job of the run lists.
+			...(systemAgent?.cloudBrowserCredentialPolicy && {
 				credentials: {
 					policy: async () =>
 						(await systemAgent.cloudBrowserCredentialPolicy?.(agentId)) ?? 'require_approval',
-					allowed: async (threadId: string) =>
-						await systemAgent.cloudBrowserAllowedCredentials?.({
-							agentId,
-							threadId,
-							parentThreadId,
-						}),
+					allowed: (threadId: string) => sessions.getAllowedCredentialsOf(threadId),
 					// Resolved only when a credential is saved, which few runs do.
 					create: async (
 						userId: string,

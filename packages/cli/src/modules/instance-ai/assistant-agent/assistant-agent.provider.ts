@@ -51,7 +51,6 @@ import { nanoid } from 'nanoid';
 
 import type {
 	SystemAgentAfterThreadDeletion,
-	SystemAgentCloudBrowserAllowedCredentials,
 	SystemAgentCloudBrowserAttribution,
 	SystemAgentCloudBrowserCredentialPolicy,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
@@ -73,6 +72,7 @@ import type {
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { toUserLike } from '@/utils/to-user-like';
 
@@ -159,6 +159,11 @@ export const FILES_ONLY_MESSAGE =
 /** The turns that the chat loads first. The setup panel reads its checklists from them. */
 const EARLIER_SETUP_ITEMS_TURN_LIMIT = 20;
 
+/** The longest credential name that the credentials API accepts. */
+const MAX_CREDENTIAL_NAME_LENGTH = 128;
+
+type CredentialToCreate = NonNullable<CloudBrowserTaskInput['credentialsToCreate']>[number];
+
 type FormattedTurnError = NonNullable<
 	Awaited<ReturnType<NonNullable<SystemAgentTurnHandle['formatError']>>>
 >;
@@ -224,15 +229,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	private readonly agentsConfig: AgentsConfig;
 
-	/**
-	 * The credentials that each browser job can create, by the thread of the job. Kept in memory,
-	 * like the secrets they are made from: a restart ends the job's browser and its secrets.
-	 */
-	private readonly allowedCredentialsByJobThread = new Map<
-		string,
-		{ jobId: string; allowed: SystemAgentCloudBrowserAllowedCredentials }
-	>();
-
 	constructor(
 		logger: Logger,
 		globalConfig: GlobalConfig,
@@ -295,18 +291,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			: 'require_approval';
 	}
 
-	/** The credentials that the Assistant listed when it started the browser job of the thread. */
-	cloudBrowserAllowedCredentials({
-		agentId,
-		threadId,
-	}: {
-		agentId: string;
-		threadId: string;
-	}): SystemAgentCloudBrowserAllowedCredentials | undefined {
-		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
-		return this.allowedCredentialsByJobThread.get(threadId)?.allowed;
-	}
-
 	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
 	 * Assistant thread, and the job's thread is the task.
@@ -343,11 +327,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				outcome: cloudBrowserJobOutcome(job),
 				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
 			});
-		}
-		// An ended job creates no more credentials.
-		const endedJobIds = new Set(jobs.map(({ id }) => id));
-		for (const [jobThreadId, { jobId }] of this.allowedCredentialsByJobThread) {
-			if (endedJobIds.has(jobId)) this.allowedCredentialsByJobThread.delete(jobThreadId);
 		}
 		return formatBackgroundJobResults(jobs);
 	}
@@ -1190,51 +1169,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
 	): Promise<CloudBrowserTaskStartResult> {
 		const credentials = input.credentialsToCreate ?? [];
-		const credentialLines: string[] = [];
-		if (credentials.length > 0) {
-			// The task would capture the secrets for nothing.
-			if (this.cloudBrowserCredentialPolicy() === 'blocked') {
-				return { status: 'rejected', message: 'Credential creation blocked by admin.' };
-			}
-			if (!getCredentialFields) {
-				return {
-					status: 'rejected',
-					message: 'Creating credentials from the virtual browser is not available.',
-				};
-			}
-			for (const { type, name } of credentials) {
-				// The name goes to the browser agent as it is, and must match the call exactly.
-				if (scrubSecretsInText(name) !== name) {
-					return {
-						status: 'rejected',
-						message: 'A credential name contains what looks like a secret. Use a name without it.',
-					};
-				}
-				const fields = await getCredentialFields(type);
-				if (fields.length === 0) {
-					return {
-						status: 'rejected',
-						message: `There is no credential type "${type}". Find the type with search_credential_types.`,
-					};
-				}
-				// The browser can put a secret only into a field or an object, never into a list.
-				if (fields.some((field) => field.type === 'fixedCollection')) {
-					return {
-						status: 'rejected',
-						message: `The browser cannot create a credential of type "${type}", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
-					};
-				}
-				credentialLines.push(`- Name: ${JSON.stringify(name)}, type: ${type}`, '  Fields:');
-				// A notice field shows text in the form and holds no value.
-				for (const field of fields.filter(({ type: fieldType }) => fieldType !== 'notice')) {
-					const traits = [field.displayName, field.type, ...(field.required ? ['required'] : [])];
-					const description = field.description?.replace(/\s+/g, ' ').trim();
-					credentialLines.push(
-						`  - ${field.name} (${traits.join(', ')})${description ? `: ${description}` : ''}`,
-					);
-				}
-			}
-		}
+		const credentialCheckResult = await this.checkCredentialsToCreate(
+			turn,
+			credentials,
+			getCredentialFields,
+		);
+		if (credentialCheckResult.status === 'rejected') return credentialCheckResult;
+		const credentialLines = credentialCheckResult.lines;
 		const context = [
 			input.userRequest &&
 				`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
@@ -1249,6 +1190,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			title: scrubSecretsInText(input.title),
 			goal: scrubSecretsInText(input.goal),
 			...(context ? { context } : {}),
+			...(credentials.length > 0 && {
+				cloudBrowserAllowedCredentials: {
+					projectId: turn.thread.projectId,
+					credentials: credentials.map(({ type, name }) => ({ type, name })),
+				},
+			}),
 		});
 		if (receipt.status === 'limit-reached') {
 			return {
@@ -1257,17 +1204,78 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			};
 		}
-		if (credentials.length > 0) {
-			// The job needs many steps before it creates a credential, so the list is here in time.
-			this.allowedCredentialsByJobThread.set(receipt.childThreadId, {
-				jobId: receipt.jobId,
-				allowed: {
-					projectId: turn.thread.projectId,
-					credentials: credentials.map(({ type, name }) => ({ type, name })),
-				},
-			});
-		}
 		return { status: 'started', taskId: receipt.jobId };
+	}
+
+	/**
+	 * Checks the credentials that a browser task creates, before the job starts, and describes
+	 * them for the browser agent. A task without credentials passes with no lines.
+	 */
+	private async checkCredentialsToCreate(
+		turn: SystemAgentTurn<AssistantSandboxLease>,
+		credentials: CredentialToCreate[],
+		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
+	): Promise<{ status: 'rejected'; message: string } | { status: 'accepted'; lines: string[] }> {
+		if (credentials.length === 0) return { status: 'accepted', lines: [] };
+		// The task would capture the secrets for nothing.
+		if (this.cloudBrowserCredentialPolicy() === 'blocked') {
+			return { status: 'rejected', message: 'Credential creation blocked by admin.' };
+		}
+		if (!getCredentialFields) {
+			return {
+				status: 'rejected',
+				message: 'Creating credentials from the virtual browser is not available.',
+			};
+		}
+		// The save checks this too, but only after the browser work and the user's approval.
+		const projectId = turn.thread.projectId;
+		if (!(await userHasScopes(turn.user, ['credential:create'], false, { projectId }))) {
+			return {
+				status: 'rejected',
+				message: 'The user cannot create credentials in the project of this conversation.',
+			};
+		}
+		const credentialLines: string[] = [];
+		for (const { type, name } of credentials) {
+			// The credentials API refuses a longer name, but only at the save.
+			if (name.length > MAX_CREDENTIAL_NAME_LENGTH) {
+				return {
+					status: 'rejected',
+					message: `A credential name can have at most ${MAX_CREDENTIAL_NAME_LENGTH} characters. Use a shorter name.`,
+				};
+			}
+			// The name goes to the browser agent as it is, and must match the call exactly.
+			if (scrubSecretsInText(name) !== name) {
+				return {
+					status: 'rejected',
+					message: 'A credential name contains what looks like a secret. Use a name without it.',
+				};
+			}
+			const fields = await getCredentialFields(type);
+			if (fields.length === 0) {
+				return {
+					status: 'rejected',
+					message: `There is no credential type "${type}". Find the type with search_credential_types.`,
+				};
+			}
+			// The browser can put a secret only into a field or an object, never into a list.
+			if (fields.some((field) => field.type === 'fixedCollection')) {
+				return {
+					status: 'rejected',
+					message: `The browser cannot create a credential of type "${type}", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
+				};
+			}
+			credentialLines.push(`- Name: ${JSON.stringify(name)}, type: ${type}`, '  Fields:');
+			// A notice field shows text in the form and holds no value.
+			for (const field of fields.filter(({ type: fieldType }) => fieldType !== 'notice')) {
+				const traits = [field.displayName, field.type, ...(field.required ? ['required'] : [])];
+				const description = field.description?.replace(/\s+/g, ' ').trim();
+				credentialLines.push(
+					`  - ${field.name} (${traits.join(', ')})${description ? `: ${description}` : ''}`,
+				);
+			}
+		}
+		return { status: 'accepted', lines: credentialLines };
 	}
 
 	/** The turn overrides supply the prompt version. The client request supplies only the Browser Use report. */
