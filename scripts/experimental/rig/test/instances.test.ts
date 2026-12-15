@@ -326,6 +326,16 @@ describe('rig prune', () => {
 		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), slot: 1 });
 	});
 
+	it('should skip an environment with an invalid env.yaml', async () => {
+		goneInstance();
+		mkdirSync(envPaths('bad').root, { recursive: true });
+		writeFileSync(envPaths('bad').envYaml, 'name: bad\nmains: 0\n');
+
+		await runCommand(pruneCommand, { rawArgs: ['--yes'] });
+
+		expect(readInstances(envPaths('web')).b).toBeUndefined();
+	});
+
 	it('should refuse to prune without --yes when it cannot ask', async () => {
 		const gone = goneInstance();
 

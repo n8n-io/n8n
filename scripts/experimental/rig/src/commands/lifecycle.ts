@@ -526,8 +526,16 @@ export const pruneCommand = defineCommand({
 		yes: { type: 'boolean', alias: 'y', description: 'Do not ask for confirmation' },
 	},
 	async run({ args }) {
-		const names = args.env ? [selectEnvName(args.env)] : listEnvNames();
-		const gone = names.flatMap(goneInstances);
+		const gone = args.env
+			? goneInstances(selectEnvName(args.env))
+			: listEnvNames().flatMap((name) => {
+					try {
+						return goneInstances(name);
+					} catch {
+						// rig reports the error when the environment loads.
+						return [];
+					}
+				});
 		if (gone.length === 0) {
 			ui.info('No instance has a checkout that is gone.');
 			return;
@@ -542,6 +550,10 @@ export const pruneCommand = defineCommand({
 			if (!(await confirm('Delete these instances and all their data?', false))) return;
 		}
 		for (const env of gone) {
+			if (env.instance.checkout && existsSync(env.instance.checkout)) {
+				ui.info(`Kept ${instanceLabel(env.name, env.instance)}: its checkout is back.`);
+				continue;
+			}
 			const usedServices = existsSync(env.paths.compose);
 			await stopEverything(env);
 			await servicesDown(env.instanceKey, env.paths, { volumes: true });
