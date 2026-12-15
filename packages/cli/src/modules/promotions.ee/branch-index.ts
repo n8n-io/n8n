@@ -28,7 +28,8 @@ export type BranchIndex = Readonly<{
 /**
  * Builds the index from the repository paths of the package files. It reads only the project
  * files, for their names, so a damaged file of another project cannot stop a project read. A
- * project whose file gives no name takes its id.
+ * project whose file gives no name takes its id. `readFiles` leaves out a file above the size
+ * limit without reading it, and that project also takes its id.
  */
 export async function readBranchIndex(
 	repositoryPaths: Iterable<string>,

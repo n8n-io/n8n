@@ -1657,7 +1657,12 @@ export class PromotionsService {
 		});
 		return await readBranchIndex(
 			files.keys(),
-			async (filePaths) => await this.gitService.readFilesAtCommit({ ...operation, filePaths }),
+			async (filePaths) =>
+				await this.gitService.readFilesAtCommit({
+					...operation,
+					filePaths,
+					maxFileBytes: this.packageImportConfig.maxEntryBytes,
+				}),
 		);
 	}
 
@@ -1772,7 +1777,7 @@ export class PromotionsService {
 			],
 		});
 
-		const readFiles = async (filePaths: readonly string[]) => {
+		const readFiles = async (filePaths: readonly string[], maxFileBytes?: number) => {
 			if (commitSha === null) {
 				throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 			}
@@ -1782,6 +1787,7 @@ export class PromotionsService {
 				environmentId: input.environmentId,
 				commitSha,
 				filePaths,
+				maxFileBytes,
 			});
 		};
 		return {
@@ -1797,7 +1803,11 @@ export class PromotionsService {
 			readFiles,
 			readPackage: async () =>
 				commitSha === null ? null : await this.readPackageAtCommit(operation, commitSha, projectId),
-			readIndex: async () => await readBranchIndex(repositoryPathsOf(lsTreeOutput), readFiles),
+			readIndex: async () =>
+				await readBranchIndex(
+					repositoryPathsOf(lsTreeOutput),
+					async (filePaths) => await readFiles(filePaths, this.packageImportConfig.maxEntryBytes),
+				),
 		};
 	}
 

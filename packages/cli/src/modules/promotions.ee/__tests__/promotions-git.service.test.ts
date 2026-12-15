@@ -1289,6 +1289,27 @@ describe('PromotionsGitService (git operations)', () => {
 			);
 		});
 
+		it('with a size limit, reads only the files of the commit within the limit', async () => {
+			mockGit.raw.mockResolvedValue(
+				[`100644 blob a1 10\t${filePaths[0]}`, `100644 blob b1 5000\t${filePaths[1]}`].join('\0') +
+					'\0',
+			);
+			mockGit.show.mockImplementation(async ([spec]: string[]) => `content of ${spec}`);
+
+			const files = await read({ maxFileBytes: 100 });
+
+			expect(mockGit.raw).toHaveBeenCalledWith([
+				'ls-tree',
+				'-l',
+				'-z',
+				commitSha,
+				'--',
+				...filePaths,
+			]);
+			expect([...files]).toEqual([[filePaths[0], `content of ${commitSha}:${filePaths[0]}`]]);
+			expect(mockGit.show).toHaveBeenCalledExactlyOnceWith([`${commitSha}:${filePaths[0]}`]);
+		});
+
 		it('waits for the checkout lock, so a fetch in progress finishes first', async () => {
 			const fetching = createDeferredPromise();
 			mockGit.fetch.mockReturnValueOnce(fetching.promise);

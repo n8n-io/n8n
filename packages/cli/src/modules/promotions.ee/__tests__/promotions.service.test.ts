@@ -2158,6 +2158,12 @@ describe('PromotionsService', () => {
 				expect(gitService.listFilesAtCommit).toHaveBeenCalledWith(
 					expect.objectContaining({ commitSha: 'b'.repeat(40), directory: 'n8n' }),
 				);
+				expect(gitService.readFilesAtCommit).toHaveBeenCalledWith(
+					expect.objectContaining({
+						filePaths: ['n8n/projects/alpha-p1/project.json'],
+						maxFileBytes: packageImportConfig.maxEntryBytes,
+					}),
+				);
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 				expect(await readExported('manifest.json')).toBe(branchManifest);
 				await expect(stat(path.join(packageFolder, 'projects/alpha/workflows'))).rejects.toThrow();
@@ -2789,6 +2795,36 @@ describe('PromotionsService', () => {
 					filePaths: [workflowPath],
 				}),
 			);
+		});
+
+		it('reads the project files of the index with the size limit of a package entry', async () => {
+			packageImportConfig.maxEntryBytes = 1024;
+			gitService.listBranchTree.mockResolvedValue({
+				commitSha,
+				lsTreeOutput:
+					[
+						'100644 blob p1\tn8n/projects/orders-p1/project.json',
+						'100644 blob x1\tn8n/projects/other-p2/project.json',
+					].join('\0') + '\0',
+			});
+			// The file of other-p2 is above the limit, so the Git service leaves it out.
+			gitService.readFilesAtCommit.mockResolvedValue(
+				new Map([['n8n/projects/orders-p1/project.json', '{"id":"p1","name":"Orders"}']]),
+			);
+
+			const index = await (await service.readBranchPackage('p1', 'promote')).readIndex();
+
+			expect(gitService.readFilesAtCommit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					commitSha,
+					filePaths: ['n8n/projects/orders-p1/project.json', 'n8n/projects/other-p2/project.json'],
+					maxFileBytes: 1024,
+				}),
+			);
+			expect(index.projects).toEqual([
+				{ id: 'p1', name: 'Orders', target: 'projects/orders-p1' },
+				{ id: 'p2', name: 'p2', target: 'projects/other-p2' },
+			]);
 		});
 
 		it('lists a branch without commits as empty and refuses to read a file from it', async () => {

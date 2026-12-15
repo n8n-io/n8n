@@ -725,15 +725,21 @@ export class PromotionsGitService {
 		}
 	}
 
+	/**
+	 * Reads files of one commit. With `maxFileBytes`, it lists the sizes first and leaves out a
+	 * file above the limit, or a path that the commit does not hold, without reading it.
+	 */
 	async readFilesAtCommit({
 		paths,
 		branchName,
 		environmentId,
 		commitSha,
 		filePaths,
+		maxFileBytes,
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
 		commitSha: string;
 		filePaths: readonly string[];
+		maxFileBytes?: number;
 	}): Promise<Map<string, string>> {
 		if (!COMMIT_SHA.test(commitSha)) {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
@@ -746,8 +752,15 @@ export class PromotionsGitService {
 					baseDir: paths.repositoryFolder,
 					maxConcurrentProcesses: GIT_READ_CONCURRENCY,
 				});
+				const readable =
+					maxFileBytes === undefined
+						? filePaths
+						: blobsWithinSize(
+								await git.raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
+								maxFileBytes,
+							);
 				const files = await Promise.all(
-					filePaths.map(
+					readable.map(
 						async (filePath) => [filePath, await git.show([`${commitSha}:${filePath}`])] as const,
 					),
 				);
@@ -1329,6 +1342,18 @@ async function hasCommit(git: SimpleGit, commitSha: string): Promise<boolean> {
 	} catch {
 		return false;
 	}
+}
+
+/** The paths of the blobs in `ls-tree -l -z` output whose size is at most `maxBytes`. */
+function blobsWithinSize(output: string, maxBytes: number): string[] {
+	return output
+		.split('\0')
+		.filter(Boolean)
+		.flatMap((line) => {
+			const tab = line.indexOf('\t');
+			const [, type, , size] = line.slice(0, tab).split(/\s+/);
+			return type === 'blob' && Number(size) <= maxBytes ? [line.slice(tab + 1)] : [];
+		});
 }
 
 /**
