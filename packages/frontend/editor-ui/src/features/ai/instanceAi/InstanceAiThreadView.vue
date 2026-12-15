@@ -51,8 +51,10 @@ import { useAssistantAwayTelemetry } from './composables/useAssistantAwayTelemet
 import { getCurrentTurn } from './assistantTurn';
 import { CloudBrowserTasksKey, useCloudBrowserTasks } from './composables/useCloudBrowserTasks';
 import {
+	CloudBrowserControlKey,
 	CloudBrowserLiveViewRefreshKey,
 	CloudBrowserLiveViewsKey,
+	threadCloudBrowserControl,
 	useCloudBrowserLiveViews,
 } from './composables/useCloudBrowserLiveViews';
 import { fetchThreadTabs, saveThreadTabs } from './instanceAi.memory.api';
@@ -493,6 +495,10 @@ const cloudBrowserLiveViews = useCloudBrowserLiveViews(
 );
 provide(CloudBrowserLiveViewsKey, cloudBrowserLiveViews.views);
 provide(CloudBrowserLiveViewRefreshKey, cloudBrowserLiveViews.refresh);
+provide(
+	CloudBrowserControlKey,
+	threadCloudBrowserControl(() => props.threadId),
+);
 provide('openAgentChatPreview', openAgentChatPreview);
 provide('openSkillPreview', preview.openSkillPreview);
 provide('openAppPreview', preview.openAppPreview);
