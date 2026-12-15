@@ -16,11 +16,20 @@ import type {
 import { httpRequestWithAuthentication, requestWithAuthentication } from '../authentication';
 import { getRequestHelperFunctions } from '../factory';
 import { proxyRequestToAxios } from '../legacy-request-adapter';
-import { requestUrl } from '../model-usage-capture';
+import { addModelUsageCapture, requestUrl } from '../model-usage-capture';
+import { requestOAuth2 } from '../oauth';
 import { sendHttpRequest } from '../outbound-request';
 
 vi.mock('../outbound-request', () => ({ sendHttpRequest: vi.fn() }));
 vi.mock('../legacy-request-adapter', () => ({ proxyRequestToAxios: vi.fn() }));
+vi.mock('../model-usage-capture', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../model-usage-capture')>();
+	return { ...actual, addModelUsageCapture: vi.fn(actual.addModelUsageCapture) };
+});
+vi.mock('../oauth', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../oauth')>()),
+	requestOAuth2: vi.fn(),
+}));
 vi.mock('../authentication', () => ({
 	httpRequestWithAuthentication: vi.fn(),
 	requestWithAuthentication: vi.fn(),
@@ -44,12 +53,16 @@ describe('request helpers with the model usage hook', () => {
 	const inspectRequest = vi.fn<NonNullable<ModelUsageHooks['inspectRequest']>>();
 	const thisArg = mock<IAllExecuteFunctions>();
 
-	function helpers() {
+	/** `null` sends without the model usage hook. */
+	function helpers(
+		hooks: ModelUsageHooks | null = { inspectRequest },
+		evalLlmMockHandler?: IWorkflowExecuteAdditionalData['evalLlmMockHandler'],
+	) {
 		const additionalData = mock<IWorkflowExecuteAdditionalData>({
 			executionId: 'exec-1',
 			rootExecutionMode: undefined,
-			evalLlmMockHandler: undefined,
-			'model-usage': { inspectRequest },
+			evalLlmMockHandler,
+			'model-usage': hooks ?? undefined,
 		});
 		return getRequestHelperFunctions(workflow, node, additionalData, null, [], 'manual');
 	}
@@ -142,6 +155,58 @@ describe('request helpers with the model usage hook', () => {
 		expect(shownRequest().credentialType).toBe('anthropicApi');
 		expect(onResponse).toHaveBeenCalledWith(usage);
 	});
+
+	it('sends a request with a URL object, with or without the hook', async () => {
+		vi.mocked(sendHttpRequest).mockResolvedValue(usage);
+		// A Code node can pass a URL object where the type says string.
+		const requestOptions = {
+			url: new URL('https://api.openai.com/v1/chat/completions') as unknown as string,
+			method: 'POST' as const,
+			body,
+		};
+
+		await expect(helpers(null).httpRequest(requestOptions)).resolves.toBe(usage);
+		await expect(helpers().httpRequest(requestOptions)).resolves.toBe(usage);
+
+		expect(sendHttpRequest).toHaveBeenCalledTimes(2);
+		expect(shownRequest().url).toBe('https://api.openai.com/v1/chat/completions');
+	});
+
+	it('shows a requestOAuth2 call with the credential type it signs with', async () => {
+		vi.mocked(requestOAuth2).mockResolvedValue(usage);
+
+		await helpers().requestOAuth2.call(thisArg, 'azureOpenAiOAuth2Api', {
+			uri: 'https://my-resource.openai.azure.com/openai/deployments/gpt-x/chat/completions',
+			method: 'POST',
+			body,
+		});
+
+		expect(shownRequest().credentialType).toBe('azureOpenAiOAuth2Api');
+		expect(onResponse).toHaveBeenCalledWith(usage);
+	});
+
+	it('does not show the answer of an eval mock, and shows a real call that it does not mock', async () => {
+		const mockHandler = vi
+			.fn()
+			.mockResolvedValueOnce({ statusCode: 200, headers: {}, body: usage });
+		vi.mocked(sendHttpRequest).mockResolvedValue(usage);
+		const evalHelpers = helpers({ inspectRequest }, mockHandler);
+		const requestOptions = { url: 'https://api.openai.com/v1/chat/completions', body };
+
+		await evalHelpers.httpRequest(requestOptions);
+		expect(onResponse).not.toHaveBeenCalled();
+
+		await evalHelpers.httpRequest(requestOptions);
+		expect(onResponse).toHaveBeenCalledWith(usage);
+	});
+
+	it('adds no capture to the helpers without the hook', () => {
+		helpers(null);
+		expect(addModelUsageCapture).not.toHaveBeenCalled();
+
+		helpers();
+		expect(addModelUsageCapture).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe('requestUrl', () => {
@@ -151,6 +216,15 @@ describe('requestUrl', () => {
 		['/v1/x', 'https://api.example.com/', 'https://api.example.com/v1/x'],
 		['v1/x', 'https://api.example.com/base', 'https://api.example.com/base/v1/x'],
 		['', 'https://api.example.com', 'https://api.example.com'],
+		['//api.openai.com/v1/x', 'https://api.example.com', '//api.openai.com/v1/x'],
+		[
+			'https://generativelanguage.googleapis.com/v1/x?key=secret',
+			undefined,
+			'https://generativelanguage.googleapis.com/v1/x',
+		],
+		['/v1/x?api-version=1#part', 'https://api.example.com', 'https://api.example.com/v1/x'],
+		['https://user:secret@proxy.example.com/v1/x', undefined, 'https://proxy.example.com/v1/x'],
+		['/v1/x', 'https://user:secret@proxy.example.com', 'https://proxy.example.com/v1/x'],
 	])('joins %j to the base URL %j as %j', (url, baseURL, expected) => {
 		expect(requestUrl(url, baseURL)).toBe(expected);
 	});
