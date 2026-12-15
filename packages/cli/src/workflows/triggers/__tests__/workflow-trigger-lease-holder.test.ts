@@ -163,54 +163,34 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
 	});
 
-	it('throws before ready and removes nothing when arming fails', async () => {
-		registry.addTriggers.mockRejectedValue(new Error('arming failed'));
+	it('throws before ready, removes nothing and releases the isolate when arming fails', async () => {
+		let releaseIsolate: ReturnType<typeof vi.spyOn> | undefined;
+		registry.addTriggers.mockImplementation(async (_id, armed) => {
+			releaseIsolate = vi.spyOn(armed.expression, 'releaseIsolate');
+			throw new Error('arming failed');
+		});
 
 		await expect(holder.hold(lease)).rejects.toThrow('arming failed');
 
 		expect(lease.ready).not.toHaveBeenCalled();
 		expect(registry.removeTriggers).not.toHaveBeenCalled();
+		expect(releaseIsolate).toHaveBeenCalledTimes(1);
 	});
 
-	it('throws before ready when the registration row is gone', async () => {
-		repository.findByRegistrationId.mockResolvedValue(null);
-
-		await expect(holder.hold(lease)).rejects.toThrow(UnexpectedError);
-
-		expect(repository.findByRegistrationId).toHaveBeenCalledWith('reg-1');
-		expect(registry.addTriggers).not.toHaveBeenCalled();
-		expect(lease.ready).not.toHaveBeenCalled();
-	});
-
-	it('throws before ready when the workflow has no published version', async () => {
-		publishedDataService.getPublishedWorkflowData.mockResolvedValue(null);
-
-		await expect(holder.hold(lease)).rejects.toThrow(UnexpectedError);
-
-		expect(registry.addTriggers).not.toHaveBeenCalled();
-		expect(lease.ready).not.toHaveBeenCalled();
-	});
-
-	it('throws before ready when the published version has no such node', async () => {
-		publish([node('other-node', 'trigger')]);
-
-		await expect(holder.hold(lease)).rejects.toThrow(UnexpectedError);
-
-		expect(registry.addTriggers).not.toHaveBeenCalled();
-		expect(lease.ready).not.toHaveBeenCalled();
-	});
-
-	it('throws before ready when the node is disabled in the published version', async () => {
-		publish([node(nodeId, 'trigger', { disabled: true })]);
-
-		await expect(holder.hold(lease)).rejects.toThrow(UnexpectedError);
-
-		expect(registry.addTriggers).not.toHaveBeenCalled();
-		expect(lease.ready).not.toHaveBeenCalled();
-	});
-
-	it('throws before ready when the node is no longer a leased trigger', async () => {
-		policy.isLeased.mockReturnValue(false);
+	it.each([
+		['the registration row is gone', () => repository.findByRegistrationId.mockResolvedValue(null)],
+		[
+			'the workflow has no published version',
+			() => publishedDataService.getPublishedWorkflowData.mockResolvedValue(null),
+		],
+		['the published version has no such node', () => publish([node('other-node', 'trigger')])],
+		[
+			'the node is disabled in the published version',
+			() => publish([node(nodeId, 'trigger', { disabled: true })]),
+		],
+		['the node is no longer a leased trigger', () => policy.isLeased.mockReturnValue(false)],
+	])('throws before ready when %s', async (_name, setup) => {
+		setup();
 
 		await expect(holder.hold(lease)).rejects.toThrow(UnexpectedError);
 
@@ -261,18 +241,6 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(registry.addTriggers).not.toHaveBeenCalled();
 		expect(lease.ready).not.toHaveBeenCalled();
 		expect(registry.removeTriggers).not.toHaveBeenCalled();
-	});
-
-	it('releases the expression isolate when arming fails', async () => {
-		let releaseIsolate: ReturnType<typeof vi.spyOn> | undefined;
-		registry.addTriggers.mockImplementation(async (_id, armed) => {
-			releaseIsolate = vi.spyOn(armed.expression, 'releaseIsolate');
-			throw new Error('arming failed');
-		});
-
-		await expect(holder.hold(lease)).rejects.toThrow('arming failed');
-
-		expect(releaseIsolate).toHaveBeenCalledTimes(1);
 	});
 
 	it('disarms and rethrows when ready rejects after arming', async () => {

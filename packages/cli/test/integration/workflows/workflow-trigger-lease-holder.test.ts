@@ -72,7 +72,7 @@ const triggerNode = (id: string): INode => ({
 
 describe('WorkflowTriggerLeaseHolder', () => {
 	const startExecution = vi.fn();
-	const held: Array<{ abort: AbortController; done: Promise<void> }> = [];
+	const held: { abort: AbortController; done: Promise<void> }[] = [];
 
 	let owner: Awaited<ReturnType<typeof createOwner>>;
 	let holder: WorkflowTriggerLeaseHolder;
