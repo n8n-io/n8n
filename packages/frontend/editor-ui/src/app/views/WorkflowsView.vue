@@ -94,12 +94,11 @@ import {
 	type ToggleWorkflowsMcpAccessResponse,
 } from '@n8n/frontend-module-mcp';
 import {
-	parseExecutionBlockCauses,
 	useTypeAvailabilityPoliciesStore,
 	WontExecuteCallout,
 	WontExecuteFilter,
 } from '@n8n/frontend-module-type-availability-policies';
-import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
+import { parseExecutionBlockCauses, type WorkflowExecutionBlockCause } from '@n8n/api-types';
 import {
 	type Project,
 	type ProjectSharingData,
@@ -2352,6 +2351,7 @@ const onNameSubmit = async (name: string) => {
 				v-if="showWontExecuteCallout"
 				:count="workflowsListStore.totalWorkflowCount"
 				:causes="filters.executionBlockedBy"
+				:cause-counts="workflowsListStore.executionBlockedCounts"
 				:class="$style['easy-ai-workflow-callout']"
 				@clear="onClearWontExecuteFilter"
 			/>

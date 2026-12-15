@@ -536,6 +536,24 @@ describe('WorkflowsView', () => {
 				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
 			});
 
+			it('should name in the callout only the causes that the list contains', async () => {
+				await router.replace({
+					query: { executionBlockedBy: 'restrictedNode,restrictedCredential,missingCredential' },
+				});
+				workflowsListStore.executionBlockedCounts = {
+					restrictedNode: 0,
+					restrictedCredential: 0,
+					missingCredential: 8,
+				};
+
+				const { getByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+					"8 workflows won't execute: missing credential",
+				);
+			});
+
 			it('should show the count in the callout and clear the filter from it', async () => {
 				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
 

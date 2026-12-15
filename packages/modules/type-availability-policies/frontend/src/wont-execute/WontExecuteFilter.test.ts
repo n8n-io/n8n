@@ -13,18 +13,20 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 
 const renderComponent = createComponentRenderer(WontExecuteFilter);
 
+const ALL_CAUSES = ['restrictedNode', 'restrictedCredential', 'missingCredential'];
+
 describe('WontExecuteFilter', () => {
 	it('checks every cause when the parent is checked', async () => {
 		const { getByTestId, emitted } = renderComponent({ props: { modelValue: [] } });
 
 		await fireEvent.click(getByTestId('wont-execute-filter-all'));
 
-		expect(emitted('update:modelValue')).toEqual([[['restrictedNode']]]);
+		expect(emitted('update:modelValue')).toEqual([[ALL_CAUSES]]);
 	});
 
 	it('clears every cause when the checked parent is unchecked', async () => {
 		const { getByTestId, emitted } = renderComponent({
-			props: { modelValue: ['restrictedNode'] },
+			props: { modelValue: ALL_CAUSES },
 		});
 
 		expect(getByTestId('wont-execute-filter-all')).toHaveAttribute('data-state', 'checked');
@@ -47,6 +49,17 @@ describe('WontExecuteFilter', () => {
 		expect(emitted('update:modelValue')).toEqual([[[]]]);
 	});
 
+	it('adds a cause in the menu order', async () => {
+		const { getByTestId, emitted } = renderComponent({
+			props: { modelValue: ['missingCredential'] },
+		});
+
+		expect(getByTestId('wont-execute-filter-all')).toHaveAttribute('data-state', 'indeterminate');
+		await fireEvent.click(getByTestId('wont-execute-filter-restrictedCredential'));
+
+		expect(emitted('update:modelValue')).toEqual([[['restrictedCredential', 'missingCredential']]]);
+	});
+
 	it('reports the causes the user selects', async () => {
 		const { getByTestId } = renderComponent({ props: { modelValue: [] } });
 
@@ -54,7 +67,7 @@ describe('WontExecuteFilter', () => {
 
 		expect(track).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER,
-			{ selected_causes: ['restrictedNode'] },
+			{ selected_causes: ALL_CAUSES },
 		);
 	});
 
@@ -80,5 +93,7 @@ describe('WontExecuteFilter', () => {
 
 		expect(getByLabelText("Won't execute")).toBeInTheDocument();
 		expect(getByLabelText('Restricted node')).toBeInTheDocument();
+		expect(getByLabelText('Restricted credential')).toBeInTheDocument();
+		expect(getByLabelText('Missing credential')).toBeInTheDocument();
 	});
 });

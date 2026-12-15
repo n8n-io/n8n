@@ -1,20 +1,22 @@
-import { UpdateWorkflowHistoryVersionDto } from '@n8n/api-types';
+import { parseExecutionBlockCauses, UpdateWorkflowHistoryVersionDto } from '@n8n/api-types';
 import type {
 	CallableSubworkflowsResponse,
 	ListCallableSubworkflowsQueryDto,
 	WorkflowExecutionBlockCause,
+	WorkflowExecutionBlockCounts,
 	WorkflowListPublicationStatus,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import {
 	EventService,
+	ExecutionBlockedWorkflowsProviderProxy,
 	ProjectScopeService,
 	RoleService,
-	RestrictedNodeTypesProviderProxy,
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 	loginIdOf,
+	type ExecutionBlockedWorkflowIds,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -25,7 +27,7 @@ import type {
 	WorkflowFolderUnionFull,
 	WorkflowHistory,
 	OperationContext,
-	WorkflowIdsQuery,
+	WorkflowSharingOptions,
 } from '@n8n/db';
 import {
 	isStringArray,
@@ -145,6 +147,23 @@ export type GetManyOptions = {
 	requiredScopes?: Scope[];
 };
 
+/** The causes of the "Won't execute" filter that the list request selects, and their queries. */
+type ExecutionBlockedSelection = {
+	causes: WorkflowExecutionBlockCause[];
+	queries: ExecutionBlockedWorkflowIds;
+};
+
+/**
+ * The counts of each cause when one cause or no cause can match: that cause has the count of
+ * the list, and each cause without a query has 0.
+ */
+function countsFromListCount(
+	{ causes, queries }: ExecutionBlockedSelection,
+	count: number,
+): WorkflowExecutionBlockCounts {
+	return Object.fromEntries(causes.map((cause) => [cause, queries.byCause[cause] ? count : 0]));
+}
+
 type WorkflowUpdateOptions = {
 	tagIds?: string[];
 	parentFolderId?: string;
@@ -244,7 +263,7 @@ export class WorkflowService {
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
 		private readonly nodeGroupRulesFlagGate: NodeGroupRulesFlagGate,
 		private readonly errorWorkflowValidationService: ErrorWorkflowValidationService,
-		private readonly restrictedNodeTypesProvider: RestrictedNodeTypesProviderProxy,
+		private readonly executionBlockedWorkflowsProvider: ExecutionBlockedWorkflowsProviderProxy,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly workflowIndexService: WorkflowIndexService,
@@ -352,14 +371,7 @@ export class WorkflowService {
 		}
 
 		// Prepare sharing options for the subquery
-		const sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		} = {};
+		const sharingOptions: WorkflowSharingOptions = {};
 
 		if (isPersonalProject && personalProjectOwnerId) {
 			if (personalProjectOwnerId !== user.id && !hasGlobalScope(user, 'workflow:read')) {
@@ -378,8 +390,12 @@ export class WorkflowService {
 			sharingOptions.workflowRoles = workflowRoles;
 		}
 
-		const workflowIdsIn = await this.resolveRestrictedWorkflowIds(options);
-		const listOptions = workflowIdsIn === undefined ? options : { ...options, workflowIdsIn };
+		const executionBlocked = await this.resolveExecutionBlockedWorkflowIds(options);
+		const listOptions =
+			executionBlocked === undefined
+				? options
+				: { ...options, workflowIdsIn: executionBlocked.queries.anyCause };
+		let executionBlockedCounts: WorkflowExecutionBlockCounts | undefined;
 
 		// Use the new subquery-based repository methods
 		if (includeFolders) {
@@ -396,11 +412,19 @@ export class WorkflowService {
 
 			workflows = workflowsAndFolders.filter((wf) => wf.resource === 'workflow');
 		} else {
-			({ workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
-				user,
-				sharingOptions,
-				listOptions,
-			));
+			const [list, counts] = await Promise.all([
+				this.workflowRepository.getManyAndCountWithSharingSubquery(
+					user,
+					sharingOptions,
+					listOptions,
+				),
+				executionBlocked &&
+					this.countEachExecutionBlockCause(user, sharingOptions, listOptions, executionBlocked),
+			]);
+			({ workflows, count } = list);
+			if (executionBlocked) {
+				executionBlockedCounts = counts ?? countsFromListCount(executionBlocked, count);
+			}
 		}
 
 		/*
@@ -449,6 +473,7 @@ export class WorkflowService {
 		return {
 			workflows,
 			count,
+			...(executionBlockedCounts && { executionBlockedCounts }),
 		};
 	}
 
@@ -490,17 +515,49 @@ export class WorkflowService {
 		return { count, data };
 	}
 
-	private async resolveRestrictedWorkflowIds(
+	private async resolveExecutionBlockedWorkflowIds(
 		options?: ListQuery.Options,
-	): Promise<WorkflowIdsQuery | null | undefined> {
+	): Promise<ExecutionBlockedSelection | undefined> {
 		const executionBlockedBy = options?.filter?.executionBlockedBy;
-		if (
-			!isStringArray(executionBlockedBy) ||
-			!executionBlockedBy.includes('restrictedNode' satisfies WorkflowExecutionBlockCause)
-		)
-			return undefined;
+		if (!isStringArray(executionBlockedBy)) return undefined;
 
-		return await this.restrictedNodeTypesProvider.findRestrictedWorkflowIds();
+		const causes = parseExecutionBlockCauses(executionBlockedBy);
+		if (causes.length === 0) return undefined;
+
+		const queries =
+			await this.executionBlockedWorkflowsProvider.findExecutionBlockedWorkflowIds(causes);
+		return { causes, queries };
+	}
+
+	/**
+	 * Counts the listed workflows that each selected cause matches, with all the other filters of
+	 * the list. The callout of the list then names only the causes that the list contains.
+	 * Returns `undefined` when one cause or no cause can match, because the count of the list then
+	 * gives each count (`countsFromListCount`).
+	 */
+	private async countEachExecutionBlockCause(
+		user: User,
+		sharingOptions: WorkflowSharingOptions,
+		options: ListQuery.Options | undefined,
+		{ causes, queries }: ExecutionBlockedSelection,
+	): Promise<WorkflowExecutionBlockCounts | undefined> {
+		if (causes.filter((cause) => queries.byCause[cause]).length <= 1) return undefined;
+
+		const counts = await Promise.all(
+			causes.map(async (cause) => {
+				const workflowIdsIn = queries.byCause[cause] ?? null;
+				if (workflowIdsIn === null) return 0;
+
+				// Each count gets its own filter, because the count expands the folder filter in place.
+				return await this.workflowRepository.countWithSharingSubquery(user, sharingOptions, {
+					...options,
+					filter: { ...options?.filter },
+					workflowIdsIn,
+				});
+			}),
+		);
+
+		return Object.fromEntries(causes.map((cause, i) => [cause, counts[i]]));
 	}
 
 	/**

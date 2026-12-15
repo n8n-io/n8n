@@ -311,7 +311,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_CHANGED_WILL_NOT_EXECUTE_FILTER: {
 		name: 'User changed will not execute filter',
 		description:
-			'The user changed the "Won\'t execute" filter of the workflows list. The filter shows the workflows that a type availability policy stops from running. A filter that a URL or a saved state restores does not fire it.',
+			'The user changed the "Won\'t execute" filter of the workflows list. The filter shows the workflows that won\'t run: a type availability policy stops them, or they use a credential that no longer exists. A filter that a URL or a saved state restores does not fire it.',
 		properties: z.object({
 			selected_causes: z
 				.array(z.enum(WORKFLOW_EXECUTION_BLOCK_CAUSES))

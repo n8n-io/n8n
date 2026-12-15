@@ -4,6 +4,7 @@ import {
 	createWorkflow,
 	testDb,
 } from '@n8n/backend-test-utils';
+import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -12,16 +13,20 @@ import { v4 as uuid } from 'uuid';
 
 import { RestrictedWorkflowRepository } from '@/modules/type-availability-policies/database/repositories/restricted-workflow.repository';
 
+import { createCredentials } from '../shared/db/credentials';
 import { createFolder } from '../shared/db/folders';
 import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
 import { indexVersion } from './shared/workflow-index';
 
 const MANUAL_TRIGGER = 'n8n-nodes-base.manualTrigger';
 const SLACK = 'n8n-nodes-base.slack';
 const HTTP_REQUEST = 'n8n-nodes-base.httpRequest';
+const SLACK_API = 'slackApi';
+const GITHUB_API = 'githubApi';
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['workflows', 'type-availability-policies'],
@@ -48,13 +53,19 @@ const denySlack = {
 	version: 0,
 };
 
-async function listRestricted({
+async function listWontExecute({
+	causes = ['restrictedNode'],
 	projectId,
 	parentFolderId,
 	includeFolders,
-}: { projectId?: string; parentFolderId?: string; includeFolders?: boolean } = {}) {
+}: {
+	causes?: WorkflowExecutionBlockCause[];
+	projectId?: string;
+	parentFolderId?: string;
+	includeFolders?: boolean;
+} = {}) {
 	const filter = JSON.stringify({
-		executionBlockedBy: ['restrictedNode'],
+		executionBlockedBy: causes,
 		...(projectId && { projectId }),
 		...(parentFolderId && { parentFolderId }),
 	});
@@ -80,6 +91,8 @@ afterEach(async () => {
 		'TypeAvailabilityPolicyScope',
 		'TypeAvailabilityPolicy',
 		'WorkflowDependency',
+		'SharedCredentials',
+		'CredentialsEntity',
 		'SharedWorkflow',
 		'WorkflowPublishedVersion',
 		'WorkflowPublishHistory',
@@ -115,7 +128,7 @@ describe('GET /workflows with the restricted node filter', () => {
 
 		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
 
-		expect(await listRestricted()).toEqual({
+		expect(await listWontExecute()).toEqual({
 			ids: [unpublishedWithSlack.id, publishedWithSlack.id].sort(),
 			count: 2,
 		});
@@ -132,8 +145,8 @@ describe('GET /workflows with the restricted node filter', () => {
 			.send(denySlack)
 			.expect(200);
 
-		expect(await listRestricted()).toEqual({ ids: [restricted.id], count: 1 });
-		expect(await listRestricted({ projectId: otherProject.id })).toEqual({ ids: [], count: 0 });
+		expect(await listWontExecute()).toEqual({ ids: [restricted.id], count: 1 });
+		expect(await listWontExecute({ projectId: otherProject.id })).toEqual({ ids: [], count: 0 });
 	});
 
 	test('applies the instance verdict with and without a project policy', async () => {
@@ -163,7 +176,7 @@ describe('GET /workflows with the restricted node filter', () => {
 			})
 			.expect(200);
 
-		expect(await listRestricted()).toEqual({
+		expect(await listWontExecute()).toEqual({
 			ids: [deniedByInstance.id, delegatedWithoutOptIn.id].sort(),
 			count: 2,
 		});
@@ -177,7 +190,7 @@ describe('GET /workflows with the restricted node filter', () => {
 
 		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
 
-		expect(await listRestricted()).toEqual({ ids: [disabledSlack.id], count: 1 });
+		expect(await listWontExecute()).toEqual({ ids: [disabledSlack.id], count: 1 });
 	});
 
 	test('keeps the folders when the list includes them', async () => {
@@ -188,7 +201,7 @@ describe('GET /workflows with the restricted node filter', () => {
 
 		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
 
-		expect(await listRestricted({ projectId: project.id, includeFolders: true })).toEqual({
+		expect(await listWontExecute({ projectId: project.id, includeFolders: true })).toEqual({
 			ids: [folder.id, restricted.id].sort(),
 			count: 2,
 		});
@@ -208,7 +221,7 @@ describe('GET /workflows with the restricted node filter', () => {
 
 		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
 
-		expect(await listRestricted({ projectId: project.id, parentFolderId: folder.id })).toEqual({
+		expect(await listWontExecute({ projectId: project.id, parentFolderId: folder.id })).toEqual({
 			ids: [inFolder.id, inSubfolder.id].sort(),
 			count: 2,
 		});
@@ -220,15 +233,195 @@ describe('GET /workflows with the restricted node filter', () => {
 
 		testServer.license.disable(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES);
 
-		expect(await listRestricted()).toEqual({ ids: [], count: 0 });
+		expect(await listWontExecute()).toEqual({ ids: [], count: 0 });
 	});
 
 	test('matches nothing when no policy restricts a node type in use', async () => {
 		await createWorkflow({ nodes: [node(SLACK)] }, owner);
 
-		expect(await listRestricted()).toEqual({ ids: [], count: 0 });
+		expect(await listWontExecute()).toEqual({ ids: [], count: 0 });
 	});
 });
+
+/** A workflow whose draft uses the given credential ids, as the workflow index stores them. */
+async function createWorkflowUsingCredentials(
+	credentialIds: string[],
+	homeOwner: Parameters<typeof createWorkflow>[1],
+) {
+	const workflow = await createWorkflow({ nodes: [node(MANUAL_TRIGGER)] }, homeOwner);
+	await indexVersion(workflow, null, 'credentialId', credentialIds);
+	return workflow;
+}
+
+const createCredential = async (type: string) =>
+	await createCredentials({ name: type, type, data: '' });
+
+const denySlackApi = async (projectId: string | null) =>
+	await putCredentialTypePolicy(ownerAgent, projectId, {
+		rules: [denyRule('deny-slack-api', SLACK_API)],
+	});
+
+describe('GET /workflows with the restricted credential filter', () => {
+	const restrictedCredential = { causes: ['restrictedCredential' as const] };
+
+	test('matches a workflow that uses a credential of a denied type, in the page and in the count', async () => {
+		const slack = await createCredential(SLACK_API);
+		const github = await createCredential(GITHUB_API);
+		const usesSlack = await createWorkflowUsingCredentials([slack.id], owner);
+		await createWorkflowUsingCredentials([github.id], owner);
+
+		await denySlackApi(null);
+
+		expect(await listWontExecute(restrictedCredential)).toEqual({ ids: [usesSlack.id], count: 1 });
+	});
+
+	test("judges each workflow by its owner project's credential policy", async () => {
+		const restrictingProject = await createTeamProject('Restricts Slack API', owner);
+		const otherProject = await createTeamProject('Allows Slack API', owner);
+		const slack = await createCredential(SLACK_API);
+		const restricted = await createWorkflowUsingCredentials([slack.id], restrictingProject);
+		await createWorkflowUsingCredentials([slack.id], otherProject);
+
+		await denySlackApi(restrictingProject.id);
+
+		expect(await listWontExecute(restrictedCredential)).toEqual({ ids: [restricted.id], count: 1 });
+		expect(await listWontExecute({ ...restrictedCredential, projectId: otherProject.id })).toEqual({
+			ids: [],
+			count: 0,
+		});
+	});
+
+	test('judges the version each workflow runs', async () => {
+		const slack = await createCredential(SLACK_API);
+		const github = await createCredential(GITHUB_API);
+		const publishedWithGithub = await createActiveWorkflow(
+			{ nodes: [node(MANUAL_TRIGGER)] },
+			owner,
+		);
+		await indexVersion(publishedWithGithub, publishedWithGithub.activeVersionId, 'credentialId', [
+			github.id,
+		]);
+		await indexVersion(publishedWithGithub, null, 'credentialId', [slack.id]);
+		const draftWithSlack = await createWorkflowUsingCredentials([slack.id], owner);
+
+		await denySlackApi(null);
+
+		expect(await listWontExecute(restrictedCredential)).toEqual({
+			ids: [draftWithSlack.id],
+			count: 1,
+		});
+	});
+
+	test('matches nothing when the license has lapsed, as enforcement stops too', async () => {
+		const slack = await createCredential(SLACK_API);
+		await createWorkflowUsingCredentials([slack.id], owner);
+		await denySlackApi(null);
+
+		testServer.license.disable(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES);
+
+		expect(await listWontExecute(restrictedCredential)).toEqual({ ids: [], count: 0 });
+	});
+});
+
+describe('GET /workflows with the missing credential filter', () => {
+	const missingCredential = { causes: ['missingCredential' as const] };
+
+	test('matches a workflow that uses a credential that no longer exists', async () => {
+		const existing = await createCredential(GITHUB_API);
+		const usesDeleted = await createWorkflowUsingCredentials(['deleted-credential-id'], owner);
+		await createWorkflowUsingCredentials([existing.id], owner);
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [usesDeleted.id], count: 1 });
+	});
+
+	test('still matches when the license has lapsed, as the run still fails', async () => {
+		const usesDeleted = await createWorkflowUsingCredentials(['deleted-credential-id'], owner);
+
+		testServer.license.disable(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES);
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [usesDeleted.id], count: 1 });
+	});
+
+	test('keeps the folders when the list includes them', async () => {
+		const project = await createTeamProject('Missing credential folders', owner);
+		const folder = await createFolder(project);
+		const usesDeleted = await createWorkflowUsingCredentials(['deleted-credential-id'], project);
+
+		expect(
+			await listWontExecute({ ...missingCredential, projectId: project.id, includeFolders: true }),
+		).toEqual({ ids: [folder.id, usesDeleted.id].sort(), count: 2 });
+	});
+});
+
+describe('GET /workflows with several causes', () => {
+	test('returns a workflow that matches any selected cause, once', async () => {
+		const slack = await createCredential(SLACK_API);
+		const restrictedNode = await createWorkflow({ nodes: [node(SLACK)] }, owner);
+		const restrictedCredential = await createWorkflowUsingCredentials([slack.id], owner);
+		const both = await createWorkflowUsingCredentials([slack.id, 'deleted-credential-id'], owner);
+		await createWorkflow({ nodes: [node(MANUAL_TRIGGER)] }, owner);
+
+		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
+		await denySlackApi(null);
+
+		expect(
+			await listWontExecute({
+				causes: ['restrictedNode', 'restrictedCredential', 'missingCredential'],
+			}),
+		).toEqual({
+			ids: [restrictedNode.id, restrictedCredential.id, both.id].sort(),
+			count: 3,
+		});
+	});
+
+	test('counts the listed workflows that each cause matches', async () => {
+		const slack = await createCredential(SLACK_API);
+		await createWorkflow({ nodes: [node(SLACK)] }, owner);
+		await createWorkflowUsingCredentials([slack.id], owner);
+		await createWorkflowUsingCredentials([slack.id, 'deleted-credential-id'], owner);
+
+		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
+		await denySlackApi(null);
+
+		expect(
+			await countEachCause({
+				executionBlockedBy: ['restrictedNode', 'restrictedCredential', 'missingCredential'],
+			}),
+		).toEqual({ restrictedNode: 1, restrictedCredential: 2, missingCredential: 1 });
+	});
+
+	test('counts each cause with the other filters of the list', async () => {
+		const project = await createTeamProject('Missing credentials', owner);
+		await createWorkflow({ nodes: [node(SLACK)] }, owner);
+		await createWorkflowUsingCredentials(['deleted-credential-id'], project);
+
+		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
+
+		expect(
+			await countEachCause({
+				executionBlockedBy: ['restrictedNode', 'missingCredential'],
+				projectId: project.id,
+			}),
+		).toEqual({ restrictedNode: 0, missingCredential: 1 });
+	});
+
+	test('gives the count of the list to the only selected cause', async () => {
+		await createWorkflowUsingCredentials(['deleted-credential-id'], owner);
+
+		expect(await countEachCause({ executionBlockedBy: ['missingCredential'] })).toEqual({
+			missingCredential: 1,
+		});
+	});
+});
+
+async function countEachCause(filter: Record<string, unknown>) {
+	const response = await ownerAgent
+		.get('/workflows')
+		.query({ filter: JSON.stringify(filter) })
+		.expect(200);
+
+	return response.body.executionBlockedCounts;
+}
 
 describe('RestrictedWorkflowRepository', () => {
 	test('matches each project by its own outcome, however many projects have one', async () => {
@@ -249,21 +442,21 @@ describe('RestrictedWorkflowRepository', () => {
 
 		const otherOutcomes = Array.from({ length: 1000 }, (_, outcome) => ({
 			projectIds: [uuid()],
-			nodeTypes: Array.from({ length: 70 }, (_, type) => `n8n-nodes-base.other${outcome}x${type}`),
+			types: Array.from({ length: 70 }, (_, type) => `n8n-nodes-base.other${outcome}x${type}`),
 		}));
-		const nodeTypesInUse = [
+		const typesInUse = [
 			MANUAL_TRIGGER,
 			SLACK,
 			HTTP_REQUEST,
-			...otherOutcomes.flatMap(({ nodeTypes }) => nodeTypes),
+			...otherOutcomes.flatMap(({ types }) => types),
 		];
 		const byProjects = [
 			...otherOutcomes,
-			{ projectIds: [grouped.id], nodeTypes: [SLACK] },
-			{ projectIds: [restrictsNothing.id], nodeTypes: [] },
+			{ projectIds: [grouped.id], types: [SLACK] },
+			{ projectIds: [restrictsNothing.id], types: [] },
 			{
 				projectIds: [allowlist.id],
-				nodeTypes: nodeTypesInUse.filter((type) => type !== MANUAL_TRIGGER),
+				types: typesInUse.filter((type) => type !== MANUAL_TRIGGER),
 			},
 		];
 
@@ -278,11 +471,11 @@ describe('RestrictedWorkflowRepository', () => {
 				unrestrictedHttp,
 			].map(({ id }) => id),
 			{
-				workflowIdsIn: Container.get(RestrictedWorkflowRepository).restrictedWorkflowIdsQuery(
+				workflowIdsIn: Container.get(RestrictedWorkflowRepository).restrictedNodeWorkflowIdsQuery(
 					{
 						shared: [HTTP_REQUEST],
 						byProjects,
-						nodeTypesInUse,
+						typesInUse,
 					},
 					{},
 				),

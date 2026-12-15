@@ -1,4 +1,4 @@
-import { WORKFLOW_EXECUTION_BLOCK_CAUSES, type WorkflowExecutionBlockCause } from '@n8n/api-types';
+import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
 
 export const EXECUTION_BLOCK_CAUSE_COPY: Record<
@@ -10,14 +10,14 @@ export const EXECUTION_BLOCK_CAUSE_COPY: Record<
 		reason: 'typeAvailabilityPolicies.wontExecute.reason.restrictedNode',
 		fix: 'typeAvailabilityPolicies.wontExecute.fix.restrictedNode',
 	},
+	restrictedCredential: {
+		label: 'typeAvailabilityPolicies.wontExecute.cause.restrictedCredential',
+		reason: 'typeAvailabilityPolicies.wontExecute.reason.restrictedCredential',
+		fix: 'typeAvailabilityPolicies.wontExecute.fix.restrictedCredential',
+	},
+	missingCredential: {
+		label: 'typeAvailabilityPolicies.wontExecute.cause.missingCredential',
+		reason: 'typeAvailabilityPolicies.wontExecute.reason.missingCredential',
+		fix: 'typeAvailabilityPolicies.wontExecute.fix.missingCredential',
+	},
 };
-
-/**
- * Keeps only the causes the backend accepts, in their canonical order. The backend rejects the
- * whole list request when one value is unknown, so a stale URL must not reach it.
- */
-export function parseExecutionBlockCauses(
-	values: readonly string[],
-): WorkflowExecutionBlockCause[] {
-	return WORKFLOW_EXECUTION_BLOCK_CAUSES.filter((cause) => values.includes(cause));
-}
