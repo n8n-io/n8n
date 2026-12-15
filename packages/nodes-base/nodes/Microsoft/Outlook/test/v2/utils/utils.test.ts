@@ -474,8 +474,11 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		'1230+0100',
 		'120000-05:00',
 		'1230[Europe/Berlin]',
-	])('should reject the time %s with no date as End', (end) => {
-		expect(() => prepareAllDayRange(node, 0, '2026-12-01', end, 'UTC')).toThrow(
+	])('should reject the time %s with no date as Start or End', (time) => {
+		expect(() => prepareAllDayRange(node, 0, '2026-12-01', time, 'UTC')).toThrow(
+			'Start or End is not valid for an all-day event',
+		);
+		expect(() => prepareAllDayRange(node, 0, time, '2026-12-24', 'UTC')).toThrow(
 			'Start or End is not valid for an all-day event',
 		);
 	});
@@ -490,10 +493,14 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		['202612', '2026-12-01'],
 		[DateTime.fromISO('2026-12-24T10:00:00', { zone: 'UTC' }) as unknown as string, '2026-12-24'],
 		[20261224 as unknown as string, '2026-12-24'],
-	])('should accept the End %s', (end, endDate) => {
-		expect(prepareAllDayRange(node, 0, '2026-11-20', end, 'UTC')).toEqual({
+	])('should accept the date %s as Start or End', (value, date) => {
+		expect(prepareAllDayRange(node, 0, '2026-11-20', value, 'UTC')).toEqual({
 			start: '2026-11-20T00:00:00',
-			end: `${endDate}T00:00:00`,
+			end: `${date}T00:00:00`,
+		});
+		expect(prepareAllDayRange(node, 0, value, '2026-12-31', 'UTC')).toEqual({
+			start: `${date}T00:00:00`,
+			end: '2026-12-31T00:00:00',
 		});
 	});
 
@@ -501,6 +508,17 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		expect(
 			prepareAllDayRange({ ...node, typeVersion: 2.1 }, 0, '2026-12-01', '10:30', 'UTC'),
 		).toEqual({ start: '2026-12-01T00:00:00', end: '2026-12-02T00:00:00' });
+	});
+
+	it('should use today for a time with no date as Start before version 2.2', () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-05T12:00:00Z') });
+		try {
+			expect(
+				prepareAllDayRange({ ...node, typeVersion: 2.1 }, 0, '10:30', '2026-12-24', 'UTC'),
+			).toEqual({ start: '2026-12-05T00:00:00', end: '2026-12-06T00:00:00' });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it.each([2, 2.1])(

@@ -296,24 +296,26 @@ export function prepareAllDayRange(
 
 	// Before node version 2.2, the node ignored the End of an all-day event (End = Start + 1 day).
 	// An End that is not valid still throws in these versions.
-	const useEnd = node.typeVersion >= 2.2;
+	const fromVersion22 = node.typeVersion >= 2.2;
 	// Graph accepts only 4-digit years. luxon writes other years with a sign, for example
 	// +010000-01-01, and these do not sort correctly as strings.
 	const isDate = (date: string | null): date is string => /^\d{4}-/.test(date ?? '');
-	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
-	const startDate = startDay.toISODate();
-	let endDate: string | null = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
-
 	// luxon reads a time with no date (for example 10:30, 1230Z or 1230+0100) as that time today.
-	// To find these values, parse only the part before the T as a date. From an expression,
-	// End can be a luxon DateTime or a number, not a string.
-	if (useEnd && endDate && !DateTime.fromISO(`${String(end).split(/t/i, 1)[0]}T00`).isValid) {
-		endDate = null;
-	}
+	// From version 2.2, a Start or End with no date is not valid. To find these values, parse
+	// only the part before the T as a date. From an expression, the value can be a luxon
+	// DateTime or a number, not a string.
+	const hasDate = (value: string) =>
+		DateTime.fromISO(`${String(value).split(/t/i, 1)[0]}T00`).isValid;
+	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
+	const startDate = fromVersion22 && !hasDate(start) ? null : startDay.toISODate();
+	let endDate =
+		fromVersion22 && !hasDate(end)
+			? null
+			: DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
 
 	// Compare the calendar dates, not the instants. Where midnight occurs two times
 	// (America/Havana, 2026-11-01), two startOf('day') values of the same date are different.
-	if (isDate(startDate) && isDate(endDate) && (!useEnd || endDate <= startDate)) {
+	if (isDate(startDate) && isDate(endDate) && (!fromVersion22 || endDate <= startDate)) {
 		endDate = startDay.plus({ days: 1 }).toISODate();
 	}
 
