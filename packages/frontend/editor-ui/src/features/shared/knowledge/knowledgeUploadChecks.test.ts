@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkKnowledgeUpload, type KnowledgeUploadLimits } from './knowledgeUploadChecks';
+import {
+	checkKnowledgeUpload,
+	findDuplicateKnowledgeFiles,
+	uploadRejectionReports,
+	type KnowledgeUploadCheck,
+	type KnowledgeUploadLimits,
+} from './knowledgeUploadChecks';
 
 const MB = 1024 * 1024;
 
@@ -15,6 +21,36 @@ function makeFile(name: string, size = 1) {
 	Object.defineProperty(file, 'size', { value: size });
 	return file;
 }
+
+describe('findDuplicateKnowledgeFiles', () => {
+	const existing = [
+		{ id: 'f1', fileName: 'Refunds.pdf' },
+		{ id: 'f2', fileName: 'Prices.txt' },
+	];
+
+	it('matches files by the name under which they are stored', () => {
+		const refunds = makeFile('Refunds.txt');
+		const prices = makeFile('Prices.PDF');
+		const shipping = makeFile('Shipping.pdf');
+
+		expect(findDuplicateKnowledgeFiles([refunds, shipping, prices], existing)).toEqual({
+			newFiles: [shipping],
+			duplicates: [
+				{ file: refunds, existingFile: existing[0] },
+				{ file: prices, existingFile: existing[1] },
+			],
+		});
+	});
+
+	it('treats names that differ only in case as different files', () => {
+		const refunds = makeFile('refunds.pdf');
+
+		expect(findDuplicateKnowledgeFiles([refunds], existing)).toEqual({
+			newFiles: [refunds],
+			duplicates: [],
+		});
+	});
+});
 
 describe('checkKnowledgeUpload', () => {
 	it('accepts files within every limit', () => {
@@ -111,5 +147,49 @@ describe('checkKnowledgeUpload', () => {
 
 		expect(result.rejection).toBeUndefined();
 		expect(result.accepted).toEqual([]);
+	});
+});
+
+describe('uploadRejectionReports', () => {
+	const accepted = [makeFile('a.pdf'), makeFile('b.pdf')];
+	const wrongType = [makeFile('c.exe')];
+	const tooLarge = [
+		makeFile('d.pdf', 9 * MB),
+		makeFile('e.pdf', 9 * MB),
+		makeFile('f.pdf', 9 * MB),
+	];
+
+	it('reports only the rejection, with the accepted count', () => {
+		const check: KnowledgeUploadCheck = {
+			accepted,
+			wrongType,
+			tooLarge,
+			rejection: 'too_many_files',
+		};
+
+		expect(uploadRejectionReports(check)).toEqual([{ reason: 'too_many_files', fileCount: 2 }]);
+	});
+
+	it('reports the files of the wrong type', () => {
+		expect(uploadRejectionReports({ accepted, wrongType, tooLarge: [] })).toEqual([
+			{ reason: 'file_type', fileCount: 1 },
+		]);
+	});
+
+	it('reports the files that are too large', () => {
+		expect(uploadRejectionReports({ accepted, wrongType: [], tooLarge })).toEqual([
+			{ reason: 'file_size', fileCount: 3 },
+		]);
+	});
+
+	it('reports the wrong type before the size', () => {
+		expect(uploadRejectionReports({ accepted, wrongType, tooLarge })).toEqual([
+			{ reason: 'file_type', fileCount: 1 },
+			{ reason: 'file_size', fileCount: 3 },
+		]);
+	});
+
+	it('reports nothing for a clean selection', () => {
+		expect(uploadRejectionReports({ accepted, wrongType: [], tooLarge: [] })).toEqual([]);
 	});
 });

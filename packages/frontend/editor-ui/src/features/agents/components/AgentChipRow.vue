@@ -54,6 +54,7 @@ const emit = defineEmits<{
 					v-else-if="props.itemCount > 0"
 					as-child
 					:content="props.addDisabledReason ?? props.addLabel"
+					:show-after="props.addDisabledReason ? 0 : undefined"
 					placement="top"
 				>
 					<N8nButton
@@ -77,6 +78,7 @@ const emit = defineEmits<{
 					as-child
 					:content="props.addDisabledReason"
 					:disabled="!props.addDisabledReason"
+					:show-after="0"
 					placement="top"
 				>
 					<N8nButton
@@ -156,6 +158,18 @@ const emit = defineEmits<{
 }
 
 @media (max-width: 768px) {
+	.row {
+		flex-direction: column;
+		gap: var(--spacing--xs);
+	}
+
+	.label {
+		flex-basis: auto;
+		line-height: var(--line-height--sm);
+	}
+}
+
+@container agent-editor (max-width: 25rem) {
 	.row {
 		flex-direction: column;
 		gap: var(--spacing--xs);

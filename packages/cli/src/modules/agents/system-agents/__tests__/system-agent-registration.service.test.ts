@@ -66,10 +66,12 @@ describe('SystemAgentRegistrationService', () => {
 				'Other Agent',
 				undefined,
 			);
+			// A provider without sub-agents seeds only its own row.
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(1);
 			expect(registry.get('other-agent')).toBe(provider);
 		});
 
-		it('makes sure the row of each sub-agent exists, with its config', async () => {
+		it('makes no row for a sub-agent, so an instance that never starts its job has none', async () => {
 			const { service, agentRepository, registry, provider } = setup();
 			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(true);
 			const withSubAgent = {
@@ -79,11 +81,7 @@ describe('SystemAgentRegistrationService', () => {
 
 			await service.register(withSubAgent);
 
-			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledWith(
-				'other-agent-helper',
-				'Helper',
-				config,
-			);
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(1);
 			expect(registry.get('other-agent')).toBe(withSubAgent);
 		});
 
@@ -127,6 +125,19 @@ describe('SystemAgentRegistrationService', () => {
 			expect(agentServiceAccount.reportCreated).toHaveBeenCalledWith(
 				{ id: 'other-agent', identityId: 'sa-1', projectId: null },
 				{ kind: 'system', reason: 'startup' },
+			);
+		});
+
+		it('reports why it made the account', async () => {
+			const { service, agentRepository, agentServiceAccount } = setup();
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(false);
+			agentRepository.insertInstanceAgent.mockResolvedValue(true);
+
+			await service.ensureInstanceAgent('other-agent-helper', 'Helper', config, 'first-use');
+
+			expect(agentServiceAccount.reportCreated).toHaveBeenCalledWith(
+				{ id: 'other-agent-helper', identityId: 'sa-1', projectId: null },
+				{ kind: 'system', reason: 'first-use' },
 			);
 		});
 

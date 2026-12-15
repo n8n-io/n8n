@@ -1,5 +1,5 @@
 import { OperationalError, UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const SLACK_SEARCH_PAGE_SIZE = 200;
 const CURSOR_PREFIX = 'n8n-slack:';

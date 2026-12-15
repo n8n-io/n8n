@@ -1,24 +1,26 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { ZodArray, ZodDefault, ZodObject, ZodOptional, ZodRawShape, ZodTypeAny } from 'zod';
+import type { ZodArray, ZodDefault, ZodObject, ZodOptional, ZodPrefault, ZodRawShape } from 'zod';
 import { z } from 'zod';
+
+type ZodTypeAny = z.core.$ZodType;
 
 type ZodObjectKeyTree = {
 	[key: string]: ZodObjectKeyTree | true;
 };
 
-const isZodOptional = (schema: ZodTypeAny): schema is ZodOptional<ZodTypeAny> => {
+const isZodOptional = (schema: ZodTypeAny): schema is ZodOptional => {
 	return schema instanceof z.ZodOptional;
 };
 
-const isZodDefault = (schema: ZodTypeAny): schema is ZodDefault<ZodTypeAny> => {
-	return schema instanceof z.ZodDefault;
+const isZodDefault = (schema: ZodTypeAny): schema is ZodDefault | ZodPrefault => {
+	return schema instanceof z.ZodDefault || schema instanceof z.ZodPrefault;
 };
 
 const isZodObject = (schema: ZodTypeAny): schema is ZodObject<ZodRawShape> => {
 	return schema instanceof z.ZodObject;
 };
 
-const isZodArray = (schema: ZodTypeAny): schema is ZodArray<ZodTypeAny> => {
+const isZodArray = (schema: ZodTypeAny): schema is ZodArray => {
 	return schema instanceof z.ZodArray;
 };
 
