@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { importBlockingIssueSchema } from './import-blocking-issue.schema';
 import { importedSkillSummarySchema, skillImportCountsSchema } from './skill-import.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const importPackageSummarySchema = z.object({
 	sourceN8nVersion: z.string(),
@@ -124,6 +125,7 @@ const importedAgentSummarySchema = z.object({
 				versionId: z.guid().optional(),
 			}),
 		)
+		.max(ARRAY_MAX_LENGTH)
 		.optional(),
 	sourceAgentId: z.string().openapi({ description: 'Agent ID in the package.' }),
 	localId: z.string().openapi({
@@ -140,11 +142,14 @@ const importedAgentSummarySchema = z.object({
 	publishing: publishingOutcomeSchema.openapi({
 		description: 'Publication outcome. A failed publication does not undo the definition import.',
 	}),
-	channels: z.array(importedAgentChannelSchema).openapi({
-		description:
-			'Channel outcome for each external channel in the imported definition. A credential from the ' +
-			'package never connects a channel. Empty for skipped Agents.',
-	}),
+	channels: z
+		.array(importedAgentChannelSchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi({
+			description:
+				'Channel outcome for each external channel in the imported definition. A credential from the ' +
+				'package never connects a channel. Empty for skipped Agents.',
+		}),
 });
 
 const removedWorkflowSummarySchema = z.object({
@@ -206,32 +211,41 @@ const importedProjectSummarySchema = z.object({
 
 const importCredentialSummarySchema = z
 	.object({
-		matched: z.array(z.string()).openapi({
+		matched: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
 			description:
 				'Source credential ids from the package that matched existing credentials on the target instance.',
 		}),
-		stubbed: z.array(z.string()).openapi({
+		stubbed: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
 			description:
 				'Source credential ids for which empty placeholder credentials were created in the target project.',
 		}),
-		seeded: z.array(z.string()).openapi({
-			description:
-				'Source credential ids for which credentials were created in the target project with ' +
-				'all their source data from the bundled expression values.',
-		}),
-		incomplete: z.array(z.string()).openapi({
-			description:
-				'Source credential ids for which credentials were created in the target project with ' +
-				'bundled expression values, but the package does not confirm that it carries all source ' +
-				'data. These credentials need input. The import does not publish the imported version ' +
-				'of workflows that use them (`incomplete-credential`).',
-		}),
-		updated: z.array(z.string()).openapi({
-			description:
-				'Source credential ids whose matched credential this import changed under ' +
-				'`credentialConflictPolicy=overwrite`. These ids are not listed under `matched`. ' +
-				'Empty for other policies.',
-		}),
+		seeded: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Source credential ids for which credentials were created in the target project with ' +
+					'all their source data from the bundled expression values.',
+			}),
+		incomplete: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Source credential ids for which credentials were created in the target project with ' +
+					'bundled expression values, but the package does not confirm that it carries all source ' +
+					'data. These credentials need input. The import does not publish the imported version ' +
+					'of workflows that use them (`incomplete-credential`).',
+			}),
+		updated: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Source credential ids whose matched credential this import changed under ' +
+					'`credentialConflictPolicy=overwrite`. These ids are not listed under `matched`. ' +
+					'Empty for other policies.',
+			}),
 	})
 	.openapi({
 		description:
@@ -248,34 +262,49 @@ const importDataTableSummarySchema = z.object({
 
 const importVariableSummarySchema = z
 	.object({
-		matched: z.array(z.string()).openapi({
-			description:
-				"Variable names that resolved to an existing variable (importing project's scope first, " +
-				'then global) and were left untouched. A resolved variable this import rewrote is listed ' +
-				'under `updated` instead.',
-		}),
-		missing: z.array(z.string()).openapi({
-			description:
-				'Variable names still unresolved after import. Under `variableMissingMode=do-nothing` ' +
-				'these are warnings — the import still succeeds and nothing is created. A successful ' +
-				'`create-stub` or `create-with-value` import normally leaves this empty.',
-		}),
-		created: z.array(z.string()).openapi({
-			description:
-				'Variable names created with a package value under `variableMissingMode=create-with-value`. ' +
-				'Empty stubs are listed under `stubbed`.',
-		}),
-		stubbed: z.array(z.string()).openapi({
-			description:
-				'Variable names created with an empty value by this import under ' +
-				'`variableMissingMode=create-stub`, or because `create-with-value` had no exported value. ' +
-				'Empty for other outcomes.',
-		}),
-		updated: z.array(z.string()).openapi({
-			description:
-				'Variable names whose existing value this import replaced with the package value under ' +
-				'`variableConflictPolicy=overwrite`. Empty for other policies.',
-		}),
+		matched: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					"Variable names that resolved to an existing variable (importing project's scope first, " +
+					'then global) and were left untouched. A resolved variable this import rewrote is listed ' +
+					'under `updated` instead.',
+			}),
+		missing: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Variable names still unresolved after import. Under `variableMissingMode=do-nothing` ' +
+					'these are warnings — the import still succeeds and nothing is created. A successful ' +
+					'`create-stub` or `create-with-value` import normally leaves this empty.',
+			}),
+		created: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Variable names created with a package value under `variableMissingMode=create-with-value`. ' +
+					'Empty stubs are listed under `stubbed`.',
+			}),
+		stubbed: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Variable names created with an empty value by this import under ' +
+					'`variableMissingMode=create-stub`, or because `create-with-value` had no exported value. ' +
+					'Empty for other outcomes.',
+			}),
+		updated: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Variable names whose existing value this import replaced with the package value under ' +
+					'`variableConflictPolicy=overwrite`. Empty for other policies.',
+			}),
 	})
 	.openapi({
 		description:
@@ -288,27 +317,33 @@ const importVariableSummarySchema = z
 
 const importTagSummarySchema = z
 	.object({
-		matched: z.array(z.string()).openapi({
+		matched: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
 			description:
 				'Tags that resolved to an existing tag with the same id and name; attached as-is.',
 		}),
-		created: z.array(z.string()).openapi({
+		created: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
 			description: 'Tags created by this import, by name, under `tagMissingMode=create`.',
 		}),
-		renamed: z.array(z.string()).openapi({
+		renamed: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi({
 			description:
 				'Target tags renamed to the package name under `tagConflictPolicy=rename`; listed by their new name.',
 		}),
-		reconciled: z.array(z.string()).openapi({
-			description:
-				'Existing target tags re-keyed to the package (source) id on a name collision under ' +
-				'`tagConflictPolicy=rename`; their name, workflow and folder taggings are kept.',
-		}),
-		skipped: z.array(z.string()).openapi({
-			description:
-				'Tags dropped from the import — not created, not renamed, and not attached to any ' +
-				'imported workflow — under `tagMissingMode=do-nothing` or `tagConflictPolicy=skip`.',
-		}),
+		reconciled: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Existing target tags re-keyed to the package (source) id on a name collision under ' +
+					'`tagConflictPolicy=rename`; their name, workflow and folder taggings are kept.',
+			}),
+		skipped: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Tags dropped from the import — not created, not renamed, and not attached to any ' +
+					'imported workflow — under `tagMissingMode=do-nothing` or `tagConflictPolicy=skip`.',
+			}),
 	})
 	.openapi({
 		description:
@@ -338,8 +373,8 @@ const serializedBindingsSchema = z
 
 export const importResultSchema = z.object({
 	package: importPackageSummarySchema,
-	skills: z.array(importedSkillSummarySchema).optional(),
-	agents: z.array(importedAgentSummarySchema),
+	skills: z.array(importedSkillSummarySchema).max(ARRAY_MAX_LENGTH).optional(),
+	agents: z.array(importedAgentSummarySchema).max(ARRAY_MAX_LENGTH),
 	preferences: z
 		.array(
 			z.discriminatedUnion('scope', [
@@ -360,6 +395,7 @@ export const importResultSchema = z.object({
 					.openapi('ImportedInstanceOrUserPreference'),
 			]),
 		)
+		.max(ARRAY_MAX_LENGTH)
 		.optional(),
 	counts: z.object({
 		preferences: z
@@ -377,25 +413,31 @@ export const importResultSchema = z.object({
 			skipped: z.number().int().nonnegative(),
 		}),
 	}),
-	workflows: z.array(importedWorkflowSummarySchema),
-	removedWorkflows: z.array(removedWorkflowSummarySchema).openapi({
+	workflows: z.array(importedWorkflowSummarySchema).max(ARRAY_MAX_LENGTH),
+	removedWorkflows: z.array(removedWorkflowSummarySchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'Workflows removed from the target during this import.',
 	}),
-	removedFolders: z.array(removedFolderSummarySchema).openapi({
-		description:
-			'Folders the package does not define that reconciliation left empty, removed by ' +
-			'`folderConflictPolicy=overwrite`. A folder still holding anything survives, so ' +
-			'target-only content is never swept up. Empty under every other policy.',
-	}),
-	folders: z.array(importedFolderSummarySchema).openapi({
+	removedFolders: z
+		.array(removedFolderSummarySchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi({
+			description:
+				'Folders the package does not define that reconciliation left empty, removed by ' +
+				'`folderConflictPolicy=overwrite`. A folder still holding anything survives, so ' +
+				'target-only content is never swept up. Empty under every other policy.',
+		}),
+	folders: z.array(importedFolderSummarySchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'Folder shells created or skipped in the target project.',
 	}),
-	projects: z.array(importedProjectSummarySchema).openapi({
-		description:
-			'Project shells created, or matched and then updated or left as-is (see ' +
-			'`projectConflictPolicy`). Present for project packages; empty when importing loose ' +
-			'workflows/folders.',
-	}),
+	projects: z
+		.array(importedProjectSummarySchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi({
+			description:
+				'Project shells created, or matched and then updated or left as-is (see ' +
+				'`projectConflictPolicy`). Present for project packages; empty when importing loose ' +
+				'workflows/folders.',
+		}),
 	bindings: serializedBindingsSchema,
 	credentials: importCredentialSummarySchema,
 	dataTables: importDataTableSummarySchema,
@@ -408,8 +450,8 @@ export class ImportResultDto extends Z.class(importResultSchema.shape) {}
 /** Completed Preference and Skill changes remain saved when an import fails. */
 export class ImportBlockedErrorDto extends Z.class({
 	message: z.string(),
-	issues: z.array(importBlockingIssueSchema).optional(),
+	issues: z.array(importBlockingIssueSchema).max(ARRAY_MAX_LENGTH).optional(),
 	preferences: importResultSchema.shape.preferences,
-	skills: z.array(importedSkillSummarySchema).optional(),
+	skills: z.array(importedSkillSummarySchema).max(ARRAY_MAX_LENGTH).optional(),
 	counts: importResultSchema.shape.counts.pick({ preferences: true, skills: true }).optional(),
 }) {}

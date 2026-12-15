@@ -24,6 +24,7 @@ import { serializedProjectSchema } from '../packages/project.schema';
 import { serializedTagSchema } from '../packages/tag.schema';
 import { serializedVariableSchema } from '../packages/variable.schema';
 import { serializedWorkflowSchema } from '../packages/workflow.schema';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const promotionResourceTypeSchema = z.enum([
 	'project',
@@ -141,8 +142,8 @@ export const promotionPreviewSchema = z.object({
 	commitSha: z.string().nullable(),
 	source: z.object({ environmentId: n8nIdSchema, branchName: z.string() }),
 	environment: promotionPreviewEnvironmentSchema,
-	resources: z.array(promotionResourceSchema),
-	dependencies: z.array(promotionResourceDependencySchema),
+	resources: z.array(promotionResourceSchema).max(ARRAY_MAX_LENGTH),
+	dependencies: z.array(promotionResourceDependencySchema).max(ARRAY_MAX_LENGTH),
 	blocker: promotionBlockerSchema.optional().openapi({
 		description:
 			'Set when an open review already holds the changes of this project. The preview then lists no resources. Only a Promote that opens a review on a new branch sets it.',
@@ -153,12 +154,16 @@ export const promotionPreviewSchema = z.object({
 	 * Promote only: what the workflows of the project use from other projects, and what the branch
 	 * does not hold after the Promote.
 	 */
-	missingDependencies: z.array(promotionMissingDependencySchema).optional().openapi({
-		description:
-			'Promote only. The credentials, sub-workflows and error workflows of other projects that the workflows of this project use, and that are not on the branch after the Promote. Use `consumers` to find the entries of a selection.',
-	}),
+	missingDependencies: z
+		.array(promotionMissingDependencySchema)
+		.max(ARRAY_MAX_LENGTH)
+		.optional()
+		.openapi({
+			description:
+				'Promote only. The credentials, sub-workflows and error workflows of other projects that the workflows of this project use, and that are not on the branch after the Promote. Use `consumers` to find the entries of a selection.',
+		}),
 	/** Promote only: references to something that does not exist on this instance. */
-	warnings: z.array(promotionDependencyWarningSchema).optional().openapi({
+	warnings: z.array(promotionDependencyWarningSchema).max(ARRAY_MAX_LENGTH).optional().openapi({
 		description:
 			'Promote only. References from the workflows of this project to a credential, workflow or variable that does not exist on this instance.',
 	}),
@@ -181,8 +186,8 @@ export class PromotionPreviewDto extends Z.class(promotionPreviewSchema.shape) {
  * preview of its changes.
  */
 export const promotionPromoteCheckSchema = z.object({
-	missingDependencies: z.array(promotionMissingDependencySchema),
-	warnings: z.array(promotionDependencyWarningSchema),
+	missingDependencies: z.array(promotionMissingDependencySchema).max(ARRAY_MAX_LENGTH),
+	warnings: z.array(promotionDependencyWarningSchema).max(ARRAY_MAX_LENGTH),
 	revision: z.string().openapi({
 		description: 'A hash of the two lists. It changes when one of them changes.',
 	}),
@@ -267,7 +272,7 @@ export const promotionResourceDetailSchema = z
 		resourceDetailSchema('dataTable', serializedDataTableSchema)
 			.extend({
 				/** Column and name changes of a data table that exists on both sides. */
-				dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
+				dataTableChanges: z.array(promotionDataTableChangeSchema).max(ARRAY_MAX_LENGTH).optional(),
 			})
 			.openapi('PromotionDataTableResourceDetail'),
 		resourceDetailSchema('variable', serializedVariableSchema)
@@ -283,9 +288,9 @@ export const promotionResourceDetailSchema = z
 export type PromotionResourceDetail = z.infer<typeof promotionResourceDetailSchema>;
 
 export const promotionResourceDetailsSchema = z.object({
-	details: z.array(promotionResourceDetailSchema),
+	details: z.array(promotionResourceDetailSchema).max(ARRAY_MAX_LENGTH),
 	/** Requested keys that neither side holds anymore. The resource changed after the summary. */
-	missingKeys: z.array(z.string()),
+	missingKeys: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 });
 
 export type PromotionResourceDetails = z.infer<typeof promotionResourceDetailsSchema>;

@@ -74,6 +74,7 @@ properties:
       required:
         - id
         - name
+    maxItems: 10000
     description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
   createdAt:
     type: string

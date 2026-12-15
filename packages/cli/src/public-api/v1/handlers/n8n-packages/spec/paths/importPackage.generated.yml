@@ -239,6 +239,7 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+              maxItems: 10000
             preferences:
               type: array
               items:
@@ -252,6 +253,7 @@ responses:
                     instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                     user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
+              maxItems: 10000
             skills:
               type: array
               items:
@@ -286,6 +288,7 @@ responses:
                   - projectId
                   - status
                   - followingAgentCount
+              maxItems: 10000
             counts:
               type: object
               properties:
@@ -348,6 +351,7 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+              maxItems: 10000
             preferences:
               type: array
               items:
@@ -361,6 +365,7 @@ responses:
                     instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                     user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
+              maxItems: 10000
             skills:
               type: array
               items:
@@ -395,6 +400,7 @@ responses:
                   - projectId
                   - status
                   - followingAgentCount
+              maxItems: 10000
             counts:
               type: object
               properties:
@@ -455,6 +461,7 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+              maxItems: 10000
             preferences:
               type: array
               items:
@@ -468,6 +475,7 @@ responses:
                     instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                     user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
+              maxItems: 10000
             skills:
               type: array
               items:
@@ -502,6 +510,7 @@ responses:
                   - projectId
                   - status
                   - followingAgentCount
+              maxItems: 10000
             counts:
               type: object
               properties:

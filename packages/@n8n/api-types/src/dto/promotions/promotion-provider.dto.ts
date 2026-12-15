@@ -7,6 +7,7 @@ import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const promotionProviderTypeSchema = z.enum(['git', 'gitlab']);
 export type PromotionProviderType = z.infer<typeof promotionProviderTypeSchema>;
@@ -265,7 +266,7 @@ export class PromotionProviderPublicDto extends Z.class(promotionProviderPublicS
 export const promotionProviderSummarySchema = promotionProviderPublicSchema.omit({ config: true });
 
 export class PromotionProviderListPublicDto extends Z.class({
-	data: z.array(promotionProviderSummarySchema),
+	data: z.array(promotionProviderSummarySchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable(),
 }) {}
 

@@ -53,10 +53,12 @@ properties:
               - id
               - name
           minItems: 1
+          maxItems: 10000
       required:
         - project
         - workflows
     minItems: 1
+    maxItems: 10000
 required:
   - kind
   - code

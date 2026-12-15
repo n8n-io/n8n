@@ -17,6 +17,7 @@ import {
 	promotionSelectedIdsSchema,
 } from './promotion-common.dto';
 import { promotionReviewResultSchema } from './promotion-review.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export class PromotePackageDto extends Z.class(
 	{
@@ -71,8 +72,8 @@ const promotedResultSchema = z.object({
 	/** Set when the push opened a review for the promotion branch. */
 	review: promotionReviewResultSchema.optional(),
 	/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
-	warnings: z.array(promotionPromoteWarningSchema).optional(),
-	missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+	warnings: z.array(promotionPromoteWarningSchema).max(ARRAY_MAX_LENGTH).optional(),
+	missingDependencies: z.array(promotionMissingDependencySchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'The confirmed missing dependencies. The branch does not hold them.',
 	}),
 });
@@ -91,8 +92,8 @@ export const promotePackageResultSchema = z.discriminatedUnion('status', [
 		.object({
 			status: z.literal('missing-dependencies'),
 			environmentId: n8nIdSchema,
-			missingDependencies: z.array(promotionMissingDependencySchema).min(1),
-			dependencyWarnings: z.array(promotionDependencyWarningSchema),
+			missingDependencies: z.array(promotionMissingDependencySchema).max(ARRAY_MAX_LENGTH).min(1),
+			dependencyWarnings: z.array(promotionDependencyWarningSchema).max(ARRAY_MAX_LENGTH),
 		})
 		.openapi('PromotionPromoteMissingDependenciesResult'),
 ]);
@@ -257,8 +258,8 @@ export const applyPackageResultSchema = z.discriminatedUnion('status', [
 		.extend({
 			status: z.literal('applied'),
 			counts: applyPackageCountsSchema,
-			warnings: z.array(promotionApplyWarningSchema),
-			missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+			warnings: z.array(promotionApplyWarningSchema).max(ARRAY_MAX_LENGTH),
+			missingDependencies: z.array(promotionMissingDependencySchema).max(ARRAY_MAX_LENGTH).openapi({
 				description: 'The confirmed missing dependencies. They are still missing on this instance.',
 			}),
 		})

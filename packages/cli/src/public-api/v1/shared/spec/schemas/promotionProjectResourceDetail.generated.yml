@@ -43,6 +43,7 @@ properties:
           required:
             - key
             - value
+        maxItems: 10000
     required:
       - id
       - name
@@ -83,6 +84,7 @@ properties:
           required:
             - key
             - value
+        maxItems: 10000
     required:
       - id
       - name

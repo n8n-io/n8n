@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const skillImportIssueSchema = z.object({
 	type: z.literal('skill-conflict'),
@@ -19,14 +20,16 @@ export const importedSkillSummarySchema = z.object({
 	followingAgentCount: z.number().int().nonnegative(),
 	snapshots: z
 		.object({
-			mappings: z.array(
-				z.object({
-					originVersionId: z.guid(),
-					versionId: z.guid(),
-					version: z.number().int().positive(),
-				}),
-			),
-			addedVersionIds: z.array(z.guid()),
+			mappings: z
+				.array(
+					z.object({
+						originVersionId: z.guid(),
+						versionId: z.guid(),
+						version: z.number().int().positive(),
+					}),
+				)
+				.max(ARRAY_MAX_LENGTH),
+			addedVersionIds: z.array(z.guid()).max(ARRAY_MAX_LENGTH),
 			preservationVersionId: z.guid().nullable(),
 			currentVersionId: z.guid(),
 			copyPolicy: z.literal('independent-unsynced'),

@@ -21,6 +21,7 @@ properties:
     type: array
     items:
       $ref: packageRequirementConsumer.generated.yml
+    maxItems: 10000
     description: The workflows that the import writes into this folder or a folder below it.
 required:
   - type
