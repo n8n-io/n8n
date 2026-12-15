@@ -3,7 +3,6 @@ import type { OidcConfigDto } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
-import type { OperationContext, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	migrateToLatest,
@@ -57,7 +56,6 @@ const holderOf = (held: OidcConfigDto, issuer = ISSUER): TrustedSource => ({
 describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 	const logger = mockLogger();
 	const moduleRegistry = mock<ModuleRegistry>();
-	const transactionRunner = mock<TransactionRunner>();
 	const eventService = mock<EventService>();
 	let store: Mocked<TrustedSourceDbStore>;
 	let sync: OidcTrustedSourceSyncService;
@@ -74,38 +72,23 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		vi.resetAllMocks();
 		Container.reset();
 		moduleRegistry.isActive.mockReturnValue(true);
-		transactionRunner.run.mockImplementation(
-			async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) =>
-				await fn({}),
-		);
 		store = mockInstance(TrustedSourceDbStore);
 		store.findSsoLoginHolder.mockResolvedValue(undefined);
-		store.saveSsoLogin.mockResolvedValue({ rows: [{ id: 'source-1', issuer: ISSUER }] });
+		store.saveSsoLogin.mockResolvedValue({ id: 'source-1', issuer: ISSUER });
 		discoverIssuer.mockResolvedValue(ISSUER);
 		stored = { kind: 'settings', settings: settings() };
-		sync = new OidcTrustedSourceSyncService(
-			logger,
-			moduleRegistry,
-			transactionRunner,
-			eventService,
-		);
+		sync = new OidcTrustedSourceSyncService(logger, moduleRegistry, eventService);
 	});
 
 	it('creates the source under the discovered issuer and reports no failure', async () => {
 		await run();
 
 		expect(discoverIssuer).toHaveBeenCalledWith(settings());
-		expect(store.saveSsoLogin).toHaveBeenCalledWith(
-			{
-				name: 'SSO (OIDC)',
-				issuer: ISSUER,
-				protocol: 'oidc',
-				config: fromOidcSettings(settings()),
-			},
-			{},
-		);
-		expect(store.invalidateAfterSsoWrite).toHaveBeenCalledWith({
-			rows: [{ id: 'source-1', issuer: ISSUER }],
+		expect(store.saveSsoLogin).toHaveBeenCalledWith({
+			name: 'SSO (OIDC)',
+			issuer: ISSUER,
+			protocol: 'oidc',
+			config: fromOidcSettings(settings()),
 		});
 		expect(failureEvents()).toEqual([]);
 	});
@@ -152,7 +135,6 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		expect(discoverIssuer).not.toHaveBeenCalled();
 		expect(store.saveSsoLogin).toHaveBeenCalledWith(
 			expect.objectContaining({ issuer: 'https://issuer-of-holder.example.com' }),
-			{},
 		);
 	});
 
@@ -169,10 +151,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		await run();
 
 		expect(discoverIssuer).toHaveBeenCalledTimes(1);
-		expect(store.saveSsoLogin).toHaveBeenCalledWith(
-			expect.objectContaining({ issuer: ISSUER }),
-			{},
-		);
+		expect(store.saveSsoLogin).toHaveBeenCalledWith(expect.objectContaining({ issuer: ISSUER }));
 	});
 
 	it('logs, creates nothing and reports corrupt settings when no source holds the login', async () => {
@@ -328,7 +307,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		store.findSsoLoginHolder.mockResolvedValue(
 			holderOf(settings({ clientId: 'old-client' }), 'https://issuer-of-holder.example.com'),
 		);
-		transactionRunner.run.mockRejectedValue(new Error('database is locked'));
+		store.saveSsoLogin.mockRejectedValue(new Error('database is locked'));
 
 		await run();
 

@@ -1,7 +1,6 @@
 import type { OidcConfigDto } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
-import { TransactionRunner } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
 	migrateToLatest,
@@ -56,7 +55,6 @@ export class OidcTrustedSourceSyncService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly moduleRegistry: ModuleRegistry,
-		private readonly transactionRunner: TransactionRunner,
 		private readonly eventService: EventService,
 	) {}
 
@@ -71,7 +69,7 @@ export class OidcTrustedSourceSyncService {
 		return Container.get(TrustedSourceDbStore);
 	}
 
-	/** Copies the settings to the source, in a transaction of its own. `false` when it fails. */
+	/** Copies the settings to the source. `false` when it fails, a write lock timeout included. */
 	async store(
 		store: TrustedSourceDbStore,
 		issuer: string,
@@ -205,21 +203,13 @@ export class OidcTrustedSourceSyncService {
 		this.eventService.emit('oidc-trusted-source-sync-failed', { reason, ...context });
 	}
 
+	/** The store runs the write under its write lock, in a transaction of its own. */
 	private async write(store: TrustedSourceDbStore, issuer: string, settings: OidcConfigDto) {
-		const write = await this.transactionRunner.run(
-			{},
-			async (ctx) =>
-				await store.saveSsoLogin(
-					{
-						name: OIDC_TRUSTED_SOURCE_NAME,
-						issuer,
-						protocol: 'oidc',
-						config: fromOidcSettings(settings),
-					},
-					ctx,
-				),
-		);
-		// After the commit, or another reader can cache the old rows again.
-		await store.invalidateAfterSsoWrite(write);
+		await store.saveSsoLogin({
+			name: OIDC_TRUSTED_SOURCE_NAME,
+			issuer,
+			protocol: 'oidc',
+			config: fromOidcSettings(settings),
+		});
 	}
 }

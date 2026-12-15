@@ -135,7 +135,6 @@ describe('OidcService', () => {
 		trustedSourceSync = new OidcTrustedSourceSyncService(
 			logger,
 			moduleRegistry,
-			transactionRunner,
 			mock<EventService>(),
 		);
 
