@@ -188,6 +188,16 @@ describe('AgentTriggersList', () => {
 	});
 
 	describe('schedules', () => {
+		it('shows the date and zone for a one-time task', async () => {
+			getAgentTasksSpy.mockResolvedValue([
+				makeTask({ cronExpression: undefined, runAt: '2030-01-01T15:30:00Z', timezone: 'UTC' }),
+			]);
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toMatch(/2030.*UTC/);
+		});
+
 		it('loads tasks and summarizes their schedule', async () => {
 			getAgentTasksSpy.mockResolvedValue([makeTask()]);
 			const wrapper = mountList();

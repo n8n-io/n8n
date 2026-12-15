@@ -26,6 +26,7 @@ import {
 	buildCron,
 	DEFAULT_SCHEDULE_PARTS,
 	describeSchedule,
+	formatOneTimeSchedule,
 	formatScheduleDateTime,
 	formatTimeOfDay,
 	getNextScheduleOccurrence,
@@ -124,7 +125,8 @@ function applyTask() {
 	followsInstanceTimezone.value = current !== null && !current.timezone;
 	timezone.value = current ? (current.timezone ?? rootStore.timezone) : browserTimezone();
 
-	const parts = current ? parseCron(current.cronExpression) : { ...DEFAULT_SCHEDULE_PARTS };
+	if (current?.runAt) return;
+	const parts = current ? parseCron(current.cronExpression ?? '') : { ...DEFAULT_SCHEDULE_PARTS };
 	if (parts) {
 		frequency.value = parts.frequency;
 		minute.value = parts.minute;
@@ -146,6 +148,7 @@ applyTask();
 const initialObjectiveInvalid = isEditing.value && !objective.value.trim();
 const initialCronInvalid =
 	isEditing.value &&
+	!task.value?.runAt &&
 	(cronExpression.value.length > AGENT_TASK_CRON_EXPRESSION_MAX_LENGTH ||
 		!getNextScheduleOccurrence(cronExpression.value, timezone.value));
 
@@ -244,6 +247,7 @@ const timezoneSelectOptions = computed(() => {
 });
 
 onMounted(async () => {
+	if (task.value?.runAt) return;
 	try {
 		const timezones = await settingsStore.getTimezones();
 		timezoneOptions.value = Object.entries(timezones).map(([value, label]) => ({
@@ -278,6 +282,7 @@ const executionSummary = computed(() => {
 });
 
 const scheduleSummary = computed(() => {
+	if (task.value?.runAt) return formatOneTimeSchedule(task.value.runAt, timezone.value);
 	if (!scheduleDescription.value) return executionSummary.value;
 	return i18n.baseText('agents.builder.tasks.schedule.summary', {
 		interpolate: {
@@ -365,8 +370,9 @@ const isDirty = computed(() => {
 	return (
 		name.value.trim() !== current.name.trim() ||
 		objective.value.trim() !== current.objective.trim() ||
-		cronExpression.value !== current.cronExpression ||
-		(followsInstanceTimezone.value ? null : timezone.value) !== (current.timezone ?? null)
+		(!current.runAt &&
+			(cronExpression.value !== current.cronExpression ||
+				(followsInstanceTimezone.value ? null : timezone.value) !== (current.timezone ?? null)))
 	);
 });
 
@@ -381,6 +387,8 @@ async function save(): Promise<AgentTaskDto | undefined> {
 	const base = {
 		name: name.value.trim(),
 		objective: objective.value.trim(),
+	};
+	const schedule = {
 		cronExpression: cronExpression.value,
 		timezone: followsInstanceTimezone.value ? null : timezone.value,
 	};
@@ -392,7 +400,7 @@ async function save(): Promise<AgentTaskDto | undefined> {
 				props.projectId,
 				props.agentId,
 				task.value.id,
-				base,
+				task.value.runAt ? base : { ...base, ...schedule },
 			);
 		}
 		/** Save the agent only on submit, so closing does not create an empty agent. */
@@ -400,6 +408,7 @@ async function save(): Promise<AgentTaskDto | undefined> {
 		/** New tasks start running once the agent is published. */
 		return await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
 			...base,
+			...schedule,
 			enabled: true,
 		});
 	} catch (error) {
@@ -450,7 +459,7 @@ defineExpose({
 				{{ i18n.baseText('agents.builder.tasks.schedule.label') }}
 				<N8nText color="primary" bold size="small">*</N8nText>
 			</N8nText>
-			<div :class="$style.scheduleRow">
+			<div v-if="!task?.runAt" :class="$style.scheduleRow">
 				<N8nSelect
 					:model-value="frequency"
 					:class="$style.frequencySelect"

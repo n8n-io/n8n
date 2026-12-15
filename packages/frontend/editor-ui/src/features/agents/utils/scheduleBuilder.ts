@@ -175,6 +175,14 @@ export function summarizeSchedule(cronExpression: string): ScheduleSummary | nul
 	}
 }
 
+export function formatOneTimeSchedule(runAt: string, timezone: string): string {
+	return new Intl.DateTimeFormat(undefined, {
+		timeZone: timezone,
+		dateStyle: 'medium',
+		timeStyle: 'long',
+	}).format(new Date(runAt));
+}
+
 /** Localized time-of-day, e.g. "9:00 AM". */
 export function formatTimeOfDay(hour: number, minute: number): string {
 	return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(

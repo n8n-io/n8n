@@ -129,6 +129,17 @@ describe('AgentSchedulesRow', () => {
 		},
 	);
 
+	it('shows the one-time execution date and zone in the tooltip', async () => {
+		getAgentTasksSpy.mockResolvedValue([
+			makeTask({ cronExpression: null, runAt: '2030-01-01T15:30:00Z', timezone: 'UTC' }),
+		]);
+		const wrapper = mountRow([taskRef()]);
+		await flushPromises();
+
+		await userEvent.setup().hover(wrapper.getComponent(AgentChipButton).element);
+		expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(/2030.*UTC/);
+	});
+
 	describe('testing a schedule', () => {
 		const testRequest = { objective: 'Do X', taskId: 'task-1', source: 'schedule' };
 

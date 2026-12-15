@@ -364,6 +364,30 @@ describe('AgentTaskModal', () => {
 		expect(updateAgentTaskSpy).not.toHaveBeenCalled();
 	});
 
+	it('edits a one-time task without replacing its schedule', async () => {
+		updateAgentTaskSpy.mockResolvedValue({});
+		const { getByTestId, queryByTestId, getByText } = renderModal({
+			task: makeTask({
+				cronExpression: null,
+				runAt: '2030-01-01T15:30:00Z',
+				timezone: 'Asia/Tokyo',
+			}),
+		});
+		await syncTitle();
+		expect(getByText(/2030.*(?:12|0):30/)).toBeInTheDocument();
+		expect(queryByTestId('agent-task-frequency')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-task-timezone')).not.toBeInTheDocument();
+
+		await fireEvent.update(getByTestId('agent-modal-title-input'), 'Renamed');
+		await fireEvent.update(getByTestId('agent-task-objective-input'), 'Edited objective');
+		await fireEvent.click(getByTestId('agent-task-save'));
+
+		expect(updateAgentTaskSpy).toHaveBeenCalledWith({}, 'p1', 'a1', 'task-9', {
+			name: 'Renamed',
+			objective: 'Edited objective',
+		});
+	});
+
 	it('updates an existing task without changing enabled', async () => {
 		updateAgentTaskSpy.mockResolvedValue({});
 		const { getByTestId } = renderModal({ task: makeTask() });
