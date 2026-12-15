@@ -141,6 +141,8 @@ reviews:
         - packages/nodes-base/**
         - packages/@n8n/nodes-langchain/**
         - packages/modules/execution-limits/backend/**
+        - packages/modules/execution-limits/frontend/**
+        - packages/modules/type-availability-policies/frontend/**
       exclude:
         - '**/__tests__/**'
         - '**/*.test.ts'
