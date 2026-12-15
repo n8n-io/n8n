@@ -18,6 +18,7 @@ import {
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import {
 	CanvasNodeDirtiness,
 	CanvasNodeRenderType,
@@ -451,6 +452,7 @@ describe('CanvasNodeStatusIcons', () => {
 				available: false,
 				scope: 'instance',
 			});
+			typeAvailabilityPoliciesStore.policyProject = null;
 		});
 
 		it('should render the lock badge for a restricted node type', () => {
@@ -479,6 +481,111 @@ describe('CanvasNodeStatusIcons', () => {
 
 			expect(queryByTestId('node-restricted')).toBeInTheDocument();
 			expect(queryByTestId('node-not-installed')).not.toBeInTheDocument();
+		});
+
+		async function hoverLock({ readOnly = false }: { readOnly?: boolean } = {}) {
+			const { getByTestId } = renderComponent({
+				global: {
+					provide: {
+						...createCanvasProvide(),
+						...createCanvasNodeProvide({ readOnly, data: { type: 'n8n-nodes-base.slack' } }),
+					},
+				},
+			});
+			await userEvent.hover(getByTestId('node-restricted').firstElementChild!);
+		}
+
+		// The tooltip also renders a visually hidden copy for screen readers.
+		async function expectTooltipLine(text: string) {
+			expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+		}
+
+		it('should name the instance scope and the next step in the tooltip', async () => {
+			await hoverLock();
+
+			await expectTooltipLine('Restricted on this instance');
+			await expectTooltipLine('Contact an instance admin or replace the node to continue.');
+		});
+
+		it('should name the project admin as the next step for a project restriction', async () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: false,
+				scope: 'project',
+			});
+			typeAvailabilityPoliciesStore.policyProject = createTestProject({ id: 'project-1' });
+
+			await hoverLock();
+
+			await expectTooltipLine('Restricted in this project');
+			await expectTooltipLine('Contact a project admin or replace the node to continue.');
+		});
+
+		it('should say that a project admin can allow a node that needs approval', async () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: false,
+				scope: 'instance',
+				optInAvailable: true,
+			});
+			typeAvailabilityPoliciesStore.policyProject = createTestProject({ id: 'project-1' });
+
+			await hoverLock();
+
+			await expectTooltipLine(
+				'A project admin can allow it for this project. Contact one or replace the node to continue.',
+			);
+		});
+
+		it.each([
+			{
+				scope: 'instance' as const,
+				optInAvailable: false,
+				nextStep: 'Contact an instance admin to continue.',
+			},
+			{
+				scope: 'project' as const,
+				optInAvailable: false,
+				nextStep: 'Contact a project admin to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: true,
+				nextStep: 'A project admin can allow it for this project. Contact one to continue.',
+			},
+		])(
+			'should not suggest replacing the node on a read-only canvas: %j',
+			async ({ scope, optInAvailable, nextStep }) => {
+				typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+					name: 'n8n-nodes-base.slack',
+					available: false,
+					scope,
+					optInAvailable,
+				});
+				typeAvailabilityPoliciesStore.policyProject = createTestProject({ id: 'project-1' });
+
+				await hoverLock({ readOnly: true });
+
+				await expectTooltipLine(nextStep);
+				expect(screen.queryByText(/replace the node/)).not.toBeInTheDocument();
+			},
+		);
+
+		it('should not render the lock badge for an allowed node type', () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: true,
+			});
+			const { queryByTestId } = renderComponent({
+				global: {
+					provide: {
+						...createCanvasProvide(),
+						...createCanvasNodeProvide({ data: { type: 'n8n-nodes-base.slack' } }),
+					},
+				},
+			});
+
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
 		});
 	});
 
