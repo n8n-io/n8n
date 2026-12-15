@@ -516,7 +516,12 @@ export class AgentConnectionService {
 			usages.set(usageKeyOf(usage), { usage, usedBy: 'draft' });
 		}
 		if (published && typeof published === 'object') {
-			const publishedConfig = { ...published, skills: publishedSkills.skillRefs };
+			// Channels have no version: a published run reads them from the agent row.
+			const publishedConfig = {
+				...published,
+				integrations: agent.integrations,
+				skills: publishedSkills.skillRefs,
+			};
 			for (const usage of extractAgentResourceUsages(publishedConfig, publishedSkills.skills)) {
 				const key = usageKeyOf(usage);
 				const existing = usages.get(key);
@@ -596,6 +601,10 @@ export class AgentConnectionService {
 		}
 		for (const { id, name } of await this.findAgentNames(idsOf('agent'))) {
 			names.set(`agent:${id}`, name);
+		}
+		// A capability has no row to read a name from: its id is `<type>:<capability>`.
+		for (const id of idsOf('integration')) {
+			names.set(`integration:${id}`, id.slice(id.indexOf(':') + 1));
 		}
 
 		const byResource = new Map<string, ServiceAccountAccessEntry>();

@@ -249,6 +249,27 @@ describe('Agent connections', () => {
 		]);
 	});
 
+	it('marks a channel credential of a published agent as used by both, because channels have no version', async () => {
+		const agent = await newAgent();
+		await saveDraft(agent.id, schemaWith([nodeTool('Post update', gmailId)]), owner);
+		await publishService.publishAgent(agent.id, project.id, owner, emitter);
+
+		await Container.get(TransactionRunner).run({}, async (ctx) => {
+			const draft = (await agents.findById(agent.id)) as Agent;
+			draft.integrations = [{ type: 'slack', credentialId: slackId }];
+			await saveAgentDraftFenced(agents, draft, ctx);
+			await Container.get(AgentDefinitionService).captureVersion(draft, owner, ctx);
+		});
+
+		const view = await connectionService.listForAgent((await agents.findById(agent.id)) as Agent);
+		expect(view.map(({ usageKey, usedBy }) => ({ usageKey, usedBy }))).toEqual(
+			expect.arrayContaining([
+				{ usageKey: 'integration:slack', usedBy: 'both' },
+				{ usageKey: 'tool:Post update', usedBy: 'both' },
+			]),
+		);
+	});
+
 	it('removes the connections of the published version on unpublish and keeps the draft connections', async () => {
 		const agent = await newAgent();
 		await saveDraft(agent.id, schemaWith([nodeTool('Post update', slackId)]), owner);
@@ -378,6 +399,28 @@ describe('Agent connections', () => {
 			}),
 		]);
 		expect(access.owns).toEqual([]);
+	});
+
+	it('names a channel capability by the capability', async () => {
+		const agent = await newAgent();
+		await Container.get(TransactionRunner).run({}, async (ctx) => {
+			const draft = (await agents.findById(agent.id)) as Agent;
+			draft.integrations = [
+				{ type: 'slack', credentialId: slackId, enabledCapabilities: ['send_dm'] },
+			];
+			await saveAgentDraftFenced(agents, draft, ctx);
+			await Container.get(AgentDefinitionService).captureVersion(draft, owner, ctx);
+		});
+
+		const access = await connectionService.describeAccess(
+			(await agents.findById(agent.id)) as Agent,
+		);
+
+		expect(
+			access.canUse
+				.filter((entry) => entry.resourceType === 'integration')
+				.map(({ resourceId, name }) => ({ resourceId, name })),
+		).toEqual([{ resourceId: 'slack:send_dm', name: 'send_dm' }]);
 	});
 
 	describe('first save of a new agent', () => {
