@@ -1,3 +1,5 @@
+import { DateTime } from 'luxon';
+import moment from 'moment-timezone';
 import type { INode } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -461,13 +463,6 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 			'America/New_York',
 			{ start: '2026-12-19T00:00:00', end: '2026-12-20T00:00:00' },
 		],
-		...['UTC', 'Etc/UTC', 'US/Eastern'].map((timeZone) => [
-			`should accept the time zone ${timeZone}`,
-			'2026-12-20T09:30:00',
-			'2026-12-23T10:00:00',
-			timeZone,
-			{ start: '2026-12-20T00:00:00', end: '2026-12-23T00:00:00' },
-		]),
 		[
 			'should accept dates without a time',
 			'2026-12-20',
@@ -475,12 +470,35 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 			'UTC',
 			{ start: '2026-12-20T00:00:00', end: '2026-12-24T00:00:00' },
 		],
-	] as Array<[string, string, string, string, object]>)(
-		'%s',
-		(_, start, end, timeZone, expected) => {
-			expect(prepareAllDayRange(node, 0, start, end, timeZone)).toEqual(expected);
-		},
-	);
+		[
+			'should keep the End of a range that crosses a DST change',
+			'2026-03-28T10:00:00',
+			'2026-03-31T10:00:00',
+			'Europe/Berlin',
+			{ start: '2026-03-28T00:00:00', end: '2026-03-31T00:00:00' },
+		],
+	])('%s', (_, start, end, timeZone, expected) => {
+		expect(prepareAllDayRange(node, 0, start, end, timeZone)).toEqual(expected);
+	});
+
+	it.each(['UTC', 'Etc/UTC', 'US/Eastern'])('should accept the time zone %s', (timeZone) => {
+		expect(
+			prepareAllDayRange(node, 0, '2026-12-20T09:30:00', '2026-12-23T10:00:00', timeZone),
+		).toEqual({ start: '2026-12-20T00:00:00', end: '2026-12-23T00:00:00' });
+	});
+
+	it('should accept every time zone in the Create Timezone list', () => {
+		const rejected = moment.tz.names().filter((timeZone) => {
+			try {
+				prepareAllDayRange(node, 0, '2026-12-20', '2026-12-24', timeZone);
+				return false;
+			} catch {
+				return true;
+			}
+		});
+
+		expect(rejected).toEqual([]);
+	});
 
 	it.each([
 		['2026-03-29T00:00:00', { start: '2026-03-29T00:00:00', end: '2026-03-30T00:00:00' }],
@@ -490,9 +508,9 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 	});
 
 	it.each([
-		['not a date', '2026-12-24'],
-		['2026-12-20', 'not a date'],
-	])('should reject start %s and end %s', (start, end) => {
+		['an invalid Start', 'not a date', '2026-12-24'],
+		['an invalid End', '2026-12-20', 'not a date'],
+	])('should reject %s', (_, start, end) => {
 		expect(() => prepareAllDayRange(node, 0, start, end, 'UTC')).toThrow(NodeOperationError);
 		expect(() => prepareAllDayRange(node, 0, start, end, 'UTC')).toThrow(
 			'Start or End is not valid for an all-day event',
@@ -528,11 +546,20 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 	])(
 		'should send midnight when %s is on a day with no local midnight',
 		(_, start, end, expected) => {
+			// Precondition: local midnight does not exist on this day.
+			expect(DateTime.fromISO('2026-09-06', { zone: 'America/Santiago' }).startOf('day').hour).toBe(
+				1,
+			);
 			expect(prepareAllDayRange(node, 0, start, end, 'America/Santiago')).toEqual(expected);
 		},
 	);
 
 	it('should end on the next day when midnight repeats', () => {
+		// Precondition: the two times have different startOf('day') instants.
+		const [first, second] = ['2026-11-01T04:30:00Z', '2026-11-01T06:30:00Z'].map((time) =>
+			DateTime.fromISO(time, { zone: 'America/Havana' }).startOf('day').toMillis(),
+		);
+		expect(first).not.toBe(second);
 		expect(
 			prepareAllDayRange(node, 0, '2026-11-01T04:30:00Z', '2026-11-01T06:30:00Z', 'America/Havana'),
 		).toEqual({ start: '2026-11-01T00:00:00', end: '2026-11-02T00:00:00' });

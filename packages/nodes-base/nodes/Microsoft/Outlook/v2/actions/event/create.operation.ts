@@ -5,9 +5,22 @@ import { NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { calendarRLC, eventAttendeesField, eventLocationField } from '../../descriptions';
+import {
+	allDayEndDescription,
+	calendarRLC,
+	eventAttendeesField,
+	eventLocationField,
+} from '../../descriptions';
 import { prepareAllDayRange, prepareEventFields } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
+
+const endDateTimeProperty: INodeProperties = {
+	displayName: 'End',
+	name: 'endDateTime',
+	type: 'dateTime',
+	required: true,
+	default: DateTime.now().plus({ minutes: 30 }).toISO(),
+};
 
 export const properties: INodeProperties[] = [
 	calendarRLC,
@@ -26,13 +39,13 @@ export const properties: INodeProperties[] = [
 		required: true,
 	},
 	{
-		displayName: 'End',
-		name: 'endDateTime',
-		type: 'dateTime',
-		required: true,
-		default: DateTime.now().plus({ minutes: 30 }).toISO(),
-		description:
-			'For all-day events, select the first day after the event. Example: for an event from 20 to 23 December, select 24 December.',
+		...endDateTimeProperty,
+		displayOptions: { show: { '@version': [{ _cnd: { lt: 2.2 } }] } },
+	},
+	{
+		...endDateTimeProperty,
+		description: allDayEndDescription,
+		displayOptions: { show: { '@version': [{ _cnd: { gte: 2.2 } }] } },
 	},
 	{
 		displayName: 'Additional Fields',
@@ -258,11 +271,12 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	let endDateTime = this.getNodeParameter('endDateTime', index) as string;
 
 	if (additionalFields.isAllDay) {
+		// Before version 2.2, the node ignored the End of an all-day event. Start as End gives Start + 1 day.
 		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
 			this.getNode(),
 			index,
 			startDateTime,
-			endDateTime,
+			this.getNode().typeVersion >= 2.2 ? endDateTime : startDateTime,
 			timeZone,
 		));
 	}

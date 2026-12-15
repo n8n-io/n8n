@@ -298,8 +298,8 @@ export function prepareAllDayRange(
 	const startDate = startDay.toISODate();
 	let endDate = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
 
-	// Compare calendar dates, not instants: where midnight repeats (America/Havana 2026-11-01),
-	// two startOf('day') values of the same date differ.
+	// Compare the calendar dates, not the instants. Where midnight occurs two times
+	// (America/Havana, 2026-11-01), two startOf('day') values of the same date are different.
 	if (startDate && endDate && endDate <= startDate) {
 		endDate = startDay.plus({ days: 1 }).toISODate();
 	}
@@ -311,8 +311,8 @@ export function prepareAllDayRange(
 		});
 	}
 
-	// Not toFormat('...HH:mm:ss'): where local midnight does not exist (DST gap, for example
-	// America/Santiago 2026-09-06), startOf('day') is 01:00.
+	// Do not use toFormat with HH:mm:ss. Where local midnight does not exist (DST gap, for
+	// example America/Santiago, 2026-09-06), startOf('day') gives 01:00.
 	return { start: `${startDate}T00:00:00`, end: `${endDate}T00:00:00` };
 }
 

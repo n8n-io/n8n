@@ -9,14 +9,14 @@ const node: INode = {
 	id: 'test-node',
 	name: 'Microsoft Outlook',
 	type: 'n8n-nodes-base.microsoftOutlook',
-	typeVersion: 2,
+	typeVersion: 2.2,
 	position: [0, 0],
 	parameters: {},
 };
 
-function mockExecute(params: IDataObject) {
+function mockExecute(params: IDataObject, typeVersion = 2.2) {
 	const mockExecuteFunctions = mockDeep<IExecuteFunctions>();
-	mockExecuteFunctions.getNode.mockReturnValue(node);
+	mockExecuteFunctions.getNode.mockReturnValue({ ...node, typeVersion });
 	mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) => params[name] as never);
 	mockExecuteFunctions.getCredentials.mockResolvedValue({});
 	mockExecuteFunctions.helpers.requestWithAuthentication.mockResolvedValue({});
@@ -31,18 +31,59 @@ function expectRequest(mockExecuteFunctions: IExecuteFunctions, method: string, 
 	);
 }
 
-describe('Microsoft Outlook V2 - event:create all-day', () => {
+describe('Microsoft Outlook V2 - event:create', () => {
 	const createParams = (
 		startDateTime: string,
 		endDateTime: string,
 		timeZone = 'Europe/Berlin',
+		isAllDay = true,
 	) => ({
 		calendarId: 'cal-1',
 		subject: 'Holiday',
 		startDateTime,
 		endDateTime,
-		additionalFields: { isAllDay: true, timeZone },
+		additionalFields: { isAllDay, timeZone },
 	});
+
+	it.each([2, 2.1])(
+		'should end on the next day and not use End in version %s',
+		async (typeVersion) => {
+			const mockExecuteFunctions = mockExecute(
+				createParams('2026-12-20T09:30:00', '2026-12-23T23:00:00.000Z'),
+				typeVersion,
+			);
+
+			await create.call(mockExecuteFunctions, 0);
+
+			expectRequest(mockExecuteFunctions, 'POST', {
+				subject: 'Holiday',
+				start: { dateTime: '2026-12-20T00:00:00', timeZone: 'Europe/Berlin' },
+				end: { dateTime: '2026-12-21T00:00:00', timeZone: 'Europe/Berlin' },
+				isAllDay: true,
+			});
+		},
+	);
+
+	it.each([
+		['an empty Timezone', '', 'UTC'],
+		['a Timezone', 'Europe/Berlin', 'Europe/Berlin'],
+	])(
+		'should send the dates as given for an event that is not all-day with %s',
+		async (_, timeZone, sentTimeZone) => {
+			const mockExecuteFunctions = mockExecute(
+				createParams('2026-12-20T09:30:00', '2026-12-23T23:00:00.000Z', timeZone, false),
+			);
+
+			await create.call(mockExecuteFunctions, 0);
+
+			expectRequest(mockExecuteFunctions, 'POST', {
+				subject: 'Holiday',
+				start: { dateTime: '2026-12-20T09:30:00', timeZone: sentTimeZone },
+				end: { dateTime: '2026-12-23T23:00:00.000Z', timeZone: sentTimeZone },
+				isAllDay: false,
+			});
+		},
+	);
 
 	it('should keep the End date of a multi-day event', async () => {
 		const mockExecuteFunctions = mockExecute(
@@ -112,6 +153,29 @@ describe('Microsoft Outlook V2 - event:update', () => {
 			end: { dateTime: '2026-12-24T00:00:00', timeZone: 'Europe/Berlin' },
 		});
 	});
+
+	it.each([2, 2.1])(
+		'should end on the next day and not use End in version %s',
+		async (typeVersion) => {
+			const mockExecuteFunctions = mockExecute(
+				updateParams({
+					isAllDay: true,
+					timeZone: 'Europe/Berlin',
+					start: '2026-12-20T09:30:00',
+					end: '2026-12-23T23:00:00.000Z',
+				}),
+				typeVersion,
+			);
+
+			await update.call(mockExecuteFunctions, 0);
+
+			expectRequest(mockExecuteFunctions, 'PATCH', {
+				isAllDay: true,
+				start: { dateTime: '2026-12-20T00:00:00', timeZone: 'Europe/Berlin' },
+				end: { dateTime: '2026-12-21T00:00:00', timeZone: 'Europe/Berlin' },
+			});
+		},
+	);
 
 	it('should use UTC for an all-day event with no Timezone', async () => {
 		const mockExecuteFunctions = mockExecute(

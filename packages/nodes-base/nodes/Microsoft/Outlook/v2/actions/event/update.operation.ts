@@ -3,7 +3,13 @@ import { NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { calendarRLC, eventAttendeesField, eventLocationField, eventRLC } from '../../descriptions';
+import {
+	allDayEndDescription,
+	calendarRLC,
+	eventAttendeesField,
+	eventLocationField,
+	eventRLC,
+} from '../../descriptions';
 import { decodeOutlookId, prepareAllDayRange, prepareEventFields } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
 
@@ -53,8 +59,15 @@ export const properties: INodeProperties[] = [
 				name: 'end',
 				type: 'dateTime',
 				default: '',
-				description:
-					'For all-day events, select the first day after the event. Example: for an event from 20 to 23 December, select 24 December.',
+				displayOptions: { show: { '@version': [{ _cnd: { lt: 2.2 } }] } },
+			},
+			{
+				displayName: 'End',
+				name: 'end',
+				type: 'dateTime',
+				default: '',
+				description: allDayEndDescription,
+				displayOptions: { show: { '@version': [{ _cnd: { gte: 2.2 } }] } },
 			},
 			{
 				displayName: 'Hide Attendees',
@@ -247,11 +260,12 @@ export async function execute(this: IExecuteFunctions, index: number) {
 				{ itemIndex: index },
 			);
 		}
+		// Before version 2.2, the node ignored the End of an all-day event. Start as End gives Start + 1 day.
 		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
 			this.getNode(),
 			index,
 			startDateTime,
-			endDateTime,
+			this.getNode().typeVersion >= 2.2 ? endDateTime : startDateTime,
 			timeZone,
 		));
 	}
