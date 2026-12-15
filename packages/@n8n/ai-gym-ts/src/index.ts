@@ -3,8 +3,21 @@ import { builtInProviders } from './providers/registry';
 
 export { Gym, ServiceRegistry } from './core/gym';
 export type { CreateTenantOptions, GymOptions } from './core/gym';
-export { Tenant, CapacityExceededError } from './core/tenant';
-export type { RequestHandler, RequestHandlerOptions } from './core/tenant';
+export {
+	Tenant,
+	CapacityExceededError,
+	SnapshotFormatError,
+	TENANT_SNAPSHOT_FORMAT,
+	TENANT_SNAPSHOT_VERSION,
+} from './core/tenant';
+export type {
+	ProviderSnapshot,
+	RequestHandler,
+	RequestHandlerOptions,
+	TenantExport,
+	TenantSnapshot,
+} from './core/tenant';
+export type { StoreSnapshot } from './core/store';
 export type {
 	LazyServiceDefinition,
 	ServiceContext,

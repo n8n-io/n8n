@@ -1,6 +1,6 @@
 import { UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 

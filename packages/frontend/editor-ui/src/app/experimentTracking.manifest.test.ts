@@ -12,9 +12,6 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	AA_EXPERIMENT_CHECK,
-	AGENT_BUILDER_EXPERIMENT_COHORT as COHORT,
-	AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT as WIDTH,
-	AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT as TOGGLE,
 	ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT,
 	EXPERIMENTS_TO_TRACK,
 	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
@@ -162,37 +159,6 @@ describe('registerExperimentTracking', () => {
 				expect(window.posthog?.capture).not.toHaveBeenCalled();
 			});
 		});
-		// EOF Experiment cleanup
-
-		// Experiment cleanup (133_agent_builder_experiment_cohort)
-		it.each([COHORT.chatWidth, COHORT.testToggle, COHORT.outside])(
-			'tracks only the agent experiment assigned by cohort %s',
-			(cohort) => {
-				usePostHog().init({
-					[COHORT.name]: cohort,
-					[WIDTH.name]: WIDTH.wide,
-					[TOGGLE.name]: TOGGLE.current,
-				});
-				vi.advanceTimersByTime(2000);
-				for (const [key, expectedCohort] of [
-					[WIDTH.name, COHORT.chatWidth],
-					[TOGGLE.name, COHORT.testToggle],
-				]) {
-					const assertion = expect(useTelemetry().track);
-					if (cohort === expectedCohort) {
-						assertion.toHaveBeenCalledWith(
-							participationEvent,
-							expect.objectContaining({ name: key }),
-						);
-					} else {
-						assertion.not.toHaveBeenCalledWith(
-							participationEvent,
-							expect.objectContaining({ name: key }),
-						);
-					}
-				}
-			},
-		);
 		// EOF Experiment cleanup
 
 		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)

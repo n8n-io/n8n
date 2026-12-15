@@ -1,5 +1,9 @@
 import 'reflect-metadata';
+import { Tournament } from '@n8n/tournament';
 import axios from 'axios';
+import { Expression } from 'n8n-workflow';
+
+Expression.registerLegacyEvaluator(Tournament);
 
 // Clear proxy env vars so axios doesn't create HttpsProxyAgent for outbound requests.
 // Nock 14 uses @mswjs/interceptors which cannot intercept requests routed through a

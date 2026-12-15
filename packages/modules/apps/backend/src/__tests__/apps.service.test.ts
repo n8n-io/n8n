@@ -92,7 +92,7 @@ describe('AppsService', () => {
 
 		expect(await service.listAppsForUser(user, query)).toEqual({ data: [], count: 0 });
 		expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['app:list']);
-		expect(appRepository.list).toHaveBeenCalledWith(projectIds, query);
+		expect(appRepository.list).toHaveBeenCalledWith(projectIds, query, {});
 	});
 
 	it('creates an app in the project', async () => {
@@ -111,7 +111,7 @@ describe('AppsService', () => {
 		appRepository.createApp.mockResolvedValue(app);
 
 		const response = await service.createApp('project-1', dto);
-		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto);
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto, {});
 		expect(response).toMatchObject({ id: app.id, projectId: 'project-1' });
 	});
 
@@ -126,10 +126,14 @@ describe('AppsService', () => {
 
 		await service.createApp('project-1', dto, { id });
 
-		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', {
-			...dto,
-			id,
-		});
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith(
+			'project-1',
+			{
+				...dto,
+				id,
+			},
+			{},
+		);
 	});
 
 	it('rejects a caller-provided id that is not a UUID', async () => {
@@ -150,8 +154,46 @@ describe('AppsService', () => {
 		const creation = service.createApp('project-1', dto);
 		await expect(creation).rejects.toThrow(NotFoundError);
 		await expect(creation).rejects.toThrow('Project not found');
-		expect(appRepository.projectExists).toHaveBeenCalledExactlyOnceWith('project-1');
+		expect(appRepository.projectExists).toHaveBeenCalledExactlyOnceWith('project-1', {});
 		expect(appRepository.createApp).not.toHaveBeenCalled();
+	});
+
+	it('lists apps scoped to the requested project', async () => {
+		const { service, appRepository } = createService();
+		const query = ListAppsQueryDto.parse({});
+		const app = mock<App>({
+			id: '11111111-1111-4111-8111-111111111111',
+			projectId: 'project-1',
+			name: 'App',
+			namespace: 'app',
+			draftVersionId: null,
+			publishedVersionId: null,
+			createdAt: new Date('2026-10-13T00:00:00.000Z'),
+			updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+		});
+		appRepository.projectExists.mockResolvedValue(true);
+		appRepository.list.mockResolvedValue({ data: [app], count: 1 });
+
+		const response = await service.listApps('project-1', query);
+
+		expect(appRepository.projectExists).toHaveBeenCalledExactlyOnceWith('project-1', {});
+		expect(appRepository.list).toHaveBeenCalledExactlyOnceWith(['project-1'], query, {});
+		expect(response).toEqual({
+			data: [
+				{
+					id: '11111111-1111-4111-8111-111111111111',
+					projectId: 'project-1',
+					name: 'App',
+					namespace: 'app',
+					draftVersionId: null,
+					publishedVersionId: null,
+					publishedUrl: null,
+					createdAt: '2026-10-13T00:00:00.000Z',
+					updatedAt: '2026-10-13T00:00:00.000Z',
+				},
+			],
+			count: 1,
+		});
 	});
 
 	it('returns not found when listing apps in a missing project', async () => {
@@ -162,7 +204,7 @@ describe('AppsService', () => {
 		const listing = service.listApps('project-1', query);
 		await expect(listing).rejects.toThrow(NotFoundError);
 		await expect(listing).rejects.toThrow('Project not found');
-		expect(appRepository.projectExists).toHaveBeenCalledExactlyOnceWith('project-1');
+		expect(appRepository.projectExists).toHaveBeenCalledExactlyOnceWith('project-1', {});
 		expect(appRepository.list).not.toHaveBeenCalled();
 	});
 
@@ -245,7 +287,7 @@ describe('AppsService', () => {
 		await expect(service.updateApp('project-1', appId, { namespace })).resolves.toMatchObject({
 			namespace,
 		});
-		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto);
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto, {});
 		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith(
 			'project-1',
 			appId,
@@ -362,7 +404,7 @@ describe('AppsService', () => {
 		appRepository.findInProject.mockResolvedValue(null);
 
 		await expect(service.getApp('project-1', appId)).rejects.toThrow(NotFoundError);
-		expect(appRepository.findInProject).toHaveBeenCalledWith('project-1', appId);
+		expect(appRepository.findInProject).toHaveBeenCalledWith('project-1', appId, {});
 	});
 
 	it.each(['getApp', 'updateApp', 'deleteApp'] as const)(
