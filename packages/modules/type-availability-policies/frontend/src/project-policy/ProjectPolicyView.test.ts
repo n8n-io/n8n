@@ -805,6 +805,43 @@ describe('ProjectPolicyView', () => {
 				credentialTypesVersion: 1,
 			});
 		});
+
+		it('waits for a save that still runs when the admin confirms, and then asks again', async () => {
+			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
+			const save = createDeferredPromise<ReturnType<typeof written>>();
+			mocks.setProjectTypeAccess.mockReturnValueOnce(save.promise);
+			const view = renderWithScopes();
+			await view.findByText('Slack');
+			const firstAnswer = createDeferredPromise<'confirm'>();
+			mocks.confirm.mockReturnValueOnce(firstAnswer.promise).mockResolvedValue('confirm');
+			const item = await openDeleteItem(view);
+			await waitFor(() => expect(item).not.toHaveAttribute('data-disabled'));
+			await userEvent.click(item);
+			await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
+			await restrictSlack(view);
+			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalled());
+
+			firstAnswer.resolve('confirm');
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(mocks.deleteProjectPolicy).not.toHaveBeenCalled();
+			expect(mocks.confirm).toHaveBeenCalledTimes(1);
+
+			save.resolve(written(NODE_SAVED, applied(NODE_TYPES, [{ type: SLACK, access: 'deny' }])));
+
+			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
+			expect(mocks.confirm).toHaveBeenCalledTimes(2);
+			expect(mocks.confirm).toHaveBeenLastCalledWith(
+				"Security Engineering follows the instance policy again: its 4 rules are removed. This can't be undone.",
+				expect.any(String),
+				expect.any(Object),
+			);
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledTimes(1);
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
+				nodeTypesVersion: 2,
+				credentialTypesVersion: 1,
+			});
+		});
 	});
 
 	it('cancels the open review and each review that still loads when the admin leaves', async () => {

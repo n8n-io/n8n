@@ -14,6 +14,7 @@ import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { until } from '@vueuse/core';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -156,8 +157,9 @@ function isStillOn(requestProjectId: string) {
 }
 
 /**
- * Asks the admin to confirm the delete of the policy that the page holds. A save can end while
- * the question is open. The admin then confirms again with the saved rule count. Returns `null`
+ * Asks the admin to confirm the delete of the policy that the page holds. A save can start or end
+ * while the question is open. After the admin confirms, the delete waits for the save, and the
+ * admin confirms again with the saved rule count. Returns `null`
  * when the admin cancels or the policy is not loaded any more.
  */
 async function confirmDeleteOf(projectName: string) {
@@ -179,6 +181,7 @@ async function confirmDeleteOf(projectName: string) {
 		);
 		if (answer !== 'confirm') return null;
 
+		await until(() => store.saving).toBe(false);
 		const latest = loadedPolicy.value;
 		const unchanged =
 			latest?.node.version === read.node.version &&

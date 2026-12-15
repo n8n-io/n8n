@@ -102,9 +102,9 @@ means another admin changed the policy: nothing is deleted, and the page reads t
 versions and the rules again. A 404 means another admin deleted it first: the page opens the
 landing page. If the admin left the page while the delete ran, the page still shows the result,
 but it does not navigate or read again. The action is off while the policy of either kind is not
-loaded or a save runs, while a delete runs, and when the project has no policy. If a save ends
-while the confirmation is open, the page asks again with the saved rule count before it sends the
-delete. A policy without rules can still be deleted, so an admin can remove a policy added by
+loaded or a save runs, while a delete runs, and when the project has no policy. After the admin
+confirms, the page waits for a save that still runs. If the save changed the versions, the page
+asks again with the saved rule count before it sends the delete. A policy without rules can still be deleted, so an admin can remove a policy added by
 mistake.
 
 ```bash
