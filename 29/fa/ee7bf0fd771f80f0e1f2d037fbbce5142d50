@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentInfoPanel.spec.ts
+  h_23d60aac2fe72e 105-110,752-816
+packages/frontend/editor-ui/src/features/agents/components/AgentInfoPanel.vue
+  h_23d60aac2fe72e 28,34,150-155,159,169-179,334,345,349-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "29faee7bf0fd771f80f0e1f2d037fbbce5142d50",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
