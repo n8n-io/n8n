@@ -860,6 +860,7 @@ export class AgentExecutionOrchestratorService {
 		if (!config.runId.startsWith(BACKGROUND_APPROVAL_RUN_PREFIX)) return false;
 		const job = await this.backgroundJobRepository.findById(
 			config.runId.slice(BACKGROUND_APPROVAL_RUN_PREFIX.length),
+			{},
 		);
 		if (!job || job.parentAgentId !== config.agentId || job.status !== 'suspended') {
 			throw new UserError('This background approval is no longer available');

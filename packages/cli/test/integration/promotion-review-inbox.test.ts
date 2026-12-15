@@ -9,6 +9,7 @@ import nock from 'nock';
 import { onTestFinished, type MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionEnvironment } from '@/modules/promotions.ee/database/entities/promotion-environment.entity';
 import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
 import { PromotionReviewRepository } from '@/modules/promotions.ee/database/repositories/promotion-review.repository';
@@ -180,15 +181,18 @@ describe('Promotion reviews in the Inbox', () => {
 	) {
 		// Provider validation has separate API tests. Inbox tests need stored fixtures.
 		const created = await insertTokenProvider(provider);
-		const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-			name: target.name,
-			scope: target.scope,
-			providerId: created.id,
-			// Stored like the API stores it: a repository path for a Git host.
-			remote: storePromotionRemote(created, { schemaVersion: 1, remoteUrl: target.remoteUrl }),
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
-		});
+		const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+			{
+				name: target.name,
+				scope: target.scope,
+				providerId: created.id,
+				// Stored like the API stores it: a repository path for a Git host.
+				remote: storePromotionRemote(created, { schemaVersion: 1, remoteUrl: target.remoteUrl }),
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			},
+			{},
+		);
 		return environment.id;
 	}
 
@@ -265,7 +269,7 @@ describe('Promotion reviews in the Inbox', () => {
 		emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 		await Container.get(PromotionRunRepository).delete({});
 		await reviewRepository.delete({});
-		await Container.get(PromotionEnvironmentRepository).delete({});
+		await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 		await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 		await testDb.truncate(['ProjectRelation', 'Project', 'User']);
 		owner = await createOwnerWithApiKey({ scopes: ['promotions:readReviews'] });
@@ -411,7 +415,9 @@ describe('Promotion reviews in the Inbox', () => {
 		const plainGit = await insertReview(9, { environmentId: await createGitEnvironment('Plain') });
 		const deletedEnvironmentId = await createGitEnvironment('Deleted');
 		const deleted = await insertReview(10, { environmentId: deletedEnvironmentId });
-		await Container.get(PromotionEnvironmentRepository).delete({ id: deletedEnvironmentId });
+		await Container.get(DataSource)
+			.getRepository(PromotionEnvironment)
+			.delete({ id: deletedEnvironmentId });
 		gitlab({
 			1: { state: 'opened' },
 			2: { state: 'opened', detailed_merge_status: 'requested_changes' },
