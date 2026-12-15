@@ -1,4 +1,5 @@
 import { Service } from '@n8n/di';
+import type { WorkflowGraph } from '@n8n/engine';
 import { NotImplementedError, UserError } from '@n8n/errors';
 import {
 	cleanRunData,
@@ -65,7 +66,9 @@ const withoutNullSlots = (main: Array<INodeExecutionData[] | null>): INodeExecut
  * rooted at, which nodes lie between it and the destination, and which of
  * those already have usable outputs. Engine v2 needs the same three answers,
  * as a trimmed graph plus the steps it records as completed at start. The
- * utilities are reused as they are, so the answers match v1's.
+ * utilities are reused as they are, so the answers match v1's. It also seeds
+ * the pinned nodes that the converted graph holds without edges, such as AI
+ * tools, which the engine runs only as spawned steps.
  */
 @Service()
 export class EngineV2ManualRunPlanner {
@@ -131,6 +134,28 @@ export class EngineV2ManualRunPlanner {
 			seeded,
 			runData,
 		};
+	}
+
+	/**
+	 * Seeds each pinned node of the converted graph that has no edges, such as an
+	 * AI tool. The engine runs such a node only as a spawned step, and completes
+	 * every spawned step of it with this pass, as v1 returns the pinned items on
+	 * every call of a pinned tool.
+	 */
+	seedPinnedNodesWithoutEdges(pinData: IPinData | undefined, graph: WorkflowGraph): SeededNode[] {
+		const connected = new Set(graph.edges.flatMap((edge) => [edge.from, edge.to]));
+		const seeded: SeededNode[] = [];
+		for (const node of graph.nodes) {
+			const pinned = pinData && Object.hasOwn(pinData, node.name) ? pinData[node.name] : undefined;
+			if (!pinned || node.type === 'trigger' || connected.has(node.id)) continue;
+			// A spawned step has one input item, so each pinned item without a paired
+			// item pairs with item 0.
+			const items = pinned.map((item) =>
+				item.pairedItem === undefined ? { ...item, pairedItem: { item: 0 } } : item,
+			);
+			seeded.push({ nodeId: node.id, iteration: 0, outputs: [items] });
+		}
+		return seeded;
 	}
 
 	private toWorkflow(data: IWorkflowExecutionDataProcess): Workflow {

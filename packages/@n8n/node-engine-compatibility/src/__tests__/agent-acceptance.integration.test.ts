@@ -1,3 +1,4 @@
+import type { SeededSteps } from '@n8n/engine';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { ExecutionLifecycleHooks, LazyPackageDirectoryLoader, WorkflowExecute } from 'n8n-core';
 import { HttpRequest } from 'n8n-nodes-base/dist/nodes/HttpRequest/HttpRequest.node';
@@ -9,6 +10,7 @@ import type {
 	IConnections,
 	IDataObject,
 	INodeType,
+	IPinData,
 	IRunData,
 	IVersionedNodeType,
 	IWorkflowBase,
@@ -234,7 +236,7 @@ function agentWorkflow({
 	);
 }
 
-async function runOnEngineV1(workflowBase: IWorkflowBase) {
+async function runOnEngineV1(workflowBase: IWorkflowBase, pinData?: IPinData) {
 	const workflow = new Workflow({
 		id: workflowBase.id,
 		nodes: workflowBase.nodes,
@@ -254,6 +256,7 @@ async function runOnEngineV1(workflowBase: IWorkflowBase) {
 	});
 	additionalData.hooks = new ExecutionLifecycleHooks(mode, executionId, workflowBase);
 	const runExecutionData = createRunExecutionData({
+		resultData: { pinData },
 		executionData: {
 			nodeExecutionStack: [{ node: trigger, data: { main: [[{ json: {} }]] }, source: null }],
 		},
@@ -274,6 +277,7 @@ describe('AI Agent (integration)', () => {
 	let container: StartedPostgreSqlContainer;
 	let server: Server;
 	let baseUrl = '';
+	const requestedUrls: string[] = [];
 	// The memory node stores its chat history in the engine's own database.
 	const postgresCredential = () => ({
 		host: container.getHost(),
@@ -309,6 +313,7 @@ describe('AI Agent (integration)', () => {
 
 		server = createServer((request, response) => {
 			const url = request.url ?? '';
+			requestedUrls.push(url);
 			response.statusCode = url.startsWith('/fail') ? 500 : 200;
 			response.setHeader('content-type', 'application/json');
 			response.end(JSON.stringify({ url }));
@@ -338,9 +343,9 @@ describe('AI Agent (integration)', () => {
 
 	const runWorkflow = makeRunWorkflow(() => engine);
 
-	async function runOnEngineV2(workflow: IWorkflowBase) {
+	async function runOnEngineV2(workflow: IWorkflowBase, seededSteps?: SeededSteps) {
 		const graph = converter.convert(workflow);
-		const run = await runWorkflow(graph, [[{ json: {} }]], 'manual');
+		const run = await runWorkflow(graph, [[{ json: {} }]], 'manual', { seededSteps });
 		return {
 			...run,
 			runData: toV1RunExecutionData(graph, run.view.steps ?? []).resultData.runData,
@@ -626,6 +631,52 @@ describe('AI Agent (integration)', () => {
 			expect(afterItems(v2.runData)).toEqual(expected());
 			expect(outputsOf(v2.runData, 'AI Agent')).toEqual(outputsOf(v1RunData, 'AI Agent'));
 			expect(outputsOf(v2.runData, 'After')).toEqual(outputsOf(v1RunData, 'After'));
+		},
+	);
+
+	it.each([
+		{ name: 'outside a loop', inLoop: false, items: [{}] },
+		{ name: 'in a Loop Over Items of two passes', inLoop: true, items: [{ id: 'a' }, { id: 'b' }] },
+	])(
+		'answers every call of a pinned HTTP Request Tool, two in one round and one in the next, $name, with all its pinned items and sends no request, on engine v1 and on engine v2 with the tool seeded at start',
+		async ({ inLoop, items }) => {
+			const pinned = [{ json: { pinned: 1 } }, { json: { pinned: 2 } }];
+			const workflow = () =>
+				agentWorkflow({
+					items,
+					inLoop,
+					script: [
+						{ toolCalls: [echoCall(), echoCall()] },
+						{ toolCalls: [echoCall()] },
+						{ text: 'done' },
+					],
+					tools: [echoTool(`${baseUrl}/echo`)],
+				});
+			const results = Array.from({ length: 3 }, () =>
+				JSON.stringify(pinned.map(({ json }) => json)),
+			);
+			const expected = items.map(() => ({ answer: 'done', results }));
+			requestedUrls.length = 0;
+
+			const v1Run = await runOnEngineV1(workflow(), { Echo: pinned });
+			const v1RunData = v1Run.data.resultData.runData;
+			expect(v1Run.data.resultData.error).toBeUndefined();
+			expect(afterItems(v1RunData)).toEqual(expected);
+
+			const seed = pinned.map((item) => ({ ...item, pairedItem: { item: 0 } }));
+			const v2 = await runOnEngineV2(workflow(), { echo: [[seed]] });
+			expect(v2.execution.status).toBe('completed');
+			expect(afterItems(v2.runData)).toEqual(expected);
+			expect(outputsOf(v2.runData, 'AI Agent')).toEqual(outputsOf(v1RunData, 'AI Agent'));
+			expect(outputsOf(v2.runData, 'After')).toEqual(outputsOf(v1RunData, 'After'));
+			const toolSteps = v2.steps.filter((step) => step.nodeId === 'echo');
+			expect(toolSteps.map((step) => step.status)).toEqual(
+				items.flatMap(() => results.map(() => 'completed')),
+			);
+			expect(toolSteps.map((step) => step.iteration).sort()).toEqual(
+				items.flatMap((_, pass) => results.map(() => pass)),
+			);
+			expect(requestedUrls).toEqual([]);
 		},
 	);
 
