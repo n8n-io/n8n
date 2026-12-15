@@ -1,0 +1,21 @@
+packages/nodes-base/nodes/MongoDb/test/MongoDB.test.ts
+  s_e1668aebe0e5d1::t_643e2db8b6f252 697-725
+packages/nodes-base/nodes/MongoDb/MongoDb.node.ts
+  s_e1668aebe0e5d1::t_062668b6e6cb7f 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fba09df5e0b8e35e3f4b83f652979912d392070c",
+  "prompts": {},
+  "sessions": {
+    "s_e1668aebe0e5d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1dda7b0e-0e30-4f5f-a887-59d1f73bd6d9",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Dimitri Lavrenük <dimitri.lavrenuek@n8n.io>"
+    }
+  }
+}
