@@ -20,9 +20,9 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nLink,
+	N8nLoading2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nLoading } from '@n8n/design-system/legacy';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
@@ -215,7 +215,7 @@ function onOpenAutoFocus(event: Event) {
 		@open-auto-focus="onOpenAutoFocus"
 	>
 		<N8nDialogBody :class="$style.body">
-			<N8nLoading v-if="loading" :rows="3" />
+			<N8nLoading2 v-if="loading" :rows="3" />
 			<template v-else>
 				<N8nCallout
 					v-if="draftMoved"

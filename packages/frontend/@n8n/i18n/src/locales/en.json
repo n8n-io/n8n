@@ -3024,7 +3024,6 @@
 	"mcpServers.publish.dialog.ariaDescription": "Name this version of the server and publish it",
 	"mcpServers.publish.dialog.loadError": "Could not load the changes",
 	"mcpServers.publish.dialog.versionName": "Version name",
-	"mcpServers.publish.dialog.versionName.empty": "Enter a version name",
 	"mcpServers.publish.dialog.description": "Description",
 	"mcpServers.publish.dialog.fillIn": "Fill in from the changes",
 	"mcpServers.publish.dialog.submit": "Publish",

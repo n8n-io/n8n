@@ -322,6 +322,16 @@ describe('Changeset of a custom MCP server', () => {
 	});
 });
 
+describe('Publish routes while custom MCP servers are off', () => {
+	it('answers 404 on the changeset and the publish when the flag is off', async () => {
+		const created = await createServer();
+		vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockResolvedValue(undefined);
+
+		await ownerAgent.get(`${serversPath()}/${created.id}/changeset`).expect(404);
+		expect((await publish(created.id, created.draftVersionId)).statusCode).toBe(404);
+	});
+});
+
 describe('Publish scope of custom MCP servers', () => {
 	async function agentWithRole(role: AssignableProjectRole) {
 		const user = await createMember();

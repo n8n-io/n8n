@@ -1761,6 +1761,15 @@ async function changeUrl(change: Record<string, unknown>) {
 }
 
 describe('Custom MCP server URL change', () => {
+	// The workflow of `deleted_tool` is gone, which blocks a publish. These tests publish.
+	beforeEach(async () => {
+		const deleted = (await findMcpServerTools(serverId)).find((t) => t.toolName === 'deleted_tool');
+		await testServer
+			.authAgentFor(member)
+			.delete(`/projects/${project.id}/mcp-servers/${serverId}/tools/${deleted?.key}`)
+			.expect(200);
+	});
+
 	it('answers 404 on the old URL, refuses the old token on the new URL, revokes refresh tokens, and keeps blocks', async () => {
 		const oldSlug = serverSlug;
 		const newSlug = `renamed-${uuidv7().slice(-8)}`;

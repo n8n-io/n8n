@@ -1,12 +1,6 @@
-import {
-	mcpServerSchema,
-	type McpServerChangeset,
-	type McpServerPublishBlocker,
-	type PublishMcpServerDto,
-} from '@n8n/api-types';
+import { mcpServerSchema, type McpServerChangeset, type PublishMcpServerDto } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
-import { ConflictError, UnprocessableRequestError } from '@n8n/errors';
 
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
@@ -17,34 +11,14 @@ import {
 } from '../database/repositories/mcp-server.repository';
 import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerPublishBlockedError } from '../errors/mcp-server-publish-blocked.error';
+import { McpServerPublishStaleError } from '../errors/mcp-server-publish-stale.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { diffCapabilities } from '../utils/mcp-server-changeset';
 import type { McpServerActor } from '../utils/mcp-server-events';
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerToolsService } from './mcp-server-tools.service';
-
-/** The draft moved after the publish dialog loaded it. The error carries the new changeset. */
-class McpServerPublishStaleError extends ConflictError {
-	constructor(changeset: McpServerChangeset) {
-		super(
-			'The draft changed after you opened the publish dialog. Check the changes and publish again.',
-			undefined,
-			{ changeset },
-		);
-	}
-}
-
-/** A workflow or an agent of the draft cannot run. The error carries the blockers. */
-class McpServerPublishBlockedError extends UnprocessableRequestError {
-	constructor(blockers: McpServerPublishBlocker[]) {
-		super(
-			'Publish the workflows and agents of the tools first.',
-			'A published server must not have a tool that cannot run.',
-			{ blockers },
-		);
-	}
-}
 
 /** The changeset of the draft, and the publish of the draft as the next version. */
 @Service()
@@ -98,7 +72,6 @@ export class McpServerPublishService {
 		}
 		if (changeset.blockers.length > 0) throw new McpServerPublishBlockedError(changeset.blockers);
 
-		const dependencies = await this.toolsService.liveDependencies(projectId, dto.draftVersionId);
 		let published;
 		try {
 			published = await this.drafts.publish(
@@ -108,7 +81,12 @@ export class McpServerPublishService {
 					seenDraftVersionId: dto.draftVersionId,
 					userId: actor.userId,
 					label: { labelName: dto.versionName, labelDescription: dto.description || null },
-					dependencies,
+					// The check again under the lock: a workflow or an agent can lose its publish meanwhile.
+					prepare: async () => {
+						const blockers = await this.toolsService.publishBlockers(projectId, dto.draftVersionId);
+						if (blockers.length > 0) throw new McpServerPublishBlockedError(blockers);
+						return await this.toolsService.liveDependencies(projectId, dto.draftVersionId);
+					},
 				},
 				async ({ server, previous, ctx }) => {
 					if (!previous || previous.slug === server.slug) return null;

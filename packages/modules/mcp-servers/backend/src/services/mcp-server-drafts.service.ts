@@ -3,6 +3,7 @@ import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 
 import type { McpServerVersion } from '../database/entities/mcp-server-version.entity';
+import type { McpServerVersionLabel } from '../database/repositories/mcp-server-version.repository';
 import {
 	McpServerRepository,
 	type McpServerRecord,
@@ -36,9 +37,12 @@ export type McpServerDraftPublish = {
 	/** The draft version that the publish dialog showed. A publish refuses a draft that moved since. */
 	seenDraftVersionId: string;
 	userId: string | null;
-	label: { labelName: string; labelDescription: string | null };
-	/** The workflow, agent, and skill versions that are live at the publish. */
-	dependencies: unknown[];
+	label: McpServerVersionLabel;
+	/**
+	 * Runs after the lock and the draft check, before the publish. It throws to stop the publish,
+	 * and returns the workflow, agent, and skill versions that are live, for the publish event.
+	 */
+	prepare: () => Promise<unknown[]>;
 };
 
 export type McpServerDraftPublishResult<T> = {
@@ -131,13 +135,13 @@ export class McpServerDraftsService {
 	/**
 	 * Publishes the draft in one transaction: gives it the next number and the label, points the
 	 * server URL to it, and writes the event `published`. A publish with a stale
-	 * `seenDraftVersionId` answers 409. `apply` runs in the same transaction, after the publish.
+	 * `seenDraftVersionId` answers 409. `onPublished` runs in the same transaction, after the publish.
 	 */
 	async publish<T = undefined>(
 		projectId: string,
 		serverId: string,
-		{ seenDraftVersionId, userId, label, dependencies }: McpServerDraftPublish,
-		apply?: (published: {
+		{ seenDraftVersionId, userId, label, prepare }: McpServerDraftPublish,
+		onPublished?: (published: {
 			server: McpServerRecord;
 			previous: McpServerRecord | null;
 			ctx: OperationContext;
@@ -154,6 +158,7 @@ export class McpServerDraftsService {
 				throw new BadRequestError('The draft has no changes to publish.');
 			}
 			const previous = await this.servers.findPublishedInProject(projectId, serverId, ctx);
+			const dependencies = await prepare();
 
 			const versionNumber = await this.versions.assignNextNumber(serverId, version.id, ctx);
 			await this.versions.setLabel(serverId, version.id, label, ctx);
@@ -163,7 +168,7 @@ export class McpServerDraftsService {
 				ctx,
 			);
 			const server = await this.read(projectId, serverId, ctx);
-			const result = apply ? await apply({ server, previous, ctx }) : (undefined as T);
+			const result = onPublished ? await onPublished({ server, previous, ctx }) : (undefined as T);
 			return { server, previous, versionNumber, result };
 		});
 	}
