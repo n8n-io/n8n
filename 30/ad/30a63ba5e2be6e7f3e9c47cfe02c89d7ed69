@@ -1,0 +1,16 @@
+.github/scripts/docker/node-source-manifests.test.mjs
+  h_52a137d26d774c 149-170,177-178
+docker/images/node-pc/Dockerfile
+  h_52a137d26d774c 40-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30ad30a63ba5e2be6e7f3e9c47cfe02c89d7ed69",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

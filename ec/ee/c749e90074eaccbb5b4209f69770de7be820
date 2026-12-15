@@ -1,0 +1,75 @@
+packages/cli/src/modules/n8n-packages/entities/credential/credential-conflict-policy.ts
+  s_664fd464efa02a::t_e48fa00776145e 197-198,202-204,206-211
+packages/@n8n/api-types/src/dto/promotions/promotion-operations.dto.ts
+  s_664fd464efa02a::t_e48fa00776145e 189-192
+packages/cli/src/modules/n8n-packages/entities/credential/credential-export-policy.ts
+  s_664fd464efa02a::t_e48fa00776145e 58-62
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_664fd464efa02a::t_e48fa00776145e 24,42,86,88-95,98,102-104,108-203
+packages/cli/src/modules/promotions.ee/__tests__/promotion-credential-selection.service.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 29-45
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 2487-2521,4240-4273
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  ai_agent 39-45
+packages/cli/src/modules/n8n-packages/__tests__/import-package-selection.integration.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 11,19,31,42-43,799-932
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.credentials.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 97,100-128
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_664fd464efa02a::t_e48fa00776145e 68-69,73-76,82-85,524-547,563
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_664fd464efa02a::t_e48fa00776145e 64-72
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-gates.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 205-218
+packages/cli/src/modules/n8n-packages/engine/import-orchestrator.ts
+  s_664fd464efa02a::t_e48fa00776145e 671-679,764-772
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_664fd464efa02a::t_e48fa00776145e 39,949,952,967-983,1018,1122,1911,1914-1918
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
+  ai_agent 95
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 204,218,3222-3280,3303,3522,3581
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_664fd464efa02a::t_e48fa00776145e 379-380
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.credentials.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 1-81
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_664fd464efa02a::t_e48fa00776145e 95-98,346-349
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_664fd464efa02a::t_e48fa00776145e 101-108,110,116,174-175
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 96,865,1255-1435
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_664fd464efa02a::t_e48fa00776145e 50,149,169,175,199,413,415-416,429-430,472,487-490
+packages/cli/src/modules/n8n-packages/engine/import-gates.ts
+  s_664fd464efa02a::t_e48fa00776145e 180-181,186-188
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_664fd464efa02a::t_e48fa00776145e 8,176-181,221,426,475,539-569
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-conflict-policy.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 407-430
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyProjectSelection.generated.yml
+  ai_agent 40-46
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionMissingDependency.generated.yml
+  ai_agent 96
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_664fd464efa02a::t_e48fa00776145e 45,323-325,327,331,474
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 128-131,153-156,196-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "eceec749e90074eaccbb5b4209f69770de7be820",
+  "prompts": {},
+  "sessions": {
+    "s_664fd464efa02a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee5f7d67-648a-442a-b5b1-3de057d84bd1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

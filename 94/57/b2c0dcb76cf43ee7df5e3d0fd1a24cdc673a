@@ -1,0 +1,29 @@
+packages/@n8n/expression-runtime/src/bridge/__tests__/view-bytes.test.ts
+  s_f36837ca9ec2dc::t_cf8ed4b242a6d6 88,92
+  s_f36837ca9ec2dc::t_26e371bfdd1bb4 124-125
+  s_f36837ca9ec2dc::t_688638289cd679 81-83,87,89-91,93-123
+packages/@n8n/expression-runtime/src/bridge/view-bytes.ts
+  s_f36837ca9ec2dc::t_678976da55e35b 169-177
+  s_f36837ca9ec2dc::t_65b3e6cd47eee0 5-18,79-84,156,159,162,190-192,204-205,248,251,254
+  s_f36837ca9ec2dc::t_5171f3f9014e74 168
+  s_f36837ca9ec2dc::t_e988729a00596c 107-114,116-123,125-136,138-155,157,160,163-165,178-189,193-203,206-220,231,235,237-238,242,245-247,255,278-284,287-290,296
+  s_f36837ca9ec2dc::t_719a316e310c76 309
+  s_f36837ca9ec2dc::t_08e2b1baea69bf 234
+  s_f36837ca9ec2dc::t_b65da9ad165b71 226-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9457b2c0dcb76cf43ee7df5e3d0fd1a24cdc673a",
+  "prompts": {},
+  "sessions": {
+    "s_f36837ca9ec2dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91881129-4a14-4621-9ad8-a125e707b477",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

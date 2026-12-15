@@ -1,0 +1,14 @@
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/replies.ts
+  h_8a472ace01776f 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd2aaeaae3c10346bd8fa0899fd076d1bb6b1d29",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_f8b427917eda26 63-72,947,8532-8629
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_f8b427917eda26 6,1196-1213,3216-3220,3723-3730,3735,3749,3793,3860-3861,4214-4220,4239-4246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0bfa1f48340baca7034efe8273eed0580f28b31e",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

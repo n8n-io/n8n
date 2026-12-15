@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-slack-node.test.ts
+  h_8a472ace01776f 125
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 27-32,86-92
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 10,40-93,98-100,157,175-183,306-320,324-326,330,337,348,365-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7605fe6bb92ef61a7520a2228c7c55539d6a79f3",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

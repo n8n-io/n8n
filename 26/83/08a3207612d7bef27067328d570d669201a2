@@ -1,0 +1,39 @@
+scripts/i18n/README.md
+  s_1a5828a36ffe93::t_6dae565a3e2186 8
+  s_1a5828a36ffe93::t_55510f6bf4d9ae 9
+scripts/i18n/translate-catalog/README.md
+  s_1a5828a36ffe93::t_55510f6bf4d9ae 1-53
+scripts/i18n/translate-catalog/translate-catalog.mjs
+  h_c63dce324dfc7b 6-12
+  s_1a5828a36ffe93::t_55510f6bf4d9ae 1-5,13-256
+scripts/i18n/apply-translations-to-canvas-only-catalog/apply-translations-to-canvas-only-catalog.test.mjs
+  s_1a5828a36ffe93::t_f3217a24741ec7 1-101
+scripts/i18n/apply-translations-to-canvas-only-catalog/apply-translations-to-canvas-only-catalog.mjs
+  s_1a5828a36ffe93::t_8bf6d181d02bd2 1-81
+scripts/i18n/translate-catalog/translate-catalog.test.mjs
+  s_1a5828a36ffe93::t_55510f6bf4d9ae 1-202
+scripts/i18n/apply-translations-to-canvas-only-catalog/README.md
+  s_1a5828a36ffe93::t_aeb08992fe1b1e 34,37
+  s_1a5828a36ffe93::t_c8c3b560b97217 1-33,35-36,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "268308a3207612d7bef27067328d570d669201a2",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_1a5828a36ffe93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "24fa9e3f-f17f-4fa7-bfcc-739b69343bb5",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

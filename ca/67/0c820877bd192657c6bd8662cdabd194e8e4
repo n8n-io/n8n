@@ -1,0 +1,33 @@
+packages/@n8n/mcp-apps/tsconfig.json
+  s_04b44238b446aa::t_f80a0c6ea57f35 10,15-28,31-37
+packages/frontend/@n8n/chat/tsconfig.json
+  s_04b44238b446aa::t_4885a9072ce00d 17-30
+packages/frontend/@n8n/composables/tsconfig.json
+  s_04b44238b446aa::t_3b2d11276079bb 7-22
+packages/frontend/@n8n/design-system/tsconfig.json
+  s_04b44238b446aa::t_93f90c9b10e496 12-25
+packages/frontend/@n8n/frontend-module-sdk/tsconfig.json
+  s_04b44238b446aa::t_52ac18986d975e 7,12-25,28-30
+packages/frontend/@n8n/frontend-test-utils/tsconfig.json
+  s_04b44238b446aa::t_fcd92581481b23 18,26-39,44-58
+packages/frontend/@n8n/storybook/tsconfig.app.json
+  s_04b44238b446aa::t_d3564e314bb960 9,18-31,34-35,41-42
+packages/frontend/editor-ui/tsconfig.json
+  s_04b44238b446aa::t_e89e95621b20bb 16,81-94,99-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca670c820877bd192657c6bd8662cdabd194e8e4",
+  "prompts": {},
+  "sessions": {
+    "s_04b44238b446aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be4dce82-2ec2-4214-9efc-f6519047353c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

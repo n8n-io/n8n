@@ -1,0 +1,528 @@
+packages/cli/BREAKING-CHANGES.md
+  h_f8b427917eda26 7-13
+packages/frontend/@n8n/design-system/README.md
+  h_f8b427917eda26 31-35,98,103-104,143-152,191
+packages/frontend/@n8n/design-system/package.json
+  h_f8b427917eda26 21-23
+packages/frontend/@n8n/design-system/scripts/check-declarations.test.ts
+  h_f8b427917eda26 29,43,50
+packages/frontend/@n8n/design-system/scripts/check-declarations.ts
+  h_f8b427917eda26 24
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.vue
+  h_f8b427917eda26 5
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.vue
+  h_f8b427917eda26 4-5,19-20
+packages/frontend/@n8n/design-system/src/components/N8nIconButton/IconButton.vue
+  h_f8b427917eda26 2,7
+packages/frontend/@n8n/design-system/src/components/N8nNavigationDropdown/NavigationDropdown.vue
+  h_f8b427917eda26 2
+packages/frontend/@n8n/design-system/src/components/N8nToggle/Toggle.vue
+  h_f8b427917eda26 5-6,23-24
+packages/frontend/@n8n/design-system/src/components/N8nTooltip/Tooltip.types.ts
+  h_f8b427917eda26 1
+packages/frontend/@n8n/design-system/src/components/N8nTooltip/Tooltip.vue
+  h_f8b427917eda26 12,26,31-32
+packages/frontend/@n8n/design-system/src/components/index.ts
+  h_f8b427917eda26 1-259
+packages/frontend/@n8n/design-system/src/index.ts
+  h_f8b427917eda26 1-69
+packages/frontend/@n8n/design-system/src/legacy.ts
+  h_f8b427917eda26 1-15
+packages/frontend/@n8n/design-system/vite.config.mts
+  h_f8b427917eda26 150,170-171
+packages/frontend/editor-ui/src/app/components/CollectionWorkflowCard.vue
+  h_f8b427917eda26 2-3
+packages/frontend/editor-ui/src/app/components/WorkflowPreview.vue
+  h_f8b427917eda26 10-11
+packages/frontend/editor-ui/src/app/components/layouts/ResourcesListLayout.vue
+  h_f8b427917eda26 32
+packages/frontend/editor-ui/src/app/components/layouts/ResourcesListLoadingState.vue
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/app/components/layouts/ResourcesListSkeleton.vue
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/app/composables/useMessage.ts
+  h_f8b427917eda26 2,7-8
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  h_f8b427917eda26 126
+packages/frontend/editor-ui/src/experiments/openWorkflowInAssistant/components/DefaultEditorSetting.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentApprovalSelector.test.ts
+  h_f8b427917eda26 15-19
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  h_f8b427917eda26 102-107
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelApprovalSetting.test.ts
+  h_f8b427917eda26 14-33
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCredentialSelect.test.ts
+  h_f8b427917eda26 21-27
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentGuardrailModal.test.ts
+  h_f8b427917eda26 84,86,137-144
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentPublishTimeline.test.ts
+  h_f8b427917eda26 27-29
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolConfigMcpApprovalSetting.test.ts
+  h_f8b427917eda26 25-36
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentVersionList.test.ts
+  h_f8b427917eda26 22-25
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentWorkflowPicker.test.ts
+  h_f8b427917eda26 57-58,99-105
+packages/frontend/editor-ui/src/features/agents/__tests__/N8nChatActionCard.test.ts
+  h_f8b427917eda26 5-6
+packages/frontend/editor-ui/src/features/agents/__tests__/WorkflowToolConfigContent.test.ts
+  h_f8b427917eda26 40-41
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentChannelSlackSetupKindSelector.vue
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentChannelSlackSetupView.vue
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/features/agents/channels/teams/AgentChannelTeamsManagedSetup.vue
+  h_f8b427917eda26 19
+packages/frontend/editor-ui/src/features/agents/channels/teams/AgentChannelTeamsSetupKindSelector.vue
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/features/agents/channels/teams/AgentChannelTeamsSetupView.vue
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/features/agents/channels/webhook/AgentChannelWebhookAuth.vue
+  h_f8b427917eda26 7-8
+packages/frontend/editor-ui/src/features/agents/channels/webhook/AgentChannelWebhookSetup.test.ts
+  h_f8b427917eda26 24-31
+packages/frontend/editor-ui/src/features/agents/components/AgentAdvancedPanel.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/agents/components/AgentApprovalSelector.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelCard.vue
+  h_f8b427917eda26 12
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelSlackManagedSetup.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/agents/components/AgentEvalCasesCard.vue
+  h_f8b427917eda26 9-10
+packages/frontend/editor-ui/src/features/agents/components/AgentEvalsSection.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailModal.vue
+  h_f8b427917eda26 22
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillModal.vue
+  h_f8b427917eda26 39
+packages/frontend/editor-ui/src/features/agents/components/AgentTaskForm.vue
+  h_f8b427917eda26 17
+packages/frontend/editor-ui/src/features/agents/components/AgentTelegramAccessSettingsForm.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/agents/components/AgentWorkflowPicker.vue
+  h_f8b427917eda26 9-10
+packages/frontend/editor-ui/src/features/agents/components/AgentsSandboxSettings.vue
+  h_f8b427917eda26 11
+packages/frontend/editor-ui/src/features/agents/components/VersionHistory/AgentPublishTimeline.vue
+  h_f8b427917eda26 6-7
+packages/frontend/editor-ui/src/features/agents/components/VersionHistory/AgentVersionList.vue
+  h_f8b427917eda26 5-6
+packages/frontend/editor-ui/src/features/agents/components/WorkflowToolConfigContent.vue
+  h_f8b427917eda26 14
+packages/frontend/editor-ui/src/features/agents/components/interactive/N8nChatActionCard.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/agents/views/SettingsAgentsView.vue
+  h_f8b427917eda26 13
+packages/frontend/editor-ui/src/features/ai/chatHub/ChatHubSemanticSearchSettings.vue
+  h_f8b427917eda26 13-14
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatHubGreetings.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatHubProvidersTable.vue
+  h_f8b427917eda26 4,13
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/AddExecutionToDataset/AddExecutionToDatasetModal.vue
+  h_f8b427917eda26 20
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/Compare/WorkflowDiffTab.vue
+  h_f8b427917eda26 2-3
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/ListRuns/MetricsChart.vue
+  h_f8b427917eda26 8
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/SetupCollectionWizard/DatasetPicker.vue
+  h_f8b427917eda26 2-3
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/SetupCollectionWizard/SetupCollectionWizard.vue
+  h_f8b427917eda26 13
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/Tests/SuiteConfig.vue
+  h_f8b427917eda26 6-7
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/TestRunDetailView.vue
+  h_f8b427917eda26 12-13
+packages/frontend/editor-ui/src/features/ai/gateway/views/SettingsAiGatewayView.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue
+  h_f8b427917eda26 11
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiPreviewTabBar.vue
+  h_f8b427917eda26 9
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/PreferenceEditModal.vue
+  h_f8b427917eda26 17
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue
+  h_f8b427917eda26 5-6
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.vue
+  h_f8b427917eda26 26
+packages/frontend/editor-ui/src/features/ai/instanceAi/views/SettingsInstanceAiView.vue
+  h_f8b427917eda26 21
+packages/frontend/editor-ui/src/features/ai/shared/components/ChannelSetupCard.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectExternalSecrets.test.ts
+  h_f8b427917eda26 32,67-73
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectExternalSecrets.vue
+  h_f8b427917eda26 22-23
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectMembersTable.test.ts
+  h_f8b427917eda26 5,11,61-67
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectMembersTable.vue
+  h_f8b427917eda26 2-4
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectSharing.vue
+  h_f8b427917eda26 14-15
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectWorkerPoolsSection.vue
+  h_f8b427917eda26 2-3
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.vue
+  h_f8b427917eda26 29
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectVariables.vue
+  h_f8b427917eda26 32
+packages/frontend/editor-ui/src/features/core/auth/components/MfaSetupModal.vue
+  h_f8b427917eda26 30
+packages/frontend/editor-ui/src/features/core/dataTable/DataTableDetailsView.vue
+  h_f8b427917eda26 22-23
+packages/frontend/editor-ui/src/features/core/dataTable/components/AddDataTableModal.vue
+  h_f8b427917eda26 32
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/AddColumnButton.vue
+  h_f8b427917eda26 24
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderDropdown.test.ts
+  h_f8b427917eda26 10-14
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderDropdown.vue
+  h_f8b427917eda26 8-9
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialOptionsInput.vue
+  h_f8b427917eda26 2-3
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialTypeSelector.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/credentials/components/CredentialPicker/CredentialsDropdown.test.ts
+  h_f8b427917eda26 1
+packages/frontend/editor-ui/src/features/credentials/components/CredentialPicker/CredentialsDropdown.vue
+  h_f8b427917eda26 12
+packages/frontend/editor-ui/src/features/credentials/components/CredentialsSelect.test.ts
+  h_f8b427917eda26 28-37
+packages/frontend/editor-ui/src/features/credentials/components/CredentialsSelect.vue
+  h_f8b427917eda26 20-21
+packages/frontend/editor-ui/src/features/credentials/components/CredentialsSelectModal.test.ts
+  h_f8b427917eda26 53-67
+packages/frontend/editor-ui/src/features/credentials/components/CredentialsSelectModal.vue
+  h_f8b427917eda26 23
+packages/frontend/editor-ui/src/features/credentials/components/NodeCredentials.vue
+  h_f8b427917eda26 100
+packages/frontend/editor-ui/src/features/credentials/views/CredentialsView.vue
+  h_f8b427917eda26 47-48
+packages/frontend/editor-ui/src/features/execution/executions/components/ExecutionsFilter.vue
+  h_f8b427917eda26 30
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSidebar.vue
+  h_f8b427917eda26 24-25
+packages/frontend/editor-ui/src/features/execution/logs/components/LogDetailsPanel.vue
+  h_f8b427917eda26 35-36
+packages/frontend/editor-ui/src/features/integrations/secretsProviders.ee/components/SecretsProviderConnectionModal.ee.vue
+  h_f8b427917eda26 34
+packages/frontend/editor-ui/src/features/integrations/secretsProviders.ee/views/SettingsSecretsProviders.ee.vue
+  h_f8b427917eda26 22
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.vue
+  h_f8b427917eda26 58
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPushModal.vue
+  h_f8b427917eda26 69
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/views/SettingsSourceControl.vue
+  h_f8b427917eda26 37
+packages/frontend/editor-ui/src/features/ndv/agents/components/AgentNdvReferencedSummary.vue
+  h_f8b427917eda26 12-13
+packages/frontend/editor-ui/src/features/ndv/panel/components/InputNodeSelect.vue
+  h_f8b427917eda26 12
+packages/frontend/editor-ui/src/features/ndv/parameters/components/AgentSelectorParameterInput/AgentSelectorParameterInput.vue
+  h_f8b427917eda26 31-32
+packages/frontend/editor-ui/src/features/ndv/parameters/components/Collection/CollectionParameterLegacy.vue
+  h_f8b427917eda26 22-23
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/CombinatorSelect.vue
+  h_f8b427917eda26 5
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FixedCollection/FixedCollectionParameterLegacy.vue
+  h_f8b427917eda26 23-24
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.vue
+  h_f8b427917eda26 128
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/ResourceLocator.vue
+  h_f8b427917eda26 70-71
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/ResourceLocatorDropdown.vue
+  h_f8b427917eda26 4-5
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceMapper/MappingModeSelect.vue
+  h_f8b427917eda26 6-7
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceMapper/MatchingColumnsSelect.vue
+  h_f8b427917eda26 12-13
+packages/frontend/editor-ui/src/features/ndv/parameters/components/WorkflowSelectorParameterInput/WorkflowSelectorParameterInput.vue
+  h_f8b427917eda26 36-37
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunData.vue
+  h_f8b427917eda26 107
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataPaginationBar.vue
+  h_f8b427917eda26 4-5
+packages/frontend/editor-ui/src/features/resolvers/components/CredentialResolverEditModal.vue
+  h_f8b427917eda26 16
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/CommunityPackageCard.vue
+  h_f8b427917eda26 26
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/NodesInWorkflowTable.vue
+  h_f8b427917eda26 3,12-13
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionModal.vue
+  h_f8b427917eda26 20
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionsTable.vue
+  h_f8b427917eda26 5-8
+packages/frontend/editor-ui/src/features/settings/context/components/PreferenceModal.vue
+  h_f8b427917eda26 18
+packages/frontend/editor-ui/src/features/settings/context/components/PreferencesTable.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/settings/context/components/SkillsTable.vue
+  h_f8b427917eda26 19-21
+packages/frontend/editor-ui/src/features/settings/context/context.constants.ts
+  h_f8b427917eda26 2
+packages/frontend/editor-ui/src/features/settings/context/context.utils.ts
+  h_f8b427917eda26 7
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsPreferencesView.vue
+  h_f8b427917eda26 24
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  h_f8b427917eda26 56-58
+packages/frontend/editor-ui/src/features/settings/encryption-keys/views/SettingsEncryptionKeys.vue
+  h_f8b427917eda26 17-18
+packages/frontend/editor-ui/src/features/settings/environments.ee/components/VariableModal.vue
+  h_f8b427917eda26 17
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.test.ts
+  h_f8b427917eda26 7
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.vue
+  h_f8b427917eda26 27-29
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRules.vue
+  h_f8b427917eda26 15
+packages/frontend/editor-ui/src/features/settings/migrationReport/components/WorkflowFiltersPopover.vue
+  h_f8b427917eda26 11
+packages/frontend/editor-ui/src/features/settings/security/ReviewPolicyProjectsTable.vue
+  h_f8b427917eda26 3-6
+packages/frontend/editor-ui/src/features/settings/security/WorkflowReviewInstanceSettingsView.vue
+  h_f8b427917eda26 16-17
+packages/frontend/editor-ui/src/features/settings/sso/components/OidcSettingsForm.vue
+  h_f8b427917eda26 7-8
+packages/frontend/editor-ui/src/features/settings/sso/components/SamlSettingsForm.vue
+  h_f8b427917eda26 7-8
+packages/frontend/editor-ui/src/features/settings/sso/components/ScimProvisioningSection.vue
+  h_f8b427917eda26 12
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/RuleRow.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/UserRoleProvisioningDropdown.vue
+  h_f8b427917eda26 4-5
+packages/frontend/editor-ui/src/features/settings/sso/views/SettingsSso.vue
+  h_f8b427917eda26 21
+packages/frontend/editor-ui/src/features/settings/users/components/SettingsUsersTable.test.ts
+  h_f8b427917eda26 49
+packages/frontend/editor-ui/src/features/settings/users/components/SettingsUsersTable.vue
+  h_f8b427917eda26 5,14-15
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.vue
+  h_f8b427917eda26 11
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/ActionItem.vue
+  h_f8b427917eda26 13
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/AgentItem.vue
+  h_f8b427917eda26 5-6
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/LinkItem.vue
+  h_f8b427917eda26 4-5
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/NodeItem.vue
+  h_f8b427917eda26 35-36
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/OpenTemplateItem.vue
+  h_f8b427917eda26 4-5
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/SubcategoryItem.vue
+  h_f8b427917eda26 8-9
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/ViewItem.vue
+  h_f8b427917eda26 4-5
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Modes/AgentsMode.vue
+  h_f8b427917eda26 27-28
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Renderers/ItemsRenderer.vue
+  h_f8b427917eda26 20
+packages/frontend/editor-ui/src/features/shared/promotions/useEnvironmentsVersionSwitch.test.ts
+  h_f8b427917eda26 23-24
+packages/frontend/editor-ui/src/features/shared/promotions/useEnvironmentsVersionSwitch.ts
+  h_f8b427917eda26 2-3
+packages/frontend/editor-ui/src/features/shared/tags/components/TagsDropdown.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/shared/toolsConnection/McpToolPermissionsEditor.vue
+  h_f8b427917eda26 3-4
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/RedactionMembersModal.vue
+  h_f8b427917eda26 12
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.vue
+  h_f8b427917eda26 36
+packages/frontend/editor-ui/src/features/workflows/templates/components/TemplateCard.vue
+  h_f8b427917eda26 9-10
+packages/frontend/editor-ui/src/features/workflows/templates/components/TemplateDetails.vue
+  h_f8b427917eda26 20-21
+packages/frontend/editor-ui/src/features/workflows/templates/components/TemplateFilters.vue
+  h_f8b427917eda26 6-7
+packages/frontend/editor-ui/src/features/workflows/templates/views/SetupWorkflowFromTemplateView.vue
+  h_f8b427917eda26 11-12
+packages/frontend/editor-ui/src/features/workflows/templates/views/TemplatesCollectionView.vue
+  h_f8b427917eda26 18-19
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryList.vue
+  h_f8b427917eda26 14-15
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryVersionSelect.test.ts
+  h_f8b427917eda26 17-18
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryVersionSelect.vue
+  h_f8b427917eda26 4
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowPublishTimelineContent.vue
+  h_f8b427917eda26 6-7
+packages/modules/api-keys/frontend/src/apiKeys.store.ts
+  h_f8b427917eda26 15
+packages/modules/api-keys/frontend/src/components/ApiKeyCreateOrEditModal.vue
+  h_f8b427917eda26 33
+packages/modules/api-keys/frontend/src/components/ApiKeyTable.vue
+  h_f8b427917eda26 6-9
+packages/modules/apps/frontend/src/components/AppActions.test.ts
+  h_f8b427917eda26 15
+packages/modules/apps/frontend/src/components/AppActions.vue
+  h_f8b427917eda26 4-5
+packages/modules/apps/frontend/src/components/AppPreview.vue
+  h_f8b427917eda26 23
+packages/modules/apps/frontend/src/components/AppPublishButton.test.ts
+  h_f8b427917eda26 20
+packages/modules/apps/frontend/src/components/AppPublishButton.vue
+  h_f8b427917eda26 11
+packages/modules/apps/frontend/src/components/AppView.vue
+  h_f8b427917eda26 6-7
+packages/modules/apps/frontend/src/components/configure/AppConfigureGeneral.test.ts
+  h_f8b427917eda26 16
+packages/modules/apps/frontend/src/components/configure/AppConfigureGeneral.vue
+  h_f8b427917eda26 16
+packages/modules/apps/frontend/src/components/publish/AppPublishResources.vue
+  h_f8b427917eda26 3-4
+packages/modules/apps/frontend/src/components/versions/AppVersionsPanel.vue
+  h_f8b427917eda26 13
+packages/modules/engine-v2/frontend/src/confirmEngineV2Switch.test.ts
+  h_f8b427917eda26 1,7
+packages/modules/engine-v2/frontend/src/confirmEngineV2Switch.ts
+  h_f8b427917eda26 1
+packages/modules/inbox/frontend/src/components/InboxEmptyState.vue
+  h_f8b427917eda26 2-3
+packages/modules/inbox/frontend/src/components/InboxList.vue
+  h_f8b427917eda26 3-4
+packages/modules/inbox/frontend/src/components/InboxListSection.vue
+  h_f8b427917eda26 3-4
+packages/modules/inbox/frontend/src/reviews/WorkflowReviewDetail.vue
+  h_f8b427917eda26 4-5
+packages/modules/inbox/frontend/src/reviews/components/WorkflowReviewActivityFeed.vue
+  h_f8b427917eda26 2-3
+packages/modules/inbox/frontend/src/self-healing/SelfHealingResultDetail.vue
+  h_f8b427917eda26 9-10
+packages/modules/insights/frontend/src/components/InsightsDashboard.test.ts
+  h_f8b427917eda26 88-94
+packages/modules/insights/frontend/src/components/tables/InsightsTableWorkflows.test.ts
+  h_f8b427917eda26 19
+packages/modules/insights/frontend/src/components/tables/InsightsTableWorkflows.vue
+  h_f8b427917eda26 4-6
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationCard.vue
+  h_f8b427917eda26 12-13
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModal.vue
+  h_f8b427917eda26 66
+packages/modules/log-streaming.ee/frontend/src/logStreaming.constants.ts
+  h_f8b427917eda26 1
+packages/modules/mcp-servers/frontend/src/components/McpServerConnectionsTab.vue
+  h_f8b427917eda26 18
+packages/modules/mcp-servers/frontend/src/components/McpServerContentsTab.vue
+  h_f8b427917eda26 13-14
+packages/modules/mcp-servers/frontend/src/components/McpServerToolInputsSection.vue
+  h_f8b427917eda26 20
+packages/modules/mcp-servers/frontend/src/components/McpServerWorkflowToolContent.vue
+  h_f8b427917eda26 10-11
+packages/modules/mcp-servers/frontend/src/views/McpServerView.vue
+  h_f8b427917eda26 18
+packages/modules/mcp/frontend/src/SettingsMCPAgentsView.vue
+  h_f8b427917eda26 11
+packages/modules/mcp/frontend/src/SettingsMCPWorkflowsView.vue
+  h_f8b427917eda26 12
+packages/modules/mcp/frontend/src/components/ConnectionParameter.vue
+  h_f8b427917eda26 4-5
+packages/modules/mcp/frontend/src/components/MCPAgentsSelect.vue
+  h_f8b427917eda26 4-5
+packages/modules/mcp/frontend/src/components/MCPWorkflowsSelect.vue
+  h_f8b427917eda26 4
+packages/modules/mcp/frontend/src/components/McpAccessTokenTab.vue
+  h_f8b427917eda26 7-8
+packages/modules/mcp/frontend/src/components/tabs/AgentsTable.vue
+  h_f8b427917eda26 5-6,14
+packages/modules/mcp/frontend/src/components/tabs/OAuthClientsFilters.vue
+  h_f8b427917eda26 14
+packages/modules/mcp/frontend/src/components/tabs/OAuthClientsTable.vue
+  h_f8b427917eda26 5-8
+packages/modules/mcp/frontend/src/components/tabs/WorkflowsTable.vue
+  h_f8b427917eda26 5-6,16
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.vue
+  h_f8b427917eda26 23
+packages/modules/promotions/frontend/src/components/PromotionGitHostSelect.vue
+  h_f8b427917eda26 3-4
+packages/modules/promotions/frontend/src/components/PromotionProviderDialog.vue
+  h_f8b427917eda26 18
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.vue
+  h_f8b427917eda26 11
+packages/modules/promotions/frontend/src/components/review/PromotionReviewChanges.vue
+  h_f8b427917eda26 3-4
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.test.ts
+  h_f8b427917eda26 17-18
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.ts
+  h_f8b427917eda26 2
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  h_f8b427917eda26 44-45
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  h_f8b427917eda26 24
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  h_f8b427917eda26 87-88
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  h_f8b427917eda26 17
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  h_f8b427917eda26 49-50
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  h_f8b427917eda26 25
+packages/modules/roles/frontend/src/composables/useRoleDeletion.test.ts
+  h_f8b427917eda26 21
+packages/modules/roles/frontend/src/composables/useRoleDeletion.ts
+  h_f8b427917eda26 1
+packages/modules/roles/frontend/src/instance/InstanceRoleAssignmentsTab.vue
+  h_f8b427917eda26 5-6
+packages/modules/roles/frontend/src/instance/InstanceRoleView.test.ts
+  h_f8b427917eda26 26
+packages/modules/roles/frontend/src/instance/InstanceRoleView.vue
+  h_f8b427917eda26 2-3
+packages/modules/roles/frontend/src/instance/InstanceRolesView.test.ts
+  h_f8b427917eda26 23
+packages/modules/roles/frontend/src/instance/components/DeleteInstanceRoleModal.vue
+  h_f8b427917eda26 13
+packages/modules/roles/frontend/src/instance/components/ScopeGroupSelector.vue
+  h_f8b427917eda26 2-3
+packages/modules/roles/frontend/src/project/ProjectRoleView.vue
+  h_f8b427917eda26 10
+packages/modules/roles/frontend/src/project/ProjectRolesView.test.ts
+  h_f8b427917eda26 38
+packages/modules/roles/frontend/src/project/ProjectRolesView.vue
+  h_f8b427917eda26 2
+packages/modules/roles/frontend/src/project/RoleAssignmentsTab.vue
+  h_f8b427917eda26 4-5
+packages/modules/roles/frontend/src/project/RoleProjectMembersModal.vue
+  h_f8b427917eda26 14
+packages/modules/roles/frontend/src/roles.constants.ts
+  h_f8b427917eda26 1
+packages/modules/self-healing/frontend/src/components/ProjectSelfHealingSection.test.ts
+  h_f8b427917eda26 14-15
+packages/modules/self-healing/frontend/src/components/ProjectSelfHealingSection.vue
+  h_f8b427917eda26 14-17,20
+packages/modules/self-healing/frontend/src/views/SelfHealingConfigView.test.ts
+  h_f8b427917eda26 26-27
+packages/modules/self-healing/frontend/src/views/SelfHealingConfigView.vue
+  h_f8b427917eda26 22
+packages/modules/type-availability-policies/frontend/src/components/ContactAdminModal.vue
+  h_f8b427917eda26 10
+packages/modules/type-availability-policies/frontend/src/instance-policy/InstancePolicyTable.vue
+  h_f8b427917eda26 17
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/TypeAccessSelect.test.ts
+  h_f8b427917eda26 8
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/TypeAccessSelect.vue
+  h_f8b427917eda26 3-4
+packages/modules/type-availability-policies/frontend/src/policies-landing/AddProjectPolicyDialog.test.ts
+  h_f8b427917eda26 22
+packages/modules/type-availability-policies/frontend/src/policies-landing/AddProjectPolicyDialog.vue
+  h_f8b427917eda26 13
+packages/modules/type-availability-policies/frontend/src/policies-landing/PoliciesLandingView.test.ts
+  h_f8b427917eda26 40
+packages/modules/type-availability-policies/frontend/src/project-policy/ProjectPolicyView.test.ts
+  h_f8b427917eda26 52
+packages/modules/type-availability-policies/frontend/src/project-policy/ProjectPolicyView.vue
+  h_f8b427917eda26 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc3d2bf34ae9e232516a56528eaf4f62c96a0efd",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/WorkflowToolConfigContent.test.ts
+  h_f8b427917eda26 505,508,527-529,544,555
+packages/frontend/editor-ui/src/features/agents/components/WorkflowToolConfigContent.vue
+  h_f8b427917eda26 451,462-463,466
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c5023966ba78326300ac574014c4441a6686143",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/@n8n/code-runtime-js/esbuild.config.mts
+  s_ddf912a0c3cba6::t_0c11778c3076b7 33-37,67-69
+  s_ddf912a0c3cba6::t_c3b0e8e8320c5f 6,23-32,38-66,70-76,78-80,88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "25a47fa557b655ea353e162a7ce0f88f71476f42",
+  "prompts": {},
+  "sessions": {
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

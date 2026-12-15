@@ -1,0 +1,14 @@
+.github/scripts/determine-version-info.test.mjs
+  h_52a137d26d774c 107,124,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60cb890249a2ab6584e66338efc7ce9b38a2e26a",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

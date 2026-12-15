@@ -1,0 +1,18 @@
+packages/packaging/README.md
+  h_52a137d26d774c 30-31,34,37-43
+packages/packaging/package.json
+  h_52a137d26d774c 7
+packages/packaging/recipes/assistant/preview.mjs
+  h_52a137d26d774c 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "262ad531df077c144364498d7423acdfee083e01",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

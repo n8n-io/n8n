@@ -1,0 +1,18 @@
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 1619-1627,1632-1635
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  h_8a472ace01776f 175,177,185-190,200-298
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  h_8a472ace01776f 25,86-87,92,101,272-274,281-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f41ce1d35f69dcaf0330e40f73c05c24481bf72e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

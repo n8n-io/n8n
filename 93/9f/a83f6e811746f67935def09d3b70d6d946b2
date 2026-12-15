@@ -1,0 +1,19 @@
+.agents/skills/contract-probe/SKILL.md
+  s_679c931967e81c::t_b6c682c7cb39b5 64-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "939fa83f6e811746f67935def09d3b70d6d946b2",
+  "prompts": {},
+  "sessions": {
+    "s_679c931967e81c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "41b63b4e-aa01-4811-956d-9cd2611e24e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

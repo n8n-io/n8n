@@ -1,0 +1,38 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 313-316
+.github/workflows/release-build-volume-reusable.yml
+  h_52a137d26d774c 12-14,27,47,52,58
+.github/workflows/release-preview-assistant-volume.yml
+  h_52a137d26d774c 2,11-15,94
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 129,139-150,165,176-187
+packages/packaging/README.md
+  h_52a137d26d774c 11-12,14,31,35,47-54,70,73-75
+packages/packaging/cli.mjs
+  h_52a137d26d774c 11,19,22-24,29
+packages/packaging/pack-volume.mjs
+  h_52a137d26d774c 83-87,102,109
+packages/packaging/pack-volume.test.mjs
+  h_52a137d26d774c 29-44
+packages/packaging/recipes/assistant/Dockerfile
+  h_52a137d26d774c 1
+packages/packaging/recipes/assistant/index.mjs
+  h_52a137d26d774c 8,13,22-23,25,30,38,41-43,47-48,55
+packages/packaging/recipes/assistant/manifest.test.mjs
+  h_52a137d26d774c 1-49
+packages/packaging/recipes/assistant/preview.mjs
+  h_52a137d26d774c 12,19,51-52
+packages/packaging/recipes/assistant/stage-input.mjs
+  h_52a137d26d774c 2,6,11,17-19,24-26,33-43,45,48-49,54,56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f1bb62a630688838830ecf83cde9efa83ad1d3e",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

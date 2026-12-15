@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym.test.ts
+  h_8a472ace01776f 2-3,83-115
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 3,117-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "267d0cf7327e8877ed0d183b01f262ad5d0247b5",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

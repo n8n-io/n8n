@@ -1,0 +1,19 @@
+packages/@n8n/expression-runtime/src/__tests__/integration.test.ts
+  s_dcd4fe39310ac6::t_d08080ed097309 1860-1884
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5d00b34056b5798da791d3f272e2b62f9b5d92a1",
+  "prompts": {},
+  "sessions": {
+    "s_dcd4fe39310ac6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a098d5e1-8c0e-4e22-b80e-01addd725723",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

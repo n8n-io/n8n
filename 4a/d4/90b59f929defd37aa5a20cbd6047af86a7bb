@@ -1,0 +1,27 @@
+packages/@n8n/code-runtime-js/src/task-data.ts
+  s_8dfd950a513d7a::t_34b671fd6330e4 48
+packages/@n8n/code-task-contract/src/task-input.ts
+  s_8dfd950a513d7a::t_cbb52e86fdc74e 92
+packages/modules/code-sandbox/backend/src/scope-client.ts
+  s_8dfd950a513d7a::t_f3fcb477936d72 92
+packages/@n8n/code-runtime-js/src/runtime.ts
+  s_8dfd950a513d7a::t_b72bd4acd21a6e 80
+packages/modules/code-sandbox/backend/src/task-result.ts
+  s_8dfd950a513d7a::t_a870ab973cb1d3 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4ad490b59f929defd37aa5a20cbd6047af86a7bb",
+  "prompts": {},
+  "sessions": {
+    "s_8dfd950a513d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30466947-aeff-48e6-9020-0de824f91b19",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

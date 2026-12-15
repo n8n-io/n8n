@@ -1,0 +1,47 @@
+packages/cli/src/modules/skills/database/repositories/skill.repository.ts
+  s_49b08ab387b87a::t_cd49cda05c918e 528-531,533-537
+  s_49b08ab387b87a::t_d19cad779dc96b 527,532
+  s_49b08ab387b87a::t_fea90d9c4d276b 522
+  s_49b08ab387b87a::t_4dcd9999a2ddb4 14,523-526,538-540,563,573,585,595,865-868,884
+packages/cli/src/modules/skills/AGENTS.md
+  s_49b08ab387b87a::t_d19cad779dc96b 92-99
+packages/cli/src/modules/skills/services/skill-access.service.ts
+  s_49b08ab387b87a::t_1768820dbf7845 54,56-60
+packages/cli/src/modules/skills/__tests__/skill-access.service.test.ts
+  s_49b08ab387b87a::t_43866a36b1bd95 95-99
+  s_49b08ab387b87a::t_8535bd67a06e2d 10,90
+packages/cli/src/modules/skills/utils/skill-snapshot-import.ts
+  s_49b08ab387b87a::t_4dcd9999a2ddb4 1-36
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_49b08ab387b87a::t_fea90d9c4d276b 55,76-80,745-760,763-808,812-815,818,823,826-856,861-862,870-871,876,882-887,892,899-903,907,911-914
+  s_49b08ab387b87a::t_e0c8be5fc86490 821-822
+  s_49b08ab387b87a::t_bb5112bbad562f 857-860
+  s_49b08ab387b87a::t_1768820dbf7845 809,816-817,819-820
+  s_49b08ab387b87a::t_d9fae05ef83653 810-811
+  s_49b08ab387b87a::t_cd49cda05c918e 761-762,824-825,863-869,872-875,877-881,888-891,893-898,904-906,908-910
+packages/cli/src/modules/skills/__tests__/integration/skill-snapshot-import.integration.test.ts
+  s_49b08ab387b87a::t_e0c8be5fc86490 15-18,31,58,72,99-102,106-107,111-113,149-151,277
+  s_49b08ab387b87a::t_d19cad779dc96b 186,189,369-371,391-397,406
+  s_49b08ab387b87a::t_bb5112bbad562f 120,307
+  s_49b08ab387b87a::t_10e987c2133001 187-188,398-405,407-412
+  s_49b08ab387b87a::t_0c596f095e2ca7 103-105,108-110
+  s_49b08ab387b87a::t_4ccadb60bd3651 1,9-14,19-30,32-35,39-57,59-71,73-84,88-98,117-119,121-130,133-141,144-146,155-161,165-171,176-185,190-192,198-206,210-223,233-238,242-247,252-254,257-265,273-275,301-306,308-310,319-326,329-343,347-365,413-421,428-432,448-452,462-467
+  s_49b08ab387b87a::t_cd49cda05c918e 36-38,85-87,114-116,131-132,142-143,147-148,152-154,162-164,172-175,193-197,207-209,224-232,239-241,248-251,255-256,266-272,276,278-300,311-318,327-328,344-346,366-368,422-427,433-447,453-461
+  s_49b08ab387b87a::t_d9fae05ef83653 2-8,372-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a73ce072bdb77ebd93c7ebd68a02b9b0629c8be5",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

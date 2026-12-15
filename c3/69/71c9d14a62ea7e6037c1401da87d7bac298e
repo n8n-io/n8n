@@ -1,0 +1,26 @@
+packages/cli/src/modules/promotions.ee/promotion-environment.resolver.ts
+  s_76f9972e6c8960::t_0c77af79436872 70-77
+packages/cli/src/modules/promotions.ee/promotion-commit-message.ts
+  s_76f9972e6c8960::t_0c77af79436872 90-91,96-97
+  ai_agent 92-95
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_76f9972e6c8960::t_0c77af79436872 40-43,258,461
+packages/cli/src/modules/promotions.ee/promotions-git.error.ts
+  s_76f9972e6c8960::t_0c77af79436872 11-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c36971c9d14a62ea7e6037c1401da87d7bac298e",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

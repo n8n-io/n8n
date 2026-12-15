@@ -1,0 +1,19 @@
+packages/frontend/@n8n/i18n/biome.jsonc
+  s_75c9743da6b11e::t_c422249eada47f 3-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b325c3c4a848724d44f6f54afb4a43b406eec458",
+  "prompts": {},
+  "sessions": {
+    "s_75c9743da6b11e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8914c605-e6a8-4deb-9939-63f1c2111d78",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

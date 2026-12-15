@@ -1,0 +1,38 @@
+packages/cli/src/modules/source-control.ee/source-control-import.service.ee.ts
+  s_b82bc8054f9b20::t_d5eaf4c4553b4a 2-10,31,218,2108-2114,2231-2233,2235
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-lifecycle.integration.test.ts
+  s_b82bc8054f9b20::t_d5eaf4c4553b4a 646-648
+packages/cli/test/integration/environments/source-control-import.service.test.ts
+  s_b82bc8054f9b20::t_d5eaf4c4553b4a 2,191
+packages/cli/src/modules/source-control.ee/__tests__/source-control-import.service.ee.test.ts
+  s_b82bc8054f9b20::t_d5eaf4c4553b4a 2-4,40-42,106,165,173,4470-4486
+  s_b82bc8054f9b20::t_3202baccec891c 4487
+packages/modules/apps/backend/src/__tests__/apps.module.test.ts
+  s_b82bc8054f9b20::t_67e0baa0899321 120,124
+packages/modules/apps/backend/src/auth/__tests__/app-grant-revocation.test.ts
+  s_b82bc8054f9b20::t_fe7b2343aa06b3 10,19,31-37,44,53,57,62,64,66,74-90
+packages/modules/apps/backend/src/auth/app-auth.service.ts
+  s_b82bc8054f9b20::t_7746833b6d0fbb 89-96,100-101,113-116,118-121
+packages/modules/apps/backend/src/auth/app-grant-revocation.ts
+  s_b82bc8054f9b20::t_392d73b452b875 9,19,27,30-32,41,51
+packages/modules/apps/backend/src/app.repository.ts
+  s_b82bc8054f9b20::t_c776b8a41ed56e 84-85,88,91
+packages/modules/apps/backend/src/auth/__tests__/app-auth.service.test.ts
+  s_b82bc8054f9b20::t_6f159643ae15c6 356-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1523e366bd9e1efa45775f56bbc4a9f619c5d43b",
+  "prompts": {},
+  "sessions": {
+    "s_b82bc8054f9b20": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "b70bf5f5-ac47-45c9-8a40-6aed97f006a9",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,53 @@
+packages/nodes-base/nodes/MySql/v1/GenericFunctions.ts
+  s_23c269e8d83c31::t_093fef32c13e47 31-33
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_23c269e8d83c31::t_e45ad14e498bd4 153,203,274-356
+  s_23c269e8d83c31::t_4b11e3e51e66f7 170,357-460
+  s_23c269e8d83c31::t_e58d3855eab141 3,22-31
+  s_23c269e8d83c31::t_5bb37b9dfc96c3 57
+  s_23c269e8d83c31::t_7ef3b8106a594e 34,58-60,70,149-152,168-169,171,200-202,204,223-226,461-602
+packages/nodes-base/nodes/MySql/v2/transport/index.ts
+  s_23c269e8d83c31::t_093fef32c13e47 26-28
+packages/nodes-base/nodes/MySql/v1/MySqlV1.node.ts
+  s_23c269e8d83c31::t_5f4d1e9d21fe33 22-27,365-372
+packages/nodes-base/nodes/MySql/test/v1/GenericFunctions.test.ts
+  s_23c269e8d83c31::t_899f54680b2d08 115-116
+  s_23c269e8d83c31::t_5c953d07efc566 5,95-114
+packages/nodes-base/nodes/MySql/test/v2/operations.test.ts
+  s_23c269e8d83c31::t_4b11e3e51e66f7 291-292
+  s_23c269e8d83c31::t_852f0709af0945 33-35,38,63-66,293-295,328,330,1219,1408
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_23c269e8d83c31::t_4b11e3e51e66f7 378-380,478
+  s_23c269e8d83c31::t_fc00eaeef674cf 211-224,226-238,242,245,256,276-277,383,413-426,439,453-457,459-460,462-469,572
+  s_23c269e8d83c31::t_a2e43abd852ee0 225
+  s_23c269e8d83c31::t_21b32e42ae028c 239-241,243-244,246,253-255,381-382,384-412,470-472,476-477,479,484-485,490,499,516,525,527-535,563,565-571,573,586-590,593-594
+packages/nodes-base/nodes/MySql/test/v2/mysql.integration.test.ts
+  s_23c269e8d83c31::t_e3ea331f680f7f 4-5,57-60,197-594
+  s_23c269e8d83c31::t_a2e43abd852ee0 51-54
+  s_23c269e8d83c31::t_6ad44188bda90f 1
+packages/nodes-base/nodes/MySql/test/v2/transport.test.ts
+  s_23c269e8d83c31::t_4a3463a7d4d89f 1,81-85,87,89-106,108,134
+  s_23c269e8d83c31::t_624579be13183c 86,88
+  s_23c269e8d83c31::t_5c8cd16e74fc55 107
+  s_23c269e8d83c31::t_992956c0a5f571 109-133,135-141
+packages/nodes-base/nodes/MySql/test/v1/executeQuery.unreadableQueryText.test.ts
+  s_23c269e8d83c31::t_21f357733d43a0 1-81
+packages/nodes-base/nodes/MySql/test/v2/utils.test.ts
+  s_23c269e8d83c31::t_de03aa94e43c82 1,4,18,526-558
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "54d523bbcde8000b7778adbdfbc0010635efb2d9",
+  "prompts": {},
+  "sessions": {
+    "s_23c269e8d83c31": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8fd26d6-c56c-4189-a912-f0d9b595ef9e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

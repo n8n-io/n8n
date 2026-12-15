@@ -1,0 +1,41 @@
+.agents/skills/promotions-domain-expert/references/rules/promotions.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-53
+.agents/skills/promotions-domain-expert/scripts/case-file.mjs
+  s_c3322936e5c61b::t_6312e7b4715dee 1-137
+.agents/skills/promotions-domain-expert/references/rules/backend.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-40
+.agents/skills/promotions-domain-expert/SKILL.md
+  s_c3322936e5c61b::t_d25f9bff3f244e 1-116
+.agents/skills/promotions-domain-expert/references/rules/checks.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-47
+.agents/skills/promotions-domain-expert/references/rules/general.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-15
+.agents/skills/promotions-domain-expert/references/rules/n8n-packages.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-28
+.agents/skills/promotions-domain-expert/references/rules/testing.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-30
+.agents/skills/promotions-domain-expert/references/rules/workflow-reviews.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-18
+.agents/skills/promotions-domain-expert/references/known-decisions.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-1908
+.agents/skills/promotions-domain-expert/references/rules/frontend.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-20
+.agents/skills/promotions-domain-expert/references/rules/public-api-and-cli.md
+  s_c3322936e5c61b::t_b3f2421e83e1d5 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b71ad4d0bdcf3e5040dd0cfed044cf9c46454891",
+  "prompts": {},
+  "sessions": {
+    "s_c3322936e5c61b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42cc4b5e-41a2-46a4-a775-14a4fd7cf965",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

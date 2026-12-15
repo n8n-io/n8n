@@ -1,0 +1,42 @@
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.test.ts
+  s_bc27ac3adda411::t_ce7706fbba3878 9-10,40-41,43,66-67,99-100,102-107,110-112
+  s_bc27ac3adda411::t_d2113a096a2f7c 16,42,68
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc27ac3adda411::t_a08298c62359a9 12650
+packages/frontend/editor-ui/src/features/settings/context/context.utils.ts
+  s_bc27ac3adda411::t_a08298c62359a9 127-136
+packages/frontend/editor-ui/src/features/settings/context/catalog/README.md
+  s_bc27ac3adda411::t_8407b86ccaaca7 36,45-46
+  s_bc27ac3adda411::t_a08298c62359a9 48-50,53
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.test.ts
+  s_bc27ac3adda411::t_8407b86ccaaca7 98,106
+  s_bc27ac3adda411::t_ce7706fbba3878 20-22,77-79
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.vue
+  s_bc27ac3adda411::t_ce7706fbba3878 19,25,119
+  s_bc27ac3adda411::t_a08298c62359a9 40-44,117-118,120-131,134-135,160
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_bc27ac3adda411::t_ce7706fbba3878 60-66,182-184,1871,1877-1879,1894-1895
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_bc27ac3adda411::t_177627f559dcc9 18,220,519-524,1246-1249,1251
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.vue
+  s_bc27ac3adda411::t_a08298c62359a9 71-73,76,260,268
+  s_bc27ac3adda411::t_ce7706fbba3878 63
+packages/@n8n/api-types/src/skills/skill-catalog.ts
+  s_bc27ac3adda411::t_ab03e55763beec 194,206,217,229,245,252-254,256,264,289,300-302,304,311-313,315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3474c92d99171d4a04fbca8c966caf008951f7fc",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

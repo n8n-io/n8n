@@ -1,0 +1,36 @@
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_56c5abd6496be0::t_bf8f1d0df842c2 277
+  s_56c5abd6496be0::t_81dea3ed10aff6 251-253
+  s_56c5abd6496be0::t_32b58f4bbd3339 215
+  s_56c5abd6496be0::t_08dc61853579ae 390-407
+  s_56c5abd6496be0::t_eb9415a77506af 413
+packages/@n8n/cli/docs/commands/promotions.md
+  s_56c5abd6496be0::t_25b616b8fa06f0 901-904,915,921-922
+  s_56c5abd6496be0::t_2913f48214e699 1026
+  s_56c5abd6496be0::t_be6859f8dc7120 694-697
+  s_56c5abd6496be0::t_c7e8bbdbd95b13 1144
+  s_56c5abd6496be0::t_4f1a488c1da702 1133-1134
+  s_56c5abd6496be0::t_e4cd243e4c583c 1043-1044
+  s_56c5abd6496be0::t_3b0e5e36db5f8d 642-643
+  s_56c5abd6496be0::t_6c065a533d5962 1060-1061
+  s_56c5abd6496be0::t_a9c4795131a356 769-771
+  s_56c5abd6496be0::t_4ffbdbb7df5753 853
+  s_56c5abd6496be0::t_1dedca642b1cbe 674
+  s_56c5abd6496be0::t_1c5be0de9c710e 1108-1109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "50d41f2bc6d381e4d87e0e27cc8e74e4371c2237",
+  "prompts": {},
+  "sessions": {
+    "s_56c5abd6496be0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf65a721-7b17-47cb-8cfe-3fd92f4ce8d4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_1f995208deaec2::t_9ce1dd97052314 1391-1393,1395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f49fc8be5ded0194482539e0268baaa9e37bb218",
+  "prompts": {},
+  "sessions": {
+    "s_1f995208deaec2": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "6c381e3c-fe23-4e22-a50f-b6f366f8f81c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

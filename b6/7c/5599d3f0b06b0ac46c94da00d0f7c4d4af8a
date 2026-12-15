@@ -1,0 +1,19 @@
+.claude/plugins/n8n/README.md
+  s_fdf4dbd3040bae::t_db73351b4ea1e4 81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b67c5599d3f0b06b0ac46c94da00d0f7c4d4af8a",
+  "prompts": {},
+  "sessions": {
+    "s_fdf4dbd3040bae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d52564ce-9cab-4d1c-9230-e0bf5c7e5b56",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
