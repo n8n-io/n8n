@@ -693,7 +693,7 @@ describe('InstanceAiEmptyView', () => {
 			const claim = createDeferredPromise<CloudClaim>();
 			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 			const view = renderDraft();
-			expect(view.getByRole('status')).toHaveTextContent('Opening your prompt…');
+			expect(view.getByRole('status')).toHaveTextContent('Loading Assistant…');
 			const input = view.getByRole('textbox', { hidden: true });
 			expect(input).not.toBeVisible();
 			await userEvent.keyboard('x');
@@ -728,7 +728,7 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 			const first = renderDraft();
 			await flushPromises();
-			expect(first.getByRole('status')).toHaveTextContent('Opening your prompt…');
+			expect(first.getByRole('status')).toHaveTextContent('Loading Assistant…');
 			expect(first.getByRole('textbox', { hidden: true })).not.toBeVisible();
 			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
 			expect(eventPayloads(acceptedEvent)).toEqual([]);
@@ -1107,7 +1107,7 @@ describe('InstanceAiEmptyView', () => {
 				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 				const view = renderDraft();
 				await flushPromises();
-				expect(view.getByRole('status')).toHaveTextContent('Opening your prompt…');
+				expect(view.getByRole('status')).toHaveTextContent('Loading Assistant…');
 				expect(view.getByTestId('chat-input-composer')).not.toBeVisible();
 
 				navigation.resolve();
