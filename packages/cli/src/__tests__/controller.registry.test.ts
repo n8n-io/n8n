@@ -182,6 +182,18 @@ describe('ControllerRegistry', () => {
 
 			expect(body).toMatchObject({ code: 'invalid_type', path: ['email'] });
 		});
+
+		it('parses the body with abortEarly so that parsing stops at the first issue', async () => {
+			const safeParse = vi.spyOn(ValidationBodyDto, 'safeParse');
+
+			await request(app).post('/rest/validation/body').send({ email: 'a@b.com' }).expect(200);
+
+			expect(safeParse).toHaveBeenCalledWith(
+				{ email: 'a@b.com' },
+				expect.objectContaining({ abortEarly: true }),
+			);
+			safeParse.mockRestore();
+		});
 	});
 
 	describe('Body-based keyed rate limiting', () => {
