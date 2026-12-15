@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { TimeZoneSchema } from './schemas/timezone.schema';
 import { Z } from './zod-class';
+import { ARRAY_MAX_LENGTH } from './schemas/array-limits';
 
 export { isValidTimeZone, StrictTimeZoneSchema, TimeZoneSchema } from './schemas/timezone.schema';
 
@@ -346,7 +347,7 @@ export class ChatHubSendMessageRequest extends Z.class({
 			name: z.string(),
 		}),
 	),
-	attachments: z.array(chatAttachmentSchema),
+	attachments: z.array(chatAttachmentSchema).max(ARRAY_MAX_LENGTH),
 	agentName: z.string().optional(),
 	timeZone: TimeZoneSchema,
 }) {}
@@ -362,7 +363,7 @@ export class ChatHubManualSendMessageRequest extends Z.class({
 	sessionId: z.guid(),
 	message: z.string(),
 	previousMessageId: z.guid().nullable(),
-	attachments: z.array(chatAttachmentSchema),
+	attachments: z.array(chatAttachmentSchema).max(ARRAY_MAX_LENGTH),
 	agentName: z.string().optional(),
 	timeZone: TimeZoneSchema,
 }) {}
@@ -397,8 +398,8 @@ export class ChatHubEditMessageRequest extends Z.class({
 			name: z.string(),
 		}),
 	),
-	newAttachments: z.array(chatAttachmentSchema),
-	keepAttachmentIndices: z.array(z.number()),
+	newAttachments: z.array(chatAttachmentSchema).max(ARRAY_MAX_LENGTH),
+	keepAttachmentIndices: z.array(z.number()).max(ARRAY_MAX_LENGTH),
 	timeZone: TimeZoneSchema,
 }) {}
 
@@ -408,8 +409,8 @@ export class ChatHubEditMessageRequest extends Z.class({
 export class ChatHubManualEditMessageRequest extends Z.class({
 	message: z.string(),
 	messageId: z.guid(),
-	newAttachments: z.array(chatAttachmentSchema),
-	keepAttachmentIndices: z.array(z.number()),
+	newAttachments: z.array(chatAttachmentSchema).max(ARRAY_MAX_LENGTH),
+	keepAttachmentIndices: z.array(z.number()).max(ARRAY_MAX_LENGTH),
 	timeZone: TimeZoneSchema,
 }) {}
 
@@ -422,7 +423,7 @@ export class ChatHubUpdateConversationRequest extends Z.class({
 			name: z.string(),
 		})
 		.optional(),
-	toolIds: z.array(z.guid()).optional(),
+	toolIds: z.array(z.guid()).max(ARRAY_MAX_LENGTH).optional(),
 }) {}
 
 export type ChatHubMessageType = 'human' | 'ai' | 'system' | 'tool' | 'generic';
@@ -549,7 +550,7 @@ export class ChatHubCreateAgentRequest extends Z.class({
 	credentialId: z.string(),
 	provider: chatHubLLMProviderSchema,
 	model: z.string().max(64),
-	toolIds: z.array(z.guid()),
+	toolIds: z.array(z.guid()).max(ARRAY_MAX_LENGTH),
 }) {}
 
 export class ChatHubUpdateAgentRequest extends Z.class({
@@ -561,7 +562,7 @@ export class ChatHubUpdateAgentRequest extends Z.class({
 	credentialId: z.string().optional(),
 	provider: chatHubLLMProviderSchema.optional(),
 	model: z.string().max(64).optional(),
-	toolIds: z.array(z.guid()).optional(),
+	toolIds: z.array(z.guid()).max(ARRAY_MAX_LENGTH).optional(),
 }) {}
 
 export interface MessageChunk {
@@ -581,13 +582,15 @@ const chatProviderSettingsSchema = z.object({
 	enabled: z.boolean().optional(),
 	credentialId: z.string().nullable(),
 	// Empty list = all models allowed
-	allowedModels: z.array(
-		z.object({
-			displayName: z.string(),
-			model: z.string(),
-			isManual: z.boolean().optional(),
-		}),
-	),
+	allowedModels: z
+		.array(
+			z.object({
+				displayName: z.string(),
+				model: z.string(),
+				isManual: z.boolean().optional(),
+			}),
+		)
+		.max(ARRAY_MAX_LENGTH),
 	responsesApiEnabled: z.boolean().optional(),
 	contextWindowLength: z.number().int().min(1).max(256).optional(),
 	createdAt: z.string(),
@@ -699,7 +702,7 @@ export const chatHubMessageWithButtonsSchema = z.object({
 	type: z.literal('with-buttons'),
 	text: z.string(),
 	blockUserInput: z.boolean(),
-	buttons: z.array(chatHubMessageButtonSchema).min(1),
+	buttons: z.array(chatHubMessageButtonSchema).max(ARRAY_MAX_LENGTH).min(1),
 });
 
 export type ChatHubMessageWithButtons = z.infer<typeof chatHubMessageWithButtonsSchema>;

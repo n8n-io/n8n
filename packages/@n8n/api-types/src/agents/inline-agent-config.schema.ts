@@ -7,6 +7,7 @@ import {
 	WorkflowToolJsonConfigSchema,
 } from './agent-json-config.schema';
 import { agentSkillSchema } from './agent-skill.schema';
+import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 /**
  * Tools allowed on inline agents. Custom (code) tools are excluded — their
@@ -60,7 +61,7 @@ export const InlineAgentJsonConfigSchema = AgentJsonConfigBaseSchema.pick({
 	skills: true,
 })
 	.extend({
-		tools: z.array(InlineAgentToolConfigSchema).optional(),
+		tools: z.array(InlineAgentToolConfigSchema).max(ARRAY_MAX_LENGTH).optional(),
 		// Approval suspends the run for a human, which workflow executions
 		// don't support — same reason the tool variants above omit
 		// `requireApproval`.

@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 const instanceAiSetupCredentialSelectionSchema = z.object({
 	selectionId: z.string().min(1),
 	credentialType: z.string().min(1),
 	credentialId: z.string().min(1),
-	nodeNames: z.array(z.string().min(1)).min(1).optional(),
+	nodeNames: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).min(1).optional(),
 });
 
 export type InstanceAiSetupCredentialSelection = z.infer<

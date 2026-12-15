@@ -10,6 +10,7 @@ import {
 } from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /**
  * Per-instance PostHog flag for custom MCP servers, with the variants `control` and `test`.
@@ -332,7 +333,7 @@ export type McpServerSharePublic = z.infer<typeof mcpServerSharePublicSchema>;
 export const mcpServerShareDetailSchema = mcpServerSharePublicSchema.extend({
 	canConnect: z.literal(true),
 	description: z.string(),
-	tools: z.array(z.object({ toolName: z.string(), description: z.string() })),
+	tools: z.array(z.object({ toolName: z.string(), description: z.string() })).max(ARRAY_MAX_LENGTH),
 });
 export type McpServerShareDetail = z.infer<typeof mcpServerShareDetailSchema>;
 
@@ -448,7 +449,7 @@ export const mcpServerSkillContentSchema = z.object({
 	instructions: z.string(),
 	scope: mcpServerSkillScopeSchema,
 	/** The paths of the reference files. */
-	files: z.array(z.string()),
+	files: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 });
 export type McpServerSkillContent = z.infer<typeof mcpServerSkillContentSchema>;
 
@@ -488,8 +489,8 @@ export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unkn
 
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
-	inputs: z.array(mcpServerToolInputFieldSchema),
-	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	inputs: z.array(mcpServerToolInputFieldSchema).max(ARRAY_MAX_LENGTH),
+	outputs: z.array(mcpServerToolFieldSchema).max(ARRAY_MAX_LENGTH).nullable(),
 	/** Only for a skill that the server can serve. */
 	skill: mcpServerSkillContentSchema.optional(),
 	node: mcpServerNodeToolSchema.nullable().optional(),
@@ -497,7 +498,7 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
 export const mcpServerDetailSchema = mcpServerSchema.extend({
-	tools: z.array(mcpServerToolSchema),
+	tools: z.array(mcpServerToolSchema).max(ARRAY_MAX_LENGTH),
 	/**
 	 * Whether the n8n Assistant can write tool drafts for the user. Without it, the tool keeps the
 	 * workflow name and description, and the UI hides the "Generate" buttons.
@@ -554,7 +555,7 @@ export type McpServerSkillCandidate = z.infer<typeof mcpServerSkillCandidateSche
 
 /** `more`: more skills match than the list holds. A search narrows the list. */
 export const mcpServerSkillCandidatesResponseSchema = z.object({
-	candidates: z.array(mcpServerSkillCandidateSchema),
+	candidates: z.array(mcpServerSkillCandidateSchema).max(ARRAY_MAX_LENGTH),
 	more: z.boolean(),
 });
 export type McpServerSkillCandidatesResponse = z.infer<
@@ -594,8 +595,8 @@ export const mcpServerBlockSchema = mcpServerPersonSchema.extend({
 export type McpServerBlockResponse = z.infer<typeof mcpServerBlockSchema>;
 
 export const mcpServerConnectionsResponseSchema = z.object({
-	connections: z.array(mcpServerConnectionSchema),
-	blocks: z.array(mcpServerBlockSchema),
+	connections: z.array(mcpServerConnectionSchema).max(ARRAY_MAX_LENGTH),
+	blocks: z.array(mcpServerBlockSchema).max(ARRAY_MAX_LENGTH),
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
@@ -635,13 +636,13 @@ export const mcpServerToolCallSchema = z.object({
 export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
 
 export const mcpServerToolCallsResponseSchema = z.object({
-	items: z.array(mcpServerToolCallSchema),
+	items: z.array(mcpServerToolCallSchema).max(ARRAY_MAX_LENGTH),
 	/** Number of matching calls, at most `MCP_SERVER_TOOL_CALLS_MAX_ROWS`. */
 	total: z.number().int().nonnegative(),
 	/** Distinct tools and callers available to filter on for this server. */
 	filters: z.object({
-		tools: z.array(z.string()),
-		callers: z.array(mcpServerPersonSchema),
+		tools: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+		callers: z.array(mcpServerPersonSchema).max(ARRAY_MAX_LENGTH),
 	}),
 });
 export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { dataTableFilterSchema } from './data-table-filter.schema';
 import { dataTableRowSchema } from './data-table.schema';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /** The key is a JS identifier, so the SDK can expose it as `n8n.tables.<key>`. */
 export const appBindingKeySchema = z
@@ -16,6 +17,7 @@ const resourceIdSchema = z.string().min(1).max(36);
 function uniquePermissions<T extends string>(values: z.ZodEnum<{ [K in T]: K }>) {
 	return z
 		.array(values)
+		.max(ARRAY_MAX_LENGTH)
 		.min(1)
 		.refine((list) => new Set(list).size === list.length, 'Permissions must be unique.');
 }

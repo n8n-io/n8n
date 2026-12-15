@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const appNameSchema = z.string().trim().min(1).max(128);
 
@@ -95,7 +96,7 @@ export const appBuildResponseSchema = z.object({
 export type AppBuildResponse = z.infer<typeof appBuildResponseSchema>;
 
 export const appListSchema = z.object({
-	data: z.array(appSchema),
+	data: z.array(appSchema).max(ARRAY_MAX_LENGTH),
 	count: z.number().int().nonnegative(),
 });
 export type AppListResponse = z.infer<typeof appListSchema>;

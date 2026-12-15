@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { AGENT_BUILDER_TOOL_NAMES } from '../builder-tool-names';
 import { channelConfigSchema, credentialRequestSchema } from '../schemas/instance-ai.schema';
+import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 /**
  * Shared interaction contract between the agents-module builder (its own UI
@@ -57,7 +58,7 @@ export const interactionQuestionSchema = z.object({
 	id: z.string(),
 	question: z.string(),
 	type: z.enum(['single', 'multi', 'text']),
-	options: z.array(z.string()).optional(),
+	options: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
 });
 export type InteractionQuestion = z.infer<typeof interactionQuestionSchema>;
 
@@ -66,7 +67,7 @@ export const questionsSuspendPayloadSchema = z.object({
 	message: z.string(),
 	severity: z.literal('info'),
 	inputType: z.literal('questions'),
-	questions: z.array(interactionQuestionSchema),
+	questions: z.array(interactionQuestionSchema).max(ARRAY_MAX_LENGTH),
 	introMessage: z.string().optional(),
 });
 export type QuestionsSuspendPayload = z.infer<typeof questionsSuspendPayloadSchema>;
@@ -74,7 +75,7 @@ export type QuestionsSuspendPayload = z.infer<typeof questionsSuspendPayloadSche
 /** One answered (or explicitly skipped) question — mirrors `questionsConfirmSchema`'s answer shape 1:1. */
 export const questionAnswerSchema = z.object({
 	questionId: z.string(),
-	selectedOptions: z.array(z.string()),
+	selectedOptions: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 	customText: z.string().optional(),
 	skipped: z.boolean().optional(),
 });
@@ -88,7 +89,7 @@ export type QuestionAnswer = z.infer<typeof questionAnswerSchema>;
  */
 export const questionsResumeSchema = z.object({
 	approved: z.boolean().optional(),
-	answers: z.array(questionAnswerSchema).optional(),
+	answers: z.array(questionAnswerSchema).max(ARRAY_MAX_LENGTH).optional(),
 });
 export type QuestionsResumeData = z.infer<typeof questionsResumeSchema>;
 
@@ -100,7 +101,7 @@ export const credentialSuspendPayloadSchema = z.object({
 	requestId: z.string(),
 	message: z.string(),
 	severity: z.literal('info'),
-	credentialRequests: z.array(credentialRequestSchema).min(1),
+	credentialRequests: z.array(credentialRequestSchema).max(ARRAY_MAX_LENGTH).min(1),
 	credentialFlow: z.object({ stage: z.literal('generic') }),
 	// Scopes the FE credential picker to the builder's project — without it the
 	// picker falls back to the user's personal project.

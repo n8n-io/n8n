@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { optionalSkillTelemetry } from '../skills/skill-telemetry.schema';
+import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 export const AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH = 65_536;
 // The Agent Skills format sets no file limits, so these three are n8n limits. They bound what
@@ -15,7 +16,7 @@ export const AGENT_SKILL_BINARY_CONTENT_MAX_LENGTH =
 // Two files of the largest size. Binary files count with their Base64 length.
 export const AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH = 2 * 1024 * 1024;
 
-const agentSkillStringArraySchema = z.array(z.string().trim().min(1));
+const agentSkillStringArraySchema = z.array(z.string().trim().min(1)).max(ARRAY_MAX_LENGTH);
 
 // Zero-width and bidirectional characters. They make a file list show a name that differs
 // from the stored path. U+200C and U+200D stay valid, because Persian and Indic scripts use

@@ -5,6 +5,7 @@ import {
 	type EvaluationMetric,
 } from '../dto/evaluations/evaluation-config.dto';
 import { Z } from '../zod-class';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 // Mirrors the `TestRunStatus` union in `@n8n/db`. Duplicated here so
 // `@n8n/api-types` does not need to depend on the db package.
@@ -61,7 +62,9 @@ export function metricScalesFromConfig(metrics: EvaluationMetric[]): Record<stri
  * so callers fall back to the live config.
  */
 export function metricScalesFromSnapshot(snapshot: unknown): Record<string, MetricScale> | null {
-	const parsed = z.object({ metrics: z.array(evaluationMetricSchema) }).safeParse(snapshot);
+	const parsed = z
+		.object({ metrics: z.array(evaluationMetricSchema).max(ARRAY_MAX_LENGTH) })
+		.safeParse(snapshot);
 	return parsed.success ? metricScalesFromConfig(parsed.data.metrics) : null;
 }
 
@@ -144,7 +147,7 @@ const createEvaluationCollectionShape = {
 	name: z.string().min(1).max(128),
 	description: z.string().nullable().optional(),
 	evaluationConfigId: z.string().min(1),
-	versions: z.array(evalCollectionVersionEntrySchema).min(1),
+	versions: z.array(evalCollectionVersionEntrySchema).max(ARRAY_MAX_LENGTH).min(1),
 	concurrency: z.number().int().min(1).max(10).optional(),
 };
 
