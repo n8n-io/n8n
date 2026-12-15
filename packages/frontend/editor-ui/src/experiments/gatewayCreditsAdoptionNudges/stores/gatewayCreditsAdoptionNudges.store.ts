@@ -15,7 +15,8 @@ type ExperimentVariant =
 export type AdoptionNudgePlacement =
 	| 'assistant_offer'
 	| 'assistant_mention_picker'
-	| 'agent_tools_modal';
+	| 'agent_tools_modal'
+	| 'blank_agent';
 
 export const useGatewayCreditsAdoptionNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES,

@@ -23,6 +23,8 @@ const props = withDefaults(
 defineSlots<{
 	default?: () => unknown;
 	suggestions?: () => unknown;
+	/** Renders below the row, for content that needs the full width. */
+	extra?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -69,6 +71,7 @@ const i18n = useI18n();
 		>
 			<slot />
 		</AgentChipRow>
+		<slot name="extra" />
 	</div>
 </template>
 

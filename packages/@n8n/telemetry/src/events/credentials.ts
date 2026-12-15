@@ -31,7 +31,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 			'A user in the Gateway credits adoption experiment reached a point where Gateway credits actions apply, such as the @ menu of the Assistant. Fires for the control variant too, which sees no actions.',
 		properties: z.object({
 			placement: z
-				.enum(['assistant_offer', 'assistant_mention_picker', 'agent_tools_modal'])
+				.enum(['assistant_offer', 'assistant_mention_picker', 'agent_tools_modal', 'blank_agent'])
 				.describe('Where the Gateway credits actions apply'),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,

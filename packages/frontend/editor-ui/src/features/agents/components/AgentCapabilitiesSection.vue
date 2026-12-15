@@ -20,7 +20,6 @@ import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref, watch } from 'vue';
-import { isMcpAiGatewayAuthentication } from 'n8n-workflow';
 import type { AgentJsonConfig, AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 import type { AgentSkill, CustomToolEntry } from '../types';
 import type { AgentListItem } from '../agent.types';
@@ -50,6 +49,9 @@ import type {
 	SingleToolRow,
 } from './AgentCapabilitiesSection.types';
 import { buildToolRows, chipRestrictionText } from './AgentCapabilitiesSection.utils';
+import { isAiGatewayMcpEntry } from '../utils/mcpRegistryCredentialRefs';
+import { useBlankAgentGatewayActions } from '../composables/useBlankAgentGatewayActions';
+import InstanceAiGatewayActionsOffer from '@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue';
 
 import AgentChipButton from './AgentChipButton.vue';
 import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
@@ -89,6 +91,8 @@ const props = withDefaults(
 		showSkillWorkflows?: boolean;
 		/** `chipRow` renders compact rows with no description, for the NDV. */
 		rowVariant?: AgentCapabilityRowVariant;
+		/** Offers Gateway credits actions to a blank Agent. For the Agent builder only. */
+		offerGatewayActions?: boolean;
 	}>(),
 	{
 		disabled: false,
@@ -101,6 +105,7 @@ const props = withDefaults(
 
 		sections: () => ['tools', 'subAgents', 'skills', 'tasks'],
 		rowVariant: 'subSection',
+		offerGatewayActions: false,
 	},
 );
 
@@ -153,12 +158,30 @@ const mcpServers = computed(() => props.config?.mcpServers ?? []);
 const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 const gatewayCreditsServerNames = computed(() => {
 	if (!adoptionNudgesStore.shouldShowNudges) return new Set<string>();
-	return new Set(
-		mcpServers.value
-			.filter((server) => isMcpAiGatewayAuthentication(server.authentication))
-			.map((server) => server.name),
-	);
+	return new Set(mcpServers.value.filter(isAiGatewayMcpEntry).map((server) => server.name));
 });
+
+const {
+	chips: blankAgentGatewayActions,
+	addAll: addAllBlankAgentGatewayActions,
+	dismiss: dismissBlankAgentGatewayActions,
+} = useBlankAgentGatewayActions({
+	projectId: () => props.projectId,
+	isBlank: () =>
+		props.offerGatewayActions && props.tools.length === 0 && mcpServers.value.length === 0,
+});
+
+async function addBlankAgentGatewayActions(): Promise<void> {
+	const servers = await addAllBlankAgentGatewayActions();
+	if (servers.length === 0) {
+		toast.showError(
+			new Error(i18n.baseText('agents.builder.gatewayActions.addFailed.message')),
+			i18n.baseText('agents.builder.gatewayActions.addFailed.title'),
+		);
+		return;
+	}
+	emit('update:config', { mcpServers: [...mcpServers.value, ...servers] });
+}
 
 function isGatewayCreditsTool(target: ToolOpenTarget): boolean {
 	return target.kind === 'mcpServer' && gatewayCreditsServerNames.value.has(target.serverName);
@@ -720,6 +743,16 @@ function openExistingSubAgentModal(subAgent: {
 					:disabled="props.disabled"
 					@add="emit('add-tool', 'tools')"
 				>
+					<template v-if="blankAgentGatewayActions.length > 0" #extra>
+						<InstanceAiGatewayActionsOffer
+							:chips="blankAgentGatewayActions"
+							target-type="agent"
+							show-more-tools
+							@add-all="addBlankAgentGatewayActions"
+							@dismiss="dismissBlankAgentGatewayActions"
+							@more-tools="emit('add-tool', 'tools')"
+						/>
+					</template>
 					<template v-if="toolRows.length === 0 && suggestedTools.length > 0" #suggestions>
 						<span :class="$style.suggestionsDivider" aria-hidden="true" />
 						<AgentSuggestedIcons

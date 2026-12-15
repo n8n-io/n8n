@@ -71,7 +71,7 @@ function toMcpServerTool(tool: {
 	};
 }
 
-function applyDiscoveredConnection(
+export function applyDiscoveredConnection(
 	server: AgentRegistryMcpDraft,
 	connection: Extract<McpRegistryDiscoveryResponse, { status: 'connected' }>['connection'],
 ): AgentJsonMcpServerConfig {

@@ -11468,6 +11468,8 @@
 	"agents.builder.editor.copy": "Copy to clipboard",
 	"agents.builder.editor.copied": "Copied",
 	"agents.builder.tools.title": "Tools",
+	"agents.builder.gatewayActions.addFailed.title": "Could not add the tools",
+	"agents.builder.gatewayActions.addFailed.message": "Try again, or add them one by one with Add tool.",
 	"agents.builder.tools.add": "Add tool",
 	"agents.builder.tools.type.workflow": "Workflow",
 	"agents.builder.tools.workflow.fromSkill": "From skill {skill}",
