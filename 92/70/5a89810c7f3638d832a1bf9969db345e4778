@@ -1,0 +1,23 @@
+packages/cli/BREAKING-CHANGES.md
+  s_a40cb0aa01e7dd::t_0dd07ff5d0ab84 18-21,23
+  s_a40cb0aa01e7dd::t_1bdd5a6077df4c 25-26
+  s_a40cb0aa01e7dd::t_609c1582abe804 14
+  s_a40cb0aa01e7dd::t_de2dc98be8e1c1 17
+  s_a40cb0aa01e7dd::t_dc196e4ef5e13c 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "92705a89810c7f3638d832a1bf9969db345e4778",
+  "prompts": {},
+  "sessions": {
+    "s_a40cb0aa01e7dd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "44f48f51-e206-4df5-a3ab-33330057b63b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

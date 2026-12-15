@@ -1,0 +1,20 @@
+packages/@n8n/scheduler/README.md
+  s_a40cb0aa01e7dd::t_524b2d0d747664 275,285-287
+  s_a40cb0aa01e7dd::t_076cb3ea411551 276-277
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37adf9f7d6e15d64c437ed7644030bc25feb562b",
+  "prompts": {},
+  "sessions": {
+    "s_a40cb0aa01e7dd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "44f48f51-e206-4df5-a3ab-33330057b63b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
