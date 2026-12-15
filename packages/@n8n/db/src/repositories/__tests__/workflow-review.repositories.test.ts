@@ -11,6 +11,7 @@ import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { SharedWorkflow } from '../../entities/shared-workflow';
+import { WorkflowReviewActivityComment } from '../../entities/workflow-review-activity-comment.ee';
 import { WorkflowReviewActivity } from '../../entities/workflow-review-activity.ee';
 import { WorkflowReviewRequestAuthor } from '../../entities/workflow-review-request-author.ee';
 import { WorkflowReviewRequestReviewer } from '../../entities/workflow-review-request-reviewer.ee';
@@ -19,6 +20,7 @@ import { WorkflowReviewRequest } from '../../entities/workflow-review-request.ee
 import type { TransactionRunner } from '../../services/transaction';
 import { TypeOrmTransaction, TypeOrmTransactionRunner } from '../../services/typeorm-transaction';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
+import { WorkflowReviewActivityCommentRepository } from '../workflow-review-activity-comment.repository';
 import { WorkflowReviewActivityRepository } from '../workflow-review-activity.repository';
 import {
 	WorkflowReviewInboxRepository,
@@ -944,6 +946,50 @@ describe('workflow review repositories', () => {
 					createdById: 'user-1',
 					type: 'comment.created',
 					data: null,
+				}),
+			);
+			expect(defaultManager.save).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('WorkflowReviewActivityCommentRepository.createComment', () => {
+		it("saves a new comment through the context's transaction manager", async () => {
+			const defaultManager = mock<EntityManager>();
+			(defaultManager.create as Mock).mockImplementation(
+				(_target: unknown, entityLike: unknown) => entityLike as WorkflowReviewActivityComment,
+			);
+			const dataSource = mock<DataSource>({
+				manager: defaultManager,
+				getMetadata: () => mock<EntityMetadata>({ target: WorkflowReviewActivityComment }),
+			});
+			Object.assign(defaultManager, { connection: dataSource });
+			const commentRepository = new WorkflowReviewActivityCommentRepository(
+				dataSource,
+				mock<TransactionRunner>(),
+			);
+			const transactionManager = mock<EntityManager>();
+			transactionManager.save.mockImplementationOnce(async (_target, entity) => entity);
+
+			const saved = await commentRepository.createComment(
+				{
+					activityId: 42,
+					createdById: 'user-1',
+					body: 'Looks good',
+				},
+				{ trx: new TypeOrmTransaction(transactionManager) },
+			);
+
+			expect(saved).toMatchObject({
+				activityId: 42,
+				createdById: 'user-1',
+				body: 'Looks good',
+			});
+			expect(transactionManager.save).toHaveBeenCalledWith(
+				WorkflowReviewActivityComment,
+				expect.objectContaining({
+					activityId: 42,
+					createdById: 'user-1',
+					body: 'Looks good',
 				}),
 			);
 			expect(defaultManager.save).not.toHaveBeenCalled();
