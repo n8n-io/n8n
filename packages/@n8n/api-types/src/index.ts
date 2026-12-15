@@ -1,4 +1,4 @@
-export { Z, type ZodClass, type ZodArrayClass } from './zod-class';
+export { Z, type DtoParseParams, type ZodClass, type ZodArrayClass } from './zod-class';
 export { isoDateTime } from './schemas/iso-date-time.schema';
 export type * from './datetime';
 export * from './dto';

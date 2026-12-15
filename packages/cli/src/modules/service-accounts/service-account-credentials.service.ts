@@ -95,6 +95,7 @@ export class ServiceAccountCredentialsService {
 			serviceAccountName: account.details.name,
 			credentialId: id,
 			credentialName: name,
+			hasExpiry: expiry !== null,
 			loginId: loginIdOf(ctx),
 		});
 

@@ -2236,6 +2236,16 @@ describe('createContext node version changes gate', () => {
 
 		expect(context).not.toHaveProperty('nodeVersionChangesEnabled');
 	});
+
+	it('puts on the context that the chat shows the list, and leaves it off otherwise', () => {
+		const { service, mockUser } = createNodeAdapterServiceForTests([]);
+
+		expect(
+			service.createContext(mockUser, { nodeVersionChangesShownInChat: true })
+				.nodeVersionChangesShownInChat,
+		).toBe(true);
+		expect(service.createContext(mockUser, {})).not.toHaveProperty('nodeVersionChangesShownInChat');
+	});
 });
 
 describe('createContext engine setup', () => {

@@ -28,6 +28,7 @@ import {
 	N8nTooltip,
 	type IconName,
 	N8nChatScrollArea,
+	N8nScrollArea,
 	type ChatInputTokenQueryEnd,
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
@@ -2264,38 +2265,44 @@ onBeforeUnmount(() => {
 						@stop="stopTasks"
 					/>
 					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
-					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
-						<ToolApprovalCard
-							v-if="pendingApproval"
-							:key="pendingApproval.toolCallId"
-							:input="pendingApproval.input"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							@submit="
-								resume({
-									runId: pendingApproval.runId,
-									toolCallId: pendingApproval.toolCallId,
-									resumeData: $event,
-								})
-							"
-						/>
-						<InteractiveCard
-							v-else-if="composerCard"
-							:key="composerCard.toolCallId"
-							:payload="composerCard"
-							@submit="resumeComposerCard"
-						/>
-						<ToolApprovalCard
-							v-else-if="backgroundApproval"
-							:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
-							:input="backgroundApproval.input"
-							:task-title="backgroundApproval.title"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
-							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
-						/>
-					</div>
+					<N8nScrollArea as-child edge-fade="y" max-height="60vh" :class="$style.approvalScroll">
+						<div
+							ref="approvalCards"
+							:class="$style.approvalCards"
+							data-testid="agent-chat-approvals"
+						>
+							<ToolApprovalCard
+								v-if="pendingApproval"
+								:key="pendingApproval.toolCallId"
+								:input="pendingApproval.input"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								@submit="
+									resume({
+										runId: pendingApproval.runId,
+										toolCallId: pendingApproval.toolCallId,
+										resumeData: $event,
+									})
+								"
+							/>
+							<InteractiveCard
+								v-else-if="composerCard"
+								:key="composerCard.toolCallId"
+								:payload="composerCard"
+								@submit="resumeComposerCard"
+							/>
+							<ToolApprovalCard
+								v-else-if="backgroundApproval"
+								:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
+								:input="backgroundApproval.input"
+								:task-title="backgroundApproval.title"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
+								@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
+							/>
+						</div>
+					</N8nScrollArea>
 				</div>
 				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
@@ -2729,8 +2736,18 @@ onBeforeUnmount(() => {
 	border-bottom-style: dashed;
 }
 
+.approvalScroll {
+	width: auto;
+	height: auto;
+	margin: calc(-1 * var(--spacing--4xs));
+}
+
 .approvalCards {
 	position: relative;
+	/* The padding keeps the card shadow visible in the scroll box. */
+	padding: var(--spacing--4xs);
+	/* Approval details scroll on their own. Keep room for the card header and up to 3 options. */
+	--approval-card--body--max-height: calc(60vh - var(--height--lg) * 6);
 }
 
 .backgroundJobList {

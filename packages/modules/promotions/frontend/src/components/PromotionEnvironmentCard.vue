@@ -9,7 +9,7 @@ import {
 	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
@@ -33,8 +33,10 @@ const props = defineProps<{
 const emit = defineEmits<{
 	connect: [];
 	edit: [];
-	remove: [];
+	remove: [menuButton: HTMLElement | null];
 }>();
+
+const menu = useTemplateRef<HTMLElement>('menu');
 
 const i18n = useI18n();
 const router = useRouter();
@@ -79,7 +81,7 @@ async function run() {
 function onAction(action: 'edit' | 'connect' | 'remove') {
 	if (action === 'edit') emit('edit');
 	else if (action === 'connect') emit('connect');
-	else emit('remove');
+	else emit('remove', menu.value?.querySelector('button') ?? null);
 }
 </script>
 
@@ -99,7 +101,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 				</div>
 			</template>
 			<template #actions>
-				<span data-test-id="promotion-environment-menu">
+				<span ref="menu" data-test-id="promotion-environment-menu">
 					<N8nActionDropdown
 						:items="actions"
 						:disabled="!!busy"
