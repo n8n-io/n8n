@@ -125,13 +125,15 @@ export class WorkflowReviewAuthorizationService {
 			return null;
 		}
 
-		const [teamProjectIds, personalProject] = await Promise.all([
+		const [scopedProjectIds, personalProject] = await Promise.all([
 			this.projectService.getProjectIdsWithScope(user, ['workflow:read']),
-			// Team projects only above; directly shared workflows hang off the personal one.
+			// Always include the personal project: directly shared workflows hang off it.
 			this.projectRepository.getPersonalProjectForUser(user.id),
 		]);
 
-		return personalProject ? [...teamProjectIds, personalProject.id] : teamProjectIds;
+		return personalProject
+			? [...new Set([...scopedProjectIds, personalProject.id])]
+			: scopedProjectIds;
 	}
 
 	// #endregion

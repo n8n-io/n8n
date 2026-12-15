@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { useUIStore } from '@/app/stores/ui.store';
 import useEnvironmentsStore from '../environments.store';
 import type { EnvironmentVariable } from '../environments.types';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 
@@ -71,7 +72,7 @@ const initialState = {
 		modalStack: [VARIABLE_MODAL_KEY],
 	},
 	[STORES.PROJECTS]: {
-		currentProjectId: null,
+		currentProject: null,
 		personalProject: {
 			id: 'project-2',
 			name: 'Personal Project',
@@ -146,7 +147,7 @@ describe('VariableModal', () => {
 		mockedStore(useUsersStore).currentUser = { globalScopes: ['variable:create'] } as ReturnType<
 			typeof useUsersStore
 		>['currentUser'];
-		projectsStore.currentProjectId = 'project-1';
+		projectsStore.currentProject = { id: 'project-1' } as Project;
 		const { getByTestId, queryByTestId } = renderModal({
 			props: {
 				mode: 'new',
@@ -197,6 +198,9 @@ describe('VariableModal', () => {
 		});
 
 		it('should create a new global variable', async () => {
+			mockedStore(useUsersStore).currentUser = {
+				globalScopes: ['variable:create'],
+			} as ReturnType<typeof useUsersStore>['currentUser'];
 			const { getByTestId } = renderModal({
 				props: {
 					mode: 'new',
@@ -284,6 +288,9 @@ describe('VariableModal', () => {
 		});
 
 		it('should show error when global variable exists globally', async () => {
+			mockedStore(useUsersStore).currentUser = {
+				globalScopes: ['variable:create'],
+			} as ReturnType<typeof useUsersStore>['currentUser'];
 			const { getByTestId, queryByTestId } = renderModal({
 				props: {
 					mode: 'new',
@@ -306,7 +313,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should show error when key exists in same project', async () => {
-			projectsStore.currentProjectId = 'project-1';
+			projectsStore.currentProject = { id: 'project-1' } as Project;
 			const { getByTestId, queryByTestId } = renderModal({
 				props: {
 					mode: 'new',
@@ -352,7 +359,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should show warning overriding global variable in project context', async () => {
-			projectsStore.currentProjectId = 'project-1';
+			projectsStore.currentProject = { id: 'project-1' } as Project;
 			const { getByTestId, queryByTestId } = renderModal({
 				props: {
 					mode: 'new',
@@ -391,7 +398,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should not show scope field when in project context', () => {
-			projectsStore.currentProjectId = 'project-1';
+			projectsStore.currentProject = { id: 'project-1' } as Project;
 
 			const { queryByTestId } = renderModal({
 				props: {
@@ -405,7 +412,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should show scope field when not in project context', () => {
-			projectsStore.currentProjectId = undefined;
+			projectsStore.currentProject = null;
 
 			const { getByTestId } = renderModal({
 				props: {
@@ -418,8 +425,49 @@ describe('VariableModal', () => {
 			expect(getByTestId('variable-modal-scope-select')).toBeInTheDocument();
 		});
 
+		it('starts in the personal project for a user who cannot create global variables', async () => {
+			const { getByTestId } = renderModal({
+				props: {
+					mode: 'new',
+				},
+				global,
+				pinia,
+			});
+
+			const keyInput = getByTestId('variable-modal-key-input').querySelector('input');
+			if (!keyInput) throw new Error('Input not found');
+			await userEvent.type(keyInput, 'MY_VAR');
+			await userEvent.click(getByTestId('variable-modal-save-button'));
+
+			expect(environmentsStore.createVariable).toHaveBeenCalledWith(
+				expect.objectContaining({ key: 'MY_VAR', projectId: 'project-2' }),
+			);
+		});
+
+		it('ignores the overview filter when choosing where to save', async () => {
+			// The overview filter sets `?projectId=global`, which `currentProjectId` picks up.
+			projectsStore.currentProjectId = 'global';
+			const { getByTestId } = renderModal({
+				props: {
+					mode: 'new',
+				},
+				global,
+				pinia,
+			});
+
+			expect(getByTestId('variable-modal-scope-select')).toBeInTheDocument();
+			const keyInput = getByTestId('variable-modal-key-input').querySelector('input');
+			if (!keyInput) throw new Error('Input not found');
+			await userEvent.type(keyInput, 'MY_VAR');
+			await userEvent.click(getByTestId('variable-modal-save-button'));
+
+			expect(environmentsStore.createVariable).toHaveBeenCalledWith(
+				expect.objectContaining({ key: 'MY_VAR', projectId: 'project-2' }),
+			);
+		});
+
 		it('disables scope options where the user cannot create variables', () => {
-			projectsStore.currentProjectId = undefined;
+			projectsStore.currentProject = null;
 
 			renderModal({
 				props: {
@@ -439,7 +487,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should hide scope field when scope is pre-selected via projectId prop', () => {
-			projectsStore.currentProjectId = undefined;
+			projectsStore.currentProject = null;
 
 			const { queryByTestId } = renderModal({
 				props: {
@@ -454,7 +502,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should list Global, Personal and team projects from myProjects in the scope dropdown', () => {
-			projectsStore.currentProjectId = undefined;
+			projectsStore.currentProject = null;
 
 			const { getByText } = renderModal({
 				props: {
@@ -470,7 +518,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should hide scope field when global scope is pre-selected via projectId prop', () => {
-			projectsStore.currentProjectId = undefined;
+			projectsStore.currentProject = null;
 
 			const { queryByTestId } = renderModal({
 				props: {
@@ -588,7 +636,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should show an error when changing key to one that exists in same project', async () => {
-			projectsStore.currentProjectId = 'project-1';
+			projectsStore.currentProject = { id: 'project-1' } as Project;
 			const { getByTestId, queryByTestId } = renderModal({
 				props: {
 					mode: 'edit',
@@ -613,7 +661,7 @@ describe('VariableModal', () => {
 		});
 
 		it('should show a warning when changing key to one that exists globally in project context', async () => {
-			projectsStore.currentProjectId = 'project-1';
+			projectsStore.currentProject = { id: 'project-1' } as Project;
 			const { getByTestId, queryByTestId } = renderModal({
 				props: {
 					mode: 'edit',

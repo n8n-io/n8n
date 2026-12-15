@@ -196,8 +196,6 @@ export class ProjectRepository extends BaseRepository<Project> {
 		const where: FindOptionsWhere<Project> = {};
 		if (projectIds) where.id = In(projectIds);
 		if (roleSlugs !== undefined) {
-			// Without explicit IDs, scoped users can list only team projects.
-			if (!projectIds) where.type = 'team';
 			where.projectRelations = { userId, role: { slug: In(roleSlugs) } };
 		}
 
