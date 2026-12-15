@@ -53,8 +53,6 @@ export interface RoundRecord {
 
 export interface RoundProgress {
 	actionCount: number;
-	/** Spawned steps of the round, in any status. */
-	spawnedCount: number;
 	/** Spawned steps of the round that completed or failed. */
 	settledCount: number;
 }
@@ -291,8 +289,8 @@ export interface StepStore {
 	createSpawnedSteps(steps: NewSpawnedSteps): Promise<Array<{ id: string; position: number }>>;
 
 	/**
-	 * Count the actions of a round of a step, its spawned steps, and those of them
-	 * that are `completed` or `failed`. Returns `null` when the step has no such round.
+	 * Count the actions of a round of a step, and its spawned steps that are
+	 * `completed` or `failed`. Returns `null` when the step has no such round.
 	 */
 	loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null>;
 

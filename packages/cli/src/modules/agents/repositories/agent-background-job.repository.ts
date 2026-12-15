@@ -64,6 +64,8 @@ export type BackgroundJobGroupItem = Pick<
 	AgentBackgroundJob,
 	| 'id'
 	| 'kind'
+	| 'subAgentId'
+	| 'childThreadId'
 	| 'title'
 	| 'status'
 	| 'createdAt'
@@ -198,6 +200,8 @@ export class AgentBackgroundJobRepository {
 			select: [
 				'id',
 				'kind',
+				'subAgentId',
+				'childThreadId',
 				'title',
 				'status',
 				'createdAt',

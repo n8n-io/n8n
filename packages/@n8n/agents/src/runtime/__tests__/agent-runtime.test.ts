@@ -2411,6 +2411,7 @@ describe('AgentRuntime — guardrails', () => {
 			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'Hel' }),
 			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'lo' }),
 		]);
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([]);
 	});
 
 	it('holds streamed text until a hook that checks output allows it', async () => {
@@ -2438,6 +2439,24 @@ describe('AgentRuntime — guardrails', () => {
 				id: 'guardrail-model-output',
 				delta: 'Hello',
 			}),
+		]);
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([
+			expect.objectContaining({ type: 'model-output-check-start' }),
+			expect.objectContaining({ type: 'model-output-check-end' }),
+		]);
+	});
+
+	it('signals a before-model content check', async () => {
+		streamText.mockReturnValue(makeStreamSuccess('Done'));
+		const { runtime } = createRuntime();
+		const hook = makeGuardrail({ checksInput: true });
+
+		const { stream } = await runtime.stream('hi', { guardrails: guardrailsOption(hook) });
+		const chunks = await collectChunks(stream);
+
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([
+			expect.objectContaining({ type: 'model-input-check-start' }),
+			expect.objectContaining({ type: 'model-input-check-end' }),
 		]);
 	});
 
@@ -10169,11 +10188,13 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(generateText).toHaveBeenCalledTimes(3);
 		expect(JSON.stringify(capturedCall(0).messages)).toContain('start work');
 
-		// After the first boundary's compaction the prompt is just the reminder,
-		// and the refreshed system prompt carries the observation.
+		// AST-2275: the model must see each result once, even if every step compacts.
 		const second = capturedCall(1);
-		// The turn's request stays visible after the swap.
-		expect(second.messages).toHaveLength(1);
+		expect(second.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+		expect(JSON.stringify(second.messages)).toContain('tc-1');
+		const third = JSON.stringify(capturedCall(2).messages);
+		expect(third).not.toContain('tc-1');
+		expect(third).toContain('tc-2');
 		expect(JSON.stringify(second.messages)).toContain('start work');
 		expect(flattenInstructions(second.instructions)).toContain('Mid-run observation captured.');
 		expect(second.instructions).toHaveLength(2);
@@ -10189,7 +10210,28 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(await memory.getCursor('thread-1')).not.toBeNull();
 	});
 
-	it('persists full skill content on the load_skill result', async () => {
+	it('persists a compacted turn-ending result without counting it in the next request', async () => {
+		async function savedSize(output: string) {
+			const memory = new InMemoryMemory();
+			const runtime = buildMidRunRuntime(memory, {
+				tools: [{ ...makeStepTool(), handler: async () => output, endsTurn: () => true }],
+			});
+			generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'do_step', { step: 1 }));
+			await runtime.generate('start work', { persistence: PERSISTENCE });
+			await runtime.dispose();
+
+			const messages = await memory.getMessages(PERSISTENCE.threadId);
+			expect(JSON.stringify(messages)).toContain(output);
+			const state = await memory.getResumeState(PERSISTENCE.threadId);
+			expect(state?.resumeFrom?.lastObservedMessageId).toBe(messages.at(-1)?.id);
+			expect(state?.lastRequestTokens).toBeGreaterThan(0);
+			return state?.lastRequestTokens;
+		}
+
+		expect(await savedSize('result '.repeat(1000))).toBe(await savedSize('result'));
+	});
+
+	it('shows the full load_skill result after compaction and persists it', async () => {
 		const instructions = 'Wait for a real execution before extending the workflow.';
 		const source = createRuntimeSkillSource([
 			{ id: 'builder', name: 'builder', description: 'Build workflows.', instructions },
@@ -10208,6 +10250,7 @@ describe('AgentRuntime — mid-run observation', () => {
 		await runtime.generate('Build it', { persistence: PERSISTENCE });
 		await runtime.dispose();
 
+		expect(JSON.stringify(capturedCall(1).messages)).toContain(instructions);
 		const messages = await memory.getMessages(PERSISTENCE.threadId);
 		const loads = messages
 			.flatMap((message) => (isLlmMessage(message) ? message.content : []))
@@ -10492,10 +10535,9 @@ describe('AgentRuntime — mid-run observation', () => {
 		await resumed.dispose();
 		await runtime.dispose();
 
-		// The first post-resume model call already sees the compacted window:
-		// the resumed tool results were observed before reaching the model.
+		// The first post-resume call needs the approval even when observation ran.
 		const resumeCall = capturedCall(1);
-		expect(resumeCall.messages).toHaveLength(1);
+		expect(JSON.stringify(resumeCall.messages)).toContain('tc-approve');
 		expect(JSON.stringify(resumeCall.messages)).toContain('start work');
 		expect(flattenInstructions(resumeCall.instructions)).toContain('Mid-run observation captured.');
 		expect(await memory.getCursor('thread-1')).not.toBeNull();

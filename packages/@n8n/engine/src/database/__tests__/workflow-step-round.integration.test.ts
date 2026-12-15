@@ -418,26 +418,24 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			['cancelled', 1],
 			['failed', 2],
 		])(
-			'counts the actions of round 0, its spawned steps, and those with an outcome when one action is %s',
+			'counts the actions of round 0 and its spawned steps with an outcome when one action is %s',
 			async (status, settled) => {
 				const { stepId } = await seedSpawnedRound(status);
 
 				expect(await store.loadRoundProgress(stepId, 0)).toEqual({
 					actionCount: 2,
-					spawnedCount: 2,
 					settledCount: settled,
 				});
 				expect(await store.loadRoundProgress(stepId, 1)).toBeNull();
 			},
 		);
 
-		it('counts zero actions, zero spawned and zero settled steps for a round without actions', async () => {
+		it('counts zero actions and zero settled steps for a round without actions', async () => {
 			const { stepId } = await seedRunningStep();
 			await store.recordRound(stepId, 1, { actions: [], payload: 'empty' });
 
 			expect(await store.loadRoundProgress(stepId, 0)).toEqual({
 				actionCount: 0,
-				spawnedCount: 0,
 				settledCount: 0,
 			});
 		});
