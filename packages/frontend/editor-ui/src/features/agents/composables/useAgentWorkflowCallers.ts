@@ -37,13 +37,15 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 		active = false;
 	});
 
-	function isCurrentAgent(projectId: string, agentId: string) {
-		return (
-			active && toValue(options.projectId) === projectId && toValue(options.agentId) === agentId
-		);
+	/** Each load gets a number. Only the newest load can change the state. **/
+	let latestRequestId = 0;
+
+	function isLatestRequest(requestId: number) {
+		return active && requestId === latestRequestId;
 	}
 
 	async function reloadWorkflowCallers() {
+		const requestId = ++latestRequestId;
 		const projectId = toValue(options.projectId);
 		const agentId = toValue(options.agentId);
 		workflowCallersErrorMessage.value = '';
@@ -62,11 +64,11 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 
 		try {
 			const response = await getAgentWorkflowCallers(rootStore.restApiContext, projectId, agentId);
-			if (!isCurrentAgent(projectId, agentId)) return;
+			if (!isLatestRequest(requestId)) return;
 			workflowCallers.value = response.workflows;
 			inaccessibleWorkflowCallersCount.value = response.inaccessibleCount;
 		} catch (error) {
-			if (!isCurrentAgent(projectId, agentId)) return;
+			if (!isLatestRequest(requestId)) return;
 			workflowCallersErrorMessage.value =
 				error instanceof Error && error.message
 					? error.message

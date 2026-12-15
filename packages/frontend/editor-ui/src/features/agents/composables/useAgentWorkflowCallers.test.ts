@@ -115,6 +115,25 @@ describe('useAgentWorkflowCallers', () => {
 		expect(inaccessibleWorkflowCallersCount.value).toBe(4);
 	});
 
+	it('ignores an older load of the same agent that finishes after a newer one', async () => {
+		let resolveOlder: (value: AgentCallerWorkflowsResponse) => void = () => {};
+		getAgentWorkflowCallersMock.mockReturnValueOnce(
+			new Promise<AgentCallerWorkflowsResponse>((resolve) => {
+				resolveOlder = resolve;
+			}),
+		);
+		const { workflowCallers, inaccessibleWorkflowCallersCount, reloadWorkflowCallers } =
+			mountComposable({ projectId: 'p1', agentId: 'a1' });
+
+		getAgentWorkflowCallersMock.mockResolvedValueOnce(response(callers, 2));
+		await reloadWorkflowCallers();
+		resolveOlder(response([callers[0]], 7));
+		await flushPromises();
+
+		expect(workflowCallers.value).toEqual(callers);
+		expect(inaccessibleWorkflowCallersCount.value).toBe(2);
+	});
+
 	it('keeps the count of callers the user cannot access', async () => {
 		getAgentWorkflowCallersMock.mockResolvedValue(response([callers[0]], 4));
 
