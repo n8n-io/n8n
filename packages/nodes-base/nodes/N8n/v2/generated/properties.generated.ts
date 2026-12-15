@@ -53,6 +53,10 @@ export const properties: INodeProperties[] = [
 				value: "execution"
 			},
 			{
+				name: "Folder",
+				value: "folder"
+			},
+			{
 				name: "Project",
 				value: "project"
 			},

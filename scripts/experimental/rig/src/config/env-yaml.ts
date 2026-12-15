@@ -137,6 +137,8 @@ export const topologySchema = z
 		tunnel: tunnelSchema,
 		mail: mailSchema,
 		codeSandbox: codeSandboxSchema,
+		/** The mains create the owner of n8n at start. The credentials are in secrets.env. */
+		owner: z.boolean().default(false),
 		/**
 		 * Port slot, so environments with different slots can run at the same time.
 		 * Slots 0 to 24 move the n8n ports by 1000 * k, and slots 25 to 49 by
@@ -258,12 +260,15 @@ export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	// Older rig checkouts reject unknown keys. Omit webhooks and the service mode at their defaults.
-	const { webhooks, ...rest } = topology;
-	const saved = webhooks > 0 ? topology : rest;
+	// Older rig checkouts reject unknown keys. Omit owner, webhooks, and service mode at their defaults.
 	const { mode, ...services } = topology.services;
-	const known = mode === 'dedicated' ? { ...saved, services } : saved;
-	writeFileSync(file, header + stringify(withUnknownKeys(file, known)));
+	const saved = {
+		...topology,
+		owner: topology.owner || undefined,
+		webhooks: topology.webhooks || undefined,
+		services: mode === 'dedicated' ? services : topology.services,
+	};
+	writeFileSync(file, header + stringify(withUnknownKeys(file, saved)));
 }
 
 export type ServiceName =

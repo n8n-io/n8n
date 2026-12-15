@@ -4267,6 +4267,11 @@ useKeybindings({
 }
 
 .aiDockFullWidth {
+	// Restore the default conversation max-width inside the full-width dock
+	// so the empty state and chat do not stretch across wide viewports.
+	--instance-ai-chat-max-width: initial;
+	--instance-ai-input-max-width: initial;
+	--agent-chat-max-width: initial;
 	width: 100%;
 	border-right-color: transparent;
 }

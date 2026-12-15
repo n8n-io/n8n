@@ -9,7 +9,7 @@ import {
 	requiredServices,
 	saveTopology,
 } from '../src/config/env-yaml';
-import { EnvPaths } from '../src/config/paths';
+import { envPaths } from '../src/environment';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { RigError } from '../src/errors';
@@ -74,19 +74,20 @@ describe('loadTopology', () => {
 
 	it('should load a file with unknown keys, warn once, and keep the keys on save', () => {
 		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const file = envYaml('name: x\nqueue: true\nowner: true\nservices:\n  future: true\n');
+		const file = envYaml('name: x\nqueue: true\nfuture: true\nservices:\n  future: true\n');
 
 		const topology = loadTopology(file);
 		loadTopology(file);
 
 		expect(topology.queue).toBe(true);
-		expect(topology).not.toHaveProperty('owner');
+		expect(topology).not.toHaveProperty('future');
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(warn.mock.calls[0][0]).toContain('does not know: services.future, owner');
+		expect(warn.mock.calls[0][0]).toContain('does not know: services.future, future');
 
 		saveTopology(file, { ...topology, workers: 2 });
 		const saved = parse(readFileSync(file, 'utf8'));
-		expect(saved).toMatchObject({ owner: true, services: { future: true }, workers: 2 });
+		expect(saved).toMatchObject({ future: true, services: { future: true }, workers: 2 });
+		expect(saved).not.toHaveProperty('owner');
 		expect(saved).not.toHaveProperty('services.mode');
 		expect(saved).not.toHaveProperty('webhooks');
 		warn.mockRestore();
@@ -97,34 +98,44 @@ describe('loadTopology', () => {
 		const file = envYaml('name: x\n');
 		loadTopology(file);
 
-		writeFileSync(file, 'name: x\nowner: true\n');
+		writeFileSync(file, 'name: x\nfuture: true\n');
 		loadTopology(file);
 
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(warn.mock.calls[0][0]).toContain('does not know: owner');
+		expect(warn.mock.calls[0][0]).toContain('does not know: future');
 		warn.mockRestore();
 	});
 
 	it('should still reject an invalid value next to an unknown key', () => {
-		const file = envYaml('name: x\nmains: 0\nowner: true\n');
+		const file = envYaml('name: x\nmains: 0\nfuture: true\n');
 
 		expect(() => loadTopology(file)).toThrow('Invalid');
 	});
 });
 
 describe('saveTopology', () => {
-	it.each([0, 2])('should write webhooks only when set, round-tripping %i', (webhooks) => {
-		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
-		try {
-			const file = join(dir, 'env.yaml');
-			const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, webhooks });
-			saveTopology(file, topology);
-			expect(readFileSync(file, 'utf8').includes('webhooks:')).toBe(webhooks > 0);
-			expect(loadTopology(file)).toEqual(topology);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
+	it.each([
+		{ owner: false, webhooks: 0 },
+		{ owner: false, webhooks: 2 },
+		{ owner: true, webhooks: 0 },
+		{ owner: true, webhooks: 2 },
+	])(
+		'should omit only the defaults for owner=$owner and webhooks=$webhooks',
+		({ owner, webhooks }) => {
+			const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+			try {
+				const file = join(dir, 'env.yaml');
+				const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, owner, webhooks });
+				saveTopology(file, topology);
+				const saved = readFileSync(file, 'utf8');
+				expect(saved.includes('owner:')).toBe(owner);
+				expect(saved.includes('webhooks:')).toBe(webhooks > 0);
+				expect(loadTopology(file)).toEqual(topology);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
 });
 
 describe('components', () => {
@@ -209,7 +220,7 @@ describe('components', () => {
 		expect(() => validateTopology(topology)).not.toThrow();
 		const processes = processComponents(topology);
 		const byName = (name: string) => processes.find((p) => p.name === name)!;
-		const paths = new EnvPaths('/envs/mm');
+		const paths = envPaths('mm');
 		const env = (name: string) => resolveProcessEnv({ topology, paths }, byName(name)).env;
 
 		expect(env('main-1').N8N_ENGINE_CONTROL_PLANE_PORT).toBe('5684');

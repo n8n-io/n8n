@@ -208,6 +208,7 @@ async function onDeletePolicy() {
 			interpolate: { name: current.name },
 		}),
 		message: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.success.message'),
+		keepTitleCase: true,
 	});
 	if (isStillOn(current.projectId)) openLandingPage();
 }

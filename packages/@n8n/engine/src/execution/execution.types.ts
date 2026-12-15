@@ -110,9 +110,12 @@ export const STEP_KINDS = ['graph', 'spawned'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
- * A settled step has reached a terminal state: its status and outputs are
- * immutable, and it will never produce more data. Planning decisions are made
- * over settled predecessors only, so they hold no matter when they're computed.
+ * A settled step has stopped running, and its worker is done with it. Planning
+ * decisions are made over settled predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * Only the orchestrator decides what a `failed` step means for its execution,
+ * when it handles the step's settled event.
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -121,6 +124,14 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
+
+/**
+ * The statuses that count towards completing an execution. For an execution to
+ * complete, all graph steps must eventually end up in one of these states.
+ * Failed graph steps either retry and end in one of these states, or fail the
+ * execution. A failed spawned step goes to its declaring step instead.
+ */
+export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
 
 /**
  * The settled statuses that have a `step:settled` message on the orchestration
