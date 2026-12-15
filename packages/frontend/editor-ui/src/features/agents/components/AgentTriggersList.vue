@@ -332,6 +332,7 @@ defineExpose({ reloadTasks });
 							enable-scrolling
 						>
 							<template #trigger>
+								<!-- Raw button: an inline text trigger in the row title does not fit N8nButton sizing -->
 								<button
 									type="button"
 									:class="$style.stackTrigger"
