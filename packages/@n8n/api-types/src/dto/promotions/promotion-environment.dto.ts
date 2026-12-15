@@ -8,7 +8,7 @@ import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { promotionGitResultSchema } from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionDirectionSchema = z.enum(['apply', 'promote']);
@@ -106,8 +106,8 @@ export type CreatePromotionEnvironmentDto = z.infer<typeof createPromotionEnviro
 export const CreatePromotionEnvironmentDto = class {
 	static schema = createPromotionEnvironmentSchema;
 
-	static safeParse(data: unknown) {
-		return createPromotionEnvironmentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createPromotionEnvironmentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): CreatePromotionEnvironmentDto {
@@ -155,8 +155,8 @@ export class UpdatePromotionEnvironmentDto implements UpdatePromotionEnvironment
 		Object.assign(this, updatePromotionEnvironmentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionEnvironmentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionEnvironmentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {

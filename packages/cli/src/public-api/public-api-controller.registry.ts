@@ -52,6 +52,7 @@ import {
 } from '@/public-api/public-api-controller.utils';
 import { sendPublicApiErrorResponse } from '@/public-api/v1/public-api-error-response';
 import { LastActiveAtService } from '@/services/last-active-at.service';
+import { parseRequestInput } from '@/utils/parse-request-input';
 
 @Service()
 export class PublicApiControllerRegistry {
@@ -164,7 +165,7 @@ export class PublicApiControllerRegistry {
 					const isBodyArg = arg.type === 'body' && bodyArg;
 					const input = isBodyArg ? bodyArg.handler.readInput(req) : req[arg.type];
 
-					const output = arg.dto.safeParse(input);
+					const output = parseRequestInput(arg.dto, input);
 					if (output.success) {
 						args.push(output.data);
 					} else {
