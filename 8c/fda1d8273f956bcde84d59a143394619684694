@@ -1,0 +1,28 @@
+packages/@n8n/api-types/src/agents/types.ts
+  h_23d60aac2fe72e 872-873
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 88,1177,1195
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 135,140
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-job.ts
+  h_23d60aac2fe72e 28-38
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 2168-2169
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionWakeupItem.spec.ts
+  h_23d60aac2fe72e 1-78
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineRow.vue
+  h_23d60aac2fe72e 104-111
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionWakeupItem.vue
+  h_23d60aac2fe72e 4,10,16,25-26,30,33,38-41,46-64,102-115,158-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8cfda1d8273f956bcde84d59a143394619684694",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
