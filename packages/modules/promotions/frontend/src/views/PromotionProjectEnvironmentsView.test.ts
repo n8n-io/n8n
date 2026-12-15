@@ -1,4 +1,4 @@
-import { PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE } from '@n8n/api-types';
+import { PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE } from '@n8n/api-types';
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import type * as RestApiClient from '@n8n/rest-api-client';
@@ -105,7 +105,7 @@ const teamProjects = [
 
 const OPEN_REVIEWS = new ResponseError(
 	'Finance has open promotion reviews in Shared staging. Close them, then try again.',
-	{ httpStatusCode: 409, meta: { code: PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE } },
+	{ httpStatusCode: 409, meta: { code: PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE } },
 );
 
 const PUSH_REJECTED =

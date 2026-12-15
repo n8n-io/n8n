@@ -687,7 +687,7 @@ describe('PromotionEnvironmentsService', () => {
 				service.addProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' }),
 			).rejects.toThrow(ForbiddenError);
 			expect(projectRepository.findOneBy).not.toHaveBeenCalled();
-			expect(promotionsService.removeProjectFromInstancePromoteEnvironment).not.toHaveBeenCalled();
+			expect(promotionsService.moveProjectToProjectEnvironment).not.toHaveBeenCalled();
 			expect(linkRepository.linkProject).not.toHaveBeenCalled();
 		});
 

@@ -257,8 +257,8 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
 
-export const PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE =
-	'promotions-open-reviews-hold-project' as const;
+export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
+	'promotions-project-has-open-reviews' as const;
 
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
 	projectIds: z.array(n8nIdSchema),

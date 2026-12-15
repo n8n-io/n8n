@@ -939,7 +939,7 @@ export {
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
 	UpdatePromotionEnvironmentDto,
-	PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	promotionEnvironmentRemoteSchema,
 	promotionDirectionSchema,
 	promotionEnvironmentCheckoutSchema,

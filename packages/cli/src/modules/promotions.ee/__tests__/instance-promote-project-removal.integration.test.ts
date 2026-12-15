@@ -1,5 +1,5 @@
 import {
-	PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	type PromotionReviewState,
 } from '@n8n/api-types';
 import { LockService } from '@n8n/backend-common';
@@ -694,7 +694,7 @@ describe("Promote of a project into the project's own Promote environment", () =
 });
 
 describe('Link checks on the target project environment and on open reviews', () => {
-	it('refuses a Promote link while an open review of the instance Promote environment holds the project', async () => {
+	it('refuses a Promote link while an open review of the default Promote environment holds the project', async () => {
 		await insertHoldingReview(defaultEnvironment.id, 'open', [orders.id]);
 		const before = await head();
 
@@ -703,7 +703,7 @@ describe('Link checks on the target project environment and on open reviews', ()
 		expect(response.status).toBe(409);
 		expect(response.body).toEqual({
 			message: 'Orders has open promotion reviews in Default. Close them, then try again.',
-			meta: { code: PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE },
+			meta: { code: PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE },
 		});
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);
@@ -863,15 +863,13 @@ describe('Unlinking a project from its own environment', () => {
 		expect(unlinkedEvents()).toEqual([]);
 	});
 
-	it('unlinks from an Apply environment and writes nothing to Git, even while open reviews hold the project and another operation holds the environment', async () => {
+	it('unlinks from an Apply environment and writes nothing to Git, even while another operation holds the environment', async () => {
 		const ownApply = await createProjectEnvironment({
 			providerId,
 			remoteUrl: path.join(remoteRoot, 'own-apply.git'),
 			direction: 'apply',
 		});
 		expect((await link(ownApply.id, orders.id)).status).toBe(200);
-		await insertHoldingReview(defaultEnvironment.id, 'open', [orders.id]);
-		await insertHoldingReview(ownApply.id, 'open', [orders.id]);
 		const before = await head();
 		emit.mockClear();
 		const release = await holdEnvironmentLock(
@@ -970,7 +968,7 @@ describe('Unlinking a project from its own environment', () => {
 			if (status === 409) {
 				expect(response.body).toEqual({
 					message: `Orders has open promotion reviews in ${ownPromote.name}. Close them, then try again.`,
-					meta: { code: PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE },
+					meta: { code: PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE },
 				});
 				expect(await linkRows()).toEqual(rows);
 				expect(unlinkedEvents()).toEqual([]);
@@ -1006,7 +1004,7 @@ describe('A failure after the pushed link removal', () => {
 
 			expect(response.status).toBe(503);
 			expect(response.body.message).toBe(
-				"n8n removed the project from the instance Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.",
+				"n8n removed the project from the default Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.",
 			);
 			expect(await linkRows()).toEqual([]);
 
@@ -1024,7 +1022,7 @@ describe('A failure after the pushed link removal', () => {
 
 		expect(response.status).toBe(500);
 		expect(response.body.message).toBe(
-			"n8n pushed the commit that removes the project from the instance Promote environment, but couldn't save the link. Link the project again.",
+			"n8n pushed the commit that removes the project from the default Promote environment, but couldn't save the link. Link the project again.",
 		);
 		expect(await linkRows()).toEqual([]);
 

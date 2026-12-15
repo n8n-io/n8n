@@ -47,7 +47,7 @@ import {
 	PromotionEnvironmentLockService,
 	throwIfLockLost,
 } from './promotion-environment-lock.service';
-import { PromotionOpenReviewsHoldProjectError } from './promotion-open-reviews-hold-project.error';
+import { PromotionProjectHasOpenReviewsError } from './promotion-project-has-open-reviews.error';
 import { PromotionProvidersService } from './promotion-providers.service';
 import { PromotionReviewGateService } from './promotion-review-gate.service';
 import { PromotionSettingsService } from './promotion-settings.service';
@@ -304,7 +304,7 @@ export class PromotionEnvironmentsService {
 				if (direction === 'promote') {
 					const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
 					for (const link of links) {
-						await this.assertNoOpenReviewsHold(
+						await this.assertProjectHasNoOpenReviews(
 							{ environmentId, environmentName: name },
 							{ id: link.projectId, name: link.projectName },
 						);
@@ -390,14 +390,14 @@ export class PromotionEnvironmentsService {
 		};
 		const { result: saved, removal } =
 			direction === 'promote'
-				? await this.promotionsService.removeProjectFromInstancePromoteEnvironment(
+				? await this.promotionsService.moveProjectToProjectEnvironment(
 						project,
 						user,
 						environmentId,
 						{
-							beforeRemoval: async (current) =>
-								await this.assertNoOpenReviewsHold(current, project),
-							afterRemoval: saveLink,
+							checkBeforeMove: async (current) =>
+								await this.assertProjectHasNoOpenReviews(current, project),
+							saveLink,
 						},
 					)
 				: { result: await saveLink(), removal: null };
@@ -435,19 +435,18 @@ export class PromotionEnvironmentsService {
 		if (existing.environmentId !== environmentId) throw this.linkedElsewhere(direction);
 
 		const project = await this.getTeamProject(projectId);
-		const unlink = async () => await this.linkRepository.unlinkProject(projectId, environmentId);
 		const removed =
 			direction === 'promote'
 				? await this.environmentLock.run(environmentId, async (signal) => {
 						// A project Promote opens its review under this lease, so none appears before the delete.
-						await this.assertNoOpenReviewsHold(
+						await this.assertProjectHasNoOpenReviews(
 							{ environmentId, environmentName: environment.name },
 							project,
 						);
 						throwIfLockLost(signal);
-						return await unlink();
+						return await this.linkRepository.unlinkProject(projectId, environmentId);
 					})
-				: await unlink();
+				: await this.linkRepository.unlinkProject(projectId, environmentId);
 
 		if (removed > 0) {
 			this.eventService.emit('promotion-environment-project-unlinked', {
@@ -602,16 +601,16 @@ export class PromotionEnvironmentsService {
 		return project;
 	}
 
-	private async assertNoOpenReviewsHold(
+	private async assertProjectHasNoOpenReviews(
 		{
 			environmentId,
 			environmentName,
 		}: Pick<PromotionOperationInput, 'environmentId' | 'environmentName'>,
 		project: { id: string; name: string },
 	) {
-		const holding = await this.reviewGate.findOpenReviewsHoldingProject(project.id, environmentId);
-		if (holding.length > 0) {
-			throw new PromotionOpenReviewsHoldProjectError(environmentName, project.name);
+		const openReviews = await this.reviewGate.findOpenReviewsForProject(project.id, environmentId);
+		if (openReviews.length > 0) {
+			throw new PromotionProjectHasOpenReviewsError(environmentName, project.name);
 		}
 	}
 

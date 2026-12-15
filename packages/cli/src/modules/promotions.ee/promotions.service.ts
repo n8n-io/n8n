@@ -147,10 +147,10 @@ const PROJECT_LINK_TARGET_LOCKED_MESSAGE =
 	"Another promotion operation is running for this project environment. n8n didn't link the project. Try again when the operation finishes.";
 
 const PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE =
-	"n8n removed the project from the instance Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.";
+	"n8n removed the project from the default Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.";
 
 const PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE =
-	"n8n pushed the commit that removes the project from the instance Promote environment, but couldn't save the link. Link the project again.";
+	"n8n pushed the commit that removes the project from the default Promote environment, but couldn't save the link. Link the project again.";
 
 type PushedPromotion = {
 	commitSha: string;
@@ -422,18 +422,17 @@ export class PromotionsService {
 	}
 
 	/**
-	 * Removes a team project from the base branch of the instance Promote environment, then runs
-	 * `afterRemoval`. Both steps run inside the target environment lock and, when the instance has a
-	 * Promote environment, inside its lock, so an instance Promote cannot write the folder back in
-	 * between. The commit goes to the base branch whatever the review settings say.
+	 * Holds the target environment lock and, when it exists, the default Promote environment lock,
+	 * so an instance Promote cannot write the folder back before the link is saved. The commit goes
+	 * to the base branch whatever the review settings say.
 	 */
-	async removeProjectFromInstancePromoteEnvironment<T>(
+	async moveProjectToProjectEnvironment<T>(
 		project: NamedRef,
 		actor: User,
 		targetEnvironmentId: string,
 		steps: {
-			beforeRemoval: (current: PromotionOperationInput) => Promise<void>;
-			afterRemoval: () => Promise<T>;
+			checkBeforeMove: (current: PromotionOperationInput) => Promise<void>;
+			saveLink: () => Promise<T>;
 		},
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
 		let acquiringTargetLock = true;
@@ -444,20 +443,20 @@ export class PromotionsService {
 				const input = await this.resolver.resolveInstanceEnvironment('promote');
 				if (!input) {
 					throwIfLockLost(targetSignal);
-					return { result: await steps.afterRemoval(), removal: null };
+					return { result: await steps.saveLink(), removal: null };
 				}
 				try {
 					return await this.withEnvironmentLock(
 						input,
 						async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
 						async (current, signal) => {
-							await steps.beforeRemoval(current);
-							return await this.commitRemovalThen(
+							await steps.checkBeforeMove(current);
+							return await this.pushRemovalAndSaveLink(
 								current,
 								project,
 								actor,
 								AbortSignal.any([signal, targetSignal]),
-								steps.afterRemoval,
+								steps.saveLink,
 							);
 						},
 					);
@@ -474,18 +473,18 @@ export class PromotionsService {
 		}
 	}
 
-	private async commitRemovalThen<T>(
+	private async pushRemovalAndSaveLink<T>(
 		current: PromotionOperationInput,
 		project: NamedRef,
 		actor: User,
 		signal: AbortSignal,
-		afterRemoval: () => Promise<T>,
+		saveLink: () => Promise<T>,
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
 		const removal = await this.commitProjectRemoval(current, project, actor, signal);
 		try {
 			// After a lost lease an instance Promote can write the folder back, so do not link.
 			throwIfLockLost(signal);
-			return { result: await afterRemoval(), removal };
+			return { result: await saveLink(), removal };
 		} catch (error) {
 			if (!removal) throw error;
 			this.logger.error('Failed to save the project link after the project removal was pushed', {

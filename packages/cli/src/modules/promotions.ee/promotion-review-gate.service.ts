@@ -71,7 +71,7 @@ export class PromotionReviewGateService {
 		};
 	}
 
-	async findOpenReviewsHoldingProject(
+	async findOpenReviewsForProject(
 		projectId: string,
 		environmentId: string,
 	): Promise<Array<{ review: PromotionReview; runs: PromotionRun[] }>> {
@@ -88,7 +88,7 @@ export class PromotionReviewGateService {
 		environmentId: string,
 	): Promise<PromotionReview[]> {
 		try {
-			const covering = await this.findOpenReviewsHoldingProject(projectId, environmentId);
+			const covering = await this.findOpenReviewsForProject(projectId, environmentId);
 			const states = await Promise.all(
 				covering.map(async ({ review, runs }) => await this.readState(review, runs)),
 			);
