@@ -157,6 +157,7 @@ vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
+		getCatalogForPicker: () => ({}),
 		getModelsForPicker: () => ({
 			anthropic: {
 				models: [

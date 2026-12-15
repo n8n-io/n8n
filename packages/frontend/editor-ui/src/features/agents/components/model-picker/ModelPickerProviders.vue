@@ -103,7 +103,8 @@ const items = computed<Item[]>(() =>
 				...providerItems.value,
 				{
 					id: CREATE_ID,
-					label: i18n.baseText('agents.modelSelector.configureCredentials'),
+					// It leads to the provider list. A provider's own submenu changes its credential.
+					label: i18n.baseText('agents.modelPicker.addProvider'),
 					icon: { type: 'icon', value: 'plus' },
 					divided: true,
 					// The credential step takes focus, so the menu must not give it back to its button.
@@ -140,7 +141,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 <template>
 	<N8nDropdownMenu :items="items" placement="bottom-end" @select="onSelect">
 		<template #trigger>
-			<N8nButton variant="outline" size="small" data-testid="agent-model-picker-providers">
+			<N8nButton variant="outline" data-testid="agent-model-picker-providers">
 				{{
 					i18n.baseText('agents.modelPicker.providers', {
 						interpolate: { count: String(visibleCount) },

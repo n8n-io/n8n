@@ -81,6 +81,7 @@ const {
 	getModelInfo,
 	ensureLoaded,
 	getModelsForPicker,
+	getCatalogForPicker,
 	getDefaultModelForPicker,
 	getVerifiedModels,
 	loadVerifiedModels,
@@ -187,6 +188,7 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 });
 
 const pickerRows = computed(() => toPickerModels(pickerModels.value));
+const pickerCatalog = computed(() => toPickerModels(getCatalogForPicker()));
 
 /** Personal credentials win. With none, the managed fallback is OpenAI only. */
 function defaultProviderFor(
@@ -461,6 +463,7 @@ defineExpose({ focusInstructions, focusModel });
 						ref="modelPicker"
 						:disabled="props.disabled"
 						:models="pickerRows"
+						:catalog="pickerCatalog"
 						:selected="selectedAgent"
 						:credential-name="selectedCredentialName"
 						:credential-missing="isCredentialMissing"
