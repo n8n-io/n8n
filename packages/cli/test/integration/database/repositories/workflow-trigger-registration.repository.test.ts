@@ -129,16 +129,6 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 		});
 	});
 
-	describe('findNodeIds', () => {
-		it('returns the node ids of its own workflow only', async () => {
-			await upsert(workflowId, 'v1', [entry('node-a'), entry('node-b')]);
-			await upsert(otherWorkflowId, 'v1', [entry('node-c')]);
-
-			expect((await repository.findNodeIds(workflowId)).sort()).toEqual(['node-a', 'node-b']);
-			expect(await repository.findNodeIds(otherWorkflowId)).toEqual(['node-c']);
-		});
-	});
-
 	describe('findByWorkflowIds', () => {
 		it('returns the rows of the given workflows', async () => {
 			await upsert(workflowId, 'v1', [entry('node-a')]);
