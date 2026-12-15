@@ -161,7 +161,7 @@ jobs:
 
       - name: Detect changed paths
         id: filter
-        uses: n8n-io/github-actions/ci-filter@950fde6b07e2fdcb6c76ddbb5558a354780d1c8c # feat/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           filters: |
@@ -232,7 +232,7 @@ jobs:
 
       - name: Detect changed paths
         id: filter
-        uses: n8n-io/github-actions/ci-filter@950fde6b07e2fdcb6c76ddbb5558a354780d1c8c # feat/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           filters: |
@@ -324,7 +324,7 @@ jobs:
     steps:
       - name: Validate required checks
         if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: n8n-io/github-actions/ci-filter@950fde6b07e2fdcb6c76ddbb5558a354780d1c8c # feat/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}

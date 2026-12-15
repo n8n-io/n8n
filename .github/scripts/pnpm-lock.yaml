@@ -197,8 +197,8 @@ importers:
         version: 2.9.0
     devDependencies:
       '@n8n/github-actions':
-        specifier: github:n8n-io/github-actions#950fde6b07e2fdcb6c76ddbb5558a354780d1c8c
-        version: https://codeload.github.com/n8n-io/github-actions/tar.gz/950fde6b07e2fdcb6c76ddbb5558a354780d1c8c
+        specifier: github:n8n-io/github-actions#d3c50566b35c87930e92b7070b406eec0e1a4824
+        version: https://codeload.github.com/n8n-io/github-actions/tar.gz/d3c50566b35c87930e92b7070b406eec0e1a4824
       '@types/node':
         specifier: ^26.3.0
         version: 26.3.0
@@ -426,8 +426,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@n8n/github-actions@https://codeload.github.com/n8n-io/github-actions/tar.gz/950fde6b07e2fdcb6c76ddbb5558a354780d1c8c':
-    resolution: {gitHosted: true, integrity: sha512-NdunRmd40arz0UB3XDpcxgDlueVW9k/N/0OWlL28FgTGaStacnfBy4aN3NnpXueUDxtTfAwkCSSn9Chac9QrUw==, tarball: https://codeload.github.com/n8n-io/github-actions/tar.gz/950fde6b07e2fdcb6c76ddbb5558a354780d1c8c}
+  '@n8n/github-actions@https://codeload.github.com/n8n-io/github-actions/tar.gz/d3c50566b35c87930e92b7070b406eec0e1a4824':
+    resolution: {gitHosted: true, integrity: sha512-rZz18cji1aQgMj67Hon969hX/DVSTSkY4sZ9u1mvv/Hl09wB1kZHUj4eUOMzRSPBcI6qzHzccF1CP+0yPVuGVg==, tarball: https://codeload.github.com/n8n-io/github-actions/tar.gz/d3c50566b35c87930e92b7070b406eec0e1a4824}
 
   '@npmcli/fs@5.0.0':
     resolution: {integrity: sha512-7OsC1gNORBEawOa5+j2pXN9vsicaIOH5cPXxoR6fJOmH6/EXpJB2CajXOu1fPRFun2m1lktEFX11+P89hqO/og==}
@@ -1484,7 +1484,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@n8n/github-actions@https://codeload.github.com/n8n-io/github-actions/tar.gz/950fde6b07e2fdcb6c76ddbb5558a354780d1c8c': {}
+  '@n8n/github-actions@https://codeload.github.com/n8n-io/github-actions/tar.gz/d3c50566b35c87930e92b7070b406eec0e1a4824': {}
 
   '@npmcli/fs@5.0.0':
     dependencies:
