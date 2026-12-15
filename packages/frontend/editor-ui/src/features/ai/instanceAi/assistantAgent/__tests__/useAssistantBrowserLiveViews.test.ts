@@ -49,13 +49,13 @@ function setup(jobs: Job[]) {
 	const current = ref(jobs);
 	const scope = effectScope();
 	scopes.push(scope);
-	const { views } = scope.run(() =>
+	const { views, setUserInControl } = scope.run(() =>
 		useAssistantBrowserLiveViews(
 			() => current.value,
 			() => 'thread-1',
 		),
 	)!;
-	return { views, current, scope };
+	return { views, setUserInControl, current, scope };
 }
 
 /** The server tells that a window of the browser on `threadId` opened or closed. */
@@ -177,6 +177,50 @@ describe('useAssistantBrowserLiveViews', () => {
 		await settle();
 
 		expect(views.get('job-1')).toEqual(LIVE_VIEW);
+	});
+
+	it('shows at once that the user took control, and that they gave it back', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views, setUserInControl } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		setUserInControl('job-1', true);
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: true });
+
+		setUserInControl('job-1', false);
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: false });
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(1);
+	});
+
+	it('shows no control for a browser that is not live yet', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({ status: 'starting' });
+		const { views, setUserInControl } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		setUserInControl('job-1', true);
+
+		expect(views.get('job-1')).toEqual({ status: 'starting' });
+	});
+
+	it('keeps a change of control when a request that started before it answers', async () => {
+		let answerOld: (view: CloudBrowserLiveView) => void = () => {};
+		getSystemAgentBackgroundJobLiveView.mockResolvedValueOnce(LIVE);
+		const { views, setUserInControl } = setup([
+			{ id: 'job-1', status: 'running', childThreadId: 'child-1' },
+		]);
+		await settle();
+		getSystemAgentBackgroundJobLiveView.mockReturnValueOnce(
+			new Promise((resolve) => (answerOld = resolve)),
+		);
+		sendWindowChanged('child-1');
+		await settle();
+
+		setUserInControl('job-1', true);
+		answerOld(LIVE);
+		await settle();
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: true });
 	});
 
 	it('drops the view of a job that ends, and does not ask for it again', async () => {

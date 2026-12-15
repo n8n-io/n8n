@@ -1178,7 +1178,7 @@ export class AgentTaskApprovalDto extends Z.class({
 
 /** Gives control of a background job's cloud browser back to the agent, with what the user did. */
 export class CloudBrowserReturnControlDto extends Z.class({
-	note: z.string().max(2000).optional(),
+	note: z.string().trim().max(2000).optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({

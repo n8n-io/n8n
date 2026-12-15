@@ -175,7 +175,10 @@ export function useAssistantBrowserLiveViews(
 	/** Shows a change of control at once. The next fetch of the view gets it from the server. */
 	function setUserInControl(jobId: string, userInControl: boolean) {
 		const view = views.get(jobId);
-		if (view?.status === 'live') views.set(jobId, { ...view, userHasTakenOver: userInControl });
+		if (view?.status !== 'live') return;
+		// A request that started before the change gives the old control, so its answer is not used.
+		requests.delete(jobId);
+		views.set(jobId, { ...view, userHasTakenOver: userInControl });
 	}
 
 	return { views, setUserInControl };
