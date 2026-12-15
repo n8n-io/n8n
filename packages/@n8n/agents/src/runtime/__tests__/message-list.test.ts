@@ -898,7 +898,7 @@ describe('AgentMessageList — observation masking', () => {
 		expect(prompt).toContain('build instructions');
 		expect(prompt).toContain('schema unavailable');
 
-		restored.markToolResultsSeen();
+		restored.clearUnseenToolHosts();
 		const nextPrompt = JSON.stringify(restored.forLlm('base').messages);
 		expect(nextPrompt).not.toContain('build instructions');
 		expect(nextPrompt).not.toContain('schema unavailable');

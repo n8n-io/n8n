@@ -10191,6 +10191,27 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(await memory.getCursor('thread-1')).not.toBeNull();
 	});
 
+	it('persists a compacted turn-ending result without counting it in the next request', async () => {
+		async function savedSize(output: string) {
+			const memory = new InMemoryMemory();
+			const runtime = buildMidRunRuntime(memory, {
+				tools: [{ ...makeStepTool(), handler: async () => output, endsTurn: () => true }],
+			});
+			generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'do_step', { step: 1 }));
+			await runtime.generate('start work', { persistence: PERSISTENCE });
+			await runtime.dispose();
+
+			const messages = await memory.getMessages(PERSISTENCE.threadId);
+			expect(JSON.stringify(messages)).toContain(output);
+			const state = await memory.getResumeState(PERSISTENCE.threadId);
+			expect(state?.resumeFrom?.lastObservedMessageId).toBe(messages.at(-1)?.id);
+			expect(state?.lastRequestTokens).toBeGreaterThan(0);
+			return state?.lastRequestTokens;
+		}
+
+		expect(await savedSize('result '.repeat(1000))).toBe(await savedSize('result'));
+	});
+
 	it('shows the full load_skill result after compaction and persists it', async () => {
 		const instructions = 'Wait for a real execution before extending the workflow.';
 		const source = createRuntimeSkillSource([

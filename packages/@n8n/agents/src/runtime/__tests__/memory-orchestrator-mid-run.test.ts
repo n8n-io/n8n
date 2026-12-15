@@ -111,7 +111,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 			list.setToolCallResult('inspect-1', 'No device details found.');
 			await orchestrator.maybeObserveMidRun(list, options);
 			expect(JSON.stringify(list.forLlm('base'))).toContain('No device details found.');
-			list.markToolResultsSeen();
+			list.clearUnseenToolHosts();
 			expect(await store.getCursor(THREAD_ID)).not.toBeNull();
 
 			const nextRun = new AgentMessageList();

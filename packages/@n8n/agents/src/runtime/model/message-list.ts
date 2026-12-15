@@ -482,7 +482,7 @@ export class AgentMessageList {
 		};
 	}
 
-	markToolResultsSeen(): void {
+	clearUnseenToolHosts(): void {
 		this.unseenToolHosts.clear();
 	}
 
