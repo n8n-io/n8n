@@ -8,6 +8,7 @@ import type {
 	INode,
 	INodeExecutionData,
 	IOAuth2Options,
+	IRequestOptions,
 	IRunExecutionData,
 	IWorkflowDataProxyAdditionalKeys,
 	IWorkflowExecuteAdditionalData,
@@ -24,11 +25,28 @@ import { callEvalMockHandler, normalizeLegacyRequest } from '@/execution-engine/
 import { getNonWorkflowAdditionalKeys } from '../get-additional-keys';
 import { httpRequestWithAuthentication, requestWithAuthentication } from './authentication';
 import { proxyRequestToAxios } from './legacy-request-adapter';
+import {
+	requestUrl,
+	withModelUsageCapture,
+	type ModelUsageCaptureRequest,
+} from './model-usage-capture';
 import { refreshOAuth2Token, requestOAuth1, requestOAuth2 } from './oauth';
 import { sendHttpRequest } from './outbound-request';
 import { requestWithAuthenticationPaginated } from './pagination';
 import { toHttpRequestOptions, toLegacyRequestOptions } from './request-target';
 import { getTraceHeaders } from './trace-headers';
+
+/** The URL, method and body of a legacy request, for the model usage capture. */
+function legacyCaptureRequest(
+	// oxlint-disable-next-line typescript/no-deprecated
+	uriOrObject: string | IRequestOptions,
+	// oxlint-disable-next-line typescript/no-deprecated
+	options?: IRequestOptions,
+): ModelUsageCaptureRequest {
+	const { url, method, body } = normalizeLegacyRequest(uriOrObject, options);
+	const baseURL = typeof uriOrObject === 'string' ? options?.baseURL : uriOrObject.baseURL;
+	return { url: requestUrl(url, baseURL), method, body };
+}
 
 export const getRequestHelperFunctions = (
 	workflow: Workflow,
@@ -36,6 +54,7 @@ export const getRequestHelperFunctions = (
 	additionalData: IWorkflowExecuteAdditionalData,
 	runExecutionData: IRunExecutionData | null = null,
 	connectionInputData: INodeExecutionData[] = [],
+	executionMode?: WorkflowExecuteMode,
 ): RequestHelperFunctions => {
 	const getResolvedValue = (
 		parameterValue: NodeParameterValueType,
@@ -71,6 +90,24 @@ export const getRequestHelperFunctions = (
 	// Eval LLM mock handler: extract once for use in direct helpers below
 	const evalLlmMock = additionalData.evalLlmMockHandler;
 
+	// Shows the model calls that the helpers below send to the model usage module.
+	const captureModelUsage = async <T>(
+		request: ModelUsageCaptureRequest,
+		send: () => Promise<T>,
+		credentialType?: string,
+	) =>
+		await withModelUsageCapture(
+			{
+				workflow,
+				node,
+				additionalData,
+				modelUsageRun: { runExecutionData, mode: executionMode },
+				credentialType,
+			},
+			request,
+			send,
+		);
+
 	return {
 		getTraceHeaders: () => getTraceHeaders(additionalData, node),
 		httpRequest: async (
@@ -86,7 +123,14 @@ export const getRequestHelperFunctions = (
 				);
 				if (evalMockResponse !== undefined) return evalMockResponse;
 			}
-			return await sendHttpRequest(requestOptions, additionalData, node);
+			return await captureModelUsage(
+				{
+					url: requestUrl(requestOptions.url, requestOptions.baseURL),
+					method: requestOptions.method,
+					body: requestOptions.body,
+				},
+				async () => await sendHttpRequest(requestOptions, additionalData, node),
+			);
 		},
 		getSecureEgressFilter: (useDefaultSsrfPolicy) =>
 			Container.get(OutboundHttp).egressFilter(useDefaultSsrfPolicy),
@@ -119,14 +163,20 @@ export const getRequestHelperFunctions = (
 			additionalCredentialOptions,
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		): Promise<any> {
-			return await httpRequestWithAuthentication.call(
-				this,
+			const { url, baseURL, method, body } = toHttpRequestOptions(requestOptions);
+			return await captureModelUsage(
+				{ url: requestUrl(url, baseURL), method, body },
+				async () =>
+					await httpRequestWithAuthentication.call(
+						this,
+						credentialsType,
+						requestOptions,
+						workflow,
+						node,
+						additionalData,
+						additionalCredentialOptions,
+					),
 				credentialsType,
-				requestOptions,
-				workflow,
-				node,
-				additionalData,
-				additionalCredentialOptions,
 			);
 		},
 		async refreshOAuth2Token(
@@ -161,8 +211,12 @@ export const getRequestHelperFunctions = (
 				);
 				if (evalMockResponse !== undefined) return evalMockResponse;
 			}
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await proxyRequestToAxios(workflow, additionalData, node, uriOrObject, options);
+			return await captureModelUsage(
+				legacyCaptureRequest(uriOrObject, options),
+				async () =>
+					// oxlint-disable-next-line typescript/no-deprecated
+					await proxyRequestToAxios(workflow, additionalData, node, uriOrObject, options),
+			);
 		},
 
 		// oxlint-disable-next-line typescript/no-deprecated -- Keep this helper for existing node implementations.
@@ -174,16 +228,21 @@ export const getRequestHelperFunctions = (
 			itemIndex,
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		): Promise<any> {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await requestWithAuthentication.call(
-				this,
+			return await captureModelUsage(
+				legacyCaptureRequest(toLegacyRequestOptions(requestOptions)),
+				async () =>
+					// oxlint-disable-next-line typescript/no-deprecated
+					await requestWithAuthentication.call(
+						this,
+						credentialsType,
+						requestOptions,
+						workflow,
+						node,
+						additionalData,
+						additionalCredentialOptions,
+						itemIndex,
+					),
 				credentialsType,
-				requestOptions,
-				workflow,
-				node,
-				additionalData,
-				additionalCredentialOptions,
-				itemIndex,
 			);
 		},
 

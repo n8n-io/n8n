@@ -32,6 +32,16 @@ export interface ModelUsageCaptureRequest {
 	body: unknown;
 }
 
+/**
+ * The full URL of a request. A relative URL is joined to the base URL, as axios does, because
+ * declarative nodes send the path and the base URL apart.
+ */
+export function requestUrl(url = '', baseURL?: string) {
+	if (!baseURL || /^[a-z][a-z\d+\-.]*:\/\//i.test(url)) return url;
+	if (!url) return baseURL;
+	return `${baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
+}
+
 const isFullResponse = (
 	value: unknown,
 ): value is { body: unknown; statusCode: number; headers?: Record<string, unknown> } =>
