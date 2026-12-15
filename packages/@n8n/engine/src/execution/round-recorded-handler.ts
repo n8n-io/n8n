@@ -47,10 +47,28 @@ export class RoundRecordedHandler {
 
 		if (!isLiveExecutionStatus(execution.status)) return;
 
-		// A repeated event can find the step already woken, failed or cancelled.
+		// A repeated event can find the step already woken, failed or cancelled, or
+		// waiting on a later round, which it then starts.
 		const round = waitedRound(step);
-		if (round === null) return;
+		if (round !== null) await this.startRound(execution, step, round);
 
+		// Between the round write and this event, another refresh can find only
+		// waiting steps and set the execution `waiting`. The new spawned steps, or
+		// the woken step, are `queued`, so this refresh sets it back to `running`.
+		// A repeated event refreshes too, because an earlier attempt can stop
+		// after the wake and before its refresh.
+		await refreshLiveStatusAndAnnounceWait(
+			this.executionStore,
+			this.lifecycleEventPublisherFactory,
+			execution,
+		);
+	}
+
+	private async startRound(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		round: number,
+	): Promise<void> {
 		const record = await this.stepStore.loadRound(step.id, round);
 		if (!record) throw missingRoundError(execution, step, round);
 
@@ -61,15 +79,6 @@ export class RoundRecordedHandler {
 			const { stepStore, stepQueue } = this;
 			await resumeDeclaringStep({ stepStore, stepQueue }, execution, step, round);
 		}
-
-		// Between the round write and this event, another refresh can find only
-		// waiting steps and set the execution `waiting`. The new spawned steps, or
-		// the woken step, are `queued`, so this refresh sets it back to `running`.
-		await refreshLiveStatusAndAnnounceWait(
-			this.executionStore,
-			this.lifecycleEventPublisherFactory,
-			execution,
-		);
 	}
 
 	private async createSpawnedSteps(

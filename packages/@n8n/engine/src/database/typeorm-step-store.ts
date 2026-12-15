@@ -501,7 +501,6 @@ export class TypeOrmStepStore implements StepStore {
 	async loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null> {
 		const [row] = await this.repo.manager.query<RoundProgress[]>(
 			`SELECT jsonb_array_length(r.actions) AS "actionCount",
-				count(s.id)::int AS "spawnedCount",
 				(count(s.id) FILTER (WHERE s.status IN ('completed', 'failed')))::int AS "settledCount"
 			 FROM workflow_step_round r
 			 LEFT JOIN workflow_step_execution s

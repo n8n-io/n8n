@@ -283,18 +283,43 @@ describe('RoundRecordedHandler', () => {
 	it.each<[string, Partial<StepRecord>]>([
 		['no longer waits', { status: 'completed', waitDeclaration: { round: 1 } }],
 		['waits on something else than a round', { waitDeclaration: { resumeBinding: 'execution' } }],
-	])('creates, announces and refreshes nothing when the declaring step %s', async (_, step) => {
-		const stepStore = makeStepStore(step);
-		const executionStore = makeExecutionStore();
-		const { handler, stepQueue } = makeHandler(stepStore, executionStore);
+	])(
+		'creates and announces nothing, and only refreshes the execution status, when the declaring step %s',
+		async (_, step) => {
+			const stepStore = makeStepStore(step);
+			const executionStore = makeExecutionStore();
+			const { handler, stepQueue } = makeHandler(stepStore, executionStore);
+
+			await handler.handle(event);
+
+			expect(stepStore.loadRound).not.toHaveBeenCalled();
+			expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+			expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+			expect(stepQueue.publish).not.toHaveBeenCalled();
+			expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
+		},
+	);
+
+	it('refreshes the execution status on a repeated event after an earlier attempt woke the step and failed before its refresh', async () => {
+		const stepStore = makeStepStore(
+			{},
+			{ loadRound: vi.fn().mockResolvedValue({ ...round, actions: [] }) },
+		);
+		const executionStore = makeExecutionStore(
+			{},
+			{ refreshLiveStatus: vi.fn().mockRejectedValueOnce(new Error('connection lost')) },
+		);
+		const { handler } = makeHandler(stepStore, executionStore);
+		await expect(handler.handle(event)).rejects.toThrow('connection lost');
+		vi.mocked(stepStore.loadStep).mockResolvedValue({
+			...(await stepStore.loadStep('step-agent')),
+			status: 'queued',
+		});
 
 		await handler.handle(event);
 
-		expect(stepStore.loadRound).not.toHaveBeenCalled();
-		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
-		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
-		expect(stepQueue.publish).not.toHaveBeenCalled();
-		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
+		expect(stepStore.resumeAfterRound).toHaveBeenCalledOnce();
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledTimes(2);
 	});
 
 	it('does nothing when a deletion removed the execution and its steps', async () => {

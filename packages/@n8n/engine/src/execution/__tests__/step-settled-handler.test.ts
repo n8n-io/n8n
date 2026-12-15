@@ -1006,9 +1006,7 @@ describe('StepSettledHandler spawned steps', () => {
 			const stepStore = await withDeclaringStep(
 				0,
 				{
-					loadRoundProgress: vi
-						.fn()
-						.mockResolvedValue({ actionCount: 1, spawnedCount: 1, settledCount: 1 }),
+					loadRoundProgress: vi.fn().mockResolvedValue({ actionCount: 1, settledCount: 1 }),
 				},
 				outcome,
 			);
@@ -1030,9 +1028,7 @@ describe('StepSettledHandler spawned steps', () => {
 
 	it('leaves the declaring step waiting and creates no spawned step when its round has an unsettled action', async () => {
 		const stepStore = await withDeclaringStep(0, {
-			loadRoundProgress: vi
-				.fn()
-				.mockResolvedValue({ actionCount: 2, spawnedCount: 1, settledCount: 1 }),
+			loadRoundProgress: vi.fn().mockResolvedValue({ actionCount: 2, settledCount: 1 }),
 		});
 		const { handler, stepQueue } = makeHandler(stepStore);
 
@@ -1055,6 +1051,21 @@ describe('StepSettledHandler spawned steps', () => {
 		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
 		expect(stepQueue.publish).not.toHaveBeenCalled();
 		expect(stepStore.acknowledgeSettledStep).toHaveBeenCalledExactlyOnceWith('step-s');
+	});
+
+	it('rejects and acknowledges nothing when the round that the declaring step waits on does not exist', async () => {
+		const stepStore = await withDeclaringStep(0, {
+			loadRoundProgress: vi.fn().mockResolvedValue(null),
+		});
+		const { handler, stepQueue } = makeHandler(stepStore);
+
+		await expect(handler.handle(spawnedEvent)).rejects.toThrow(
+			'waits on round 0, which does not exist',
+		);
+
+		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(stepStore.acknowledgeSettledStep).not.toHaveBeenCalled();
 	});
 
 	it('rejects with the store error and acknowledges nothing when the round progress fails to load', async () => {
