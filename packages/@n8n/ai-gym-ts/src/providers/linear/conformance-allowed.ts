@@ -1,7 +1,73 @@
 import type { AllowedDifference } from '../../conformance/conformance';
 
+/** The tools that the reference Gym lists and this Gym does not serve yet. */
+const TOOLS_ONLY_THE_REFERENCE_LISTS = [
+	'get_issue',
+	'list_issues',
+	'save_issue',
+	'get_attachment',
+	'prepare_attachment_upload',
+	'prepare_file_upload',
+	'create_attachment_from_upload',
+	'create_attachment',
+	'delete_attachment',
+	'list_agent_skills',
+	'get_agent_skill',
+	'save_comment',
+	'delete_comment',
+	'list_cycles',
+	'list_custom_views',
+	'get_document',
+	'list_documents',
+	'save_document',
+	'extract_images',
+	'list_issue_statuses',
+	'get_issue_status',
+	'list_issue_labels',
+	'save_issue_label',
+	'create_issue_label',
+	'retire_issue_label',
+	'restore_issue_label',
+	'list_projects',
+	'get_project',
+	'save_project',
+	'list_project_labels',
+	'retire_project_label',
+	'restore_project_label',
+	'save_project_label',
+	'list_release_pipelines',
+	'list_releases',
+	'get_release',
+	'save_release',
+	'list_release_notes',
+	'get_release_note',
+	'save_release_note',
+	'share_issue',
+	'unshare_issue',
+	'list_milestones',
+	'get_milestone',
+	'save_milestone',
+	'get_notifications',
+	'mark_notification',
+	'get_triage_responsibility',
+	'list_templates',
+	'get_template',
+	'get_user',
+	'get_workspace',
+	'search_documentation',
+	'get_status_updates',
+	'save_status_update',
+	'delete_status_update',
+];
+
 /** Known differences from the golden file of the reference Gym, each with its reason. */
 export const LINEAR_ALLOWED: AllowedDifference[] = [
+	{
+		calls: ['tools/list'],
+		path: new RegExp(`^body\\.result\\.tools\\.(${TOOLS_ONLY_THE_REFERENCE_LISTS.join('|')})\\.`),
+		reason:
+			'Coverage gap: the reference Gym lists 60 tools of the Linear MCP server, this Gym lists the 4 it serves so far. A model sees only tools that work. Each listed tool matches field by field.',
+	},
 	{
 		calls: [
 			'GraphQL issueCreate (node)',
@@ -12,6 +78,6 @@ export const LINEAR_ALLOWED: AllowedDifference[] = [
 		],
 		path: /(\.identifier$|\.issues\.nodes|\.issues\.pageInfo)/,
 		reason:
-			'Earlier issues: the golden file ran the MCP cases first, and they created issues (two, or five with the seed of the reference Gym). The MCP cases come with the MCP tools, so here the first GraphQL issue is ENG-1 and the lists do not have the others. Every other field matches.',
+			'Earlier issues: the golden file ran the MCP `save_issue` cases first, and they created issues (two, or five with the seed of the reference Gym). Those cases come with `save_issue`, so here the first GraphQL issue is ENG-1 and the lists do not have the others. Every other field matches.',
 	},
 ];

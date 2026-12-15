@@ -722,17 +722,21 @@ describe('OAuthTokenService', () => {
 			const token = 'access-token-123';
 			const clientId = 'client-456';
 
-			accessTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeAccessToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(accessTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(accessTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Access token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			accessTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeAccessToken('nonexistent-token', 'client-456');
 
@@ -745,17 +749,21 @@ describe('OAuthTokenService', () => {
 			const token = 'refresh-token-123';
 			const clientId = 'client-456';
 
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			refreshTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeRefreshToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(refreshTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(refreshTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Refresh token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			refreshTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeRefreshToken('nonexistent-token', 'client-456');
 

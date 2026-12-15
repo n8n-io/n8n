@@ -282,10 +282,13 @@ describe('registerShellCapabilities', () => {
 		it('reads and sets the project that the shell shows', () => {
 			const projectsStore = mockedStore(useProjectsStore);
 			const project = mock<Project>({ id: 'project-1' });
+			const personal = mock<Project>({ id: 'personal-1', type: 'personal' });
 			projectsStore.currentProject = project;
+			projectsStore.personalProject = personal;
 			const context = capabilityRegistry.use(capabilities.projectContext);
 
 			expect(context.currentProject()).toBe(project);
+			expect(context.personalProject?.()).toBe(personal);
 
 			const changed = mock<Project>({ id: 'project-1', name: 'Renamed' });
 			context.setCurrentProject(changed);

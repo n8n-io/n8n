@@ -1,0 +1,201 @@
+[
+	{
+		"name": "list_comments",
+		"title": "List comments",
+		"description": "List comments on a Linear issue, project, initiative, document, project milestone, or project/initiative status update. Provide exactly one of `issueId`, `projectId`, `initiativeId`, `documentId`, `milestoneId`, or `statusUpdateId`. `statusUpdateType` applies only to `statusUpdateId`; omit it for every other parent. For issues, projects, and initiatives this returns both top-level discussion threads and inline description comments. Inline (anchored) comments carry a non-null `quotedText` set to the snippet of description text they reference. Returned comments include `author` and nullable `onBehalfOf`; when set, `onBehalfOf` identifies the user the agent author acted for. Files uploaded in comment bodies are returned in `attachments` with titles and download URLs, not issue attachment IDs. Signed upload URLs expire after five minutes; call list_comments again to refresh them. Download documents using these URLs and process them with your own file tools.",
+		"inputSchema": {
+			"type": "object",
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"properties": {
+				"limit": {
+					"default": 50,
+					"description": "Maximum number of results to return per page",
+					"type": "number",
+					"maximum": 250
+				},
+				"cursor": {
+					"description": "Omit for the first page. To continue, pass the previous response's cursor when hasNextPage is true",
+					"type": "string"
+				},
+				"orderBy": {
+					"default": "updatedAt",
+					"description": "Timestamp to sort results by: creation time or last update time",
+					"type": "string",
+					"enum": ["createdAt", "updatedAt"]
+				},
+				"issueId": {
+					"description": "Issue ID or identifier (e.g., LIN-123). P-prefixed identifiers (e.g., P-ENG-123) are projects, not issues (provide exactly one parent)",
+					"type": "string"
+				},
+				"projectId": {
+					"description": "Project name, ID, identifier (e.g., P-ENG-123), or slug (provide exactly one parent)",
+					"type": "string"
+				},
+				"initiativeId": {
+					"description": "Initiative name, ID, identifier (e.g., I-123), or slug (provide exactly one parent)",
+					"type": "string"
+				},
+				"documentId": {
+					"description": "Document ID or slug (provide exactly one parent)",
+					"type": "string"
+				},
+				"milestoneId": {
+					"description": "Milestone UUID (provide exactly one parent). Resolve milestone names via `list_milestones` first.",
+					"type": "string"
+				},
+				"statusUpdateId": {
+					"description": "Status update UUID (provide exactly one parent). Resolve status updates via `get_status_updates` first.",
+					"type": "string"
+				},
+				"statusUpdateType": {
+					"description": "Set only together with `statusUpdateId`; omit for issue, project, initiative, document, and milestone comments. Type of status update named by `statusUpdateId`, as returned by `get_status_updates`. Omit to check both project and initiative status updates.",
+					"type": "string",
+					"enum": ["project", "initiative"]
+				}
+			},
+			"additionalProperties": false
+		},
+		"annotations": {
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"idempotentHint": true,
+			"openWorldHint": false
+		},
+		"_meta": {
+			"microsoft/allowedDomains": ["linear.app<https://linear.app/>"]
+		}
+	},
+	{
+		"name": "list_teams",
+		"title": "List teams",
+		"description": "List teams in the user's Linear workspace, including their parent IDs and hierarchy names",
+		"inputSchema": {
+			"type": "object",
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"properties": {
+				"limit": {
+					"default": 50,
+					"description": "Maximum number of results to return per page",
+					"type": "number",
+					"maximum": 250
+				},
+				"cursor": {
+					"description": "Omit for the first page. To continue, pass the previous response's cursor when hasNextPage is true",
+					"type": "string"
+				},
+				"orderBy": {
+					"default": "updatedAt",
+					"description": "Timestamp to sort results by: creation time or last update time",
+					"type": "string",
+					"enum": ["createdAt", "updatedAt"]
+				},
+				"query": {
+					"description": "Search query",
+					"type": "string"
+				},
+				"parentTeam": {
+					"description": "Only direct sub-teams of this team (name, key, or ID)",
+					"type": "string"
+				},
+				"ancestorTeam": {
+					"description": "All descendant teams of this team, at any depth, excluding itself (name, key, or ID)",
+					"type": "string"
+				},
+				"includeArchived": {
+					"default": false,
+					"description": "Include archived items",
+					"type": "boolean"
+				},
+				"createdAt": {
+					"description": "Created after: ISO-8601 date/duration (e.g., -P1D)",
+					"type": "string"
+				},
+				"updatedAt": {
+					"description": "Updated after: ISO-8601 date/duration (e.g., -P1D)",
+					"type": "string"
+				}
+			},
+			"additionalProperties": false
+		},
+		"annotations": {
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"idempotentHint": true,
+			"openWorldHint": false
+		},
+		"_meta": {
+			"microsoft/allowedDomains": ["linear.app<https://linear.app/>"]
+		}
+	},
+	{
+		"name": "get_team",
+		"title": "Get team",
+		"description": "Retrieve details of a specific Linear team, including its parent ID and hierarchy name. Use list_teams with parentTeam or ancestorTeam to find its sub-teams",
+		"inputSchema": {
+			"type": "object",
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"properties": {
+				"query": {
+					"type": "string",
+					"description": "Team UUID, key, or name"
+				}
+			},
+			"required": ["query"],
+			"additionalProperties": false
+		},
+		"annotations": {
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"idempotentHint": true,
+			"openWorldHint": false
+		},
+		"_meta": {
+			"microsoft/allowedDomains": ["linear.app<https://linear.app/>"]
+		}
+	},
+	{
+		"name": "list_users",
+		"title": "List users",
+		"description": "List workspace users with their IDs, names, emails, and admin, guest, and active flags. Use get_user for team memberships.",
+		"inputSchema": {
+			"type": "object",
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"properties": {
+				"limit": {
+					"default": 50,
+					"description": "Maximum number of results to return per page",
+					"type": "number",
+					"maximum": 250
+				},
+				"cursor": {
+					"description": "Omit for the first page. To continue, pass the previous response's cursor when hasNextPage is true",
+					"type": "string"
+				},
+				"orderBy": {
+					"default": "updatedAt",
+					"description": "Timestamp to sort results by: creation time or last update time",
+					"type": "string",
+					"enum": ["createdAt", "updatedAt"]
+				},
+				"query": {
+					"description": "Match part of a name or email. Omit to list users without a name or email filter",
+					"type": "string"
+				},
+				"team": {
+					"description": "Team name or ID. Only return members of this team; omit to search the workspace",
+					"type": "string"
+				}
+			},
+			"additionalProperties": false
+		},
+		"annotations": {
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"idempotentHint": true,
+			"openWorldHint": false
+		},
+		"_meta": {
+			"microsoft/allowedDomains": ["linear.app<https://linear.app/>"]
+		}
+	}
+]

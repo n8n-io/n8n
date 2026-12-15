@@ -3,7 +3,14 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 // Keep in sync with `SurfaceIdSchema` in @n8n/inbound-auth.
-const surfaceSchema = z.enum(['public-api', 'instance-mcp', 'trigger', 'apps', 'mcp-servers']);
+const surfaceSchema = z.enum([
+	'public-api',
+	'instance-mcp',
+	'trigger',
+	'apps',
+	'mcp-servers',
+	'sso-login',
+]);
 
 // Keep in sync with `ServiceAccountLoginFailureReason` in the cli event map.
 const loginFailureReasonSchema = z.enum([
