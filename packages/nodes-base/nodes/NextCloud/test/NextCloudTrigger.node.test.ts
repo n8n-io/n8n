@@ -1,16 +1,17 @@
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
 import { PollContext } from 'n8n-core';
-import type { IDataObject, INode } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import type { IDataObject, INode, INodeType, INodeTypes } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, Workflow, getNodeParameters } from 'n8n-workflow';
 import nock from 'nock';
 
-import { readFolder, searchFiles } from '../GenericFunctions';
+import { findFile, readFolder, searchFiles } from '../GenericFunctions';
 import { LATE_WRITE_SECONDS, NextCloudTrigger, WINDOW_LIMIT } from '../NextCloudTrigger.node';
 
 vi.mock('../GenericFunctions', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../GenericFunctions')>();
 	return {
 		...actual,
+		findFile: vi.fn(actual.findFile),
 		readFolder: vi.fn(actual.readFolder),
 		searchFiles: vi.fn(actual.searchFiles),
 	};
@@ -84,12 +85,19 @@ const windowOf = (since: number, until: number) =>
 		.map((prop) => `<d:and>${literal('gte', prop, since)}${literal('lte', prop, until)}</d:and>`)
 		.join('');
 
+function fakeFile(item: string) {
+	return nock(root)
+		.intercept(/^\/remote\.php\/webdav\/+Finance\/a\.txt$/, 'PROPFIND')
+		.reply(207, multistatus([item]));
+}
+
 async function poll(
 	workflowStaticData: IDataObject,
 	options: {
 		mode?: 'manual' | 'trigger';
 		pollBudgetMs?: number;
 		path?: string;
+		file?: { mode: 'path' | 'id'; value: string };
 	} = {},
 ) {
 	const declareBoundedPoll = vi.fn();
@@ -102,7 +110,9 @@ async function poll(
 		node: {
 			parameters: {
 				authentication: 'accessToken',
-				path: options.path ?? '/Finance/',
+				...(options.file
+					? { watch: 'file', file: { __rl: true, ...options.file } }
+					: { path: options.path ?? '/Finance/' }),
 			},
 		},
 	});
@@ -148,6 +158,67 @@ describe('Nextcloud Trigger', () => {
 				'nextCloudApi',
 				'nextCloudOAuth2Api',
 			]);
+		});
+
+		it.each([
+			{ parameters: { watch: 'folder', path: '/Finance' }, subtitle: '/Finance' },
+			{
+				parameters: { watch: 'file', file: { __rl: true, mode: 'path', value: '/Finance/a.txt' } },
+				subtitle: '/Finance/a.txt',
+			},
+			{
+				parameters: { watch: 'file', file: { __rl: true, mode: 'id', value: '301' } },
+				subtitle: '301',
+			},
+		])('shows "$subtitle" as the subtitle', ({ parameters, subtitle }) => {
+			const nodeTypes: INodeTypes = {
+				getByName: () => new NextCloudTrigger() as INodeType,
+				getByNameAndVersion: () => new NextCloudTrigger() as INodeType,
+				getKnownTypes: () => ({}),
+			};
+			const workflow = new Workflow({
+				nodes: [
+					{
+						id: '1',
+						name: 'Nextcloud Trigger',
+						type: 'n8n-nodes-base.nextCloudTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters,
+					},
+				],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+
+			expect(
+				workflow.expression.getSimpleParameterValue(
+					workflow.getNode('Nextcloud Trigger')!,
+					description.subtitle,
+					'internal',
+					{},
+				),
+			).toBe(subtitle);
+		});
+
+		it('shows the folder fields only for a folder and the file fields only for a file', () => {
+			const shown = (watch: string) =>
+				getNodeParameters(description.properties, { watch }, true, false, null, description);
+
+			expect(shown('folder')).toEqual({
+				versionNotice: '',
+				authentication: 'accessToken',
+				watch: 'folder',
+				event: 'fileCreatedOrUpdated',
+				path: '/',
+			});
+			expect(shown('file')).toEqual({
+				authentication: 'accessToken',
+				watch: 'file',
+				event: 'fileUpdated',
+				file: { __rl: true, mode: 'path', value: '' },
+			});
 		});
 	});
 
@@ -447,6 +518,217 @@ describe('Nextcloud Trigger', () => {
 			fakeSearch([[]]);
 
 			await expect(poll({}, { mode: 'manual' })).rejects.toThrow('No files found in "/Finance"');
+		});
+	});
+
+	describe('watch a file', () => {
+		const byPath = { mode: 'path', value: '/Finance/a.txt' } as const;
+		const byId = { mode: 'id', value: '301' } as const;
+		const watched = () => ({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
+
+		it('reads the file once on the first poll, emits nothing and stores its key', async () => {
+			fakeFile(file('a.txt', 301, 'e1', now - 60));
+			const state: IDataObject = {};
+
+			const { result, declareBoundedPoll } = await poll(state, { file: byPath });
+
+			expect(result).toBeNull();
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
+			expect(declareBoundedPoll).toHaveBeenCalled();
+			expect(nock.isDone()).toBe(true);
+		});
+
+		it('finds the file by ID with a SEARCH on oc:fileid in the user root', async () => {
+			const bodies = fakeSearch([[file('a.txt', 301, 'e1', now - 60)]]);
+			const state: IDataObject = {};
+
+			await poll(state, { file: byId });
+
+			expect(bodies).toHaveLength(1);
+			expect(bodies[0]).toContain('<d:href>/files/alice</d:href>');
+			expect(bodies[0]).toContain(
+				'<d:where><d:eq><d:prop><oc:fileid/></d:prop><d:literal>301</d:literal></d:eq></d:where>',
+			);
+			expect(state).toEqual({ watch: 'file:id:301', key: '301:e1' });
+		});
+
+		it('emits nothing on a later poll when the file and its ETag are the same', async () => {
+			fakeFile(file('a.txt', 301, 'e1', now - 60));
+			const state: IDataObject = watched();
+
+			const { result } = await poll(state, { file: byPath });
+
+			expect(result).toBeNull();
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
+		});
+
+		it('emits the file once when its ETag changes, with the fields of a folder watch', async () => {
+			fakeFile(file('a.txt', 301, 'e2', now - 5, now - 30));
+			const state: IDataObject = watched();
+
+			const { result } = await poll(state, { file: byPath });
+
+			expect(result).toEqual([
+				[
+					{
+						json: {
+							path: '/Finance/a.txt',
+							fileId: '301',
+							lastModified: 'Mon, 07 Dec 2026 09:59:55 GMT',
+							contentType: 'text/plain',
+							uploadTime: 'Mon, 07 Dec 2026 09:59:30 GMT',
+							type: 'file',
+							eTag: 'e2',
+						},
+					},
+				],
+			]);
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e2' });
+		});
+
+		it.each([
+			{ file: { mode: 'path', value: 'Finance/a.txt' }, state: watched() },
+			{ file: { mode: 'id', value: ' 301 ' }, state: { watch: 'file:id:301', key: '301:e1' } },
+		] as const)(
+			'keeps the watch when the File value is written differently: $file.value',
+			async ({ file: locator, state: stored }) => {
+				if (locator.mode === 'path') fakeFile(file('a.txt', 301, 'e2', now - 5));
+				else fakeSearch([[file('a.txt', 301, 'e2', now - 5)]]);
+				const state: IDataObject = { ...stored };
+
+				const { result } = await poll(state, { file: locator });
+
+				expect(emittedPaths(result)).toEqual(['/Finance/a.txt']);
+				expect(state).toEqual({ ...stored, key: '301:e2' });
+			},
+		);
+
+		it('fails with a clear error when Nextcloud returns no item for the path', async () => {
+			fakeFile('');
+
+			await expect(poll(watched(), { file: byPath })).rejects.toThrow(
+				'Nextcloud returned no item for "/Finance/a.txt"',
+			);
+		});
+
+		it('emits a new file that takes the watched path, even with the same ETag', async () => {
+			fakeFile(file('a.txt', 302, 'e1', now - 5));
+			const state: IDataObject = watched();
+
+			const { result } = await poll(state, { file: byPath });
+
+			expect(emittedPaths(result)).toEqual(['/Finance/a.txt']);
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '302:e1' });
+		});
+
+		it.each(
+			[
+				{
+					by: 'ID',
+					file: byId,
+					fake: () => fakeSearch([[]]),
+					message: 'No file has the ID 301',
+					description:
+						'Check the "File" field. The file may be deleted, or the credential cannot see it.',
+				},
+				{
+					by: 'path',
+					file: byPath,
+					fake: () => vi.mocked(findFile).mockResolvedValueOnce(undefined),
+					message: 'The file "/Finance/a.txt" does not exist',
+					description:
+						'Check the "File" field. The file may be renamed, moved or deleted, or the credential cannot see it.',
+				},
+			].flatMap((missing) =>
+				(['trigger', 'manual'] as const).map((mode) => ({ ...missing, mode })),
+			),
+		)(
+			'fails with a configuration problem when the file does not exist (by $by, $mode)',
+			async ({ file, fake, message, description, mode }) => {
+				fake();
+				const state: IDataObject = {};
+
+				await expect(poll(state, { file, mode })).rejects.toMatchObject({
+					message,
+					description,
+					failure: { cause: 'configuration-invalid' },
+				});
+				expect(state).toEqual({});
+			},
+		);
+
+		it('keeps the key and emits nothing while the file is missing after the first poll', async () => {
+			fakeSearch([[]]);
+			const state: IDataObject = { watch: 'file:id:301', key: '301:e1' };
+
+			const { result } = await poll(state, { file: byId });
+
+			expect(result).toBeNull();
+			expect(state).toEqual({ watch: 'file:id:301', key: '301:e1' });
+		});
+
+		it('rejects a folder as a configuration problem', async () => {
+			fakeFile(
+				response(
+					'/remote.php/webdav/Finance/a.txt/',
+					'<oc:fileid>301</oc:fileid><d:resourcetype><d:collection/></d:resourcetype>',
+				),
+			);
+
+			await expect(poll({}, { file: byPath })).rejects.toMatchObject({
+				message: '"/Finance/a.txt" is a folder, not a file',
+				failure: { cause: 'configuration-invalid' },
+			});
+		});
+
+		it('rejects a file ID that is not a number as a configuration problem, without a request', async () => {
+			await expect(poll({}, { file: { mode: 'id', value: 'abc' } })).rejects.toMatchObject({
+				message: '"abc" is not a valid file ID',
+				failure: { cause: 'configuration-invalid' },
+			});
+		});
+
+		it('returns the file as it is now on a manual run and leaves the state alone', async () => {
+			fakeFile(file('a.txt', 301, 'e2', now - 5));
+			const state: IDataObject = watched();
+
+			const { result, declareBoundedPoll } = await poll(state, { file: byPath, mode: 'manual' });
+
+			expect(emittedPaths(result)).toEqual(['/Finance/a.txt']);
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
+			expect(declareBoundedPoll).not.toHaveBeenCalled();
+		});
+
+		it('starts again from now each time the watch switches between folder and file', async () => {
+			const state: IDataObject = {
+				watch: 'folder:/Finance',
+				since: now - 600,
+				seen: [['301:e1', now - 590]],
+				width: 51,
+			};
+
+			fakeFile(file('a.txt', 301, 'e1', now - 5));
+			expect((await poll(state, { file: byPath })).result).toBeNull();
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
+
+			fakeFolder();
+			fakeSearch([[]]);
+			expect((await poll(state)).result).toBeNull();
+			expect(state).toEqual({ watch: 'folder:/Finance', since: now, seen: [] });
+
+			fakeFile(file('a.txt', 301, 'e2', now - 5));
+			expect((await poll(state, { file: byPath })).result).toBeNull();
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e2' });
+		});
+
+		it('starts again from now when the watched file changes', async () => {
+			fakeSearch([[file('b.txt', 302, 'e9', now - 5)]]);
+			const state: IDataObject = watched();
+
+			const { result } = await poll(state, { file: { mode: 'id', value: '302' } });
+
+			expect(result).toBeNull();
+			expect(state).toEqual({ watch: 'file:id:302', key: '302:e9' });
 		});
 	});
 
