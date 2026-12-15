@@ -169,8 +169,6 @@ export async function createProjectPolicy(
 /** The composed policy of one kind in a project. A read returns the warnings that a save returns. */
 export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicy<K>;
 
-export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
-
 /** The policy of one team project. */
 export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
@@ -178,18 +176,6 @@ export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
 	kind: K,
 ): Promise<ProjectPolicy<K>> {
 	return await makeRestApiRequest(context, 'GET', projectPolicyEndpoint(kind, projectId));
-}
-
-/** A project policy always covers both kinds, so a page reads them together. */
-export async function fetchProjectPolicyByKind(
-	context: IRestApiContext,
-	projectId: string,
-): Promise<ProjectPolicyByKind> {
-	const [node, credential] = await Promise.all([
-		fetchProjectPolicy(context, projectId, 'node'),
-		fetchProjectPolicy(context, projectId, 'credential'),
-	]);
-	return { node, credential };
 }
 
 /**
