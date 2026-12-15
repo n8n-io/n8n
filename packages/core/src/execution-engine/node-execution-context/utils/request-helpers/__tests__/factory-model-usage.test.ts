@@ -17,7 +17,7 @@ import { httpRequestWithAuthentication, requestWithAuthentication } from '../aut
 import { getRequestHelperFunctions } from '../factory';
 import { proxyRequestToAxios } from '../legacy-request-adapter';
 import { addModelUsageCapture, requestUrl } from '../model-usage-capture';
-import { requestOAuth2 } from '../oauth';
+import { requestOAuth1, requestOAuth2 } from '../oauth';
 import { sendHttpRequest } from '../outbound-request';
 
 vi.mock('../outbound-request', () => ({ sendHttpRequest: vi.fn() }));
@@ -28,6 +28,7 @@ vi.mock('../model-usage-capture', async (importOriginal) => {
 });
 vi.mock('../oauth', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../oauth')>()),
+	requestOAuth1: vi.fn(),
 	requestOAuth2: vi.fn(),
 }));
 vi.mock('../authentication', () => ({
@@ -172,6 +173,39 @@ describe('request helpers with the model usage hook', () => {
 		expect(shownRequest().url).toBe('https://api.openai.com/v1/chat/completions');
 	});
 
+	it('shows a requestOAuth1 call with the credential type it signs with', async () => {
+		vi.mocked(requestOAuth1).mockResolvedValue(usage);
+
+		await helpers().requestOAuth1.call(thisArg, 'llmProviderOAuth1Api', {
+			uri: 'https://api.example.com/v1/chat/completions',
+			method: 'POST',
+			body,
+		});
+
+		expect(shownRequest().url).toBe('https://api.example.com/v1/chat/completions');
+		expect(shownRequest().credentialType).toBe('llmProviderOAuth1Api');
+		expect(onResponse).toHaveBeenCalledWith(usage);
+	});
+
+	it('captures a request that ignores error statuses only when the node gets the status', async () => {
+		vi.mocked(sendHttpRequest).mockResolvedValue(usage);
+		vi.mocked(proxyRequestToAxios).mockResolvedValue(usage);
+		const url = 'https://api.openai.com/v1/chat/completions';
+
+		await helpers().httpRequest({ url, body, ignoreHttpStatusErrors: true });
+		await helpers().request({ uri: url, body, simple: false });
+		expect(inspectRequest).not.toHaveBeenCalled();
+
+		await helpers().httpRequest({
+			url,
+			body,
+			ignoreHttpStatusErrors: true,
+			returnFullResponse: true,
+		});
+		await helpers().request({ uri: url, body, simple: false, resolveWithFullResponse: true });
+		expect(inspectRequest).toHaveBeenCalledTimes(2);
+	});
+
 	it('shows a requestOAuth2 call with the credential type it signs with', async () => {
 		vi.mocked(requestOAuth2).mockResolvedValue(usage);
 
@@ -225,6 +259,7 @@ describe('requestUrl', () => {
 		['/v1/x?api-version=1#part', 'https://api.example.com', 'https://api.example.com/v1/x'],
 		['https://user:secret@proxy.example.com/v1/x', undefined, 'https://proxy.example.com/v1/x'],
 		['/v1/x', 'https://user:secret@proxy.example.com', 'https://proxy.example.com/v1/x'],
+		['https://user:p@ss@proxy.example.com/v1/a@b', undefined, 'https://proxy.example.com/v1/a@b'],
 	])('joins %j to the base URL %j as %j', (url, baseURL, expected) => {
 		expect(requestUrl(url, baseURL)).toBe(expected);
 	});

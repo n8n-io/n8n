@@ -63,8 +63,7 @@ export interface ModelUsageRequest {
  *
  * It gets only successful responses from the provider. A failed request, an error status that the
  * node asked to get, an answer of an eval mock or a request guard, or a language model sub-node
- * gets no call, so the inspector must hold no shared state before a response. A response without
- * its status (not a full response) can still be an error body.
+ * gets no call, so the inspector must hold no shared state before a response.
  */
 export interface ModelUsageResponseInspector {
 	/** A whole response body: parsed JSON, a string or a Buffer. */

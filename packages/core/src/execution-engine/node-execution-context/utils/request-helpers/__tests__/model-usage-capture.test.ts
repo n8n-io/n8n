@@ -31,6 +31,7 @@ describe('withModelUsageCapture', () => {
 		url: 'https://api.openai.com/v1/chat/completions',
 		method: 'POST' as const,
 		body: { model: 'gpt-x', messages: [] },
+		hidesErrorStatus: false,
 	};
 	const describeRequest = () => request;
 	const usageBody = { usage: { prompt_tokens: 1 } };
@@ -367,6 +368,16 @@ describe('withModelUsageCapture', () => {
 				send,
 			),
 		).resolves.toEqual({ a: 1 });
+		expect(inspectRequest).not.toHaveBeenCalled();
+	});
+
+	it('does not capture a request that gets an error status as a normal response, without the status', async () => {
+		await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			() => ({ ...request, hidesErrorStatus: true }),
+			async () => ({ error: { message: 'Rate limit reached' } }),
+		);
+
 		expect(inspectRequest).not.toHaveBeenCalled();
 	});
 

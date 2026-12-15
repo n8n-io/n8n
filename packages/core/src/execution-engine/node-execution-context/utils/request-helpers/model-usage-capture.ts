@@ -35,7 +35,15 @@ interface RequestDescription {
 	url: string;
 	method?: IHttpRequestMethods;
 	body: unknown;
+	/**
+	 * The node gets an error status as a normal response, but not the status itself. Then an
+	 * error body cannot be told from a model call, so the request is not captured.
+	 */
+	hidesErrorStatus: boolean;
 }
+
+const ignoresStatusErrors = (option: IHttpRequestOptions['ignoreHttpStatusErrors']) =>
+	option === true || (typeof option === 'object' && option.ignore);
 
 const URL_SCHEME = /^([a-z][a-z\d+\-.]*:)?\/\//i;
 
@@ -53,7 +61,7 @@ export function requestUrl(url = '', baseURL?: string) {
 	}
 	return String(full)
 		.split(/[?#]/, 1)[0]
-		.replace(/^([a-z][a-z\d+\-.]*:)?\/\/[^/@]*@/i, '$1//');
+		.replace(/^([a-z][a-z\d+\-.]*:)?\/\/[^/]*@/i, '$1//');
 }
 
 const describeHttpRequest = ({
@@ -61,7 +69,14 @@ const describeHttpRequest = ({
 	baseURL,
 	method,
 	body,
-}: IHttpRequestOptions): RequestDescription => ({ url: requestUrl(url, baseURL), method, body });
+	ignoreHttpStatusErrors,
+	returnFullResponse,
+}: IHttpRequestOptions): RequestDescription => ({
+	url: requestUrl(url, baseURL),
+	method,
+	body,
+	hidesErrorStatus: ignoresStatusErrors(ignoreHttpStatusErrors) && !returnFullResponse,
+});
 
 function describeLegacyRequest(
 	// oxlint-disable-next-line typescript/no-deprecated
@@ -69,9 +84,18 @@ function describeLegacyRequest(
 	// oxlint-disable-next-line typescript/no-deprecated
 	options?: IRequestOptions,
 ): RequestDescription {
-	const { url, method, body } = normalizeLegacyRequest(uriOrObject, options);
-	const baseURL = typeof uriOrObject === 'string' ? options?.baseURL : uriOrObject.baseURL;
-	return { url: requestUrl(url, baseURL), method, body };
+	const { url, method, body, ignoreHttpStatusErrors } = normalizeLegacyRequest(
+		uriOrObject,
+		options,
+	);
+	const { baseURL, resolveWithFullResponse } =
+		typeof uriOrObject === 'string' ? (options ?? {}) : uriOrObject;
+	return {
+		url: requestUrl(url, baseURL),
+		method,
+		body,
+		hidesErrorStatus: ignoresStatusErrors(ignoreHttpStatusErrors) && !resolveWithFullResponse,
+	};
 }
 
 /** A full response of the helpers. A parsed body that has `body` and `statusCode` fields is not. */
@@ -171,6 +195,7 @@ function startInspection(
 		const inspectRequest = additionalData['model-usage']?.inspectRequest;
 		if (!inspectRequest) return undefined;
 		const request = describeRequest();
+		if (request.hidesErrorStatus) return undefined;
 		const inspector = inspectRequest({
 			context: buildModelUsageNodeContext(workflow, node, additionalData, run),
 			url: request.url,
