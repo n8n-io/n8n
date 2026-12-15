@@ -147,8 +147,8 @@ Non-test `n8n-packages` code holds zero email references today, so user values a
 1. Apply definitions and options before resources, for applied (non-skipped) resources only.
 2. Imports only add options, so target options stay active.
 3. Missing definitions need `property:create`. A member import drops values for missing definitions and lists them. The import creates options under the resource and import scopes (`workflow:create`, `workflow:update`, `agent:create`, `agent:update`, `workflow:import`, `agent:import`).
-4. When an email matches zero users, the import clears that user value and lists it (open decision 8). Every import skips required checks and finishes.
-5. Matched resources keep their id (`import-id-policy.ts`). `conflictPolicy` (`import-conflict-policy.ts`) governs existing resources: `fail` blocks, `skip` leaves them unchanged, and `new-version` replaces each key present in `properties`. Export emits `[]` for cleared keys so `new-version` clears them. Omitted keys (such as `user` keys when `includeUserReferences` is off) stay intact.
+4. When an email matches zero users, the import drops that user value and lists it. A dropped value never clears a target value. When the import drops every value of a key, that key stays intact (open decision 8). Every import skips required checks and finishes.
+5. Matched resources keep their id (`import-id-policy.ts`). `conflictPolicy` (`import-conflict-policy.ts`) governs existing resources: `fail` blocks, `skip` leaves them unchanged, and `new-version` replaces each key present in `properties`. Export emits `[]` for cleared keys so `new-version` clears them. Omitted keys (such as `user` keys when `includeUserReferences` is off) stay intact. `tagIds` replaces the full set (`workflow-importer.ts:359-400`). A replace for each key keeps the values of a definition that exists only on the target.
 
 ### Identity across instances (open decision 1)
 
@@ -194,4 +194,4 @@ The product lead decides each item:
 5. **Tag filters and property limit:** keep name-based tag filters in the public API and the 50-property limit.
 6. **MCP and Instance AI tag case behaviour:** address separately with the `PATCH` partial map and case-insensitive match.
 7. **Required check on partial `PATCH`:** a partial `PATCH` that sets one key fails when another required key is empty. Reject only writes that clear a required key (recommended).
-8. **Unmatched email on a matched resource:** confirm whether import clears the target user value or keeps it.
+8. **Dropped value on a matched resource:** the import keeps the target value (recommended). The alternative clears it.
