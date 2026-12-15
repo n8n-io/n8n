@@ -119,7 +119,7 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
-import { readCredentialDataForEditor } from './tools/credential-utils';
+import { createHttpPolicyReader } from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -1128,16 +1128,12 @@ export class McpService {
 				? this.mcpConfig.maxWorkflowCodeLength
 				: MAX_WORKFLOW_CODE_LENGTH;
 
-		const readCredential =
-			(allowedToolNames?.has('list_credentials') ?? true)
-				? async (id: string) =>
-						await readCredentialDataForEditor(
-							user,
-							id,
-							this.credentialsService,
-							this.credentialsFinderService,
-						)
-				: undefined;
+		const readCredential = createHttpPolicyReader(
+			user,
+			allowedToolNames,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
 
 		const validateTool = createValidateWorkflowCodeTool(
 			user,

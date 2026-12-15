@@ -23,3 +23,23 @@ export const readCredentialDataForEditor = async (
 		return null;
 	}
 };
+
+export function createHttpPolicyReader(
+	user: User,
+	allowedToolNames: Set<string> | undefined,
+	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
+) {
+	if (allowedToolNames && !allowedToolNames.has('list_credentials')) return undefined;
+	return async (id: string) => {
+		const credential = await readCredentialDataForEditor(
+			user,
+			id,
+			credentialsService,
+			credentialsFinderService,
+		);
+		if (!credential) return null;
+		const { allowedHttpRequestDomains: mode, allowedDomains } = credential.data;
+		return { mode, allowedDomains };
+	};
+}

@@ -88,7 +88,7 @@ describe('validate-workflow-code MCP tool', () => {
 				telemetry,
 				nodeTypes,
 				undefined,
-				async () => ({ data: { allowedHttpRequestDomains: 'none' } }),
+				async () => ({ mode: 'none' }),
 			);
 
 			const result = await tool.handler({ code: 'workflow' }, {} as never);
