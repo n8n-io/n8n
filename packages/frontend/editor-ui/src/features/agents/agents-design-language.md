@@ -637,9 +637,15 @@ and returns to the upload screen.
 Existing skills open in the editor. Keep the body field order: When to use this
 skill, What the skill does, and Allowed tools. Use `Save skill` to confirm.
 
-Show the selected scope in the skill header. The Change location menu lists only
-other scopes. After a new selection, keep the previous scope available so the
+Show the selected location in the skill header. A new skill picks its location
+in the `Change location` menu of the header. The menu lists only the other
+locations. After a new selection, keep the previous location available so the
 user can undo the selection before they save.
+
+A saved skill does not use that menu. It shows `Move`, which opens the move
+dialog, the same dialog that moves a workflow. The move applies at once and
+sends only the new location, so empty or invalid fields do not block it. The
+editor stays open, and the user's unsaved edits stay unsaved.
 
 ### Review checklist
 
