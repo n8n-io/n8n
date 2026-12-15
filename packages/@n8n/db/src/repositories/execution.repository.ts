@@ -227,6 +227,32 @@ const startedAtCondition = (
 // It's a conservative value, as some databases indicate limits around 1000.
 const MAX_UPDATE_BATCH_SIZE = 900;
 
+/** Builds the filter for one execution and `conditions`; throws when more than one status condition is set. */
+export function executionWhere(
+	executionId: string,
+	conditions: UpdateExecutionConditions | undefined,
+): FindOptionsWhere<ExecutionEntity> {
+	const statusConstraintCount =
+		(conditions?.requireStatus !== undefined ? 1 : 0) +
+		(conditions?.requireStatuses !== undefined ? 1 : 0) +
+		(conditions?.requireNotCanceled ? 1 : 0);
+	if (statusConstraintCount > 1) {
+		throw new UnexpectedError('Only one `status` constraint can be applied per update');
+	}
+
+	const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
+	if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
+	if (conditions?.requireStatus) where.status = conditions.requireStatus;
+	if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
+	// TODO(CAT-3214): `ExecutionEntity.finished` is deprecated and we should rely on statuses
+	// only, but for now we still use it to filter out finished executions for parity with
+	// ExecutionRepository.
+	// oxlint-disable-next-line typescript/no-deprecated
+	if (conditions?.requireNotFinished) where.finished = false;
+	if (conditions?.requireNotCanceled) where.status = Not('canceled');
+	return where;
+}
+
 @Service()
 export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	readonly hardDeletionBatchSize = 100;
@@ -645,7 +671,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	): Promise<number> {
 		const result = await this.managerFor(ctx).update(
 			ExecutionEntity,
-			this.buildColumnsWhere(executionId, conditions),
+			executionWhere(executionId, conditions),
 			columns,
 		);
 		return result.affected ?? 0;
@@ -661,33 +687,10 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	): Promise<number> {
 		const result = await this.managerFor(ctx).update(
 			ExecutionEntity,
-			{ ...this.buildColumnsWhere(executionId, conditions), status: In([...fromStatuses]) },
+			{ ...executionWhere(executionId, conditions), status: In([...fromStatuses]) },
 			columns,
 		);
 		return result.affected ?? 0;
-	}
-
-	/** Builds the filter for one execution and `conditions`; throws when more than one status condition is set. */
-	private buildColumnsWhere(
-		executionId: string,
-		conditions: UpdateExecutionConditions | undefined,
-	): FindOptionsWhere<ExecutionEntity> {
-		const statusConstraintCount =
-			(conditions?.requireStatus !== undefined ? 1 : 0) +
-			(conditions?.requireStatuses !== undefined ? 1 : 0) +
-			(conditions?.requireNotCanceled ? 1 : 0);
-		if (statusConstraintCount > 1) {
-			throw new UnexpectedError('Only one `status` constraint can be applied per update');
-		}
-
-		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
-		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
-		if (conditions?.requireStatus) where.status = conditions.requireStatus;
-		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (conditions?.requireNotFinished) where.finished = false;
-		if (conditions?.requireNotCanceled) where.status = Not('canceled');
-		return where;
 	}
 
 	async setRunning(executionId: string) {

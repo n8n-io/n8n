@@ -32,8 +32,8 @@ import type {
 import {
 	ExecutionEntity,
 	ExecutionRepository,
+	executionWhere,
 	In,
-	Not,
 	TransactionRunner,
 	TriggerEventKeyRepository,
 } from '@n8n/db';
@@ -446,7 +446,7 @@ export class ExecutionPersistence {
 		}
 
 		const entity = await this.executionRepository.findOne({
-			where: this.buildEntityWhereCondition(executionId, conditions),
+			where: executionWhere(executionId, conditions),
 			select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
 			withDeleted: conditions?.includeDeleted,
 		});
@@ -1156,7 +1156,7 @@ export class ExecutionPersistence {
 			(workflowVersionId !== null || mode === 'db');
 
 		return await this.executionRepository.runInTransaction({}, async (tx, ctx) => {
-			const whereCondition = this.buildEntityWhereCondition(ref.executionId, conditions);
+			const whereCondition = executionWhere(ref.executionId, conditions);
 			let ended = false;
 
 			if (Object.keys(updatableColumns).length > 0) {
@@ -1283,31 +1283,6 @@ export class ExecutionPersistence {
 			...updatableColumns
 		} = execution;
 		return updatableColumns;
-	}
-
-	private buildEntityWhereCondition(
-		executionId: string,
-		conditions?: UpdateExecutionConditions,
-	): FindOptionsWhere<ExecutionEntity> {
-		const statusConstraintCount =
-			(conditions?.requireStatus !== undefined ? 1 : 0) +
-			(conditions?.requireStatuses !== undefined ? 1 : 0) +
-			(conditions?.requireNotCanceled ? 1 : 0);
-		if (statusConstraintCount > 1) {
-			throw new UnexpectedError('Only one `status` constraint can be applied per update');
-		}
-
-		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
-		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
-		if (conditions?.requireStatus) where.status = conditions.requireStatus;
-		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
-		// TODO(CAT-3214): `ExecutionEntity.finished` is deprecated and we should rely on statuses
-		// only, but for now we still use it to filter out finished executions for parity with
-		// ExecutionRepository.
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (conditions?.requireNotFinished) where.finished = false;
-		if (conditions?.requireNotCanceled) where.status = Not('canceled');
-		return where;
 	}
 
 	private async trackRead<T>(mode: ExecutionDataStorageLocation, op: () => Promise<T>): Promise<T> {
