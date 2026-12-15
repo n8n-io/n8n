@@ -69,13 +69,13 @@ const viewedFile = shallowRef<T | null>(null);
 const viewerOpen = ref(false);
 const canChange = computed(() => !props.disabled && !props.readOnly);
 const isMutating = computed(() => props.uploading || props.deletingFileId !== null);
+const isDeletingViewedFile = computed(
+	() => viewedFile.value !== null && props.deletingFileId === viewedFile.value.id,
+);
 // Make sure the viewer follows the row menu: no new delete while an upload or a delete runs.
-const viewerCanDelete = computed(() => {
-	const isDeletingViewedFile =
-		viewedFile.value !== null && props.deletingFileId === viewedFile.value.id;
-
-	return canChange.value && (!isMutating.value || isDeletingViewedFile);
-});
+const viewerCanDelete = computed(
+	() => canChange.value && (!isMutating.value || isDeletingViewedFile.value),
+);
 
 const isUploadDisabled = computed(
 	() => props.disabled || props.loading || isMutating.value || !!props.uploadDisabledReason,
@@ -324,7 +324,7 @@ function onFilesSelected(event: Event) {
 			:load-content="props.loadFileContent"
 			:source="props.source"
 			:can-delete="viewerCanDelete"
-			:deleting="viewedFile !== null && props.deletingFileId === viewedFile.id"
+			:deleting="isDeletingViewedFile"
 			@delete="onViewerDelete"
 		/>
 	</div>
