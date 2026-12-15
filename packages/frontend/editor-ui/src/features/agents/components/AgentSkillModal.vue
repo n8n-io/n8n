@@ -123,6 +123,12 @@ export type AgentSkillConfirmResult =
 	| AgentSkillConfirmSuccess
 	| undefined;
 
+/**
+ * What `onMove` returns. A failed move keeps the move dialog open. `reason` blocks that
+ * destination in the dialog, for example when it already has a skill with the name.
+ */
+export type AgentSkillMoveResult = { moved: true } | { moved: false; reason?: string };
+
 /** A skill as the picker lists it. */
 export type AttachableSkill = Pick<SkillListItem, 'id' | 'name' | 'description' | 'scope'>;
 
@@ -213,6 +219,12 @@ export type AgentSkillModalData = {
 		/** Set when the save restores this older version. */
 		restoredFrom?: number;
 	}) => AgentSkillConfirmResult | Promise<AgentSkillConfirmResult>;
+	/**
+	 * Moves a saved skill without a save of its content: the Settings scope value, or the
+	 * agent builder's "available to" target. The editor stays open with the user's edits.
+	 * Without it, a saved skill cannot move from the editor.
+	 */
+	onMove?: (destination: string) => Promise<AgentSkillMoveResult>;
 	outdated?: boolean;
 	onUseLatestVersion?: (id: string) => void;
 	onAttach?: (skill: AttachableSkill) => Promise<void>;
@@ -243,7 +255,7 @@ const uiStore = useUIStore();
 const router = useRouter();
 const rootStore = useRootStore();
 const projectsStore = useProjectsStore();
-const { showError } = useToast();
+const { showError, showMessage } = useToast();
 const agentTelemetry = useAgentTelemetry();
 const modalOpen = computed(
 	() => props.inline || uiStore.modalsById[props.modalName]?.open === true,
@@ -322,6 +334,8 @@ const isSaving = ref(false);
 /** A name error from the server, such as a taken name. Typing a new name clears it. */
 const serverNameError = ref('');
 const scope = ref(props.data.initialScope ?? props.data.scopeOptions?.[0]?.value ?? '');
+/** The Settings scope the skill is saved in. A move from the editor changes it. */
+const savedScope = ref(props.data.initialScope);
 const availableToAssistant = ref(props.data.availableToAssistant ?? false);
 const showAssistantAvailability = computed(
 	() =>
@@ -675,12 +689,18 @@ const scopeEditable = computed(
 const moveOpen = ref(false);
 /** Settings moves a saved skill between scopes, the agent builder between its targets. */
 const movesInDialog = computed(
-	() => isEditing.value && (showScope.value || showAvailabilitySelect.value),
+	() => isEditing.value && !!props.data.onMove && (showScope.value || showAvailabilitySelect.value),
 );
+const isMoving = ref(false);
+/** Destinations a move from the editor failed for, with the reason, by scope value. */
+const moveFailures = ref(new Map<string, string>());
+watch(moveOpen, (open) => {
+	if (open) moveFailures.value = new Map();
+});
 
 const savedScopeValue = computed(() => {
 	if (!isEditing.value) return selectedScopeValue.value;
-	return showScope.value ? props.data.initialScope : savedTarget.value;
+	return showScope.value ? savedScope.value : savedTarget.value;
 });
 
 const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
@@ -692,6 +712,11 @@ const workflowBlockedScopes = computed(() =>
 		savedScopeValue.value,
 		scopeChoices.value.map(({ value }) => value),
 	),
+);
+
+/** The reasons the move dialog shows: the workflow rule, then failed moves. */
+const moveBlockedReasons = computed(
+	() => new Map([...workflowBlockedScopes.value, ...moveFailures.value]),
 );
 
 /** The same reasons, keyed by scope menu item id. */
@@ -912,7 +937,7 @@ const pendingMove = computed<
 	{ target: SkillMoveTarget; destination: string; usage: SkillUsedBy } | undefined
 >(() => {
 	if (showScope.value) {
-		if (!canChangeScope.value || scope.value === props.data.initialScope) return undefined;
+		if (!canChangeScope.value || scope.value === savedScope.value) return undefined;
 		const option = props.data.scopeOptions?.find(({ value }) => value === scope.value);
 		const usage = props.data.usedBy;
 		return option?.target && usage
@@ -1053,7 +1078,7 @@ const hasChanges = computed(
 		assistantAvailabilityChanged.value ||
 		availableToMCPChanged.value ||
 		(showAvailabilitySelect.value && availableTo.value !== savedTarget.value) ||
-		(canChangeScope.value && scope.value !== props.data.initialScope),
+		(canChangeScope.value && scope.value !== savedScope.value),
 );
 
 function getSimilarNameReason(name: string): string | undefined {
@@ -1590,11 +1615,40 @@ async function onSave() {
  * A move from the header menu saves the skill in its destination scope, as a workflow move
  * does. The move dialog closed, so a refused save reports on the skill modal.
  */
+/**
+ * Moves the saved skill without a save of its content, so empty or invalid fields do not
+ * block it. The editor stays open with the user's unsaved edits.
+ */
 async function onMoveConfirm(destination: string) {
+	if (!props.data.onMove || isMoving.value) return;
+	isMoving.value = true;
+	let result: AgentSkillMoveResult;
+	try {
+		result = await props.data.onMove(destination);
+	} catch {
+		// The caller reports its own errors.
+		result = { moved: false };
+	} finally {
+		isMoving.value = false;
+	}
+	if (!result.moved) {
+		if (result.reason) {
+			moveFailures.value = new Map(moveFailures.value).set(destination, result.reason);
+		}
+		return;
+	}
 	moveOpen.value = false;
-	if (showScope.value) scope.value = destination;
-	else if (destination === 'project' || destination === 'instance') availableTo.value = destination;
-	await onSave();
+	if (showScope.value) {
+		savedScope.value = destination;
+		scope.value = destination;
+	} else if (props.data.skillId) {
+		// The detail gives the new target, its project icon and the agents that use the skill.
+		await loadSkillAccess(props.data.skillId);
+	}
+	showMessage({
+		title: i18n.baseText('settings.context.skills.moveSkill.success'),
+		type: 'success',
+	});
 }
 
 /**
@@ -2206,7 +2260,8 @@ function onRemove() {
 			:scope-options="moveDestinations"
 			:used-by="moveUsedBy"
 			:keep-agent-id="data.agentId"
-			:blocked-reasons="workflowBlockedScopes"
+			:blocked-reasons="moveBlockedReasons"
+			:moving="isMoving"
 			@confirm="onMoveConfirm"
 		/>
 	</component>

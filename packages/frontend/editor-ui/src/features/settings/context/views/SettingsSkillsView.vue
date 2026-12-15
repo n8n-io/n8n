@@ -888,7 +888,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			...(detail.projectId ? { project_id: detail.projectId } : {}),
 			read_only: !detail.canEdit,
 		});
-		const currentValue = scopeValueOf(detail);
+		// A move from the editor changes the saved scope while the editor stays open.
+		let currentValue = scopeValueOf(detail);
 		// The current scope is listed even when the user could not create a skill there.
 		const options = scopeOptions.value.some((option) => option.value === currentValue)
 			? scopeOptions.value
@@ -935,6 +936,25 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 					availableToMCP,
 					(skillHash) => (baseSkillHash = skillHash),
 				),
+			// A move saves only the scope, so the editor's unsaved edits stay out of it.
+			onMove: async (destination) => {
+				const failure = await onSave(
+					detail.id,
+					undefined,
+					baseSkillHash,
+					destination,
+					undefined,
+					undefined,
+					(skillHash) => (baseSkillHash = skillHash),
+				);
+				if (failure) {
+					return failure.nameError
+						? { moved: false, reason: nameTakenReason(options, destination) }
+						: { moved: false };
+				}
+				currentValue = destination;
+				return { moved: true };
+			},
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
@@ -1010,16 +1030,18 @@ async function openMoveDialog(item: Pick<SkillListItem, 'id'>) {
 	}
 }
 
+/** Why a move failed when the destination already has a skill with the name. */
+function nameTakenReason(destinations: AgentSkillModalScopeOption[], scope: string): string {
+	const destination = destinations.find(({ value }) => value === scope)?.label ?? '';
+	return i18n.baseText('settings.context.skills.moveSkill.nameTaken', {
+		interpolate: { destination },
+	});
+}
+
 /** Blocks a destination that already has a skill with this name, and says why. */
 function blockTakenName(moving: NonNullable<typeof movingSkill.value>, scope: string) {
-	const destination = moving.destinations.find(({ value }) => value === scope)?.label ?? '';
 	const reasons = new Map(moving.blockedReasons);
-	reasons.set(
-		scope,
-		i18n.baseText('settings.context.skills.moveSkill.nameTaken', {
-			interpolate: { destination, name: moving.detail.name },
-		}),
-	);
+	reasons.set(scope, nameTakenReason(moving.destinations, scope));
 	movingSkill.value = { ...moving, blockedReasons: reasons };
 }
 

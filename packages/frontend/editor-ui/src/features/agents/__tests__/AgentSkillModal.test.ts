@@ -222,6 +222,7 @@ const DropdownMenuStub = defineComponent({
 
 function renderModal({
 	onConfirm = vi.fn(),
+	onMove = vi.fn().mockResolvedValue({ moved: true }),
 	skill,
 	skillId,
 	existingSkillNames,
@@ -230,6 +231,7 @@ function renderModal({
 	...skillRefOptions
 }: {
 	onConfirm?: AgentSkillModalData['onConfirm'];
+	onMove?: AgentSkillModalData['onMove'];
 	skill?: AgentSkill;
 	skillId?: string;
 	existingSkillNames?: string[];
@@ -311,6 +313,7 @@ function renderModal({
 				skillId,
 				existingSkillNames,
 				onConfirm,
+				onMove,
 				...skillRefOptions,
 			},
 		},
@@ -2006,7 +2009,7 @@ describe('AgentSkillModal', () => {
 			async function renderEdit(
 				detail: SkillDetail,
 				onConfirm = vi.fn(),
-				extra: Pick<AgentSkillModalData, 'canCreateInstanceSkills'> = {},
+				extra: Pick<AgentSkillModalData, 'canCreateInstanceSkills' | 'onMove'> = {},
 			) {
 				getSkillDetail.mockResolvedValue(detail);
 				const result = renderModal({
@@ -2038,6 +2041,7 @@ describe('AgentSkillModal', () => {
 
 			it('changes the target of a skill that no other agent uses', async () => {
 				const onConfirm = vi.fn();
+				const onMove = vi.fn().mockResolvedValue({ moved: true });
 				const { getByTestId, queryByTestId } = await renderEdit(
 					{
 						...makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
@@ -2056,17 +2060,16 @@ describe('AgentSkillModal', () => {
 						},
 					},
 					onConfirm,
-					{ canCreateInstanceSkills: true },
+					{ canCreateInstanceSkills: true, onMove },
 				);
 
-				// A saved skill moves in the move dialog, as in Settings. The move saves at once.
+				// A saved skill moves in the move dialog, as in Settings, without a save.
 				expect(queryByTestId('agent-skill-menu-change-scope')).not.toBeInTheDocument();
 				await fireEvent.click(getByTestId('agent-skill-menu-move'));
 				await fireEvent.click(getByTestId('skill-move-option-instance'));
 
-				expect(onConfirm).toHaveBeenCalledWith(
-					expect.objectContaining({ id: 'tone', availableTo: 'instance' }),
-				);
+				await waitFor(() => expect(onMove).toHaveBeenCalledWith('instance'));
+				expect(onConfirm).not.toHaveBeenCalled();
 			});
 
 			it('does not send a target when the user keeps it', async () => {
@@ -2124,6 +2127,7 @@ describe('AgentSkillModal', () => {
 
 			it('lets the user widen a skill that other agents use to the instance', async () => {
 				const onConfirm = vi.fn();
+				const onMove = vi.fn().mockResolvedValue({ moved: true });
 				const result = await renderEdit(
 					{
 						...makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
@@ -2136,18 +2140,18 @@ describe('AgentSkillModal', () => {
 						},
 					},
 					onConfirm,
-					{ canCreateInstanceSkills: true },
+					{ canCreateInstanceSkills: true, onMove },
 				);
 
 				await pickTarget(result, 'agents.builder.skills.availableTo.instance');
 
-				expect(onConfirm).toHaveBeenCalledWith(
-					expect.objectContaining({ id: 'tone', availableTo: 'instance' }),
-				);
+				await waitFor(() => expect(onMove).toHaveBeenCalledWith('instance'));
+				expect(onConfirm).not.toHaveBeenCalled();
 			});
 
 			it('lets the user narrow a skill to the project of every agent that uses it', async () => {
 				const onConfirm = vi.fn();
+				const onMove = vi.fn().mockResolvedValue({ moved: true });
 				const result = await renderEdit(
 					{
 						...makeDetail({ id: 'tone', name: 'Support tone', scope: 'instance' }),
@@ -2166,13 +2170,13 @@ describe('AgentSkillModal', () => {
 						},
 					},
 					onConfirm,
+					{ onMove },
 				);
 
 				await pickTarget(result, 'agents.builder.skills.availableTo.project');
 
-				expect(onConfirm).toHaveBeenCalledWith(
-					expect.objectContaining({ id: 'tone', availableTo: 'project' }),
-				);
+				await waitFor(() => expect(onMove).toHaveBeenCalledWith('project'));
+				expect(onConfirm).not.toHaveBeenCalled();
 			});
 		});
 
@@ -2917,18 +2921,21 @@ describe('AgentSkillModal from Settings', () => {
 			expect(onConfirm).not.toHaveBeenCalled();
 		});
 
-		it('moves a skill in use to the instance', async () => {
+		it('moves a skill in use to the instance without a save', async () => {
 			const onConfirm = vi.fn();
+			const onMove = vi.fn().mockResolvedValue({ moved: true });
 			renderModal({
 				skillId: 's1',
 				skill: SAVED_SKILL,
 				onConfirm,
+				onMove,
 				settings,
 			});
 
 			await moveScopeTo('Global');
 
-			expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ scope: 'instance' }));
+			expect(onMove).toHaveBeenCalledWith('instance');
+			expect(onConfirm).not.toHaveBeenCalled();
 		});
 	});
 
@@ -3160,58 +3167,42 @@ describe('Assistant availability', () => {
 	const selectScope = moveScopeTo;
 
 	it.each([
-		['instance', 'Marketing', 'project:p1'],
-		['project:p1', 'Global', 'instance'],
-	])('sends the toggle with a move from %s to %s', async (initialScope, label, scope) => {
-		const onConfirm = vi.fn();
-		const { getByTestId } = renderModal({
-			skill: savedSkill,
-			skillId: 'skill-1',
-			onConfirm,
-			settings: {
-				scopeOptions: [
-					{ value: 'instance', label: 'Global', icon: 'globe' as const },
-					{ value: 'project:p1', label: 'Marketing', icon: 'layers' as const },
-				],
-				initialScope,
-				availableToAssistant: false,
-			},
-		});
-		await userEvent.click(getByTestId('agent-skill-menu-assistant'));
-		await selectScope(label);
-		await waitFor(() =>
-			expect(onConfirm).toHaveBeenCalledWith(
-				expect.objectContaining({ scope, availableToAssistant: true, skill: savedSkill }),
-			),
-		);
-	});
+		['availableToAssistant', 'agent-skill-menu-assistant', 'instance', 'Marketing', 'project:p1'],
+		['availableToAssistant', 'agent-skill-menu-assistant', 'project:p1', 'Global', 'instance'],
+		['availableToMCP', 'agent-skill-menu-mcp', 'instance', 'Marketing', 'project:p1'],
+		['availableToMCP', 'agent-skill-menu-mcp', 'project:p1', 'Global', 'instance'],
+	] as const)(
+		'keeps an unsaved %s toggle out of a move from %s and saves it later',
+		async (field, toggleTestId, initialScope, label, scope) => {
+			const onConfirm = vi.fn();
+			const onMove = vi.fn().mockResolvedValue({ moved: true });
+			const { getByTestId } = renderModal({
+				skill: savedSkill,
+				skillId: 'skill-1',
+				onConfirm,
+				onMove,
+				settings: {
+					scopeOptions: [
+						{ value: 'instance', label: 'Global', icon: 'globe' as const },
+						{ value: 'project:p1', label: 'Marketing', icon: 'layers' as const },
+					],
+					initialScope,
+					[field]: false,
+				},
+			});
+			await userEvent.click(getByTestId(toggleTestId));
+			await selectScope(label);
 
-	it.each([
-		['instance', 'Marketing', 'project:p1'],
-		['project:p1', 'Global', 'instance'],
-	])('sends the MCP toggle with a move from %s to %s', async (initialScope, label, scope) => {
-		const onConfirm = vi.fn();
-		const { getByTestId } = renderModal({
-			skill: savedSkill,
-			skillId: 'skill-1',
-			onConfirm,
-			settings: {
-				scopeOptions: [
-					{ value: 'instance', label: 'Global', icon: 'globe' as const },
-					{ value: 'project:p1', label: 'Marketing', icon: 'layers' as const },
-				],
-				initialScope,
-				availableToMCP: false,
-			},
-		});
-		await userEvent.click(getByTestId('agent-skill-menu-mcp'));
-		await selectScope(label);
-		await waitFor(() =>
+			await waitFor(() => expect(onMove).toHaveBeenCalledWith(scope));
+			expect(onConfirm).not.toHaveBeenCalled();
+			expect(mockedStore(useUIStore).closeModal).not.toHaveBeenCalled();
+
+			await userEvent.click(getByTestId('agent-skill-create-save'));
 			expect(onConfirm).toHaveBeenCalledWith(
-				expect.objectContaining({ scope, availableToMCP: true, skill: savedSkill }),
-			),
-		);
-	});
+				expect.objectContaining({ scope, [field]: true, skill: savedSkill }),
+			);
+		},
+	);
 
 	it('saves a toggle-only change with the existing form', async () => {
 		const onConfirm = vi.fn();
@@ -3482,11 +3473,13 @@ describe('header and footer', () => {
 
 	it('moves the skill from the header menu through the move dialog', async () => {
 		const onConfirm = vi.fn();
-		const { getByTestId, getByRole } = renderModal({
+		const onMove = vi.fn().mockResolvedValue({ moved: true });
+		const { getByTestId, getByRole, queryByTestId } = renderModal({
 			realMenu: true,
 			skill: savedSkill,
 			skillId: 'tone',
 			onConfirm,
+			onMove,
 			settings: {
 				scopeOptions: [
 					{ value: 'instance', label: 'Global', icon: 'globe' as const },
@@ -3501,9 +3494,64 @@ describe('header and footer', () => {
 
 		expect(getByTestId('skill-move-current-scope')).toHaveTextContent('Global');
 		await userEvent.click(getByTestId('skill-move-option-project:p1'));
-		await waitFor(() =>
-			expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ scope: 'project:p1' })),
+		// The move does not save the skill, and the editor stays open.
+		await waitFor(() => expect(onMove).toHaveBeenCalledWith('project:p1'));
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(mockedStore(useUIStore).closeModal).not.toHaveBeenCalled();
+		await waitFor(() => expect(queryByTestId('skill-move-dialog')).not.toBeInTheDocument());
+		expect(getByTestId('agent-skill-scope-badge')).toHaveTextContent('Marketing');
+	});
+
+	it('moves a skill whose fields are empty, and keeps the edits unsaved', async () => {
+		const onConfirm = vi.fn();
+		const onMove = vi.fn().mockResolvedValue({ moved: true });
+		const { getByTestId } = renderModal({
+			skill: savedSkill,
+			skillId: 'tone',
+			onConfirm,
+			onMove,
+			settings: {
+				scopeOptions: [
+					{ value: 'instance', label: 'Global', icon: 'globe' as const },
+					{ value: 'project:p1', label: 'Marketing', icon: 'layers' as const },
+				],
+				initialScope: 'instance',
+			},
+		});
+
+		await fireEvent.update(
+			getByTestId('agent-skill-description-input').querySelector('input')!,
+			'',
 		);
+		await moveScopeTo('Marketing');
+
+		await waitFor(() => expect(onMove).toHaveBeenCalledWith('project:p1'));
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(getByTestId('agent-skill-description-input').querySelector('input')).toHaveValue('');
+	});
+
+	it('keeps the move dialog open and blocks the destination when the move fails', async () => {
+		const onMove = vi
+			.fn()
+			.mockResolvedValue({ moved: false, reason: 'Marketing already has a skill with this name.' });
+		const { getByTestId } = renderModal({
+			skill: savedSkill,
+			skillId: 'tone',
+			onMove,
+			settings: {
+				scopeOptions: [
+					{ value: 'instance', label: 'Global', icon: 'globe' as const },
+					{ value: 'project:p1', label: 'Marketing', icon: 'layers' as const },
+				],
+				initialScope: 'instance',
+			},
+		});
+
+		await moveScopeTo('Marketing');
+
+		await waitFor(() => expect(getByTestId('skill-move-blocked')).toHaveTextContent('project:p1'));
+		expect(getByTestId('skill-move-dialog')).toBeInTheDocument();
+		expect(getByTestId('agent-skill-scope-badge')).toHaveTextContent('Global');
 	});
 });
 

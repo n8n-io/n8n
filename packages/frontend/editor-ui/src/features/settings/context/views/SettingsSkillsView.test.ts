@@ -1476,6 +1476,58 @@ describe('SettingsSkillsView', () => {
 			expect(showMessageMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
 		});
 
+		describe('move from the editor', () => {
+			async function openEditor() {
+				skillsStore.skills = [skill()];
+				skillsStore.count = 1;
+				skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+				const { getByText } = renderView();
+				await userEvent.click(getByText('research-search'));
+				await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
+				return lastModalData();
+			}
+
+			it('saves only the scope, and later saves send no move', async () => {
+				skillsStore.saveSkill.mockResolvedValue({
+					id: 's1',
+					versionId: 'v1',
+					version: 1,
+					created: false,
+					skill: detail().skill,
+					skillHash: 'hash-2',
+				});
+				const data = await openEditor();
+
+				await expect(data.onMove!('project:personal-1')).resolves.toEqual({ moved: true });
+				const [, payload] = skillsStore.saveSkill.mock.calls[0];
+				expect(payload).toEqual(
+					expect.objectContaining({ scope: 'project', projectId: 'personal-1' }),
+				);
+				expect(payload).not.toHaveProperty('name');
+				expect(payload).not.toHaveProperty('instructions');
+
+				// The editor now holds the new scope, so its next save does not move the skill again.
+				await data.onConfirm({ skill: detail().skill, scope: 'project:personal-1' });
+				const [, next] = skillsStore.saveSkill.mock.calls[1];
+				expect(next).not.toHaveProperty('scope');
+				expect(next).toEqual(expect.objectContaining({ baseSkillHash: 'hash-2' }));
+			});
+
+			it('gives the reason when the destination already has the name', async () => {
+				skillsStore.saveSkill.mockRejectedValue(
+					new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+				);
+				const data = await openEditor();
+
+				await expect(data.onMove!('project:personal-1')).resolves.toEqual({
+					moved: false,
+					reason:
+						'Personal project already has a skill with this name. Rename one of the skills, then move this skill again.',
+				});
+				expect(showErrorMock).not.toHaveBeenCalled();
+			});
+		});
+
 		it('opens a skill read-only when the user cannot change it', async () => {
 			skillsStore.skills = [skill({ canEdit: false })];
 			skillsStore.count = 1;
@@ -1825,7 +1877,7 @@ describe('SettingsSkillsView', () => {
 
 			// The dialog has no name field, so the reason shows in the dialog itself.
 			expect(await view.findByTestId('skill-move-blocked')).toHaveTextContent(
-				'Personal project already has a skill named',
+				'Personal project already has a skill with this name.',
 			);
 			expect(view.getByTestId('skill-move-submit')).toBeDisabled();
 			expect(showErrorMock).not.toHaveBeenCalled();
