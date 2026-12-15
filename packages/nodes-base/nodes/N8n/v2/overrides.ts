@@ -230,8 +230,37 @@ export const overrides = {
 	updateSamlConfiguration: { exclude: 'Not reviewed yet' },
 	updateSecurityPolicy: { exclude: 'Not reviewed yet' },
 	updateSkill: { exclude: 'Not reviewed yet' },
+<<<<<<< HEAD
 	updateTag: { exclude: 'Not reviewed yet' },
 	updateVariable: { exclude: 'Not reviewed yet' },
+=======
+
+	getSourceControlStatus: { exclude: 'Not reviewed yet' },
+	pullSourceControl: { exclude: 'Not reviewed yet' },
+	pushSourceControl: { exclude: 'Not reviewed yet' },
+
+	getTags: { default: true },
+
+	changeRole: { exclude: 'Not reviewed yet' },
+	createUser: { exclude: 'Not reviewed yet' },
+	deleteUser: { exclude: 'Not reviewed yet' },
+	getUser: { default: true },
+	getUsers: { exclude: 'Not reviewed yet' },
+
+	getVariables: { default: true, fields: { state: { default: 'empty' } } },
+
+	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
+	archiveWorkflow: { exclude: 'Not reviewed yet' },
+	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
+	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
+	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
+	getWorkflowHistory: { exclude: 'Not reviewed yet' },
+	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
+	getWorkflowTags: { exclude: 'Not reviewed yet' },
+	getWorkflows: { default: true },
+	transferWorkflow: { exclude: 'Not reviewed yet' },
+	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
+>>>>>>> 6f0b37d7c (feat(API): Restrict the public workflow run endpoint to licensed instances (no-changelog) (#47558))
 	updateWorkflowTags: { exclude: 'Not reviewed yet' },
 	upsertDataTableRow: { exclude: 'Not reviewed yet' },
 } satisfies Overrides;
