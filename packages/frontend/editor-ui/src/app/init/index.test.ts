@@ -1,3 +1,4 @@
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { initializeAuthenticatedFeatures, initializeCore, state } from '@/app/init';
@@ -354,6 +355,17 @@ describe('Init', () => {
 
 			expect(initializeExpressionEngine).toHaveBeenCalledTimes(2);
 			expect(initializeExpressionEngine).toHaveBeenLastCalledWith('quickjs');
+		});
+
+		it('resets the Inbox on logout before another user can sign in', async () => {
+			const inboxStore = mockedStore(useInboxStore);
+			await initializeCore();
+			inboxStore.reset.mockClear();
+			const logout = usersStore.registerLogoutHook.mock.calls[0][0];
+
+			await logout();
+
+			expect(inboxStore.reset).toHaveBeenCalledOnce();
 		});
 
 		it('should stop the expression shadow run on logout', async () => {

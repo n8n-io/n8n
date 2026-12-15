@@ -416,8 +416,8 @@ export class AgentWakeService {
 
 	private async deliverApproval(job: AgentBackgroundJob, signal: AbortSignal): Promise<void> {
 		try {
-			const approval = await this.backgroundJobService.getApproval(job);
-			if (!approval) return;
+			const openSuspension = await this.backgroundJobService.getOpenSuspension(job);
+			if (!openSuspension) return;
 			const systemAgent = this.systemAgents.get(job.parentAgentId);
 			if (systemAgent) {
 				await this.checkSystemAgentChatAccess(systemAgent, job);
@@ -432,14 +432,14 @@ export class AgentWakeService {
 						identity,
 					},
 					job.title,
-					approval,
+					openSuspension,
 				);
 			}
 			if (signal.aborted) return;
 			await this.jobRepository.markApprovalDelivered(
 				job.id,
-				approval.runId,
-				approval.serializedState,
+				openSuspension.runId,
+				openSuspension.serializedState,
 				{},
 			);
 			this.failures.delete(job.parentThreadId);

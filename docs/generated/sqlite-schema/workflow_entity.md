@@ -376,6 +376,7 @@ erDiagram
 }
 "workflow_publication_retry_state" {
   datetime_3_ createdAt
+  boolean fromUserRequest
   INTEGER retryDelaySeconds
   varchar_36_ targetVersionId
   datetime_3_ updatedAt
