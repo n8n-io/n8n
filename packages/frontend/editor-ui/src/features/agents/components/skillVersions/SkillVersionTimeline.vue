@@ -84,8 +84,8 @@ const items = computed<VersionHistoryItem[]>(() =>
 	props.versions.map((version, index) => {
 		const isLatest = index === 0;
 		const isPublished = props.agent?.published === version.version;
-		const isPinnedDraft =
-			!!props.agent?.pinned && props.agent.draft === version.version && !isLatest;
+		// The draft marker stays also on the latest version: a pinned draft can be the latest one.
+		const isPinnedDraft = !!props.agent?.pinned && props.agent.draft === version.version;
 		const isShown = version.version === props.shownVersion;
 		const { date, time } = convertToDisplayDate(version.createdAt);
 		const details = [

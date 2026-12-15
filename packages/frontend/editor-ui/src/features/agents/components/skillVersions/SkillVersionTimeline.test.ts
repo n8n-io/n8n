@@ -115,6 +115,16 @@ describe('SkillVersionTimeline', () => {
 		expect(row(container, 3)).not.toHaveTextContent('In agent draft');
 	});
 
+	it('marks the draft of a pinned agent also when the draft is the latest version', () => {
+		const { container } = render({
+			agent: { name: 'Support', draft: 3, published: null, pinned: true },
+		});
+
+		expect(row(container, 3)).toHaveTextContent('Latest');
+		expect(row(container, 3)).toHaveTextContent('In agent draft');
+		expect(statusOf(row(container, 3))).toBe('latest');
+	});
+
 	it('does not mark the draft of an agent that follows the latest version', () => {
 		const { container } = render({
 			agent: { name: 'Support', draft: 3, published: null, pinned: false },
