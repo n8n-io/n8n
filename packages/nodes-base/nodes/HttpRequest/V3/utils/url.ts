@@ -1,23 +1,46 @@
 import type { INode } from 'n8n-workflow';
-import { decodePathValue, NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 
 const PARENT_SEGMENT = /(^|[/\\])\.\.([/\\]|$)/;
 
-function hasParentTraversal(rawPath: string): boolean {
+function validatePathSegments(node: INode, rawPath: string): void {
 	// Only inspect the path portion, leaving query and hash untouched.
 	let current = rawPath.split(/[?#]/, 1)[0];
 
-	for (let i = 0; i < 3; i++) {
+	for (let pass = 0; pass < 3; pass++) {
+		// WHATWG URL parsing strips tab, LF, and CR anywhere in a URL.
+		current = current.replace(/[\t\n\r]/g, '');
+
 		if (PARENT_SEGMENT.test(current)) {
-			return true;
+			throw new NodeOperationError(
+				node,
+				`Invalid Path: ${rawPath}. Path cannot contain ".." segments.`,
+			);
 		}
 
-		const decoded = decodePathValue(current);
-		if (decoded === current) break;
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(current);
+		} catch {
+			if (pass === 0 || /%[0-9a-f]{2}/i.test(current)) {
+				throw new NodeOperationError(
+					node,
+					`Invalid Path: ${rawPath}. Path contains invalid percent-encoding.`,
+				);
+			}
+			return;
+		}
+
+		if (decoded === current) return;
 		current = decoded;
 	}
 
-	return PARENT_SEGMENT.test(current);
+	if (PARENT_SEGMENT.test(current.replace(/[\t\n\r]/g, ''))) {
+		throw new NodeOperationError(
+			node,
+			`Invalid Path: ${rawPath}. Path cannot contain ".." segments.`,
+		);
+	}
 }
 
 export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unknown): string {
@@ -53,12 +76,7 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 		return trimmedBase;
 	}
 
-	if (hasParentTraversal(trimmedPath)) {
-		throw new NodeOperationError(
-			node,
-			`Invalid Path: ${trimmedPath}. Path cannot contain ".." segments.`,
-		);
-	}
+	validatePathSegments(node, trimmedPath);
 
 	let resolved: URL;
 	try {

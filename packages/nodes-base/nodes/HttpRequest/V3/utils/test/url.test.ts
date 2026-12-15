@@ -57,6 +57,11 @@ describe('combineBaseUrlAndPath', () => {
 			'/files/report..pdf',
 			'https://api.example.com/v1/files/report..pdf',
 		],
+		[
+			'https://api.example.com/v1',
+			'/discounts/50%25off',
+			'https://api.example.com/v1/discounts/50%25off',
+		],
 		['https://api.example.com/v1', '?q=../test', 'https://api.example.com/v1?q=../test'],
 		[
 			'https://user:pass@api.example.com/v1',
@@ -85,8 +90,12 @@ describe('combineBaseUrlAndPath', () => {
 		'..%2F..%2Fadmin',
 		'%2e%2e%5c%2e%2e%5cadmin',
 		'%252e%252e%252fadmin',
+		'.\t.%2F.\t.%2Fadmin',
+		'.%09.%2Fadmin',
+		'%2E%2E%2F%2E%2E%2F%80admin',
+		'%252E%252E%252F%2580admin',
 		'..%2F%ZZ',
-	])('throws NodeOperationError when path %s contains parent segments', (path) => {
+	])('throws NodeOperationError when path %s is invalid or traverses parents', (path) => {
 		expect(() => combineBaseUrlAndPath(node, 'https://api.example.com/api/v1', path)).toThrow(
 			NodeOperationError,
 		);
