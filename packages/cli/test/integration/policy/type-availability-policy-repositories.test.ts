@@ -220,6 +220,19 @@ describe('type availability policy repositories', () => {
 			expect(found.map((p) => p.id)).toEqual([a.id, b.id].sort());
 		});
 
+		it('lists only policy documents of the requested kind', async () => {
+			const first = await createPolicy([DENY_SLACK]);
+			const second = await createPolicy([ALLOW_BASE]);
+			await policyRepo.createPolicy(
+				{ kind: 'other-kind', rules: [DENY_SLACK], updatedBy: 'user-1' },
+				ROOT,
+			);
+
+			const found = await policyRepo.findByKind(KIND, ROOT);
+
+			expect(found.map((p) => p.id).sort()).toEqual([first.id, second.id].sort());
+		});
+
 		it('refuses to delete a policy that is still attached', async () => {
 			const policy = await createPolicy();
 			const scope = await createInstanceScope();
@@ -235,6 +248,7 @@ describe('type availability policy repositories', () => {
 
 		it('deletes a policy once it is detached', async () => {
 			const policy = await createPolicy();
+			const other = await createPolicy([ALLOW_BASE]);
 			const scope = await createInstanceScope();
 			await attachmentRepo.replaceAttachmentsForScope(
 				scope.id,
@@ -246,6 +260,7 @@ describe('type availability policy repositories', () => {
 			await policyRepo.deletePolicy(policy.id, ROOT);
 
 			expect(await policyRepo.findByIdAndKind(policy.id, KIND, ROOT)).toBeNull();
+			expect(await policyRepo.findByIdAndKind(other.id, KIND, ROOT)).not.toBeNull();
 		});
 	});
 
@@ -304,13 +319,35 @@ describe('type availability policy repositories', () => {
 
 		it('bumps many versions at once', async () => {
 			const project = await createTeamProject();
+			const untouchedProject = await createTeamProject();
 			const instanceScope = await createInstanceScope();
 			const projectScope = await createProjectScope(project.id);
+			const untouchedScope = await createProjectScope(untouchedProject.id);
 
 			await scopeRepo.bumpVersions([instanceScope.id, projectScope.id], ROOT);
 
 			expect((await scopeRepo.findScopeById(instanceScope.id, ROOT))?.version).toBe(2);
 			expect((await scopeRepo.findScopeById(projectScope.id, ROOT))?.version).toBe(2);
+			expect((await scopeRepo.findScopeById(untouchedScope.id, ROOT))?.version).toBe(1);
+		});
+
+		it('deletes only the named scope and cascades its attachments while keeping the policy', async () => {
+			const project = await createTeamProject();
+			const scope = await createProjectScope(project.id);
+			const otherScope = await createInstanceScope();
+			const policy = await createPolicy();
+			await attachmentRepo.replaceAttachmentsForScope(
+				scope.id,
+				[{ policyId: policy.id, priority: 0, isFloor: false }],
+				ROOT,
+			);
+
+			await scopeRepo.deleteScope(scope.id, ROOT);
+
+			expect(await scopeRepo.findScopeById(scope.id, ROOT)).toBeNull();
+			expect(await scopeRepo.findScopeById(otherScope.id, ROOT)).not.toBeNull();
+			expect(await attachmentRepo.listAttachmentsForScope(scope.id, ROOT)).toEqual([]);
+			expect(await policyRepo.findByIdAndKind(policy.id, KIND, ROOT)).not.toBeNull();
 		});
 
 		it('creates the scope when absent and reports it as created', async () => {
@@ -657,6 +694,7 @@ describe('type availability policy repositories', () => {
 	describe('transactional writes', () => {
 		it('commits an attachment change and its version bump together', async () => {
 			const scope = await createInstanceScope();
+			const otherScope = await createProjectScope((await createTeamProject()).id);
 			const policy = await createPolicy();
 
 			await transactionRunner.run({}, async (ctx) => {
@@ -670,6 +708,7 @@ describe('type availability policy repositories', () => {
 
 			expect(await attachmentRepo.listAttachmentsForScope(scope.id, ROOT)).toHaveLength(1);
 			expect((await scopeRepo.findScopeById(scope.id, ROOT))?.version).toBe(2);
+			expect((await scopeRepo.findScopeById(otherScope.id, ROOT))?.version).toBe(1);
 		});
 
 		it('rolls both back when the unit of work fails', async () => {
