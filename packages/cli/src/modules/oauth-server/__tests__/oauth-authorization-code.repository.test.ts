@@ -1,5 +1,5 @@
 import type { OperationContext, TransactionRunner } from '@n8n/db';
-import type { DataSource, EntityManager } from '@n8n/typeorm';
+import { MoreThan, type DataSource, type EntityManager } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthorizationCode } from '../database/entities/oauth-authorization-code.entity';
@@ -16,6 +16,35 @@ describe('AuthorizationCodeRepository', () => {
 		entityManager = mock<EntityManager>();
 		const dataSource = mock<DataSource>({ manager: entityManager });
 		repository = new AuthorizationCodeRepository(dataSource, mock<TransactionRunner>());
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	describe('findByCodeAndClient', () => {
+		it('queries AuthorizationCode scoped to code and clientId', async () => {
+			const authCode = mock<AuthorizationCode>({
+				code: 'code-123',
+				clientId: 'client-123',
+			});
+			entityManager.findOne.mockResolvedValueOnce(authCode);
+
+			const result = await repository.findByCodeAndClient('code-123', 'client-123', ROOT);
+
+			expect(result).toBe(authCode);
+			expect(entityManager.findOne).toHaveBeenCalledWith(AuthorizationCode, {
+				where: { code: 'code-123', clientId: 'client-123' },
+			});
+		});
+
+		it('returns null when no authorization code matches', async () => {
+			entityManager.findOne.mockResolvedValueOnce(null);
+
+			const result = await repository.findByCodeAndClient('code-123', 'client-123', ROOT);
+
+			expect(result).toBeNull();
+		});
 	});
 
 	describe('findUnusedByCodeAndClient', () => {
@@ -62,6 +91,31 @@ describe('AuthorizationCodeRepository', () => {
 			entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected });
 
 			const result = await repository.markAsUsed('code-123', ROOT);
+
+			expect(result).toBe(false);
+		});
+	});
+
+	describe('consumeCode', () => {
+		it('marks an unused unexpired authorization code as used and returns true when a row is updated', async () => {
+			const now = 1_700_000_000_000;
+			vi.spyOn(Date, 'now').mockReturnValue(now);
+			entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 1 });
+
+			const result = await repository.consumeCode('code-123', ROOT);
+
+			expect(result).toBe(true);
+			expect(entityManager.update).toHaveBeenCalledWith(
+				AuthorizationCode,
+				{ code: 'code-123', used: false, expiresAt: MoreThan(now) },
+				{ used: true },
+			);
+		});
+
+		it.each([0, undefined])('returns false when update affects %s rows', async (affected) => {
+			entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected });
+
+			const result = await repository.consumeCode('code-123', ROOT);
 
 			expect(result).toBe(false);
 		});

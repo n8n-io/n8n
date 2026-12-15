@@ -18,6 +18,31 @@ describe('RefreshTokenRepository', () => {
 		repository = new RefreshTokenRepository(dataSource, mock<TransactionRunner>());
 	});
 
+	describe('findByToken', () => {
+		it('queries RefreshToken scoped to token and clientId', async () => {
+			const refreshToken = mock<RefreshToken>({
+				token: 'refresh-token-123',
+				clientId: 'client-123',
+			});
+			entityManager.findOne.mockResolvedValueOnce(refreshToken);
+
+			const result = await repository.findByToken('refresh-token-123', 'client-123', ROOT);
+
+			expect(result).toBe(refreshToken);
+			expect(entityManager.findOne).toHaveBeenCalledWith(RefreshToken, {
+				where: { token: 'refresh-token-123', clientId: 'client-123' },
+			});
+		});
+
+		it('returns null when no refresh token matches', async () => {
+			entityManager.findOne.mockResolvedValueOnce(null);
+
+			const result = await repository.findByToken('refresh-token-123', 'client-123', ROOT);
+
+			expect(result).toBeNull();
+		});
+	});
+
 	describe('deleteByTokenAndClient', () => {
 		it('deletes the refresh token scoped to token and clientId and returns true when a row is deleted', async () => {
 			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
