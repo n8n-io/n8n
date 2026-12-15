@@ -136,7 +136,7 @@ export const mainProperties: INodeProperties[] = [
 		noDataExpression: true,
 		default: '',
 		placeholder: 'https://api.example.com',
-		hint: 'Fixed origin or base path (for example, https://api.example.com/v1). Stays fixed so the model can only call this destination.',
+		hint: 'Fixed origin or base path. Stays fixed so the model can only call this destination.',
 		description: 'The fixed base URL for the request. Put dynamic path segments in the Path field.',
 		required: true,
 		displayOptions: {
