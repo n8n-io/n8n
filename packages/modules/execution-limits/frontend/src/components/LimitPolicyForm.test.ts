@@ -78,6 +78,18 @@ describe('LimitPolicyForm', () => {
 		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
 	});
 
+	it('saves the typed hard limit when the user presses Cmd+S in the field', async () => {
+		const { getByRole, submit } = render();
+
+		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+		const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(hardLimit);
+		await userEvent.type(hardLimit, '250');
+		await userEvent.keyboard('{Meta>}s{/Meta}');
+
+		expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit: 'week', maxExecutions: 250 });
+	});
+
 	it('keeps the draft and the save bar when the save fails', async () => {
 		const submit = vi.fn().mockRejectedValue(new Error('Request failed'));
 		const { getByRole, getByText } = render(submit);

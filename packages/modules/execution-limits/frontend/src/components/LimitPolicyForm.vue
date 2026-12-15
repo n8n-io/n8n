@@ -2,7 +2,7 @@
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
 
 import LimitFields, { type LimitDraft } from './LimitFields.vue';
 
@@ -24,6 +24,7 @@ defineSlots<{
 }>();
 
 const i18n = useI18n();
+const root = useTemplateRef('root');
 
 const draft = shallowRef<T>(props.value);
 const isSaving = ref(false);
@@ -47,6 +48,8 @@ function discard() {
 }
 
 async function save() {
+	const focused = document.activeElement;
+	if (focused instanceof HTMLElement && root.value?.contains(focused)) focused.blur();
 	isSaving.value = true;
 	try {
 		await props.submit(draft.value);
@@ -58,7 +61,7 @@ async function save() {
 </script>
 
 <template>
-	<div>
+	<div ref="root">
 		<N8nSettingsSection :title="i18n.baseText('executionLimits.limitPolicyForm.section')">
 			<N8nSettingsRowGroup>
 				<slot name="fields" :draft="draft" :update="update" :errors="errors">
