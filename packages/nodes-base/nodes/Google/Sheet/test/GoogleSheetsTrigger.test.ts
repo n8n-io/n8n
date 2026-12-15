@@ -1,5 +1,6 @@
 import * as XLSX from '@e965/xlsx';
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
+import { PollContext } from 'n8n-core';
 import { NodeOperationError } from 'n8n-workflow';
 import nock from 'nock';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -1153,77 +1154,88 @@ describe('GoogleSheetsTrigger', () => {
 			};
 			const initialStaticData = { ...workflowStaticData };
 
-			vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockResolvedValueOnce({ status: 'busy' });
+			const warn = vi.fn();
+			const loggerSpy = vi.spyOn(PollContext.prototype, 'logger', 'get').mockReturnValue({
+				warn,
+			} as unknown as PollContext['logger']);
 
-			const deferredResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
-				credential: mockDeep(),
-				mode: 'trigger',
-				workflow: { id: 'workflow-busy-1' },
-				workflowStaticData,
-				node: {
-					id: 'queued-trigger-node',
-					name: 'Google Sheets Trigger Busy',
-					parameters: {
-						authentication: 'triggerOAuth2',
-						documentId: 'testDocumentId',
-						sheetName: 1,
-						event: 'anyUpdate',
-						options: { dataLocationOnSheet: null },
-					},
-				},
-			});
+			try {
+				vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockResolvedValueOnce({ status: 'busy' });
 
-			expect(deferredResult.response).toBeNull();
-			expect(workflowStaticData).toEqual(initialStaticData);
-			expect(deferredResult.logger.warn).toHaveBeenCalledWith(
-				'Google Sheets Trigger deferred poll because the revision parser worker was busy',
-				{
-					workflowId: 'workflow-busy-1',
-					nodeName: 'Google Sheets Trigger Busy',
-				},
-			);
-
-			// The next poll retries against the preserved revision and emits the change.
-			const retriedResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
-				credential: mockDeep(),
-				mode: 'trigger',
-				workflow: { id: 'workflow-busy-1' },
-				workflowStaticData,
-				node: {
-					id: 'queued-trigger-node',
-					name: 'Google Sheets Trigger Busy',
-					parameters: {
-						authentication: 'triggerOAuth2',
-						documentId: 'testDocumentId',
-						sheetName: 1,
-						event: 'anyUpdate',
-						options: { dataLocationOnSheet: null },
-					},
-				},
-			});
-
-			sheetsScope.done();
-			driveScope.done();
-			exportScope.done();
-
-			expect(retriedResult.logger.warn).not.toHaveBeenCalled();
-			expect(retriedResult.response).toEqual([
-				[
-					{
-						json: {
-							row_number: 2,
-							change_type: 'updated',
-							name: 'banana',
+				const deferredResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflow: { id: 'workflow-busy-1' },
+					workflowStaticData,
+					node: {
+						id: 'queued-trigger-node',
+						name: 'Google Sheets Trigger Busy',
+						parameters: {
+							authentication: 'triggerOAuth2',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
 						},
 					},
-				],
-			]);
-			expect(workflowStaticData).toEqual({
-				documentId: 'testDocumentId',
-				sheetId: 1,
-				lastRevision: 2,
-				lastRevisionLink: nextExportUrl,
-			});
+				});
+
+				expect(deferredResult.response).toBeNull();
+				expect(workflowStaticData).toEqual(initialStaticData);
+				expect(warn).toHaveBeenCalledWith(
+					'Google Sheets Trigger deferred poll because the revision parser worker was busy',
+					{
+						workflowId: 'workflow-busy-1',
+						nodeName: 'Google Sheets Trigger Busy',
+					},
+				);
+
+				warn.mockClear();
+
+				// The next poll retries against the preserved revision and emits the change.
+				const retriedResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflow: { id: 'workflow-busy-1' },
+					workflowStaticData,
+					node: {
+						id: 'queued-trigger-node',
+						name: 'Google Sheets Trigger Busy',
+						parameters: {
+							authentication: 'triggerOAuth2',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
+						},
+					},
+				});
+
+				sheetsScope.done();
+				driveScope.done();
+				exportScope.done();
+
+				expect(warn).not.toHaveBeenCalled();
+				expect(retriedResult.response).toEqual([
+					[
+						{
+							json: {
+								row_number: 2,
+								change_type: 'updated',
+								name: 'banana',
+							},
+						},
+					],
+				]);
+				expect(workflowStaticData).toEqual({
+					documentId: 'testDocumentId',
+					sheetId: 1,
+					lastRevision: 2,
+					lastRevisionLink: nextExportUrl,
+				});
+			} finally {
+				loggerSpy.mockRestore();
+			}
 		});
 	});
 

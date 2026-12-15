@@ -355,14 +355,6 @@ export async function testPollingTriggerNode(
 		declareBoundedPoll,
 	);
 
-	const pollLogger = mock<WorkflowLogger>({
-		debug: vi.fn(),
-		info: vi.fn(),
-		warn: vi.fn(),
-		error: vi.fn(),
-	});
-	Object.defineProperty(pollContext, 'logger', { value: pollLogger });
-
 	pollContext.getNode = () => node;
 	pollContext.getCredentials = async <T extends object = ICredentialDataDecryptedObject>() =>
 		(options.credential ?? {}) as T;
@@ -385,6 +377,5 @@ export async function testPollingTriggerNode(
 
 	return {
 		response,
-		logger: pollLogger,
 	};
 }
