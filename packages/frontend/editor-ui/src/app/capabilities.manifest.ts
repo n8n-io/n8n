@@ -5,6 +5,7 @@ import type {
 	CredentialEditorOptions,
 	ResourceEditorKind,
 	SkillPicker,
+	SkillViewer,
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
 
@@ -234,6 +235,13 @@ const skillPicker: SkillPicker = {
 	},
 };
 
+const skillViewer: SkillViewer = {
+	open: async (options) => {
+		const { openSkill } = await import('@/features/shared/skills/openSkill');
+		return await openSkill(options);
+	},
+};
+
 const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
 
 export const registerShellCapabilities = () => {
@@ -257,6 +265,7 @@ export const registerShellCapabilities = () => {
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
+	capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
 	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);

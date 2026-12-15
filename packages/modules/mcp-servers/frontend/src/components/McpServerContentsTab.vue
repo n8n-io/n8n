@@ -278,7 +278,7 @@ watch(
 		const match = skills.find(({ toolName }) => toolName === target);
 		if (!match) return;
 		handledSkill.value = target;
-		selectedSkillId.value = match.id;
+		void openSkill(match);
 	},
 	{ immediate: true },
 );
@@ -336,6 +336,27 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 			`mcpServers.skills.broken.${skill.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
 		),
 	];
+}
+
+/**
+ * Opens a skill in the skill editor of the shell, the same one as in the Skills hub. A broken
+ * skill, or a skill the editor cannot load, opens in the dialog of the server, which can remove it.
+ */
+async function openSkill(skill: McpServerToolResponse) {
+	const viewer = capabilityRegistry.tryUse(capabilities.skillViewer);
+	if (viewer && skill.targetId && !skill.brokenReason) {
+		const opened = await viewer.open({
+			skillId: skill.targetId,
+			...(canUpdate.value
+				? {
+						onRemove: async () => await onRemove(skill),
+						removeLabel: i18n.baseText('mcpServers.skills.remove'),
+					}
+				: {}),
+		});
+		if (opened) return;
+	}
+	selectedSkillId.value = skill.id;
 }
 
 /** Opens the "Add skill" modal of the agent builder. It can also create a skill for the server. */
@@ -809,7 +830,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						:tool="skill"
 						:highlighted="highlightedIds.has(skill.id)"
 						:warning-reasons="skillWarningReasons(skill)"
-						@click="selectedSkillId = skill.id"
+						@click="openSkill(skill)"
 					/>
 				</McpServerCapabilitySubSection>
 

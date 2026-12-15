@@ -12256,6 +12256,7 @@
 	"agents.builder.skills.menu.changeScope": "Change location",
 	"agents.builder.skills.menu.move": "Move",
 	"agents.builder.skills.menu.delete": "Delete skill",
+	"agents.builder.skills.menu.openInHub": "Open in Skills hub",
 	"agents.builder.skills.versions.discardEdits.title": "Discard your changes?",
 	"agents.builder.skills.versions.discardEdits.message": "Your changes to this skill are not saved. When the agent uses another version, the editor opens on that version and your changes are lost.",
 	"agents.builder.skills.versions.discardEdits.confirm": "Discard changes",
