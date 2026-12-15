@@ -11,6 +11,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { Credentials, FULL_ACCESS_NODE_TYPES, getAdditionalKeys } from 'n8n-core';
 import type {
 	CredentialInformation,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentialType,
 	ICredentialsExpressionResolveValues,
@@ -144,6 +145,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 		incomingRequestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow?: Workflow,
 		node?: INode,
+		authenticateContext?: ICredentialAuthenticateContext,
 	): Promise<IHttpRequestOptions> {
 		const requestOptions = incomingRequestOptions;
 		const credentialType = this.credentialTypes.getByName(typeName);
@@ -155,6 +157,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 				return await credentialType.authenticate(
 					credentials,
 					requestOptions as IHttpRequestOptions,
+					authenticateContext,
 				);
 			}
 

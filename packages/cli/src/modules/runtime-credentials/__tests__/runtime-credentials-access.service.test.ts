@@ -76,4 +76,65 @@ describe('RuntimeCredentialsAccessService', () => {
 			service.getRuntimeCredential(buildRunExecutionData(ENCRYPTED_BLOB), 'api_key'),
 		).rejects.toThrow();
 	});
+
+	describe('setRuntimeCredential', () => {
+		const encryptedArtifacts = (runExecutionData: IRunExecutionData) =>
+			runExecutionData.executionData?.runtimeData?.secureArtifacts;
+
+		beforeEach(() => {
+			cipher.encryptV2.mockImplementation(async (value) => `enc:${String(value)}`);
+		});
+
+		it('adds the alias and keeps the existing artifacts', async () => {
+			const runExecutionData = buildRunExecutionData(ENCRYPTED_BLOB);
+
+			await service.setRuntimeCredential(runExecutionData, 'token_b', { token: 'b' });
+
+			expect(cipher.decryptV2).toHaveBeenCalledWith(ENCRYPTED_BLOB);
+			expect(encryptedArtifacts(runExecutionData)).toBe(
+				`enc:${JSON.stringify({
+					version: 1,
+					artifacts: { api_key: ['Bearer xyz', 'Bearer abc'], token_b: { token: 'b' } },
+				})}`,
+			);
+		});
+
+		it('creates the artifacts when the execution has none', async () => {
+			const runExecutionData = {
+				executionData: { runtimeData: {} },
+			} as unknown as IRunExecutionData;
+
+			await service.setRuntimeCredential(runExecutionData, 'token_b', 'b');
+
+			expect(cipher.decryptV2).not.toHaveBeenCalled();
+			expect(encryptedArtifacts(runExecutionData)).toBe(
+				`enc:${JSON.stringify({ version: 1, artifacts: { token_b: 'b' } })}`,
+			);
+		});
+
+		it('makes the saved value readable with getRuntimeCredential', async () => {
+			const runExecutionData = {
+				executionData: { runtimeData: {} },
+			} as unknown as IRunExecutionData;
+			cipher.decryptV2.mockImplementation(async (value) => String(value).replace(/^enc:/, ''));
+
+			await service.setRuntimeCredential(runExecutionData, 'token_b', 'b');
+
+			await expect(service.getRuntimeCredential(runExecutionData, 'token_b')).resolves.toBe('b');
+		});
+
+		it('throws when the execution has no runtime data', async () => {
+			const runExecutionData = { executionData: {} } as unknown as IRunExecutionData;
+
+			await expect(
+				service.setRuntimeCredential(runExecutionData, 'token_b', 'b'),
+			).rejects.toThrow();
+		});
+
+		it('throws for an empty alias', async () => {
+			await expect(
+				service.setRuntimeCredential(buildRunExecutionData(ENCRYPTED_BLOB), '', 'b'),
+			).rejects.toThrow();
+		});
+	});
 });

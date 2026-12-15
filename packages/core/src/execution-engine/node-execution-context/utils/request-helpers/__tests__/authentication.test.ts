@@ -1,9 +1,11 @@
 import type { HttpRequestClient } from '@n8n/backend-network';
+import { GlobalConfig } from '@n8n/config';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import FormData from 'form-data';
 import type {
 	IAllExecuteFunctions,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	IHttpRequestOptions,
 	INode,
@@ -398,6 +400,117 @@ describe('httpRequestWithAuthentication', () => {
 		).rejects.toBe(refusal);
 
 		expect(request).not.toHaveBeenCalled();
+	});
+});
+
+describe('httpRequestWithAuthentication — authenticate context', () => {
+	const getRuntimeCredential = vi.fn();
+	const setRuntimeCredential = vi.fn();
+	const httpRequest = vi.fn();
+	const executeFunctions = {
+		getCredentials: vi.fn(async () => ({})),
+		getExecutionId: () => 'exec-1',
+		getExecutionContext: () => ({ parentExecutionId: 'parent-1' }),
+		getRuntimeCredential,
+		setRuntimeCredential,
+		helpers: { httpRequest },
+		logger: mock(),
+		getNode: vi.fn(),
+	} as unknown as IAllExecuteFunctions;
+	const workflow = mock<Workflow>({ id: 'wf-1' });
+	const node = mock<INode>({ id: 'node-1', type: 'n8n-nodes-base.slack', name: 'Slack' });
+	const additionalData = mockDeep<IWorkflowExecuteAdditionalData>();
+	(additionalData as unknown as Record<string, unknown>)['oauth-jwe'] = undefined;
+	additionalData.ssrfBridge = undefined;
+	additionalData.evalLlmMockHandler = undefined;
+	const request = vi.fn();
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		Container.set(
+			OutboundHttp,
+			mock<OutboundHttp>({
+				requests: vi.fn().mockReturnValue(mock<HttpRequestClient>({ request })),
+			}),
+		);
+		additionalData.credentialsHelper.getParentTypes.mockReturnValue([]);
+		additionalData.credentialsHelper.preAuthentication.mockResolvedValue(undefined);
+		additionalData.credentialsHelper.authenticate.mockImplementation(
+			async (_credentials, _type, options) => options as IHttpRequestOptions,
+		);
+		request.mockResolvedValue({ ok: true });
+		Container.get(GlobalConfig).credentials.managedType = 'managedApi';
+	});
+
+	afterAll(() => {
+		Container.get(GlobalConfig).credentials.managedType = '';
+	});
+
+	const send = async (credentialsType = 'managedApi') =>
+		await httpRequestWithAuthentication.call(
+			executeFunctions,
+			credentialsType,
+			{ method: 'GET', url: 'https://api.example.com/items' },
+			workflow,
+			node,
+			additionalData,
+		);
+
+	const passedContext = (): ICredentialAuthenticateContext => {
+		const context = additionalData.credentialsHelper.authenticate.mock.calls[0][5];
+		if (!context) throw new Error('authenticate got no context');
+		return context;
+	};
+
+	test('passes the workflow, node and execution IDs', async () => {
+		await send();
+
+		expect(passedContext()).toMatchObject({
+			workflowId: 'wf-1',
+			nodeId: 'node-1',
+			nodeType: 'n8n-nodes-base.slack',
+			executionId: 'exec-1',
+			parentExecutionId: 'parent-1',
+		});
+	});
+
+	test('reads and saves runtime credentials through the execute context', async () => {
+		getRuntimeCredential.mockResolvedValue(['Bearer a']);
+		await send();
+		const context = passedContext();
+
+		await expect(context.getRuntimeCredential('caller_token')).resolves.toEqual(['Bearer a']);
+		await context.setRuntimeCredential('token_b', { token: 'b' });
+
+		expect(getRuntimeCredential).toHaveBeenCalledWith('caller_token');
+		expect(setRuntimeCredential).toHaveBeenCalledWith('token_b', { token: 'b' });
+	});
+
+	test('gives no context to a credential type that is not the managed type', async () => {
+		await send('communityApi');
+
+		expect(additionalData.credentialsHelper.authenticate.mock.calls[0][5]).toBeUndefined();
+	});
+
+	test('gives no context when no managed type is configured', async () => {
+		Container.get(GlobalConfig).credentials.managedType = '';
+
+		await send();
+
+		expect(additionalData.credentialsHelper.authenticate.mock.calls[0][5]).toBeUndefined();
+	});
+
+	test('sends requests through the node request helper', async () => {
+		httpRequest.mockResolvedValue({ access_token: 'b' });
+		await send();
+
+		await expect(
+			passedContext().httpRequest({ method: 'POST', url: 'https://idp.example.com/token' }),
+		).resolves.toEqual({ access_token: 'b' });
+		expect(httpRequest).toHaveBeenCalledWith({
+			method: 'POST',
+			url: 'https://idp.example.com/token',
+		});
 	});
 });
 
