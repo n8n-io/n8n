@@ -3,8 +3,8 @@ import { ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { InstanceAiAgentNode, InstanceAiTimelineEntry } from '@n8n/api-types';
 import { createThreadComponentRenderer, makeThread } from './createThreadComponentRenderer';
-import AgentTimeline from '../components/AgentTimeline.vue';
-import type { PendingConfirmationItem } from '../instanceAi.store';
+import AgentTimeline from '@/features/ai/instanceAi/components/AgentTimeline.vue';
+import type { PendingConfirmationItem } from '@/features/ai/instanceAi/instanceAi.store';
 
 const activityTraceV2 = ref(true);
 vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({

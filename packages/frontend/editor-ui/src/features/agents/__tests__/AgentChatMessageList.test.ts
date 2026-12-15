@@ -2702,6 +2702,7 @@ describe('AgentChatMessageList', () => {
 				id: 'previous',
 				executionId: 'previous-run',
 				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'previous-search', state: 'done' }],
 			});
 			const first = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'working')], {
 				executionId: 'run',
@@ -2722,6 +2723,7 @@ describe('AgentChatMessageList', () => {
 			expect(renderOrder(wrapper)).toEqual(['transient:working']);
 
 			await wrapper.setProps({
+				messagingState: 'receiving',
 				messages: [
 					previous,
 					first,
@@ -2732,7 +2734,9 @@ describe('AgentChatMessageList', () => {
 					},
 				],
 			});
+			expect(renderOrder(wrapper)).toEqual(['transient:working']);
 
+			await wrapper.setProps({ messagingState: 'idle' });
 			expect(renderOrder(wrapper)).toEqual([]);
 		});
 
@@ -3025,7 +3029,7 @@ describe('AgentChatMessageList with activity trace v2', () => {
 		wrapper.unmount();
 	});
 
-	it('shows only the response in a single-message task summary', () => {
+	it('shows and copies only the response in a single-message task summary', async () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
 				messages: [
@@ -3056,6 +3060,8 @@ describe('AgentChatMessageList with activity trace v2', () => {
 		const summary = wrapper.get('[data-testid="agent-chat-task-summary"]');
 		expect(summary.text()).toContain('Found 12 threads.');
 		expect(summary.text()).not.toContain('Checking the results.');
+		await wrapper.get('[data-test-id="agent-chat-message-copy"]').trigger('click');
+		expect(copySpy).toHaveBeenLastCalledWith('Found 12 threads.');
 		wrapper.unmount();
 	});
 

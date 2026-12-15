@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { convertDbMessages } from '../messageMappers';
-import { getTurnLayout, getTurnTimes } from '../turnParts';
-import type { AgentsChatMessage } from '../types';
+import { convertDbMessages } from '@/features/ai/shared/agentsChat/messageMappers';
+import { getTurnLayout, getTurnTimes } from '@/features/ai/shared/agentsChat/turnParts';
+import type { AgentsChatMessage } from '@/features/ai/shared/agentsChat/types';
 
 function partNames(parts: ReturnType<typeof getTurnLayout>['trace']): string[] {
 	return parts.map((part) => {

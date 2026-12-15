@@ -291,8 +291,13 @@ const liveToolRunMessageIds = computed(() => {
 	const ids = new Set<string>();
 	if (!activityTraceV2.value) return ids;
 
-	for (const group of buildDisplayGroups(props.messages, { orderedRuns: true })) {
-		if (group.kind === DISPLAY_GROUP_KIND.TOOL_RUN && (group.active || group.awaitingInput)) {
+	const groups = buildDisplayGroups(props.messages, { orderedRuns: true });
+	const receivingGroup = props.messagingState === 'receiving' ? groups.at(-1) : undefined;
+	for (const group of groups) {
+		if (
+			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN &&
+			(group.active || group.awaitingInput || group === receivingGroup)
+		) {
 			for (const message of group.messages) ids.add(message.id);
 		}
 	}
@@ -757,6 +762,9 @@ const typingGroupId = computed(() => {
 });
 
 function getAssistantGroupContent(group: DisplayGroup): string {
+	const turn = getGroupTurn(group.id);
+	if (turn) return turn.responseText;
+
 	if (group.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL) return '';
 	if (group.kind === DISPLAY_GROUP_KIND.TOOL_RUN) {
 		return group.finalMessage?.content ?? '';
