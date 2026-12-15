@@ -1,8 +1,7 @@
 import type { AllowedDifference } from '../../conformance/conformance';
 
-/** The tools that the reference Gym lists and this Gym does not serve yet. */
+/** The tools that the reference Gym lists and this Gym does not serve. */
 const TOOLS_ONLY_THE_REFERENCE_LISTS = [
-	'save_issue',
 	'get_attachment',
 	'prepare_attachment_upload',
 	'prepare_file_upload',
@@ -58,24 +57,82 @@ const TOOLS_ONLY_THE_REFERENCE_LISTS = [
 	'delete_status_update',
 ];
 
+/** The calls that see the "Labelled task" issue, which only this Gym creates in the plain world. */
+const CALLS_AFTER_THE_LABELLED_ISSUE = [
+	'save_issue (labels, assignee, priority, state)',
+	'save_issue (addLabels again, removeLabels)',
+	'save_issue (addLabels)',
+	'save_issue (priority not an integer, dueDate a number)',
+	'save_issue (team on update, no state)',
+	'list_issues (label)',
+	'list_issues (assignee me, query)',
+	'list_issues (priority)',
+	'list_issues (state type)',
+	'list_issues (team, state name)',
+	'list_issues (creator, query)',
+	'list_issues (identifier query)',
+	'get_issue (with attachments)',
+	'GraphQL issueCreate (node)',
+	'GraphQL issue (node)',
+	'GraphQL issues (node, first 2)',
+	'GraphQL issueUpdate (node)',
+];
+
+/** The calls that show an issue identifier, or the list of issues, after the seed of the reference Gym. */
+const CALLS_AFTER_THE_REFERENCE_SEED = [
+	'save_issue (create)',
+	'get_issue',
+	'list_issues',
+	'list_issues (query)',
+	'save_issue (state)',
+	'save_issue (second issue)',
+	'list_issues (query, two issues: order)',
+	'save_issue (labels, assignee, priority, state)',
+	'save_issue (addLabels again, removeLabels)',
+	'save_issue (addLabels)',
+	'save_issue (priority not an integer, dueDate a number)',
+	'save_issue (team on update, no state)',
+	'list_issues (label)',
+	'list_issues (assignee me, query)',
+	'list_issues (unassigned, query)',
+	'list_issues (priority)',
+	'list_issues (state type)',
+	'list_issues (team, state name)',
+	'list_issues (creator, query)',
+	'list_issues (identifier query)',
+	'list_issues (limit 1, query)',
+	'list_issues (cursor, query)',
+	'list_issues (priority not an integer)',
+	'get_issue (with attachments)',
+	'GraphQL issueCreate (node)',
+	'GraphQL issue (node)',
+	'GraphQL issues (node, first 2)',
+	'GraphQL issueUpdate (node)',
+	'GraphQL issues (literal filter)',
+];
+
 /** Known differences from the golden file of the reference Gym, each with its reason. */
 export const LINEAR_ALLOWED: AllowedDifference[] = [
 	{
 		calls: ['tools/list'],
 		path: new RegExp(`^body\\.result\\.tools\\.(${TOOLS_ONLY_THE_REFERENCE_LISTS.join('|')})\\.`),
 		reason:
-			'Coverage gap: the reference Gym lists 60 tools of the Linear MCP server, this Gym lists the 6 it serves so far. A model sees only tools that work. Each listed tool matches field by field.',
+			'Coverage gap: the reference Gym lists 60 tools of the Linear MCP server, this Gym lists the 7 it serves. A model sees only tools that work. Each listed tool matches field by field.',
 	},
 	{
-		calls: [
-			'GraphQL issueCreate (node)',
-			'GraphQL issue (node)',
-			'GraphQL issues (node, first 2)',
-			'GraphQL issueUpdate (node)',
-			'GraphQL issues (literal filter)',
-		],
-		path: /(\.identifier$|\.issues\.nodes|\.issues\.pageInfo)/,
+		mode: 'plain',
+		calls: CALLS_AFTER_THE_LABELLED_ISSUE,
+		// Only the MCP tool results, the GraphQL issue numbers and the second issue of the GraphQL
+		// list. The status, the content type and the JSON-RPC envelope must still match.
+		path: /^body\.(result\.isError$|result\.content\[0\]\.text#json|data\.(issue|issueCreate\.issue|issueUpdate\.issue|issues\.nodes\[0\])\.identifier$|data\.issues\.nodes\[1\]\.)/,
 		reason:
-			'Earlier issues: the golden file ran the MCP `save_issue` cases first, and they created issues (two, or five with the seed of the reference Gym). Those cases come with `save_issue`, so here the first GraphQL issue is ENG-1 and the lists do not have the others. Every other field matches.',
+			'Default world: without a seed the reference Gym has a team but no issue labels, so `save_issue` with the label "Bug" fails there ("Could not find referenced IssueLabel"). This Gym has the "Bug" label without setup, so the issue exists and the later calls see it, and the GraphQL issues get the next number.',
+	},
+	{
+		mode: 'seeded',
+		calls: CALLS_AFTER_THE_REFERENCE_SEED,
+		path: /(#json\.(issues\[\d+\]\.)?(id|url)|\.identifier|issues\[[12]\]|nodes\[[12]\]|\.endCursor)/,
+		reason:
+			'Sample data: the seed of the reference Gym adds two issues (ENG-1 "Welcome to Linear", ENG-2 "Prepare the renewal call"). This Gym has no sample issues, so its numbers start at ENG-1 and its lists do not have the two. Every other field matches.',
 	},
 ];

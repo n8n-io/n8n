@@ -299,6 +299,32 @@ export interface SkillPicker {
 	open(options: SkillPickerOptions): Promise<void>;
 }
 
+export interface SkillViewerOptions {
+	/** The ID of the saved skill. */
+	skillId: string;
+	/**
+	 * Adds a remove action to the footer. The editor calls this and then closes. It does not
+	 * wait for the result.
+	 */
+	onRemove?: () => void | Promise<void>;
+	/** The label of the remove action. */
+	removeLabel?: string;
+	/** Abort this when the caller goes away, for example on unmount. The editor then does not open. */
+	signal?: AbortSignal;
+}
+
+/**
+ * Opens a saved skill in the skill editor of the shell. The editor is the same one that the
+ * Skills hub and the agent builder use.
+ */
+export interface SkillViewer {
+	/**
+	 * Resolves `false` when the skill cannot load, so the caller can show a fallback. A call that
+	 * a newer call replaces, or that the caller aborts, opens nothing and resolves `true`.
+	 */
+	open(options: SkillViewerOptions): Promise<boolean>;
+}
+
 /**
  * A narrow view of the workflow document of the shell, and of the active node of its node
  * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that

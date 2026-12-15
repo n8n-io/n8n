@@ -485,6 +485,8 @@ function onOpenAutoFocus(event: Event) {
 		flex-direction: column;
 		flex: 1;
 		min-width: 0;
+		/* In a narrow window the panel goes under the body, so the body must be able to shrink. */
+		min-height: 0;
 	}
 }
 
