@@ -47,4 +47,20 @@ describe('Markdown consumer style contracts', () => {
 			ruleBody('thead tr:first-child > :last-child:not(:where(.not-prose, .not-prose *))'),
 		).toContain('border-start-end-radius: calc(var(--n8n-markdown--radius) - var(--border-width))');
 	});
+
+	it('paints the header background on the header cells, so the cell rounding clips it', () => {
+		expect(ruleBody('thead:not(:where(.not-prose, .not-prose *))')).not.toContain('background');
+		expect(ruleBody('thead th:not(:where(.not-prose, .not-prose *))')).toContain(
+			'background: var(--background--subtle)',
+		);
+	});
+
+	it('draws the table borders with the border-width token that the header corners subtract', () => {
+		expect(ruleBody('table:not(:where(.not-prose, .not-prose *))')).toContain(
+			'border: var(--border)',
+		);
+		expect(
+			ruleBody('.n8n-markdown-table-container:not(:where(.not-prose, .not-prose *))'),
+		).toContain('border: var(--border)');
+	});
 });
