@@ -286,7 +286,7 @@ export class PackageDirectoryInventoryReader {
 		return dataTables;
 	}
 
-	private async readEntity<TSchema extends z.ZodTypeAny>(
+	private async readEntity<TSchema extends z.ZodType>(
 		source: PackageFileSource,
 		file: EntityFile,
 		schema: TSchema,
