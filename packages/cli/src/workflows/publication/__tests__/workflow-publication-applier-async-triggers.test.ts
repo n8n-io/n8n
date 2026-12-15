@@ -10,7 +10,6 @@ import type {
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
-	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import { WorkflowPublicationReason } from '@n8n/db';
@@ -30,6 +29,7 @@ import type { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-
 import type { OwnershipService } from '@/services/ownership.service';
 import type { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import type { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { WorkflowPublicationApplier } from '@/workflows/publication/workflow-publication-applier';
 import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workflow-publication-lifecycle-lock';
 import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
@@ -124,7 +124,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		credentialsPermissionChecker,
 		workflowPublisherService,
 		triggerStatusRepository,
-		mock<WorkflowPublishHistoryRepository>(),
+		mock<PublicationLifecycleHooks>(),
 	);
 
 	const abort = { signal: new AbortController().signal, onDetached: vi.fn() };

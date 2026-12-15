@@ -371,6 +371,48 @@ describe('PublicationLifecycleHooks', () => {
 		});
 	});
 
+	describe('findUnpublishUser', () => {
+		test('reads the user of the version that the hook reports', async () => {
+			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 11, userId: 'user-2' });
+
+			expect(await hooks.findUnpublishUser(makeRecord())).toBe('user-2');
+			// The record version, not the mapping version: an unpublish can overtake a publish.
+			expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledWith(
+				'wf-1',
+				'v-2',
+				'deactivated',
+			);
+		});
+
+		test('reads the version of the failed user unpublish for a retry', async () => {
+			retryStateRepository.findUserRequestRetryTarget.mockResolvedValue('v-1');
+			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 11, userId: 'user-2' });
+
+			const retry = makeRecord({ reason: 'reconcile', publishedVersionId: '__unpublish__' });
+
+			expect(await hooks.findUnpublishUser(retry)).toBe('user-2');
+			expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledWith(
+				'wf-1',
+				'v-1',
+				'deactivated',
+			);
+		});
+
+		test('reads nothing when no workflow.afterDeactivate hook is registered', async () => {
+			externalHooks.hasHook.mockReturnValue(false);
+
+			expect(await hooks.findUnpublishUser(makeRecord())).toBeNull();
+			expect(publishHistoryRepository.findLatestEvent).not.toHaveBeenCalled();
+		});
+
+		test('logs a failed read and gives no user, so the unpublish goes on', async () => {
+			publishHistoryRepository.findLatestEvent.mockRejectedValue(new Error('db down'));
+
+			expect(await hooks.findUnpublishUser(makeRecord())).toBeNull();
+			expect(logger.warn).toHaveBeenCalled();
+		});
+	});
+
 	describe('dispatch', () => {
 		afterEach(() => {
 			vi.useRealTimers();

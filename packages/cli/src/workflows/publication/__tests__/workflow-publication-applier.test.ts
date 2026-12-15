@@ -5,11 +5,11 @@ import type {
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
-	WorkflowPublishHistoryRepository,
 	WorkflowHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import type { Logger } from '@n8n/backend-common';
+import type { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -56,7 +56,7 @@ describe('WorkflowPublicationApplier', () => {
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowPublisherService = mock<WorkflowPublisherService>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
-	const publishHistoryRepository = mock<WorkflowPublishHistoryRepository>();
+	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -75,7 +75,7 @@ describe('WorkflowPublicationApplier', () => {
 		credentialsPermissionChecker,
 		workflowPublisherService,
 		triggerStatusRepository,
-		publishHistoryRepository,
+		lifecycleHooks,
 	);
 
 	function makeRecord(
@@ -199,9 +199,10 @@ describe('WorkflowPublicationApplier', () => {
 				triggerNode('a'),
 				triggerNode('b'),
 			]);
-			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 7, userId: 'user-1' });
+			lifecycleHooks.findUnpublishUser.mockResolvedValue('user-1');
+			const record = makeRecord();
 
-			const result = await applier.apply(makeRecord(), abort);
+			const result = await applier.apply(record, abort);
 
 			// The reporter needs what was loaded when the workflow is deleted before it runs.
 			expect(result).toEqual({
@@ -210,13 +211,9 @@ describe('WorkflowPublicationApplier', () => {
 				deactivatedVersion: oldVersion,
 				unpublishedBy: 'user-1',
 			});
-			expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledWith(
-				'wf-1',
-				oldVersion.versionId,
-				'deactivated',
-			);
+			expect(lifecycleHooks.findUnpublishUser).toHaveBeenCalledWith(record);
 			// Once the mapping is gone, a delete can remove the publish history.
-			expect(publishHistoryRepository.findLatestEvent.mock.invocationCallOrder[0]).toBeLessThan(
+			expect(lifecycleHooks.findUnpublishUser.mock.invocationCallOrder[0]).toBeLessThan(
 				workflowPublishedVersionRepository.removePublishedVersion.mock.invocationCallOrder[0],
 			);
 			expect(durableJobProvisioner.deprovisionOwner).toHaveBeenCalledWith({

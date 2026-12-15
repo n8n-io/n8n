@@ -8,7 +8,6 @@ import {
 	WorkflowPublicationReason,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersionRepository,
-	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 	type WorkflowPublicationTriggerKind,
 } from '@n8n/db';
@@ -32,6 +31,7 @@ import {
 	formatNodeFailures,
 } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
+import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	PublicationResult,
 	TriggerPublicationStatus,
@@ -119,7 +119,7 @@ export class WorkflowPublicationApplier {
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowPublisherService: WorkflowPublisherService,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
-		private readonly publishHistoryRepository: WorkflowPublishHistoryRepository,
+		private readonly lifecycleHooks: PublicationLifecycleHooks,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -753,20 +753,14 @@ export class WorkflowPublicationApplier {
 		// While the mapping exists, the workflow cannot be deleted, so the publish
 		// history that names the user is still there. The lifecycle hook needs it
 		// when a delete follows before the reporter runs.
-		const unpublish = oldVersion
-			? await this.publishHistoryRepository.findLatestEvent(
-					record.workflowId,
-					oldVersion.versionId,
-					'deactivated',
-				)
-			: null;
+		const unpublishedBy = await this.lifecycleHooks.findUnpublishUser(record);
 
 		await this.workflowPublishedVersionRepository.removePublishedVersion(record.workflowId);
 
 		const applied = {
 			workflow,
 			deactivatedVersion: oldVersion,
-			unpublishedBy: unpublish?.userId ?? null,
+			unpublishedBy,
 		};
 		return teardownFailures.length > 0
 			? { type: 'unpublished', teardownFailures, ...applied }

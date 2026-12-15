@@ -147,13 +147,8 @@ export class PublicationLifecycleHooks {
 		} = {},
 	): Promise<LifecycleHookCall | undefined> {
 		return await this.prepareSafely('workflow.afterDeactivate', record, async () => {
-			let deactivatedVersionId: string | null = record.publishedVersionId;
-			if (!isUserRequested(record)) {
-				// A retry record carries the unpublish sentinel. The note keeps the
-				// version of the failed user unpublish.
-				deactivatedVersionId = await this.findUserRequestRetryTarget(record);
-				if (!deactivatedVersionId) return;
-			}
+			const deactivatedVersionId = await this.resolveDeactivatedVersionId(record);
+			if (!deactivatedVersionId) return;
 
 			const workflow =
 				(await this.workflowRepository.findOne({ where: { id: record.workflowId } })) ??
@@ -197,6 +192,31 @@ export class PublicationLifecycleHooks {
 					actor,
 				]);
 		});
+	}
+
+	/**
+	 * Finds the user who requested the unpublish that `record` applies. The applier
+	 * calls it while the published-version mapping still blocks a delete of the
+	 * workflow, because a delete also deletes the publish history. The user is
+	 * optional, so a failure is logged and gives `null`.
+	 */
+	async findUnpublishUser(record: WorkflowPublicationOutbox): Promise<string | null> {
+		if (!this.externalHooks.hasHook('workflow.afterDeactivate')) return null;
+
+		try {
+			const versionId = await this.resolveDeactivatedVersionId(record);
+			if (!versionId) return null;
+
+			const unpublish = await this.publishHistoryRepository.findLatestEvent(
+				record.workflowId,
+				versionId,
+				'deactivated',
+			);
+			return unpublish?.userId ?? null;
+		} catch (error) {
+			this.logFailure('workflow.afterDeactivate', record, error);
+			return null;
+		}
 	}
 
 	/** Queues a prepared call and returns at once. */
@@ -245,6 +265,16 @@ export class PublicationLifecycleHooks {
 	 * retry note survives the outbox cleanup, and a successful apply deletes it,
 	 * so a later pass does not fire again.
 	 */
+	/**
+	 * The version that an unpublish record deactivates. A retry record carries the
+	 * unpublish sentinel, so the retry note gives the version of the failed user
+	 * unpublish. `null` when the record is no user unpublish.
+	 */
+	private async resolveDeactivatedVersionId(record: WorkflowPublicationOutbox) {
+		if (isUserRequested(record)) return record.publishedVersionId;
+		return await this.findUserRequestRetryTarget(record);
+	}
+
 	private async findUserRequestRetryTarget(record: WorkflowPublicationOutbox) {
 		return await this.retryStateRepository.findUserRequestRetryTarget(record.workflowId);
 	}
