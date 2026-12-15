@@ -95,21 +95,13 @@ describe('N8nSettingsSaveBar', () => {
 		expect(screen.getByTestId('settings-save-bar').className).toContain('floating');
 	});
 
-	it('commits the focused field and then saves on Cmd/Ctrl+S while visible and enabled', () => {
-		const field = document.body.appendChild(document.createElement('input'));
-		onTestFinished(() => field.remove());
-		field.focus();
+	it('saves on Cmd/Ctrl+S while visible and enabled', () => {
 		const { emitted } = render(N8nSettingsSaveBar);
-		let savesAtBlur: number | undefined;
-		field.addEventListener('blur', () => {
-			savesAtBlur = emitted().save?.length ?? 0;
-		});
 
 		window.dispatchEvent(
 			new KeyboardEvent('keydown', { key: 's', metaKey: true, cancelable: true }),
 		);
 
-		expect(savesAtBlur).toBe(0);
 		expect(emitted().save).toHaveLength(1);
 	});
 

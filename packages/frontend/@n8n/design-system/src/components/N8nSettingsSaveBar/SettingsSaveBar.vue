@@ -110,7 +110,6 @@ function onKeydown(event: KeyboardEvent) {
 	const isSaveCombo = (event.metaKey || event.ctrlKey) && (event.key === 's' || event.key === 'S');
 	if (!isSaveCombo) return;
 	event.preventDefault();
-	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 	emit('save');
 }
 
