@@ -269,8 +269,16 @@ Use `AgentItemContextMenu` for removable configuration chips. It wraps the
 Design System context menu and shows one destructive `Remove` action.
 Keep normal-click editing and existing modal removal controls.
 
+Collection and skill chips on the agent page, and file chips on the collection
+page, use `AgentRemovableChip` instead of a context menu. It shows a round,
+solid `x` button on the top-right corner of the chip on hover and keyboard
+focus, and always on touch screens. The `x` removes a collection or a skill at once. On a file chip, the
+`x` deletes the file and opens the file deletion confirmation first. The `x` is
+not shown under edit locks and read-only access. A reader can still open the
+item.
+
 In the standalone Agent Builder, put `Activate` or `Deactivate` before `Remove`
-for tools, workflow references, skills, sub-agents, and schedules. Use `play` for
+for tools, workflow references, sub-agents, and schedules. Use `play` for
 `Activate`, `timer` for `Deactivate`, and `trash-2` for `Remove`.
 Put `Remove` in a separate group below a divider.
 Keep these actions out of inline Agent editors and channel,
@@ -324,7 +332,7 @@ found, no supported trigger, not published) show behind a warning icon instead.
 
 Only project skills can use workflows. In an instance skill, the add workflow
 button stays visible but is disabled, with the note `Workflows can be added
-only to project scoped skills.` Typing `@` does not open the workflow list. When a saved
+only to skills in a project.` Typing `@` does not open the workflow list. When a saved
 project skill mentions workflows, the scope menu disables the other scopes,
 with a note that tells the user to remove the workflows first. The saved scope
 stays enabled.
@@ -629,9 +637,15 @@ and returns to the upload screen.
 Existing skills open in the editor. Keep the body field order: When to use this
 skill, What the skill does, and Allowed tools. Use `Save skill` to confirm.
 
-Show the selected scope in the skill header. The Change scope menu lists only
-other scopes. After a new selection, keep the previous scope available so the
+Show the selected location in the skill header. A new skill picks its location
+in the `Change location` menu of the header. The menu lists only the other
+locations. After a new selection, keep the previous location available so the
 user can undo the selection before they save.
+
+A saved skill does not use that menu. It shows `Move`, which opens the move
+dialog, the same dialog that moves a workflow. The move applies at once and
+sends only the new location, so empty or invalid fields do not block it. The
+editor stays open, and the user's unsaved edits stay unsaved.
 
 ### Review checklist
 

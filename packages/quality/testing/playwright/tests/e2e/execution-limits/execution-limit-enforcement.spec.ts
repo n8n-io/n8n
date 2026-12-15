@@ -24,7 +24,6 @@ test.use({
 		services: ['proxy'],
 		env: {
 			TEST_ISOLATION: 'execution-limit-enforcement',
-			N8N_ENABLED_MODULES: 'execution-ledger,execution-limits',
 		},
 	},
 });

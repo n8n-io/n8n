@@ -1,5 +1,5 @@
 # Declarative job-eligibility policy for .github/workflows/ci-pull-requests.yml.
-# Evaluated by .github/actions/ci-filter before downstream jobs start.
+# Evaluated by n8n-io/github-actions/ci-filter before downstream jobs start.
 #
 # Precedence per filter: on > repo > forks > force_label > drafts > any_of > paths
 #   - `force_label` overrides `drafts: false` and `paths`, never `on`, `repo`, or `forks`.
@@ -43,6 +43,7 @@ groups:
     - '!.devcontainer/**'
     - '!scripts/**'
     - scripts/build-n8n.mjs
+    - scripts/production-closure.mjs
     - scripts/dockerize-n8n.mjs
     - scripts/smoke-n8n-image.mjs
     - scripts/scan-n8n-image.mjs
@@ -168,6 +169,7 @@ filters:
       - '**/esbuild.config.*'
       - '**/.npmignore'
       - scripts/build-n8n.mjs
+      - scripts/production-closure.mjs
       - .github/workflows/ci-pull-requests.yml
       - .github/actions/setup-nodejs/**
 
@@ -198,6 +200,7 @@ filters:
       - scripts/codespace-env.mjs
       - scripts/codespace-preview/**
       - scripts/format.mjs
+      - scripts/production-closure.mjs
       - scripts/i18n/**
       - scripts/licenses/**
       - scripts/mutation-health/**
@@ -216,6 +219,7 @@ filters:
       - .github/scripts/pnpm-lock.yaml
       - scripts/licenses/**
       - scripts/build-n8n.mjs
+      - scripts/production-closure.mjs
       - .github/actions/setup-nodejs/**
       - .github/workflows/ci-pull-requests.yml
       - .github/workflows/sbom-validation-callable.yml
