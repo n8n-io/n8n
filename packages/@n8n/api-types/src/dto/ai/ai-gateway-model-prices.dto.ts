@@ -6,16 +6,7 @@ import { Z } from '../../zod-class';
  * The models.dev providers whose list prices n8n compares with Gateway credits prices.
  * n8n keeps only the prices of these providers in memory.
  */
-export const AI_MODEL_PRICE_PROVIDERS = [
-	'openai',
-	'anthropic',
-	'google',
-	'mistral',
-	'deepseek',
-	'xai',
-	'groq',
-	'openrouter',
-] as const;
+export const AI_MODEL_PRICE_PROVIDERS = ['openai', 'anthropic', 'google', 'xai'] as const;
 
 export type AiModelPriceProvider = (typeof AI_MODEL_PRICE_PROVIDERS)[number];
 
@@ -51,6 +42,8 @@ export class AiGatewayModelPricesQueryDto extends Z.class({
 export interface AiGatewayModelPrice {
 	input: number;
 	output: number;
+	/** The models.dev model family, for example `gpt-sol` or `claude-haiku`. */
+	family?: string;
 }
 
 /** The price of each requested model, or `null` when the catalog has no price for it. */

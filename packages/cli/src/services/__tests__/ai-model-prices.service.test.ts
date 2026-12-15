@@ -17,7 +17,12 @@ const catalog = {
 	openai: {
 		id: 'openai',
 		models: {
-			'gpt-4.1': { id: 'gpt-4.1', status: 'deprecated', cost: { input: 2, output: 8 } },
+			'gpt-4.1': {
+				id: 'gpt-4.1',
+				family: 'gpt',
+				status: 'deprecated',
+				cost: { input: 2, output: 8 },
+			},
 			'gpt-image-2': { id: 'gpt-image-2' },
 		},
 	},
@@ -43,7 +48,7 @@ describe('AiModelPricesService', () => {
 		const prices = await service.getPrices(['openai/gpt-4.1', 'openai/gpt-image-2', 'openai/x']);
 
 		expect(prices).toEqual({
-			'openai/gpt-4.1': { input: 2, output: 8 },
+			'openai/gpt-4.1': { input: 2, output: 8, family: 'gpt' },
 			'openai/gpt-image-2': null,
 			'openai/x': null,
 		});
@@ -80,7 +85,7 @@ describe('AiModelPricesService', () => {
 		respondWith(catalog);
 		vi.advanceTimersByTime(11 * 60 * 1000);
 		expect(await service.getPrices(['openai/gpt-4.1'])).toEqual({
-			'openai/gpt-4.1': { input: 2, output: 8 },
+			'openai/gpt-4.1': { input: 2, output: 8, family: 'gpt' },
 		});
 	});
 

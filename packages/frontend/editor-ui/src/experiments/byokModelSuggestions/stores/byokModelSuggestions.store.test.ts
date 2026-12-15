@@ -66,7 +66,7 @@ describe('useByokModelSuggestionsStore', () => {
 
 		store.trackClicked(nodeType, 'try_model', {
 			nodeType: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
-			model: 'kimi-k2.6',
+			model: 'kimi-k3.1-pro',
 			savingsPercent: 51,
 		});
 
@@ -75,7 +75,7 @@ describe('useByokModelSuggestionsStore', () => {
 			expect.objectContaining({
 				action: 'try_model',
 				suggested_node_type: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
-				suggested_model: 'kimi-k2.6',
+				suggested_model: 'kimi-k3.1-pro',
 				savings_percent: 51,
 				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			}),
@@ -85,22 +85,28 @@ describe('useByokModelSuggestionsStore', () => {
 	it('loads only the prices that are not loaded yet', async () => {
 		getGatewayModelPrices.mockResolvedValueOnce({
 			'openai/gpt-4.1': { input: 2, output: 8 },
-			'moonshotai/kimi-k2.6': null,
+			'anthropic/claude-haiku-5-5': null,
 		});
 		getGatewayModelPrices.mockResolvedValueOnce({
-			'alibaba/qwen-max': { input: 1.6, output: 6.4 },
+			'google/gemini-4-neon': { input: 1.6, output: 6.4 },
 		});
 		const store = useByokModelSuggestionsStore();
 
-		await store.loadPrices(['openai/gpt-4.1', 'moonshotai/kimi-k2.6']);
-		await store.loadPrices(['openai/gpt-4.1', 'moonshotai/kimi-k2.6', 'alibaba/qwen-max']);
+		await store.loadPrices(['openai/gpt-4.1', 'anthropic/claude-haiku-5-5']);
+		await store.loadPrices([
+			'openai/gpt-4.1',
+			'anthropic/claude-haiku-5-5',
+			'google/gemini-4-neon',
+		]);
 
 		expect(getGatewayModelPrices).toHaveBeenCalledTimes(2);
-		expect(getGatewayModelPrices).toHaveBeenLastCalledWith(expect.anything(), ['alibaba/qwen-max']);
+		expect(getGatewayModelPrices).toHaveBeenLastCalledWith(expect.anything(), [
+			'google/gemini-4-neon',
+		]);
 		expect(store.prices).toEqual({
 			'openai/gpt-4.1': { input: 2, output: 8 },
-			'moonshotai/kimi-k2.6': null,
-			'alibaba/qwen-max': { input: 1.6, output: 6.4 },
+			'anthropic/claude-haiku-5-5': null,
+			'google/gemini-4-neon': { input: 1.6, output: 6.4 },
 		});
 	});
 

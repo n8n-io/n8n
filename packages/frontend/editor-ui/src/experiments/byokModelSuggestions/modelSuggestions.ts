@@ -14,6 +14,13 @@ export const MIN_SAVINGS = 0.2;
 /** Absorbs floating-point error, so that exactly 20% counts as 20%. */
 const EPSILON = 1e-9;
 
+/**
+ * A rough quality level: 4 is a frontier model, 3 a large model, 2 a mid-size model,
+ * and 1 a small model. A model is suggested only when its tier is the same as or
+ * higher than the tier of the current model.
+ */
+export type ModelTier = 1 | 2 | 3 | 4;
+
 export interface SuggestedModelCandidate {
 	/** The model parameter value on the suggested node. */
 	model: string;
@@ -21,6 +28,7 @@ export interface SuggestedModelCandidate {
 	label: string;
 	/** The Gateway credits price, in USD per million tokens. */
 	price: AiGatewayModelPrice;
+	tier: ModelTier;
 }
 
 export interface SuggestedModel {
@@ -43,8 +51,7 @@ export const SUGGESTED_MODELS: SuggestedModel[] = [
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
 		credentialType: 'moonshotApi',
 		candidates: [
-			{ model: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', price: { input: 2, output: 10 } },
-			{ model: 'kimi-k2.6', label: 'Kimi K2.6', price: { input: 0.95, output: 4 } },
+			{ model: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', price: { input: 2, output: 10 }, tier: 3 },
 		],
 	},
 	{
@@ -52,23 +59,59 @@ export const SUGGESTED_MODELS: SuggestedModel[] = [
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatAlibabaCloud',
 		credentialType: 'alibabaCloudApi',
 		candidates: [
-			{ model: 'qwen4-max', label: 'Qwen 4 Max', price: { input: 1.5, output: 4.5 } },
-			{ model: 'qwen3.8-flash', label: 'Qwen 3.8 Flash', price: { input: 0.15, output: 0.47 } },
+			{ model: 'qwen4-max', label: 'Qwen 4 Max', price: { input: 1.5, output: 4.5 }, tier: 3 },
+			{
+				model: 'qwen3.8-flash',
+				label: 'Qwen 3.8 Flash',
+				price: { input: 0.15, output: 0.47 },
+				tier: 1,
+			},
 		],
 	},
 ];
 
-/** Chat model nodes whose model has a list price in models.dev, by their catalog provider. */
+/** Chat model nodes that can get a suggestion, by their models.dev provider. */
 const CATALOG_PROVIDER_BY_NODE_TYPE: Record<string, AiModelPriceProvider> = {
 	'@n8n/n8n-nodes-langchain.lmChatOpenAi': 'openai',
 	'@n8n/n8n-nodes-langchain.lmChatAnthropic': 'anthropic',
 	'@n8n/n8n-nodes-langchain.lmChatGoogleGemini': 'google',
-	'@n8n/n8n-nodes-langchain.lmChatMistralCloud': 'mistral',
-	'@n8n/n8n-nodes-langchain.lmChatDeepSeek': 'deepseek',
 	'@n8n/n8n-nodes-langchain.lmChatXAiGrok': 'xai',
-	'@n8n/n8n-nodes-langchain.lmChatGroq': 'groq',
-	'@n8n/n8n-nodes-langchain.lmChatOpenRouter': 'openrouter',
 };
+
+/** The tier of the current model, by its models.dev family. */
+const TIER_BY_FAMILY: Record<string, ModelTier> = {
+	'gpt-astra': 4,
+	'gpt-pro': 4,
+	gpt: 3,
+	'gpt-sol': 2,
+	'gpt-terra': 2,
+	'gpt-luna': 1,
+	'gpt-mini': 1,
+	'gpt-nano': 1,
+	'claude-fable': 4,
+	'claude-opus': 3,
+	'claude-sonnet': 2,
+	'claude-haiku': 1,
+	'gemini-pro': 3,
+	'gemini-flash': 1,
+	'gemini-flash-lite': 1,
+	grok: 3,
+};
+
+/** The tier of a model whose family has models of more than one tier. */
+const TIER_BY_MODEL: Record<string, ModelTier> = {
+	'google/gemini-4-carbon': 3,
+	'google/gemini-4-neon': 3,
+	'google/gemini-4-hydrogen': 2,
+	'xai/grok-4.3': 2,
+	'xai/grok-4.20-0309-reasoning': 2,
+	'xai/grok-4.20-0309-non-reasoning': 2,
+};
+
+/** The tier of the current model, or `undefined` when it is not known. */
+export function getModelTier(catalogId: string, family: string | undefined): ModelTier | undefined {
+	return TIER_BY_MODEL[catalogId] ?? (family ? TIER_BY_FAMILY[family] : undefined);
+}
 
 export function isSuggestibleChatModel(nodeType: string): boolean {
 	return nodeType in CATALOG_PROVIDER_BY_NODE_TYPE;
@@ -126,21 +169,25 @@ export interface ModelOffer {
 
 /**
  * For each suggested model family, the strongest candidate that costs at least
- * {@link MIN_SAVINGS} less than the current model. The current price is the models.dev
- * list price of the current model. Without a known current price, nothing.
+ * {@link MIN_SAVINGS} less than the current model and has the same or a higher tier.
+ * The current price is the models.dev list price of the current model. Without a
+ * known price and tier of the current model, nothing.
  */
 export function getCheaperModelOffers(
 	currentCatalogIds: string[],
 	suggestions: SuggestedModel[],
 	prices: AiGatewayModelPricesResponse,
 ): ModelOffer[] {
-	const currentPrice = currentCatalogIds.map((id) => prices[id]).find((price) => !!price);
-	if (!currentPrice) return [];
+	const currentId = currentCatalogIds.find((id) => !!prices[id]);
+	const currentPrice = currentId ? prices[currentId] : undefined;
+	if (!currentId || !currentPrice) return [];
+	const currentTier = getModelTier(currentId, currentPrice.family);
 	const current = blendedPrice(currentPrice);
-	if (current <= 0) return [];
+	if (!currentTier || current <= 0) return [];
 
 	return suggestions.flatMap((suggestion) => {
 		for (const candidate of suggestion.candidates) {
+			if (candidate.tier < currentTier) continue;
 			const savings = 1 - blendedPrice(candidate.price) / current;
 			if (savings + EPSILON >= MIN_SAVINGS) {
 				return [{ suggestion, candidate, savingsPercent: Math.floor(savings * 100 + EPSILON) }];

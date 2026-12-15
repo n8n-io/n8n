@@ -86,7 +86,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Keeps the input and output price of each model of a compared provider, by `provider/model` id. */
+/** Keeps the price and family of each model of a compared provider, by `provider/model` id. */
 function toPriceMap(catalog: unknown): Map<string, AiGatewayModelPrice> {
 	const prices = new Map<string, AiGatewayModelPrice>();
 	if (!isRecord(catalog)) return prices;
@@ -96,11 +96,11 @@ function toPriceMap(catalog: unknown): Map<string, AiGatewayModelPrice> {
 			const cost = isRecord(details) ? details.cost : undefined;
 			if (!isRecord(cost)) continue;
 			const { input, output } = cost;
-			if (typeof input === 'number' && typeof output === 'number') {
-				if (Number.isFinite(input) && Number.isFinite(output)) {
-					prices.set(`${provider}/${model}`, { input, output });
-				}
-			}
+			if (typeof input !== 'number' || typeof output !== 'number') continue;
+			if (!Number.isFinite(input) || !Number.isFinite(output)) continue;
+			const family =
+				isRecord(details) && typeof details.family === 'string' ? details.family : undefined;
+			prices.set(`${provider}/${model}`, { input, output, ...(family && { family }) });
 		}
 	}
 	return prices;

@@ -29,11 +29,13 @@ model, although most steps need much less.
 3. Choose one or two lower-cost models for each step:
    - Kimi (node `@n8n/n8n-nodes-langchain.lmChatMoonshot`, credential type
      `moonshotApi`): good at tool calling and long context. The best
-     replacement for an Agent. `kimi-k2.6` costs least, `kimi-k3.1-pro` is
-     for hard steps.
+     replacement for an Agent. Use `kimi-k3.1-pro`.
    - Qwen (node `@n8n/n8n-nodes-langchain.lmChatAlibabaCloud`, credential type
      `alibabaCloudApi`): `qwen3.8-flash` for simple steps, `qwen4-max` for
      hard steps.
+   Suggest a model only when it is at a similar quality level as the current
+   model. Do not suggest a small model, such as `qwen3.8-flash`, in place of
+   a large or frontier model.
    Prefer models that Gateway credits cover, because the user needs no new API
    key. Check the coverage with the node search results (`gatewayCredits`)
    before you suggest a model. When Gateway credits are not available on the
