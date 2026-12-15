@@ -616,6 +616,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 					"
 					:aria-label="i18n.baseText('settings.context.collections.modal.description.label')"
 					:hint="i18n.baseText('settings.context.collections.modal.description.hint')"
+					:preview-lines="2"
 					:class="$style.descriptionEdit"
 					data-test-id="collection-description"
 					@update:model-value="onDescriptionSave"

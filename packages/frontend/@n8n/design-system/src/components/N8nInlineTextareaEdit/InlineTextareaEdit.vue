@@ -9,6 +9,7 @@ import N8nText from '../N8nText';
  * Shift+Enter adds a line break, and Esc cancels. The component emits
  * `update:model-value` once for each saved edit, and never for an empty or unchanged text.
  * `hint` shows under the text box while the user edits. `ariaLabel` names the text box.
+ * `previewLines` cuts the shown text to that number of lines. The edit always shows all of it.
  */
 const props = defineProps<{
 	modelValue: string;
@@ -17,6 +18,7 @@ const props = defineProps<{
 	maxLength?: number;
 	disabled?: boolean;
 	hint?: string;
+	previewLines?: number;
 }>();
 
 const emit = defineEmits<{
@@ -102,7 +104,12 @@ defineExpose({ forceFocus, forceCancel });
 		@update:state="onStateChange"
 	>
 		<EditableArea :class="$style.area" @keydown.capture="onKeydownCapture">
-			<EditablePreview :class="$style.preview" data-test-id="inline-textarea-edit-preview">
+			<EditablePreview
+				:class="[$style.preview, { [$style.clamped]: previewLines }]"
+				:style="previewLines ? { '--preview-lines': previewLines } : undefined"
+				:title="previewLines && draft ? draft : undefined"
+				data-test-id="inline-textarea-edit-preview"
+			>
 				<template v-if="draft">{{ draft }}</template>
 				<span v-else :class="$style.placeholder">{{ placeholder }}</span>
 			</EditablePreview>
@@ -178,6 +185,15 @@ defineExpose({ forceFocus, forceCancel });
 .preview:not([hidden]) {
 	display: block;
 	white-space: pre-line;
+}
+
+// Cut a long text to `previewLines` lines. The title shows all of it on hover.
+.clamped:not([hidden]) {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--preview-lines);
+	line-clamp: var(--preview-lines);
+	overflow: hidden;
 }
 
 .placeholder {

@@ -115,4 +115,14 @@ describe('N8nInlineTextareaEdit', () => {
 		expect(wrapper.getByTestId('inline-textarea-edit-input')).not.toBeVisible();
 		expect(wrapper.getByTestId('inline-textarea-edit-hint')).not.toBeVisible();
 	});
+
+	it('cuts the preview to previewLines and shows all of the text in the edit', async () => {
+		const text = 'Refunds\nPricing\nShipping\nReturns';
+		const { wrapper, input } = await startEdit(text, { previewLines: 2 });
+		const preview = wrapper.getByTestId('inline-textarea-edit-preview');
+
+		expect(preview).toHaveStyle({ '--preview-lines': '2' });
+		expect(preview).toHaveAttribute('title', text);
+		expect(input).toHaveValue(text);
+	});
 });
