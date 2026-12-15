@@ -152,7 +152,7 @@ jobs:
       # builder cases, so it stays on `baseline`.
       - name: Classify changed files
         id: ci-filter
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           base-ref: ${{ steps.resolve.outputs.base_ref }}

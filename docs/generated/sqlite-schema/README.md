@@ -139,6 +139,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
+| [model_usage](model_usage.md) | 30 |  | table |
 | [oauth_access_tokens](oauth_access_tokens.md) | 5 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
 | [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
@@ -202,7 +203,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [workflow_entity](workflow_entity.md) | 20 |  | table |
 | [workflow_history](workflow_history.md) | 12 |  | table |
 | [workflow_publication_outbox](workflow_publication_outbox.md) | 8 |  | table |
-| [workflow_publication_retry_state](workflow_publication_retry_state.md) | 5 |  | table |
+| [workflow_publication_retry_state](workflow_publication_retry_state.md) | 6 |  | table |
 | [workflow_publication_trigger_status](workflow_publication_trigger_status.md) | 8 |  | table |
 | [workflow_publish_history](workflow_publish_history.md) | 6 |  | table |
 | [workflow_published_version](workflow_published_version.md) | 5 |  | table |
@@ -1954,6 +1955,38 @@ erDiagram
   varchar userId FK
   varchar_36_ workflowId PK
 }
+"model_usage" {
+  varchar accountableUserId
+  varchar_36_ agentId
+  INTEGER cacheReadTokens
+  INTEGER cacheWriteLongTtlTokens
+  INTEGER cacheWriteTokens
+  varchar_64_ callId PK
+  varchar_32_ callerType
+  varchar_32_ capturedBy
+  varchar_36_ credentialId
+  INTEGER durationMs
+  REAL estimatedCostUsd
+  varchar_36_ executionId
+  varchar_32_ executionMode
+  datetime_3_ finishedAt
+  INTEGER inputTokens
+  varchar_32_ managedBy
+  varchar_255_ model
+  TEXT nodeName
+  TEXT nodeType
+  INTEGER outputTokens
+  varchar_36_ projectId
+  varchar_64_ provider
+  varchar_255_ providerResponseId
+  INTEGER reasoningTokens
+  datetime_3_ startedAt
+  varchar_128_ threadId
+  TEXT units
+  boolean usageEstimated
+  varchar userId
+  varchar_36_ workflowId
+}
 "oauth_access_tokens" {
   varchar clientId FK
   VARCHAR credentialId FK
@@ -2617,6 +2650,7 @@ erDiagram
 }
 "workflow_publication_retry_state" {
   datetime_3_ createdAt
+  boolean fromUserRequest
   INTEGER retryDelaySeconds
   varchar_36_ targetVersionId
   datetime_3_ updatedAt

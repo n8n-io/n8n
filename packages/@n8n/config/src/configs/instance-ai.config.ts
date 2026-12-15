@@ -324,13 +324,6 @@ export class InstanceAiConfig {
 	sandboxTimeout: number = 5 * Time.minutes.toMilliseconds;
 
 	/**
-	 * Prefix that n8n adds to every Daytona sandbox name and to the `name_prefix` label, for example `eval-ci`.
-	 * When sandbox outbound network access is off, the prefix can have at most seven characters, or five for the n8n Assistant v1 runtime, and n8n rejects a longer one.
-	 */
-	@Env('N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX')
-	sandboxNamePrefix: string = '';
-
-	/**
 	 * When true, sandboxes are created ephemeral: the provider deletes them once idle instead
 	 * of leaving them stopped. Intended for throwaway eval instances so sandboxes don't accumulate.
 	 */
@@ -467,15 +460,8 @@ export class InstanceAiConfig {
 	maxOutputTokens: number = 0;
 
 	/**
-	 * Pin every Instance AI run on this instance to one published prompt profile
-	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
-	 *
-	 * Instance-wide on purpose, so the two system prompts never fragment the
-	 * prompt cache within one instance. A request-level `promptVersion` and a
-	 * value already selected for the thread both still win, so an eval keeps the
-	 * profile it pinned. Checkpoints do not store this pin, so a suspended run
-	 * that resumes after you change it uses the new value. An unknown version
-	 * fails the run, and n8n keeps serving everything else.
+	 * Sets the prompt profile for n8n Assistant runs that don't specify a version.
+	 * When unset, n8n uses `default@1`. If the version is unavailable, n8n logs a warning and uses `default@1`.
 	 */
 	@Env('N8N_INSTANCE_AI_PROMPT_VERSION')
 	promptVersion: string = '';

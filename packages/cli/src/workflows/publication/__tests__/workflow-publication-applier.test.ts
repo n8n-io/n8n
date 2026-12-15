@@ -10,6 +10,7 @@ import type {
 	WorkflowRepository,
 } from '@n8n/db';
 import type { Logger } from '@n8n/backend-common';
+import type { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -56,6 +57,7 @@ describe('WorkflowPublicationApplier', () => {
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowPublisherService = mock<WorkflowPublisherService>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
+	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 
 	const applier = new WorkflowPublicationApplier(
@@ -75,6 +77,7 @@ describe('WorkflowPublicationApplier', () => {
 		credentialsPermissionChecker,
 		workflowPublisherService,
 		triggerStatusRepository,
+		lifecycleHooks,
 		sharedWorkflowRepository,
 	);
 
@@ -201,10 +204,23 @@ describe('WorkflowPublicationApplier', () => {
 				triggerNode('a'),
 				triggerNode('b'),
 			]);
+			lifecycleHooks.findUnpublishUser.mockResolvedValue('user-1');
+			const record = makeRecord();
 
-			const result = await applier.apply(makeRecord(), abort);
+			const result = await applier.apply(record, abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			// The reporter needs what was loaded when the workflow is deleted before it runs.
+			expect(result).toEqual({
+				type: 'unpublished',
+				workflow: expect.objectContaining({ id: 'wf-1', activeVersionId: null }),
+				deactivatedVersion: oldVersion,
+				unpublishedBy: 'user-1',
+			});
+			expect(lifecycleHooks.findUnpublishUser).toHaveBeenCalledWith(record);
+			// Once the mapping is gone, a delete can remove the publish history.
+			expect(lifecycleHooks.findUnpublishUser.mock.invocationCallOrder[0]).toBeLessThan(
+				workflowPublishedVersionRepository.removePublishedVersion.mock.invocationCallOrder[0],
+			);
 			expect(durableJobProvisioner.deprovisionOwner).toHaveBeenCalledWith({
 				ownerType: 'workflow',
 				ownerId: 'wf-1',
@@ -233,7 +249,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
@@ -249,7 +265,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
@@ -273,7 +289,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished', teardownFailures: [failure] });
+			expect(result).toMatchObject({ type: 'unpublished', teardownFailures: [failure] });
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 			);
@@ -703,6 +719,7 @@ describe('WorkflowPublicationApplier', () => {
 			['startup', 'init'],
 			['leadership-takeover', 'leadershipChange'],
 			['reconcile', 'update'],
+			['transfer', 'update'],
 		] as const)('reason %s activates with mode %s', async (reason, expectedMode) => {
 			setTriggerSets([], [triggerNode('a')]);
 
@@ -740,21 +757,24 @@ describe('WorkflowPublicationApplier', () => {
 				workflowPublishedVersionRepository.findOne.mockResolvedValue(null);
 			});
 
-			test('reason publish activates with mode activate', async () => {
-				setTriggerSets([], [triggerNode('a')]);
+			test.each(['publish', 'transfer'] as const)(
+				'reason %s activates with mode activate',
+				async (reason) => {
+					setTriggerSets([], [triggerNode('a')]);
 
-				await applier.apply(makeRecord({ reason: 'publish' }), abort);
+					await applier.apply(makeRecord({ reason }), abort);
 
-				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-					expect.objectContaining({ id: 'wf-1' }),
-					'project-1',
-					newVersion,
-					new Set(['a']),
-					'activate',
-					abort,
-					new Set(),
-				);
-			});
+					expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+						expect.objectContaining({ id: 'wf-1' }),
+						'project-1',
+						newVersion,
+						new Set(['a']),
+						'activate',
+						abort,
+						new Set(),
+					);
+				},
+			);
 
 			test('a record without a reason (pre-migration row) activates with mode activate', async () => {
 				setTriggerSets([], [triggerNode('a')]);
@@ -817,19 +837,22 @@ describe('WorkflowPublicationApplier', () => {
 			},
 		);
 
-		test('reason publish passes no retried trigger nodes to the activator', async () => {
-			await applier.apply(makeRecord({ reason: 'publish' }), abort);
+		test.each(['publish', 'transfer'] as const)(
+			'reason %s passes no retried trigger nodes to the activator',
+			async (reason) => {
+				await applier.apply(makeRecord({ reason }), abort);
 
-			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				'project-1',
-				newVersion,
-				new Set(['a']),
-				expect.any(String),
-				abort,
-				new Set(),
-			);
-		});
+				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'wf-1' }),
+					'project-1',
+					newVersion,
+					new Set(['a']),
+					expect.any(String),
+					abort,
+					new Set(),
+				);
+			},
+		);
 	});
 
 	test('reconciles by registering desired non-webhook triggers missing from memory', async () => {
@@ -1628,7 +1651,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.anything(),
 				'project-1',

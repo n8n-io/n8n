@@ -14,13 +14,13 @@ export { JwtAlgorithmSchema, type JwtAlgorithm };
  */
 export const ExternalTokenClaimsSchema = z.object({
 	sub: z.string().min(1),
-	iss: z.string().url(),
+	iss: z.url(),
 	aud: z.union([z.string(), z.array(z.string())]),
 	iat: z.number().int(),
 	exp: z.number().int(),
 	jti: z.string().min(1),
 	nbf: z.number().int().optional(),
-	email: z.string().email().optional(),
+	email: z.email().optional(),
 	given_name: z.string().optional(),
 	family_name: z.string().optional(),
 	role: z.string().optional(),
@@ -51,7 +51,7 @@ export const TrustedKeySourceSchema = z.discriminatedUnion('type', [
 	}),
 	z.object({
 		type: z.literal('jwks'),
-		url: z.string().url(),
+		url: z.url(),
 		issuer: z.string().min(1),
 		requireVerifiedEmail: z.boolean().optional(),
 		expectedAudience: z.string().optional(),
