@@ -2,6 +2,7 @@ import type { AgentMessage } from '@n8n/agents';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import {
 	createAgentSession,
 	createAgentSessionMessage,
@@ -119,6 +120,14 @@ describe('SystemAgentConversationService', () => {
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});
+		});
+
+		it('does not report a turn as inactive when Agents metadata is unavailable', async () => {
+			vi.spyOn(Container.get(DataSource), 'hasMetadata').mockReturnValueOnce(false);
+
+			await expect(service.isInternalTurnActive(AGENT_ID, threadId)).rejects.toThrow(
+				'Cannot check system agent turn status because the Agents module is not loaded.',
+			);
 		});
 
 		it('cancels pending work only for the specified agent and tolerates missing sessions', async () => {

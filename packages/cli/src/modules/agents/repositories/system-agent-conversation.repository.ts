@@ -1,5 +1,6 @@
 import { BaseRepository, escapeLike, LIKE_ESCAPE_CLAUSE, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import { DataSource, type ObjectLiteral, type SelectQueryBuilder } from '@n8n/typeorm';
 
 import { AgentExecution } from '../entities/agent-execution.entity';
@@ -49,7 +50,11 @@ export class SystemAgentConversationRepository {
 	/** A claim starts an execution in the same transaction. A terminal execution can
 	 * still have a queue row until the next drain, but it has no work left. */
 	async hasActiveTurn(agentId: string, threadId: string): Promise<boolean> {
-		if (!this.hasTables()) return false;
+		if (!this.hasTables()) {
+			throw new UnexpectedError(
+				'Cannot check system agent turn status because the Agents module is not loaded.',
+			);
+		}
 		return await this.table
 			.createQueryBuilder('t')
 			.leftJoin(AgentMessageQueue, 'q', 'q.threadId = t.id AND q.executionId IS NULL')
