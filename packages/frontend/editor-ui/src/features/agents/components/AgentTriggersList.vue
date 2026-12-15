@@ -16,7 +16,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, nextTick, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import AgentChatChip from './AgentChatChip.vue';
@@ -166,6 +166,17 @@ function closeWorkflowCallersList() {
 	suppressWorkflowCallersReopen.value = true;
 	workflowCallersTrigger.value?.focus();
 }
+
+/** Esc closes the list also when focus is not in it, for example while the pointer is over the list. **/
+watch(isWorkflowCallersListOpen, (open, _previous, onCleanup) => {
+	if (!open) return;
+	const onKeydown = (event: KeyboardEvent) => {
+		if (event.key !== 'Escape') return;
+		closeWorkflowCallersList();
+	};
+	document.addEventListener('keydown', onKeydown);
+	onCleanup(() => document.removeEventListener('keydown', onKeydown));
+});
 
 /**
  * A click on the link opens the workflow natively. Enter, Space and clicks
@@ -445,7 +456,6 @@ defineExpose({ reloadTasks });
 									@pointerleave="isWorkflowCallersListHovered = false"
 									@vue:unmounted="isWorkflowCallersListHovered = false"
 									@focusout="onWorkflowCallersListFocusOut"
-									@keydown.esc="closeWorkflowCallersList"
 									@keydown.tab.capture.stop="closeWorkflowCallersList"
 								>
 									<N8nScrollArea max-height="15rem">
