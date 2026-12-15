@@ -1007,6 +1007,50 @@ describe('AgentMessageList — observation masking', () => {
 		expect(JSON.stringify(messages).split(path)).toHaveLength(2);
 	});
 
+	it('avoids duplicating an unseen offloaded tool result until clearUnseenToolHosts masks it', () => {
+		const list = new AgentMessageList();
+		list.addResponse([
+			{
+				id: 'masked-step',
+				createdAt: at(1),
+				role: 'assistant',
+				content: [
+					{ ...toolCall, state: 'resolved', output: { _offloaded: true, path: secondPath } },
+				],
+			},
+			{
+				id: 'fresh-host',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'fresh-call',
+						toolName: 'ledger',
+						input: {},
+						state: 'pending',
+					},
+				],
+			},
+		]);
+		list.setToolCallResult('fresh-call', envelope);
+		list.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'fresh-host' });
+
+		expect(list.llmVisibleMessages().map((m) => m.id)).toEqual(['fresh-host']);
+		const beforeClear = list.forLlm('base').messages;
+		const beforeFirstParts = beforeClear[0].content as Array<{ type: string; text: string }>;
+		expect(beforeFirstParts[0].text).toContain(secondPath);
+		expect(beforeFirstParts[0].text).not.toContain(path);
+		expect(JSON.stringify(beforeClear).split(path)).toHaveLength(2);
+
+		list.clearUnseenToolHosts();
+		expect(list.llmVisibleMessages()).toEqual([]);
+		const afterClear = list.forLlm('base').messages;
+		const afterFirstParts = afterClear[0].content as Array<{ type: string; text: string }>;
+		expect(afterFirstParts[0].text).toContain(secondPath);
+		expect(afterFirstParts[0].text).toContain(path);
+	});
+
 	it('hides messages at or before the cursor from forLlm while deltas and serialize keep everything', () => {
 		const list = new AgentMessageList();
 		list.addHistory([dbMsgWithId('m1', 'observed history', at(1))]);
