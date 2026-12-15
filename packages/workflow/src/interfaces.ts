@@ -1358,6 +1358,8 @@ export type CredentialCheckResult = {
 	credentials: CredentialCheckStatus[];
 };
 
+export type ExecutionAdmissionResult = { allowed: true } | { allowed: false; message: string };
+
 /**
  * The authoritative root-workflow nodes to check, taken from the SAME workflow snapshot
  * that is executing — the published version on a live webhook, the execution snapshot on a
@@ -1547,6 +1549,22 @@ export interface IExecuteSingleFunctions extends BaseExecutionFunctions {
 		};
 }
 
+/**
+ * Who runs a node, for the records of its model calls. Mirrors `ModelCallContext` of
+ * `@n8n/ai-utilities/model-usage`, because `n8n-workflow` cannot depend on that package.
+ */
+export interface ModelUsageNodeContext {
+	callerType: 'node';
+	workflowId?: string;
+	executionId?: string;
+	/** Mode of the run that started the work, so a sub-workflow reports its parent's mode. */
+	executionMode?: string;
+	nodeName: string;
+	nodeType: string;
+	projectId?: string;
+	userId?: string;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1578,6 +1596,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 			/** Omit to read a tool run whose input was already recorded. */
 			inputData?: INodeExecutionData[][];
 		}): ISupplyDataFunctions;
+		/** Who runs this node, for the records of its model calls. */
+		getModelUsageContext?(): ModelUsageNodeContext;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {
@@ -1792,6 +1812,7 @@ export interface IWebhookFunctions extends FunctionsBaseWithRequiredKeys<'getMod
 	 * execution is enqueued.
 	 */
 	checkTriggerCredentialStatus(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission(): Promise<ExecutionAdmissionResult>;
 	getInputConnectionData(
 		connectionType: AINodeConnectionType,
 		itemIndex: number,
@@ -3502,7 +3523,7 @@ export interface IWorkflowDataProxyData {
 export type IWorkflowExecutionCustomData = {
 	set(key: string, value: string): void;
 	setAll(obj: Record<string, string>): void;
-	get(key: string): string;
+	get(key: string): string | undefined;
 	getAll(): Record<string, string>;
 };
 
@@ -4241,6 +4262,7 @@ export interface IWorkflowExecuteAdditionalData {
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
 	httpResponse?: express.Response;
 	httpRequest?: express.Request;
@@ -4813,6 +4835,7 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;

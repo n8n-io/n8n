@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { Tournament } from '@n8n/tournament';
+
 import { createPairedItemPagination } from './fixtures/paired-item-pagination';
 import * as Helpers from './helpers';
 import type * as NativeEvaluation from '../src/expressions/native-evaluation';
@@ -39,6 +41,7 @@ describe('Expression - native evaluation verify mode', () => {
 	beforeAll(async () => {
 		modules = await loadWithMockedNative();
 		evaluateNatively = modules.evaluateNatively;
+		modules.Expression.registerLegacyEvaluator(Tournament);
 		if (engine === 'vm' || engine === 'quickjs') {
 			await modules.Expression.initExpressionEngine({
 				engine,

@@ -1,6 +1,7 @@
-import { LicenseState } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 
@@ -21,6 +22,7 @@ export class McpServersSettingsService {
 		private readonly settingsRepository: SettingsRepository,
 		private readonly servers: McpServerRepository,
 		private readonly txRunner: TransactionRunner,
+		private readonly logger: Logger,
 	) {}
 
 	isEnabled(): boolean {
@@ -29,7 +31,13 @@ export class McpServersSettingsService {
 
 	async init(): Promise<void> {
 		await this.load();
-		await this.keepEnabledIfInUse();
+		try {
+			await this.keepEnabledIfInUse();
+		} catch (error) {
+			this.logger.warn('Failed to keep custom MCP servers on at startup', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	async load(): Promise<void> {

@@ -208,6 +208,26 @@ export class TrustedSourceRepository {
 		return result.affected === 1;
 	}
 
+	/**
+	 * Sets the source to `error` and counts it as checked now. Ends any discovery lease, so a run
+	 * that is in flight cannot record over the error.
+	 */
+	async markError(id: string, lastError: string, ctx: OperationContext): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(TrustedSourceEntity)
+			.set({
+				status: 'error',
+				lastError,
+				lastCheckedAt: () => dbTxNowLiteral(this.isPostgres),
+				discoveryClaimToken: null,
+				discoveryClaimedAt: null,
+			})
+			.where('id = :id', { id })
+			.execute();
+	}
+
 	/** Writes the result and releases the lease, only while `token` still holds it. */
 	async recordDiscovery(
 		id: string,

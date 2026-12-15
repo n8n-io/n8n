@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { credentialDescriptionSchema } from '../../schemas/credential-description.schema';
 import { publicApiCredentialResponseSchema } from '../../schemas/credential-response.schema';
@@ -12,8 +13,8 @@ export const credentialSharedPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	role: z.string(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
@@ -22,8 +23,8 @@ export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
 		description: 'Plain text description of the credential, or null.',
 	}),
 	resolverId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export class CredentialPublicDto extends Z.class(credentialPublicSchema.shape) {}

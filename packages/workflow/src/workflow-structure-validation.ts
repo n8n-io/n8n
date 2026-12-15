@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { MAX_CONNECTION_INDEX } from './common/map-connections-by-destination';
 
