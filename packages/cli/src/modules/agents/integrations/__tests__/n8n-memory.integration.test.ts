@@ -15,13 +15,14 @@ import { GlobalConfig } from '@n8n/config';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentMemoryEntrySourceEntity } from '../../entities/agent-memory-entry-source.entity';
 import { AgentObservationEntity } from '../../entities/agent-observation.entity';
 import { AgentMemoryEntryRepository } from '../../repositories/agent-memory-entry.repository';
 import { AgentMemoryScopeRepository } from '../../repositories/agent-memory-scope.repository';
-import { AgentMemoryEntrySourceRepository } from '../../repositories/agent-memory-entry-source.repository';
 import { AgentObservationRepository } from '../../repositories/agent-observation.repository';
 import { AgentThreadRepository } from '../../repositories/agent-thread.repository';
 import { integrationMemoryResourceId } from '../../utils/agent-memory-scope';
@@ -906,7 +907,9 @@ describe('N8nMemoryImpl', () => {
 			await expect(memory.episodic.getEntrySources([entry.id])).resolves.toEqual(sources);
 			expect(sources).toHaveLength(3);
 			await expect(
-				Container.get(AgentMemoryEntrySourceRepository).findBy({ memoryEntryId: entry.id }),
+				Container.get(DataSource)
+					.getRepository(AgentMemoryEntrySourceEntity)
+					.findBy({ memoryEntryId: entry.id }),
 			).resolves.toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({

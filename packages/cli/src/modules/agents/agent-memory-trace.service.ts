@@ -123,7 +123,7 @@ export class AgentMemoryTraceService {
 		const entryIds = [...new Set([...recalls.values()].flat())];
 		const entries = await this.entryRepository.findInAnyStatus(request.agentId, entryIds);
 		const sources = newestSourceByEntry(
-			await this.sourceRepository.findByEntryIds(request.agentId, entryIds),
+			await this.sourceRepository.findByEntryIds(request.agentId, entryIds, {}),
 		);
 		const openable = await this.findOpenableThreadIds(request, [...sources.values()]);
 		const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
@@ -172,6 +172,7 @@ export class AgentMemoryTraceService {
 		const sources = await this.sourceRepository.findByCandidateIds(
 			request.agentId,
 			candidates.map(({ id }) => id),
+			{},
 		);
 		const entries = await this.entryRepository.findInAnyStatus(
 			request.agentId,
