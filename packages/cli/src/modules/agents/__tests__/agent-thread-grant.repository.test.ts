@@ -1,6 +1,12 @@
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner } from '@n8n/db';
-import type { DataSource, EntityManager } from '@n8n/typeorm';
+import type {
+	DataSource,
+	EntityManager,
+	InsertQueryBuilder,
+	InsertResult,
+	SelectQueryBuilder,
+} from '@n8n/typeorm';
 import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
 
@@ -15,16 +21,17 @@ const { TypeOrmTransactionRunner } = createRequire(__filename)(
 ) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
 const entityManager = mockEntityManager(AgentThreadGrant);
-const mockDataSource = { manager: entityManager };
+const mockDataSource = entityManager.connection;
 
 function makeInsertQueryBuilder() {
-	return {
-		insert: vi.fn().mockReturnThis(),
-		into: vi.fn().mockReturnThis(),
-		values: vi.fn().mockReturnThis(),
-		orIgnore: vi.fn().mockReturnThis(),
-		execute: vi.fn().mockResolvedValue(undefined),
-	};
+	const selectQb = mock<SelectQueryBuilder<AgentThreadGrant>>();
+	const insertQb = mock<InsertQueryBuilder<AgentThreadGrant>>();
+	selectQb.insert.mockReturnValue(insertQb);
+	insertQb.into.mockReturnThis();
+	insertQb.values.mockReturnThis();
+	insertQb.orIgnore.mockReturnThis();
+	insertQb.execute.mockResolvedValue(mock<InsertResult>());
+	return { selectQb, insertQb };
 }
 
 describe('AgentThreadGrantRepository', () => {
@@ -32,29 +39,29 @@ describe('AgentThreadGrantRepository', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		repository = new AgentThreadGrantRepository(
-			mockDataSource as unknown as DataSource,
-			mock<TransactionRunner>(),
-		);
+		repository = new AgentThreadGrantRepository(mockDataSource, mock<TransactionRunner>());
 	});
 
 	describe('grant', () => {
 		it('inserts the thread grant and ignores duplicate entries', async () => {
-			const qb = makeInsertQueryBuilder();
-			entityManager.createQueryBuilder.mockReturnValue(qb as never);
+			const { selectQb, insertQb } = makeInsertQueryBuilder();
+			entityManager.createQueryBuilder.mockReturnValue(selectQb);
 
 			await repository.grant('thread-1', 'tool:write', {});
 
-			expect(qb.into).toHaveBeenCalledWith(AgentThreadGrant);
-			expect(qb.values).toHaveBeenCalledWith({ threadId: 'thread-1', grantKey: 'tool:write' });
-			expect(qb.orIgnore).toHaveBeenCalled();
-			expect(qb.execute).toHaveBeenCalled();
+			expect(insertQb.into).toHaveBeenCalledWith(AgentThreadGrant);
+			expect(insertQb.values).toHaveBeenCalledWith({
+				threadId: 'thread-1',
+				grantKey: 'tool:write',
+			});
+			expect(insertQb.orIgnore).toHaveBeenCalled();
+			expect(insertQb.execute).toHaveBeenCalled();
 		});
 	});
 
 	describe('revoke', () => {
 		it('deletes only the matching thread and grant key', async () => {
-			entityManager.delete.mockResolvedValue({ affected: 1 } as never);
+			entityManager.delete.mockResolvedValue({ raw: [], affected: 1 });
 
 			await repository.revoke('thread-1', 'tool:write', {});
 
@@ -84,9 +91,9 @@ describe('AgentThreadGrantRepository', () => {
 
 	it('uses the active transaction manager from OperationContext', async () => {
 		const transactionManager = mock<EntityManager>();
-		const qb = makeInsertQueryBuilder();
-		transactionManager.createQueryBuilder.mockReturnValue(qb as never);
-		transactionManager.delete.mockResolvedValue({ affected: 1 } as never);
+		const { selectQb } = makeInsertQueryBuilder();
+		transactionManager.createQueryBuilder.mockReturnValue(selectQb);
+		transactionManager.delete.mockResolvedValue({ raw: [], affected: 1 });
 		transactionManager.find.mockResolvedValue([{ grantKey: 'tool:read' }] as AgentThreadGrant[]);
 		const transaction = vi.fn(
 			async (fn: (manager: EntityManager) => Promise<unknown>) => await fn(transactionManager),

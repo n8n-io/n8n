@@ -1,6 +1,13 @@
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner } from '@n8n/db';
-import type { DataSource, EntityManager } from '@n8n/typeorm';
+import type {
+	DataSource,
+	EntityManager,
+	InsertQueryBuilder,
+	InsertResult,
+	SelectQueryBuilder,
+	UpdateQueryBuilder,
+} from '@n8n/typeorm';
 import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
 
@@ -15,22 +22,29 @@ const { TypeOrmTransactionRunner } = createRequire(__filename)(
 ) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
 const entityManager = mockEntityManager(AgentTaskRunLock);
-const mockDataSource = { manager: entityManager };
+const mockDataSource = entityManager.connection;
 
-function makeQueryBuilder(executeResult: unknown = { affected: 0 }) {
-	const qb = {
-		update: vi.fn().mockReturnThis(),
-		set: vi.fn().mockReturnThis(),
-		where: vi.fn().mockReturnThis(),
-		andWhere: vi.fn().mockReturnThis(),
-		setParameters: vi.fn().mockReturnThis(),
-		insert: vi.fn().mockReturnThis(),
-		into: vi.fn().mockReturnThis(),
-		values: vi.fn().mockReturnThis(),
-		orIgnore: vi.fn().mockReturnThis(),
-		execute: vi.fn().mockResolvedValue(executeResult),
-	};
-	return qb;
+function makeUpdateQueryBuilder(affected = 0) {
+	const selectQb = mock<SelectQueryBuilder<AgentTaskRunLock>>();
+	const updateQb = mock<UpdateQueryBuilder<AgentTaskRunLock>>();
+	selectQb.update.mockReturnValue(updateQb);
+	updateQb.set.mockReturnThis();
+	updateQb.where.mockReturnThis();
+	updateQb.andWhere.mockReturnThis();
+	updateQb.setParameters.mockReturnThis();
+	updateQb.execute.mockResolvedValue({ generatedMaps: [], raw: [], affected });
+	return { selectQb, updateQb };
+}
+
+function makeInsertQueryBuilder() {
+	const selectQb = mock<SelectQueryBuilder<AgentTaskRunLock>>();
+	const insertQb = mock<InsertQueryBuilder<AgentTaskRunLock>>();
+	selectQb.insert.mockReturnValue(insertQb);
+	insertQb.into.mockReturnThis();
+	insertQb.values.mockReturnThis();
+	insertQb.orIgnore.mockReturnThis();
+	insertQb.execute.mockResolvedValue(mock<InsertResult>());
+	return { selectQb, insertQb };
 }
 
 describe('AgentTaskRunLockRepository', () => {
@@ -38,10 +52,7 @@ describe('AgentTaskRunLockRepository', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		repository = new AgentTaskRunLockRepository(
-			mockDataSource as unknown as DataSource,
-			mock<TransactionRunner>(),
-		);
+		repository = new AgentTaskRunLockRepository(mockDataSource, mock<TransactionRunner>());
 	});
 
 	describe('acquire', () => {
@@ -51,11 +62,11 @@ describe('AgentTaskRunLockRepository', () => {
 				const now = new Date('2026-06-01T10:00:00.000Z');
 				vi.setSystemTime(now);
 
-				const updateQb = makeQueryBuilder({ affected: 0 });
-				const insertQb = makeQueryBuilder();
+				const { selectQb: updateSelectQb } = makeUpdateQueryBuilder(0);
+				const { selectQb: insertSelectQb, insertQb } = makeInsertQueryBuilder();
 				entityManager.createQueryBuilder
-					.mockReturnValueOnce(updateQb as never)
-					.mockReturnValueOnce(insertQb as never);
+					.mockReturnValueOnce(updateSelectQb)
+					.mockReturnValueOnce(insertSelectQb);
 				entityManager.findOneBy.mockResolvedValue({
 					agentId: 'agent-1',
 					taskId: 'task-1',
@@ -95,11 +106,11 @@ describe('AgentTaskRunLockRepository', () => {
 		});
 
 		it('returns null when another holder won the lock', async () => {
-			const updateQb = makeQueryBuilder({ affected: 0 });
-			const insertQb = makeQueryBuilder();
+			const { selectQb: updateSelectQb } = makeUpdateQueryBuilder(0);
+			const { selectQb: insertSelectQb } = makeInsertQueryBuilder();
 			entityManager.createQueryBuilder
-				.mockReturnValueOnce(updateQb as never)
-				.mockReturnValueOnce(insertQb as never);
+				.mockReturnValueOnce(updateSelectQb)
+				.mockReturnValueOnce(insertSelectQb);
 			entityManager.findOneBy.mockResolvedValue(null);
 
 			const handle = await repository.acquire(
@@ -118,8 +129,8 @@ describe('AgentTaskRunLockRepository', () => {
 		});
 
 		it('reclaims an expired or already-owned lock without inserting', async () => {
-			const updateQb = makeQueryBuilder({ affected: 1 });
-			entityManager.createQueryBuilder.mockReturnValueOnce(updateQb as never);
+			const { selectQb: updateSelectQb } = makeUpdateQueryBuilder(1);
+			entityManager.createQueryBuilder.mockReturnValueOnce(updateSelectQb);
 
 			const handle = await repository.acquire(
 				'agent-1',
@@ -142,8 +153,8 @@ describe('AgentTaskRunLockRepository', () => {
 	describe('renew', () => {
 		it('extends heldUntil only for the matching holder and reports whether the row was updated', async () => {
 			entityManager.update
-				.mockResolvedValueOnce({ affected: 1 } as never)
-				.mockResolvedValueOnce({ affected: 0 } as never);
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 1 })
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 0 });
 			const handle = {
 				agentId: 'agent-1',
 				taskId: 'task-1',
@@ -168,7 +179,7 @@ describe('AgentTaskRunLockRepository', () => {
 
 	describe('release', () => {
 		it('deletes only the lock owned by the matching holder', async () => {
-			entityManager.delete.mockResolvedValue({ affected: 1 } as never);
+			entityManager.delete.mockResolvedValue({ raw: [], affected: 1 });
 			const handle = {
 				agentId: 'agent-1',
 				taskId: 'task-1',
@@ -188,8 +199,8 @@ describe('AgentTaskRunLockRepository', () => {
 
 	it('uses the active transaction manager from OperationContext', async () => {
 		const transactionManager = mock<EntityManager>();
-		transactionManager.update.mockResolvedValue({ affected: 1 } as never);
-		transactionManager.delete.mockResolvedValue({ affected: 1 } as never);
+		transactionManager.update.mockResolvedValue({ generatedMaps: [], raw: [], affected: 1 });
+		transactionManager.delete.mockResolvedValue({ raw: [], affected: 1 });
 		const transaction = vi.fn(
 			async (fn: (manager: EntityManager) => Promise<unknown>) => await fn(transactionManager),
 		);
