@@ -5,7 +5,7 @@ import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import { agentUserActionResumeSchema } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
 import type { CloudBrowserSiteApprovalPolicy } from '../cloud-browser-session-provider';

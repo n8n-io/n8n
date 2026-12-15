@@ -92,7 +92,9 @@ const RouterLinkStub = defineComponent({
 
 function render(
 	view: CloudBrowserLiveView | undefined,
-	props: { userAction?: { reason: string; isLoginRequest?: boolean } } = {},
+	props: {
+		userAction?: { reason: string; isLoginRequest?: boolean; userHasControl?: boolean };
+	} = {},
 	{ withControl = true }: { withControl?: boolean } = {},
 ) {
 	const liveViews = reactive(new Map<string, CloudBrowserLiveView>());

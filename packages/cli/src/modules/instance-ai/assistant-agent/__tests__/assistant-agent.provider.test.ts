@@ -1174,16 +1174,16 @@ describe('AssistantAgentProvider', () => {
 
 		it('reads the thread settings of the turn from the turn overrides', async () => {
 			const { provider, turnEnvironment, turnOverrides } = setup();
-			vi.spyOn(turnOverrides, 'getPromptVersion').mockReturnValue('concise@1');
+			vi.spyOn(turnOverrides, 'getPromptVersion').mockReturnValue('default@1');
 
 			const handle = await provider.prepareTurn(startTurn());
 
 			const { turnState } = turnEnvironment.create.mock.calls[0][1];
-			expect(turnState.getPromptVersion()).toBe('concise@1');
+			expect(turnState.getPromptVersion()).toBe('default@1');
 			// The Assistant agent has no threshold override.
 			expect(turnState.getObserverThresholdTokens()).toBeUndefined();
 			expect(turnOverrides.getPromptVersion).toHaveBeenCalledWith('thread-1');
-			expect(handle.hostMetadata).toMatchObject({ promptVersion: 'concise@1' });
+			expect(handle.hostMetadata).toMatchObject({ promptVersion: 'default@1' });
 		});
 
 		it('keeps the element a user picked in an app preview, whatever the node gate says', async () => {
@@ -1767,7 +1767,7 @@ describe('AssistantAgentProvider', () => {
 			it('sends only the run end of a cancelled turn, with the prompt version of the turn', async () => {
 				const { provider, telemetry, environment } = setup();
 				Object.assign(environment.orchestrationContext, {
-					promptConfiguration: { version: 'concise@1' },
+					promptConfiguration: { version: 'default@1' },
 				});
 
 				const handle = await provider.prepareTurn(startTurn());
@@ -1776,7 +1776,7 @@ describe('AssistantAgentProvider', () => {
 				expect(telemetry.track.mock.calls).toEqual([
 					[
 						'instance_ai_run_finished',
-						expect.objectContaining({ ...scope, status: 'cancelled', prompt_version: 'concise@1' }),
+						expect.objectContaining({ ...scope, status: 'cancelled', prompt_version: 'default@1' }),
 					],
 				]);
 			});
@@ -2053,7 +2053,6 @@ describe('AssistantAgentProvider', () => {
 						tool_call_id: 'tc-1',
 						tool_name: 'workflows',
 						severity: 'destructive',
-						approval_mode: 'unavailable',
 						runtime: 'agents',
 					},
 				);

@@ -2,6 +2,11 @@ import { join } from 'node:path';
 import { ENGINE_DATABASE, ENGINE_MODULE } from 'n8n-containers/services/engine';
 
 import { servicePort, type Topology } from '../config/env-yaml';
+import {
+	CODE_SANDBOX_API_KEY,
+	CODE_SANDBOX_VOLUME_PUBLISHER_KEY,
+	codeSandboxUrl,
+} from '../services/code-sandbox';
 import { type EnginePlane, engineTlsEnv } from '../services/engine-tls';
 import type { EnvPaths } from '../config/paths';
 import {
@@ -35,6 +40,7 @@ export const TOPOLOGY_KEYS: Record<string, string> = {
 	N8N_MULTI_MAIN_SETUP_ENABLED: 'mains',
 	N8N_RUNNERS_MODE: 'runners.mode',
 	N8N_ENGINE_MODE: 'engine',
+	N8N_CODE_TASKS_BACKEND: 'codeSandbox',
 };
 
 export interface ManagedContext {
@@ -77,6 +83,20 @@ function mailEnv(topology: Topology): Record<string, string> {
 		N8N_SMTP_SSL: 'false',
 		N8N_SMTP_STARTTLS: 'false',
 		N8N_SMTP_SENDER: 'n8n@rig.local',
+	};
+}
+
+/**
+ * Runs the Code nodes on the local sandbox service. n8n publishes the runtime
+ * volume itself, with the volume publisher key.
+ */
+function codeSandboxEnv(topology: Topology): Record<string, string> {
+	if (topology.codeSandbox.provider !== 'local') return {};
+	return {
+		N8N_CODE_TASKS_BACKEND: 'sandbox',
+		N8N_CODE_SANDBOX_URL: codeSandboxUrl(topology),
+		N8N_CODE_SANDBOX_API_KEY: CODE_SANDBOX_API_KEY,
+		N8N_CODE_SANDBOX_VOLUME_PUBLISHER_API_KEY: CODE_SANDBOX_VOLUME_PUBLISHER_KEY,
 	};
 }
 
@@ -128,6 +148,7 @@ export function managedProcessEnv(
 		N8N_RUNNERS_BROKER_PORT: String(component.ports.broker),
 		N8N_RUNNERS_MODE: topology.runners.mode,
 		...tunnelEnv(tunnelUrl, component.role),
+		...codeSandboxEnv(topology),
 	};
 	if (topology.runners.mode === 'external') {
 		env.N8N_RUNNERS_BROKER_LISTEN_ADDRESS = '127.0.0.1';

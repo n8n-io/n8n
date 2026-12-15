@@ -21,10 +21,7 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
@@ -234,7 +231,7 @@ import type {
 } from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
 
-import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
@@ -469,16 +466,12 @@ export interface InstanceAiFeatureFlags {
 	conversationHistoryEnabled: boolean;
 	/** Canvas drafts parsed from the builder's source before the save. */
 	draftWorkflowPreviewEnabled: boolean;
-	/** Concise reply style. Applies only when the default build mode is selected. */
-	conciseStyleEnabled: boolean;
 	setupPanelEnabled: boolean;
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
-	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
-	approvalModesEnabled: boolean;
 	/** The node version change list in the save result. Follows the node version picker flag. */
 	nodeVersionChangesEnabled?: boolean;
 	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
@@ -950,8 +943,7 @@ export class InstanceAiAdapterService {
 			if (userFlags.status === 'fulfilled') flags = userFlags.value;
 			workflowsInSkillsEnabled =
 				workflowsInSkillsFlag.status === 'fulfilled' && workflowsInSkillsFlag.value;
-			// Reuse the assignments already fetched for this turn.
-			skillSourcesEnabled = Container.get(SkillSyncFlagGate).isEnabledForFlags(flags);
+			skillSourcesEnabled = Container.get(SkillSyncGate).isEnabled;
 		} catch {
 			// Leave unreadable flags unassigned.
 		}
@@ -965,15 +957,12 @@ export class InstanceAiAdapterService {
 			draftWorkflowPreviewEnabled:
 				flags[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG] ===
 				INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
-			conciseStyleEnabled:
-				flags[INSTANCE_AI_CONCISE_STYLE_FLAG] === INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 			setupPanelEnabled: setupPanelVariant === INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 			...(setupPanelVariant === 'control' || setupPanelVariant === 'variant'
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
 			...(flags[NODE_VERSION_PICKER_FLAG] === true ? { nodeVersionChangesEnabled: true } : {}),
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
 			instanceContextEnabled: this.globalConfig.activityLog.enabled,

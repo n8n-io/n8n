@@ -40,6 +40,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { LOGS_PANEL_STATE } from '../logs.constants';
 import { ChatOptionsSymbol, ChatSymbol } from '@n8n/chat/constants';
 import { userEvent } from '@testing-library/user-event';
+import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { useToast } from '@n8n/composables/useToast';
 import type { IWorkflowDb } from '@/Interface';
 
@@ -735,6 +736,21 @@ describe('LogsPanel', () => {
 				const { queryByTestId } = render();
 				logsStore.toggleOpen(false);
 				await waitFor(() => expect(queryByTestId('canvas-chat-body')).not.toBeVisible());
+			});
+
+			it('shows the low Gateway credits card of the open session only', async () => {
+				const { getByTestId, findByTestId, queryByTestId } = render();
+				await userEvent.click(getByTestId('chat-session-id'));
+				const sessionId: string = mockCopy.mock.calls.at(-1)?.[0];
+				const experimentStore = useGatewayCreditsTopUpNudgesStore();
+				const nudge = { level: 'low', balance: 0.2, runsLeft: 0 } as const;
+
+				experimentStore.setChatNudge('canvas_chat', { ...nudge, chatKey: 'another-session' });
+				await nextTick();
+				expect(queryByTestId('ai-gateway-low-balance-chat-card')).not.toBeInTheDocument();
+
+				experimentStore.setChatNudge('canvas_chat', { ...nudge, chatKey: sessionId });
+				expect(await findByTestId('ai-gateway-low-balance-chat-card')).toBeInTheDocument();
 			});
 
 			it('should show correct input placeholder', async () => {

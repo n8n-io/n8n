@@ -26,11 +26,11 @@ export function isPublishRefusal(error: unknown): error is SandboxServiceError {
  * for a volume name, so the publisher does not get the archive again each minute.
  */
 export class PublishRefusalMemory {
-	private refusal?: { publish: string; error: SandboxServiceError; expiresAt: number };
+	private refusal?: { publishKey: string; error: SandboxServiceError; expiresAt: number };
 
 	remember(name: string, url: URL, error: SandboxServiceError): void {
 		this.refusal = {
-			publish: toPublishKey(name, url),
+			publishKey: toPublishKey(name, url),
 			error,
 			expiresAt: Date.now() + REFUSAL_MEMORY_MS,
 		};
@@ -41,7 +41,7 @@ export class PublishRefusalMemory {
 		const { refusal } = this;
 		if (
 			refusal !== undefined &&
-			refusal.publish === toPublishKey(name, url) &&
+			refusal.publishKey === toPublishKey(name, url) &&
 			Date.now() < refusal.expiresAt
 		) {
 			throw refusal.error;

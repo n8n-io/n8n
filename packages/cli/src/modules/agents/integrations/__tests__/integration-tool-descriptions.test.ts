@@ -1,5 +1,6 @@
 import {
 	buildActionToolDescription,
+	buildChannelToolGroupDescription,
 	buildChannelToolInstruction,
 	buildFileUploadGuidance,
 } from '../integration-tool-descriptions';
@@ -64,6 +65,23 @@ describe('buildChannelToolInstruction', () => {
 			{ type: 'linear', credentialId: 'cred-1' },
 		]);
 		expect(buildChannelToolInstruction(descriptor)).not.toContain('rich messages');
+	});
+});
+
+describe('buildChannelToolGroupDescription', () => {
+	it('lists available queries and actions while omitting do_not_respond when exposed as a conversation tool', () => {
+		const [descriptor] = getIntegrationToolConnectionDescriptors(
+			[{ type: 'slack', credentialId: 'cred-1' }],
+			'agent-1',
+			() => ({
+				actions: ['respond', 'send_dm', 'do_not_respond'],
+				conversationTools: ['do_not_respond'],
+			}),
+		);
+
+		expect(buildChannelToolGroupDescription(descriptor)).toBe(
+			`slack channel tools (queries: ${descriptor.contextQueries.join(', ')}; actions: respond, send_dm)`,
+		);
 	});
 });
 
