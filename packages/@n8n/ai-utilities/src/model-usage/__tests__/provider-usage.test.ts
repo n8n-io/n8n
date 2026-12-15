@@ -1,23 +1,23 @@
-import { createUsageReader, parseProviderUsage } from '../provider-usage';
+import { createUsageReader, parseProviderUsage, type UsageReaderOptions } from '../provider-usage';
 
 const sse = (...events: object[]) =>
 	events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
 
-const readInChunks = (body: string, size: number) => {
-	const reader = createUsageReader();
+const readInChunks = (body: string, size: number, options?: UsageReaderOptions) => {
+	const reader = createUsageReader(options);
 	const bytes = Buffer.from(body, 'utf8');
 	for (let i = 0; i < bytes.length; i += size) reader.push(bytes.subarray(i, i + size));
 	return reader.result();
 };
 
 /** Cuts the body into chunks of random sizes. The seed keeps each run the same. */
-const readInRandomChunks = (body: string, seed: number) => {
+const readInRandomChunks = (body: string, seed: number, options?: UsageReaderOptions) => {
 	let state = seed;
 	const nextSize = () => {
 		state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
 		return 1 + (state % 97);
 	};
-	const reader = createUsageReader();
+	const reader = createUsageReader(options);
 	const bytes = Buffer.from(body, 'utf8');
 	for (let i = 0; i < bytes.length; ) {
 		const size = nextSize();
@@ -129,6 +129,103 @@ describe('parseProviderUsage', () => {
 			cacheReadTokens: 6,
 			...noCache,
 		});
+	});
+
+	it.each([
+		[
+			'AWS Bedrock Converse, with cache tokens counted as input',
+			{
+				output: { message: { role: 'assistant', content: [{ text: 'Hi' }] } },
+				stopReason: 'end_turn',
+				usage: {
+					inputTokens: 12,
+					outputTokens: 5,
+					totalTokens: 137,
+					cacheReadInputTokens: 100,
+					cacheWriteInputTokens: 20,
+				},
+				metrics: { latencyMs: 300 },
+			},
+			{
+				provider: 'aws-bedrock',
+				inputTokens: 132,
+				outputTokens: 5,
+				cacheReadTokens: 100,
+				cacheWriteTokens: 20,
+			},
+		],
+		[
+			'AWS Bedrock InvokeModel of an Anthropic model, in its own format',
+			{
+				id: 'msg_bdrk_1',
+				type: 'message',
+				model: 'claude-sonnet-4-5',
+				usage: { input_tokens: 12, output_tokens: 5 },
+			},
+			{ provider: 'anthropic', providerResponseId: 'msg_bdrk_1', inputTokens: 12 },
+		],
+		[
+			'AWS Bedrock InvokeModel of Amazon Nova, which answers like Converse',
+			{ output: { message: {} }, usage: { inputTokens: 9, outputTokens: 3, totalTokens: 12 } },
+			{ provider: 'aws-bedrock', inputTokens: 9, outputTokens: 3 },
+		],
+		[
+			'AWS Bedrock InvokeModel of Meta Llama',
+			{ generation: 'Hi', prompt_token_count: 12, generation_token_count: 5, stop_reason: 'stop' },
+			{ provider: 'aws-bedrock', inputTokens: 12, outputTokens: 5 },
+		],
+		[
+			'Alibaba Cloud DashScope, with reasoning tokens',
+			{
+				output: { choices: [{ message: { role: 'assistant', content: 'Hi' } }] },
+				usage: {
+					input_tokens: 12,
+					output_tokens: 5,
+					total_tokens: 17,
+					output_tokens_details: { reasoning_tokens: 2 },
+				},
+				request_id: 'req-1',
+			},
+			{
+				provider: 'alibaba',
+				providerResponseId: 'req-1',
+				inputTokens: 12,
+				outputTokens: 5,
+				reasoningTokens: 2,
+			},
+		],
+		[
+			'Cohere v2 Chat, with the billed units',
+			{
+				id: 'c-1',
+				finish_reason: 'COMPLETE',
+				message: { role: 'assistant', content: [{ type: 'text', text: 'Hi' }] },
+				usage: {
+					billed_units: { input_tokens: 10, output_tokens: 5 },
+					tokens: { input_tokens: 70, output_tokens: 5 },
+				},
+			},
+			{ provider: 'cohere', providerResponseId: 'c-1', inputTokens: 10, outputTokens: 5 },
+		],
+		[
+			'Ollama chat',
+			{
+				model: 'llama3.2',
+				message: { role: 'assistant', content: 'Hi' },
+				done: true,
+				prompt_eval_count: 26,
+				eval_count: 5,
+			},
+			{ provider: 'ollama', model: 'llama3.2', inputTokens: 26, outputTokens: 5 },
+		],
+		[
+			'Ollama embeddings',
+			{ model: 'nomic-embed-text', embeddings: [[0.1, 0.2]], prompt_eval_count: 8 },
+			{ provider: 'ollama', model: 'nomic-embed-text', inputTokens: 8, outputTokens: 0 },
+		],
+	])('reads %s', (_name, body, expected) => {
+		expect(parseProviderUsage(body)).toMatchObject(expected);
+		expect(parseProviderUsage(JSON.stringify(body))).toMatchObject(expected);
 	});
 
 	it('counts missing output tokens as 0, for example for embeddings', () => {
@@ -244,6 +341,64 @@ describe('createUsageReader', () => {
 
 		expect(whole).toMatchObject(expected);
 		for (const seed of [1, 2, 3, 4, 5]) expect(readInRandomChunks(body, seed)).toEqual(whole);
+	});
+
+	it('reads a Cohere stream from its end event, with the ID of its start event', () => {
+		const body = [
+			'event: message-start',
+			`data: ${JSON.stringify({ id: 'c-1', type: 'message-start', delta: { message: {} } })}`,
+			'',
+			'event: content-delta',
+			`data: ${JSON.stringify({ type: 'content-delta', delta: { message: { content: { text: 'Hi' } } } })}`,
+			'',
+			'event: message-end',
+			`data: ${JSON.stringify({
+				type: 'message-end',
+				delta: {
+					finish_reason: 'COMPLETE',
+					usage: { billed_units: { input_tokens: 10, output_tokens: 5 } },
+				},
+			})}`,
+			'',
+		].join('\n');
+		const whole = readInChunks(body, 1_000_000);
+
+		expect(whole).toMatchObject({
+			provider: 'cohere',
+			providerResponseId: 'c-1',
+			inputTokens: 10,
+			outputTokens: 5,
+		});
+		for (const seed of [1, 2, 3]) expect(readInRandomChunks(body, seed)).toEqual(whole);
+	});
+
+	it('reads an Ollama stream, one JSON object per line, when told so', () => {
+		const body =
+			[
+				{ model: 'llama3.2', message: { content: 'Hel' }, done: false },
+				{ model: 'llama3.2', message: { content: 'lo' }, done: false },
+				{ model: 'llama3.2', done: true, prompt_eval_count: 26, eval_count: 5 },
+			]
+				.map((line) => JSON.stringify(line))
+				.join('\n') + '\n';
+		const options = { lineDelimitedJson: true };
+		const whole = readInChunks(body, 1_000_000, options);
+
+		expect(whole).toMatchObject({ provider: 'ollama', inputTokens: 26, outputTokens: 5 });
+		for (const seed of [1, 2, 3]) expect(readInRandomChunks(body, seed, options)).toEqual(whole);
+		// Read as one JSON body, the lines are no valid JSON.
+		expect(readInChunks(body, 1_000_000)).toBeUndefined();
+	});
+
+	it('reads a whole Ollama answer as one line when told that the body is line-delimited', () => {
+		const body = JSON.stringify({
+			model: 'llama3.2',
+			done: true,
+			prompt_eval_count: 3,
+			eval_count: 1,
+		});
+
+		expect(parseProviderUsage(body, { lineDelimitedJson: true })).toMatchObject({ inputTokens: 3 });
 	});
 
 	it('reads Anthropic SSE when a running total also raises input and cache counts', () => {

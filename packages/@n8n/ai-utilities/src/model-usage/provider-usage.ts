@@ -114,8 +114,91 @@ const gemini: UsageFormat = (body) => {
 	};
 };
 
+/**
+ * AWS Bedrock Converse, and InvokeModel of Amazon Nova models. Like Anthropic, it counts cached
+ * input apart from `inputTokens`. The body names no model: the request does.
+ */
+const bedrockConverse: UsageFormat = (body) => {
+	if (!isRecord(body.usage) || typeof body.usage.inputTokens !== 'number') return undefined;
+	const { usage } = body;
+	const cacheRead = tokenCount(usage.cacheReadInputTokens);
+	const cacheWrite = tokenCount(usage.cacheWriteInputTokens);
+	return {
+		...NO_EXTRA_TOKENS,
+		provider: 'aws-bedrock',
+		inputTokens: tokenCount(usage.inputTokens) + cacheRead + cacheWrite,
+		outputTokens: tokenCount(usage.outputTokens),
+		cacheReadTokens: cacheRead,
+		cacheWriteTokens: cacheWrite,
+	};
+};
+
+/** AWS Bedrock InvokeModel of Meta Llama models. The body names no model: the request does. */
+const bedrockLlama: UsageFormat = (body) => {
+	if (typeof body.prompt_token_count !== 'number') return undefined;
+	return {
+		...NO_EXTRA_TOKENS,
+		provider: 'aws-bedrock',
+		inputTokens: tokenCount(body.prompt_token_count),
+		outputTokens: tokenCount(body.generation_token_count),
+	};
+};
+
+/** Alibaba Cloud DashScope, its own API. The OpenAI-compatible mode answers like OpenAI. */
+const dashScope: UsageFormat = (body) => {
+	if (typeof body.request_id !== 'string' || !isRecord(body.usage)) return undefined;
+	const { usage } = body;
+	if (typeof usage.input_tokens !== 'number') return undefined;
+	return {
+		...NO_EXTRA_TOKENS,
+		provider: 'alibaba',
+		providerResponseId: body.request_id,
+		inputTokens: tokenCount(usage.input_tokens),
+		outputTokens: tokenCount(usage.output_tokens),
+		reasoningTokens: tokenCount(asRecord(usage.output_tokens_details).reasoning_tokens),
+		cacheReadTokens: tokenCount(asRecord(usage.prompt_tokens_details).cached_tokens),
+	};
+};
+
+/** Cohere v2 Chat. The billed units are what Cohere charges, which can differ from the tokens. */
+const cohere: UsageFormat = (body) => {
+	if (!isRecord(body.usage) || !isRecord(body.usage.billed_units)) return undefined;
+	const billed = body.usage.billed_units;
+	return {
+		...NO_EXTRA_TOKENS,
+		provider: 'cohere',
+		providerResponseId: asString(body.id),
+		inputTokens: tokenCount(billed.input_tokens),
+		outputTokens: tokenCount(billed.output_tokens),
+	};
+};
+
+/** Ollama, its own API: chat, generate and embed. */
+const ollama: UsageFormat = (body) => {
+	if (typeof body.prompt_eval_count !== 'number' && typeof body.eval_count !== 'number') {
+		return undefined;
+	}
+	return {
+		...NO_EXTRA_TOKENS,
+		provider: 'ollama',
+		model: asString(body.model),
+		inputTokens: tokenCount(body.prompt_eval_count),
+		outputTokens: tokenCount(body.eval_count),
+	};
+};
+
 /** The response formats, in the order they are tried. Add a provider's format here. */
-const USAGE_FORMATS: UsageFormat[] = [anthropicMessage, openAiChat, openAiResponses, gemini];
+const USAGE_FORMATS: UsageFormat[] = [
+	anthropicMessage,
+	openAiChat,
+	openAiResponses,
+	gemini,
+	bedrockConverse,
+	bedrockLlama,
+	dashScope,
+	cohere,
+	ollama,
+];
 
 function usageOfBody(body: Record<string, unknown>) {
 	for (const format of USAGE_FORMATS) {
@@ -141,6 +224,8 @@ function createEventUsage() {
 	// Anthropic sends the message with its usage first, then running totals. A total can also
 	// raise the input and cache counts, for example after a server tool.
 	let anthropic: Record<string, unknown> | undefined;
+	// Cohere names the message at its start and sends the usage with its end.
+	let cohereMessageId: unknown;
 
 	const addAnthropicTotals = (totals: Record<string, unknown>) => {
 		if (!anthropic) return;
@@ -159,6 +244,10 @@ function createEventUsage() {
 				usage = usageOfBody(anthropic);
 			} else if (event.type === 'message_delta' && isRecord(event.usage)) {
 				addAnthropicTotals(event.usage);
+			} else if (event.type === 'message-start') {
+				cohereMessageId = event.id;
+			} else if (event.type === 'message-end' && isRecord(event.delta)) {
+				usage = usageOfBody({ ...event.delta, id: cohereMessageId }) ?? usage;
 			} else if (typeof event.type === 'string' && event.type.startsWith('response.')) {
 				// OpenAI Responses ends with `response.completed`, `.incomplete` or `.failed`, and
 				// each carries the usage that is billed.
@@ -206,29 +295,14 @@ function createJsonReader(): BodyReader {
 }
 
 /**
- * Reads server-sent events line by line and keeps only the usage. One line over
+ * Splits a body into lines and keeps only the line that is not complete yet. One line over
  * `MAX_BUFFERED_CHARS`, such as a base64 image, is dropped, and the lines after it are still read,
  * because they carry the usage.
  */
-function createSseReader(): BodyReader {
-	const events = createEventUsage();
+function createLineReader(readLine: (line: string) => void, result: () => ParsedUsage | undefined) {
 	let partialLine = '';
 	let skippingLongLine = false;
-
-	const readLine = (line: string) => {
-		const trimmed = line.trim();
-		if (!trimmed.startsWith('data:')) return;
-		const data = trimmed.slice('data:'.length).trim();
-		if (!data || data === '[DONE]') return;
-		try {
-			const event: unknown = JSON.parse(data);
-			if (isRecord(event)) events.add(event);
-		} catch {
-			// A line that is not JSON carries no usage.
-		}
-	};
-
-	return {
+	const reader: BodyReader = {
 		push(chunk) {
 			const text = partialLine + chunk;
 			let start = 0;
@@ -246,9 +320,44 @@ function createSseReader(): BodyReader {
 		done: false,
 		result() {
 			if (!skippingLongLine) readLine(partialLine);
-			return events.result();
+			return result();
 		},
 	};
+	return reader;
+}
+
+const parseRecord = (text: string) => {
+	try {
+		const value: unknown = JSON.parse(text);
+		return isRecord(value) ? value : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+/** Server-sent events: each `data:` line holds one JSON event. */
+function createSseReader(): BodyReader {
+	const events = createEventUsage();
+	return createLineReader((line) => {
+		const trimmed = line.trim();
+		if (!trimmed.startsWith('data:')) return;
+		const data = trimmed.slice('data:'.length).trim();
+		if (!data || data === '[DONE]') return;
+		const event = parseRecord(data);
+		if (event) events.add(event);
+	}, events.result);
+}
+
+/** Newline-delimited JSON (Ollama streams): the last line with usage holds the totals. */
+function createNdjsonReader(): BodyReader {
+	let usage: ParsedUsage | undefined;
+	return createLineReader(
+		(line) => {
+			const body = line.trim() ? parseRecord(line) : undefined;
+			if (body) usage = usageOfBody(body) ?? usage;
+		},
+		() => usage,
+	);
 }
 
 /** The start of an SSE stream: a field name and a colon, or a comment line. */
@@ -261,8 +370,9 @@ const MAX_SSE_FIELD_START = 6;
  * The reader for a body that starts with `head`: JSON, SSE, or `null` for a body that carries no
  * usage (audio, images). `undefined` while `head` is too short to tell.
  */
-function readerFor(head: string): BodyReader | null | undefined {
+function readerFor(head: string, lineDelimited: boolean): BodyReader | null | undefined {
 	const start = head.trimStart();
+	if (start.startsWith('{') && lineDelimited) return createNdjsonReader();
 	if (start.startsWith('{') || start.startsWith('[')) return createJsonReader();
 	if (SSE_START.test(start)) return createSseReader();
 	if (start.length > MAX_SSE_FIELD_START || start.includes('\n')) return null;
@@ -277,7 +387,17 @@ export interface UsageReader {
 }
 
 /** Reads a response body chunk by chunk, and keeps only the usage, never the body. */
-export function createUsageReader(): UsageReader {
+export interface UsageReaderOptions {
+	/**
+	 * The body is one JSON object per line, as an Ollama stream is. A JSON body cannot show it
+	 * by its start, so the caller tells it from the API format of the call.
+	 */
+	lineDelimitedJson?: boolean;
+}
+
+export function createUsageReader({
+	lineDelimitedJson = false,
+}: UsageReaderOptions = {}): UsageReader {
 	const decoder = new StringDecoder('utf8');
 	let head = '';
 	// `undefined` until the first characters show the format; `null` for a body without usage.
@@ -291,7 +411,7 @@ export function createUsageReader(): UsageReader {
 			return;
 		}
 		head += text;
-		reader = readerFor(head);
+		reader = readerFor(head, lineDelimitedJson);
 		if (reader) reader.push(head);
 		if (reader !== undefined) head = '';
 	};
@@ -311,9 +431,12 @@ export function createUsageReader(): UsageReader {
 }
 
 /** Reads usage from a whole response body: a parsed object, a JSON or SSE string, or a Buffer. */
-export function parseProviderUsage(body: unknown): ParsedUsage | undefined {
+export function parseProviderUsage(
+	body: unknown,
+	options: UsageReaderOptions = {},
+): ParsedUsage | undefined {
 	if (typeof body !== 'string' && !Buffer.isBuffer(body)) return usageOfJson(body);
-	const reader = createUsageReader();
+	const reader = createUsageReader(options);
 	for (let start = 0; start < body.length && !reader.isDone(); start += READ_SLICE_SIZE) {
 		const end = start + READ_SLICE_SIZE;
 		reader.push(typeof body === 'string' ? body.slice(start, end) : body.subarray(start, end));
