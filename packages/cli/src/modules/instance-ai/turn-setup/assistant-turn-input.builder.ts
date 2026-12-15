@@ -38,7 +38,6 @@ import {
 	parsePendingAppTarget,
 	saveAgentBuilderTarget,
 	type InstanceAiContext,
-	type ManagedBackgroundTask,
 	type ProjectSummary,
 } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -319,10 +318,9 @@ export class AssistantTurnInputBuilder {
 
 		const enrichedMessage = await enrichMessageWithBackgroundTasks(
 			message,
-			runtime.getRunningBackgroundTasks?.() ?? [],
+			(await runtime.getRunningBackgroundTasks?.()) ?? [],
 			{
-				formatTask: async (task: ManagedBackgroundTask) =>
-					`[Running task — ${task.role}]: taskId=${task.taskId}`,
+				formatTask: async (task) => `[Running task — ${task.role}]: taskId=${task.taskId}`,
 			},
 		);
 

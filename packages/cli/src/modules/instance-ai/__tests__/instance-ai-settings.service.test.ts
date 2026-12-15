@@ -122,6 +122,7 @@ describe('InstanceAiSettingsService', () => {
 			modelApiKey: '',
 			modelUrl: '',
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
 			sandboxProvider: 'n8n-sandbox',
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
@@ -1602,8 +1603,34 @@ describe('InstanceAiSettingsService', () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
 			Object.assign(globalConfig.instanceAi, {
 				sandboxEnabled: false,
+				sandboxEgressEnabled: true,
 				browserUseEnabled: true,
 				cloudBrowserEnabled: true,
+			});
+		});
+
+		it('ignores the saved sandbox egress value when the env var sets it', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED', 'false');
+			globalConfig.instanceAi.sandboxEgressEnabled = false;
+			persistedSettingsValue = JSON.stringify({ sandboxEgressEnabled: true });
+
+			await service.loadFromDb();
+			const settings = await service.getAdminSettings();
+
+			expect(settings.sandboxEgressEnabled).toBe(false);
+			expect(settings.envManaged.sandboxEgressEnabled).toBe(true);
+			await expect(service.updateAdminSettings({ sandboxEgressEnabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: sandboxEgressEnabled',
+			);
+		});
+
+		it('saves the sandbox egress value that an admin picks when no env var sets it', async () => {
+			const result = await service.updateAdminSettings({ sandboxEgressEnabled: false });
+
+			expect(result.sandboxEgressEnabled).toBe(false);
+			expect(result.envManaged.sandboxEgressEnabled).toBe(false);
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
+				sandboxEgressEnabled: false,
 			});
 		});
 

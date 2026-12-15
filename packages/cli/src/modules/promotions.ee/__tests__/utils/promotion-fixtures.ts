@@ -75,18 +75,21 @@ export async function createProjectEnvironment({
 	remoteUrl: string;
 	direction: PromotionDirection;
 }) {
-	return await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: `Team ${direction}`,
-		scope: 'projects',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl },
-		...(direction === 'promote'
-			? {
-					direction,
-					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-				}
-			: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
-	});
+	return await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: `Team ${direction}`,
+			scope: 'projects',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl },
+			...(direction === 'promote'
+				? {
+						direction,
+						settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+					}
+				: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
+		},
+		{},
+	);
 }
 
 /** Writes the package that an instance Promote exports, without the Git work of Promote. */

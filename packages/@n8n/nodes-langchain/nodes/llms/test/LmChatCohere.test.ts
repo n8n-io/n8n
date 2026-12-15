@@ -5,7 +5,7 @@ import { DynamicStructuredTool } from '@langchain/core/tools';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createAgentExecutor } from '../../agents/Agent/agents/ToolsAgent/V2/execute';
 import { LmChatCohere } from '../LmChatCohere/LmChatCohere.node';

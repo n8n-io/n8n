@@ -125,7 +125,7 @@ describe('ExperimentalNodeDetailsDrawer', () => {
 			expect(rendered.getByText('Delete 2 nodes')).toBeInTheDocument();
 		});
 
-		it('should emit contextMenuAction event when a button is pressed', async () => {
+		it('should emit canvasMenuAction event when a button is pressed', async () => {
 			const rendered = renderComponent({
 				pinia,
 				props: {
@@ -138,8 +138,8 @@ describe('ExperimentalNodeDetailsDrawer', () => {
 
 			await fireEvent.click(copyButton);
 
-			expect(rendered.emitted('contextMenuAction')).toBeTruthy();
-			expect(rendered.emitted('contextMenuAction')?.[0]).toEqual(['copy', ['node1', 'node2']]);
+			expect(rendered.emitted('canvasMenuAction')).toBeTruthy();
+			expect(rendered.emitted('canvasMenuAction')?.[0]).toEqual(['copy', ['node1', 'node2']]);
 		});
 	});
 });
