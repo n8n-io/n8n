@@ -17,7 +17,7 @@ const props = withDefaults(
 
 defineSlots<{
 	fields?: (props: {
-		draft: T;
+		draft: Readonly<T>;
 		update: (patch: Partial<T>) => void;
 		errors: Partial<Record<keyof T, string>>;
 	}) => unknown;
