@@ -243,8 +243,14 @@ export class SplunkV1 implements INodeType {
 						const endpoint = requestPath`/services/search/jobs`;
 						responseData = await splunkApiRequest.call(this, 'POST', endpoint, body);
 
-						const getEndpoint = requestPath`/services/search/jobs/${responseData.response.sid}`;
-						responseData = await splunkApiRequest.call(this, 'GET', getEndpoint).then(formatSearch);
+						if (body.exec_mode === 'oneshot') {
+							responseData = formatResults(responseData);
+						} else {
+							const getEndpoint = requestPath`/services/search/jobs/${responseData.response.sid}`;
+							responseData = await splunkApiRequest
+								.call(this, 'GET', getEndpoint)
+								.then(formatSearch);
+						}
 					} else if (operation === 'delete') {
 						// ----------------------------------------
 						//            searchJob: delete

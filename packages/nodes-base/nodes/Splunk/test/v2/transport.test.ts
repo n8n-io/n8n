@@ -131,6 +131,47 @@ describe('Splunk v2 transport', () => {
 		expect(requests[0].method).toBe('POST');
 	});
 
+	test('sends form-encoded POST with output_mode=json and handles empty oneshot responses', async () => {
+		context.getNodeParameter
+			.calledWith('search', 0)
+			.mockReturnValue('search index=_internal | head 3');
+		context.getNodeParameter
+			.calledWith('additionalFields', 0)
+			.mockReturnValue({ exec_mode: 'oneshot', output_mode: 'xml' });
+
+		httpRequestWithAuthentication
+			.mockResolvedValueOnce('')
+			.mockResolvedValueOnce({ preview: false, init_offset: 0 })
+			.mockResolvedValueOnce({ preview: false, init_offset: 0, fields: [], results: [] });
+
+		await expect(execute.call(context, 0)).resolves.toEqual({ results: [] });
+		await expect(execute.call(context, 0)).resolves.toEqual({
+			preview: false,
+			init_offset: 0,
+			results: [],
+		});
+		await expect(execute.call(context, 0)).resolves.toEqual({
+			preview: false,
+			init_offset: 0,
+			fields: [],
+			results: [],
+		});
+
+		const requestOptions = httpRequestWithAuthentication.mock.calls[0][1];
+		expect(requestOptions).toMatchObject({
+			method: 'POST',
+			json: true,
+			qs: { output_mode: 'json' },
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: {
+				search: 'search index=_internal | head 3',
+				exec_mode: 'oneshot',
+			},
+		});
+		expect(requestOptions.body).not.toHaveProperty('output_mode');
+		expect(requestWithAuthentication).not.toHaveBeenCalled();
+	});
+
 	test('removes output_mode from the form without changing caller fields', async () => {
 		const body = { output_mode: 'json', roles: ['user', 'admin'] };
 		const qs = { output_mode: 'json', count: 1 };
