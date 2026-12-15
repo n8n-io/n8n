@@ -1,0 +1,23 @@
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_e8b214d300566b 1868,1873,1899,1901,1905-1922,1942,1948
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.deleted-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_ec9ba8fa893dca 27-29,188,193,197-198
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_fbeb76255d5781 145,189,252-253,255-258,265,457-462,464,467-471,481-484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6ad8917b33ac0e3801d16b5e7c59c5a19f20929c",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
