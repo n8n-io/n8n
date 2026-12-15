@@ -15,6 +15,9 @@ const projectRoleField: Partial<INodeProperties> = {
 
 const aiPreferenceScopeField: Partial<INodeProperties> = { default: 'user' };
 
+// The API accepts the Project ID filter only with no scope or with the project scope.
+const aiPreferenceScopeFilter: Partial<INodeProperties> = { default: 'project' };
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
@@ -58,7 +61,7 @@ export const overrides = {
 	updateAgent: { exclude: 'Not reviewed yet' },
 
 	createAiPreference: { fields: { scope: aiPreferenceScopeField } },
-	listAiPreferences: { default: true, fields: { scope: aiPreferenceScopeField } },
+	listAiPreferences: { default: true, fields: { scope: aiPreferenceScopeFilter } },
 	updateAiPreference: { fields: { scope: aiPreferenceScopeField } },
 
 	generateAudit: {

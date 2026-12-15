@@ -352,7 +352,7 @@ export const properties: INodeProperties[] = [
 				displayName: "Scope",
 				name: "scope",
 				type: "options",
-				default: "user",
+				default: "project",
 				options: [
 					{
 						name: "Instance",
