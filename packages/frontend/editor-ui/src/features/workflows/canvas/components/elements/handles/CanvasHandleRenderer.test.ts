@@ -4,6 +4,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { CanvasNodeHandleKey } from '@/app/constants';
 import { defineComponent, ref, type ComputedRef } from 'vue';
 import {
+	CANVAS_HANDLE_PART_CLASS,
 	CANVAS_NODE_GROUP_INPUT_HANDLE,
 	CanvasConnectionMode,
 	type CanvasConnectionPort,
@@ -140,6 +141,27 @@ describe('CanvasHandleRenderer', () => {
 		expect(container.querySelector('.handle')).toBeInTheDocument();
 		expect(container.querySelector('.inputs.ai_tool')).toBeInTheDocument();
 	});
+
+	// Vue Flow 2 measures each element of a node that has the class `source` or `target` as a handle
+	it.each([
+		[CanvasConnectionMode.Input, NodeConnectionTypes.Main, Position.Left, 'target'],
+		[CanvasConnectionMode.Output, NodeConnectionTypes.Main, Position.Right, 'source'],
+		[CanvasConnectionMode.Input, NodeConnectionTypes.AiTool, Position.Bottom, 'target'],
+		[CanvasConnectionMode.Output, NodeConnectionTypes.AiTool, Position.Top, 'source'],
+	] as const)(
+		'should mark the parts of the %s %s handle with their own class, not with a Vue Flow handle class',
+		(mode, type, position, handleType) => {
+			const { container } = renderComponent({
+				props: { mode, type, index: 0, position, connectionsCount: 0 },
+				global: { stubs: { Handle } },
+			});
+
+			expect(
+				container.querySelector(`.${CANVAS_HANDLE_PART_CLASS[handleType]}`),
+			).toBeInTheDocument();
+			expect(container.querySelector('.source, .target')).not.toBeInTheDocument();
+		},
+	);
 
 	it('should provide the label correctly', async () => {
 		const label = 'Test Label';

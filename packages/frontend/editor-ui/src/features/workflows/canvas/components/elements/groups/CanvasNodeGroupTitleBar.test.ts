@@ -89,7 +89,6 @@ describe('CanvasNodeGroupTitleBar', () => {
 		props: Partial<{
 			data: CanvasGroupNodeData;
 			autofocusGroupId: string | null;
-			dimensions: { width: number; height: number };
 			readOnly: boolean;
 			selected: boolean;
 			canExtract: boolean;
@@ -107,7 +106,6 @@ describe('CanvasNodeGroupTitleBar', () => {
 			props: {
 				data: props.data ?? makeData(),
 				autofocusGroupId: props.autofocusGroupId ?? null,
-				dimensions: props.dimensions,
 				readOnly: props.readOnly ?? false,
 				selected: props.selected ?? false,
 				canExtract: props.canExtract ?? false,
@@ -729,35 +727,6 @@ describe('CanvasNodeGroupTitleBar', () => {
 			});
 			const title = within(wrapper.getByTestId('canvas-node-group-title'));
 			const input = title.getByTestId('inline-edit-input') as HTMLInputElement;
-
-			await waitFor(() => {
-				expect(input).toHaveFocus();
-				expect(input.selectionStart).toBe(0);
-				expect(input.selectionEnd).toBe(input.value.length);
-				expect(wrapper.emitted()['title:focused']).toEqual([['g1']]);
-			});
-		});
-
-		it('waits for VueFlow to initialize node dimensions before focusing the title', async () => {
-			const wrapper = render({
-				data: makeData({ isCollapsed: false }),
-				autofocusGroupId: 'g1',
-				dimensions: { width: 0, height: 0 },
-			});
-			const title = within(wrapper.getByTestId('canvas-node-group-title'));
-			const input = title.getByTestId('inline-edit-input') as HTMLInputElement;
-
-			await flushPromises();
-
-			expect(input).not.toHaveFocus();
-			expect(wrapper.emitted()['title:focused']).toBeUndefined();
-
-			await wrapper.rerender({
-				data: makeData({ isCollapsed: false }),
-				autofocusGroupId: 'g1',
-				dimensions: { width: 500, height: GROUP_HEADER_HEIGHT },
-				readOnly: false,
-			});
 
 			await waitFor(() => {
 				expect(input).toHaveFocus();

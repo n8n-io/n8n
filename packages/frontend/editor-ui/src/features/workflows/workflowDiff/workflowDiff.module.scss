@@ -23,25 +23,27 @@
 	position: relative;
 	--workflow-diff--connector--color: transparent;
 
-	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus-wrapper'].source) {
+	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus-wrapper'].source-part) {
 		background-color: var(--canvas-node--color--background);
 	}
 
-	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus-wrapper'] line.source) {
+	:global(
+		.canvas-node-handle-main-output [data-test-id='canvas-handle-plus-wrapper'] line.source-part
+	) {
 		stroke: var(--workflow-diff--connector--color) !important;
 	}
 
-	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus'] rect.source) {
+	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus'] rect.source-part) {
 		fill: transparent;
 		stroke: var(--workflow-diff--connector--color);
 	}
 
-	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus'] path.source) {
+	:global(.canvas-node-handle-main-output [data-test-id='canvas-handle-plus'] path.source-part) {
 		stroke: var(--workflow-diff--connector--color);
 	}
 
-	:global(.canvas-node-handle-main-output [class*='dot'].source),
-	:global(.canvas-node-handle-main-input [class*='dot'].target) {
+	:global(.canvas-node-handle-main-output [class*='dot'].source-part),
+	:global(.canvas-node-handle-main-input [class*='dot'].target-part) {
 		background-color: var(--workflow-diff--connector--color);
 		border: none;
 	}
