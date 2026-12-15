@@ -725,7 +725,7 @@ describe('WorkflowExecutionService', () => {
 			);
 			expect(workflowRunner.run).toHaveBeenCalledWith(
 				expect.objectContaining({ workflowData: workflow, deduplicationKey: 'key-1' }),
-				false,
+				true,
 				undefined,
 				{ executionId: 'exec-7', expectedStatus: 'new' },
 				responsePromise,

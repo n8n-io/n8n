@@ -466,7 +466,7 @@ export class WorkflowExecutionService {
 		try {
 			await this.workflowRunner.run(
 				runData,
-				false,
+				true,
 				undefined,
 				{ executionId, expectedStatus: 'new' },
 				responsePromise,
