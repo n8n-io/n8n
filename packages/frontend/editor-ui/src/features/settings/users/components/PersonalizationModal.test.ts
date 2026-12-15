@@ -1,3 +1,4 @@
+import { screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems } from '@/__tests__/utils';
@@ -221,6 +222,9 @@ describe('PersonalizationModal', () => {
 				expect(useUsersStore().submitPersonalizationSurvey).toHaveBeenCalled(),
 			);
 			expect(useUIStore().modalsById[PERSONALIZATION_MODAL_KEY]?.open).toBe(true);
+			expect(within(screen.getByTestId(COMPANY_TYPE_KEY)).getByRole('combobox')).toHaveValue(
+				"I'm not using n8n for work",
+			);
 		});
 	});
 });
