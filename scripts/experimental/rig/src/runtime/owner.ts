@@ -32,12 +32,27 @@ export const OWNER_HASH_KEY = `${OWNER_KEY_PREFIX}PASSWORD_HASH`;
 
 const FIELDS = Object.keys(OWNER_KEYS) as Array<keyof OwnerCredentials>;
 
-/** The rules n8n checks when a user sets a password, so the owner can change it in n8n later. */
-const PASSWORD_RULES: Array<[RegExp, string]> = [
-	[/^.{8,64}$/s, '8 to 64 characters long'],
-	[/\d/, 'at least 1 number'],
-	[/[A-Z]/, 'at least 1 uppercase letter'],
-];
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 64;
+
+/** The minimum length n8n applies for a `N8N_PASSWORD_MIN_LENGTH` value: from 8 to 64. */
+export function passwordMinLength(value: string | undefined): number {
+	const parsed = Number.parseInt(value ?? '', 10);
+	if (!Number.isFinite(parsed)) return PASSWORD_MIN_LENGTH;
+	return Math.min(Math.max(parsed, PASSWORD_MIN_LENGTH), PASSWORD_MAX_LENGTH);
+}
+
+/** The rules n8n checks when a user sets a password, so the password stays valid if n8n stops managing the owner. */
+function passwordRules(minLength: number): Array<[RegExp, string]> {
+	return [
+		[
+			new RegExp(`^.{${minLength},${PASSWORD_MAX_LENGTH}}$`, 's'),
+			`${minLength} to ${PASSWORD_MAX_LENGTH} characters long`,
+		],
+		[/\d/, 'at least 1 number'],
+		[/[A-Z]/, 'at least 1 uppercase letter'],
+	];
+}
 
 const FIELD_LABELS: Record<keyof OwnerCredentials, string> = {
 	email: 'email',
@@ -71,14 +86,18 @@ export function ownerCredentials(
 }
 
 /** Writes only the changed values, so secrets.env stays as it is on a rerun. */
-export function saveOwner(paths: EnvPaths, credentials: OwnerCredentials): void {
+export function saveOwner(
+	paths: EnvPaths,
+	credentials: OwnerCredentials,
+	minLength = PASSWORD_MIN_LENGTH,
+): void {
 	const empty = FIELDS.filter((field) => credentials[field].trim() === '');
 	if (empty.length > 0) {
 		throw new RigError(
 			`The owner needs a value for ${empty.map((field) => FIELD_LABELS[field]).join(', ')}. Nothing changed.`,
 		);
 	}
-	const broken = PASSWORD_RULES.filter(([rule]) => !rule.test(credentials.password));
+	const broken = passwordRules(minLength).filter(([rule]) => !rule.test(credentials.password));
 	if (broken.length > 0) {
 		throw new RigError(
 			`The owner password must be ${broken.map(([, rule]) => rule).join(', ')}. Nothing changed.`,

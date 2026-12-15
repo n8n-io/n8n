@@ -7,7 +7,14 @@ import { displayPath } from '../config/paths';
 import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
-import { DEFAULT_OWNER, describeOwner, ownerCredentials, saveOwner } from '../runtime/owner';
+import { resolveEnv } from '../env/resolve';
+import {
+	DEFAULT_OWNER,
+	describeOwner,
+	ownerCredentials,
+	passwordMinLength,
+	saveOwner,
+} from '../runtime/owner';
 import { preflight } from '../runtime/preflight';
 import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
@@ -689,7 +696,11 @@ export const setupOwnerCommand = defineCommand({
 			firstName: args['first-name'],
 			lastName: args['last-name'],
 		});
-		saveOwner(env.paths, credentials);
+		const main = env.processes().find((component) => component.role === 'main');
+		const minLength = passwordMinLength(
+			main && resolveEnv(env.context(), main).env.N8N_PASSWORD_MIN_LENGTH,
+		);
+		saveOwner(env.paths, credentials, minLength);
 		if (!env.definition.owner) saveTopology(env.paths.envYaml, { ...env.definition, owner: true });
 		ui.success(`Owner of ${env.name}: ${describeOwner(credentials)}`);
 		await offerRestart(env, 'main', args.restart);

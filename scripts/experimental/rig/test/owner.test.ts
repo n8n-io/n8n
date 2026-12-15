@@ -10,7 +10,13 @@ import { PRESETS } from '../src/config/presets';
 import { setEnvValue } from '../src/env/secret-store';
 import { envPaths, RigEnv } from '../src/environment';
 import { RigError } from '../src/errors';
-import { DEFAULT_OWNER, OWNER_HASH_KEY, ownerCredentials, saveOwner } from '../src/runtime/owner';
+import {
+	DEFAULT_OWNER,
+	OWNER_HASH_KEY,
+	ownerCredentials,
+	passwordMinLength,
+	saveOwner,
+} from '../src/runtime/owner';
 
 const BIN = join(__dirname, '..', 'bin', 'rig.mjs');
 
@@ -100,6 +106,25 @@ describe('owner credentials', () => {
 	});
 });
 
+describe('owner password rules', () => {
+	it('should apply the minimum length of N8N_PASSWORD_MIN_LENGTH within 8 to 64', () => {
+		expect(passwordMinLength(undefined)).toBe(8);
+		expect(passwordMinLength('x')).toBe(8);
+		expect(passwordMinLength('4')).toBe(8);
+		expect(passwordMinLength('12')).toBe(12);
+		expect(passwordMinLength('100')).toBe(64);
+	});
+
+	it('should refuse a password shorter than the configured minimum', () => {
+		const { paths } = makeEnv('long');
+
+		expect(() => saveOwner(paths, DEFAULT_OWNER, 12)).toThrow(
+			'The owner password must be 12 to 64 characters long. Nothing changed.',
+		);
+		expect(readFileSync(paths.secrets, 'utf8')).toBe('');
+	});
+});
+
 describe('owner env', () => {
 	it('should give the owner env vars to the mains only', () => {
 		const env = makeEnv('mm', {
@@ -179,6 +204,16 @@ describe('rig setup-owner', () => {
 			password: 'Piped123',
 		});
 		expect(readFileSync(paths.secrets, 'utf8')).not.toContain('Piped123');
+	}, 30_000);
+
+	it('should refuse a password shorter than N8N_PASSWORD_MIN_LENGTH of the env layers', () => {
+		const { paths } = makeEnv('min');
+		writeFileSync(paths.layerFile('shared'), 'N8N_PASSWORD_MIN_LENGTH=12\n');
+		const result = rig(['setup-owner', '--env', 'min', '--password', '--no-restart'], 'Piped123\n');
+
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain('12 to 64 characters long');
+		expect(readFileSync(paths.secrets, 'utf8')).toBe('');
 	}, 30_000);
 
 	it('should refuse the password on the command line', () => {
