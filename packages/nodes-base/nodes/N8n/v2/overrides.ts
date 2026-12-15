@@ -16,7 +16,14 @@ const projectRoleField: Partial<INodeProperties> = {
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
-		| { exclude?: string; flatten?: string; fields?: Fields; default?: true }
+		| {
+				exclude?: string;
+				flatten?: string;
+				pagination?: 'offset';
+				eslintDisable?: string[];
+				fields?: Fields;
+				default?: true;
+		  }
 		| undefined;
 }
 
@@ -140,11 +147,15 @@ export const overrides = {
 	unassignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	updateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 
-	createFolder: { exclude: 'Not reviewed yet' },
-	deleteFolder: { exclude: 'Not reviewed yet' },
-	getFolder: { exclude: 'Not reviewed yet' },
-	listFolders: { exclude: 'Not reviewed yet' },
-	updateFolder: { exclude: 'Not reviewed yet' },
+	listFolders: {
+		default: true,
+		pagination: 'offset',
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+		fields: {
+			take: { default: 100 },
+			select: { placeholder: '["name","workflowCount"]' },
+		},
+	},
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
