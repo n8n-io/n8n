@@ -1,5 +1,5 @@
 import { Router, type RequestHandler, type Response, type Router as RouterType } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { toExecutionSnapshot } from './workflow-executions.handlers';
 import { jsonValueSchema } from '../../common';

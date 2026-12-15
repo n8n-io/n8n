@@ -60,6 +60,9 @@ export class ModuleRegistry {
 		'oauth-server',
 		'mcp',
 		'mcp-servers',
+		// service-accounts follows oauth-server: it registers the client of each account
+		// at the OAuth server and checks that that module is active.
+		'service-accounts',
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		'mcp-discovery',
 		// EOF Experiment cleanup
@@ -100,6 +103,8 @@ export class ModuleRegistry {
 		'agent-evals',
 		'scim',
 		'type-availability-policies',
+		'execution-ledger',
+		'execution-limits',
 	];
 
 	private readonly activeModules: string[] = [];
@@ -268,6 +273,13 @@ export class ModuleRegistry {
 			this.logger.debug(`Initialized module "${moduleName}"`);
 
 			this.activeModules.push(moduleName);
+		}
+	}
+
+	/** Registers fold steps contributed by every loaded module. Call after DB init. */
+	async registerFoldSteps() {
+		for (const ModuleClass of this.moduleMetadata.getClasses()) {
+			await Container.get(ModuleClass).registerFoldSteps?.();
 		}
 	}
 

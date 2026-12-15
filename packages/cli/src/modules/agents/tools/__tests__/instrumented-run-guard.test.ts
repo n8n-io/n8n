@@ -5,15 +5,16 @@ import { runsOnQueueWorker } from '@/workflow-runner';
 
 import { instrumentedRunGap } from '../instrumented-run-guard';
 
-const QUEUE_GAP =
-	'This workflow would run on a queue worker, which test runs and evaluations cannot reach.';
 const V2_GAP = 'Test runs and evaluations do not support Engine v2 workflows yet.';
 
 /**
- * `runsOnQueueWorker` is the queue decision of `WorkflowRunner.run`, and the guard asks it too.
- * This matrix pins it for both callers, so the guard cannot let a run through to a worker.
+ * `runsOnQueueWorker` is the queue decision of `WorkflowRunner.run`. A run with hooks stays on
+ * main in every mode, so the guard has no queue gap and a test run cannot reach a worker.
  */
 describe('instrumented run routing', () => {
+	const instrumented = { configureAdditionalData: () => {} };
+	const plain = { configureAdditionalData: undefined };
+
 	function setUp(mode: 'regular' | 'queue') {
 		Container.set(ExecutionsConfig, { mode } as ExecutionsConfig);
 	}
@@ -23,18 +24,19 @@ describe('instrumented run routing', () => {
 		vi.unstubAllEnvs();
 	});
 
-	it.each<[mode: 'regular' | 'queue', offload: string | undefined, onWorker: boolean]>([
+	it.each<[mode: 'regular' | 'queue', offload: string | undefined, plainOnWorker: boolean]>([
 		['regular', undefined, false],
 		['regular', 'true', false],
 		['queue', undefined, true],
 		['queue', 'false', true],
 		['queue', 'true', true],
-	])('%s mode, legacy offload flag %s: on a worker = %s', (mode, offload, onWorker) => {
+	])('%s mode, legacy offload flag %s: a plain run on a worker = %s', (mode, offload, onWorker) => {
 		setUp(mode);
 		vi.stubEnv('OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS', offload);
 
-		expect(runsOnQueueWorker({ mode })).toBe(onWorker);
-		expect(instrumentedRunGap({ settings: {} })).toBe(onWorker ? QUEUE_GAP : undefined);
+		expect(runsOnQueueWorker({ mode }, plain)).toBe(onWorker);
+		expect(runsOnQueueWorker({ mode }, instrumented)).toBe(false);
+		expect(instrumentedRunGap({ settings: {} })).toBeUndefined();
 	});
 
 	it.each(['regular', 'queue'] as const)('refuses an Engine v2 workflow in %s mode', (mode) => {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useZIndex } from 'element-plus';
 import {
+	injectTooltipProviderContext,
+	Slot,
+	TooltipProvider,
 	TooltipContent,
 	TooltipPortal,
-	TooltipProvider,
 	TooltipRoot,
 	TooltipTrigger,
 } from 'reka-ui';
@@ -19,12 +21,20 @@ defineOptions({
 	inheritAttrs: false,
 });
 
+/**
+ * Reuse the app provider so moving between tooltips skips the opening delay.
+ * Without a parent provider, add one for standalone use, such as tests and stories.
+ * Slot passes the tooltip through without adding a provider or a DOM element.
+ */
+const parentProvider = injectTooltipProviderContext(null);
+const providerComponent = parentProvider ? Slot : TooltipProvider;
+
 const attrs = useAttrs();
 
 const props = withDefaults(defineProps<N8nTooltipProps>(), {
 	asChild: false,
 	placement: 'top',
-	showAfter: 0,
+	showAfter: 700,
 	enterable: true,
 	teleported: true,
 	offset: 8,
@@ -106,10 +116,17 @@ const isControlled = computed(() => props.visible !== undefined);
 const handleOpenChange = (open: boolean) => {
 	isOpen.value = open;
 };
+
+const handleTriggerPointerMove = (event: PointerEvent) => {
+	if (parentProvider && !props.disabled && !isOpen.value && event.pointerType !== 'touch') {
+		// A sibling trigger ends pointer transit before reka checks it in the bubble phase.
+		parentProvider.isPointerInTransitRef.value = false;
+	}
+};
 </script>
 
 <template>
-	<TooltipProvider>
+	<component :is="providerComponent">
 		<TooltipRoot
 			:disabled="disabled"
 			:delay-duration="showAfter"
@@ -122,10 +139,16 @@ const handleOpenChange = (open: boolean) => {
 				as-child
 				v-bind="attrs"
 				:class="{ [$style.disabledTrigger]: disabled && !asChild }"
+				@pointermove.capture="handleTriggerPointerMove"
 			>
 				<slot />
 			</TooltipTrigger>
-			<TooltipTrigger v-else as="span" :class="{ [$style.disabledTrigger]: disabled }">
+			<TooltipTrigger
+				v-else
+				as="span"
+				:class="{ [$style.disabledTrigger]: disabled }"
+				@pointermove.capture="handleTriggerPointerMove"
+			>
 				<slot />
 			</TooltipTrigger>
 			<TooltipPortal :to="teleported ? appendTo : undefined" :disabled="!teleported">
@@ -156,7 +179,7 @@ const handleOpenChange = (open: boolean) => {
 				</TooltipContent>
 			</TooltipPortal>
 		</TooltipRoot>
-	</TooltipProvider>
+	</component>
 </template>
 
 <style lang="scss" module>
@@ -205,5 +228,9 @@ const handleOpenChange = (open: boolean) => {
 
 :global(.n8n-tooltip[data-state='closed']) {
 	animation: none;
+}
+:global(.n8n-tooltip[data-state='instant-open']) {
+	animation: none;
+	transition: none;
 }
 </style>

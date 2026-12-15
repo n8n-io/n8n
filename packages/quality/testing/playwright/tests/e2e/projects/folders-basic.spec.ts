@@ -73,7 +73,7 @@ test.describe(
 
 			// Hidden breadcrumb should be visible because not all breadcrumbs can fit in the UI
 			await n8n.breadcrumbs.getHiddenBreadcrumbs().click();
-			await expect(n8n.breadcrumbs.getActionToggleDropdown(parentFolder.id)).toBeVisible();
+			await expect(n8n.breadcrumbs.getActionDropdownItem(parentFolder.id)).toBeVisible();
 
 			await n8n.breadcrumbs.getBreadcrumb(childFolder.name).click();
 			await expect(n8n.workflows.cards.getFolder(grandChildFolder.name)).toBeVisible();
@@ -124,6 +124,8 @@ test.describe(
 			const folder = await n8n.api.projects.createFolder(projectId);
 			await n8n.navigate.toFolder(folder.id, projectId);
 			await n8n.workflows.addResource.workflow();
+			// The folder page also has a name field. Rename only after the canvas opens.
+			await n8n.canvas.waitForCanvasReady();
 			// Change name to trigger save
 			await n8n.canvas.setWorkflowName('Workflow in Folder');
 			await n8n.page.keyboard.press('Enter');

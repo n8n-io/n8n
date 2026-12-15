@@ -14,14 +14,10 @@ import {
 } from './probe';
 import {
 	CONTAINER_HOME_DIR,
-	downloadBinaryData,
 	extractBinaryIds,
 	extractEditFieldsEcho,
 	inspectStorageMigrationState,
 	parseMajorVersion,
-	readCredentialWithData,
-	readExecutionById,
-	readWorkflow,
 	requireMainContainer,
 	resolveHostUser,
 	resolveUpgradeFromImage,
@@ -80,7 +76,7 @@ test(
 					).toBe(2);
 
 					const webhook = await probe.runWebhook();
-					const seededWorkflow = await readWorkflow(probe, webhook.workflowId);
+					const seededWorkflow = await probe.readWorkflow(webhook.workflowId);
 					const webhookExecution = await probe.readExecution(webhook.workflowId);
 
 					const credentialToken = nanoid(10);
@@ -93,7 +89,7 @@ test(
 							value: `upgrade-secret-${nanoid(12)}`,
 						},
 					});
-					const seededCredential = await readCredentialWithData(probe, credential.id);
+					const seededCredential = await probe.readCredentialWithData(credential.id);
 					expect(
 						seededCredential.data.name,
 						'Expected seeded credential to decrypt before upgrade',
@@ -136,7 +132,7 @@ test(
 						'Expected ~/.n8n/config not to mark fsStorageMigrated before upgrade',
 					).not.toBe(true);
 
-					const binaryBeforeUpgrade = await downloadBinaryData(probe, writtenBinaryId);
+					const binaryBeforeUpgrade = await probe.downloadBinaryData(writtenBinaryId);
 					expect(
 						binaryBeforeUpgrade,
 						'Expected 2.x REST API to serve the seeded binary file before upgrade',
@@ -206,13 +202,13 @@ test(
 						`Expected upgraded deployment to run n8n 3.x, got "${probeOutput.versionAfter}" (image: ${targetImage})`,
 					).toBe(3);
 
-					const downloadedBinary = await downloadBinaryData(probe, probeOutput.writtenBinaryId);
+					const downloadedBinary = await probe.downloadBinaryData(probeOutput.writtenBinaryId);
 					expect(
 						downloadedBinary,
 						'Expected 3.x REST API to still read the seeded binary file after storage rename',
 					).toBe(probeOutput.binary.extracted);
 
-					const workflowAfter = await readWorkflow(probe, probeOutput.webhook.workflowId);
+					const workflowAfter = await probe.readWorkflow(probeOutput.webhook.workflowId);
 					expect(
 						workflowAfter,
 						'Expected seeded workflow to remain readable and active after upgrade',
@@ -222,7 +218,7 @@ test(
 						active: true,
 					});
 
-					const credentialAfter = await readCredentialWithData(probe, probeOutput.credential.id);
+					const credentialAfter = await probe.readCredentialWithData(probeOutput.credential.id);
 					expect(credentialAfter.id, 'Expected seeded credential id to match after upgrade').toBe(
 						probeOutput.credential.id,
 					);
@@ -239,13 +235,13 @@ test(
 						'Expected seeded credential to remain readable and decrypt after upgrade',
 					).toBe(probeOutput.credentialHeaderName);
 
-					const executionAfter = await readExecutionById(
-						probe,
+					const executionAfter = await probe.readExecutionById(
 						probeOutput.webhookExecution.executionId,
 					);
-					expect(executionAfter.id, 'Expected seeded execution id to match after upgrade').toBe(
-						probeOutput.webhookExecution.executionId,
-					);
+					expect(
+						executionAfter.executionId,
+						'Expected seeded execution id to match after upgrade',
+					).toBe(probeOutput.webhookExecution.executionId);
 					expect(
 						executionAfter.workflowId,
 						'Expected seeded execution workflowId to match after upgrade',

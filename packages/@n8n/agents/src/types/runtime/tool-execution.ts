@@ -124,6 +124,7 @@ export interface ToolBatchContext {
 	executionCounter?: AgentExecutionCounter;
 	guardrails?: GuardrailsOptions;
 	approvalContext?: ToolApprovalContext;
+	hostContext?: unknown;
 	abortSignal: AbortSignal;
 	isAborted: () => boolean;
 }
@@ -143,6 +144,7 @@ export interface ProcessToolCallParams extends ToolCallIdentity {
 	executionCounter?: AgentExecutionCounter;
 	guardrails?: GuardrailsOptions;
 	approvalContext?: ToolApprovalContext;
+	hostContext?: unknown;
 	abortSignal?: AbortSignal;
 	/** Whether this counts as a new tool-call invocation. Default `true`; `false` on resume. */
 	countToolCall?: boolean;

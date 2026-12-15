@@ -176,6 +176,36 @@ describe('Slack channel integration scenarios', () => {
 		).toEqual({ status: 200, body: { challenge: 'url-verification-challenge' } });
 	});
 
+	it('posts the access denial in the existing Slack DM without running the agent', async () => {
+		const fixtures = slackReplayFixtures({
+			mention: slackEventCallback({
+				event: {
+					type: 'message',
+					text: 'Hello',
+					channel: 'D_DM',
+					channel_type: 'im',
+					thread_ts: undefined,
+				},
+			}),
+		});
+		const ctx = await createSlackReplayContext(fixtures, {
+			settings: { messagingExperience: 'agent', onlyRespondWhenMentioned: true, chatAllowlist: [] },
+		});
+		try {
+			await ctx.sendWebhook(fixtures.mention);
+
+			expect(ctx.agentExecutor.executeForChatPublished).not.toHaveBeenCalled();
+			expect(ctx.lastPost()?.body).toMatchObject({
+				channel: 'D_DM',
+				text: 'I do not have permission to chat here, please ask your administrator to enable access',
+			});
+			expect(ctx.apiCalls.map(({ method }) => method)).not.toContain('chat.postEphemeral');
+			expect(ctx.apiCalls.map(({ method }) => method)).not.toContain('conversations.open');
+		} finally {
+			await ctx.shutdown();
+		}
+	});
+
 	it.each([undefined, true])(
 		'replies to Slack DMs with mention-only set to %s',
 		async (onlyRespondWhenMentioned) => {

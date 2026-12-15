@@ -1,3 +1,4 @@
+import type { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { Mocked } from 'vitest';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { TransactionRunner } from '@n8n/db';
@@ -33,6 +34,7 @@ import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
+import type { EventService } from '@n8n/backend-services';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
 
@@ -101,6 +103,8 @@ function makeMessageRecord(overrides: Partial<MessageRecord> = {}): MessageRecor
 
 const projectDeletion = mock<AgentProjectDeletionRepository>();
 const executionMetrics = mock<AgentExecutionMetrics>();
+const traceCollection = mock<AgentTraceCollectionService>();
+const eventService = mock<EventService>();
 projectDeletion.withWritableProject.mockImplementation(
 	async (_projectId, write, ctx = {}) => await write(ctx),
 );
@@ -178,6 +182,8 @@ describe('AgentExecutionService', () => {
 			integrationMessageContext,
 			executionMetrics,
 			goalBasedTelemetry,
+			traceCollection,
+			eventService,
 		);
 	});
 
@@ -192,6 +198,72 @@ describe('AgentExecutionService', () => {
 		);
 		return await service.finalizeExecution(executionId, params);
 	}
+
+	it.each([
+		['a finished run', undefined, 'stop', [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['a resumed run', 'resumed' as const, 'stop', [['agent-run-ended', { threadId: 'thread-1' }]]],
+		// A suspended or paused run continues later, so it has not ended.
+		['a suspended run', 'suspended' as const, 'tool-calls', []],
+		['a paused run', undefined, 'paused', []],
+	])('tells if the run of the thread ended: %s', async (_, hitlStatus, finishReason, events) => {
+		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+			thread: makeThread(),
+			created: false,
+		});
+		agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+		agentExecutionRepository.saveInContext.mockResolvedValue({
+			id: 'execution-1',
+		} as AgentExecution);
+
+		await recordExecution({
+			threadId: 'thread-1',
+			agentId: 'agent-1',
+			agentName: 'Agent',
+			projectId: 'project-1',
+			userMessage: 'Run',
+			record: makeMessageRecord({ finishReason }),
+			hitlStatus,
+		});
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
+
+	it('tells that the run ended when the execution cannot be stored', async () => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(false);
+
+		await expect(
+			service.finalizeExecution('execution-1', {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+			}),
+		).rejects.toThrow('no longer running');
+
+		expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
+	});
+
+	it.each([
+		['the sweep interrupted', true, [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['another process settled first', false, []],
+	])('tells if a run that no process runs ended, when %s', async (_, finalized, events) => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(finalized);
+
+		await service.finalizeInterruptedExecution(
+			{
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(0),
+				updatedAt: new Date(0),
+				timeline: null,
+			},
+			new Date(),
+		);
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
 
 	it('broadcasts public usage fields without changing saved totals', () => {
 		const context = {
@@ -561,26 +633,24 @@ describe('AgentExecutionService', () => {
 			);
 		});
 
-		it('keeps an execution alive until finalization and then synchronizes its title', async () => {
+		it('keeps an execution alive until finalization starts', async () => {
 			vi.useFakeTimers();
-			const titleLookupStarted = createDeferredPromise();
-			const titleLookup =
-				createDeferredPromise<Awaited<ReturnType<N8nMemoryImplementation['getThread']>>>();
+			const terminalWriteStarted = createDeferredPromise();
+			const terminalWrite = createDeferredPromise<boolean>();
 			try {
 				agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 					thread: makeThread(),
 					created: false,
-				});
-				memoryBackend.getThread.mockImplementation(async () => {
-					titleLookupStarted.resolve();
-					return await titleLookup.promise;
 				});
 				agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
 				agentExecutionRepository.saveInContext.mockResolvedValue({
 					id: 'execution-1',
 				} as AgentExecution);
 				agentExecutionRepository.touchRunning.mockResolvedValue(true);
-				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+				agentExecutionRepository.updateIfRunning.mockImplementation(async () => {
+					terminalWriteStarted.resolve();
+					return await terminalWrite.promise;
+				});
 
 				const recording = service.startExecutionRecording(
 					{
@@ -595,7 +665,6 @@ describe('AgentExecutionService', () => {
 					new Date(),
 				);
 				const { executionId } = await recording;
-				expect(memoryBackend.getThread).not.toHaveBeenCalled();
 				await vi.advanceTimersByTimeAsync(30_000);
 				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith('execution-1');
 
@@ -618,13 +687,13 @@ describe('AgentExecutionService', () => {
 					userMessage: 'Run',
 					record: makeMessageRecord(),
 				});
-				await titleLookupStarted.promise;
+				await terminalWriteStarted.promise;
 				await vi.advanceTimersByTimeAsync(30_000);
 				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledOnce();
-				titleLookup.resolve(null);
+				terminalWrite.resolve(true);
 				await finalization;
 			} finally {
-				titleLookup.resolve(null);
+				terminalWrite.resolve(true);
 				vi.useRealTimers();
 			}
 		});
@@ -1073,6 +1142,8 @@ describe('AgentExecutionService', () => {
 				integrationMessageContext,
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
+				eventService,
 			);
 
 			const record = makeMessageRecord({
@@ -1184,6 +1255,8 @@ describe('AgentExecutionService', () => {
 					integrationMessageContext,
 					executionMetrics,
 					mock<AgentGoalBasedTelemetryService>(),
+					traceCollection,
+					eventService,
 				);
 
 				const record = makeMessageRecord({
@@ -1352,10 +1425,11 @@ describe('AgentExecutionService', () => {
 			);
 		});
 
-		it('syncs a generated title from memory on later messages when the thread has no title yet', async () => {
+		it('does not copy the memory title when the execution ends', async () => {
+			// Every recorded run passes `onThreadTitle`, which stores the title while the run is live.
 			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 				thread: makeThread({ title: null }),
-				created: false,
+				created: true,
 			});
 			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
 			agentExecutionRepository.saveInContext.mockResolvedValue({
@@ -1368,78 +1442,13 @@ describe('AgentExecutionService', () => {
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			});
-			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(true);
 
 			await recordExecution({
 				threadId: 'thread-1',
 				agentId: 'agent-1',
 				agentName: 'Agent',
 				projectId: 'project-1',
-				userMessage: 'Follow up',
-				record: makeMessageRecord(),
-			});
-
-			// The repository writes only to a thread without a title, so a rename during the turn stays.
-			expect(agentExecutionThreadRepository.setGeneratedTitle).toHaveBeenCalledWith(
-				'thread-1',
-				'Workflow builder chat',
-				null,
-			);
-			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).toHaveBeenCalledWith({
-				projectId: 'project-1',
-				agentId: 'agent-1',
-				threadId: 'thread-1',
-				title: 'Workflow builder chat',
-			});
-		});
-
-		it('sends no title push from the fallback when the title was already stored during the turn', async () => {
-			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
-				thread: makeThread({ title: null }),
-				created: false,
-			});
-			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
-			agentExecutionRepository.saveInContext.mockResolvedValue({
-				id: 'execution-1',
-			} as AgentExecution);
-			memoryBackend.getThread.mockResolvedValue({
-				id: 'thread-1',
-				resourceId: 'user-1',
-				title: 'Workflow builder chat',
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			});
-			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(false);
-
-			await recordExecution({
-				threadId: 'thread-1',
-				agentId: 'agent-1',
-				agentName: 'Agent',
-				projectId: 'project-1',
-				userMessage: 'Follow up',
-				record: makeMessageRecord(),
-			});
-
-			expect(agentExecutionThreadRepository.setGeneratedTitle).toHaveBeenCalled();
-			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).not.toHaveBeenCalled();
-		});
-
-		it('does not sync title from memory when the thread already has a title', async () => {
-			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
-				thread: makeThread({ title: 'Existing title' }),
-				created: false,
-			});
-			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
-			agentExecutionRepository.saveInContext.mockResolvedValue({
-				id: 'execution-1',
-			} as AgentExecution);
-
-			await recordExecution({
-				threadId: 'thread-1',
-				agentId: 'agent-1',
-				agentName: 'Agent',
-				projectId: 'project-1',
-				userMessage: 'Follow up',
+				userMessage: 'Hello',
 				record: makeMessageRecord(),
 			});
 
@@ -1701,6 +1710,48 @@ describe('AgentExecutionService', () => {
 				suspendPayload: { type: 'approval', toolName: 'send_channel_message' },
 			},
 		];
+
+		describe('trace collection', () => {
+			const params: RecordMessageParams = {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+				telemetry: {
+					userId: 'user-1',
+					runType: 'test',
+					configuration: mock<NonNullable<RecordMessageParams['telemetry']>['configuration']>(),
+				},
+			};
+
+			it('hands the stored turn to trace collection', async () => {
+				await service.finalizeExecution('execution-1', params);
+
+				expect(traceCollection.collectTurn).toHaveBeenCalledWith({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					executionId: 'execution-1',
+					userId: 'user-1',
+				});
+			});
+
+			it('does not wait for the trace to be sent', async () => {
+				traceCollection.collectTurn.mockReturnValueOnce(new Promise(() => {}));
+
+				await expect(service.finalizeExecution('execution-1', params)).resolves.toBe('execution-1');
+			});
+
+			it('does not collect a turn that failed to store', async () => {
+				agentExecutionRepository.updateIfRunning.mockRejectedValue(new Error('db down'));
+
+				await expect(service.finalizeExecution('execution-1', params)).rejects.toThrow('db down');
+
+				expect(traceCollection.collectTurn).not.toHaveBeenCalled();
+			});
+		});
 
 		describe('metrics', () => {
 			const params: RecordMessageParams = {
@@ -1998,6 +2049,8 @@ describe('AgentExecutionService', () => {
 				integrationMessageContext,
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
+				eventService,
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -2121,10 +2174,16 @@ describe('AgentExecutionService', () => {
 			);
 			agentExecutionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 				new Map([
-					[recoveredThread.id, 'success'],
-					[cleanThread.id, 'success'],
-					[runningThread.id, 'running'],
-					[errorThread.id, 'error'],
+					[recoveredThread.id, { status: 'success', timeline: null }],
+					[cleanThread.id, { status: 'success', timeline: null }],
+					[
+						runningThread.id,
+						{
+							status: 'running',
+							timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 1 }],
+						},
+					],
+					[errorThread.id, { status: 'error', timeline: null }],
 				]),
 			);
 
@@ -2141,12 +2200,14 @@ describe('AgentExecutionService', () => {
 					id: cleanThread.id,
 					failureSummary: null,
 					status: 'succeeded',
+					latestActivity: null,
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({
 					id: runningThread.id,
 					failureSummary: null,
 					status: 'running',
+					latestActivity: { type: 'reasoning' },
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({ id: emptyThread.id, failureSummary: null, status: null }),
@@ -2158,6 +2219,49 @@ describe('AgentExecutionService', () => {
 				}),
 			]);
 		});
+
+		it.each([
+			{ previewOnly: false, latestActivity: { type: 'reasoning' } },
+			{ previewOnly: true, latestActivity: null },
+		])(
+			'loads running timelines only for full lists (previewOnly: $previewOnly)',
+			async ({ previewOnly, latestActivity }) => {
+				const runningThread = makeThread({ id: 'thread-running' });
+				agentExecutionThreadRepository.findByProjectIdPaginated.mockResolvedValue({
+					threads: [runningThread],
+					nextCursor: null,
+				});
+				agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFirstSourceByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFailureSummariesByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findLatestStatusesByThreadIds.mockImplementation(
+					async (_threadIds, { includeTimeline = true } = {}) =>
+						new Map([
+							[
+								runningThread.id,
+								{
+									status: 'running',
+									timeline: includeTimeline
+										? [{ type: 'reasoning', content: 'Thinking', timestamp: 1 }]
+										: null,
+								},
+							],
+						]),
+				);
+
+				const result = await service.getThreads('project-1', 'agent-1', 'user-1', 20, undefined, {
+					previewOnly,
+				});
+
+				expect(agentExecutionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+					[runningThread.id],
+					{ includeTimeline: !previewOnly },
+				);
+				expect(result.threads).toEqual([
+					expect.objectContaining({ id: runningThread.id, status: 'running', latestActivity }),
+				]);
+			},
+		);
 	});
 
 	describe('findFirstMessagePreviews', () => {
@@ -2924,7 +3028,7 @@ describe('AgentExecutionService', () => {
 	});
 
 	describe('deleteThread', () => {
-		it('deletes thread memory, attachments, and the execution thread', async () => {
+		it('deletes thread memory, attachments, and the execution thread, and ends its run', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
 				refs: { attachmentBinaryDataIds: ['binary-1'], executionLogs: [] },
@@ -2945,6 +3049,8 @@ describe('AgentExecutionService', () => {
 			expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-1'], {
 				threadId: 'thread-1',
 			});
+			// A suspended run can still hold a cloud browser session. This event releases it.
+			expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
 		});
 
 		it('deletes blob-stored logs when deleting a thread', async () => {
@@ -2988,6 +3094,7 @@ describe('AgentExecutionService', () => {
 			expect(n8nMemory.getImplementation).not.toHaveBeenCalled();
 			expect(memoryBackend.deleteThread).not.toHaveBeenCalled();
 			expect(agentChatAttachmentService.deleteStoredData).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('clears the session bindings of the deleted thread after the delete', async () => {
@@ -3021,6 +3128,8 @@ describe('AgentExecutionService', () => {
 
 			expect(integrationMessageContext.findBoundThreadIds).not.toHaveBeenCalled();
 			expect(integrationMessageContext.clearSessionBindings).not.toHaveBeenCalled();
+			// The running turn still uses its session.
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('reports the deletion when the session bindings fail to clear', async () => {
@@ -3129,7 +3238,7 @@ describe('AgentExecutionService', () => {
 			try {
 				const execution = mock<AgentExecution>({ id: 'exec-1' });
 				service.activateExecution(
-					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{ execution, threadCreated: true, inputMessageIds: [] },
 					baseParams,
 				);
 
@@ -3152,18 +3261,18 @@ describe('AgentExecutionService', () => {
 				systemAgentRegistry.register({ agentId: 'assistant', name: 'n8n Assistant' } as never);
 
 				service.activateExecution(
-					{ execution, needsTitleSync: false, threadCreated: false, inputMessageIds: [] },
+					{ execution, threadCreated: false, inputMessageIds: [] },
 					baseParams,
 				);
 				service.activateExecution(
-					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{ execution, threadCreated: true, inputMessageIds: [] },
 					{
 						...baseParams,
 						threadMetadata: { parentThreadId: 'parent-1', parentAgentId: 'agent-0' },
 					},
 				);
 				service.activateExecution(
-					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{ execution, threadCreated: true, inputMessageIds: [] },
 					{ ...baseParams, agentId: 'assistant' },
 				);
 

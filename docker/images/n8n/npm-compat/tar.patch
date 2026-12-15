@@ -1,0 +1,177 @@
+--- a/lib/utils/tar.js
++++ b/lib/utils/tar.js
+@@ -55,6 +55,7 @@
+
+   // reads contents of tarball
+-  const stream = tar.t({
+-    onentry (entry) {
++  await tar.list({
++    input: tarball,
++    onEntry (entry) {
+       totalEntries++
+       totalEntrySize += entry.size
+@@ -71,5 +72,4 @@
+     },
+   })
+-  stream.end(tarball)
+
+   const integrity = ssri.fromData(tarball, {
+--- a/lib/commands/stage/download.js
++++ b/lib/commands/stage/download.js
+@@ -45,24 +45,10 @@
+
+   async #readManifestFromTarball (tarballData) {
+-    let manifestJson
+-    const stream = tar.t({
+-      onentry (entry) {
+-        if (entry.path === 'package/package.json') {
+-          const chunks = []
+-          entry.on('data', c => chunks.push(c))
+-          entry.on('end', () => {
+-            manifestJson = JSON.parse(Buffer.concat(chunks).toString())
+-          })
+-        } else {
+-          entry.resume()
+-        }
+-      },
+-    })
+-    // node-tar uses Minipass which processes synchronously on .end()
+-    stream.end(tarballData)
+-    if (!manifestJson) {
+-      throw new Error('Could not read package.json from tarball')
++    for await (const entry of tar.entries(tarballData)) {
++      if (entry.path === 'package/package.json') {
++        return JSON.parse(await entry.text())
++      }
+     }
+-    return manifestJson
++    throw new Error('Could not read package.json from tarball')
+   }
+ }
+--- a/node_modules/pacote/lib/fetcher.js
++++ b/node_modules/pacote/lib/fetcher.js
+@@ -382,26 +382,20 @@
+   }
+
+-  #extract (dest, tarball) {
+-    const extractor = tar.x(this.#tarxOptions({ cwd: dest }))
+-    const p = new Promise((resolve, reject) => {
+-      extractor.on('end', () => {
+-        resolve({
+-          resolved: this.resolved,
+-          integrity: this.integrity && String(this.integrity),
+-          from: this.from,
+-        })
++  async #extract (dest, tarball) {
++    // tar can stop at the end marker. Drain the source so integrity checks finish.
++    const { PassThrough } = require('node:stream')
++    const { pipeline, finished } = require('node:stream/promises')
++    await pipeline(tarball, new PassThrough(), async source => {
++      await tar.extract({
++        ...this.#tarxOptions({ cwd: dest }),
++        input: source.iterator({ destroyOnReturn: false }),
+       })
+-
+-      extractor.on('error', er => {
+-        log.warn('tar', er.message)
+-        log.silly('tar', er)
+-        reject(er)
+-      })
+-
+-      tarball.on('error', er => reject(er))
++      await finished(source.resume())
+     })
+-
+-    tarball.pipe(extractor)
+-    return p
++    return {
++      resolved: this.resolved,
++      integrity: this.integrity && String(this.integrity),
++      from: this.from,
++    }
+   }
+
+@@ -423,5 +417,4 @@
+     return {
+       cwd,
+-      noChmod: true,
+       noMtime: true,
+       filter: (name, entry) => {
+--- a/node_modules/pacote/lib/dir.js
++++ b/node_modules/pacote/lib/dir.js
+@@ -79,5 +79,5 @@
+         return packlist(this.tree, { path: this.resolved, prefix, workspaces })
+       })
+-      .then(files => tar.c(tarCreateOptions(this.package), files)
++      .then(files => require('node:stream').Readable.fromWeb(tar.create(tarCreateOptions(this.package), files))
+         .on('error', er => stream.emit('error', er)).pipe(stream))
+       .catch(er => stream.emit('error', er))
+--- a/node_modules/pacote/lib/util/tar-create-options.js
++++ b/node_modules/pacote/lib/util/tar-create-options.js
+@@ -6,4 +6,5 @@
+   portable: true,
+   gzip: {
++    portable: true,
+     // forcing the level to 9 seems to avoid some
+     // platform specific optimizations that cause
+--- a/node_modules/libnpmdiff/lib/tarball.js
++++ b/node_modules/libnpmdiff/lib/tarball.js
+@@ -16,5 +16,5 @@
+     )
+     .then(files =>
+-      tar.c(tarCreateOptions(manifest), files).concat()
++      require('node:stream/consumers').buffer(tar.create(tarCreateOptions(manifest), files))
+     )
+
+--- a/node_modules/libnpmdiff/lib/untar.js
++++ b/node_modules/libnpmdiff/lib/untar.js
+@@ -9,6 +9,8 @@
+ // filterFiles, item, prefix and opts are read-only options
+ const untar = ({ files, refs }, { filterFiles, item, prefix }) => {
+-  tar.list({
+-    filter: (path, entry) => {
++  tar.listSync({
++    input: item,
++    onEntry: entry => {
++      const path = entry.path
+       const fileMatch = () =>
+         (!filterFiles.length ||
+@@ -38,5 +40,5 @@
+         let content
+         try {
+-          content = entry.concat()
++          content = Buffer.from(entry.bytes())
+         } catch (e) {
+           /* istanbul ignore next */
+@@ -55,8 +57,4 @@
+     },
+   })
+-    .on('error', /* istanbul ignore next */ e => {
+-      throw e
+-    })
+-    .end(item)
+ }
+
+--- a/node_modules/node-gyp/lib/install.js
++++ b/node_modules/node-gyp/lib/install.js
+@@ -232,10 +232,14 @@
+                 log.verbose('content checksum', filename, checksum)
+               }),
+-              tar.extract({
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
++              async source => {
++                await tar.extract({
++                  input: source.iterator({ destroyOnReturn: false }),
++                  strip: 1,
++                  cwd: tarExtractDir,
++                  filter: isValid,
++                  onwarn
++                })
++                await require('node:stream/promises').finished(source.resume())
++              }
+             )
+           } catch (err) {

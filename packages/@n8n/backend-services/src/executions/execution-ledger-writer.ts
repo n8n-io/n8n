@@ -4,7 +4,8 @@ import type { WorkflowExecuteMode, WorkflowExecutionSource } from 'n8n-workflow'
 type RunFacts = {
 	executionId: string;
 	workflowId: string;
-	workflowName: string;
+	/** Unset for an inline sub-workflow whose JSON has no name. The writer stores an empty name. */
+	workflowName?: string;
 	mode: WorkflowExecuteMode;
 	/** Unset for a regular run. The writer stores `none`. */
 	source?: WorkflowExecutionSource;
@@ -43,6 +44,9 @@ export type ExecutionLedgerBacklogStats = {
 	oldestOccurredAt: Date | null;
 };
 
+/** Parked rows per fold step, with 0 for each registered step and `_unreadable`. */
+export type ExecutionLedgerParkedRowCounts = Record<string, number>;
+
 /** Implemented by the `execution-ledger` module. Core code calls `ExecutionLedger` instead. */
 export interface ExecutionLedgerWriter {
 	writeStarted(
@@ -55,4 +59,5 @@ export interface ExecutionLedgerWriter {
 	): Promise<ExecutionLedgerWriteResult>;
 	/** For monitoring. The writer owns the table, so it also reads its backlog. */
 	getBacklogStats(): Promise<ExecutionLedgerBacklogStats>;
+	getParkedRowCounts(): Promise<ExecutionLedgerParkedRowCounts>;
 }

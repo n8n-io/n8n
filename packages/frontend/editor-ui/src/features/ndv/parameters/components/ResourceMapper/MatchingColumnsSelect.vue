@@ -9,7 +9,8 @@ import { computed, reactive, watch } from 'vue';
 import { i18n as locale } from '@n8n/i18n';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
 import ParameterOptions from '../ParameterOptions.vue';
-import { N8nInputLabel, N8nNotice, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nInputLabel, N8nNotice, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 interface Props {
 	parameter: INodeProperties;
 	initialValue: string[];

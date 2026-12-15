@@ -33,4 +33,19 @@ export class Lease extends WithTimestamps {
 
 	@DateTimeColumn({ nullable: true })
 	revokedAt: Date | null;
+
+	@DateTimeColumn({ nullable: true })
+	removedAt: Date | null;
+
+	@Column({ type: 'int', default: 0 })
+	failedStartAttempts: number;
+
+	@DateTimeColumn({ nullable: true })
+	nextStartAttemptAt: Date | null;
+
+	@Column({ type: 'varchar', length: 2048, nullable: true })
+	lastError: string | null;
+
+	@DateTimeColumn({ nullable: true })
+	lastErrorAt: Date | null;
 }

@@ -142,6 +142,7 @@ beforeAll(async () => {
 	Container.get(EngineDataPlaneProxyService).registerProvider({
 		startExecution,
 		getExecution: vi.fn(),
+		getExecutionProgress: vi.fn(),
 		searchExecutions: vi.fn(),
 		findLatestExecution: vi.fn(),
 		cancelExecution: vi.fn(),
@@ -363,5 +364,28 @@ describe('waiting for the end of an engine v2 run', () => {
 			message: expect.objectContaining({ type: 'executionFinished' }),
 			pushRef: 'push-1',
 		});
+	});
+
+	test.each([
+		['a request', { awaitsRequest: true }],
+		[
+			'a deadline after the timeout',
+			{ awaitsRequest: false, lastDeadline: '2026-10-29T11:00:00.000Z' },
+		],
+	])('runs a run that waits for %s, and resolves as paused', async (_name, wait) => {
+		startExecution.mockImplementation(async (request: StartExecutionRequest) => {
+			const { executionId, workflowId } = request;
+			const [started] = runEvents(executionId, workflowId, 'set-id');
+			await lifecycleEventSender.send(
+				[started, { type: 'execution:waiting', executionId, workflowId, at, ...wait }],
+				new AbortController().signal,
+			);
+			return { executionId };
+		});
+
+		const { executionId, outcome } = await runAndWait();
+
+		expect(outcome).toEqual({ kind: 'paused' });
+		expect(Container.get(EngineV2LifecycleSubscriptions).hasListener(executionId)).toBe(false);
 	});
 });

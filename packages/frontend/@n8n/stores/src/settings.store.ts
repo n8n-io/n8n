@@ -148,6 +148,17 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		() => isModuleActive('agents') && moduleSettings.value.agents?.enabled !== false,
 	);
 	const isAppsEnabled = computed(() => isModuleActive('apps'));
+	/**
+	 * Skills are on while agents, n8n Assistant or instance MCP access is on, and the agents
+	 * module is active. The backend `SkillsGate` uses the same rule.
+	 */
+	const isSkillsEnabled = computed(
+		() =>
+			isModuleActive('agents') &&
+			(moduleSettings.value.agents?.enabled === true ||
+				moduleSettings.value['instance-ai']?.enabled === true ||
+				moduleSettings.value.mcp?.mcpAccessEnabled === true),
+	);
 
 	/**
 	 * Checks whether an agents-module sub-feature token (listed in
@@ -178,6 +189,9 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	);
 
 	const isAiGatewayEnabled = computed(() => settings.value.aiGateway?.enabled ?? false);
+
+	// Gate every service accounts entry in the UI on this value.
+	const isServiceAccountsEnabled = computed(() => settings.value.serviceAccounts?.enabled ?? false);
 
 	const isAiGatewayCloudUbbEnabled = computed(
 		() => settings.value.aiGateway?.cloudUbbEnabled ?? false,
@@ -585,6 +599,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		aiCreditsQuota,
 		isAiDataSharingEnabled,
 		isAiGatewayEnabled,
+		isServiceAccountsEnabled,
 		isAiGatewayCloudUbbEnabled,
 		isAiAssistantCloudUbbEnabled,
 		aiGatewayBudget,
@@ -608,6 +623,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		isModuleActive,
 		isAgentsEnabled,
 		isAppsEnabled,
+		isSkillsEnabled,
 		isAgentModuleActive,
 		isDataTableFeatureEnabled,
 		isEngineV2Enabled,

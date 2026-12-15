@@ -1,18 +1,28 @@
-import type { WorkflowsConfig } from '@n8n/config';
+import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
+import type { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import {
 	type IExecutionResponse,
 	type Project,
 	type SharedWorkflow,
 	WorkflowEntity,
 } from '@n8n/db';
-import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { INode, IRun, IWorkflowExecutionDataProcess } from 'n8n-workflow';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import type {
+	IExecuteResponsePromiseData,
+	INode,
+	IRun,
+	IWorkflowExecutionDataProcess,
+} from 'n8n-workflow';
+import type { BinaryDataService } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import type { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
+import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import type { WorkflowRunner } from '@/workflow-runner';
 
 import type { CallableWorkflowLoader } from '../callable-workflow-loader.service';
@@ -114,7 +124,7 @@ function startExecution(ctx: ReturnType<typeof setup>, executionId = 'exec-1') {
 
 const WAIT = { waitMs: 60_000 };
 
-function setup({ maxRuns = 20 } = {}) {
+function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const loader = mock<CallableWorkflowLoader>();
 	const policyChecker = mock<SubworkflowPolicyChecker>();
 	policyChecker.isCallableByProject.mockResolvedValue(true);
@@ -122,6 +132,11 @@ function setup({ maxRuns = 20 } = {}) {
 	const activeExecutions = mock<ActiveExecutions>();
 	activeExecutions.has.mockReturnValue(false);
 	const executionPersistence = mock<ExecutionPersistence>();
+	const webhookResponseRelay = mock<WebhookResponseRelay>();
+	webhookResponseRelay.restoreOffloadedBody.mockImplementation(async (response) => response);
+	const binaryDataService = mock<BinaryDataService>();
+	const binaryDataAccessService = mock<BinaryDataAccessService>();
+	binaryDataAccessService.assertIsAllowed.mockResolvedValue(undefined);
 	const runner = new CallableWorkflowRunner(
 		loader,
 		policyChecker,
@@ -129,8 +144,22 @@ function setup({ maxRuns = 20 } = {}) {
 		activeExecutions,
 		executionPersistence,
 		mock<WorkflowsConfig>({ callableMaxConcurrentRuns: maxRuns }),
+		mock<GlobalConfig>({ generic: { timezone } }),
+		webhookResponseRelay,
+		binaryDataService,
+		binaryDataAccessService,
 	);
-	return { runner, loader, policyChecker, workflowRunner, activeExecutions, executionPersistence };
+	return {
+		runner,
+		loader,
+		policyChecker,
+		workflowRunner,
+		activeExecutions,
+		executionPersistence,
+		webhookResponseRelay,
+		binaryDataService,
+		binaryDataAccessService,
+	};
 }
 
 describe('CallableWorkflowRunner', () => {
@@ -274,6 +303,7 @@ describe('CallableWorkflowRunner', () => {
 
 			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual({
 				callable: true,
+				trigger: 'executeWorkflow',
 				name: 'Get pipeline summary',
 				description: 'Returns the open deals.',
 				inputSchema: {
@@ -558,7 +588,7 @@ describe('CallableWorkflowRunner', () => {
 				WAIT,
 			)) as CallableWorkflowStartedRun;
 
-			expect(result).toEqual({ ...outcome, executionId: 'exec-1' });
+			expect(result).toEqual({ ...outcome, executionId: 'exec-1', trigger: 'executeWorkflow' });
 			await finished;
 		});
 
@@ -743,6 +773,515 @@ describe('CallableWorkflowRunner', () => {
 			firstDone.resolve(completedRun());
 			secondDone.resolve(completedRun());
 			await Promise.all([first, second]);
+		});
+	});
+
+	describe('other supported triggers', () => {
+		const webhookTrigger: INode = {
+			id: 'webhook',
+			name: 'Webhook',
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {},
+		};
+		const formTrigger: INode = {
+			id: 'form-trigger',
+			name: 'On form submission',
+			type: 'n8n-nodes-base.formTrigger',
+			typeVersion: 2.5,
+			position: [0, 0],
+			parameters: {
+				formFields: {
+					values: [
+						{ fieldLabel: 'Company', fieldName: 'company', fieldType: 'text' },
+						{ fieldLabel: 'Seats', fieldType: 'number' },
+					],
+				},
+			},
+		};
+		const chatTrigger: INode = {
+			id: 'chat-trigger',
+			name: 'Chat Trigger',
+			type: '@n8n/n8n-nodes-langchain.chatTrigger',
+			typeVersion: 1.4,
+			position: [0, 0],
+			parameters: {},
+		};
+		const scheduleTrigger: INode = {
+			id: 'schedule-trigger',
+			name: 'Schedule Trigger',
+			type: 'n8n-nodes-base.scheduleTrigger',
+			typeVersion: 1.3,
+			position: [0, 0],
+			parameters: {},
+		};
+
+		const MCP_TRIGGERS = { supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS };
+
+		it('checks, describes, and runs a Webhook workflow with webhook pinData', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [webhookTrigger, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			await expect(ctx.runner.check(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS)).resolves.toEqual({
+				callable: true,
+			});
+			await expect(
+				ctx.runner.describe(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS),
+			).resolves.toMatchObject({
+				callable: true,
+				inputSchema: {
+					type: 'object',
+					properties: {
+						body: { description: 'Request body data' },
+						query: { description: 'Query string parameters' },
+						headers: { description: 'HTTP headers' },
+					},
+				},
+			});
+
+			const done = startExecution(ctx);
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ body: { lead: 'Acme' }, query: { dryRun: 'true' } },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'Webhook', sourceData: null }]);
+			expect(runData.pinData).toEqual({
+				Webhook: [
+					{
+						json: {
+							headers: {},
+							params: {},
+							query: { dryRun: 'true' },
+							body: { lead: 'Acme' },
+						},
+					},
+				],
+			});
+		});
+
+		it('runs a Form Trigger workflow with flat form fields and metadata', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [formTrigger, setNode],
+				connections: {
+					'On form submission': { main: [[{ node: 'Set', type: 'main', index: 0 }]] },
+				},
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ company: 'Acme', Seats: 10 },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'On form submission', sourceData: null }]);
+			expect(runData.pinData).toEqual({
+				'On form submission': [
+					{
+						json: {
+							submittedAt: expect.any(String),
+							formMode: 'mcp',
+							company: 'Acme',
+							Seats: 10,
+						},
+					},
+				],
+			});
+		});
+
+		it('runs a Chat Trigger workflow with sendMessage payload', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [chatTrigger, setNode],
+				connections: { 'Chat Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ chatInput: 'Summarize Q4', sessionId: 'sess-1' },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'Chat Trigger', sourceData: null }]);
+			expect(runData.pinData).toEqual({
+				'Chat Trigger': [
+					{
+						json: {
+							sessionId: 'sess-1',
+							action: 'sendMessage',
+							chatInput: 'Summarize Q4',
+						},
+					},
+				],
+			});
+		});
+
+		it('describes and runs a Schedule Trigger workflow with empty input schema and instance timezone fallback', async () => {
+			const ctx = setup({ timezone: 'Asia/Tokyo' });
+			const workflow = makeWorkflow({
+				nodes: [scheduleTrigger, setNode],
+				connections: { 'Schedule Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			await expect(
+				ctx.runner.describe(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS),
+			).resolves.toMatchObject({
+				callable: true,
+				inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+			});
+
+			const done = startExecution(ctx);
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'Schedule Trigger', sourceData: null }]);
+			expect(runData.pinData?.['Schedule Trigger']?.[0]?.json).toMatchObject({
+				timestamp: expect.any(String),
+				Timezone: expect.stringMatching(/^Asia\/Tokyo \(UTC\+09:00\)$/),
+			});
+		});
+
+		it('captures Respond to Webhook response via responsePromise and ignores empty sentinels', async () => {
+			const ctx = setup();
+			const respondWebhookTrigger: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'responseNode' },
+			};
+			const workflow = makeWorkflow({
+				nodes: [respondWebhookTrigger, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			const done = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve({
+						body: { custom: 'response' },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-1';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-1');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-1' ? await done.promise : undefined,
+			);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ body: 'hello' },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({
+				status: 'success',
+				output: [{ custom: 'response' }],
+			});
+
+			// When execution ends without a response node sending data, fall back to last node items.
+			const done2 = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve(
+						EXECUTION_ENDED_WITHOUT_RESPONSE,
+					);
+					return 'exec-2';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-2');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-2' ? await done2.promise : undefined,
+			);
+
+			const pending2 = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+			done2.resolve(completedRun());
+
+			await expect(pending2).resolves.toMatchObject({
+				status: 'success',
+				output: [{ deals: 3 }, { deals: 4 }],
+			});
+		});
+
+		describe('Respond to Webhook bodies', () => {
+			const respondWebhookTrigger: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'responseNode' },
+			};
+
+			async function runWithResponse(
+				ctx: ReturnType<typeof setup>,
+				response: IExecuteResponsePromiseData,
+			) {
+				ctx.loader.loadWorkflow.mockResolvedValue(
+					makeWorkflow({
+						nodes: [respondWebhookTrigger, setNode],
+						connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+					}),
+				);
+				const done = createDeferredPromise<IRun | undefined>();
+				ctx.workflowRunner.run.mockImplementationOnce(
+					async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+						(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve(response);
+						return 'exec-binary';
+					},
+				);
+				ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-binary');
+				ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+					id === 'exec-binary' ? await done.promise : undefined,
+				);
+				const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+				done.resolve(completedRun());
+				return await pending;
+			}
+
+			it('returns an in-memory binary body as base64 with its content type', async () => {
+				const ctx = setup();
+				const result = await runWithResponse(ctx, {
+					body: Buffer.from('%PDF'),
+					headers: { 'content-type': 'application/pdf' },
+				});
+
+				expect(result).toMatchObject({
+					status: 'success',
+					output: [{ data: Buffer.from('%PDF').toString('base64'), mimeType: 'application/pdf' }],
+				});
+			});
+
+			it('reads a binary body in external storage instead of returning its storage id', async () => {
+				const ctx = setup();
+				ctx.binaryDataService.getAsBuffer.mockResolvedValue(Buffer.from('a,b\n1,2'));
+				const result = await runWithResponse(ctx, {
+					body: {
+						binaryData: { id: 'filesystem-v2:abc', mimeType: 'text/csv', data: 'filesystem-v2' },
+					},
+					headers: {},
+				});
+
+				const [checkedId, checkedWorkflowId] =
+					ctx.binaryDataAccessService.assertIsAllowed.mock.calls[0];
+				expect(checkedId).toBe('filesystem-v2:abc');
+				expect(checkedWorkflowId).toEqual(expect.any(String));
+				expect(ctx.binaryDataService.getAsBuffer).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'filesystem-v2:abc', mimeType: 'text/csv' }),
+				);
+				expect(result).toMatchObject({ status: 'success', output: ['a,b\n1,2'] });
+			});
+
+			it('does not read a stored binary file that the workflow may not access', async () => {
+				const ctx = setup();
+				ctx.binaryDataAccessService.assertIsAllowed.mockRejectedValue(
+					new Error('This binary data is not available to the current workflow.'),
+				);
+				const result = await runWithResponse(ctx, {
+					body: { binaryData: { id: 'filesystem-v2:other', mimeType: 'text/csv', data: '' } },
+					headers: {},
+				});
+
+				expect(ctx.binaryDataService.getAsBuffer).not.toHaveBeenCalled();
+				expect(result).toMatchObject({
+					status: 'error',
+					error: { message: 'This binary data is not available to the current workflow.' },
+				});
+			});
+
+			it('restores an offloaded body and reclaims its storage', async () => {
+				const ctx = setup();
+				const offloaded: IExecuteResponsePromiseData = {
+					body: { offloaded: true },
+					headers: {},
+				};
+				ctx.webhookResponseRelay.restoreOffloadedBody.mockImplementation(async (response) => {
+					(response as IExecuteResponsePromiseData).body = { big: 'payload' };
+					return response;
+				});
+				const result = await runWithResponse(ctx, offloaded);
+
+				expect(ctx.webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(offloaded, {
+					reclaim: true,
+					context: expect.objectContaining({ workflowId: expect.any(String) }),
+				});
+				expect(result).toMatchObject({ status: 'success', output: [{ big: 'payload' }] });
+			});
+
+			it('reclaims an offloaded body when it arrives, also when the run still runs', async () => {
+				const ctx = setup();
+				ctx.loader.loadWorkflow.mockResolvedValue(
+					makeWorkflow({
+						nodes: [respondWebhookTrigger, setNode],
+						connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+					}),
+				);
+				const offloaded: IExecuteResponsePromiseData = { body: { offloaded: true }, headers: {} };
+				const never = createDeferredPromise<IRun | undefined>();
+				ctx.workflowRunner.run.mockImplementationOnce(
+					async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+						(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve(offloaded);
+						return 'exec-slow';
+					},
+				);
+				ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-slow');
+				ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+					id === 'exec-slow' ? await never.promise : undefined,
+				);
+
+				const result = await ctx.runner.run(
+					PROJECT_ID,
+					WORKFLOW_ID,
+					{},
+					{ waitMs: 10, ...MCP_TRIGGERS },
+				);
+
+				expect(result).toMatchObject({ status: 'running' });
+				expect(ctx.webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(offloaded, {
+					reclaim: true,
+					context: expect.objectContaining({ workflowId: expect.any(String) }),
+				});
+				never.resolve(undefined);
+			});
+
+			it('reports an error when the offloaded body cannot be read', async () => {
+				const ctx = setup();
+				ctx.webhookResponseRelay.restoreOffloadedBody.mockRejectedValue(
+					new Error('The stored webhook response body could not be read'),
+				);
+				const result = await runWithResponse(ctx, { body: { offloaded: true }, headers: {} });
+
+				expect(result).toMatchObject({
+					status: 'error',
+					error: { message: 'The stored webhook response body could not be read' },
+				});
+			});
+		});
+
+		it('returns the body that Respond to Webhook sends for a Form Trigger in responseNode mode', async () => {
+			const ctx = setup();
+			const formResponseNode: INode = {
+				...formTrigger,
+				parameters: { ...formTrigger.parameters, responseMode: 'responseNode' },
+			};
+			ctx.loader.loadWorkflow.mockResolvedValue(
+				makeWorkflow({
+					nodes: [formResponseNode, setNode],
+					connections: {
+						'On form submission': { main: [[{ node: 'Set', type: 'main', index: 0 }]] },
+					},
+				}),
+			);
+			const done = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					expect(responsePromise).toBeDefined();
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve({
+						body: { ticket: 'T-1' },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-form';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-form');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-form' ? await done.promise : undefined,
+			);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ company: 'Acme Corp' },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({
+				status: 'success',
+				output: [{ ticket: 'T-1' }],
+			});
+		});
+
+		it('applies Webhook responseData settings on completion', async () => {
+			const ctx = setup();
+			const firstEntryWebhook: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'lastNode', responseData: 'firstEntryJson' },
+			};
+			const workflow = makeWorkflow({
+				nodes: [firstEntryWebhook, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			const done = startExecution(ctx);
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({
+				status: 'success',
+				output: [{ deals: 3 }],
+			});
+		});
+
+		it('rejects Chat Trigger calls without chatInput and refuses Chat Trigger reaching Respond to Chat', async () => {
+			const ctx = setup();
+			const chatWorkflow = makeWorkflow({
+				nodes: [chatTrigger, setNode],
+				connections: { 'Chat Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(chatWorkflow);
+
+			await expect(
+				ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS }),
+			).resolves.toMatchObject({ status: 'invalid_input' });
+
+			const respondToChat: INode = {
+				id: 'respond-chat',
+				name: 'Respond to Chat',
+				type: '@n8n/n8n-nodes-langchain.chat',
+				typeVersion: 1.3,
+				position: [200, 0],
+				parameters: {},
+			};
+			ctx.loader.loadWorkflow.mockResolvedValue(
+				makeWorkflow({
+					nodes: [chatTrigger, respondToChat],
+					connections: {
+						'Chat Trigger': { main: [[{ node: 'Respond to Chat', type: 'main', index: 0 }]] },
+					},
+				}),
+			);
+			await expect(ctx.runner.check(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS)).resolves.toEqual({
+				callable: false,
+				reason: 'incompatible_nodes',
+			});
 		});
 	});
 });

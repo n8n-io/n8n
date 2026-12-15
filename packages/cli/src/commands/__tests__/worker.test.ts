@@ -44,6 +44,7 @@ import { WorkerServer } from '@/scaling/worker-server';
 import { WorkerStatusService } from '@/scaling/worker-status.service.ee';
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import { ShutdownService } from '@/shutdown/shutdown.service';
+import type { PolicyCleared } from '@n8n/decorators';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
 
 import { Worker } from '../worker';
@@ -233,6 +234,28 @@ describe('Worker', () => {
 			);
 		});
 
+		it('should initialize the event bus and send worker.started after the modules initialize', async () => {
+			const send = Container.get(MessageEventBus).send as Mock;
+			const worker = createWorkerForInit();
+
+			await worker.init();
+
+			// @ts-expect-error - Accessing protected property for testing
+			const initModules = worker.moduleRegistry.initModules as Mock;
+			const initEventBus = worker.initEventBus as Mock;
+			const workerStartedCall = send.mock.calls.findIndex(
+				([msg]) => (msg as { eventName?: string }).eventName === 'n8n.worker.started',
+			);
+			expect(initEventBus).toHaveBeenCalledTimes(1);
+			expect(initModules.mock.invocationCallOrder[0]).toBeLessThan(
+				initEventBus.mock.invocationCallOrder[0],
+			);
+			expect(workerStartedCall).toBeGreaterThanOrEqual(0);
+			expect(initEventBus.mock.invocationCallOrder[0]).toBeLessThan(
+				send.mock.invocationCallOrder[workerStartedCall],
+			);
+		});
+
 		it.each([
 			{ envValue: '45', expected: 45, case: 'the parsed value' },
 			{ envValue: 'not-a-number', expected: 20, case: 'the queue default when unparseable' },
@@ -262,7 +285,7 @@ describe('Worker', () => {
 			// Execute Workflow are tracked in `ActiveExecutions`, not as Bull
 			// jobs; use a real instance with one in-flight execution.
 			const executionPersistence = mock<ExecutionPersistence>();
-			executionPersistence.create.mockResolvedValue('test');
+			executionPersistence.createForAdmittedRun.mockResolvedValue('test');
 			const realActiveExecutions = new ActiveExecutions(
 				mock<Logger>(),
 				mock<ExecutionRepository>(),
@@ -279,7 +302,10 @@ describe('Worker', () => {
 
 			Container.set(ActiveExecutions, realActiveExecutions);
 
-			const executionId = await realActiveExecutions.add(mock<IWorkflowExecutionDataProcess>());
+			const executionId = await realActiveExecutions.addNewRun(
+				mock<IWorkflowExecutionDataProcess>(),
+				mock<PolicyCleared<'executionAdmission'>>(),
+			);
 
 			const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 

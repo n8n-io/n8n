@@ -13,6 +13,7 @@ import type { AgentBackgroundJobService } from '../background/agent-background-j
 import { PARENT_TASK_CANCELLED_REASON } from '../background/sub-agent-background-state';
 import { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentExecution } from '../entities/agent-execution.entity';
@@ -76,6 +77,8 @@ function makeService(isMultiMain = true) {
 	const steering = mock<AgentMessageSteeringService>();
 	const backgroundJobs = mock<AgentBackgroundJobService>();
 	const systemAgents = new SystemAgentRegistry();
+	const liveness = mock<AgentExecutionLiveness>();
+	liveness.isSingleProcess.mockReturnValue(!isMultiMain);
 	const service = new AgentChatExecutionService(
 		Container.get(LockService),
 		repository,
@@ -87,8 +90,11 @@ function makeService(isMultiMain = true) {
 		steering,
 		backgroundJobs,
 		systemAgents,
+		liveness,
 	);
 	executionService.findThreadById.mockResolvedValue(thread);
+	// The running test execution is fresh, so a conditional stop leaves it running.
+	executionService.finalizeCancelledExecution.mockResolvedValue(false);
 	repository.findOneBy.mockImplementation(async (where) =>
 		!Array.isArray(where) && where.id === running.id && where.threadId === running.threadId
 			? running
@@ -108,6 +114,7 @@ function makeService(isMultiMain = true) {
 		updates,
 		steering,
 		backgroundJobs,
+		liveness,
 	};
 }
 
@@ -279,6 +286,7 @@ it('relays Stop to the owning main and leaves other and later executions running
 	const other = new AbortController();
 	mainA.service.register(context, controller);
 	mainA.service.register({ ...context, threadId: 'thread-2', executionId: 'execution-2' }, other);
+	// The owning main stops the run, so the request reports a cancel in flight.
 	expect(await mainB.service.requestCancel(context)).toBe(true);
 	expect(mainB.backgroundJobs.cancelForParent).toHaveBeenCalledWith(
 		'agent-1',
@@ -304,6 +312,47 @@ it('relays Stop to the owning main and leaves other and later executions running
 	mainA.service.register({ ...context, executionId: 'execution-3' }, next);
 	await mainA.service.onCancelExecution(context);
 	expect(next.signal.aborted).toBe(false);
+});
+
+describe('Stop of a running execution that no process in reach owns', () => {
+	it('stops it at once in a single process', async () => {
+		const { service, executionService, liveness } = makeService(false);
+		liveness.abandonedBefore.mockReturnValue(new Date('2026-01-01T00:00:00.000Z'));
+		executionService.finalizeCancelledExecution.mockResolvedValue(true);
+
+		expect(await service.requestCancel(context)).toBe(true);
+		expect(executionService.finalizeCancelledExecution).toHaveBeenCalledExactlyOnceWith(
+			running,
+			undefined,
+		);
+	});
+
+	it('stops it only after it missed its heartbeats when other processes can own it', async () => {
+		const { service, executionService, liveness } = makeService(true);
+		const staleBefore = new Date('2026-01-01T00:00:00.000Z');
+		liveness.abandonedBefore.mockReturnValue(staleBefore);
+		executionService.finalizeCancelledExecution.mockResolvedValue(true);
+
+		expect(await service.requestCancel(context)).toBe(true);
+		expect(executionService.finalizeCancelledExecution).toHaveBeenCalledExactlyOnceWith(
+			running,
+			staleBefore,
+		);
+	});
+
+	it('reports no cancel when it neither relays Stop nor stops a live execution', async () => {
+		const { service, executionService, liveness, publisher } = makeService(false);
+		liveness.isSingleProcess.mockReturnValue(false);
+		const staleBefore = new Date('2026-01-01T00:00:00.000Z');
+		liveness.abandonedBefore.mockReturnValue(staleBefore);
+
+		expect(await service.requestCancel(context)).toBe(false);
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
+		expect(executionService.finalizeCancelledExecution).toHaveBeenCalledExactlyOnceWith(
+			running,
+			staleBefore,
+		);
+	});
 });
 
 it('keeps pubsub wire compatibility with a main still on the old productionN8nChat payload', async () => {
@@ -434,6 +483,7 @@ describe.each(['foreground', 'all'] as const)('%s Stop during startup', (scope) 
 				created.resolve();
 			}
 			await startup;
+			// Stop reports a cancel both when it stops the run locally and when it relays it.
 			await expect(stopping).resolves.toBe(true);
 
 			if (scope === 'foreground') {
@@ -600,6 +650,7 @@ describe('cancel access for a task thread', () => {
 	it('keeps the own cancel rule of n8n Chat, which does not check the task', async () => {
 		const { service, executionService, repository } = makeService(false);
 		executionService.findThreadById.mockResolvedValue(taskThread);
+		executionService.finalizeCancelledExecution.mockResolvedValue(true);
 		repository.findOneBy.mockResolvedValue({ ...running, source: 'n8n_chat_production' });
 
 		await expect(service.requestCancel({ ...context, surface: 'n8n-chat' })).resolves.toBe(true);

@@ -4,9 +4,10 @@ name: 'Security: Base Image Refresh'
 # images, and opens the pin PRs. See .github/scripts/docker/base-image-candidates.mjs.
 
 on:
-  # Monday to Friday, so no PR or alert waits over the weekend.
+  # Monday to Friday, so no PR or alert waits over the weekend. 06:00 UTC is
+  # 07:00 in Berlin in winter (CET) and 08:00 in summer (CEST).
   schedule:
-    - cron: '0 2 * * 1-5'
+    - cron: '0 6 * * 1-5'
   # Master published our own images, so the next pin PR of a chain is due.
   workflow_run:
     workflows: ['Build: Base Image', 'Build: Node PC Image']
@@ -74,7 +75,7 @@ jobs:
         with:
           cosign-release: v3.1.4
 
-      # A newest digest in the 24-hour gate falls back to an earlier digest of the
+      # A newest digest that is not ready falls back to an earlier digest of the
       # same tag. The candidates files of the last runs on master list these digests.
       - name: Download the earlier candidates
         env:
@@ -82,6 +83,8 @@ jobs:
         run: |
           ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=base-image-candidates&per_page=30" \
             --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "master")][0:5][].id')
+          # unzip -d creates only the last directory of the path.
+          mkdir -p earlier-candidates
           for id in $ids; do
             if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/earlier-$id.zip" &&
               unzip -o -q "$RUNNER_TEMP/earlier-$id.zip" base-image-candidates.json -d "earlier-candidates/$id"; then
@@ -95,6 +98,8 @@ jobs:
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
+          # Reads the DHI log on GitHub when a DHI signature has no Rekor entry.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi

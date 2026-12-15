@@ -50,6 +50,21 @@ vi.mock('@n8n/design-system', async () => {
 		N8nDialogHeader: slot,
 		N8nDialogTitle: slot,
 		N8nSpinner: defineComponent({ template: '<div />' }),
+		N8nButton: defineComponent({
+			name: 'N8nButton',
+			props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
+			emits: ['click'],
+			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
+		}),
+		N8nIcon: defineComponent({ template: '<i />' }),
+		N8nText: defineComponent({ template: '<span><slot /></span>' }),
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async () => {
+	const { defineComponent } = await import('vue');
+
+	return {
 		N8nSelect: defineComponent({
 			name: 'N8nSelect',
 			props: {
@@ -76,14 +91,6 @@ vi.mock('@n8n/design-system', async () => {
 				><slot /></div>
 			`,
 		}),
-		N8nButton: defineComponent({
-			name: 'N8nButton',
-			props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
-			emits: ['click'],
-			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
-		}),
-		N8nIcon: defineComponent({ template: '<i />' }),
-		N8nText: defineComponent({ template: '<span><slot /></span>' }),
 	};
 });
 

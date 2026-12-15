@@ -1,12 +1,12 @@
 <script lang="ts" setup>
 import { useUIStore } from '@/app/stores/ui.store';
-import type { IUser, PublicInstalledNode, PublicInstalledPackage } from 'n8n-workflow';
+import type { PublicInstalledNode, PublicInstalledPackage } from 'n8n-workflow';
 import { COMMUNITY_PACKAGE_MANAGE_ACTIONS } from '../communityNodes.constants';
 import { NPM_PACKAGE_DOCS_BASE_URL } from '@/app/constants';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { UserAction } from '@n8n/design-system';
+import type { ActionDropdownItem } from '@n8n/design-system';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { getNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
 import { computed, ref, watch } from 'vue';
@@ -16,14 +16,14 @@ import {
 } from '../communityNodes.utils';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
 	N8nIcon,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 interface Props {
 	communityPackage?: PublicInstalledPackage | null;
 	loading?: boolean;
@@ -70,18 +70,18 @@ const blockedNodes = computed<PublicInstalledNode[]>(() => {
 	});
 });
 
-const packageActions = computed<Array<UserAction<IUser>>>(() => {
-	const actions: Array<UserAction<IUser>> = [
+const packageActions = computed<Array<ActionDropdownItem<string>>>(() => {
+	const actions: Array<ActionDropdownItem<string>> = [
 		{
 			label: i18n.baseText('settings.communityNodes.viewDocsAction.label'),
-			value: COMMUNITY_PACKAGE_MANAGE_ACTIONS.VIEW_DOCS,
-			type: 'external-link',
+			id: COMMUNITY_PACKAGE_MANAGE_ACTIONS.VIEW_DOCS,
+			trailingIcon: 'external-link',
 		},
 	];
 	if (!isManagedByEnv.value) {
 		actions.push({
 			label: i18n.baseText('settings.communityNodes.uninstallAction.label'),
-			value: COMMUNITY_PACKAGE_MANAGE_ACTIONS.UNINSTALL,
+			id: COMMUNITY_PACKAGE_MANAGE_ACTIONS.UNINSTALL,
 		});
 	}
 	return actions;
@@ -202,7 +202,7 @@ watch(
 					<N8nIcon icon="circle-check" color="text-light" size="large" />
 				</N8nTooltip>
 				<div v-if="packageActions.length > 0" :class="$style.cardActions">
-					<N8nActionToggle :actions="packageActions" @action="onAction"></N8nActionToggle>
+					<N8nActionDropdown :items="packageActions" placement="bottom-end" @select="onAction" />
 				</div>
 			</div>
 		</div>

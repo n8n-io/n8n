@@ -18,13 +18,19 @@ import { sentinelOutcomeFromVerdicts, type TargetOutput } from './reshape';
 import { EvalUsageMeter } from '../../src/utils/eval-usage';
 import type { CliArgs } from '../cli/args';
 import {
+	agentContextWithConfigOverrides,
 	draftAgentVerdict,
 	seededAgentConfig,
 	seededAgentResolution,
 	findAgentArtifactRef,
 	type AgentScenarioContext,
 } from '../harness/agent-execution';
-import { isDirectAgentRun } from '../harness/agent-run-schema';
+import { AgentRunError } from '../harness/agent-conversation';
+import {
+	agentRunOptions,
+	isDirectAgentRun,
+	isExpectationGraded,
+} from '../harness/agent-run-schema';
 import { buildFailedOnInfra, harnessFault } from '../harness/build-workflow';
 import { cleanupBuild, effectiveTimeoutMs } from '../harness/cleanup';
 import type { EvalLogger } from '../harness/logger';
@@ -85,6 +91,11 @@ const SILENT_LOGGER: EvalLogger = {
 	error() {},
 	isVerbose: false,
 };
+
+/** Turns that got a reply before an Agent run failed: 0 unless the run says otherwise. */
+function turnsBeforeError(error: unknown): number {
+	return error instanceof AgentRunError ? error.turnCount : 0;
+}
 
 export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 	const {
@@ -165,7 +176,28 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		return await next;
 	}
 
-	const runRow = async (inputs: ScenarioRowInputs): Promise<TargetOutput> => {
+	/** An Agent row that ended in an error still records its turn count. */
+	const agentTurnFields = (inputs: ScenarioRowInputs, error: unknown) => {
+		const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
+		const agentRow = error instanceof AgentRunError || (testCase && isDirectAgentRun(testCase));
+		return agentRow ? { agentTurnCount: turnsBeforeError(error) } : {};
+	};
+
+	/** A scenario graded by expectations says so on every row. The baseline
+	 *  fetch counts such a row as a trial only when it has no verdicts. */
+	const markExpectationGraded = (inputs: ScenarioRowInputs, output: TargetOutput): TargetOutput => {
+		const scenario = testCaseByFileSlug
+			.get(inputs.testCaseFile)
+			?.executionScenarios?.find((s) => s.name === inputs.scenarioName);
+		return scenario && isExpectationGraded(scenario)
+			? { ...output, expectationGraded: true }
+			: output;
+	};
+
+	const runRow = async (inputs: ScenarioRowInputs): Promise<TargetOutput> =>
+		markExpectationGraded(inputs, await runRowOutcome(inputs));
+
+	const runRowOutcome = async (inputs: ScenarioRowInputs): Promise<TargetOutput> => {
 		const iteration = inputs._iteration ?? 0;
 		try {
 			// Only rows start builds, so a build and its judges count on the meter of its own case.
@@ -190,6 +222,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				attribution: classified.attribution,
 				rootCause: classified.rootCause,
 				execErrors: [message],
+				...agentTurnFields(inputs, error),
 				buildDurationMs: 0,
 				execDurationMs: 0,
 				nodeCount: 0,
@@ -294,6 +327,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				failureCategory: 'framework_issue',
 				attribution: 'framework_issue',
 				execErrors: [fault.reason],
+				...(agentRef ? { agentTurnCount: 0 } : {}),
 				buildDurationMs,
 				...buildSpendFields,
 				execDurationMs: 0,
@@ -390,13 +424,17 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// Agent scenario path — real model, mocked tool HTTP. Mirrors the
 		// workflow branch below (retry loop, framework_issue guard, output shape).
 		if (agentRunnable && agentRef) {
-			const capturedAgent = await agentContextByKey.get(cacheKey);
+			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
+			// The judge grades the config the run used: the seed plus the case's overrides.
+			const capturedAgent = agentContextWithConfigOverrides(
+				await agentContextByKey.get(cacheKey),
+				testCase?.agentRun?.configOverrides,
+			);
 			const agentContext = capturedAgent?.rendered ?? '(agent configuration could not be fetched)';
 			const agentArtifactFields = {
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
 				...modelResolutionFields,
 			};
-			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
 			// An Agent that cannot run throws before its first model turn; running it
 			// only produces a red the judge pins on the builder. Decide ownership here.
 			const draft = draftAgentVerdict(
@@ -419,6 +457,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					attribution: draft.attribution,
 					...(draft.incomplete ? { incomplete: true } : {}),
 					execErrors: [draft.execError],
+					agentTurnCount: 0,
 					buildDurationMs,
 					...buildSpendFields,
 					execDurationMs: 0,
@@ -441,6 +480,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					failureCategory: 'framework_issue',
 					attribution: 'framework_issue',
 					execErrors: [NO_SEED_MAPPING_REASON],
+					agentTurnCount: 0,
 					buildDurationMs,
 					...buildSpendFields,
 					execDurationMs: 0,
@@ -470,6 +510,9 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							testCaseName: inputs.testCaseFile,
 							seedContext,
 							projectId: agentRef.projectId,
+							...(testCase && isDirectAgentRun(testCase)
+								? { agentRun: agentRunOptions(testCase) }
+								: {}),
 						});
 						break;
 					} catch (error: unknown) {
@@ -493,6 +536,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							failureCategory: 'framework_issue',
 							attribution: 'framework_issue',
 							execErrors: [errorMessage],
+							agentTurnCount: turnsBeforeError(error),
 							buildDurationMs,
 							...buildSpendFields,
 							execDurationMs: Date.now() - agentExecStart,
@@ -520,6 +564,13 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					attribution: agentAttribution,
 					rootCause: agentRootCause,
 					...(agentResult.incomplete ? { incomplete: true } : {}),
+					...(agentResult.expectationResults
+						? { scenarioExpectationResults: agentResult.expectationResults }
+						: {}),
+					...(agentResult.agentTurnCount !== undefined
+						? { agentTurnCount: agentResult.agentTurnCount }
+						: {}),
+					...(agentResult.agentTranscript ? { agentTranscript: agentResult.agentTranscript } : {}),
 					execErrors: agentResult.agentEvalResult?.errors ?? [],
 					buildDurationMs,
 					...buildSpendFields,
@@ -578,6 +629,12 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 						workflowJsons: build.workflowJsons,
 						buildTrace: build.buildTrace,
 						seedContext,
+						fileSlug: inputs.testCaseFile,
+						simRefs: build.simRefs,
+						liveTurn:
+							testCaseByFileSlug.get(inputs.testCaseFile)?.seed?.mode === 'replay'
+								? build.transcript?.find((turn) => !turn.seeded)?.userMessage
+								: undefined,
 						timeoutMs: effectiveTimeoutMs(
 							testCaseByFileSlug.get(inputs.testCaseFile)?.complexity,
 							args.timeoutMs,

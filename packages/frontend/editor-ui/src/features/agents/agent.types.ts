@@ -1,4 +1,4 @@
-import type { AgentDto, AgentListItemDto } from '@n8n/api-types';
+import { N8N_CHAT_INTEGRATION_TYPE, type AgentDto, type AgentListItemDto } from '@n8n/api-types';
 
 export interface ToolDescriptor {
 	name: string;
@@ -57,5 +57,8 @@ export function toAgentListItem(agent: Agent | AgentListItem): AgentListItem {
 		personalisation: agent.config?.personalisation ?? null,
 		hasConfig: agent.config !== null,
 		skillVersions: agent.skillVersions,
+		publishedIncludesN8nChat:
+			agent.activeVersion?.integrations.some(({ type }) => type === N8N_CHAT_INTEGRATION_TYPE) ??
+			false,
 	};
 }

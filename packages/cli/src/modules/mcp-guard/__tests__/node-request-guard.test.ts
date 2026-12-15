@@ -127,6 +127,22 @@ describe('createNodeRequestGuard', () => {
 		});
 	});
 
+	it('refuses a call whose body holds a file, and does not read the file as JSON', async () => {
+		const file = { value: Buffer.from('bytes'), options: { filename: 'a.txt' } };
+
+		const answer = await createNodeRequestGuard(scope)(
+			{
+				url: 'https://api.telegram.org/bot123:abc/sendDocument',
+				method: 'POST',
+				body: { chat_id: '1', document: file },
+			},
+			{} as never,
+		);
+
+		expect(answer).toMatchObject({ statusCode: 400 });
+		expect(handle).not.toHaveBeenCalled();
+	});
+
 	it.each(['arraybuffer', 'blob'] as const)(
 		'returns the bytes of the answer unchanged for the encoding %s',
 		async (encoding) => {
@@ -203,7 +219,7 @@ describe('createNodeRequestGuard', () => {
 		});
 
 		it('goes to the simulator when a vendor host has no vendor for the path', async () => {
-			const options = { url: 'https://www.googleapis.com/drive/v3/files' };
+			const options = { url: 'https://www.googleapis.com/tasks/v1/users/@me/lists' };
 
 			const answer = await createNodeRequestGuard(scope)(options, httpNode);
 
@@ -228,6 +244,18 @@ describe('createNodeRequestGuard', () => {
 
 			await createNodeRequestGuard(scope)(
 				{ url: 'https://oauth2.googleapis.com/token', method: 'POST' },
+				httpNode,
+			);
+
+			expect(handle).toHaveBeenCalledTimes(1);
+			expect(respond).not.toHaveBeenCalled();
+		});
+
+		it('goes to the guard and not to the simulator when Firecrawl serves the host', async () => {
+			handle.mockResolvedValue(Response.json({ success: true }));
+
+			await createNodeRequestGuard(scope)(
+				{ url: 'https://api.firecrawl.dev/v1/scrape', method: 'POST' },
 				httpNode,
 			);
 

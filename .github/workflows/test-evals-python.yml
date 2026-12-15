@@ -9,6 +9,9 @@ on:
     paths:
       - packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python/**
 
+permissions:
+  contents: read
+
 jobs:
   workflow-comparison:
     name: Workflow Comparison Python

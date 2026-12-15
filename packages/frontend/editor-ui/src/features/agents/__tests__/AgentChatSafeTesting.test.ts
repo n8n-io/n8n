@@ -236,10 +236,10 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(notice).toHaveTextContent('run_custom_code');
 			expect(notice).not.toHaveTextContent('gmail_send');
 		});
-
+		// The changes note is gone from the default empty state too.
 		expect(
 			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
-		).toBeInTheDocument();
+		).not.toBeInTheDocument();
 
 		const newTestRunBtn = container.querySelector('[data-testid="agent-new-test-run-button"]');
 		expect(newTestRunBtn).toBeInTheDocument();
@@ -256,7 +256,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(emitted('new-test-run')).toHaveLength(1);
 	});
 
-	it('does not repeat the changes note under a custom empty state', async () => {
+	it('shows the tools notice under a custom empty state', async () => {
 		vi.mocked(getAgentTestRunTools).mockResolvedValue({
 			tools: [
 				{

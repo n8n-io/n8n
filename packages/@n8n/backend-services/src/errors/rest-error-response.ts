@@ -7,6 +7,11 @@ import {
 import { RestErrorKind, type RestErrorDescriptor } from './rest-error-classifier';
 
 const GENERIC_PUBLIC_MESSAGE = 'Internal server error';
+const packageImportFailureSchema = ImportBlockedErrorDto.schema.pick({
+	preferences: true,
+	skills: true,
+	counts: true,
+});
 
 export type InternalRestErrorBody = {
 	code: number;
@@ -30,17 +35,8 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 			if (descriptor.meta?.issues !== undefined) {
 				body.issues = descriptor.meta.issues;
 			}
-			if (descriptor.meta?.preferences !== undefined) {
-				const partial = ImportBlockedErrorDto.safeParse({
-					message: descriptor.message,
-					preferences: descriptor.meta.preferences,
-					counts: descriptor.meta.counts,
-				});
-				if (partial.success) {
-					body.preferences = partial.data.preferences;
-					body.counts = partial.data.counts;
-				}
-			}
+			const partial = packageImportFailureSchema.safeParse(descriptor.meta);
+			if (partial.success) Object.assign(body, partial.data);
 			// Same reasoning for policy violations: the caller is the one who has to fix
 			// them, so the whole list travels with the response rather than the message alone.
 			if (descriptor.meta?.violations !== undefined) {

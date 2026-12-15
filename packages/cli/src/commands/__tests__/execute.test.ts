@@ -12,8 +12,9 @@ import {
 	DeploymentKeyRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ErrorReporter } from 'n8n-core';
-import type { INode, IRun } from 'n8n-workflow';
+import type { ExecutionError, INode, IRun } from 'n8n-workflow';
 import { Expression } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -29,6 +30,8 @@ import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CommunityPackagesService } from '@/modules/community-packages/community-packages.service';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
@@ -137,7 +140,68 @@ test('should start a task runner and the policy modules', async () => {
 		'policy-infrastructure',
 		'type-availability-policies',
 	]);
+	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-limits']);
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
+});
+
+const violation = new PolicyViolationError([
+	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
+]);
+const checkFailure = new PolicyCheckFailedError('executionAdmission', [
+	'correlation-1',
+	'correlation-2',
+]);
+const checkFailureLines = [
+	'Correlation IDs of the failed policy checks: correlation-1, correlation-2',
+	checkFailure.message,
+];
+
+const rethrownByRun = async (error: Error) => {
+	workflowRepository.findOneBy.mockResolvedValue(
+		mock<WorkflowEntity>({ id: '123', nodes: [{ type: 'n8n-nodes-base.manualTrigger' }] }),
+	);
+	ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: '123' }));
+	ownershipService.getWorkflowProjectCached.mockResolvedValue(
+		mock<Project>({ id: 'project-id-1', name: 'Mock Project' }),
+	);
+	workflowRunner.run.mockResolvedValue('123');
+	activeExecutions.getPostExecutePromise.mockResolvedValue(
+		mock<IRun>({ data: { resultData: { error: error as ExecutionError } } }),
+	);
+	const cmd = new Execute();
+	// @ts-expect-error Protected property
+	cmd.flags = { id: '123' };
+
+	return await cmd.run().then(
+		() => {
+			throw new Error('Expected the run to throw');
+		},
+		(thrown: Error) => thrown,
+	);
+};
+
+test.each([
+	['a policy violation', async () => violation, [violation.message]],
+	[
+		'a policy violation rethrown by the run',
+		async () => await rethrownByRun(violation),
+		[violation.message],
+	],
+	['a failed policy check', async () => checkFailure, checkFailureLines],
+	[
+		'a failed policy check rethrown by the run',
+		async () => await rethrownByRun(checkFailure),
+		checkFailureLines,
+	],
+])('logs %s once, without the stack', async (_label, getError, expectedLines) => {
+	const error = await getError();
+	logger.error.mockClear();
+	const command = new Execute();
+
+	await command.catch(error);
+	await command.finally(error);
+
+	expect(logger.error.mock.calls.map(([line]) => line)).toEqual(expectedLines);
 });
 
 describe('code execution backend', () => {
@@ -203,6 +267,7 @@ test('should not init the expression engine for commands that do not need it', a
 
 	const initSpy = vi.spyOn(Expression, 'initExpressionEngine').mockResolvedValue(undefined);
 	const setEngineSpy = vi.spyOn(Expression, 'setExpressionEngine').mockReturnValue(undefined);
+	const registerLegacySpy = vi.spyOn(Expression, 'registerLegacyEvaluator');
 	Container.set(
 		GlobalConfig,
 		mock<GlobalConfig>({
@@ -222,6 +287,8 @@ test('should not init the expression engine for commands that do not need it', a
 
 	// assert
 
+	// a caller of the legacy evaluator still finds it on a command with no engine
+	expect(registerLegacySpy).toHaveBeenCalledWith(Tournament);
 	expect(initSpy).not.toHaveBeenCalled();
 	// the configured engine is still recorded, so evaluating an expression without
 	// an initialized engine throws instead of silently using the legacy engine

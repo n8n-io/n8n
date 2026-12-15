@@ -104,6 +104,9 @@ function createDomainContext(turn: SystemAgentTurn): InstanceAiContext {
 	};
 }
 
+const PARSE_FILE_BOUNDARY_PATTERN =
+	/^<untrusted_data source="tool:parse-file">\n([\s\S]*)\n<\/untrusted_data>$/;
+
 function latestToolResult(prompt: StreamPrompt): ParseFileResultView | undefined {
 	const toolMessages = prompt.filter((message) => message.role === 'tool');
 	const latest = toolMessages.at(-1);
@@ -112,7 +115,16 @@ function latestToolResult(prompt: StreamPrompt): ParseFileResultView | undefined
 	if (!part) return undefined;
 
 	let raw: unknown;
-	if (part.output.type === 'json' || part.output.type === 'error-json') {
+	if (part.output.type === 'content') {
+		// parse-file output is untrusted, so the model sees it inside an <untrusted_data> boundary.
+		const [first] = part.output.value;
+		if (first?.type !== 'text') return undefined;
+		const inner = PARSE_FILE_BOUNDARY_PATTERN.exec(first.text)?.[1];
+		if (inner === undefined) {
+			throw new Error(`Expected parse-file output in an untrusted_data boundary: ${first.text}`);
+		}
+		raw = JSON.parse(inner);
+	} else if (part.output.type === 'json' || part.output.type === 'error-json') {
 		raw = part.output.value;
 	} else if (part.output.type === 'text' || part.output.type === 'error-text') {
 		try {

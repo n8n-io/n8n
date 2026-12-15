@@ -75,6 +75,8 @@ function assertPackageExportApiKeyScopes(
 	projectIds: string[],
 	preferenceIds: string[],
 	includePreferences: boolean,
+	skillIds: string[],
+	includeSkills: boolean,
 ): string[] {
 	if (!apiKeyScopes) {
 		throw new ForbiddenError('Forbidden');
@@ -82,6 +84,7 @@ function assertPackageExportApiKeyScopes(
 
 	const requiredScopes: string[] = [];
 	if (preferenceIds.length > 0 || includePreferences) requiredScopes.push('aiPreference:export');
+	if (skillIds.length || includeSkills) requiredScopes.push('skill:export');
 	if (agentIds.length > 0) {
 		requiredScopes.push('agent:export');
 	}
@@ -110,7 +113,9 @@ export class N8nPackagesPublicController {
 	) {}
 
 	@Post('/import')
-	@ApiKeyScope({ anyOf: ['workflow:import', 'agent:import', 'aiPreference:import'] })
+	@ApiKeyScope({
+		anyOf: ['workflow:import', 'agent:import', 'aiPreference:import', 'skill:import'],
+	})
 	@ApiSummary(IMPORT_SUMMARY)
 	@ApiDescription(IMPORT_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -157,7 +162,7 @@ export class N8nPackagesPublicController {
 	}
 
 	@Post('/import-selection')
-	@ApiKeyScope({ anyOf: ['workflow:import', 'aiPreference:import'] })
+	@ApiKeyScope({ anyOf: ['workflow:import', 'aiPreference:import', 'skill:import'] })
 	@ApiSummary(IMPORT_SELECTION_SUMMARY)
 	@ApiDescription(IMPORT_SELECTION_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -185,6 +190,8 @@ export class N8nPackagesPublicController {
 			package: file,
 			selectedProjectId,
 			selectedWorkflowIds,
+			selectedSkillIds,
+			deletedSkillIds,
 			deletedWorkflowIds,
 			selectedPreferenceIds,
 			deletedPreferenceIds,
@@ -204,6 +211,8 @@ export class N8nPackagesPublicController {
 				{
 					selectedProjectId,
 					selectedWorkflowIds,
+					selectedSkillIds,
+					deletedSkillIds,
 					deletedWorkflowIds,
 					selectedPreferenceIds,
 					deletedPreferenceIds,
@@ -221,7 +230,13 @@ export class N8nPackagesPublicController {
 
 	@Post('/export')
 	@ApiKeyScope({
-		anyOf: ['project:export', 'workflow:export', 'agent:export', 'aiPreference:export'],
+		anyOf: [
+			'project:export',
+			'workflow:export',
+			'agent:export',
+			'aiPreference:export',
+			'skill:export',
+		],
 	})
 	@ApiSummary(EXPORT_SUMMARY)
 	@ApiDescription(EXPORT_DESCRIPTION)
@@ -238,7 +253,14 @@ export class N8nPackagesPublicController {
 		_res: Response,
 		@Body({ required: true }) body: ExportPackageRequestDto,
 	): Promise<BinaryResult> {
-		const { agentIds = [], workflowIds = [], folderIds = [], projectIds = [] } = body;
+		const {
+			agentIds = [],
+			workflowIds = [],
+			folderIds = [],
+			projectIds = [],
+			skillIds = [],
+			includeSkills = false,
+		} = body;
 
 		let exportResult: ExportPackageResult;
 
@@ -250,9 +272,16 @@ export class N8nPackagesPublicController {
 				);
 			}
 
-			if (!hasLooseSelection && projectIds.length === 0 && !body.preferenceIds?.length) {
+			if (includeSkills && !projectIds.length)
+				throw new BadRequestError('includeSkills requires projectIds.');
+			if (
+				!hasLooseSelection &&
+				projectIds.length === 0 &&
+				skillIds.length === 0 &&
+				!body.preferenceIds?.length
+			) {
 				throw new BadRequestError(
-					'At least one agentId, workflowId, folderId, projectId, or preferenceId is required',
+					'At least one skillId, agentId, workflowId, folderId, projectId, or preferenceId is required',
 				);
 			}
 
@@ -264,12 +293,16 @@ export class N8nPackagesPublicController {
 				projectIds,
 				body.preferenceIds ?? [],
 				body.includePreferences ?? false,
+				skillIds,
+				includeSkills,
 			);
 
 			exportResult = await this.n8nPackagesService.exportPackage({
 				user: req.user,
 				ctx: req.ctx,
 				agentIds,
+				skillIds,
+				includeSkills,
 				workflowIds,
 				folderIds,
 				projectIds,

@@ -3,6 +3,7 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { importBlockingIssueSchema } from './import-blocking-issue.schema';
+import { importedSkillSummarySchema, skillImportCountsSchema } from './skill-import.schema';
 import { Z } from '../../zod-class';
 
 const importPackageSummarySchema = z.object({
@@ -83,33 +84,47 @@ const importedWorkflowSummarySchema = z.object({
 });
 
 const importedAgentChannelSchema = z.discriminatedUnion('status', [
-	z.object({
-		type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
-		status: z.literal('reused').openapi({
-			description: 'The import kept the channel connection that the destination Agent already had.',
-		}),
-	}),
-	z.object({
-		type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
-		status: z.literal('setup-required').openapi({
-			description:
-				'The import saved the channel settings without a connection. Set up the channel in the ' +
-				'destination before the Agent can be published.',
-		}),
-		reason: z.enum(['new-channel', 'destination-draft']).openapi({
-			description:
-				'`new-channel`: the destination Agent had no connection for this channel. ' +
-				'`destination-draft`: the destination Agent has this channel, but its setup is not complete.',
-		}),
-		setupUrl: z.string().openapi({
-			description: 'Link to the destination Agent, where you can set up the channel.',
-		}),
-	}),
+	z
+		.object({
+			type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
+			status: z.literal('reused').openapi({
+				description:
+					'The import kept the channel connection that the destination Agent already had.',
+			}),
+		})
+		.openapi('ImportedAgentReusedChannel'),
+	z
+		.object({
+			type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
+			status: z.literal('setup-required').openapi({
+				description:
+					'The import saved the channel settings without a connection. Set up the channel in the ' +
+					'destination before the Agent can be published.',
+			}),
+			reason: z.enum(['new-channel', 'destination-draft']).openapi({
+				description:
+					'`new-channel`: the destination Agent had no connection for this channel. ' +
+					'`destination-draft`: the destination Agent has this channel, but its setup is not complete.',
+			}),
+			setupUrl: z.string().openapi({
+				description: 'Link to the destination Agent, where you can set up the channel.',
+			}),
+		})
+		.openapi('ImportedAgentSetupRequiredChannel'),
 ]);
 
 export type ImportedAgentChannel = z.infer<typeof importedAgentChannelSchema>;
 
 const importedAgentSummarySchema = z.object({
+	skillRefs: z
+		.array(
+			z.object({
+				type: z.literal('skill'),
+				id: z.string(),
+				versionId: z.guid().optional(),
+			}),
+		)
+		.optional(),
 	sourceAgentId: z.string().openapi({ description: 'Agent ID in the package.' }),
 	localId: z.string().openapi({
 		description:
@@ -323,21 +338,26 @@ const serializedBindingsSchema = z
 
 export const importResultSchema = z.object({
 	package: importPackageSummarySchema,
+	skills: z.array(importedSkillSummarySchema).optional(),
 	agents: z.array(importedAgentSummarySchema),
 	preferences: z
 		.array(
 			z.discriminatedUnion('scope', [
-				z.object({
-					id: z.string().uuid(),
-					scope: z.literal('project'),
-					projectId: z.string().min(1),
-					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-				}),
-				z.object({
-					id: z.string().uuid(),
-					scope: z.enum(['instance', 'user']),
-					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-				}),
+				z
+					.object({
+						id: z.guid(),
+						scope: z.literal('project'),
+						projectId: z.string().min(1),
+						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+					})
+					.openapi('ImportedProjectPreference'),
+				z
+					.object({
+						id: z.guid(),
+						scope: z.enum(['instance', 'user']),
+						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+					})
+					.openapi('ImportedInstanceOrUserPreference'),
 			]),
 		)
 		.optional(),
@@ -350,6 +370,7 @@ export const importResultSchema = z.object({
 				skipped: z.number(),
 			})
 			.optional(),
+		skills: skillImportCountsSchema.optional(),
 		agents: z.object({
 			created: z.number().int().nonnegative(),
 			updated: z.number().int().nonnegative(),
@@ -384,10 +405,11 @@ export const importResultSchema = z.object({
 
 export class ImportResultDto extends Z.class(importResultSchema.shape) {}
 
-/** Completed Preference changes remain saved when an import fails. */
+/** Completed Preference and Skill changes remain saved when an import fails. */
 export class ImportBlockedErrorDto extends Z.class({
 	message: z.string(),
 	issues: z.array(importBlockingIssueSchema).optional(),
 	preferences: importResultSchema.shape.preferences,
-	counts: importResultSchema.shape.counts.pick({ preferences: true }).optional(),
+	skills: z.array(importedSkillSummarySchema).optional(),
+	counts: importResultSchema.shape.counts.pick({ preferences: true, skills: true }).optional(),
 }) {}

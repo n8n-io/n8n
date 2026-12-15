@@ -1,21 +1,16 @@
-import type { SerializedCredentialData } from '@n8n/api-types';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
 import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import isEqual from 'lodash/isEqual';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
 
 import { CredentialTypes } from '@/credential-types';
 
-import {
-	findDisplayControllers,
-	isConfirmedControllerValue,
-	resolveCredentialProperties,
-} from './credential-display-controllers';
+import { shapeCredentialFile } from './credential-file-shape';
 import { selectCredentialDataForExport } from './credential-export-policy';
+import { resolveCredentialProperties } from './credential-shareable-values';
 import { CredentialSerializer } from './credential.serializer';
 import type { CredentialRequirement } from './credential.types';
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
@@ -42,6 +37,11 @@ export interface CredentialExportRequest {
 	 * manifest entry but no requirement row. An id that a requirement already covers is skipped.
 	 */
 	additionalCredentialIds?: string[];
+	/**
+	 * Writes a required credential only when a project of `projectTargetsById` owns it. Another
+	 * required credential keeps its requirement row and gets no file.
+	 */
+	omitCredentialsOutsideExportedProjects?: boolean;
 }
 
 export interface CredentialExportResult {
@@ -77,7 +77,7 @@ export class CredentialExporter {
 				type: fallback.credentialType,
 			};
 
-			if (credential) {
+			if (credential && this.isWritten(credential, request)) {
 				entries.push(await this.writeCredential(credential, request));
 			}
 
@@ -124,7 +124,12 @@ export class CredentialExporter {
 				return decryptedData;
 			},
 		);
-		const data = this.withDisplayControllers(credential.type, expressionData, decryptedData);
+		const shape = shapeCredentialFile(request.credentialExportPolicy, {
+			credentialId: credential.id,
+			expressionData,
+			decryptedData,
+			properties: resolveCredentialProperties(this.credentialTypes, credential.type),
+		});
 		return await writeManifestEntry(
 			request.writer,
 			'credentials',
@@ -134,35 +139,15 @@ export class CredentialExporter {
 				request.projectTargetsById,
 			),
 			{ id: credential.id, name: credential.name },
-			this.credentialSerializer.serialize(credential, {
-				data,
-				...(data !== undefined ? { dataIsComplete: isEqual(data, decryptedData) } : {}),
-			}),
+			this.credentialSerializer.serialize(credential, shape),
 		);
 	}
 
-	/**
-	 * An imported expression in a hidden field is lost when the destination shows another field set.
-	 * Add the plain values that decide which fields show, so the destination shows the same ones.
-	 * A secret never qualifies, and an unknown credential type adds nothing.
-	 */
-	private withDisplayControllers(
-		type: string,
-		expressionData: SerializedCredentialData | undefined,
-		decryptedData: ICredentialDataDecryptedObject | undefined,
-	): SerializedCredentialData | undefined {
-		if (expressionData === undefined || decryptedData === undefined) return expressionData;
-
-		const properties = resolveCredentialProperties(this.credentialTypes, type);
-		if (properties === undefined) return expressionData;
-
-		const exported: SerializedCredentialData = { ...expressionData };
-		for (const name of findDisplayControllers(properties, Object.keys(expressionData))) {
-			const value = decryptedData[name];
-			if (name in exported || !isConfirmedControllerValue(properties, name, value)) continue;
-			exported[name] = value;
-		}
-		return exported;
+	/** A promotion carries a credential only inside the project that owns it. */
+	private isWritten(credential: CredentialsEntity, request: CredentialExportRequest): boolean {
+		if (!request.omitCredentialsOutsideExportedProjects) return true;
+		const ownerProjectId = this.ownerProjectId(credential);
+		return ownerProjectId !== undefined && !!request.projectTargetsById?.has(ownerProjectId);
 	}
 
 	/** A credential has no owner column: its owner is the project on the `credential:owner` sharing. */

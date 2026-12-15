@@ -19,8 +19,7 @@ Commands:
   impact             Analyze impact of file changes (which tests to run)
   method-impact      Find tests that use a specific method (e.g., CanvasPage.addNode)
   tcr                Run TCR (Test && Commit || Revert) workflow
-  discover           Discover test specs and capabilities (for orchestration)
-  distribute        Distribute specs across shards using fixture-pool-aware bin-packing
+  discover           Discover test specs and capabilities via AST analysis
 
 Analysis Options:
   --config=<path>    Path to janitor.config.js (default: ./janitor.config.js)
@@ -48,7 +47,6 @@ For command-specific help:
   playwright-janitor method-impact --help
   playwright-janitor tcr --help
   playwright-janitor discover --help
-  playwright-janitor distribute --help
 `);
 }
 
@@ -171,38 +169,6 @@ Skip detection:
 
 Example:
   playwright-janitor discover | jq '.specs | length'
-`);
-}
-
-export function showOrchestrateHelp(): void {
-	console.log(`
-Orchestrate - Distribute specs across shards using fixture-pool-aware bin-packing
-
-Groups tests by fixture pool to minimize fixture overhead, then uses greedy
-bin-packing to balance test time across shards. Outputs JSON to stdout.
-
-Usage:
-  playwright-janitor distribute --shards=<N>                    # Full result as JSON
-  playwright-janitor distribute --shards=<N> --shard-index=<I>  # Specs for one shard
-
-Options:
-  --shards=<N>         Number of shards (required)
-  --shard-index=<I>    Output specs for a single shard (0-indexed)
-  --impact             Only include specs affected by changed files (git diff)
-  --file=<path>        With --impact: specify changed files explicitly
-
-Config:
-  orchestration.metricsPath      Path to metrics JSON (relative to rootDir)
-  orchestration.defaultDuration  Duration for specs without metrics (default: 60s)
-  orchestration.maxGroupDuration Max group size before splitting (default: 5min)
-
-Output:
-  { shards: [{ shard, specs, testTime, capabilities, services, fixtureCount }], totalTestTime }
-
-Examples:
-  playwright-janitor distribute --shards=14 | jq '.shards[0].specs'
-  playwright-janitor distribute --shards=8 --impact
-  playwright-janitor distribute --shards=4 --impact --file=pages/CanvasPage.ts
 `);
 }
 

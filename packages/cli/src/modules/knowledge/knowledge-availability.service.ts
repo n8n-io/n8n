@@ -7,6 +7,7 @@ import { NotFoundError } from '@n8n/errors';
 
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
+import { KnowledgeCollectionUsageProxy } from './knowledge-collection-usage-proxy';
 import { KnowledgeConfig } from './knowledge.config';
 
 /**
@@ -21,6 +22,7 @@ export class KnowledgeAvailabilityService {
 		private readonly sandboxSettingsService: SandboxSettingsService,
 		private readonly postHogClient: PostHogClient,
 		private readonly knowledgeConfig: KnowledgeConfig,
+		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 	) {}
 
 	/**
@@ -40,19 +42,22 @@ export class KnowledgeAvailabilityService {
 	}
 
 	/**
-	 * Whether collections are on: the module is active, and the operator override
-	 * or the instance flag is on. The flag is read for the instance because
-	 * retrieval runs without a user.
+	 * Whether collections are on: the module is active, Agents are on, and the operator
+	 * override or the instance flag is on. The flag is read for the instance because
+	 * retrieval runs without a user. The Agents check is temporary: Agents are the only
+	 * consumer of knowledge today. Remove it when knowledge serves other consumers.
 	 */
 	async isCollectionsEnabled(): Promise<boolean> {
 		if (!this.isModuleActive()) {
 			return false;
 		}
 
-		return (
+		const flagOn =
 			this.knowledgeConfig.collectionsEnabled ||
-			(await this.postHogClient.getFeatureFlagForInstance(KNOWLEDGE_COLLECTIONS_FLAG)) === true
-		);
+			(await this.postHogClient.getFeatureFlagForInstance(KNOWLEDGE_COLLECTIONS_FLAG)) === true;
+
+		// The switch is a database read and retrieval calls this on every search, so read it last.
+		return flagOn && (await this.collectionUsage.isAgentsEnabled());
 	}
 
 	/** For calls that need the module's entities but not the sandbox, such as file cleanup. */

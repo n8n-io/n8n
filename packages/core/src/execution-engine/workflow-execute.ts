@@ -5,6 +5,7 @@
 import { isAxiosError } from '@n8n/backend-network';
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import { Container } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import * as assert from 'assert/strict';
 import { setMaxListeners } from 'events';
@@ -29,7 +30,6 @@ import type {
 	ITaskDataConnections,
 	ITaskDataConnectionsSource,
 	ITaskMetadata,
-	NodeOperationError,
 	Workflow,
 	IRunExecutionData,
 	IWorkflowExecuteAdditionalData,
@@ -55,6 +55,8 @@ import {
 	ApplicationError,
 	isNodeClassInstance,
 	NodeApiError,
+	NodeError,
+	NodeOperationError,
 	TimeoutExecutionCancelledError,
 	ManualExecutionCancelledError,
 	createRunExecutionData,
@@ -99,6 +101,16 @@ import { handleRequest, isEngineRequest, makeEngineResponse } from './requests-r
 import { RoutingNode } from './routing-node';
 import { TriggersAndPollers } from './triggers-and-pollers';
 import { convertBinaryData } from '../utils/convert-binary-data';
+
+const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
+const MAX_ABORT_UNWRAP_DEPTH = 5;
+
+function isAbortMarker(value: unknown, cancelReason: unknown): boolean {
+	if (cancelReason !== undefined && value === cancelReason) return true;
+	if (!isRecord(value)) return false;
+
+	return value.name === 'AbortError' || value.code === 'ERR_CANCELED';
+}
 
 interface RunWorkflowOptions {
 	workflow: Workflow;
@@ -947,12 +959,23 @@ export class WorkflowExecute {
 					typeUnknown: true,
 				};
 			} else {
-				nodeIssues = NodeHelpers.getNodeParametersIssues(
-					nodeType.description.properties,
-					node,
-					nodeType.description,
-					inputData.pinDataNodeNames,
-				);
+				try {
+					nodeIssues = NodeHelpers.getNodeParametersIssues(
+						nodeType.description.properties,
+						node,
+						nodeType.description,
+						inputData.pinDataNodeNames,
+					);
+				} catch (error) {
+					// This error is not attached to a node, so the message names the node
+					const reason = error instanceof Error ? error.message : String(error);
+					const level =
+						error instanceof BaseError && error.level !== 'fatal' ? error.level : 'error';
+					throw new OperationalError(
+						`Could not check the parameters of node "${node.name}": ${reason}`,
+						{ cause: error, level },
+					);
+				}
 			}
 
 			if (nodeIssues !== null) {
@@ -1085,7 +1108,13 @@ export class WorkflowExecute {
 	 * `instanceof Error` behave like a normally-thrown node failure.
 	 */
 	private rethrowNodeError(error: ExecutionError): never {
-		if (error.name === 'NodeOperationError' || error.name === 'NodeApiError') {
+		// WorkflowConfigurationError extends NodeOperationError; keep it as a structured
+		// node error so it is not re-wrapped as a plain Error and reported to Sentry.
+		if (
+			error.name === 'NodeOperationError' ||
+			error.name === 'NodeApiError' ||
+			error.name === 'WorkflowConfigurationError'
+		) {
 			throw error;
 		}
 
@@ -2143,6 +2172,29 @@ export class WorkflowExecute {
 		return { nodeSuccessData, closeFunction };
 	}
 
+	private isCancellationAbortError(error: unknown): boolean {
+		if (!this.isCancelled) return false;
+
+		const cancelReason: unknown = this.abortController.signal.reason;
+		let current: unknown = error;
+
+		for (let depth = 0; depth <= MAX_ABORT_UNWRAP_DEPTH && current !== undefined; depth++) {
+			if (isAbortMarker(current, cancelReason)) return true;
+
+			// Unwrap only transparent node/application wrappers so non-abort bugs
+			// (e.g. a cleanup TypeError with the abort error as its cause) still report.
+			if (current instanceof NodeError) {
+				current = current.cause ?? current.errorResponse;
+			} else if (current instanceof ApplicationError) {
+				current = current.cause;
+			} else {
+				return false;
+			}
+		}
+
+		return false;
+	}
+
 	/**
 	 * The error to send to the error reporter, or undefined if this error must not be
 	 * reported. Errors of our own classes report their cause. Other errors report only
@@ -2153,7 +2205,21 @@ export class WorkflowExecute {
 	 * error Sentry's `beforeSend` would drop is dropped here. A wrapped cause runs
 	 * through the same checks, so a cause that would be skipped raw is skipped redacted.
 	 */
-	private buildErrorReport(error: unknown, workflow: Workflow): Error | undefined {
+	private buildErrorReport(
+		error: unknown,
+		executionNode: INode,
+		workflow: Workflow,
+	): Error | undefined {
+		if (this.isCancellationAbortError(error)) {
+			// Do not report abort errors that in-flight nodes throw after cancellation.
+			return undefined;
+		}
+
+		if (executionNode.type === STOP_AND_ERROR_NODE_TYPE && error instanceof NodeOperationError) {
+			// Stop and Error throws user-defined errors, so do not report them.
+			return undefined;
+		}
+
 		const redacted = isExecutionOutputRedacted(this.runExecutionData, workflow.settings, this.mode);
 		return this.selectErrorReport(error, redacted);
 	}
@@ -2194,7 +2260,7 @@ export class WorkflowExecute {
 	): ExecutionBaseError {
 		this.runExecutionData.resultData.lastNodeExecuted = executionNode.name;
 
-		const toReport = this.buildErrorReport(error, workflow);
+		const toReport = this.buildErrorReport(error, executionNode, workflow);
 		if (toReport) {
 			const { executionId, instanceBaseUrl } = this.additionalData;
 			Container.get(ErrorReporter).error(toReport, {
@@ -2228,11 +2294,12 @@ export class WorkflowExecute {
 	private ensureAlwaysOutputData(
 		nodeSuccessData: INodeExecutionData[][] | null | undefined,
 		executionData: IExecuteData,
+		workflow: Workflow,
 	): INodeExecutionData[][] | null | undefined {
-		const hasOutputData =
-			!!nodeSuccessData && nodeSuccessData.some((outputData) => !!outputData?.length);
-		if (hasOutputData) return nodeSuccessData;
 		if (executionData.node.alwaysOutputData !== true) return nodeSuccessData;
+		if (this.hasItemsOnDeclaredOutput(nodeSuccessData, executionData.node, workflow)) {
+			return nodeSuccessData;
+		}
 
 		// Get pairedItem from all input items
 		const pairedItem: IPairedItemData[] = [];
@@ -2248,6 +2315,27 @@ export class WorkflowExecute {
 		nodeSuccessData ??= [];
 		nodeSuccessData[0] = [{ json: {}, pairedItem }];
 		return nodeSuccessData;
+	}
+
+	/**
+	 * Whether a declared main output of the node has items. Only declared outputs
+	 * count, because some nodes return more slots than they declare. The Filter
+	 * node, for example, returns its discarded items in a second slot.
+	 */
+	private hasItemsOnDeclaredOutput(
+		nodeSuccessData: INodeExecutionData[][] | null | undefined,
+		node: INode,
+		workflow: Workflow,
+	): boolean {
+		if (!nodeSuccessData) return false;
+
+		const nodeType = workflow.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		const outputs = NodeHelpers.getNodeOutputs(workflow, node, nodeType.description);
+		const mainOutputCount = NodeHelpers.getConnectionTypes(outputs).filter(
+			(output) => output === NodeConnectionTypes.Main,
+		).length;
+
+		return nodeSuccessData.slice(0, mainOutputCount).some((outputData) => !!outputData?.length);
 	}
 
 	/** Build the task record for a finished node run. */
@@ -2679,7 +2767,11 @@ export class WorkflowExecute {
 								this.runExecutionData.resultData.lastNodeExecuted = executionData.node.name;
 							}
 
-							nodeSuccessData = this.ensureAlwaysOutputData(nodeSuccessData, executionData);
+							nodeSuccessData = this.ensureAlwaysOutputData(
+								nodeSuccessData,
+								executionData,
+								workflow,
+							);
 
 							if (nodeSuccessData === null && !this.runExecutionData.waitTill) {
 								// If null gets returned it means that the node did succeed

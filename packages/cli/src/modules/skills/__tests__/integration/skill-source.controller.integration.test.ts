@@ -1,8 +1,11 @@
 import {
 	connectPublicSkillSourceSchema,
-	SKILL_SYNC_FLAG,
+	SKILL_CATALOG,
+	RECOMMENDED_SKILLS_FLAG,
+	RECOMMENDED_SKILLS_VARIANTS,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
+	type SkillSourceListItem,
 } from '@n8n/api-types';
 import { PostHogClient } from '@n8n/backend-services';
 import {
@@ -21,11 +24,13 @@ import type { MockInstance } from 'vitest';
 
 import { createSkill, deleteAllSkills, findLatestSkillVersion, findSkill } from '../../testing';
 import { SkillSourceConnection } from '../../database/entities/skill-source-connection.entity';
+import { SkillSourceRepository } from '../../database/repositories/skill-source.repository';
 import { SkillSourceNotFoundError } from '../../errors/skill-source-not-found.error';
 import { SkillSourceReadError } from '../../errors/skill-source-read.error';
 import { SkillSourceBackoff } from '../../services/skill-source-backoff';
 import { SkillSourceService } from '../../services/skill-source.service';
 import { SkillSourceToolBudget } from '../../services/skill-source-tool-budget';
+import { SkillSyncSettingsService } from '../../services/skill-sync-settings.service';
 import { SkillsTelemetry } from '../../services/skills-telemetry.service';
 import { GitHubSkillSourceClient } from '../../sources/github/github-skill-source-client';
 import { SkillSourceClientRegistry } from '../../sources/skill-source-client-registry.service';
@@ -101,7 +106,9 @@ describe('SkillSourceController', () => {
 		await deleteAllSkills();
 		// Deleting a skill deletes its link. A source stays until it is deleted.
 		await Container.get(DataSource).manager.delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
+		postHog.getFeatureFlags.mockResolvedValue({
+			[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery,
+		});
 		// The budget counts in memory for the whole file, so only its own tests let it count.
 		toolBudget = vi.spyOn(Container.get(SkillSourceToolBudget), 'take').mockReturnValue();
 		github.start();
@@ -110,6 +117,7 @@ describe('SkillSourceController', () => {
 
 	afterEach(() => {
 		toolBudget.mockRestore();
+		vi.restoreAllMocks();
 		github.stop();
 	});
 
@@ -130,14 +138,138 @@ describe('SkillSourceController', () => {
 	const countSources = async () =>
 		await Container.get(DataSource).manager.count(SkillSourceConnection);
 
-	it('answers 404 when the Skill Sync flag is off for the user', async () => {
-		postHog.getFeatureFlags.mockResolvedValue({});
+	it('answers 404 when Skill Sync is off', async () => {
+		vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 
 		await discover(owner, { url: REPO, scope: 'instance' }, 404);
 		await connect(owner, { url: REPO, scope: 'instance', skillKeys: ['x'] }, 404);
-		// The flag is checked before the body, so an invalid body does not reveal the route.
+		// The gate is checked before the body, so an invalid body does not reveal the route.
 		await discover(owner, {}, 404);
 		await connect(owner, {}, 404);
+	});
+
+	describe('GET /skill-sources/catalog/file', () => {
+		const entry = SKILL_CATALOG[0];
+		const read = (id: string, path: string, agent = owner, projectId?: string) =>
+			agent
+				.get(`${projectId ? `/projects/${projectId}` : ''}/skill-sources/catalog/file`)
+				.query({ id, path });
+
+		it.each(['SKILL.md', entry.referenceFiles[0]])(
+			'reads and caches the pinned public file %s across authorized destinations',
+			async (path) => {
+				github.stop();
+				const upstream = nock('https://raw.githubusercontent.com', {
+					badheaders: ['authorization', 'cookie'],
+				})
+					.get(`/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/${path}`)
+					.once()
+					.reply(200, '# Reviewed file');
+				const expected = { data: '# Reviewed file' };
+				await read(entry.id, path).expect(200, expected);
+				await read(entry.id, path, member, personal.id).expect(200, expected);
+				await read(entry.id, path, editor, team.id).expect(200, expected);
+				await read(entry.id, path, viewer, team.id).expect(403);
+				expect(upstream.isDone()).toBe(true);
+			},
+		);
+
+		it('denies a member access to Global and to an unrelated project', async () => {
+			await read(entry.id, 'SKILL.md', member).expect(403);
+			await read(entry.id, 'SKILL.md', member, otherTeam.id).expect(403);
+		});
+
+		it('requires a signed-in user', async () => {
+			await server.authlessAgent
+				.get('/skill-sources/catalog/file')
+				.query({ id: entry.id, path: 'SKILL.md' })
+				.expect(401);
+		});
+
+		it('rejects unknown skills and paths before fetching files', async () => {
+			await read('unknown', 'SKILL.md').expect(404);
+			await read(entry.id, 'references/not-reviewed.md').expect(404);
+			expect(github.requests.files).toBe(0);
+		});
+
+		it.each([
+			{
+				skillSyncOn: false,
+				flags: { [RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery },
+			},
+			{ skillSyncOn: true, flags: {} },
+			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'control' } },
+			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'variant' } },
+		])(
+			'requires Skill Sync and the discovery flag before serving a file ($skillSyncOn)',
+			async ({ skillSyncOn, flags }) => {
+				vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(skillSyncOn);
+				postHog.getFeatureFlags.mockResolvedValue(flags);
+				await read(entry.id, 'SKILL.md').expect(404);
+				await expect(
+					Container.get(SkillSourceService).readCatalogFile(
+						ownerUser,
+						{ id: entry.id, path: 'SKILL.md' },
+						null,
+					),
+				).rejects.toBeInstanceOf(NotFoundError);
+				expect(github.requests.files).toBe(0);
+			},
+		);
+	});
+
+	const catalogSourcePaths = ['', `/tree/main/${SKILL_CATALOG[0].location}`];
+	it.each(catalogSourcePaths)('returns installed badges for source path %j', async (path) => {
+		const entry = SKILL_CATALOG[0];
+		github.push(entry.repository, {
+			...FILES,
+			[`${entry.location}/SKILL.md`]: skillMd('saved-name'),
+		});
+		const target = {
+			url: `https://github.com/${entry.repository.toUpperCase()}${path}`,
+			scope: 'project',
+		};
+		const { data: available } = await discover(member, { ...target, projectId: personal.id });
+		const result = await connect(member, {
+			...target,
+			projectId: personal.id,
+			skillKeys: keysOf(available, ['saved-name', 'docx']),
+		});
+		await connect(owner, {
+			...target,
+			projectId: otherTeam.id,
+			skillKeys: keysOf(available, ['saved-name']),
+		});
+		const unrelated = { url: REPO, scope: 'instance' };
+		const { data } = await discover(owner, unrelated);
+		await connect(owner, { ...unrelated, skillKeys: keysOf(data, ['pdf']) });
+		const lookup = vi.spyOn(Container.get(SkillSourceRepository), 'findInstalledSkills');
+		try {
+			const list = async (includeCatalogSkills?: boolean) =>
+				(
+					(await member.get('/skill-sources').query({ includeCatalogSkills }).expect(200))
+						.body as Body<SkillSourceListItem[]>
+				).data;
+			expect((await list()).every((source) => !source.catalogSkills)).toBe(true);
+			expect(lookup).not.toHaveBeenCalled();
+
+			const sources = await list(true);
+			expect(lookup).toHaveBeenCalledExactlyOnceWith([result.data.sourceId]);
+			expect(sources.flatMap((source) => source.catalogSkills ?? [])).toEqual([
+				{
+					id: result.data.imported.find((item) => item.name === 'saved-name')?.skillId,
+					catalogSkillId: entry.id,
+				},
+			]);
+
+			postHog.getFeatureFlags.mockResolvedValue({
+				[RECOMMENDED_SKILLS_FLAG]: 'variant',
+			});
+			expect((await list(true)).every((source) => !source.catalogSkills)).toBe(true);
+			expect(lookup).toHaveBeenCalledTimes(1);
+		} finally {
+			lookup.mockRestore();
+		}
 	});
 
 	describe('discover', () => {
@@ -830,8 +962,8 @@ describe('SkillSourceController', () => {
 			expect(await countSources()).toBe(0);
 		});
 
-		it('answers not found when the Skill Sync flag is off for the user', async () => {
-			postHog.getFeatureFlags.mockResolvedValue({});
+		it('answers not found when Skill Sync is off', async () => {
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 
 			for (const call of calls(ownerUser, { scope: 'instance' })) {
 				await expect(call()).rejects.toBeInstanceOf(NotFoundError);
@@ -1361,6 +1493,17 @@ describe('SkillSourceController', () => {
 	});
 
 	describe('telemetry', () => {
+		const attribution = {
+			navigation_source: 'agent_picker_discover',
+			flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+			add_entry_point: 'discover_detail',
+			catalog_skill_id: 'n8n-workflow-lifecycle-official',
+		};
+		const attributed = {
+			...attribution,
+			variant: RECOMMENDED_SKILLS_VARIANTS.discovery,
+			'$feature/143_recommended_skills': RECOMMENDED_SKILLS_VARIANTS.discovery,
+		};
 		let connectedSource: MockInstance<SkillsTelemetry['connectedSource']>;
 		let created: MockInstance<SkillsTelemetry['created']>;
 
@@ -1387,11 +1530,17 @@ describe('SkillSourceController', () => {
 		};
 
 		it('reports a successful connect in Global and the skills it created', async () => {
-			const { data } = await connectPdf(owner, { scope: 'instance' });
+			const imported = vi.spyOn(Container.get(SkillsTelemetry), 'importedFromSource');
+			const { data } = await connectPdf(owner, { scope: 'instance', telemetry: attribution });
+			expect(imported).toHaveBeenCalledWith(
+				expect.objectContaining({ ...attributed, imported: 1 }),
+				ownerUser.id,
+			);
 
 			expect(connectedSource.mock.calls).toEqual([
 				[
 					{
+						...attributed,
 						provider: 'github',
 						access: 'public',
 						scope_type: 'global',
@@ -1406,8 +1555,25 @@ describe('SkillSourceController', () => {
 				[{ id: data.imported[0].skillId, projectId: null }],
 				'github',
 				'sync',
-				{ source_provider: 'github', source_access: 'public' },
+				{ source_provider: 'github', source_access: 'public', ...attributed },
 			);
+		});
+
+		it('imports normally without experiment attribution in control', async () => {
+			postHog.getFeatureFlags.mockResolvedValue({
+				[RECOMMENDED_SKILLS_FLAG]: 'control',
+			});
+			const { data } = await connectPdf(owner, { scope: 'instance', telemetry: attribution });
+			expect(data.imported).toHaveLength(1);
+			expect(connectedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ status: 'success' }),
+				ownerUser.id,
+			);
+			expect(connectedSource.mock.calls[0][0]).not.toHaveProperty('flow_id');
+			expect(created.mock.calls[0][4]).toEqual({
+				source_provider: 'github',
+				source_access: 'public',
+			});
 		});
 
 		it('reports a connect in a personal project', async () => {
@@ -1505,11 +1671,11 @@ describe('SkillSourceController', () => {
 			async (_name, setUp, status, reason) => {
 				setUp();
 
-				await discover(owner, { url: REPO, scope: 'instance' }, status);
+				await discover(owner, { url: REPO, scope: 'instance', telemetry: attribution }, status);
 
 				expect(connectedSource).toHaveBeenCalledTimes(1);
 				expect(connectedSource).toHaveBeenCalledWith(
-					expect.objectContaining({ status: 'failure', reason }),
+					expect.objectContaining({ ...attribution, status: 'failure', reason }),
 					ownerUser.id,
 				);
 			},
@@ -1661,32 +1827,141 @@ describe('SkillSourceController', () => {
 					const url = `${REPO}/blob/main/skills/${path}/SKILL.md`;
 					const { data } = await discover(owner, { url, scope: 'instance' });
 					expect(data.duplicate).toEqual({ kind: 'blocked', where: 'global', sourceId });
-					await connect(
-						owner,
-						{ url, scope: 'instance', skillKeys: data.skills.map(({ key }) => key) },
-						409,
-					);
+					expect(data.skills).toEqual([]);
+					await connect(owner, { url, scope: 'instance', skillKeys: ['skills/pdf'] }, 409);
 				}
 				expect(await countSources()).toBe(2);
 			},
 		);
 
 		it.each([
-			['skills', 'skills/pdf'],
-			['skills/pdf', 'skills'],
-			['', 'skills/pdf'],
-			['skills/pdf', ''],
-		])('blocks overlapping source folders: %s then %s', async (firstPath, nextPath) => {
-			const { data: first } = await connectFolder(firstPath);
-			const url = `${REPO}/tree/main/${nextPath}`;
-			const { data } = await discover(owner, { url, scope: 'instance' });
-			expect(data.duplicate).toEqual({
+			['skills', 'skills/pdf', 'acme/skills / skills'],
+			['skills/pdf', 'skills', 'acme/skills / skills/pdf'],
+			['', 'skills/pdf', 'acme/skills'],
+			['skills/pdf', '', 'acme/skills / skills/pdf'],
+		])(
+			'blocks overlapping source folders: %s then %s',
+			async (firstPath, nextPath, existingLabel) => {
+				const { data: first } = await connectFolder(firstPath);
+				const url = `${REPO}/tree/main/${nextPath}`;
+				const { data } = await discover(owner, { url, scope: 'instance' });
+				expect(data.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: first.sourceId,
+					overlap: true,
+					existingSource: {
+						label: existingLabel,
+						ref: 'main',
+						path: firstPath,
+					},
+				});
+				expect(data.skills).toEqual([]);
+				const body = await connect(
+					owner,
+					{ url, scope: 'instance', skillKeys: ['skills/pdf'] },
+					409,
+				);
+				expect(body.message).toContain('overlaps an existing source');
+				expect(await countSources()).toBe(1);
+			},
+		);
+
+		it('marks an overlap without disclosing the Global source to a member without Global create access', async () => {
+			await connectFolder('skills/pdf');
+			const scope = { scope: 'project', projectId: team.id };
+
+			const parent = await discover(editor, { url: `${REPO}/tree/main/skills`, ...scope });
+			expect(parent.data.duplicate).toEqual({
 				kind: 'blocked',
 				where: 'global',
-				sourceId: first.sourceId,
+				sourceId: null,
+				overlap: true,
 			});
-			await connect(owner, { url, scope: 'instance', skillKeys: keysOf(data, ['pdf']) }, 409);
-			expect(await countSources()).toBe(1);
+
+			const root = await discover(editor, { url: REPO, ...scope });
+			expect(root.data.duplicate).toEqual({
+				kind: 'blocked',
+				where: 'global',
+				sourceId: null,
+				overlap: true,
+			});
+		});
+
+		it('identifies a connected child source deterministically when parent or root overlaps multiple child folders', async () => {
+			await connectFolder('skills/pdf');
+			const { data: docx } = await connectFolder('skills/docx');
+
+			for (const url of [`${REPO}/tree/main/skills`, REPO]) {
+				const { data } = await discover(owner, { url, scope: 'instance' });
+				expect(data.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: docx.sourceId,
+					overlap: true,
+					existingSource: {
+						label: 'acme/skills / skills/docx',
+						ref: 'main',
+						path: 'skills/docx',
+					},
+				});
+			}
+		});
+
+		it('blocks overlapping folders in a project scope and reports overlap errors on connect and public tool callers', async () => {
+			const scope = { scope: 'project', projectId: team.id } as const;
+			const { data: child } = await connectFolder('skills/pdf', editor, scope);
+
+			const parentDiscovery = await discover(editor, { url: `${REPO}/tree/main/skills`, ...scope });
+			expect(parentDiscovery.data.duplicate).toEqual({
+				kind: 'blocked',
+				where: 'scope',
+				sourceId: child.sourceId,
+				overlap: true,
+				existingSource: {
+					label: 'acme/skills / skills/pdf',
+					ref: 'main',
+					path: 'skills/pdf',
+				},
+			});
+
+			const scopeConflict = await connect(
+				editor,
+				{ url: `${REPO}/tree/main/skills`, ...scope, skillKeys: ['skills/pdf'] },
+				409,
+			);
+			expect(scopeConflict.message).toBe(
+				'This location overlaps an existing source in this scope.',
+			);
+
+			const { data: globalChild } = await connectFolder('skills/docx');
+			const service = Container.get(SkillSourceService);
+			for (const url of [`${REPO}/tree/main/skills`, REPO]) {
+				const preview = await service.discoverPublic(ownerUser, { url, scope: 'instance' }, 'mcp');
+				expect(preview.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: globalChild.sourceId,
+					overlap: true,
+					existingSource: {
+						label: 'acme/skills / skills/docx',
+						ref: 'main',
+						path: 'skills/docx',
+					},
+				});
+				expect(preview.skills).toEqual([]);
+				await expect(
+					service.checkPublicImport(
+						ownerUser,
+						{ url, scope: 'instance', revision: 'rev-1', skillKeys: ['skills/docx'] },
+						'assistant',
+					),
+				).rejects.toMatchObject({
+					message:
+						'This location overlaps an existing source in Global. Every project can use its skills.',
+					meta: { reason: 'duplicate_source' },
+				});
+			}
 		});
 
 		it('applies Global and hidden-project rules to overlapping folders only', async () => {
@@ -1897,16 +2172,16 @@ describe('SkillSourceController', () => {
 			await stop(editor, plain, 404);
 		});
 
-		it('refuses a viewer, hides the skill from an outsider, and answers 404 with the flag off', async () => {
+		it('refuses a viewer, hides the skill from an outsider, and answers 404 with Skill Sync off', async () => {
 			const skillId = await importPdf(editor, { scope: 'project', projectId: team.id });
 
 			const { body } = await viewer.get(`/skills/${skillId}`).expect(200);
 			expect(body.data.syncedFrom).toMatchObject({ canStopSyncing: false });
 			await stop(viewer, skillId, 403);
 			await stop(member, skillId, 404);
-			postHog.getFeatureFlags.mockResolvedValue({});
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 			await stop(editor, skillId, 404);
-			// With the flag off, no surface offers an action that the route refuses.
+			// With Skill Sync off, no surface offers an action that the route refuses.
 			const { body: detail } = await editor.get(`/skills/${skillId}`).expect(200);
 			const { body: list } = await editor.get('/skills').expect(200);
 			expect(detail.data.syncedFrom).toMatchObject({ canStopSyncing: false });

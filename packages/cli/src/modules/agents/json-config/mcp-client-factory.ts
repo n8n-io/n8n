@@ -4,6 +4,7 @@ import type {
 	McpServerConfig,
 	McpConnectionFailedEvent,
 } from '@n8n/agents';
+import type { OperationContext } from '@n8n/db';
 import { AI_GATEWAY_MANAGED_TAG, type AgentJsonMcpServerConfig } from '@n8n/api-types';
 import { compileMcpToolPermissions } from '@n8n/ai-utilities/agent-config';
 import type { CustomFetch } from '@n8n/backend-network';
@@ -100,6 +101,8 @@ export interface BuildMcpClientDeps {
 	 * `server.authentication` is a supported OAuth2 credential type.
 	 */
 	oauthService: OauthService;
+	/** The `ctx` of the run that builds the client. Credential checks use it in a later change. */
+	ctx?: OperationContext;
 	projectId: string;
 	proxyFetch: CustomFetch;
 	/** Maximum time to wait for a tool call of this server. The MCP SDK default (60s) applies when omitted. */

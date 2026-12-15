@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
+import { promotionMissingDependencySchema } from './promotion-apply-check.dto';
 import {
 	promotionResourceDependencySchema,
 	promotionResourceSchema,
@@ -108,7 +110,7 @@ export class PromotionReviewListPublicDto extends Z.class({
 
 export class ListPromotionReviewsQueryDto extends Z.class(
 	{
-		state: promotionReviewTabSchema.default('open'),
+		state: promotionReviewTabSchema.prefault('open'),
 		limit: publicApiPaginationSchema.limit,
 		cursor: z.string().max(2048).optional(),
 	},
@@ -127,7 +129,7 @@ export type PromotionReviewWarning = z.infer<typeof promotionReviewWarningSchema
 /** How a review ended on the host. The actor is the host user, or the n8n approver. */
 export const promotionReviewOutcomeSchema = z.object({
 	state: z.enum(['merged', 'closed']),
-	at: z.string().datetime().nullable(),
+	at: isoDateTime().nullable(),
 	by: z.string().nullable(),
 	webUrl: z.string(),
 });
@@ -147,6 +149,11 @@ export const promotionReviewChangesSchema = z.object({
 	warnings: z.array(promotionReviewWarningSchema),
 	/** NULL while the review is open. */
 	outcome: promotionReviewOutcomeSchema.nullable(),
+	/**
+	 * What the author confirmed as missing at Promote, as the current user sees it. It leaves out
+	 * entries that are no longer missing or no longer on this instance.
+	 */
+	missingDependencies: z.array(promotionMissingDependencySchema),
 });
 export type PromotionReviewChanges = z.infer<typeof promotionReviewChangesSchema>;
 

@@ -15,6 +15,7 @@ import { UrlService } from '@n8n/backend-services';
 
 import { AiPreferenceSettingsService } from './ai-preference-settings.service';
 import { AiUsageService } from './ai-usage.service';
+import { LocalesService } from './locales/locales.service';
 import { WorkflowReviewPolicyService } from './workflow-review-policy.service';
 
 import config from '@/config';
@@ -30,6 +31,7 @@ import { InboxService } from '@/modules/inbox/inbox.service';
 import { isApiKeyAuthEnabled } from '@/public-api';
 import { PushConfig } from '@/push/push.config';
 import { OwnershipService } from '@/services/ownership.service';
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
 import { getSamlLoginLabel, getCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 import { resolveFrontendHealthEndpointPath } from '@/utils/health-endpoint.util';
@@ -49,6 +51,9 @@ export type PublicFrontendSettings = {
 
 	/** Used to localize login page UI */
 	defaultLocale: FrontendSettings['defaultLocale'];
+
+	/** Used to load the translations of the login page UI */
+	availableLocales: FrontendSettings['availableLocales'];
 
 	/** Used to bypass authentication on the workflows/demo page */
 	previewMode: FrontendSettings['previewMode'];
@@ -150,6 +155,7 @@ export class FrontendService {
 		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
 		private readonly inboxService: InboxService,
 		private readonly aiPreferenceSettingsService: AiPreferenceSettingsService,
+		private readonly localesService: LocalesService,
 	) {
 		loadNodesAndCredentials.addPostProcessor(async () => await this.generateTypes());
 		credentialsOverwrites.registerReloadHandler(async () => await this.generateTypes());
@@ -272,7 +278,8 @@ export class FrontendService {
 			},
 			personalizationSurveyEnabled:
 				this.globalConfig.personalization.enabled && this.globalConfig.diagnostics.enabled,
-			defaultLocale: this.globalConfig.defaultLocale,
+			defaultLocale: this.localesService.getDefaultLocale(),
+			availableLocales: this.localesService.getAvailableLocales(),
 			userManagement: {
 				// oxlint-disable-next-line typescript/no-deprecated
 				quota: this.license.getUsersLimit(),
@@ -372,6 +379,7 @@ export class FrontendService {
 				},
 				customRoles: false,
 				personalSpacePolicy: false,
+				executionLimits: false,
 				dataRedaction: false,
 				otelCustomSpanAttributes: false,
 				workflowReviews: false,
@@ -403,6 +411,8 @@ export class FrontendService {
 			ai: {
 				allowSendingParameterValues: true,
 				allowModelTraining: true,
+				// Stryker disable next-line BooleanLiteral: getSettings sets the real value on every call.
+				allowModelTrainingManagedByEnv: false,
 			},
 			aiPreferences: {
 				enabled: false,
@@ -444,6 +454,9 @@ export class FrontendService {
 				enabled: false,
 			},
 			workerPools: {
+				enabled: false,
+			},
+			serviceAccounts: {
 				enabled: false,
 			},
 			evaluation: {
@@ -539,6 +552,8 @@ export class FrontendService {
 			// Show the instance as opted out rather than claim its traces train models.
 			this.settings.ai.allowModelTraining = false;
 		}
+		this.settings.ai.allowModelTrainingManagedByEnv =
+			this.aiUsageService.isModelTrainingManagedByEnv;
 
 		this.settings.aiPreferences = {
 			enabled: this.aiPreferenceSettingsService.isSwitchOn,
@@ -601,6 +616,7 @@ export class FrontendService {
 			namedVersions: this.license.isLicensed(LICENSE_FEATURES.NAMED_VERSIONS),
 			customRoles: this.licenseState.isCustomRolesLicensed(),
 			personalSpacePolicy: this.licenseState.isPersonalSpacePolicyLicensed(),
+			executionLimits: this.licenseState.isExecutionLimitsLicensed(),
 			dataRedaction: this.licenseState.isDataRedactionLicensed(),
 			otelCustomSpanAttributes: this.licenseState.isOtelCustomSpanAttributesLicensed(),
 			workflowReviews: this.licenseState.isWorkflowReviewsLicensed(),
@@ -699,6 +715,7 @@ export class FrontendService {
 
 		// Refresh environment feature flags
 		this.settings.envFeatureFlags = this.collectEnvFeatureFlags();
+		this.settings.serviceAccounts.enabled = isServiceAccountsFeatureEnabled();
 
 		return this.settings;
 	}
@@ -739,6 +756,7 @@ export class FrontendService {
 		// Get full settings to ensure all required properties are initialized
 		const {
 			defaultLocale,
+			availableLocales,
 			userManagement: { authenticationMethod, showSetupOnFirstLoad, smtpSetup, passwordMinLength },
 			sso: { saml: ssoSaml, ldap: ssoLdap, oidc: ssoOidc },
 			authCookie,
@@ -752,6 +770,7 @@ export class FrontendService {
 		const publicSettings: PublicFrontendSettings = {
 			settingsMode: 'public',
 			defaultLocale,
+			availableLocales,
 			userManagement: {
 				authenticationMethod,
 				showSetupOnFirstLoad,

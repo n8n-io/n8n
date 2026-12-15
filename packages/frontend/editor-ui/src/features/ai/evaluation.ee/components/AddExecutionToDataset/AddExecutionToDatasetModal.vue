@@ -14,11 +14,10 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import { ADD_EXECUTION_TO_DATASET_MODAL_KEY } from '@/app/constants';
 import { useToast } from '@n8n/composables/useToast';

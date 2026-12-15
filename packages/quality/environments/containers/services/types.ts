@@ -116,10 +116,10 @@ export interface StackConfig {
 	 */
 	redisAcl?: boolean | RedisAclOptions;
 	/**
-	 * Opt-in private-CA HTTPS target or TLS-re-signing reverse proxy (Caddy). Off by default.
+	 * Opt-in private-CA HTTPS target (Caddy). Off by default.
 	 * Pass `true` to start an HTTPS endpoint signed by an ephemeral private CA (removed on `stack.stop()`),
-	 * or pass an options object to reuse a CA fixture, configure an upstream to re-sign, or set
-	 * `mountCaCert: true` to mount the CA into `/opt/custom-certificates` on n8n containers.
+	 * or pass an options object to reuse a CA fixture or set `mountCaCert: true` to mount the CA into
+	 * `/opt/custom-certificates` on n8n containers.
 	 * Never sets `NODE_EXTRA_CA_CERTS` or `NODE_TLS_REJECT_UNAUTHORIZED`.
 	 */
 	tlsProxy?: boolean | TlsProxyOptions;

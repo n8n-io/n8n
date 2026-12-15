@@ -124,6 +124,7 @@ function makeReconstructionService(
 		agentWorkspaceService?: AgentWorkspaceService;
 		knowledgeRetriever?: KnowledgeRetrievalService;
 		knowledgeAvailabilityService?: KnowledgeAvailabilityService;
+		agentSandboxFilesService?: AgentSandboxFilesService;
 	} = {},
 ): AgentRuntimeReconstructionService {
 	const secureRuntime = mock<AgentSecureRuntime>();
@@ -160,8 +161,19 @@ function makeReconstructionService(
 		mock<CredentialsService>(),
 		mock<AgentKnowledgeUsageTracker>(),
 		overrides.knowledgeAvailabilityService ?? makeKnowledgeAvailabilityService(),
-		mock<AgentSandboxFilesService>(),
+		overrides.agentSandboxFilesService ?? mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
+	);
+}
+
+function getInjectedDeferredToolNames(): string[] {
+	return builtAgent.deferredTool.mock.calls.flatMap(([tools]) =>
+		(Array.isArray(tools) ? tools : [tools]).map((tool) => {
+			if (tool && typeof tool === 'object' && 'build' in tool && typeof tool.build === 'function') {
+				return (tool.build() as { name: string }).name;
+			}
+			return (tool as { name: string }).name;
+		}),
 	);
 }
 
@@ -536,6 +548,67 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 		);
 	});
 
+	describe('eager list', () => {
+		const knowledgeToolNames = ['find_file', 'search_text', 'read_file'];
+
+		function makeServiceWithKnowledge({
+			hasFiles,
+			sandboxFilesEnabled = false,
+		}: {
+			hasFiles: boolean;
+			sandboxFilesEnabled?: boolean;
+		}) {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(hasFiles);
+			const agentWorkspaceService = mock<AgentWorkspaceService>();
+			agentWorkspaceService.getAgentWorkspace.mockResolvedValue({
+				workspace: new Workspace({}),
+				handle: mock<AgentSandboxRuntime>(),
+			});
+			return makeReconstructionService({
+				agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
+				knowledgeRetriever,
+				agentWorkspaceService,
+				agentSandboxFilesService: mock<AgentSandboxFilesService>({
+					isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
+				}),
+			});
+		}
+
+		it('keeps the knowledge tools eager next to the harness tools when it attaches them', async () => {
+			await reconstructWithWorkspace(makeServiceWithKnowledge({ hasFiles: true }));
+
+			expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
+			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(knowledgeToolNames));
+			expect(getInjectedToolNames()).not.toContain('import_files');
+			for (const toolName of knowledgeToolNames) {
+				expect(getInjectedDeferredToolNames()).not.toContain(toolName);
+			}
+		});
+
+		it('keeps import_files eager next to the knowledge tools', async () => {
+			await reconstructWithWorkspace(
+				makeServiceWithKnowledge({ hasFiles: true, sandboxFilesEnabled: true }),
+			);
+
+			expect(getInjectedToolNames()).toEqual(
+				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
+			);
+			expect(getInjectedDeferredToolNames()).not.toContain('import_files');
+		});
+
+		it('does not attach knowledge tools when the agent has no knowledge files', async () => {
+			await reconstructWithWorkspace(
+				makeServiceWithKnowledge({ hasFiles: false, sandboxFilesEnabled: true }),
+			);
+
+			expect(getInjectedToolNames()).toContain('import_files');
+			for (const toolName of knowledgeToolNames) {
+				expect(getInjectedToolNames()).not.toContain(toolName);
+			}
+		});
+	});
+
 	it.each([
 		{ collectionsFlag: true, expectHint: true },
 		{ collectionsFlag: false, expectHint: false },
@@ -565,7 +638,7 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 				.flatMap(([tools]) => (Array.isArray(tools) ? tools : [tools]))
 				.map((tool) => (tool as { build?: () => { name: string; description?: string } }).build?.())
 				.find((tool) => tool?.name === 'find_file');
-			expect(findFileTool?.description?.includes('knowledge collections')).toBe(expectHint);
+			expect(findFileTool?.description?.includes('knowledge collection')).toBe(expectHint);
 		},
 	);
 
@@ -1164,9 +1237,9 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — n8n c
 			N8N_CHAT_INTEGRATION_TYPE,
 		);
 
-		const toolNames = getInjectedToolNames();
-		expect(toolNames).toContain(N8N_CHAT_ACTION_TOOL_NAME);
-		expect(toolNames).toContain(N8N_CHAT_CONTEXT_TOOL_NAME);
+		const deferredToolNames = getInjectedDeferredToolNames();
+		expect(deferredToolNames).toContain(N8N_CHAT_ACTION_TOOL_NAME);
+		expect(deferredToolNames).toContain(N8N_CHAT_CONTEXT_TOOL_NAME);
 	});
 
 	it('does not inject n8n_chat tools when integrationType is absent', async () => {
@@ -1344,8 +1417,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 			);
 			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(planToolNames));
 			expect(getInjectedToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
-			const eagerToolNames = builtAgent.nativeToolDeferral.mock.calls[0][0].eagerToolNames;
-			expect(eagerToolNames.includes('background_jobs')).toBe(backgroundTasksEnabled);
+			expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 			expect(builtAgent.volatileInstructionsProvider).not.toHaveBeenCalled();
 			if (backgroundTasksEnabled) {
 				expect(getInjectedToolNames()).toContain('background_jobs');

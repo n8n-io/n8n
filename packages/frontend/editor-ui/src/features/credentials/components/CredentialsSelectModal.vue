@@ -17,11 +17,10 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIcon,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useInstanceAiCredentialHelp } from '@/features/ai/instanceAi/composables/useInstanceAiCredentialHelp';
 import {
@@ -240,6 +239,7 @@ function openCredentialType() {
 								<span :class="$style.restrictedScope">
 									<N8nText size="small" color="text-light">{{ restricted.scopeLabel }}</N8nText>
 									<CredentialTypeRestrictedMarker
+										telemetry-source="credential_select_modal"
 										v-if="hasListOpened"
 										:name="credential.displayName"
 										:restriction="restricted.restriction"
@@ -256,6 +256,7 @@ function openCredentialType() {
 						</N8nOption>
 					</N8nSelect>
 					<ContactAdminModal
+						telemetry-source="credential_select_modal"
 						v-model:open="isContactAdminOpen"
 						:kind="contactAdmin.kind"
 						:type-name="contactAdmin.subject"
