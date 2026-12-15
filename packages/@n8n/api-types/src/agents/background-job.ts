@@ -61,7 +61,7 @@ export const agentUserActionSuspendSchema = z.object({
 	 * When the job stops waiting for the user. Without it, the job waits until its checkpoint
 	 * expires. It is a fixed time, so that a stop and resume does not extend it.
 	 */
-	expiresAt: z.string().datetime().optional(),
+	expiresAt: z.iso.datetime().optional(),
 });
 
 export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;
