@@ -1,0 +1,23 @@
+packages/cli/src/modules/promotions.ee/project-slice-folder.ts
+  s_d017d02b8dac1d::t_ff7709ddb628c0 6
+packages/cli/src/modules/promotions.ee/tree-read-limits.ts
+  s_d017d02b8dac1d::t_ff7709ddb628c0 1-39
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_d017d02b8dac1d::t_ff7709ddb628c0 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fb78da0b3c4e9334ecdfbc9436f605f2bba93116",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
