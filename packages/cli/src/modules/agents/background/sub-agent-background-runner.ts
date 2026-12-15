@@ -281,6 +281,10 @@ export class SubAgentBackgroundRunner {
 							if (!currentSuspension || currentSuspension.token !== response.token) {
 								throw new UserError(noLongerAvailableMessage(openSuspension.kind));
 							}
+							// The admission can take long enough for the deadline to pass.
+							if (currentSuspension.expiresAt.getTime() <= Date.now()) {
+								throw new UserError(expiredMessage(currentSuspension.kind));
+							}
 						},
 						onResumeClaimed: async () => {
 							this.jobService.registerAbortController(job.id, controller);
