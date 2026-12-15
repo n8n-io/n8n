@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { isInProjectSlice } from './base-branch-files';
-import { assertWithinLimits, type TreeReadLimits } from './promotions-git.service';
+import { assertWithinLimits, type TreeReadLimits } from './tree-read-limits';
 
 /**
  * Reads the slice of a project from a package folder on disk, keyed by its path in the package.
