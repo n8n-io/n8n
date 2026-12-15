@@ -139,24 +139,47 @@ describe('useViewStacks', () => {
 				[AI_CATEGORY_TOOLS]: [AI_CATEGORY_OTHER_TOOLS],
 			},
 		};
+		const mcpCodex = {
+			categories: [AI_SUBCATEGORY],
+			subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
+		};
+		const modelCodex = {
+			categories: [AI_SUBCATEGORY],
+			subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_LANGUAGE_MODELS] },
+		};
+		const ACME_MODEL = '@n8n/n8n-nodes-langchain.lmChatAcme';
+		const ZETA_MODEL = '@n8n/n8n-nodes-langchain.lmChatZeta';
 
 		function addNodes(
-			nodes: Array<{
-				name: string;
-				displayName: string;
-				connectionType: NodeConnectionType;
-				codex: INodeTypeDescription['codex'];
-			}>,
+			connectionType: NodeConnectionType,
+			codex: INodeTypeDescription['codex'],
+			nodes: Array<[name: string, displayName: string]>,
 		) {
-			const descriptions = nodes.map(({ name, displayName, connectionType, codex }) =>
-				mockNodeTypeDescription({ name, displayName, outputs: [connectionType], codex }),
+			const params = nodes.map(([name, displayName]) => ({
+				name,
+				displayName,
+				outputs: [connectionType],
+				codex,
+			}));
+			useNodeTypesStore().setNodeTypes(params.map((node) => mockNodeTypeDescription(node)));
+			useNodeCreatorStore().setMergeNodes(params.map((node) => mockSimplifiedNodeType(node)));
+		}
+
+		function addChatModels() {
+			addNodes(NodeConnectionTypes.AiLanguageModel, modelCodex, [
+				[ACME_MODEL, 'Acme Chat Model'],
+				[ZETA_MODEL, 'Zeta Chat Model'],
+			]);
+		}
+
+		function openSubcategory(key: string) {
+			const viewStacks = useViewStacks();
+			const tile = viewStacks.activeViewStack.items?.find((item) => item.key === key);
+			if (tile?.type !== 'subcategory') throw new Error(`${key} tile is missing`);
+			viewStacks.pushViewStack(
+				viewStacks.subcategoryStack(tile, viewStacks.activeViewStack.rootView),
 			);
-			useNodeTypesStore().setNodeTypes(descriptions);
-			useNodeCreatorStore().setMergeNodes(
-				nodes.map(({ name, displayName, connectionType, codex }) =>
-					mockSimplifiedNodeType({ name, displayName, outputs: [connectionType], codex }),
-				),
-			);
+			return viewStacks.activeViewStack.items ?? [];
 		}
 
 		beforeEach(() => {
@@ -167,71 +190,31 @@ describe('useViewStacks', () => {
 			mockDocumentStoreState.aiNodes = [];
 		});
 
-		it('lists a restricted tool in the tool slot', async () => {
-			addNodes([
-				{
-					name: 'n8n-nodes-base.gmailTool',
-					displayName: 'Gmail Tool',
-					connectionType: NodeConnectionTypes.AiTool,
-					codex: toolCodex,
-				},
-				{
-					name: 'n8n-nodes-base.slackTool',
-					displayName: 'Slack Tool',
-					connectionType: NodeConnectionTypes.AiTool,
-					codex: toolCodex,
-				},
+		it('lists a restricted tool last in the tool slot', async () => {
+			addNodes(NodeConnectionTypes.AiTool, toolCodex, [
+				['n8n-nodes-base.gmailTool', 'Gmail Tool'],
+				['n8n-nodes-base.slackTool', 'Slack Tool'],
 			]);
 			mockRestrictedNodeTypes({ 'n8n-nodes-base.gmailTool': 'instance' });
-			const viewStacks = useViewStacks();
 
-			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
+			await useViewStacks().gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
 
-			const otherTools = viewStacks.activeViewStack.items?.find(
-				(item) => item.key === AI_CATEGORY_OTHER_TOOLS,
-			);
-			const otherToolItems =
-				otherTools?.type === 'subcategory' ? (otherTools.properties.items ?? []) : [];
-			expect(otherToolItems.map((item) => item.key)).toEqual([
-				'n8n-nodes-base.gmailTool',
+			expect(openSubcategory(AI_CATEGORY_OTHER_TOOLS).map((item) => item.key)).toEqual([
 				'n8n-nodes-base.slackTool',
+				'n8n-nodes-base.gmailTool',
 			]);
 		});
 
 		it('does not pin a restricted MCP Client Tool above the other servers', async () => {
-			const mcpCodex = {
-				categories: [AI_SUBCATEGORY],
-				subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
-			};
-			addNodes([
-				{
-					name: AI_MCP_TOOL_NODE_TYPE,
-					displayName: 'MCP Client Tool',
-					connectionType: NodeConnectionTypes.AiTool,
-					codex: mcpCodex,
-				},
-				{
-					name: 'n8n-nodes-base.zetaMcpServer',
-					displayName: 'Zeta MCP Server',
-					connectionType: NodeConnectionTypes.AiTool,
-					codex: mcpCodex,
-				},
+			addNodes(NodeConnectionTypes.AiTool, mcpCodex, [
+				[AI_MCP_TOOL_NODE_TYPE, 'MCP Client Tool'],
+				['n8n-nodes-base.zetaMcpServer', 'Zeta MCP Server'],
 			]);
 			mockRestrictedNodeTypes({ [AI_MCP_TOOL_NODE_TYPE]: 'instance' });
-			const viewStacks = useViewStacks();
 
-			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
+			await useViewStacks().gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
 
-			const mcpServers = viewStacks.activeViewStack.items?.find(
-				(item) => item.key === AI_CATEGORY_MCP_NODES,
-			);
-			if (mcpServers?.type !== 'subcategory') throw new Error('MCP servers tile is missing');
-			viewStacks.pushViewStack({
-				...viewStacks.subcategoryStack(mcpServers, viewStacks.activeViewStack.rootView),
-				showRestrictedNodes: viewStacks.activeViewStack.showRestrictedNodes,
-			});
-
-			const items = viewStacks.activeViewStack.items ?? [];
+			const items = openSubcategory(AI_CATEGORY_MCP_NODES);
 			expect(items.map((item) => item.type)).toEqual(['node', 'node']);
 			expect(items.map((item) => item.key)).toEqual([
 				'n8n-nodes-base.zetaMcpServer',
@@ -240,56 +223,19 @@ describe('useViewStacks', () => {
 		});
 
 		it('keeps a subcategory tile whose only node is restricted', async () => {
-			addNodes([
-				{
-					name: AI_MCP_TOOL_NODE_TYPE,
-					displayName: 'MCP Client Tool',
-					connectionType: NodeConnectionTypes.AiTool,
-					codex: {
-						categories: [AI_SUBCATEGORY],
-						subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
-					},
-				},
-			]);
+			addNodes(NodeConnectionTypes.AiTool, mcpCodex, [[AI_MCP_TOOL_NODE_TYPE, 'MCP Client Tool']]);
 			mockRestrictedNodeTypes({ [AI_MCP_TOOL_NODE_TYPE]: 'instance' });
-			const viewStacks = useViewStacks();
 
-			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
+			await useViewStacks().gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
 
-			const mcpServers = viewStacks.activeViewStack.items?.find(
-				(item) => item.key === AI_CATEGORY_MCP_NODES,
-			);
-			if (mcpServers?.type !== 'subcategory') throw new Error('MCP servers tile is missing');
-			viewStacks.pushViewStack({
-				...viewStacks.subcategoryStack(mcpServers, viewStacks.activeViewStack.rootView),
-				showRestrictedNodes: viewStacks.activeViewStack.showRestrictedNodes,
-			});
-
-			expect(viewStacks.activeViewStack.items?.map((item) => item.key)).toEqual([
+			expect(openSubcategory(AI_CATEGORY_MCP_NODES).map((item) => item.key)).toEqual([
 				AI_MCP_TOOL_NODE_TYPE,
 			]);
 		});
 
 		it('lists a restricted chat model last in the model slot', async () => {
-			const modelCodex = {
-				categories: [AI_SUBCATEGORY],
-				subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_LANGUAGE_MODELS] },
-			};
-			addNodes([
-				{
-					name: '@n8n/n8n-nodes-langchain.lmChatAcme',
-					displayName: 'Acme Chat Model',
-					connectionType: NodeConnectionTypes.AiLanguageModel,
-					codex: modelCodex,
-				},
-				{
-					name: '@n8n/n8n-nodes-langchain.lmChatZeta',
-					displayName: 'Zeta Chat Model',
-					connectionType: NodeConnectionTypes.AiLanguageModel,
-					codex: modelCodex,
-				},
-			]);
-			mockRestrictedNodeTypes({ '@n8n/n8n-nodes-langchain.lmChatAcme': 'instance' });
+			addChatModels();
+			mockRestrictedNodeTypes({ [ACME_MODEL]: 'instance' });
 			const viewStacks = useViewStacks();
 
 			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiLanguageModel);
@@ -297,42 +243,22 @@ describe('useViewStacks', () => {
 			const nodeKeys = flattenCreateElements(viewStacks.activeViewStack.items ?? []).map(
 				(item) => item.key,
 			);
-			expect(nodeKeys).toEqual([
-				'@n8n/n8n-nodes-langchain.lmChatZeta',
-				'@n8n/n8n-nodes-langchain.lmChatAcme',
-			]);
+			expect(nodeKeys).toEqual([ZETA_MODEL, ACME_MODEL]);
 		});
 
 		it('lists a restricted chat model last in the "Included in n8n" section', async () => {
-			const modelCodex = {
-				categories: [AI_SUBCATEGORY],
-				subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_LANGUAGE_MODELS] },
-			};
-			addNodes([
-				{
-					name: '@n8n/n8n-nodes-langchain.lmChatAcme',
-					displayName: 'Acme Chat Model',
-					connectionType: NodeConnectionTypes.AiLanguageModel,
-					codex: modelCodex,
-				},
-				{
-					name: '@n8n/n8n-nodes-langchain.lmChatZeta',
-					displayName: 'Zeta Chat Model',
-					connectionType: NodeConnectionTypes.AiLanguageModel,
-					codex: modelCodex,
-				},
-			]);
+			addChatModels();
 			const settingsStore = useSettingsStore();
 			settingsStore.setSettings({
 				...settingsStore.settings,
 				aiGateway: { enabled: true, budget: 0, cloudUbbEnabled: false },
 			});
 			useAiGatewayStore().config = {
-				nodes: ['@n8n/n8n-nodes-langchain.lmChatAcme', '@n8n/n8n-nodes-langchain.lmChatZeta'],
+				nodes: [ACME_MODEL, ZETA_MODEL],
 				credentialTypes: [],
 				providerConfig: {},
 			} as unknown as AiGatewayConfigDto;
-			mockRestrictedNodeTypes({ '@n8n/n8n-nodes-langchain.lmChatAcme': 'instance' });
+			mockRestrictedNodeTypes({ [ACME_MODEL]: 'instance' });
 			const viewStacks = useViewStacks();
 
 			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiLanguageModel);
@@ -340,10 +266,7 @@ describe('useViewStacks', () => {
 			const [section] = viewStacks.activeViewStack.items ?? [];
 			if (section?.type !== 'section') throw new Error('"Included in n8n" section is missing');
 			expect(section.key).toBe('n8nConnect');
-			expect(section.children.map((item) => item.key)).toEqual([
-				'@n8n/n8n-nodes-langchain.lmChatZeta',
-				'@n8n/n8n-nodes-langchain.lmChatAcme',
-			]);
+			expect(section.children.map((item) => item.key)).toEqual([ZETA_MODEL, ACME_MODEL]);
 		});
 	});
 });
