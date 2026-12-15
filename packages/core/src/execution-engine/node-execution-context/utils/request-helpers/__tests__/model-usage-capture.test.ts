@@ -1,5 +1,6 @@
 import type { INode, INodeType, IWorkflowExecuteAdditionalData, Workflow } from 'n8n-workflow';
 import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -32,6 +33,9 @@ describe('withModelUsageCapture', () => {
 	};
 
 	const onResponse = vi.fn();
+	const readsStream = vi.fn();
+	const onStreamChunk = vi.fn();
+	const onStreamEnd = vi.fn();
 	let inspector: ModelUsageResponseInspector;
 	let inspectRequest: NonNullable<ModelUsageHooks['inspectRequest']>;
 	let additionalData: IWorkflowExecuteAdditionalData;
@@ -39,13 +43,9 @@ describe('withModelUsageCapture', () => {
 	beforeEach(() => {
 		getNodeType.mockReset();
 		workflow = workflowWithOutputs(['main']);
-		onResponse.mockReset();
-		inspector = {
-			onResponse,
-			readsStream: vi.fn(() => true),
-			onStreamChunk: vi.fn(),
-			onStreamEnd: vi.fn(),
-		};
+		for (const fn of [onResponse, readsStream, onStreamChunk, onStreamEnd]) fn.mockReset();
+		readsStream.mockReturnValue(true);
+		inspector = { onResponse, readsStream, onStreamChunk, onStreamEnd };
 		inspectRequest = vi.fn().mockReturnValue(inspector);
 		additionalData = mock<IWorkflowExecuteAdditionalData>({
 			executionId: 'exec-1',
@@ -140,6 +140,116 @@ describe('withModelUsageCapture', () => {
 
 		expect(response).toBe(stream);
 		expect(onResponse).not.toHaveBeenCalled();
+	});
+
+	const streamedResponse = (contentType: string, chunks: string[]) => ({
+		body: Readable.from(chunks.map((chunk) => Buffer.from(chunk))),
+		headers: { 'content-type': contentType },
+		statusCode: 200,
+	});
+
+	it('hands each chunk of a stream that the inspector asks for to it, and keeps the content', async () => {
+		const response = await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			request,
+			async () => streamedResponse('text/event-stream; charset=utf-8', ['data: a\n', 'data: b\n']),
+		);
+
+		expect(await text(response.body)).toBe('data: a\ndata: b\n');
+		expect(readsStream).toHaveBeenCalledWith('text/event-stream; charset=utf-8');
+		expect(onStreamChunk.mock.calls.map(([chunk]) => String(chunk))).toEqual([
+			'data: a\n',
+			'data: b\n',
+		]);
+		expect(onStreamEnd).toHaveBeenCalledTimes(1);
+		expect(onResponse).not.toHaveBeenCalled();
+	});
+
+	it('lets the inspector choose a provider stream type, such as the Bedrock event stream', async () => {
+		readsStream.mockImplementation((contentType: string) =>
+			contentType.startsWith('application/vnd.amazon.eventstream'),
+		);
+
+		const response = await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			request,
+			async () => streamedResponse('application/vnd.amazon.eventstream', ['frame']),
+		);
+		await text(response.body);
+
+		expect(onStreamChunk).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the original object of a stream that the inspector does not ask for, such as audio', async () => {
+		readsStream.mockReturnValue(false);
+		const sent = streamedResponse('audio/mpeg', ['audio']);
+		const { body } = sent;
+
+		const response = await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			request,
+			async () => sent,
+		);
+
+		expect(response.body).toBe(body);
+		expect(readsStream).toHaveBeenCalledWith('audio/mpeg');
+		expect(onStreamChunk).not.toHaveBeenCalled();
+	});
+
+	it('keeps the original stream when the inspector fails to choose', async () => {
+		readsStream.mockImplementation(() => {
+			throw new Error('inspector failed');
+		});
+		const sent = streamedResponse('text/event-stream', ['data: a\n']);
+		const { body } = sent;
+
+		const response = await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			request,
+			async () => sent,
+		);
+
+		expect(response.body).toBe(body);
+	});
+
+	it('keeps the stream content when the inspector throws on a chunk or at the end', async () => {
+		onStreamChunk.mockImplementation(() => {
+			throw new Error('inspector failed');
+		});
+		onStreamEnd.mockImplementation(() => {
+			throw new Error('inspector failed');
+		});
+
+		const response = await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			request,
+			async () => streamedResponse('text/event-stream', ['data: a\n', 'data: b\n']),
+		);
+
+		expect(await text(response.body)).toBe('data: a\ndata: b\n');
+	});
+
+	it('passes an error of the source stream on to the consumer', async () => {
+		const failure = new Error('connection reset');
+		const source = new Readable({
+			read() {
+				this.push(Buffer.from('data: a\n'));
+				this.destroy(failure);
+			},
+		});
+
+		const response = await withModelUsageCapture(
+			{ workflow, node, additionalData },
+			request,
+			async () => ({
+				body: source,
+				headers: { 'content-type': 'text/event-stream' },
+				statusCode: 200,
+			}),
+		);
+
+		await expect(text(response.body)).rejects.toBe(failure);
+		expect(onStreamEnd).not.toHaveBeenCalled();
 	});
 
 	it('skips nodes that output a language model, because the LangChain capture records them', async () => {

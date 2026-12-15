@@ -7,7 +7,7 @@ import {
 	type Workflow,
 } from 'n8n-workflow';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Readable } from 'node:stream';
+import { pipeline, Readable, Transform } from 'node:stream';
 
 import {
 	buildModelUsageNodeContext,
@@ -49,6 +49,37 @@ const safely = (fn: () => void) => {
 		fn();
 	} catch {}
 };
+
+const contentTypeOf = (headers: Record<string, unknown> | undefined) => {
+	const contentType = headers?.['content-type'];
+	return typeof contentType === 'string' ? contentType : undefined;
+};
+
+/** Whether the inspector reads a stream of this content type. An error means "no". */
+const readsStream = (inspector: ModelUsageResponseInspector, contentType: string | undefined) => {
+	if (!contentType) return false;
+	try {
+		return inspector.readsStream(contentType);
+	} catch {
+		return false;
+	}
+};
+
+/** Passes the stream on unchanged and hands each chunk to the inspector. Keeps no data. */
+function tap(source: Readable, inspector: ModelUsageResponseInspector) {
+	const observer = new Transform({
+		transform(chunk: Buffer | string, _encoding, done) {
+			safely(() => inspector.onStreamChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+			done(null, chunk);
+		},
+		flush(done) {
+			safely(() => inspector.onStreamEnd());
+			done();
+		},
+	});
+	// `pipeline` passes an error of the source on to the consumer. `pipe` would leave it waiting.
+	return pipeline(source, observer, () => {});
+}
 
 /**
  * Returns true for a language model sub-node. The LangChain capture already records the calls of
@@ -111,8 +142,17 @@ export async function withModelUsageCapture<T>(
 	if (!inspector) return await send();
 
 	const response = await captureInProgress.run(true, send);
-	const body = isFullResponse(response) ? response.body : response;
-	// A stream is left as it is: a node can read properties of the original stream.
-	if (!(body instanceof Readable)) safely(() => inspector.onResponse(body));
+	if (isFullResponse(response) && response.body instanceof Readable) {
+		// Only the streams that the inspector asks for are tapped. Others, such as audio or an
+		// image, keep their original object, because a node can read its properties.
+		if (readsStream(inspector, contentTypeOf(response.headers))) {
+			response.body = tap(response.body, inspector);
+		}
+		return response;
+	}
+	// A bare stream has no content type, so it is left as it is.
+	if (!(response instanceof Readable)) {
+		safely(() => inspector.onResponse(isFullResponse(response) ? response.body : response));
+	}
 	return response;
 }
