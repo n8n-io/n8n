@@ -104,6 +104,21 @@ describe('useInstalledChatModels', () => {
 		);
 	});
 
+	it('forgets the picked credential when another agent with its own credential opens', async () => {
+		const bound = ref<string | null>(null);
+		const { groups, selectCredential } = useInstalledChatModels('project-1', bound);
+		selectCredential('CUSTOM.gatewayChatModel', 'cred-a');
+		await flushPromises();
+
+		bound.value = 'cred-b';
+		await flushPromises();
+
+		expect(
+			groups.value[0]?.credentialId,
+			'the next agent shows its saved credential, not the pick of the agent before',
+		).toBe('cred-b');
+	});
+
 	it('loads the models again in the new project after a project switch', async () => {
 		const projectId = ref('project-1');
 		const { groups } = useInstalledChatModels(projectId, null);

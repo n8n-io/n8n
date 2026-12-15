@@ -712,7 +712,14 @@ const menu = computed(() => {
 	// Like a selected provider, the node of the selected model is pinned to the top.
 	const selectedGroup = selectedInstalledGroup.value;
 	if (selectedGroup) menuItems.push(installedToMenuItem(selectedGroup));
-	const otherGroups = installedChatModels.filter((group) => group !== selectedGroup);
+	// Restricted nodes go last, so that the usable ones show first.
+	const otherGroups = installedChatModels
+		.filter((group) => group !== selectedGroup)
+		.toSorted(
+			(a, b) =>
+				Number(Boolean(getCredentialTypesRestriction(a.credentialTypes))) -
+				Number(Boolean(getCredentialTypesRestriction(b.credentialTypes))),
+		);
 
 	if (aiGatewayProviders.length) {
 		menuItems.push({

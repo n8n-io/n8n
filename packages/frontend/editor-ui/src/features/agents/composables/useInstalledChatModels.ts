@@ -42,6 +42,14 @@ export function useInstalledChatModels(
 		{ immediate: true },
 	);
 
+	// A pick belongs to the agent that is open. Another agent brings its own saved credential.
+	watch(
+		() => toValue(boundCredentialId),
+		() => {
+			pickedCredentials.value = new Map();
+		},
+	);
+
 	function credentialsOf(node: AgentChatModelNode) {
 		return node.credentialTypes
 			.flatMap((type) => credentialsStore.getUsableCredentialByType(type))

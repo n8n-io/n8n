@@ -1251,6 +1251,29 @@ describe('AgentModelSelector', () => {
 			expect(item?.children).toBeUndefined();
 		});
 
+		it('lists restricted nodes after the usable ones', async () => {
+			restrictedCredentialTypes.value = { lockedApi: 'instance' };
+			const lockedGroup: InstalledChatModelGroup = {
+				...gatewayGroup,
+				nodeType: 'CUSTOM.lockedChatModel',
+				displayName: 'Locked Chat Model',
+				credentialTypes: ['lockedApi'],
+				credentialId: null,
+				models: [],
+			};
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [lockedGroup, gatewayGroup] },
+			);
+
+			expect(
+				getItems(wrapper)
+					.slice(-2)
+					.map(({ id }) => id),
+			).toEqual([groupId, 'installed:CUSTOM.lockedChatModel']);
+		});
+
 		it('shows the restricted badge when the selected node has a restricted credential type', async () => {
 			restrictedCredentialTypes.value = { gatewayApi: 'instance' };
 
