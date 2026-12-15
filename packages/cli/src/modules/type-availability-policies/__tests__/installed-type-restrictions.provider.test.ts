@@ -24,12 +24,17 @@ const verdicts = (
 	{
 		optInAvailable = false,
 		names = PACKAGE_NODES,
-	}: { optInAvailable?: boolean; names?: readonly string[] } = {},
+		deniedBy = 'instance',
+	}: {
+		optInAvailable?: boolean;
+		names?: readonly string[];
+		deniedBy?: ComposedTypeVerdict['scope'];
+	} = {},
 ): ComposedTypeVerdict[] =>
 	names.map((name) => ({
 		name,
 		action: denied.includes(name) ? 'deny' : 'allow',
-		scope: 'instance',
+		scope: denied.includes(name) ? deniedBy : 'instance',
 		matchedRuleId: null,
 		optInAvailable: denied.includes(name) && optInAvailable,
 	}));
@@ -142,7 +147,7 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 						byProject: [
 							{
 								projectId: 'p1',
-								verdicts: verdicts([OTHER_API], { names }),
+								verdicts: verdicts([OTHER_API], { names, deniedBy: 'project' }),
 							},
 						],
 					},
