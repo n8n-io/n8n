@@ -38,7 +38,7 @@ const baseDescription: INodeTypeBaseDescription = {
 	name: 'kafkaTrigger',
 	icon: { light: 'file:kafka.svg', dark: 'file:kafka.dark.svg' },
 	group: ['trigger'],
-	defaultVersion: 2,
+	defaultVersion: 2.1,
 	description: 'Consume messages from a Kafka topic',
 };
 

@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { KafkaCredentials } from '../../../utils';
 import { consumeTopic } from '../../../v2/consumer/ConsumeTopic';
+import type { KafkaMessageCoordinates } from '../../../v2/consumer';
 import type { OffsetVerdict } from '../../../v2/consumer/DataEmitter';
 import { createKafkaConsumer } from '../../../v2/transport/consumer';
 import {
@@ -29,7 +30,10 @@ const echoMessage = async (
 
 const parseMessage = vi.fn(echoMessage);
 const emit = vi.fn(
-	async (_items: INodeExecutionData[]): Promise<OffsetVerdict> => ({ mayAdvance: true }),
+	async (
+		_items: INodeExecutionData[],
+		_coordinates?: KafkaMessageCoordinates,
+	): Promise<OffsetVerdict> => ({ mayAdvance: true }),
 );
 
 let logger: Logger;
