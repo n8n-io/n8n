@@ -11,7 +11,9 @@ type Dto = {
 const isDto = (value: unknown): value is Dto =>
 	typeof value === 'function' && typeof (value as Partial<Dto>).safeParse === 'function';
 
-const dtos = Object.entries(apiTypes).filter((entry): entry is [string, Dto] => isDto(entry[1]));
+const dtos = Object.entries(apiTypes as Record<string, unknown>).filter(
+	(entry): entry is [string, Dto] => isDto(entry[1]),
+);
 
 /**
  * The request registries pass `abortEarly` to `safeParse` so that parsing stops at the first issue.
