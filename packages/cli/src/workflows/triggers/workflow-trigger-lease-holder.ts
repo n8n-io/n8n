@@ -19,6 +19,7 @@ import {
 	type TriggerRunWorkflow,
 } from './trigger-execution-context.factory';
 
+/** Arms the trigger node of a claimed lease and disarms it when the lease ends or the trigger fails. */
 @Service()
 export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction> {
 	constructor(
@@ -47,6 +48,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 				extra: { registrationId },
 			});
 		}
+		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.
 		const { workflowId, nodeId } = row;
 		const extra = { workflowId, nodeId };
 
@@ -80,6 +82,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 				reject(error);
 			};
 		});
+		// A failure reported while arming rejects before the race below listens.
 		failed.catch(() => {});
 
 		const additionalData = await WorkflowExecuteAdditionalData.getBase({
@@ -129,13 +132,16 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		}
 
 		try {
+			// A failure reported while arming throws here, so the lease never becomes ready.
 			if (firstFailure) throw firstFailure;
 			await lease.ready();
 			await Promise.race([this.aborted(lease.signal), failed]);
 		} finally {
 			try {
+				// Only this node: other nodes of the workflow can be held by other leases.
 				await this.registry.removeTriggers(workflowId, new Set([nodeId]));
 			} catch (error) {
+				// Logged, not thrown, so it does not replace the error from the try block.
 				this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
 			}
 		}
