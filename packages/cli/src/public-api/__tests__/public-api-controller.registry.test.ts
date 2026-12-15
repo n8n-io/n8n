@@ -22,6 +22,7 @@ import {
 } from '@n8n/decorators';
 import type { Controller, MultipartUploadLimits } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import { Readable } from 'node:stream';
@@ -602,6 +603,36 @@ describe('PublicApiControllerRegistry', () => {
 				reason: 'scope',
 				statusCode: 403,
 			});
+		});
+
+		it('names the login of a service account when the scope check denies access', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = authenticatedUser;
+				req.ctx = { security: mock<SecurityContext>({ subIdentityId: 'token-1' }) };
+				return { authenticated: true };
+			});
+			registerScopedRoute();
+
+			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.objectContaining({ reason: 'scope', statusCode: 403, loginId: 'token-1' }),
+			);
+		});
+
+		it('leaves the login out of the event when the request has no security context', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			registerScopedRoute();
+
+			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			const rejected = eventService.emit.mock.calls.find(
+				([name]) => name === 'auth-request-rejected',
+			);
+			expect(rejected).toBeDefined();
+			expect(rejected?.[1]).not.toHaveProperty('loginId');
 		});
 
 		it('hands the parsed value to the handler when the scope check passes', async () => {
