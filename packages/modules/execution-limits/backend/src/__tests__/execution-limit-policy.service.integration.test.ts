@@ -1,5 +1,4 @@
 import { createTeamProject } from '@n8n/backend-test-utils';
-
 import { Container } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
@@ -13,7 +12,6 @@ import {
 	insertPolicy,
 	scopePolicyIds,
 } from './policy-rows';
-
 import {
 	ACTOR,
 	UNKNOWN_POLICY_ID,

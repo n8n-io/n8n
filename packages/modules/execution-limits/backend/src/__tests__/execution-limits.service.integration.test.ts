@@ -18,7 +18,6 @@ import {
 	insertPolicy,
 	scopePolicyIds,
 } from './policy-rows';
-
 import {
 	ACTOR,
 	USER_ID,
