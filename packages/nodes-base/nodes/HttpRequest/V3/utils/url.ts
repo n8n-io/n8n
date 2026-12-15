@@ -18,14 +18,14 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 	} catch {
 		throw new NodeOperationError(
 			node,
-			`Invalid Base URL: ${trimmedBase}. URL must start with "http" or "https".`,
+			`Invalid Base URL: ${trimmedBase}. Enter a valid http:// or https:// URL.`,
 		);
 	}
 
 	if (base.protocol !== 'http:' && base.protocol !== 'https:') {
 		throw new NodeOperationError(
 			node,
-			`Invalid Base URL: ${trimmedBase}. URL must start with "http" or "https".`,
+			`Invalid Base URL: ${trimmedBase}. URL must start with "http://" or "https://".`,
 		);
 	}
 
