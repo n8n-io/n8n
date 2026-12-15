@@ -200,7 +200,10 @@ it('shows one retry action for an initial failure and then an empty result', asy
 		.mockResolvedValueOnce({ data: [], nextCursor: null });
 	renderSelect();
 	await screen.findByRole('alert');
-	await userEvent.click(screen.getByRole('combobox'));
+	const input = screen.getByRole('combobox');
+	await userEvent.click(input);
+	expect(input).toHaveAttribute('aria-expanded', 'false');
+	expect(screen.queryByText(/No repositories found/)).not.toBeInTheDocument();
 	expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
 	await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
 	await waitFor(() => expect(api.fetchPromotionRepositories).toHaveBeenCalledTimes(2));
@@ -286,6 +289,7 @@ it('clears the previous results when a search fails', async () => {
 
 	expect(screen.getByRole('alert')).toHaveTextContent('GitLab is unavailable.');
 	expect(screen.queryByRole('option', { name: 'team/workflows' })).not.toBeInTheDocument();
+	expect(screen.queryByText(/No repositories found/)).not.toBeInTheDocument();
 });
 
 // Regression tests for LIGO-1660: handle Branch search errors and empty state inline.
@@ -324,12 +328,17 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		await flushPromises();
 
 		const dropdown = getDropdown(input);
+		const validationMessage = within(dropdown).getByText('Search must be 255 characters or fewer.');
 		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
 		expect(input).toHaveValue(longQuery);
-		expect(within(dropdown).getByText('Search must be 255 characters or fewer.')).toBeVisible();
-		expect(
-			screen.queryAllByRole('alert').filter((alert) => !dropdown.contains(alert)),
-		).toHaveLength(0);
+		expect(validationMessage).toBeVisible();
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		const describedBy = input.getAttribute('aria-describedby');
+		expect(describedBy).toBe('branch-validation-error');
+		expect(document.getElementById(describedBy!)).toHaveTextContent(
+			'Search must be 255 characters or fewer.',
+		);
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it('shows branch search request errors inline inside the dropdown with retry', async () => {
@@ -475,6 +484,8 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		expect(
 			within(dropdown).queryByText('Search must be 255 characters or fewer.'),
 		).not.toBeInTheDocument();
+		expect(input).not.toHaveAttribute('aria-invalid');
+		expect(input).not.toHaveAttribute('aria-describedby');
 		expect(within(dropdown).getByRole('option', { name: validQuery })).toBeInTheDocument();
 	});
 
@@ -492,12 +503,219 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		const input = screen.getByRole('combobox');
 		await userEvent.click(input);
 		const dropdown = getDropdown(input);
-		expect(within(dropdown).getByText("Couldn't load branches. Try again.")).toBeVisible();
+		expect(within(dropdown).getByRole('alert')).toHaveTextContent(
+			"Couldn't load branches. Try again.",
+		);
+		expect(input).not.toHaveAttribute('aria-invalid');
 		expect(screen.queryByText('GitLab 503')).not.toBeInTheDocument();
 
 		await userEvent.click(within(dropdown).getByRole('button', { name: 'Retry' }));
 		await flushPromises();
 		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
 		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+	});
+
+	it('clears a stale zero-result branch search when the dropdown closes and shows options on reopen', async () => {
+		const user = setupSearchUser();
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [
+					{ name: 'main', isDefault: true },
+					{ name: 'release', isDefault: false },
+				],
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({ data: [], nextCursor: null })
+			.mockResolvedValueOnce({
+				data: [
+					{ name: 'main', isDefault: true },
+					{ name: 'release', isDefault: false },
+				],
+				nextCursor: null,
+			});
+
+		const { container } = renderBranchSelect();
+		container.insertAdjacentHTML('beforeend', '<button type="button">Outside</button>');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.type(input, 'dev');
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(
+			within(dropdown).getByText(
+				"Couldn't find branches “dev”. Try another search or create a branch in GitLab.",
+			),
+		).toBeVisible();
+
+		await user.click(screen.getByRole('button', { name: 'Outside' }));
+		await flushPromises();
+
+		await user.click(input);
+		await flushPromises();
+
+		expect(within(dropdown).queryByText(/Couldn't find branches/)).not.toBeInTheDocument();
+		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+		expect(within(dropdown).getByRole('option', { name: 'release' })).toBeInTheDocument();
+	});
+
+	it('clears a stale 255-character branch validation error when the dropdown closes', async () => {
+		const user = setupSearchUser();
+		const { container } = renderBranchSelect();
+		container.insertAdjacentHTML('beforeend', '<button type="button">Outside</button>');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.paste('a'.repeat(256));
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(within(dropdown).getByText('Search must be 255 characters or fewer.')).toBeVisible();
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+
+		await user.click(screen.getByRole('button', { name: 'Outside' }));
+		await flushPromises();
+
+		await user.click(input);
+		await flushPromises();
+
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
+		expect(input).not.toHaveAttribute('aria-invalid');
+		expect(input).not.toHaveAttribute('aria-describedby');
+		expect(
+			within(dropdown).queryByText('Search must be 255 characters or fewer.'),
+		).not.toBeInTheDocument();
+		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+	});
+
+	it('describes repository search length errors via aria-describedby without role="alert"', async () => {
+		const user = setupSearchUser();
+		const { container } = renderSelect();
+		container.insertAdjacentHTML('beforeend', '<button type="button">Outside</button>');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.paste('a'.repeat(256));
+		await flushPromises();
+
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(input).toHaveAttribute('aria-describedby', 'repository-validation-error');
+		expect(document.getElementById('repository-validation-error')).toHaveTextContent(
+			'Search must be 255 characters or fewer.',
+		);
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+		await user.click(screen.getByRole('button', { name: 'Outside' }));
+		await flushPromises();
+
+		expect(input).not.toHaveAttribute('aria-invalid');
+		expect(input).not.toHaveAttribute('aria-describedby');
+		expect(screen.queryByText('Search must be 255 characters or fewer.')).not.toBeInTheDocument();
+	});
+
+	it('lets keyboard users reach and activate the inline Retry button with arrow keys and Escape', async () => {
+		api.fetchPromotionBranches
+			.mockRejectedValueOnce(new Error('GitLab 503'))
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			});
+
+		renderBranchSelect('');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await userEvent.tab();
+		expect(input).toHaveFocus();
+		expect(input).toHaveAttribute('aria-expanded', 'true');
+
+		const dropdown = getDropdown(input);
+		const retryButton = within(dropdown).getByRole('button', { name: 'Retry' });
+
+		await userEvent.keyboard('{ArrowDown}');
+		expect(retryButton).toHaveFocus();
+		expect(input).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.keyboard('{ArrowUp}');
+		expect(input).toHaveFocus();
+
+		await userEvent.keyboard('{ArrowDown}{Escape}');
+		expect(input).toHaveFocus();
+		expect(input).toHaveAttribute('aria-expanded', 'false');
+
+		await userEvent.keyboard('{ArrowDown}');
+		expect(input).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.keyboard('{ArrowDown}');
+		expect(retryButton).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		await flushPromises();
+
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
+		expect(input).toHaveFocus();
+		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+	});
+
+	it('retries on Enter from the branch input and leaves the picker cleanly on Tab from Retry', async () => {
+		api.fetchPromotionBranches
+			.mockRejectedValueOnce(new Error('GitLab 503'))
+			.mockRejectedValueOnce(new Error('GitLab 503'))
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			});
+
+		const { container } = renderBranchSelect('');
+		container.insertAdjacentHTML('beforeend', '<button type="button">After picker</button>');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await userEvent.click(input);
+		const dropdown = getDropdown(input);
+
+		await userEvent.keyboard('{ArrowDown}');
+		expect(within(dropdown).getByRole('button', { name: 'Retry' })).toHaveFocus();
+		await userEvent.tab();
+		expect(input).toHaveAttribute('aria-expanded', 'false');
+		expect(input).toHaveFocus();
+		await userEvent.tab();
+		expect(screen.getByRole('button', { name: 'After picker' })).toHaveFocus();
+
+		await userEvent.click(input);
+		await userEvent.keyboard('{Enter}');
+		await flushPromises();
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
+		expect(within(dropdown).getByRole('alert')).toHaveTextContent(
+			"Couldn't load branches. Try again.",
+		);
+
+		await userEvent.keyboard('{Enter}');
+		await flushPromises();
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(3);
+		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+	});
+
+	it('closes the dropdown on the first arrow click after keyboard focus and an input click', async () => {
+		const { container } = renderBranchSelect();
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await userEvent.tab();
+		expect(input).toHaveFocus();
+		expect(input).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.click(input);
+		expect(input).toHaveAttribute('aria-expanded', 'true');
+
+		const caret = container.querySelector<HTMLElement>('.el-select__caret');
+		if (!caret) throw new Error('Expected select arrow icon');
+		await userEvent.click(caret);
+		expect(input).toHaveAttribute('aria-expanded', 'false');
 	});
 });

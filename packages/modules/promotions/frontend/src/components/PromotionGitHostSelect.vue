@@ -3,7 +3,7 @@ import type { PromotionRepository } from '@n8n/api-types';
 import { N8nButton, N8nNotice, N8nSpinner } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, useCssModule, watch } from 'vue';
+import { computed, nextTick, ref, useCssModule, watch } from 'vue';
 
 import { usePromotionGitHostDiscovery } from '../composables/usePromotionGitHostDiscovery';
 
@@ -32,7 +32,9 @@ function truncateSearch(query: string): string {
 
 const i18n = useI18n();
 const $style = useCssModule();
-const { options, search, loading, error, validationError, onSearch, cancel, retry } =
+const selectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
+const inlineErrorRef = ref<HTMLElement | null>(null);
+const { options, search, loading, error, validationError, onSearch, resetSearch, cancel, retry } =
 	usePromotionGitHostDiscovery(props);
 const selectedRepository = ref<PromotionRepository>();
 watch(
@@ -46,6 +48,15 @@ const isBranch = computed(() => props.kind === 'branch');
 const unavailable = computed(() => props.disabled || (isBranch.value && !props.repositoryId));
 const displaySearch = computed(() => truncateSearch(search.value));
 const activeError = computed(() => validationError.value ?? error.value);
+const validationErrorId = computed(() => `${props.inputId}-validation-error`);
+const canRetryInline = computed(
+	() =>
+		isBranch.value &&
+		Boolean(error.value) &&
+		!validationError.value &&
+		!unavailable.value &&
+		!loading.value,
+);
 const emptyMessage = computed(() => {
 	if (!isBranch.value) {
 		return i18n.baseText('settings.promotions.discovery.repository.empty');
@@ -81,7 +92,16 @@ const visibleOptions = computed(() => {
 // Only the first load replaces the list with a loading message. Later loads keep the list at
 // its size and dim it, so the dropdown does not resize on every search.
 const refreshing = computed(() => loading.value && options.value.length > 0);
-const showCustomEmpty = computed(() => (loading.value && !refreshing.value) || isBranch.value);
+const hideRepositoryEmptyPopper = computed(
+	() =>
+		!isBranch.value &&
+		Boolean(activeError.value) &&
+		!loading.value &&
+		visibleOptions.value.length === 0,
+);
+const showCustomEmpty = computed(
+	() => (loading.value && !refreshing.value) || isBranch.value || hideRepositoryEmptyPopper.value,
+);
 const showSearchHint = computed(
 	() => Boolean(search.value) && !loading.value && !activeError.value && options.value.length > 0,
 );
@@ -94,7 +114,13 @@ const showEmptyStatus = computed(
 		(!props.modelValue || Boolean(search.value)),
 );
 const popperClass = computed(() =>
-	[$style.popper, refreshing.value && $style.refreshing].join(' '),
+	[
+		$style.popper,
+		refreshing.value && $style.refreshing,
+		hideRepositoryEmptyPopper.value && $style.hiddenPopper,
+	]
+		.filter(Boolean)
+		.join(' '),
 );
 
 function select(value: string) {
@@ -108,7 +134,7 @@ function select(value: string) {
 	}
 }
 
-// Without a custom filter method, Element Plus filters the loaded options by label on every
+// Without a custom filter/remote method, Element Plus filters the loaded options by label on every
 // keystroke. That hides them before the server answers. The discovery composable does the search
 // instead.
 function skipLocalFilter() {}
@@ -116,6 +142,18 @@ function skipLocalFilter() {}
 function onInput(event: Event) {
 	// Dropdown close events must not clear the search used by retry.
 	if (event.target instanceof HTMLInputElement) onSearch(event.target.value);
+}
+
+function onVisibleChange(visible: boolean) {
+	if (visible || error.value) return;
+	// Element Plus resets the input text on close without firing an input event. Clear zero-result
+	// and validation-error search state so reopening does not show stale messages with no options.
+	if (
+		validationError.value ||
+		(isBranch.value && !loading.value && Boolean(search.value) && options.value.length === 0)
+	) {
+		resetSearch();
+	}
 }
 
 let keepOpenOnClick = false;
@@ -127,11 +165,56 @@ function onPickerMouseDown(event: MouseEvent) {
 }
 
 function onPickerClick(event: MouseEvent) {
-	// Keep an already-open searchable dropdown open when clicking its input to edit the query.
+	// Keep an already-open searchable dropdown open when clicking its input to edit the query,
+	// without stopping Element Plus's click handler so menuVisibleOnFocus still resets.
 	const shouldKeepOpen = keepOpenOnClick;
 	keepOpenOnClick = false;
-	if (shouldKeepOpen && event.target instanceof HTMLInputElement) {
+	if (shouldKeepOpen && event.target instanceof HTMLInputElement && selectRef.value?.innerSelect) {
+		selectRef.value.innerSelect.menuVisibleOnFocus = true;
+	}
+}
+
+async function onInlineRetry() {
+	await retry();
+	await nextTick();
+	selectRef.value?.focusOnInput();
+}
+
+function onPickerKeyDown(event: KeyboardEvent) {
+	if (
+		!canRetryInline.value ||
+		!(event.target instanceof HTMLInputElement) ||
+		event.target.getAttribute('aria-expanded') !== 'true'
+	) {
+		return;
+	}
+	if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+		const button = inlineErrorRef.value?.querySelector<HTMLButtonElement>('button');
+		if (!button) return;
+		event.preventDefault();
 		event.stopPropagation();
+		button.focus();
+	} else if (event.key === 'Enter') {
+		event.preventDefault();
+		event.stopPropagation();
+		void onInlineRetry();
+	}
+}
+
+function onInlineRetryKeyDown(event: KeyboardEvent) {
+	if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+		event.preventDefault();
+		event.stopPropagation();
+		selectRef.value?.focusOnInput();
+	} else if (event.key === 'Escape') {
+		event.preventDefault();
+		event.stopPropagation();
+		selectRef.value?.innerSelect?.handleClose();
+		selectRef.value?.focusOnInput();
+	} else if (event.key === 'Tab') {
+		event.preventDefault();
+		selectRef.value?.innerSelect?.handleClose();
+		selectRef.value?.focusOnInput();
 	}
 }
 </script>
@@ -141,16 +224,23 @@ function onPickerClick(event: MouseEvent) {
 		:class="$style.picker"
 		@mousedown.capture="onPickerMouseDown"
 		@click.capture="onPickerClick"
+		@keydown.capture="onPickerKeyDown"
 		@input="onInput"
 	>
 		<N8nSelect
 			:id="inputId"
+			ref="selectRef"
 			:model-value="modelValue"
 			:disabled="unavailable"
 			:loading="loading && !refreshing"
 			:popper-class="popperClass"
+			:aria-invalid="validationError ? 'true' : undefined"
+			:aria-describedby="validationError ? validationErrorId : undefined"
 			filterable
-			:filter-method="skipLocalFilter"
+			:remote="!isBranch"
+			:remote-method="isBranch ? undefined : skipLocalFilter"
+			:remote-show-suffix="!isBranch"
+			:filter-method="isBranch ? skipLocalFilter : undefined"
 			:placeholder="
 				i18n.baseText(
 					kind === 'repository'
@@ -161,6 +251,7 @@ function onPickerClick(event: MouseEvent) {
 			:no-data-text="emptyMessage"
 			:no-match-text="emptyMessage"
 			@update:model-value="select"
+			@visible-change="onVisibleChange"
 		>
 			<template v-if="showCustomEmpty" #empty>
 				<div
@@ -174,8 +265,10 @@ function onPickerClick(event: MouseEvent) {
 				</div>
 				<div
 					v-else-if="isBranch && activeError"
+					:id="validationError ? validationErrorId : undefined"
+					ref="inlineErrorRef"
 					:class="$style.inlineError"
-					role="alert"
+					:role="validationError ? undefined : 'alert'"
 					data-test-id="promotion-git-host-error"
 				>
 					<span :class="$style.inlineErrorMessage">{{ activeError }}</span>
@@ -184,8 +277,10 @@ function onPickerClick(event: MouseEvent) {
 						type="button"
 						variant="outline"
 						size="small"
+						tabindex="-1"
 						:disabled="unavailable || loading"
-						@click.stop="retry"
+						@click.stop="onInlineRetry"
+						@keydown="onInlineRetryKeyDown"
 					>
 						{{ i18n.baseText('generic.retry') }}
 					</N8nButton>
@@ -217,10 +312,12 @@ function onPickerClick(event: MouseEvent) {
 				{{ emptyMessage }}
 			</span>
 		</span>
-		<N8nNotice v-if="!isBranch && activeError" theme="danger" role="alert">
-			{{ activeError }}
+		<p v-if="!isBranch && validationError" :id="validationErrorId" :class="$style.fieldError">
+			{{ validationError }}
+		</p>
+		<N8nNotice v-else-if="!isBranch && error" theme="danger" role="alert">
+			{{ error }}
 			<N8nButton
-				v-if="error && !validationError"
 				type="button"
 				variant="outline"
 				:disabled="unavailable || loading"
@@ -248,6 +345,10 @@ function onPickerClick(event: MouseEvent) {
 	}
 }
 
+.hiddenPopper {
+	display: none;
+}
+
 .loading {
 	display: flex;
 	justify-content: center;
@@ -260,8 +361,8 @@ function onPickerClick(event: MouseEvent) {
 	justify-content: space-between;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--xs) var(--spacing--sm);
-	color: var(--color--danger);
-	font-size: var(--font-size--2xs);
+	color: var(--text-color--danger);
+	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
 }
 
@@ -272,8 +373,15 @@ function onPickerClick(event: MouseEvent) {
 
 .inlineEmpty {
 	padding: var(--spacing--xs) var(--spacing--sm);
-	color: var(--color--text--tint-1);
-	font-size: var(--font-size--2xs);
+	color: var(--text-color--subtler);
+	font-size: var(--font-size--sm);
+	line-height: var(--line-height--md);
+}
+
+.fieldError {
+	margin: 0;
+	color: var(--text-color--danger);
+	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
 }
 

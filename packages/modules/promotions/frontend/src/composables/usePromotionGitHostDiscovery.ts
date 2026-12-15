@@ -30,6 +30,7 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 	const error = ref<string>();
 	const validationError = ref<string>();
 	let generation = 0;
+	let loadedSearch: string | undefined;
 
 	async function load(requestGeneration: number) {
 		const repositoryId = context.repositoryId;
@@ -66,9 +67,11 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 			} else return;
 			if (requestGeneration !== generation) return;
 			options.value = pageOptions;
+			loadedSearch = query.search ?? '';
 		} catch (cause) {
 			if (requestGeneration !== generation) return;
 			options.value = [];
+			loadedSearch = undefined;
 			error.value =
 				context.kind === 'branch'
 					? i18n.baseText('settings.promotions.discovery.branch.error')
@@ -108,12 +111,22 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		validationError.value = undefined;
 	}
 
+	function resetSearch() {
+		if (!search.value && !validationError.value) return;
+		cancel();
+		search.value = '';
+		if (loadedSearch !== '') {
+			void load(generation);
+		}
+	}
+
 	watch(
 		() => [context.providerId, context.repositoryId, context.kind, context.revision],
 		() => {
 			cancel();
 			search.value = '';
 			options.value = [];
+			loadedSearch = undefined;
 			void load(generation);
 		},
 		{ immediate: true },
@@ -130,6 +143,7 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		error,
 		validationError,
 		onSearch,
+		resetSearch,
 		cancel,
 		retry: async () => await load(generation),
 	};
