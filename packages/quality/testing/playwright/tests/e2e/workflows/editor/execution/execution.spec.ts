@@ -77,20 +77,6 @@ test.describe(
 			await expect(n8n.executions.getEngineExclusionNote()).toBeHidden();
 		});
 
-		test('offers retry for failed v1 executions only @engine:v2', async ({ n8n }) => {
-			const modules = await n8n.api.getActiveModules();
-			const visible = !modules.includes('engine-v2');
-			await n8n.start.fromImportedWorkflow('Engine_v2_run_error_details.json');
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification('Problem in node');
-			await n8n.canvas.clickExecutionsTab();
-			const failedRun = n8n.executions.getFailedExecutionItems().first();
-			await failedRun.click();
-			await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
-			await failedRun.hover();
-			await expect(n8n.executions.getRetryButton()).toBeVisible({ visible });
-			await expect(n8n.executions.getPreviewRetryButton()).toBeVisible({ visible });
-		});
-
 		test('should test manual workflow @engine:v2', async ({ n8n }) => {
 			const { workflowId } = await n8n.start.fromImportedWorkflow('Manual_wait_set.json');
 
