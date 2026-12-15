@@ -129,10 +129,8 @@ const isActivationBlocked = computed(
 const rowRef = ref<HTMLElement | null>(null);
 
 /**
- * Skill and collection descriptions can be long, so these rows cut the description to two lines.
- * A collection row also cuts its name to one line. The full text shows in a tooltip, but only
- * when the text is cut. A cut text in a row that is not a button takes focus, so keyboard users
- * can open the tooltip too.
+ * Skill descriptions can be long, so a skill row cuts its description to two lines. The full
+ * text shows in a tooltip, but only when the text is cut.
  */
 const clampsDescription = computed(
 	() => props.item.kind === 'skill' || props.item.kind === 'collection',
