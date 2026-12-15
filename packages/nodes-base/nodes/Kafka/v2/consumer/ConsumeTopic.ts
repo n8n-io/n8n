@@ -275,7 +275,17 @@ async function processBatch(
 			return;
 		}
 
-		if (!(await emit(items)).mayAdvance) {
+		const verdict =
+			chunk.length === 1
+				? await emit(items, {
+						topic: batch.topic,
+						partition: batch.partition,
+						offset: chunk[0].offset,
+						timestamp: chunk[0].timestamp,
+					})
+				: await emit(items);
+
+		if (!verdict.mayAdvance) {
 			logger.warn('Kafka chunk was not processed, leaving it unresolved');
 			return;
 		}
