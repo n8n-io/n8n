@@ -541,7 +541,7 @@ paths:
       $ref: ./handlers/variables/spec/paths/getVariables.generated.yml
     post:
       $ref: ./handlers/variables/spec/paths/createVariable.generated.yml
-  /variables/{id}:
+  /variables/{variableId}:
     put:
       $ref: ./handlers/variables/spec/paths/updateVariable.generated.yml
     delete:

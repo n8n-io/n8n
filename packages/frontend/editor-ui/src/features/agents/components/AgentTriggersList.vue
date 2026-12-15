@@ -186,6 +186,7 @@ defineExpose({ reloadTasks });
 								$style.item,
 								$style.button,
 								{
+									[$style.hasActions]: isN8nChat(channel),
 									[$style.deactivated]: !channel.connected,
 									[$style.invalid]: channel.invalidReasons.length > 0,
 								},
@@ -268,6 +269,7 @@ defineExpose({ reloadTasks });
 					:class="[
 						$style.item,
 						$style.button,
+						$style.hasActions,
 						{ [$style.deactivated]: !task.enabled, [$style.invalid]: task.invalid },
 					]"
 					:disabled="props.disabled || removingTaskId === task.id"
@@ -370,6 +372,11 @@ defineExpose({ reloadTasks });
 	user-select: none;
 }
 
+.hasActions {
+	/** Reserves space for the right-aligned switch (32px) plus breathing room so text never collides with it. */
+	padding-inline-end: calc(var(--spacing--xs) + 2rem + var(--spacing--sm));
+}
+
 .row {
 	position: relative;
 }
@@ -433,14 +440,15 @@ defineExpose({ reloadTasks });
 .title,
 .source {
 	@include utils.utils-ellipsis;
-}
-
-.title {
 	min-width: 0;
 }
 
+.title {
+	flex-shrink: 1;
+}
+
 .source {
-	flex-shrink: 0;
+	flex-shrink: 2;
 }
 
 .deactivated {
