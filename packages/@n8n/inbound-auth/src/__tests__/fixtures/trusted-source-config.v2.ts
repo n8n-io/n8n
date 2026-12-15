@@ -10,6 +10,7 @@ export const trustedSourceConfigV2Fixture = {
 		verification: { mode: 'jwt' },
 		algorithms: ['RS256', 'ES256'],
 		allowedTokenTypes: ['at+jwt', 'application/at+jwt'],
+		missingTokenType: 'reject',
 		maxTokenLifetimeSeconds: 3600,
 		clockSkewSeconds: 30,
 	},
