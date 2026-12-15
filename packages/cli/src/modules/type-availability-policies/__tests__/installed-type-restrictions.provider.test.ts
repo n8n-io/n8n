@@ -21,9 +21,12 @@ const PACKAGE_NODES = [ALPHA, BETA, GAMMA];
 
 const verdicts = (
 	denied: string[],
-	{ optInAvailable = false }: { optInAvailable?: boolean } = {},
+	{
+		optInAvailable = false,
+		names = PACKAGE_NODES,
+	}: { optInAvailable?: boolean; names?: readonly string[] } = {},
 ): ComposedTypeVerdict[] =>
-	PACKAGE_NODES.map((name) => ({
+	names.map((name) => ({
 		name,
 		action: denied.includes(name) ? 'deny' : 'allow',
 		scope: 'instance',
@@ -97,16 +100,10 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 		policyEnforcementService,
 	);
 
+	const FULL_INPUT = { nodeTypes: PACKAGE_NODES, credentialTypes: PACKAGE_CREDENTIALS };
+
 	const deniedOnInstance = (names: readonly string[], denied: string[]) => ({
-		withoutProjectPolicy: names.map(
-			(name): ComposedTypeVerdict => ({
-				name,
-				action: denied.includes(name) ? 'deny' : 'allow',
-				scope: 'instance',
-				matchedRuleId: null,
-				optInAvailable: false,
-			}),
-		),
+		withoutProjectPolicy: verdicts(denied, { names }),
 		byProject: [],
 	});
 
@@ -122,12 +119,7 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 	});
 
 	it('evaluates the package node types and credential types against their policies', async () => {
-		await expect(
-			provider.describeRestrictions({
-				nodeTypes: PACKAGE_NODES,
-				credentialTypes: PACKAGE_CREDENTIALS,
-			}),
-		).resolves.toEqual({
+		await expect(provider.describeRestrictions(FULL_INPUT)).resolves.toEqual({
 			nodeTypes: [{ type: ALPHA, blockedOn: 'instance', optInAvailable: false }],
 			credentialTypes: [{ type: EXAMPLE_API, blockedOn: 'instance', optInAvailable: false }],
 		});
@@ -156,12 +148,7 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 					},
 		);
 
-		await expect(
-			provider.describeRestrictions({
-				nodeTypes: PACKAGE_NODES,
-				credentialTypes: PACKAGE_CREDENTIALS,
-			}),
-		).resolves.toEqual({
+		await expect(provider.describeRestrictions(FULL_INPUT)).resolves.toEqual({
 			nodeTypes: [],
 			credentialTypes: [{ type: OTHER_API, blockedOn: 'projects', optInAvailable: false }],
 		});
@@ -172,23 +159,16 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 			deniedOnInstance(names, []),
 		);
 
-		await expect(
-			provider.describeRestrictions({
-				nodeTypes: PACKAGE_NODES,
-				credentialTypes: PACKAGE_CREDENTIALS,
-			}),
-		).resolves.toEqual({ nodeTypes: [], credentialTypes: [] });
+		await expect(provider.describeRestrictions(FULL_INPUT)).resolves.toEqual({
+			nodeTypes: [],
+			credentialTypes: [],
+		});
 	});
 
 	it('returns null when the instance is not licensed for type policies', async () => {
 		licenseState.isLicensed.mockReturnValue(false);
 
-		await expect(
-			provider.describeRestrictions({
-				nodeTypes: PACKAGE_NODES,
-				credentialTypes: PACKAGE_CREDENTIALS,
-			}),
-		).resolves.toBeNull();
+		await expect(provider.describeRestrictions(FULL_INPUT)).resolves.toBeNull();
 		expect(licenseState.isLicensed).toHaveBeenCalledWith(
 			LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES,
 		);
@@ -198,23 +178,16 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 	it('evaluates when only the save point has policy checks', async () => {
 		policyEnforcementService.hasChecksFor.mockImplementation((point) => point === 'workflowSave');
 
-		await expect(
-			provider.describeRestrictions({ nodeTypes: PACKAGE_NODES, credentialTypes: [] }),
-		).resolves.toEqual({
+		await expect(provider.describeRestrictions(FULL_INPUT)).resolves.toEqual({
 			nodeTypes: [{ type: ALPHA, blockedOn: 'instance', optInAvailable: false }],
-			credentialTypes: [],
+			credentialTypes: [{ type: EXAMPLE_API, blockedOn: 'instance', optInAvailable: false }],
 		});
 	});
 
 	it('returns null when neither the start nor the save point has policy checks', async () => {
 		policyEnforcementService.hasChecksFor.mockReturnValue(false);
 
-		await expect(
-			provider.describeRestrictions({
-				nodeTypes: PACKAGE_NODES,
-				credentialTypes: PACKAGE_CREDENTIALS,
-			}),
-		).resolves.toBeNull();
+		await expect(provider.describeRestrictions(FULL_INPUT)).resolves.toBeNull();
 		expect(service.evaluateComposedTypesForAllProjects).not.toHaveBeenCalled();
 	});
 
