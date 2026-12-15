@@ -7,7 +7,7 @@ import {
 	type CanvasConnection,
 	type CanvasGroupNode,
 	type CanvasNode,
-} from '../../canvas.types';
+} from '@/features/workflows/canvas/canvas.types';
 
 export interface CanvasElementSlotFunctions {
 	node?: (props: NodeProps<CanvasNode>) => VNode[];
