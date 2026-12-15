@@ -72,8 +72,8 @@ describe('toRestrictedTypes', () => {
 	it('reports a type the instance allows but some projects deny', () => {
 		expect(
 			toRestrictedTypes(verdicts([]), [
-				{ projectId: 'p1', verdicts: verdicts([BETA]) },
-				{ projectId: 'p2', verdicts: verdicts([BETA, GAMMA]) },
+				{ projectId: 'p1', verdicts: verdicts([BETA], { deniedBy: 'project' }) },
+				{ projectId: 'p2', verdicts: verdicts([BETA, GAMMA], { deniedBy: 'project' }) },
 				{ projectId: 'p3', verdicts: verdicts([]) },
 			]),
 		).toEqual([
@@ -85,7 +85,13 @@ describe('toRestrictedTypes', () => {
 	it('reports instance and project blocks side by side', () => {
 		expect(
 			toRestrictedTypes(verdicts([ALPHA]), [
-				{ projectId: 'p1', verdicts: verdicts([ALPHA, BETA]) },
+				{
+					projectId: 'p1',
+					verdicts: [
+						...verdicts([ALPHA], { names: [ALPHA] }),
+						...verdicts([BETA], { names: [BETA, GAMMA], deniedBy: 'project' }),
+					],
+				},
 			]),
 		).toEqual([
 			{ type: ALPHA, blockedOn: 'instance', optInAvailable: false },
