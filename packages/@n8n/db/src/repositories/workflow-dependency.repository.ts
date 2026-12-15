@@ -149,7 +149,7 @@ export class WorkflowDependencyRepository {
 	/** SQL that reads `dependencyInfo.agentId`. The JSON syntax depends on the database. */
 	private agentIdFromDependencyInfo(): string {
 		return this.databaseConfig.type === 'postgresdb'
-			? `dependency."dependencyInfo"->>'agentId'`
+			? 'dependency."dependencyInfo"->>\'agentId\''
 			: "json_extract(dependency.dependencyInfo, '$.agentId')";
 	}
 
