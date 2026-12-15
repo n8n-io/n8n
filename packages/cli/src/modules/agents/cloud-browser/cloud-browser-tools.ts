@@ -49,6 +49,7 @@ import type {
 	CloudBrowserSiteApprovalPolicy,
 } from './cloud-browser-session-provider';
 import {
+	CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
 	CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME,
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_CREDENTIAL_TOOLS,
@@ -58,7 +59,6 @@ import {
 } from './cloud-browser.constants';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
-const CREATE_CREDENTIAL_TOOL_NAME = 'browser_create_credential';
 const CAPTURE_SECRET_TOOL_NAME = 'browser_capture_secret';
 
 const START_SESSION_DESCRIPTION =
@@ -85,7 +85,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 /** Only a run that may create credentials gets these rules, with the tools. */
 const CREDENTIAL_INSTRUCTION = `
 - To keep a secret that a page shows, for example an API key, capture it with browser_capture_secret. Use one credentialsKey for each credential. The browser keeps the value for this session and you never see it. Never write a secret in a message or a result.
-- Create a credential with ${CREATE_CREDENTIAL_TOOL_NAME} only when the task lists it, with its type and name exactly as listed. Read the description of each field for its format. Put the captured fields in resolveData, and values that are not secret in data. If a secret goes inside a json field, put that field in resolveData as an object with the same shape.
+- Create a credential with ${CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME} only when the task lists it, with its type and name exactly as listed. Read the description of each field for its format. Put the captured fields in resolveData, and values that are not secret in data. If a secret goes inside a json field, put that field in resolveData as an object with the same shape.
 - Never type or paste a secret into a page.
 - The user approves each credential. If they do not allow it, do not try again, and say so in your report. In your report, name the credentials that you created.`;
 
@@ -396,7 +396,7 @@ export async function createCloudBrowserTools({
 				stop: await ctx.suspend(
 					{
 						type: 'approval',
-						toolName: CREATE_CREDENTIAL_TOOL_NAME,
+						toolName: CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
 						displayName: 'Create credential',
 						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
@@ -464,7 +464,7 @@ export async function createCloudBrowserTools({
 					return errorResult(NO_CREDENTIALS_TO_CREATE_MESSAGE);
 				}
 				let toolkitContext = toolkitContextOf(threadId, adapter.getPageUrl(activePageId));
-				if (name === CREATE_CREDENTIAL_TOOL_NAME) {
+				if (name === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
 					// The call writes a credential and touches no page, so it has its own gate.
 					const gate = await gateCredentialCreation(threadId, ctx, parsedArgs, credentialApproved);
 					if ('stop' in gate) return gate.stop;
@@ -481,7 +481,7 @@ export async function createCloudBrowserTools({
 				const pageUrl = adapter.getPageUrl(windowChange.pageId);
 				return withWindowChangeNote(result, windowChangeNote(windowChange, pageUrl));
 			} catch (error) {
-				if (name === CREATE_CREDENTIAL_TOOL_NAME) {
+				if (name === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
 					// A save error has a fixed text by now. The toolkit's own errors of this tool name only
 					// keys and fields of the call, never a value, so the model can correct its call.
 					return errorResult(ensureError(error).message);
@@ -615,7 +615,7 @@ export async function createCloudBrowserTools({
 				return undefined;
 			}
 			// The project of a new credential comes from the run, so the model does not get the field.
-			if (definition.name === CREATE_CREDENTIAL_TOOL_NAME) {
+			if (definition.name === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
 				delete inputSchema.properties?.projectId;
 			}
 			return new Tool(definition.name)
@@ -747,7 +747,8 @@ function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | un
 function readCredentialDecision(ctx: BrowserToolRunContext): ApprovalResumePayload | undefined {
 	if (HOSTNAME_APPROVAL_SCHEMA.safeParse(ctx.suspendPayload).success) return undefined;
 	const card = APPROVAL_SUSPEND_SCHEMA_V4.safeParse(ctx.suspendPayload);
-	if (!card.success || card.data.toolName !== CREATE_CREDENTIAL_TOOL_NAME) return undefined;
+	if (!card.success || card.data.toolName !== CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME)
+		return undefined;
 	return APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData).data ?? { approved: false };
 }
 
