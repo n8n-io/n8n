@@ -1,5 +1,5 @@
 import { Tool } from '@n8n/agents/tool';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const MARK_SESSION_FAILED_TOOL_NAME = 'mark_session_failed';
 

@@ -27,6 +27,7 @@ const fullyDefaultedDocument = {
 		verification: { mode: 'jwt' },
 		algorithms: [...JwtAlgorithmSchema.options],
 		allowedTokenTypes: ['at+jwt', 'application/at+jwt'],
+		missingTokenType: 'reject',
 		maxTokenLifetimeSeconds: 86400,
 		clockSkewSeconds: 60,
 	},
@@ -93,7 +94,8 @@ describe('TrustedSourceConfigSchema shape', () => {
 		{
 			name: 'a surface key that is not a registered surface id',
 			document: { ...fullyDefaultedDocument, surfaces: { 'not-a-real-surface': {} } },
-			path: ['surfaces', 'not-a-real-surface'],
+			// zod 4 reports an unknown record key on the record, with the key in `keys`.
+			path: ['surfaces'],
 		},
 		{
 			name: 'an empty audiences list',
@@ -120,6 +122,11 @@ describe('TrustedSourceConfigSchema shape', () => {
 			document: withAuthentication({ clockSkewSeconds: 301 }),
 			path: ['authentication', 'clockSkewSeconds'],
 		},
+		{
+			name: 'an unknown missingTokenType',
+			document: withAuthentication({ missingTokenType: 'accept' }),
+			path: ['authentication', 'missingTokenType'],
+		},
 	])('rejects $name', ({ document, path }) => {
 		const result = TrustedSourceConfigSchema.safeParse(document);
 
@@ -139,6 +146,14 @@ describe('TrustedSourceConfigSchema shape', () => {
 			clientId: 'n8n',
 			clientSecret: 's3cret',
 		});
+	});
+
+	test('keeps the missingTokenType that the document sets', () => {
+		const parsed = TrustedSourceConfigSchema.parse(
+			withAuthentication({ missingTokenType: 'accept-unless-id-token' }),
+		);
+
+		expect(parsed.authentication.missingTokenType).toBe('accept-unless-id-token');
 	});
 });
 

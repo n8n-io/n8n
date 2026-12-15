@@ -33,6 +33,7 @@ import {
 	formatNodeFailures,
 } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
+import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	PublicationResult,
 	TriggerPublicationStatus,
@@ -65,7 +66,7 @@ type PartitionedVersion = { runnable: WorkflowTriggerVersion; unresolvable: Unre
  * e.g. the n8n Trigger's "Instance Started" event fires exactly for the
  * leader's startup pass. Records from before the `reason` column existed
  * default to `publish` at the DB level, i.e. today's `update` behavior.
- * A first publication overrides `publish` → `activate`; see
+ * A first publication overrides `publish` or `transfer` → `activate`; see
  * {@link WorkflowPublicationApplier.resolveActivationMode}.
  */
 const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActivateMode> = {
@@ -73,12 +74,15 @@ const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActiv
 	[WorkflowPublicationReason.Startup]: 'init',
 	[WorkflowPublicationReason.LeadershipTakeover]: 'leadershipChange',
 	[WorkflowPublicationReason.Reconcile]: 'update',
+	[WorkflowPublicationReason.Transfer]: 'update',
 };
 
 /** Whether a user asked for the publication; records from before the `reason` column count as `publish`. */
 function isUserIntent(record: WorkflowPublicationOutbox): boolean {
 	const reason = record.reason ?? WorkflowPublicationReason.Publish;
-	return reason === WorkflowPublicationReason.Publish;
+	return (
+		reason === WorkflowPublicationReason.Publish || reason === WorkflowPublicationReason.Transfer
+	);
 }
 
 /** The owner row that equals the column, else the lowest owner project id. */
@@ -128,6 +132,7 @@ export class WorkflowPublicationApplier {
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowPublisherService: WorkflowPublisherService,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
+		private readonly lifecycleHooks: PublicationLifecycleHooks,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
@@ -762,11 +767,21 @@ export class WorkflowPublicationApplier {
 			this.workflowScheduledJobOwner.ref(record.workflowId),
 		);
 
+		// While the mapping exists, the workflow cannot be deleted, so the publish
+		// history that names the user is still there. The lifecycle hook needs it
+		// when a delete follows before the reporter runs.
+		const unpublishedBy = await this.lifecycleHooks.findUnpublishUser(record);
+
 		await this.workflowPublishedVersionRepository.removePublishedVersion(record.workflowId);
 
+		const applied = {
+			workflow,
+			deactivatedVersion: oldVersion,
+			unpublishedBy,
+		};
 		return teardownFailures.length > 0
-			? { type: 'unpublished', teardownFailures }
-			: { type: 'unpublished' };
+			? { type: 'unpublished', teardownFailures, ...applied }
+			: { type: 'unpublished', ...applied };
 	}
 
 	/**

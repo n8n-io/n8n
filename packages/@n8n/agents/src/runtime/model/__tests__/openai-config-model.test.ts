@@ -4,7 +4,7 @@ import { generateText, Output, stepCountIs, streamText, tool } from 'ai';
 import { lookup } from 'node:dns';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createOpenAiConfigModel } from '../openai-config-model';
 

@@ -35,6 +35,8 @@ export const WorkflowPublicationReason = {
 	LeadershipTakeover: 'leadership-takeover',
 	/** A periodic reconciliation pass healing detected drift. */
 	Reconcile: 'reconcile',
+	/** A move to another project: the owner changed and no user published, so the lifecycle hooks do not fire. */
+	Transfer: 'transfer',
 } as const;
 
 export type WorkflowPublicationReason =

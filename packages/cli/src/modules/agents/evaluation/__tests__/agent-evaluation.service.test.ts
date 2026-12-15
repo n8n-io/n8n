@@ -675,6 +675,7 @@ describe('AgentEvaluationService', () => {
 			const state = await service.evalBackgroundJobs('thread-1');
 
 			expect(backgroundJobs.listForThread).toHaveBeenCalledWith('thread-1');
+			expect(backgroundJobRepository.findWakeableUnconsumed).toHaveBeenCalledWith('thread-1', {});
 			expect(state).toEqual({
 				running: 1,
 				awaitingApproval: 1,
