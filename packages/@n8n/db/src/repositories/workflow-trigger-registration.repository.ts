@@ -3,6 +3,7 @@ import { DataSource, In } from '@n8n/typeorm';
 
 import { WorkflowTriggerRegistration } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { chunkIds } from '../utils/chunk-ids';
 import { BaseRepository } from './base-repository';
 
 class WorkflowTriggerRegistrationTable extends BaseRepository<WorkflowTriggerRegistration> {
@@ -108,6 +109,23 @@ export class WorkflowTriggerRegistrationRepository {
 			.managerFor(ctx)
 			.findBy(WorkflowTriggerRegistration, { workflowId: In([...workflowIds]) });
 		return found.map(toRow);
+	}
+
+	/** Returns the registrations at the positions; positions without a registration are left out. */
+	async findByPositions(
+		positions: readonly WorkflowTriggerRegistrationPosition[],
+		ctx: OperationContext = {},
+	): Promise<WorkflowTriggerRegistrationRow[]> {
+		const manager = this.table.managerFor(ctx);
+		const rows: WorkflowTriggerRegistrationRow[] = [];
+		for (const chunk of chunkIds([...positions])) {
+			const found = await manager.findBy(
+				WorkflowTriggerRegistration,
+				chunk.map(({ workflowId, nodeId }) => ({ workflowId, nodeId })),
+			);
+			rows.push(...found.map(toRow));
+		}
+		return rows;
 	}
 
 	/** Returns up to `limit` registrations ordered by workflow and node, starting after the position. */

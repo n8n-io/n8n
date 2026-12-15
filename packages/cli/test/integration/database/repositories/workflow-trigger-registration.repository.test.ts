@@ -141,6 +141,32 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 		});
 	});
 
+	describe('findByPositions', () => {
+		it('returns nothing for no positions', async () => {
+			await upsert(workflowId, 'v1', [entry('node-a')]);
+
+			expect(await repository.findByPositions([])).toEqual([]);
+		});
+
+		it('returns only the rows at the given positions', async () => {
+			await upsert(workflowId, 'v1', [entry('node-a'), entry('node-b')]);
+			await upsert(otherWorkflowId, 'v1', [entry('node-a'), entry('node-b')]);
+
+			const rows = await repository.findByPositions([
+				{ workflowId, nodeId: 'node-a' },
+				{ workflowId: otherWorkflowId, nodeId: 'node-b' },
+				{ workflowId, nodeId: 'node-missing' },
+			]);
+
+			expect(rows.map(({ workflowId: w, nodeId }) => [w, nodeId]).sort()).toEqual(
+				[
+					[workflowId, 'node-a'],
+					[otherWorkflowId, 'node-b'],
+				].sort(),
+			);
+		});
+	});
+
 	describe('pageAfter', () => {
 		it('returns every row once, in order, across pages and workflows', async () => {
 			await upsert(workflowId, 'v1', [entry('node-a'), entry('node-b'), entry('node-c')]);
