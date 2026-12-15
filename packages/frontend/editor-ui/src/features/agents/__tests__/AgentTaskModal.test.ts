@@ -388,6 +388,20 @@ describe('AgentTaskModal', () => {
 		});
 	});
 
+	it('shows deactivated in the schedule summary for a disabled one-time task', async () => {
+		const { getByText } = renderModal({
+			task: makeTask({
+				cronExpression: null,
+				runAt: '2030-01-01T15:30:00Z',
+				timezone: 'Asia/Tokyo',
+			}),
+			taskState: { enabled: false },
+		});
+		await syncTitle();
+
+		expect(getByText(/agents\.builder\.capabilities\.deactivated/)).toBeInTheDocument();
+	});
+
 	it('updates an existing task without changing enabled', async () => {
 		updateAgentTaskSpy.mockResolvedValue({});
 		const { getByTestId } = renderModal({ task: makeTask() });

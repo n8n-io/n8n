@@ -282,7 +282,11 @@ const executionSummary = computed(() => {
 });
 
 const scheduleSummary = computed(() => {
-	if (task.value?.runAt) return formatOneTimeSchedule(task.value.runAt, timezone.value);
+	if (task.value?.runAt) {
+		return !enabled.value && isEditing.value
+			? i18n.baseText('agents.builder.capabilities.deactivated')
+			: formatOneTimeSchedule(task.value.runAt, timezone.value);
+	}
 	if (!scheduleDescription.value) return executionSummary.value;
 	return i18n.baseText('agents.builder.tasks.schedule.summary', {
 		interpolate: {
