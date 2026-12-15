@@ -73,9 +73,13 @@ async function removeInstanceLimits() {
 	isRemoveOpen.value = false;
 }
 
-onMounted(() => {
+onMounted(async () => {
 	documentTitle.set(i18n.baseText('executionLimits.instancePolicy.title'));
-	void store.fetchInstanceLimit();
+	try {
+		await store.fetchInstanceLimit();
+	} catch (error) {
+		toast.showError(error, i18n.baseText('executionLimits.instancePolicy.loadError'));
+	}
 });
 </script>
 
@@ -129,10 +133,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" module>
-.layout {
-	padding-top: 0;
-}
-
 .headerRow {
 	display: flex;
 	align-items: flex-start;

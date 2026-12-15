@@ -111,7 +111,7 @@ describe('InstancePolicyView', () => {
 		await userEvent.click(getByRole('button', { name: 'Remove instance limits' }));
 		const dialog = getByRole('dialog', { name: 'Remove instance limits?' });
 		expect(dialog).toHaveTextContent(
-			'This removes the 1 limit set on the instance policy. Project policies keep their limits.',
+			'This removes the limits set on the instance policy. Project policies keep their limits.',
 		);
 		expect(putBodies()).toEqual([]);
 
@@ -164,5 +164,18 @@ describe('InstancePolicyView', () => {
 		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
 		expect(getByText('Unsaved changes')).toBeInTheDocument();
 		expect(useToast().showMessage).not.toHaveBeenCalled();
+	});
+
+	it('shows the API error in a toast when the instance limit cannot be loaded', async () => {
+		const error = new Error('Network error');
+		vi.mocked(makeRestApiRequest).mockRejectedValue(error);
+		renderView({ pinia: createPinia() });
+
+		await waitFor(() =>
+			expect(useToast().showError).toHaveBeenCalledExactlyOnceWith(
+				error,
+				'Could not load the instance limits',
+			),
+		);
 	});
 });

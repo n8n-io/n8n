@@ -42,17 +42,6 @@ describe('LimitPolicyForm', () => {
 		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
 	});
 
-	it('shows no save bar when only the period changes and no limit is set', async () => {
-		const { getByRole, queryByTestId } = render({
-			value: { periodUnit: 'month', maxExecutions: null },
-		});
-
-		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
-
-		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
-		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
-	});
-
 	it('sets the fields back to the saved limit on discard', async () => {
 		const { getByRole, queryByTestId, submit } = render();
 

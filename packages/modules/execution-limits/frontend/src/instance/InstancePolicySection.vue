@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useToast } from '@n8n/composables/useToast';
 import { N8nSettingsRowGroup, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { onMounted } from 'vue';
@@ -11,10 +12,15 @@ import { useInstanceLimitStore } from './instance-limit.store';
 
 const i18n = useI18n();
 const router = useRouter();
+const toast = useToast();
 const store = useInstanceLimitStore();
 
-onMounted(() => {
-	void store.fetchInstanceLimit();
+onMounted(async () => {
+	try {
+		await store.fetchInstanceLimit();
+	} catch (error) {
+		toast.showError(error, i18n.baseText('executionLimits.instancePolicy.loadError'));
+	}
 });
 </script>
 

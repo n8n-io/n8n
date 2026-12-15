@@ -31,20 +31,13 @@ const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const isSaving = ref(false);
 const hasUnsavedChanges = computed(
-	() => hasPendingEdit.value || !isSameLimit(draft.value, props.value),
+	() => hasPendingEdit.value || !isEqual(draft.value, props.value),
 );
-
-function isSameLimit(next: T, saved: T) {
-	if (next.maxExecutions === null && saved.maxExecutions === null) {
-		return isEqual({ ...next, periodUnit: saved.periodUnit }, saved);
-	}
-	return isEqual(next, saved);
-}
 
 watch(
 	() => props.value,
 	(value, previousValue) => {
-		if (isSameLimit(draft.value, previousValue)) {
+		if (isEqual(draft.value, previousValue)) {
 			draft.value = value;
 		}
 	},

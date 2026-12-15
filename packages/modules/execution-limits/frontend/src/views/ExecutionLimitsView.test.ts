@@ -1,3 +1,4 @@
+import { useToast } from '@n8n/composables/useToast';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
@@ -22,6 +23,11 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/rest-api-client')>()),
 	makeRestApiRequest: vi.fn(),
 }));
+
+vi.mock('@n8n/composables/useToast', () => {
+	const showError = vi.fn();
+	return { useToast: () => ({ showError }) };
+});
 
 const renderView = createComponentRenderer(ExecutionLimitsView);
 
@@ -80,6 +86,20 @@ describe('ExecutionLimitsView', () => {
 		});
 
 		await waitFor(() => expect(getByTestId('limit-policy-card')).toHaveTextContent('2k/wk'));
+	});
+
+	it('shows the API error in a toast when the instance limit cannot be loaded', async () => {
+		const error = new Error('Network error');
+		vi.mocked(makeRestApiRequest).mockRejectedValue(error);
+		const { queryByTestId } = renderView({ pinia: createPinia() });
+
+		await waitFor(() =>
+			expect(useToast().showError).toHaveBeenCalledExactlyOnceWith(
+				error,
+				'Could not load the instance limits',
+			),
+		);
+		expect(queryByTestId('limit-policy-card')).not.toBeInTheDocument();
 	});
 
 	it('opens the instance page when the instance policy card is clicked', async () => {
