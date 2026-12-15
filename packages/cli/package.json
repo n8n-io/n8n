@@ -1,6 +1,6 @@
 {
   "name": "n8n",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "private": true,
   "description": "n8n Workflow Automation Tool",
   "main": "dist/index",
@@ -118,6 +118,7 @@
     "axios": "catalog:",
     "concurrently": "^8.2.0",
     "esbuild": "catalog:",
+    "fast-check": "catalog:",
     "form-data": "catalog:",
     "ioredis-mock": "catalog:",
     "minifaker": "1.34.1",
