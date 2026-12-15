@@ -35,6 +35,8 @@ describe('expectedNpmDuplicateReason', () => {
 					attributedCopy('@microsoft/agents-activity', '3.25.75'),
 					attributedCopy('@microsoft/agents-hosting', '3.25.75'),
 					attributedCopy('zod-from-json-schema-v3', '^3.24.2'),
+					attributedCopy('@getzep/zep-cloud', '^3.23.8'),
+					attributedCopy('langchain', '^3.22.4'),
 				],
 			}),
 		).toContain('zod-from-json-schema-v3');
