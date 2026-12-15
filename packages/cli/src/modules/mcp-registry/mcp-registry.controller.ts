@@ -44,10 +44,7 @@ export class McpRegistryController {
 
 	@Post('/refresh')
 	@GlobalScope('mcp:manage')
-	async refresh(
-		_req: AuthenticatedRequest,
-		res: Response,
-	): Promise<McpRegistryRefreshResponse> {
+	async refresh(_req: AuthenticatedRequest, res: Response): Promise<McpRegistryRefreshResponse> {
 		const result = await this.systemTaskRunner.enqueueOneOff(MCP_REGISTRY_REFRESH_TASK_NAME);
 		if (result === 'not_found' || result === 'unavailable') {
 			throw new ServiceUnavailableError('MCP registry refresh is not available on this instance');
