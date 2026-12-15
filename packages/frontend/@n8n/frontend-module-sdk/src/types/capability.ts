@@ -309,6 +309,8 @@ export interface SkillViewerOptions {
 	onRemove?: () => void | Promise<void>;
 	/** The label of the remove action. */
 	removeLabel?: string;
+	/** Abort this when the caller goes away, for example on unmount. The editor then does not open. */
+	signal?: AbortSignal;
 }
 
 /**
@@ -318,7 +320,7 @@ export interface SkillViewerOptions {
 export interface SkillViewer {
 	/**
 	 * Resolves `false` when the skill cannot load, so the caller can show a fallback. A call that
-	 * a newer call replaces opens nothing and resolves `true`.
+	 * a newer call replaces, or that the caller aborts, opens nothing and resolves `true`.
 	 */
 	open(options: SkillViewerOptions): Promise<boolean>;
 }

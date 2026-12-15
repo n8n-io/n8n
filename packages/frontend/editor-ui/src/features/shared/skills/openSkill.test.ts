@@ -134,6 +134,23 @@ describe('openSkill', () => {
 		expect(uiStore.openModalWithData).toHaveBeenCalledTimes(1);
 	});
 
+	it('opens nothing when the caller goes away before the skill loads', async () => {
+		const uiStore = mockedStore(useUIStore);
+		const caller = new AbortController();
+		let finish: (value: SkillDetail) => void = () => {};
+		mockedStore(useSkillsStore).fetchSkill.mockImplementationOnce(
+			async () => await new Promise<SkillDetail>((resolve) => (finish = resolve)),
+		);
+
+		const opened = openSkill({ skillId: 'skill-1', signal: caller.signal });
+		caller.abort();
+		finish(detail());
+
+		// The caller is gone, so it needs no fallback.
+		expect(await opened).toBe(true);
+		expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+	});
+
 	it('adds the remove action of the caller with its label', async () => {
 		mockedStore(useSkillsStore).fetchSkill.mockResolvedValue(detail());
 		const onRemove = vi.fn();

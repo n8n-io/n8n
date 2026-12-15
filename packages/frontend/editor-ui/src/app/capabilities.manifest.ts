@@ -237,8 +237,14 @@ const skillPicker: SkillPicker = {
 
 const skillViewer: SkillViewer = {
 	open: async (options) => {
-		const { openSkill } = await import('@/features/shared/skills/openSkill');
-		return await openSkill(options);
+		// A failure, such as an editor chunk that does not load, must not reject: the caller shows
+		// its fallback only when this resolves false.
+		try {
+			const { openSkill } = await import('@/features/shared/skills/openSkill');
+			return await openSkill(options);
+		} catch {
+			return false;
+		}
 	},
 };
 

@@ -2491,6 +2491,22 @@ describe('McpServerContentsTab', () => {
 				expect(skillViewer.open.mock.calls[0][0].onRemove).toBeUndefined();
 			});
 
+			it('cancels the open when the user leaves the tab before the skill loads', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId, unmount } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const { signal } = skillViewer.open.mock.calls[0][0];
+				expect(signal?.aborted).toBe(false);
+
+				unmount();
+
+				expect(signal?.aborted).toBe(true);
+			});
+
 			it('opens the dialog when the editor cannot load the skill', async () => {
 				skillViewer.open.mockResolvedValue(false);
 				api.getMcpServer.mockResolvedValue(server([brandVoice]));

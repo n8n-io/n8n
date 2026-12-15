@@ -128,6 +128,8 @@ const selectedSkillDetailLoading = ref(false);
 const selectedSkillDetailError = ref(false);
 /** Tracks the last `?skill=` value already opened so closing the dialog does not reopen it. */
 const handledSkill = ref('');
+/** Aborts when the user leaves this tab, so a skill that still loads does not open after that. */
+const leftTab = new AbortController();
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
@@ -347,6 +349,7 @@ async function openSkill(skill: McpServerToolResponse) {
 	if (viewer && skill.targetId && !skill.brokenReason) {
 		const opened = await viewer.open({
 			skillId: skill.targetId,
+			signal: leftTab.signal,
 			...(canUpdate.value
 				? {
 						onRemove: async () => await onRemove(skill),
@@ -747,7 +750,10 @@ onMounted(() => {
 	document.addEventListener('visibilitychange', onVisibilityChange);
 });
 
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
+onBeforeUnmount(() => {
+	document.removeEventListener('visibilitychange', onVisibilityChange);
+	leftTab.abort();
+});
 </script>
 
 <template>

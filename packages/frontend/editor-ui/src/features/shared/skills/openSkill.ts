@@ -21,6 +21,8 @@ export type OpenSkillOptions = {
 	onRemove?: () => void | Promise<void>;
 	/** The label of the remove action. */
 	removeLabel?: string;
+	/** The caller aborts this when it goes away, so the editor does not open on another view. */
+	signal?: AbortSignal;
 };
 
 /**
@@ -30,7 +32,8 @@ export type OpenSkillOptions = {
  * the scope, availability and delete actions.
  *
  * Returns false when the skill cannot load, so the caller can show its own fallback. A call that
- * a newer call replaces opens nothing and returns true, because it needs no fallback.
+ * a newer call replaces, or that the caller aborts, opens nothing and returns true, because it
+ * needs no fallback.
  */
 export async function openSkill(options: OpenSkillOptions): Promise<boolean> {
 	const skillsStore = useSkillsStore();
@@ -39,8 +42,9 @@ export async function openSkill(options: OpenSkillOptions): Promise<boolean> {
 
 	const request = ++newestRequest;
 	const detail = await skillsStore.fetchSkill(options.skillId).catch(() => undefined);
-	// Two quick clicks start two loads. The slower one must not open over the newer skill.
-	if (request !== newestRequest) return true;
+	// Two quick clicks start two loads. The slower one must not open over the newer skill. A
+	// caller that the user left must not open the editor on the next view.
+	if (request !== newestRequest || options.signal?.aborted) return true;
 	if (!detail) return false;
 
 	const scopeValue =
