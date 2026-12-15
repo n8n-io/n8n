@@ -181,10 +181,23 @@ user can see.
 block with its own allow rule. It is always `false` when no project applied.
 
 The violations reach the caller as HTTP 403 with `meta.violations`, and a blocked run stores
-them on the execution's error. Today that error is the whole story a user gets: the builder
-does not yet read `GET /projects/:projectId/available-types`, so a denied node looks normal
-until the save is refused. That endpoint exists for the builder to gray the node out up front,
-and wiring it is a separate piece of work.
+them on the execution's error. The builder shows a denied type before the save, from the
+availability routes below.
+
+## Reading the effective availability
+
+The builder reads which types it may use, and why each blocked type is blocked:
+
+- `GET /projects/:projectId/available-types` and
+  `GET /projects/:projectId/available-credential-types` need `project:read`.
+- `GET /workflows/:workflowId/available-types` and
+  `GET /workflows/:workflowId/available-credential-types` need `workflow:read`. They evaluate
+  the workflow's home project, which is the project that the save, publish and start checks use.
+  A user the workflow is shared with can read them without a role in that project. The answer
+  never names the project.
+
+For one project, both kinds of route give the same answer. The editor reads a saved workflow
+through the workflow routes, and a new workflow through the project routes.
 
 ## Previewing a sub-workflow's start
 
@@ -478,21 +491,23 @@ For each created kind, the call emits `node-type-policy-scope-updated` for the a
 only) or `inherit`. The client does not send the rule list, so the order of the rules stays a
 server decision. `policy-access-changes.ts` places the rules:
 
-- `allow`, `deny` and `delegate` write a `name` rule at the position of the rule that decides
-  the type today, or at the end when the default action decides, and removes the other `name`
-  rules for the type. No earlier rule matches the type, so the new rule decides it and is never
-  shadowed. Every other type keeps its access. A generated tool variant that followed its base
-  follows the new rule.
+- `allow`, `deny` and `delegate` give the type that access with the fewest rules. The write
+  first removes the `name` rules for the type, as `inherit` does. When the remaining rules give
+  the requested access, it places no rule. Otherwise it writes a `name` rule at the position of
+  the rule that decides the type today, or at the end when the default action decides. No
+  earlier rule matches the type, so the new rule decides it and is never shadowed. Every other
+  type keeps its access. A generated tool variant that followed its base follows the new rule.
+  Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
+  access. A later change to that broader rule then moves the type too.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
   variant that comes after the base rule: that rule never matched, and it would decide the
   variant once the base rule is gone. It keeps `package` and `extends` rules, because those
   decide other types too.
 
-The project endpoint reads `allow` and `deny` as the composed verdict that the type must get, and
-uses the fewest project rules for it. `applyProjectAccessChanges` first removes the `name` rules
-for the type, as `inherit` does. Then it composes the remaining project rules with the instance
-policy (`evaluateComposedType`). It places a `name` rule, as described above, when that
-verdict is not the requested one or when the instance denies the type. Thus:
+The project endpoint reads `allow` and `deny` as the composed verdict that the type must get.
+`applyProjectAccessChanges` checks the remaining project rules composed with the instance policy
+(`evaluateComposedType`). It places a `name` rule when that verdict is not the requested one or
+when the instance denies the type. Thus:
 
 - `allow` of a type that the instance allows removes the project rules that name it. When a
   project `package` or `extends` rule or the project default action restricts the type, it
@@ -506,7 +521,7 @@ verdict is not the requested one or when the instance denies the type. Thus:
 - When the instance denies the type, no project rule changes the verdict. The write places the
   requested rule, and an `allow` rule gets the `blockedByInstance` warning.
 
-The endpoint decides a generated tool variant after its base node in the same call, because the
+Both endpoints decide a generated tool variant after its base node in the same call, because the
 variant can follow the rule of its base. When the same call runs again, it writes nothing.
 
 The write goes through the same path as `PUT`, so the same version check, warnings and `409`
@@ -656,6 +671,7 @@ through a sealed repository method, and the lint rule that guards that has no al
 | `listed-node-types.ts`                            | The node types the policy pages list, for the access routes and counts          |
 | `hidden-node-types.ts`                            | The hidden node types, read from the static node types file                     |
 | `available-types.controller.ts`                   | The effective type set for one project, for the builder                         |
+| `workflow-available-types.controller.ts`          | The effective type sets of a workflow's home project, for the builder           |
 | `sub-workflow-policy-check.controller.ts`         | The start violations a parent's call to a sub-workflow would hit                |
 | `sub-workflow-policy-check.service.ts`            | Caller policy, draft and published evaluation, and project name disclosure      |
 | `database/`                                       | The scope, document and attachment entities and repositories                    |

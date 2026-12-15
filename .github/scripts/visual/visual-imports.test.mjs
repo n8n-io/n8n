@@ -4,14 +4,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { evaluatePolicy, parsePolicyConfig } from '../../actions/ci-filter/ci-filter.mjs';
-
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const SOURCE_DIRS = [
 	'packages/frontend/@n8n/design-system/src',
 	'packages/frontend/@n8n/storybook/.storybook',
 ];
-/** Packages that the `visual` filter leaves out, because no screenshot loads them. */
+/** Packages that the `visual` filter leaves out, because no screenshot depends on them. */
 const LEFT_OUT = /['"`](@n8n\/(?:i18n|stores|chat))(?:\/[^'"`]*)?['"`]/;
 /** `preview.ts` installs the i18n plugin. The design system reads its own locale. */
 const ALLOWED = [
@@ -61,31 +59,5 @@ describe('visual inputs', () => {
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
-	});
-});
-
-describe('visual filter', () => {
-	const policy = parsePolicyConfig(
-		readFileSync(path.join(ROOT, '.github/ci-filters/pull-requests.yml'), 'utf8'),
-	);
-	const runsVisual = (file, context = {}) =>
-		evaluatePolicy(policy, [file], {
-			eventName: 'pull_request',
-			repository: 'n8n-io/n8n',
-			...context,
-		}).results.visual;
-
-	it('skips a PR that changes only en.json', () => {
-		assert.equal(runsVisual('packages/frontend/@n8n/i18n/src/locales/en.json'), false);
-	});
-
-	it('runs for a change to a script that the job imports', () => {
-		assert.equal(runsVisual('.github/scripts/github-helpers.mjs'), true);
-	});
-
-	it('runs for a design-system component, also on a fork PR', () => {
-		const file = 'packages/frontend/@n8n/design-system/src/components/N8nButton/Button.vue';
-		assert.equal(runsVisual(file), true);
-		assert.equal(runsVisual(file, { isFork: true }), true);
 	});
 });

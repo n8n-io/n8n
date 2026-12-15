@@ -28,7 +28,16 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useElementSize } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -51,11 +60,16 @@ import AttachmentPreview from '../components/AttachmentPreview.vue';
 import InstanceAiCanvasRunOverlay from '../components/InstanceAiCanvasRunOverlay.vue';
 import InstanceAiAgentPreview from '../components/InstanceAiAgentPreview.vue';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
+import { CloudBrowserLiveViewsKey } from '../composables/useCloudBrowserLiveViews';
+import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
+import InstanceAiBrowserPreview from '@/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
+import InstanceAiPostPublishPanel from '@/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue';
+import { usePostPublishOffer } from '@/features/ai/instanceAi/composables/usePostPublishOffer';
 import InstanceAiSetupPanel from '@/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue';
 import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiInputMenu from '../components/InstanceAiInputMenu.vue';
@@ -66,6 +80,7 @@ import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraf
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
+import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
@@ -107,7 +122,10 @@ import {
 	INSTANCE_AI_VIEW,
 } from '../constants';
 import { buildFixWithAiPrompt } from '../fixWithAi';
-import { formatAgentPreviewContextLabel } from '../instanceAi.handoffContext';
+import {
+	formatAgentPreviewContextLabel,
+	getDismissedContextKeys,
+} from '../instanceAi.handoffContext';
 import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	getAppTargetsFromThreadMetadata,
@@ -133,6 +151,8 @@ import {
 	type PendingAssistantAgentMessage,
 } from './assistantAgentThreads';
 import { assistantAnsweredQuestionsExtension } from './assistantAnsweredQuestions';
+import { useAssistantBrowserLiveViews } from './useAssistantBrowserLiveViews';
+import { useAssistantBrowserTasks } from './useAssistantBrowserTasks';
 import { assistantAutoApprovalExtension } from './assistantAutoApproval';
 import { assistantConfirmationExtension } from './assistantConfirmation';
 import { assistantHostEventExtensions } from './assistantHostEvents';
@@ -197,6 +217,8 @@ const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
+// The Assistant's background jobs are its cloud browser jobs, so they show only with the flag.
+const { isEnabled: isCloudBrowserEnabled } = useInstanceAiCloudBrowserExperiment();
 const identity = useN8nAssistantIdentity();
 const threadsStore = useAssistantAgentThreadsStore();
 const toast = useToast();
@@ -643,8 +665,18 @@ provide(AGENT_TOOL_STEP_LABEL_KEY, (toolName, input) =>
 );
 // EOF Experiment cleanup
 
+const {
+	activeJobs: activeBrowserJobs,
+	tasks: browserTasks,
+	stop: stopBrowserTask,
+} = useAssistantBrowserTasks(
+	() => panel.value?.backgroundJobs ?? [],
+	() => props.threadId,
+);
+
 const preview = useCanvasPreview({
 	thread,
+	cloudBrowserTasks: () => browserTasks.value,
 	threadId: () => props.threadId,
 	initialAgentId: () => launchAgentTargets?.bound?.agentId,
 	initialAppId: () => requestedAppId.value ?? appTargets.value[0]?.appId,
@@ -663,6 +695,19 @@ const preview = useCanvasPreview({
 });
 
 const canvasRunState = draftPreview.useCanvasRunState(preview);
+
+// Each active task loads a live view: the Browsers card shows it, and so does an open tab.
+const { views: browserLiveViews } = useAssistantBrowserLiveViews(
+	() => activeBrowserJobs.value,
+	() => props.threadId,
+);
+
+// The Browsers card in the sidebar reads these.
+provide(CloudBrowserTasksKey, browserTasks);
+provide(CloudBrowserLiveViewsKey, browserLiveViews);
+provide('openCloudBrowserTab', preview.openCloudBrowserTab);
+// It handles its own errors, so the card does not wait for it.
+provide('stopCloudBrowserTask', stopBrowserTask);
 
 // --- Setup panel (checklist docked above the composer) ---
 const setupPanelRef = useTemplateRef<InstanceType<typeof InstanceAiSetupPanel>>('setupPanel');
@@ -823,6 +868,36 @@ async function handleFixWithAiFromOffer(): Promise<void> {
 	if (result !== 'sent' && dismissedExecutionId.value === offer.executionId) {
 		dismissedExecutionId.value = null;
 	}
+}
+
+// --- Post-publish next steps (the card that takes the place of the composer) ---
+const {
+	workflowId: activePostPublishWorkflowId,
+	continueChatting: continuePostPublishChatting,
+	setUpSelfHealing: handlePostPublishSelfHealing,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
+} = usePostPublishOffer({
+	thread,
+	runtime: 'agents',
+	// The card comes back once credits do, because the publish stays the latest turn.
+	canSend: () => !panel.value?.isBusy && !creditsStore.isOutOfCredits,
+	dismissedKeys: () =>
+		getDismissedContextKeys(threadsStore.threadsById.get(props.threadId)?.metadata),
+	dismiss: (key) => threadsStore.dismissContextKey(props.threadId, key),
+	composerHasDraft: () => panel.value?.isDirty() ?? false,
+});
+
+function handlePostPublishErrorNotifications(workflowId: string): void {
+	void sendPostPublishErrorNotifications(workflowId, async ({ text, authorship, attachment }) => {
+		messageTelemetry.expectHostSend({ text, authorship });
+		// Sent past the composer, so the user's draft and staged chips stay.
+		return (await panel.value?.sendHostMessage(text, { attachments: [attachment] })) === 'sent';
+	});
+}
+
+function handlePostPublishContinue(workflowId: string): void {
+	continuePostPublishChatting(workflowId);
+	void nextTick(() => panel.value?.focusInput());
 }
 
 // --- Agent preview ---
@@ -1243,6 +1318,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						agent-status="production"
 						:connected-triggers="[]"
 						channel="system"
+						:background-jobs-active="isCloudBrowserEnabled"
 						:session-files-enabled="sessionFilesEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
@@ -1281,6 +1357,15 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+						</template>
+						<template v-if="activePostPublishWorkflowId" #composer-replacement>
+							<InstanceAiPostPublishPanel
+								@set-up-self-healing="handlePostPublishSelfHealing(activePostPublishWorkflowId)"
+								@set-up-error-notifications="
+									handlePostPublishErrorNotifications(activePostPublishWorkflowId)
+								"
+								@continue-chatting="handlePostPublishContinue(activePostPublishWorkflowId)"
 							/>
 						</template>
 						<template #above-input>
@@ -1479,6 +1564,18 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:pending="preview.activeAgentPending.value"
 								@preview-open-change="handleAgentTestDockOpenChange"
 								@assistant-handoff="handleAgentPreviewAssistantHandoff"
+							/>
+							<!-- Keep each opened live view mounted, so a switch back does not reload it. -->
+							<InstanceAiBrowserPreview
+								v-for="browserTab in preview.viewedBrowserTabs.value"
+								v-show="
+									preview.isPreviewVisible.value &&
+									preview.activeBrowserTab.value?.id === browserTab.id
+								"
+								:key="browserTab.id"
+								:class="$style.previewSlot"
+								:task-id="browserTab.taskId"
+								:user-action="browserTab.userAction"
 							/>
 							<!-- Retain each open skill's draft while another artifact is visible. -->
 							<KeepAlive v-for="tab in openSkillTabs" :key="tab.id">

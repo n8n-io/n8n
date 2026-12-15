@@ -1,5 +1,5 @@
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** Matches the default retention of daily execution limit counts (one year and two months). */
 const PARKED_RETENTION_DAYS_DEFAULT = 430;

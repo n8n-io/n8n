@@ -24,6 +24,7 @@ import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { NODE_CREATOR_SHORTCUT_COACHMARK_KEY } from '@/features/shared/nodeCreator/composables/useNodeCreatorShortcutCoachmark';
 import type { NodeCreatorOpenSource } from '@/Interface';
@@ -81,7 +82,7 @@ import {
 	shouldIgnoreCanvasShortcut,
 	type CanvasRenderData,
 } from '../canvas.utils';
-import { CanvasRenderDataKey } from '@/app/constants/injectionKeys';
+import { CanvasNodesAddedToChatKey, CanvasRenderDataKey } from '@/app/constants/injectionKeys';
 import {
 	computed,
 	inject,
@@ -113,7 +114,7 @@ import {
 import { NodeGroupViewKey } from '../composables/useCanvasNodeGroupView';
 import { NodeGroupDescriptionVisibilityKey } from '../composables/useCanvasNodeGroupDescriptionVisibility';
 import { useExperimentalNdvStore } from '../experimental/experimentalNdv.store';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
@@ -237,6 +238,7 @@ const { isMobileDevice, isTouchDevice, controlKeyCode } = useDeviceSupport();
 const usersStore = useUsersStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
+const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const message = useMessage();
 const toast = useToast();
@@ -319,6 +321,7 @@ const isPaneReady = ref(false);
 const autofocusGroupTitleId = ref<string | null>(null);
 const injectedNodeGroupView = inject(NodeGroupViewKey, null);
 const injectedNodeGroupDescriptionVisibility = inject(NodeGroupDescriptionVisibilityKey, null);
+const onNodesAddedToChat = inject(CanvasNodesAddedToChatKey, null);
 
 const classes = computed(() => ({
 	[$style.canvas]: true,
@@ -711,9 +714,14 @@ async function onAddNodesToChat(
 		selectedNodeIds: ids,
 		workflow: buildNodeContextWorkflow(),
 		isInsideThread: !instanceAiCapability.openWorkflow,
-		onStaged: () => instanceAiStore.requestComposerFocus(),
+		onStaged: () => {
+			onNodesAddedToChat?.();
+			instanceAiStore.requestComposerFocus();
+		},
 		workflowName: doc.name,
 		workflowSnapshot: doc.getSnapshot(),
+		// A new workflow has an id before it is saved, so the id alone is not enough.
+		workflowSaved: !!workflowsListStore.getWorkflowById(doc.workflowId)?.id,
 		source,
 	});
 }
@@ -1738,14 +1746,8 @@ function onOpenSelectionContextMenu({ event }: { event: MouseEvent }) {
 	onOpenContextMenu(event);
 }
 
-function onOpenNodeContextMenu(
-	id: string,
-	event: MouseEvent,
-	source: 'node-button' | 'node-right-click',
-) {
-	if (source === 'node-button') {
-		contextMenu.open(event, { source, nodeId: id, readOnly: isContextMenuReadOnly.value });
-	} else if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
+function onOpenNodeContextMenu(id: string, event: MouseEvent, source: 'node-right-click') {
+	if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
 		onOpenContextMenu(event, { nodeId: id });
 	} else {
 		onSelectNodes({ ids: [id] });
@@ -1783,7 +1785,7 @@ function onOpenGroupContextMenu(groupId: string, event: MouseEvent) {
 	});
 }
 
-async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[], groupId?: string) {
+async function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[], groupId?: string) {
 	switch (action) {
 		case 'add_node':
 			return emit('create:node', 'context_menu');
@@ -2117,7 +2119,7 @@ provide(CanvasKey, {
 });
 
 defineExpose({
-	executeContextMenuAction: onContextMenuAction,
+	executeCanvasMenuAction: onCanvasMenuAction,
 });
 </script>
 
@@ -2189,6 +2191,7 @@ defineExpose({
 					:data="nodeDataById[nodeProps.id]"
 					:selected="nodeProps.selected && !fullySelectedGroupMemberIds.has(nodeProps.id)"
 					:read-only="readOnly"
+					:menu-read-only="isContextMenuReadOnly"
 					:can-execute="canExecute"
 					:event-bus="eventBus"
 					:hovered="nodesHoveredById[nodeProps.id]"
@@ -2201,6 +2204,7 @@ defineExpose({
 					@activate="onSetNodeActivated"
 					@deactivate="onSetNodeDeactivated"
 					@open:contextmenu="onOpenNodeContextMenu"
+					@menu:action="onCanvasMenuAction"
 					@update="onUpdateNodeParameters"
 					@update:inputs="onUpdateNodeInputs"
 					@update:outputs="onUpdateNodeOutputs"
@@ -2289,7 +2293,7 @@ defineExpose({
 		/>
 
 		<Suspense>
-			<ContextMenu @action="onContextMenuAction" />
+			<ContextMenu @action="onCanvasMenuAction" />
 		</Suspense>
 	</VueFlow>
 </template>

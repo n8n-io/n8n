@@ -1,6 +1,6 @@
 /* eslint-disable n8n-local-rules/no-skipped-tests */
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { parseObject } from '../../src/parsers/parse-object';
 

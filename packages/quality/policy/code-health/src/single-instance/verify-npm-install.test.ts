@@ -34,11 +34,10 @@ describe('expectedNpmDuplicateReason', () => {
 					attributedCopy(null, null),
 					attributedCopy('@microsoft/agents-activity', '3.25.75'),
 					attributedCopy('@microsoft/agents-hosting', '3.25.75'),
-					attributedCopy('@modelcontextprotocol/core', '^4.2.0'),
-					attributedCopy('@modelcontextprotocol/server', '^4.2.0'),
+					attributedCopy('zod-from-json-schema-v3', '^3.24.2'),
 				],
 			}),
-		).toContain('MCP v2 requires Zod 4');
+		).toContain('zod-from-json-schema-v3');
 	});
 
 	it('rejects form-data duplicates even from the previously allowed origins', () => {

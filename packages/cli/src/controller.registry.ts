@@ -212,12 +212,24 @@ export class ControllerRegistry {
 			licenseFeature?: BooleanLicenseFeature;
 			accessScope?: AccessScope;
 			middlewares?: RequestHandler[];
+			enabledWhen?: () => boolean;
 		},
 		controllerMiddlewares: RequestHandler[],
 		bodyDtoClass?: ZodClass,
 		routeName?: string,
 	): RequestHandler[] {
 		const middlewares: RequestHandler[] = [];
+
+		if (route.enabledWhen) {
+			const isEnabled = route.enabledWhen;
+			middlewares.push((_req, res, next) => {
+				if (isEnabled()) {
+					next();
+					return;
+				}
+				sendErrorResponse(res, new NotFoundError('Not Found'));
+			});
+		}
 
 		// LAYER 1: IP-based rate limiting (always before auth)
 		if (inProduction && route.ipRateLimit) {

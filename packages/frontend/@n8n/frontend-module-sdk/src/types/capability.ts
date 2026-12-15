@@ -115,6 +115,8 @@ export interface ProjectContext {
 	currentProject(): Project | null;
 	/** The project id of the route, else of the shown project. Reads reactive state. */
 	currentProjectId(): string | undefined;
+	/** The personal project of the current user, or null. Reads reactive state, so call it in a `computed`. */
+	personalProject?(): Project | null;
 	/** Shows a project that the server changed, for example after an Apply. */
 	setCurrentProject(project: Project): void;
 	/** Whether the license allows one more team project. Reads reactive state. */
@@ -295,6 +297,32 @@ export interface SkillPickerOptions {
  */
 export interface SkillPicker {
 	open(options: SkillPickerOptions): Promise<void>;
+}
+
+export interface SkillViewerOptions {
+	/** The ID of the saved skill. */
+	skillId: string;
+	/**
+	 * Adds a remove action to the footer. The editor calls this and then closes. It does not
+	 * wait for the result.
+	 */
+	onRemove?: () => void | Promise<void>;
+	/** The label of the remove action. */
+	removeLabel?: string;
+	/** Abort this when the caller goes away, for example on unmount. The editor then does not open. */
+	signal?: AbortSignal;
+}
+
+/**
+ * Opens a saved skill in the skill editor of the shell. The editor is the same one that the
+ * Skills hub and the agent builder use.
+ */
+export interface SkillViewer {
+	/**
+	 * Resolves `false` when the skill cannot load, so the caller can show a fallback. A call that
+	 * a newer call replaces, or that the caller aborts, opens nothing and resolves `true`.
+	 */
+	open(options: SkillViewerOptions): Promise<boolean>;
 }
 
 /**

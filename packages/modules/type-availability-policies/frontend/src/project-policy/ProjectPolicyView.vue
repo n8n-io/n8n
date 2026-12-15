@@ -47,9 +47,7 @@ const message = useMessage();
 const rootStore = useRootStore();
 const { manageableKinds, entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 // The page redirects when this is false, so it renders nothing in the meantime.
-const canOpen = computed(
-	() => entryRouteName.value === POLICIES_LANDING_VIEW && canManageProjectPolicies.value,
-);
+const canOpen = computed(() => canManageProjectPolicies.value);
 const { projects, load } = useProjectPolicies();
 const store = useProjectPolicyStore();
 const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
@@ -210,6 +208,7 @@ async function onDeletePolicy() {
 			interpolate: { name: current.name },
 		}),
 		message: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.success.message'),
+		keepTitleCase: true,
 	});
 	if (isStillOn(current.projectId)) openLandingPage();
 }
@@ -342,10 +341,6 @@ onMounted(() => {
 
 .layout.layout {
 	@include settings-subpage.full-width;
-}
-
-.layout {
-	@include settings-subpage.layout;
 }
 
 .pageMenu {

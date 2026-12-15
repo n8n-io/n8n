@@ -213,7 +213,7 @@ the base branch, as before.
 
 Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
 force labels, and path groups) is defined in `.github/ci-filters/pull-requests.yml`
-and evaluated by `.github/actions/ci-filter`; whole-workflow skipping for
+and evaluated by `n8n-io/github-actions/ci-filter`; whole-workflow skipping for
 upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
@@ -328,10 +328,17 @@ never deletes them. `PROTECTED` does not stop a write: a template
 that emitted one of these paths would overwrite it.
 ### Release volumes
 
+`release-publish.yml` has one build job and one upload job for each volume.
+The build jobs call `release-build-volumes-reusable.yml`, which builds the AMD64
+and ARM64 archives. The upload jobs call `release-upload-volumes-reusable.yml`
+after the GitHub Release exists. A failure in one volume does not stop the
+other volume. The two architectures of one volume ship together: if one build
+fails, the other archive waits until the failed jobs are retried.
+
 After npm and Docker publication, `release-build-volume-reusable.yml` stages
 the Assistant inputs from the published image digest for each architecture. It
 builds and smoke tests AMD64 and ARM64 archives on native runners.
-`release-upload-volume-reusable.yml` waits for the versioned release, attests
+`release-upload-volume-reusable.yml` attests
 each tested archive, and attaches both the archive and its `.sigstore.json`
 attestation bundle. Retry failed volume jobs without republishing npm packages
 or images. A retried upload reuses the same archive and never replaces an
@@ -572,29 +579,40 @@ The label approves the head commit when both of these are true:
 `handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
 (`handle-visual-approval-label.mjs`):
 
-- When a valid person adds the label, it re-runs only the `Visual tests` job.
-  That job keeps the render job's outputs, so the re-run takes seconds.
-  GitHub re-runs a job only after its whole CI run has ended, so the handler
-  waits for the run to end (up to 40 minutes). If the PR gets a newer commit
-  meanwhile, it does nothing.
+- When a valid person adds the label, it re-runs only the `Visual tests` job
+  of the newest CI run of the head commit. That job keeps the render job's
+  outputs, so the re-run takes seconds. GitHub re-runs a job only after its
+  whole CI run has ended, so the handler waits for that run to end (up to 40
+  minutes). It never re-runs an older run of the same commit, because the
+  re-run would cancel the newer run. If the PR gets a newer commit meanwhile,
+  it does nothing.
 - When someone without write access adds the label, it removes the label and
   posts the reason as one PR comment.
 - When someone removes the label, it re-runs `Visual tests`.
-- On a same-repo PR, a new push removes the label.
+- A new push removes the label.
+- If `Visual tests` is still running when the label changes, the handler waits
+  and re-runs it too, because the job may have read the old label.
+
+These writes happen on same-repo PRs only. A push that changes no visual input
+after a green run skips `Visual tests` (incremental CI), so the check stays
+green: its screenshots are the ones already checked or approved.
 
 **Fork PRs:** the `visual` filter has `forks: true`, so the check runs. On
 `pull_request` events, a fork PR's token is read-only, so the handler cannot
-re-run the job or remove the label. A maintainer re-runs the failed
-`Visual tests / Visual tests` job from the Checks tab after a valid person adds
-the label. A push does not remove the label either. The check rejects a label
-added before the last push, so after a push, a valid person removes the label
-and adds it again.
+re-run the job, remove the label or post a comment. After each label change, a
+maintainer re-runs the `Visual tests / Visual tests` job from the Checks tab:
+until then it shows the result of the old label. An invalid label stays on the
+PR, and the check rejects it. A push does not remove the label either. The
+check rejects a label added before the last push, so after a push, a valid
+person removes the label and adds it again.
 
 **Merge queue:** the `visual` filter runs on `pull_request` only, so the check
 does not run in the merge queue.
 
 **Inputs:** the filter leaves out `i18n/src`, `stores/src` and `chat/src`,
-because no screenshot loads them. `visual/visual-imports.test.mjs` fails when a
+because no screenshot depends on them: only `.storybook/preview.ts` installs the
+i18n plugin, and the design system reads its own locale. The filter includes
+`ci-pull-requests.yml`, which calls the check. `visual/visual-imports.test.mjs` fails when a
 design-system file starts to import one of them. The `Render screenshots` job
 runs it, so it runs on each PR that changes the design system.
 
@@ -636,6 +654,11 @@ ci-master.yml
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
+    ├──────────────────────────▶  test-release-smoke.yml
+    ├──────────────────────────▶  release-build-volumes-reusable.yml
+    │                                 └──────────▶  release-build-volume-reusable.yml
+    ├──────────────────────────▶  release-upload-volumes-reusable.yml
+    │                                 └──────────▶  release-upload-volume-reusable.yml
     └──────────────────────────▶  sbom-generation-callable.yml
 
 release-publish-post-release.yml
@@ -688,7 +711,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
 │  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                 │
+│  │       └─ Release VEX/SBOM attestations follow provenance                │
+│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
+│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │
@@ -1000,6 +1025,8 @@ Workflows with `workflow_call` trigger:
 | `sbom-generation-callable.yml`     | `n8n_version`, `release_tag_ref`              | SBOM generation       |
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
 | `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
+| `release-build-volumes-reusable.yml` | `recipe`, `version`, `input-artifact`, `source-image` | Build the AMD64 and ARM64 archives of one volume |
+| `release-upload-volumes-reusable.yml` | `tag`, `volume`, `amd64-artifact`, `arm64-artifact` | Attach the archives of one volume to the release |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
 | `test-visual-reusable.yml`         | `ref`, `base-ref`                             | Design-system visual tests |
 

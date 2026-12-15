@@ -14,7 +14,7 @@
  * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR and RUNNER_TEMP.
  * Outputs: `changed`, `new` and `errors`, as counts.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
@@ -34,6 +34,10 @@ export const BASE_REPORT = 'base-report.json';
 export const ARTIFACT_NAME = 'visual-test-diffs';
 
 const MISMATCH = 'Screenshot does not match the stored reference';
+/** Vitest prints this, and leaves unhandled errors out of its JSON report. */
+const UNHANDLED_ERRORS = /Vitest caught \d+ unhandled errors?/;
+/** Enough log to hold the banner when a chunk boundary splits it. */
+const LOG_TAIL_LENGTH = 512;
 const MISSING = 'No existing reference screenshot found';
 /** `<name>-<kind>-<browser>-<platform>.png`, the names Vitest gives in the diff directory. */
 const DIFF_FILE = /^(.+)-(actual|diff|reference)(-[^-]+-[^-]+\.png)$/;
@@ -84,11 +88,13 @@ function reportErrors(report, exitCode) {
  * Sorts the head render's results. Images come from the diff directory, and
  * errors are failures that are not a changed or a missing screenshot.
  *
- * @param {{ headReport: VitestReport | null, headExitCode: number, diffFiles: string[] }} input
+ * @param {{ headReport: VitestReport | null, headExitCode: number, headUnhandledErrors?: boolean,
+ *           diffFiles: string[] }} input
+ *   `headUnhandledErrors` is true when the head log reports unhandled errors, which the JSON report omits.
  *   `diffFiles` are paths relative to the diff directory.
  * @returns {Classification}
  */
-export function classify({ headReport, headExitCode, diffFiles }) {
+export function classify({ headReport, headExitCode, headUnhandledErrors = false, diffFiles }) {
 	/** @type {Map<string, Shot>} */
 	const shots = new Map();
 	for (const file of diffFiles) {
@@ -107,6 +113,9 @@ export function classify({ headReport, headExitCode, diffFiles }) {
 	const changed = sorted.filter((shot) => shot.actual);
 	const added = sorted.filter((shot) => !shot.actual && shot.head);
 	const errors = reportErrors(headReport, headExitCode);
+	if (headUnhandledErrors) {
+		errors.push('The head render had unhandled errors. Read the job log.');
+	}
 
 	// Each screenshot is a soft assertion, so each changed or new one gives one
 	// failure message and one image. Fewer images means the names or the folder
@@ -202,15 +211,16 @@ export function buildDiffArtifact({ result, diffDir, referenceDir, artifactDir }
 }
 
 /**
- * Runs `test:visual` in a checkout. Returns its exit code.
+ * Runs `test:visual` in a checkout. Returns its exit code, and whether its log
+ * reports unhandled errors.
  *
  * @param {string} cwd
  * @param {string} referenceDir
  * @param {string} reportFile
  * @param {string[]} [extraArgs]
  */
-function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
-	const result = spawnSync(
+export async function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
+	const child = spawn(
 		'pnpm',
 		[
 			'--filter',
@@ -223,12 +233,28 @@ function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
 		],
 		{
 			cwd,
-			stdio: 'inherit',
+			stdio: ['ignore', 'pipe', 'pipe'],
 			env: { ...process.env, CI: 'true', N8N_VISUAL_REFERENCE_DIR: referenceDir },
 		},
 	);
-	if (result.error) throw result.error;
-	return result.status ?? 1;
+	// Stream the log as it comes, so a render that hangs until the timeout still
+	// leaves it in the job log, and look for the unhandled-errors banner in it.
+	let unhandledErrors = false;
+	let tail = '';
+	/** @param {NodeJS.WriteStream} out */
+	const forward = (out) => (/** @type {Buffer} */ chunk) => {
+		out.write(chunk);
+		tail = `${tail}${chunk.toString()}`;
+		if (UNHANDLED_ERRORS.test(tail)) unhandledErrors = true;
+		tail = tail.slice(-LOG_TAIL_LENGTH);
+	};
+	child.stdout.on('data', forward(process.stdout));
+	child.stderr.on('data', forward(process.stderr));
+	const code = await new Promise((resolve, reject) => {
+		child.on('error', reject);
+		child.on('close', (status) => resolve(status ?? 1));
+	});
+	return { code, unhandledErrors };
 }
 
 /**
@@ -238,7 +264,7 @@ function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
  * @param {string} referenceDir
  * @param {string} tempDir
  */
-function renderBase(baseRef, referenceDir, tempDir) {
+async function renderBase(baseRef, referenceDir, tempDir) {
 	const worktree = path.join(tempDir, 'visual-base');
 	sh('git', ['worktree', 'add', '--detach', worktree, baseRef]);
 	mkdirSync(referenceDir, { recursive: true });
@@ -255,7 +281,12 @@ function renderBase(baseRef, referenceDir, tempDir) {
 		return;
 	}
 	// `-u` goes last, because it reads the next word as its value.
-	const code = runVisualTests(worktree, referenceDir, path.join(referenceDir, BASE_REPORT), ['-u']);
+	const { code } = await runVisualTests(
+		worktree,
+		referenceDir,
+		path.join(referenceDir, BASE_REPORT),
+		['-u'],
+	);
 	console.log(`The base render exited with ${code}. That does not fail this job.`);
 }
 
@@ -285,21 +316,22 @@ function listFiles(dir) {
 		.map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)));
 }
 
-export function main() {
+export async function main() {
 	const baseRef = ensureEnvVar('BASE_REF');
 	const referenceDir = ensureEnvVar('REFERENCE_DIR');
 	const artifactDir = ensureEnvVar('DIFF_ARTIFACT_DIR');
 	const tempDir = ensureEnvVar('RUNNER_TEMP');
 
-	renderBase(baseRef, referenceDir, tempDir);
+	await renderBase(baseRef, referenceDir, tempDir);
 
 	const headReportFile = path.join(tempDir, 'visual-head-report.json');
 	rmSync(DIFF_DIR, { recursive: true, force: true });
-	const headExitCode = runVisualTests(process.cwd(), referenceDir, headReportFile);
+	const head = await runVisualTests(process.cwd(), referenceDir, headReportFile);
 
 	const result = classify({
 		headReport: readReport(headReportFile),
-		headExitCode,
+		headExitCode: head.code,
+		headUnhandledErrors: head.unhandledErrors,
 		diffFiles: listFiles(DIFF_DIR),
 	});
 	const toolingChanges = sh('git', ['diff', '--name-only', baseRef, 'HEAD', '--', ...TOOLING_FILES])
@@ -329,5 +361,5 @@ export function main() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	main();
+	await main();
 }

@@ -4,6 +4,7 @@ import type {
 	InstanceAiEnsureThreadResponse,
 	InstanceAiPermissions,
 	InstanceAiAdminSettingsUpdateRequest,
+	InstanceAiApprovalMode,
 	InstanceAiThreadInfo,
 } from '@n8n/api-types';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
@@ -535,6 +536,18 @@ export class ApiHelpers {
 		if (!response.ok()) {
 			throw new TestError(
 				`PUT /rest/assistant/settings failed (${response.status()}): ${await response.text()}`,
+			);
+		}
+	}
+
+	/** Saves the approval mode of the current user. A user without a saved mode runs in Auto. */
+	async setInstanceAiApprovalMode(approvalMode: InstanceAiApprovalMode): Promise<void> {
+		const response = await this.request.put('/rest/assistant/preferences', {
+			data: { approvalMode },
+		});
+		if (!response.ok()) {
+			throw new TestError(
+				`PUT /rest/assistant/preferences failed (${response.status()}): ${await response.text()}`,
 			);
 		}
 	}

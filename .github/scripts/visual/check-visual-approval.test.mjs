@@ -82,11 +82,12 @@ describe('evaluateVisualApproval', () => {
 		assert.equal(result.approved, true);
 	});
 
-	it('reads the latest label event, not the first one', async () => {
+	it('reads the latest label event by time, not by position', async () => {
 		const result = await evaluate({
 			events: [
-				labelEvent('labeled', 'triager', '2026-12-03T12:00:00Z'),
 				labelEvent('labeled', 'reviewer', '2026-12-03T11:00:00Z'),
+				labelEvent('labeled', 'triager', '2026-12-03T12:00:00Z'),
+				labelEvent('labeled', 'admin', '2026-12-03T10:30:00Z'),
 			],
 		});
 		assert.match(result.reason, /@triager has `read` access/);
