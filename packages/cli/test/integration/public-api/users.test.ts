@@ -603,26 +603,15 @@ describe('Users in Public API', () => {
 		});
 
 		it('if canvas-only mode is off, should return 404 and keep the language', async () => {
-			Container.get(GlobalConfig).canvasOnly.enabled = false;
 			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
-
-			const response = await changeLocale(owner, member.id, { locale: 'de' });
-
-			expect(response.status).toBe(404);
-			expect((await getUserById(member.id)).settings?.locale).toBeUndefined();
-		});
-
-		it('if canvas-only mode is off, should not give the owner role the scope', async () => {
 			Container.get(GlobalConfig).canvasOnly.enabled = false;
 			await syncRoles();
 			try {
-				const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
-				const member = await createMember();
-
 				const response = await changeLocale(owner, member.id, { locale: 'de' });
 
-				expect(response.status).toBe(403);
+				expect(response.status).toBe(404);
+				expect((await getUserById(member.id)).settings?.locale).toBeUndefined();
 			} finally {
 				Container.get(GlobalConfig).canvasOnly.enabled = true;
 				await syncRoles();

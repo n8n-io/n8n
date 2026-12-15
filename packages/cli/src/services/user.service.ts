@@ -153,8 +153,6 @@ export class UserService {
 
 	/** Multi-language support is a feature for OEM partners only. The partners maintain the translations. */
 	async changeLocale(userId: string, locale: string | null) {
-		if (!this.globalConfig.canvasOnly.enabled) throw new NotFoundError('Not Found');
-
 		const account = await this.userRepository.findOneBy({ id: userId });
 		if (!account) throw new NotFoundError('User not found');
 

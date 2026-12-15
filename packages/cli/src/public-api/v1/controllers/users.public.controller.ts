@@ -12,6 +12,7 @@ import {
 	userUuidParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import { isPerson, type User } from '@n8n/db';
 import {
 	ApiDescription,
@@ -23,6 +24,7 @@ import {
 	ApiTags,
 	Body,
 	Delete,
+	EnabledWhen,
 	Get,
 	GlobalScope,
 	Licensed,
@@ -33,6 +35,7 @@ import {
 	Query,
 	RequiresUserQuota,
 } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import type { Response } from 'express';
 import pick from 'lodash/pick';
 
@@ -201,6 +204,7 @@ export class UsersPublicController {
 	}
 
 	@Patch('/:userId/locale')
+	@EnabledWhen(() => Container.get(GlobalConfig).canvasOnly.enabled)
 	@ApiHidden()
 	@ApiKeyScope('user:changeLocale')
 	@GlobalScope('user:changeLocale')

@@ -11,6 +11,7 @@ import {
 	Body,
 	ControllerRegistryMetadata,
 	Deprecated,
+	EnabledWhen,
 	Get,
 	Middleware,
 	Param,
@@ -1035,6 +1036,54 @@ describe('PublicApiControllerRegistry', () => {
 			const response = await request(activate()).get('/api/v1/widgets').expect(403);
 
 			expect(response.body).toEqual({ message: 'Forbidden' });
+		});
+	});
+
+	describe('@EnabledWhen', () => {
+		function registerConditionalRoute(
+			isEnabled: () => boolean,
+			handler = vi.fn(() => ({ ok: true })),
+		) {
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				@ApiKeyScope('workflow:create')
+				@EnabledWhen(isEnabled)
+				method() {
+					return handler();
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		}
+
+		it('answers 404 like an unknown path, before auth and the handler, when the condition is false', async () => {
+			const handler = vi.fn(() => ({ ok: true }));
+			registerConditionalRoute(() => false, handler);
+
+			await request(activate()).get('/api/v1/widgets').expect(404, { message: 'not found' });
+
+			expect(authStrategyRegistry.authenticate).not.toHaveBeenCalled();
+			expect(handler).not.toHaveBeenCalled();
+		});
+
+		it('reads the condition on each request', async () => {
+			let enabled = false;
+			registerConditionalRoute(() => enabled);
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = authenticatedUser;
+				req.tokenGrant = {
+					scopes: [],
+					apiKeyScopes: ['workflow:create'],
+					subject: authenticatedUser,
+				};
+				return { authenticated: true };
+			});
+			const app = activate();
+
+			await request(app).get('/api/v1/widgets').expect(404);
+			enabled = true;
+			await request(app).get('/api/v1/widgets').expect(200, { ok: true });
 		});
 	});
 

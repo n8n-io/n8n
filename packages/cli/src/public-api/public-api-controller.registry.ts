@@ -232,6 +232,10 @@ export class PublicApiControllerRegistry {
 			// Names the route in the `auth-request-rejected` event: the pattern, never a resolved path.
 			const gate: GateTarget = { method: route.method.toUpperCase(), endpoint };
 
+			if (route.enabledWhen) {
+				middlewares.push(this.createEnabledWhenMiddleware(route.enabledWhen));
+			}
+
 			if (route.deprecated) {
 				middlewares.push(this.createDeprecationMiddleware(route.deprecated));
 			}
@@ -371,6 +375,16 @@ export class PublicApiControllerRegistry {
 	 * Sets the RFC 9745 `Deprecation` header. The wire format (`@<unix-seconds>`) is built here, so
 	 * call sites pass a `Date`. `since` is fixed per route, so the header is the same on every request.
 	 */
+	private createEnabledWhenMiddleware(isEnabled: () => boolean): RequestHandler {
+		return (_req, res, next) => {
+			if (isEnabled()) {
+				next();
+				return;
+			}
+			res.status(404).json({ message: 'not found' });
+		};
+	}
+
 	private createDeprecationMiddleware({ since }: DeprecationInfo): RequestHandler {
 		const deprecation = `@${Math.floor(since.getTime() / 1000)}`;
 
