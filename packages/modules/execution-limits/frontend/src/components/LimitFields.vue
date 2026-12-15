@@ -17,7 +17,7 @@ import {
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
-import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
+import { computed, ref, useId, useTemplateRef } from 'vue';
 
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 
@@ -76,7 +76,6 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 }
 
 const hardLimitInput = useTemplateRef('hardLimitInput');
-const hardLimitInputKey = ref(0);
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 
@@ -89,11 +88,9 @@ function onHardLimitBlur() {
 	hasPendingEdit.value = false;
 }
 
-async function removeHardLimit() {
+function removeHardLimit() {
+	hardLimitInput.value?.blur();
 	setMaxExecutions(undefined);
-	hasPendingEdit.value = false;
-	hardLimitInputKey.value++;
-	await nextTick();
 	hardLimitInput.value?.focus();
 }
 
@@ -141,7 +138,6 @@ defineExpose({ commit });
 						{{ i18n.baseText('executionLimits.limitFields.hardLimit.title') }}
 					</N8nVisuallyHidden>
 					<N8nInputNumber
-						:key="hardLimitInputKey"
 						ref="hardLimitInput"
 						:model-value="model.maxExecutions"
 						:min="1"
