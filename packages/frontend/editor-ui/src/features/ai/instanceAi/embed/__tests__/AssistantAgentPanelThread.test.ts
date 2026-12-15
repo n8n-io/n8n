@@ -10,7 +10,6 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
-import { usePostHog } from '@/app/stores/posthog.store';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
 import {
@@ -80,6 +79,14 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 }));
 
 vi.mock('../../composables/useAgentMutationRefresh', () => ({ useAgentMutationRefresh: vi.fn() }));
+
+vi.mock('@/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue', () => ({
+	default: defineComponent({
+		props: { variant: { type: String, default: undefined } },
+		setup: (props) => () =>
+			h('div', { 'data-test-id': 'artifacts-panel-stub', 'data-variant': props.variant }),
+	}),
+}));
 
 // The real selector reads the settings store, which has its own tests.
 vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
@@ -156,15 +163,15 @@ describe('AssistantAgentPanelThread', () => {
 		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
 	});
 
-	it.each([
-		{ flag: '170_assistant_sandbox_files', enabled: true },
-		{ flag: '137_agent_sandbox_files', enabled: false },
-	])('shows session files only with the Assistant flag ($flag on)', async (input) => {
-		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation((flag) => flag === input.flag);
+	it('shows the embed artifacts panel only when the host asks for it', async () => {
+		const wrapper = await render();
+		expect(wrapper.find('[data-test-id="artifacts-panel-stub"]').exists()).toBe(false);
 
-		await render();
+		await wrapper.setProps({ showArtifactsPanel: true });
 
-		expect(panelProps.current['session-files-enabled']).toBe(input.enabled);
+		expect(wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-variant')).toBe(
+			'embed',
+		);
 	});
 
 	it('keeps the composer from steering a card that waits for an answer', async () => {

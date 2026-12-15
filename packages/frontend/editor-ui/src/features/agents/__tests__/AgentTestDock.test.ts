@@ -689,18 +689,6 @@ describe('AgentTestChatPage', () => {
 		expect(wrapper.findComponent({ name: 'AgentChatPanel' }).props('beforeSend')).toBe(beforeSend);
 	});
 
-	it('shows session files only when the sandbox files flag of project agents is on', () => {
-		const sessionFiles = () =>
-			mountChatPage().getComponent({ name: 'AgentChatPanel' }).props('sessionFilesEnabled');
-		enabledFlags.clear();
-		enabledFlags.add('170_assistant_sandbox_files');
-		expect(sessionFiles()).toBe(false);
-
-		enabledFlags.add('137_agent_sandbox_files');
-		expect(sessionFiles()).toBe(true);
-		enabledFlags.clear();
-	});
-
 	it('forwards the budget increase handler to the chat panel', () => {
 		const increaseBudget = vi.fn().mockResolvedValue(true);
 		const wrapper = mountChatPage(undefined, increaseBudget);

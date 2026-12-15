@@ -16,7 +16,6 @@ import type {
 	AgentResource,
 } from '@/features/agents/types';
 import type { BudgetAmountField } from '@/features/agents/utils/budget-config';
-import { useAgentSandboxFilesFlag } from '@/features/agents/composables/useAgentSandboxFilesFlag';
 import AgentChatPanel from './AgentChatPanel.vue';
 import AgentTestScenariosEmptyState from './AgentTestScenariosEmptyState.vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
@@ -80,7 +79,6 @@ const emit = defineEmits<{
 }>();
 
 const inputDraft = ref('');
-const sessionFilesEnabled = useAgentSandboxFilesFlag();
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
 
 const canShowTestScenarios = computed(() => {
@@ -147,7 +145,6 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:attach-button-icon="standaloneBuilder ? 'plus' : 'paperclip'"
 				:visible="visible"
 				:background-jobs-active="visible"
-				:session-files-enabled="sessionFilesEnabled"
 				mode="inline"
 				:continue-session-id="effectiveSessionId"
 				:new-session="newSession"

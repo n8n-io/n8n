@@ -2,9 +2,10 @@
 /**
  * Generic embeddable n8n Assistant panel: a chat scoped to one subject (an
  * agent today, a workflow later — see `InstanceAiEmbedSubject`), with its own
- * filtered thread history. It never renders artifact/preview panels — the
- * host's own surface (the agent builder, a future node editor) is the
- * artifact; "open in n8n Assistant" is the escape hatch to the full UI.
+ * filtered thread history. It never renders preview panels — the host's own
+ * surface (the agent builder, a future node editor) is the artifact; "open in
+ * n8n Assistant" is the escape hatch to the full UI. An Assistant agent thread
+ * can show the artifacts panel over the chat.
  *
  * Router-free except for that one hand-off. Provides the thread runtime
  * itself, so `InstanceAiConversation` works unchanged. Its history lives in
@@ -723,6 +724,22 @@ async function openFullAssistant() {
 	void router.push({ name: INSTANCE_AI_THREAD_VIEW, params: { threadId } });
 }
 
+/** The artifacts panel shows over the chat of an Assistant agent thread, on request. */
+const canShowArtifactsPanel = computed(
+	() => Boolean(activeThreadId.value) && isAgentThread.value && props.subject.type === 'agent',
+);
+const isArtifactsPanelOpen = ref(false);
+const artifactsPanelToggleLabel = computed(() =>
+	i18n.baseText(
+		isArtifactsPanelOpen.value
+			? 'instanceAi.artifactsPanel.hidePanel'
+			: 'instanceAi.artifactsPanel.showPanel',
+	),
+);
+watch(canShowArtifactsPanel, (canShow) => {
+	if (!canShow) isArtifactsPanelOpen.value = false;
+});
+
 const currentThreadTitle = computed<string | undefined>(() => {
 	const threadId = activeThreadId.value;
 	if (!threadId) return undefined;
@@ -827,6 +844,23 @@ function handleCloseShortcut(event: KeyboardEvent) {
 		>
 			<template #actions>
 				<N8nTooltip
+					v-if="canShowArtifactsPanel"
+					:content="artifactsPanelToggleLabel"
+					placement="bottom"
+					:show-after="TOOLTIP_DELAY_MS"
+				>
+					<N8nIconButton
+						icon="list"
+						variant="ghost"
+						size="small"
+						icon-size="large"
+						:aria-label="artifactsPanelToggleLabel"
+						:aria-expanded="isArtifactsPanelOpen"
+						data-test-id="instance-ai-embed-artifacts-panel-toggle"
+						@click="isArtifactsPanelOpen = !isArtifactsPanelOpen"
+					/>
+				</N8nTooltip>
+				<N8nTooltip
 					as-child
 					:content="i18n.baseText('instanceAi.thread.new')"
 					placement="bottom"
@@ -892,6 +926,7 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				:composer-height="props.composerHeight"
 				:before-send="props.beforeSend"
 				:center-empty-state="props.centerEmptyState"
+				:show-artifacts-panel="isArtifactsPanelOpen"
 				:class="$style.conversation"
 				@update:building="onBuildingChange"
 				@update:working="emit('update:working', $event)"

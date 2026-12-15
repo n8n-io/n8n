@@ -140,6 +140,7 @@ const AssistantAgentPanelThreadStub = defineComponent({
 		'visible',
 		'placeholderPreview',
 		'centerEmptyState',
+		'showArtifactsPanel',
 	],
 	emits: ['content-change', 'session-created'],
 	methods: {
@@ -1319,6 +1320,26 @@ describe('InstanceAiChatPanel', () => {
 			},
 		);
 
+		it('opens and closes the artifacts panel from the header', async () => {
+			const wrapper = mountPanel({ subject, launch });
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+			await wrapper.setProps({ threadId: 'thread-2' });
+			await flushPromises();
+
+			const toggle = () => wrapper.get('[data-test-id="instance-ai-embed-artifacts-panel-toggle"]');
+			const thread = () => wrapper.getComponent(AssistantAgentPanelThreadStub);
+			expect(toggle().attributes('aria-expanded')).toBe('false');
+			expect(thread().props('showArtifactsPanel')).toBe(false);
+
+			await toggle().trigger('click');
+			expect(toggle().attributes('aria-expanded')).toBe('true');
+			expect(thread().props('showArtifactsPanel')).toBe(true);
+
+			await toggle().trigger('click');
+			expect(toggle().attributes('aria-expanded')).toBe('false');
+			expect(thread().props('showArtifactsPanel')).toBe(false);
+		});
+
 		it('opens a new thread in the full view as new, with the agent as its subject', async () => {
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
@@ -1353,6 +1374,9 @@ describe('InstanceAiChatPanel', () => {
 			await flushPromises();
 
 			expect(wrapper.find('[data-test-id="agent-thread-stub"]').exists()).toBe(false);
+			expect(
+				wrapper.find('[data-test-id="instance-ai-embed-artifacts-panel-toggle"]').exists(),
+			).toBe(false);
 			await wrapper.getComponent(InstanceAiConversationStub).props('beforeSend')();
 			expect(store.syncThread).toHaveBeenCalledWith('thread-2', 'p1', launch);
 			wrapper.unmount();
