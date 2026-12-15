@@ -197,10 +197,10 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 
 		expect(await controller.getInstanceExecutionUsage()).toEqual({
 			periodUnit: 'month',
-			periodStart: '2026-11-01',
+			startsAt: '2026-11-01T00:00:00.000Z',
 			resetsAt: '2026-12-01T00:00:00.000Z',
 			maxExecutions: 100,
-			workflowExecutions: 40,
+			executions: 40,
 			remaining: 60,
 		});
 	});
@@ -231,10 +231,10 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		expect(await controller.getProjectExecutionUsage(mock<PublicApiRequest>(), res, 'p1')).toEqual({
 			projectId: 'p1',
 			periodUnit: 'day',
-			periodStart: '2026-12-04',
+			startsAt: '2026-12-04T00:00:00.000Z',
 			resetsAt: '2026-12-05T00:00:00.000Z',
 			maxExecutions: 10,
-			workflowExecutions: 3,
+			executions: 3,
 			remaining: 7,
 			source: 'policy',
 			policyId: 'policy-1',

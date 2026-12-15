@@ -87,10 +87,10 @@ describe('ExecutionLimitsController handlers', () => {
 
 		expect(await controller.getInstanceUsage()).toEqual({
 			periodUnit: 'month',
-			periodStart: '2026-11-01',
+			startsAt: '2026-11-01T00:00:00.000Z',
 			resetsAt: '2026-12-01T00:00:00.000Z',
 			maxExecutions: 100,
-			workflowExecutions: 40,
+			executions: 40,
 			remaining: 60,
 		});
 	});
@@ -118,10 +118,10 @@ describe('ExecutionLimitsController handlers', () => {
 			{
 				projectId: 'p1',
 				periodUnit: 'week',
-				periodStart: '2026-11-30',
+				startsAt: '2026-11-30T00:00:00.000Z',
 				resetsAt: '2026-12-07T00:00:00.000Z',
 				maxExecutions: 50,
-				workflowExecutions: 30,
+				executions: 30,
 				remaining: 20,
 				source: 'policy',
 				policyId: 'policy-1',
