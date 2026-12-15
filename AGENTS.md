@@ -19,3 +19,12 @@ ESLint/Oxlint, Vize, Stylelint, and Vitest — rely on them.
 - **Security Fix Hygiene & confidentiality (public repo):** never expose attack
   vectors, vulnerability classes, or exploit paths in branch names, commits,
   PRs, comments, or tests, and never mention customer names.
+- **Governance:** new code that writes, publishes, starts, imports, transfers,
+  admits or decrypts a workflow or credential goes through the policy
+  enforcement points in `packages/cli/src/policy/` (first tenant:
+  `packages/cli/src/modules/type-availability-policies/README.md`). A new node
+  or credential picker shows the restricted state per the surface-to-pattern
+  table in `packages/modules/type-availability-policies/frontend/README.md`
+  (e.g. sort restricted rows last, `RestrictedNodePopover`) instead of a new
+  check. The seal lint rules (`no-unsealed-*-entity-write`) already cover the
+  save path's write.

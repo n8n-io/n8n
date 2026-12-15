@@ -131,6 +131,7 @@ reviews:
         - .agents/review-rules/backend/lazy-load-heavy-modules.md
         - .agents/review-rules/backend/hand-rolled-delays.md
         - .agents/review-rules/backend/license-enforcement.md
+        - .agents/review-rules/governance/policy-enforcement.md
         - .agents/review-rules/testing/coverage.md
       include:
         - packages/cli/**
@@ -139,6 +140,7 @@ reviews:
         - packages/workflow/**
         - packages/nodes-base/**
         - packages/@n8n/nodes-langchain/**
+        - packages/modules/execution-limits/backend/**
       exclude:
         - '**/__tests__/**'
         - '**/*.test.ts'
@@ -177,6 +179,7 @@ reviews:
         - .agents/review-rules/frontend/vue-correctness.md
         - .agents/review-rules/frontend/component-wrappers.md
         - .agents/review-rules/frontend/i18n.md
+        - .agents/review-rules/governance/picker-restricted-state.md
         - .agents/review-rules/testing/coverage.md
       include:
         - packages/frontend/**
