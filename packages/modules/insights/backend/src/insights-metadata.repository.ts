@@ -54,9 +54,9 @@ export class InsightsMetadataRepository {
 				.orderBy('sw.workflowId')
 				.addOrderBy('sw.projectId');
 
-			// Keep the owner and both foreign key targets until the transaction ends.
+			// Keep names and the owner role stable until commit without blocking other shared readers.
 			if (manager.connection.options.type === 'postgres') {
-				query.setLock('for_key_share', undefined, ['sw', 'workflow', 'project']);
+				query.setLock('pessimistic_read', undefined, ['sw', 'workflow', 'project']);
 			}
 			const owners = await query.getRawMany<WorkflowOwner & { metaId: number | null }>();
 			const changed: InsightsMetadata[] = [];
