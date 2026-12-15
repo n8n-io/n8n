@@ -24,7 +24,7 @@ import { ProjectService } from '@/services/project.service.ee';
 import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
-import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -106,10 +106,10 @@ async function pushPackage(remote: TestRemote, projectIds: string[]) {
 	await remote.git.push('origin', 'main');
 }
 
+const environmentRows = () => Container.get(DataSource).getRepository(PromotionEnvironment);
+
 async function pointOwnApplyAt(remoteUrl: string) {
-	await Container.get(PromotionEnvironmentRepository).update(ownApply.id, {
-		remote: { schemaVersion: 1, remoteUrl },
-	});
+	await environmentRows().update(ownApply.id, { remote: { schemaVersion: 1, remoteUrl } });
 }
 
 beforeAll(async () => {
@@ -120,7 +120,7 @@ beforeAll(async () => {
 beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository().delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await environmentRows().delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'ProjectRelation', 'Project']);
 	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
@@ -141,14 +141,17 @@ beforeEach(async () => {
 	await Container.get(WorkflowRepository).update(processOrder.id, { name: 'Local order' });
 
 	providerId = (await insertTokenProvider({ name: 'Default' })).id;
-	instanceApply = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Default',
-		scope: 'instance',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl: repositoryA.bareDir },
-		direction: 'apply',
-		settings: { schemaVersion: 1, branchName: 'main' },
-	});
+	instanceApply = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Default',
+			scope: 'instance',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl: repositoryA.bareDir },
+			direction: 'apply',
+			settings: { schemaVersion: 1, branchName: 'main' },
+		},
+		{},
+	);
 	ownApply = await createProjectEnvironment({
 		providerId,
 		remoteUrl: repositoryB.bareDir,
@@ -173,14 +176,17 @@ afterAll(async () => {
 
 describe('Linking a project to its own Apply environment', () => {
 	it('links the one project of the repository at once and writes nothing to Git', async () => {
-		const instancePromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-			name: 'Default Promote',
-			scope: 'instance',
-			providerId,
-			remote: { schemaVersion: 1, remoteUrl: repositoryA.bareDir },
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-		});
+		const instancePromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+			{
+				name: 'Default Promote',
+				scope: 'instance',
+				providerId,
+				remote: { schemaVersion: 1, remoteUrl: repositoryA.bareDir },
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			},
+			{},
+		);
 		const before = [await refs(repositoryA.bareDir), await refs(repositoryB.bareDir)];
 		const release = await holdLock(instancePromote.id);
 
@@ -208,7 +214,7 @@ describe('Linking a project to its own Apply environment', () => {
 	});
 
 	it('links when the instance has no Apply environment', async () => {
-		await Container.get(PromotionEnvironmentRepository).delete({ id: instanceApply.id });
+		await environmentRows().delete({ id: instanceApply.id });
 
 		const response = await link(ownApply.id, orders.id);
 
