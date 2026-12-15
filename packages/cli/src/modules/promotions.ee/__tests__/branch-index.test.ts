@@ -1,4 +1,4 @@
-import { isInProjectSlice } from '../base-branch-files';
+import { isInProjectSlice, repositoryPathsOf } from '../base-branch-files';
 import { readBranchIndex } from '../branch-index';
 
 describe('readBranchIndex', () => {
@@ -65,6 +65,21 @@ describe('readBranchIndex', () => {
 
 		expect(index).toEqual({ projects: [], workflows: [], credentials: [] });
 		expect(readFiles).not.toHaveBeenCalled();
+	});
+});
+
+describe('repositoryPathsOf', () => {
+	it('lists the regular files and leaves out a symlink and a submodule', () => {
+		const lsTreeOutput =
+			[
+				'100644 blob a1\tn8n/projects/alpha-p1/workflows/sync-w1/workflow.json',
+				'120000 blob b1\tn8n/projects/beta-p2/workflows/link-w2/workflow.json',
+				'160000 commit c1\tn8n/projects/beta-p2/vendor',
+			].join('\0') + '\0';
+
+		expect(repositoryPathsOf(lsTreeOutput)).toEqual([
+			'n8n/projects/alpha-p1/workflows/sync-w1/workflow.json',
+		]);
 	});
 });
 

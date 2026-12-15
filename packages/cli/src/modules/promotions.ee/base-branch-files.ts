@@ -37,13 +37,20 @@ const ENTITIES_BY_DIRECTORY = new Map<string, BaseBranchEntity>(
 	Object.values(BASE_BRANCH_ENTITIES).map((entity) => [entity.directory, entity]),
 );
 
-/** The blobs of `git ls-tree -z` output, with their repository paths. */
+const SYMLINK_MODE = '120000';
+
+/**
+ * The regular files of `git ls-tree -z` output, with their repository paths. A symlink is a blob
+ * with mode 120000. A promotion never writes one, so it is not a package file.
+ */
 function treeBlobs(lsTreeOutput: string): Array<{ path: string; blobSha: string }> {
 	return lsTreeOutput.split('\0').flatMap((record) => {
 		const tabIndex = record.indexOf('\t');
 		if (tabIndex === -1) return [];
-		const [, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
-		return objectType === 'blob' ? [{ path: record.slice(tabIndex + 1), blobSha }] : [];
+		const [mode, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
+		return objectType === 'blob' && mode !== SYMLINK_MODE
+			? [{ path: record.slice(tabIndex + 1), blobSha }]
+			: [];
 	});
 }
 
