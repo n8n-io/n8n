@@ -712,7 +712,7 @@ describe('createBuildWorkflowTool', () => {
 				NODE_VERSION_CHANGES_NOTE,
 			);
 			// The note names keys and a kind of the list, so it must follow their names.
-			for (const name of ['nodeVersionChanges', 'setAside', 'outcomesOmitted']) {
+			for (const name of ['nodeVersionChanges', 'setAside', 'label', 'outcomesOmitted']) {
 				expect(NODE_VERSION_CHANGES_NOTE).toContain(`\`${name}\``);
 			}
 		});
