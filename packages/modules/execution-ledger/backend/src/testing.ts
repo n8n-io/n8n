@@ -4,6 +4,9 @@ import { Container } from '@n8n/di';
 import { ExecutionLedgerRepository } from './database/repositories/execution-ledger.repository';
 import { ExecutionLedgerFoldService } from './fold/execution-ledger-fold.service';
 
+// Use the same entity classes as the module that the CLI tests load from source.
+export { ExecutionLedgerParkedReplayService } from './parked/execution-ledger-parked-replay.service';
+
 /** Claims, and so removes, every ledger row. Returns the readable ones. For tests only. */
 export async function claimAllLedgerRows(): Promise<ExecutionLedgerRow[]> {
 	const rows: ExecutionLedgerRow[] = [];
