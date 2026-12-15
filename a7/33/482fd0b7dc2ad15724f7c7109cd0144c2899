@@ -1,0 +1,19 @@
+packages/cli/test/integration/inbound-auth-core/trusted-source.store.integration.test.ts
+  s_4f8332eb120f3a::t_e25fe31f7ad4b9 218,222,237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a733482fd0b7dc2ad15724f7c7109cd0144c2899",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
