@@ -361,7 +361,7 @@ describe('ProjectPolicyView', () => {
 			credential: { ...policies.credential, scopeId: 'credential-scope-2' },
 		});
 
-		/** Restricts Slack in the table and waits until the page shows the save. */
+		/** Restricts Slack in the table and answers the review. */
 		async function restrictSlack(view: ReturnType<typeof renderWithScopes>) {
 			await view.findByText('Slack');
 			await pickAccess(view.getByTestId, 'Restricted', SLACK);

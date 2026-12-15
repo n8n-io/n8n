@@ -62,7 +62,10 @@ export type PolicyAccessSource<
 		changes: readonly TypeAccessChange[],
 		version: number,
 	) => Promise<{ policy: P & { warnings: PolicyRuleWarnings }; access: TypeAccessSnapshot<E> }>;
-	/** Runs when a read or a save brings a newer policy version of a scope than the state held. */
+	/**
+	 * Runs when a read or a save brings a newer policy version than the state held, or the policy of
+	 * another scope.
+	 */
 	onPolicyChanged?: (kind: RestrictedTypeKind) => void;
 };
 
@@ -177,6 +180,12 @@ export function usePolicyAccessState<
 		if (current && !newScope && policy.version < current.version) return;
 
 		policies[kind] = policy;
+		if (newScope) {
+			// The access of the old scope does not describe the new policy, at any version.
+			accessReads[kind].invalidate();
+			typeAccess[kind] = null;
+			accessLoading[kind] = false;
+		}
 		if (current && (newScope || policy.version > current.version)) {
 			// A new version may come from a fix to the policy documents, so the next save tries again.
 			notEditable[kind] = false;
