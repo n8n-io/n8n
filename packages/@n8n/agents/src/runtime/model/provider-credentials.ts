@@ -1,5 +1,5 @@
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const apiKeyCreds = z.object({
 	apiKey: z.string().optional(),

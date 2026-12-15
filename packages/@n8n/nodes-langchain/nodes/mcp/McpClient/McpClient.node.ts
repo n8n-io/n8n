@@ -14,7 +14,7 @@ import {
 	NodeOperationError,
 	throwIfExecutionCancelled,
 } from 'n8n-workflow';
-import { ZodError } from 'zod';
+import { ZodError } from 'zod/v3';
 import { prettifyError } from 'zod/v4/core';
 
 import * as listSearch from './listSearch';

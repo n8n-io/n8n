@@ -18,12 +18,14 @@ import {
 	RunnableInlineAgentConfigSchema,
 	sanitizeAgentJsonConfig,
 	sanitizeAgentSkillBodies,
+	unwrapToolCatalogCall,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig, AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { context } from '@opentelemetry/api';
+
 import type { LanguageModel } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -39,6 +41,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
 
+import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import type { StartExecutionParams } from './agent-execution.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
@@ -246,6 +249,7 @@ export class AgentWorkflowExecutionService {
 		private readonly checkpointStorage: N8NCheckpointStorage,
 		private readonly backgroundJobs: AgentBackgroundJobRepository,
 		private readonly agentsConfig: AgentsConfig,
+		private readonly collectionTelemetry: AgentCollectionTelemetryService,
 	) {}
 
 	private normalizeWorkflowStreamError(error: unknown, outputSchema?: JSONSchema7): Error {
@@ -651,17 +655,21 @@ export class AgentWorkflowExecutionService {
 
 	private collectWorkflowChunk(value: StreamChunk, state: WorkflowAgentStreamState): void {
 		switch (value.type) {
-			case 'tool-call':
-				state.toolInputs.set(value.toolCallId, { toolName: value.toolName, input: value.input });
+			case 'tool-call': {
+				const { toolName, args } = unwrapToolCatalogCall(value.toolName, value.input);
+				state.toolInputs.set(value.toolCallId, { toolName, input: args });
 				break;
-			case 'tool-result':
+			}
+			case 'tool-result': {
+				const recorded = state.toolInputs.get(value.toolCallId);
 				state.toolCalls.push({
-					toolName: value.toolName,
-					input: state.toolInputs.get(value.toolCallId)?.input ?? null,
+					toolName: recorded?.toolName ?? value.toolName,
+					input: recorded?.input ?? null,
 					result: value.output,
 				});
 				state.toolInputs.delete(value.toolCallId);
 				break;
+			}
 			case 'finish':
 				if (value.structuredOutput !== undefined) state.structuredOutput = value.structuredOutput;
 		}
@@ -1062,6 +1070,8 @@ export class AgentWorkflowExecutionService {
 			sandboxScope,
 			prepareForEval,
 		} = params;
+		// Runs next to the preparation, so the count adds no wait to the run.
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId, projectId);
 		// Keep the original intent if deletion happens during preparation.
 		const sessionMode = await this.turnExecutionService.getSessionMode(threadId);
 		const loaded = await this.loadWorkflowAgent(params);
@@ -1071,7 +1081,8 @@ export class AgentWorkflowExecutionService {
 			prepareForEval,
 		);
 		const agentData = runSource.agent;
-		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource);
+		const collectionCount = await collectionCountPromise;
+		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource, collectionCount);
 		const runType: AgentRunTelemetryType = useDraftVersion ? 'test' : 'production';
 
 		const recordingParams: StartExecutionParams = {
