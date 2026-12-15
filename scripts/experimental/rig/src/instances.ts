@@ -17,23 +17,16 @@ import { z } from 'zod/v3';
 import type { Topology } from './config/env-yaml';
 import { dataDir, displayPath, type EnvPaths, expandHome } from './config/paths';
 import { RigError } from './errors';
-import { liveStates } from './runtime/state';
-import { projectRunning, removeProjectContainers } from './services/compose';
 
 const registrySchema = z.record(
 	z.string(),
 	z.object({
 		checkout: z.string(),
 		slot: z.number().int().min(0).optional(),
-		retired: z.literal(true).optional(),
 	}),
 );
 
-/**
- * Instance id to checkout. The first instance has no `slot`: it uses the slot in
- * env.yaml. A retired instance has no slot either: its checkout is gone, and its
- * id stays taken until the same checkout comes back.
- */
+/** Instance id to checkout. The first instance has no `slot`: it uses the slot in env.yaml. */
 export type InstanceRegistry = z.infer<typeof registrySchema>;
 
 /**
@@ -88,7 +81,7 @@ function fromEntry(
 	id: string,
 	entry: InstanceRegistry[string],
 ): Instance {
-	const primary = entry.slot === undefined && !entry.retired;
+	const primary = entry.slot === undefined;
 	return {
 		id,
 		checkout: entry.checkout,
@@ -116,9 +109,9 @@ function repoInstance(paths: EnvPaths, topology: Topology): Instance {
  * a checkout runs it. Later instances stay after a change to `repo:<path>`.
  */
 export function envInstances(paths: EnvPaths, topology: Topology): Instance[] {
-	const instances = Object.entries(readInstances(paths))
-		.filter(([, entry]) => !entry.retired)
-		.map(([id, entry]) => fromEntry(paths, topology, id, entry));
+	const instances = Object.entries(readInstances(paths)).map(([id, entry]) =>
+		fromEntry(paths, topology, id, entry),
+	);
 	if (topology.source !== 'auto') {
 		return [repoInstance(paths, topology), ...instances.filter((instance) => !instance.primary)];
 	}
@@ -131,31 +124,6 @@ export function envInstances(paths: EnvPaths, topology: Topology): Instance[] {
 		paths,
 	};
 	return [primary, ...instances.filter((instance) => !instance.primary)];
-}
-
-/**
- * A later instance whose checkout no longer exists and of which no process or
- * container runs. Its slot is free for a new instance.
- */
-export function isStaleInstance(env: string, instance: Instance): boolean {
-	if (instance.primary || !instance.checkout || existsSync(instance.checkout)) return false;
-	if (liveStates(instance.paths).length > 0) return false;
-	return projectRunning(`${env}_${instance.id}`, instance.paths) === false;
-}
-
-/** Retires stale later instances and removes their containers. Their directory and volumes stay. */
-function pruneStaleInstances(env: string, paths: EnvPaths, topology: Topology): void {
-	const registry = readInstances(paths);
-	const stale = Object.entries(registry).filter(([id, entry]) => {
-		if (entry.retired) return false;
-		const instance = fromEntry(paths, topology, id, entry);
-		return (
-			isStaleInstance(env, instance) && removeProjectContainers(`${env}_${id}`, instance.paths)
-		);
-	});
-	if (stale.length === 0) return;
-	for (const [id, entry] of stale) registry[id] = { checkout: entry.checkout, retired: true };
-	writeInstances(paths, registry);
 }
 
 function uniqueId(registry: InstanceRegistry, checkout: string): string {
@@ -179,11 +147,11 @@ export function resolveInstance(
 	const registry = readInstances(paths);
 	const real = checkout && realPath(checkout);
 	const known = Object.entries(registry).find(([, entry]) => entry.checkout === real);
-	if (known && !known[1].retired) return fromEntry(paths, topology, ...known);
+	if (known) return fromEntry(paths, topology, ...known);
 	const [primary] = envInstances(paths, topology);
 	if (!real) return primary;
-	const id = known ? known[0] : uniqueId(registry, real);
-	if (!primary.registered && !known) return { ...primary, id, checkout: real };
+	const id = uniqueId(registry, real);
+	if (!primary.registered) return { ...primary, id, checkout: real };
 	return {
 		id,
 		checkout: real,
@@ -234,10 +202,10 @@ function withInstancesLock<T>(fn: () => T): T {
 	}
 }
 
-/** The keys `<env>` and `<env>_<id>` of every instance of an environment, also of the retired ones. */
+/** The keys `<env>` and `<env>_<id>` of every instance of an environment. */
 export function allInstanceKeys(env: string, paths: EnvPaths): string[] {
 	const later = Object.entries(readInstances(paths))
-		.filter(([, entry]) => entry.slot !== undefined || entry.retired)
+		.filter(([, entry]) => entry.slot !== undefined)
 		.map(([id]) => `${env}_${id}`);
 	return [env, ...later];
 }
@@ -254,7 +222,6 @@ function writeInstances(paths: EnvPaths, registry: InstanceRegistry): void {
  * another checkout may have taken the first instance or the slot meanwhile.
  */
 export function registerInstance(
-	env: string,
 	paths: EnvPaths,
 	topology: Topology,
 	instance: Instance,
@@ -263,7 +230,6 @@ export function registerInstance(
 	if (instance.registered || !instance.id || !instance.checkout) return instance;
 	const { id: loadedId, checkout } = instance;
 	return withInstancesLock(() => {
-		pruneStaleInstances(env, paths, topology);
 		const resolved = resolveInstance(paths, topology, checkout, freeSlot);
 		if (resolved.registered || !resolved.id || !resolved.checkout) return resolved;
 		if (!resolved.primary && resolved.slot === undefined) return resolved;

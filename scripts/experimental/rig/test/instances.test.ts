@@ -1,9 +1,7 @@
 import {
-	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
-	readFileSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
@@ -17,13 +15,7 @@ import { MAX_SLOT, parseTopology, saveTopology, servicePort } from '../src/confi
 import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { instanceId, readInstances } from '../src/instances';
-import { type ComponentState, writeState } from '../src/runtime/state';
-import {
-	buildCompose,
-	instanceVolumes,
-	removeInstanceVolumes,
-	writeCompose,
-} from '../src/services/compose';
+import { buildCompose, writeCompose } from '../src/services/compose';
 import { freeSlot, slotsInUse } from '../src/topology/slots';
 
 let root: string;
@@ -63,21 +55,6 @@ function goneInstance(): RigEnv {
 	gone.registerInstance();
 	rmSync(join(root, 'b'), { recursive: true });
 	return gone;
-}
-
-function fakeDocker(running: boolean, containers: string, volumes: string | null = ''): string {
-	const bin = join(root, 'bin');
-	mkdirSync(bin, { recursive: true });
-	const log = join(bin, 'calls.log');
-	const file = join(bin, 'docker');
-	writeFileSync(
-		file,
-		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) ${running ? 'echo 9.9' : 'exit 1'};;\n  ps) echo "${containers}";;\n  volume) [ "$2" != ls ] || ${volumes === null ? 'exit 1' : `printf "${volumes}"`};;\nesac\n`,
-	);
-	chmodSync(file, 0o755);
-	vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
-	vi.stubEnv('RIG_CONTAINER_RUNTIME', 'docker');
-	return log;
 }
 
 describe('instance ids', () => {
@@ -259,170 +236,14 @@ describe('instance slots', () => {
 		expect(loadIn(checkout('a')).topology.slot).toBe(5);
 	});
 
-	it('should give the slot of an instance whose checkout is gone to a new instance and keep its id', () => {
-		saveEnv('web');
-		loadIn(checkout('a')).registerInstance();
-		const gone = loadIn(checkout('b'));
-		gone.registerInstance();
-		mkdirSync(gone.paths.dataRoot, { recursive: true });
-		rmSync(join(root, 'b'), { recursive: true });
-
-		const env = loadIn(checkout('c'));
-		env.registerInstance();
-
-		expect(env.topology.slot).toBe(1);
-		expect(readInstances(envPaths('web'))).toEqual({
-			a: { checkout: join(root, 'a') },
-			b: { checkout: join(root, 'b'), retired: true },
-			c: { checkout: join(root, 'c'), slot: 1 },
-		});
-		expect(slotsInUse().get(1)).toEqual(['web (c)']);
-		expect(
-			loadIn(join(root, 'c'))
-				.instances()
-				.map((instance) => instance.instance.id),
-		).toEqual(['a', 'c']);
-		expect(existsSync(gone.paths.dataRoot)).toBe(true);
-
-		const again = loadIn(checkout('b'));
-		again.registerInstance();
-
-		expect(again.instance).toMatchObject({ id: 'b', slot: 2, registered: false });
-		expect(again.paths.instanceRoot).toBe(gone.paths.instanceRoot);
-		expect(loadIn(join(root, 'b')).instance).toMatchObject({ id: 'b', slot: 2, registered: true });
-	});
-
-	it('should give another checkout with the same directory name a new id', () => {
+	it('should keep the slot of an instance whose checkout is gone', () => {
 		goneInstance();
-		const other = checkout('other/b');
-
-		const env = loadIn(other);
-		env.registerInstance();
-
-		expect(env.instance.id).toMatch(/^b-[0-9a-f]{6}$/);
-		expect(env.topology.slot).toBe(1);
-		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), retired: true });
-		expect(loadIn(other).instance).toMatchObject({ id: env.instance.id, registered: true });
-	});
-
-	it('should keep the slot of an instance whose checkout is gone while a process of it runs', () => {
-		const gone = goneInstance();
-		const running: ComponentState = {
-			component: 'main-1',
-			pid: process.pid,
-			ownerPid: null,
-			ownerTty: null,
-			startedAt: new Date().toISOString(),
-			envHash: 'hash',
-			ports: [],
-			processStart: '',
-			source: null,
-		};
-		writeState(gone.paths, running);
 
 		const env = loadIn(checkout('c'));
 		env.registerInstance();
 
 		expect(env.topology.slot).toBe(2);
 		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), slot: 1 });
-	});
-
-	it('should keep the slot of an instance whose checkout is gone while a container of it runs', () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-		const log = fakeDocker(true, 'f00d');
-
-		const env = loadIn(checkout('c'));
-		env.registerInstance();
-
-		expect(env.topology.slot).toBe(2);
-		expect(readInstances(envPaths('web')).b).toBeDefined();
-		expect(readFileSync(log, 'utf8')).toContain('label=com.docker.compose.project=rig-web_b');
-	});
-
-	it('should remove the containers of an instance whose checkout is gone and keep its volumes', () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-		mkdirSync(gone.paths.stateDir, { recursive: true });
-		writeFileSync(gone.paths.tunnelState, JSON.stringify({ url: 'https://old.trycloudflare.com' }));
-		const log = fakeDocker(true, '');
-
-		const env = loadIn(checkout('c'));
-		env.registerInstance();
-
-		expect(existsSync(gone.paths.tunnelState)).toBe(false);
-		expect(env.topology.slot).toBe(1);
-		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), retired: true });
-		const calls = readFileSync(log, 'utf8');
-		expect(calls).toContain(`compose -p rig-web_b -f ${gone.paths.compose} down --remove-orphans`);
-		expect(calls).not.toContain('--volumes');
-	});
-
-	it('should remove the volumes of every later instance of an environment', async () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-		const log = fakeDocker(true, '', 'rig-web_b-pgdata\\nrig-web-pgdata\\nrig-web-2_c-pgdata\\n');
-
-		const volumes = instanceVolumes('web', envPaths('web'));
-		await removeInstanceVolumes(volumes);
-
-		expect(volumes?.names).toEqual(['rig-web_b-pgdata']);
-		expect(readFileSync(log, 'utf8')).toContain('volume rm rig-web_b-pgdata\n');
-	});
-
-	it('should skip the volumes that are already gone when it removes the volumes of later instances', async () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-		fakeDocker(true, '', 'rig-web_b-pgdata\\nrig-web_c-pgdata\\n');
-		const volumes = instanceVolumes('web', envPaths('web'));
-		const log = fakeDocker(true, '', 'rig-web_c-pgdata\\n');
-
-		await removeInstanceVolumes(volumes);
-
-		const calls = readFileSync(log, 'utf8');
-		expect(calls).toContain('volume rm rig-web_c-pgdata\n');
-		expect(calls).not.toContain('rig-web_b-pgdata');
-	});
-
-	it('should fail to remove the volumes of later instances when the volumes cannot be listed again', async () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-		fakeDocker(true, '', 'rig-web_b-pgdata\\n');
-		const volumes = instanceVolumes('web', envPaths('web'));
-		fakeDocker(true, '', null);
-
-		await expect(removeInstanceVolumes(volumes)).rejects.toThrow('Could not list the volumes');
-	});
-
-	it('should fail to list the volumes of an environment that used services without a running runtime', () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-
-		fakeDocker(false, '');
-		expect(() => instanceVolumes('web', envPaths('web'))).toThrow('Docker is not running.');
-		fakeDocker(true, '', null);
-		expect(() => instanceVolumes('web', envPaths('web'))).toThrow(
-			'Could not list the volumes of web',
-		);
-	});
-
-	it('should need no container runtime for the volumes of an environment that never used services', () => {
-		goneInstance();
-		fakeDocker(false, '');
-
-		expect(instanceVolumes('web', envPaths('web'))).toBeUndefined();
-	});
-
-	it('should keep the slot of an instance whose checkout is gone when no container runtime runs', () => {
-		const gone = goneInstance();
-		writeCompose(gone.instanceKey, gone.topology, gone.paths);
-		fakeDocker(false, '');
-
-		const env = loadIn(checkout('c'));
-		env.registerInstance();
-
-		expect(env.topology.slot).toBe(2);
-		expect(readInstances(envPaths('web')).b).toBeDefined();
 	});
 
 	it('should fail to start a new instance when no slot is free', () => {

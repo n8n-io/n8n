@@ -245,7 +245,7 @@ describe('shared names', () => {
 		expect(database).not.toBe(sharedDatabase(`${'a'.repeat(70)}_c`));
 	});
 
-	it('should list the first, later, and retired instances', () => {
+	it('should list the first and later instances', () => {
 		const paths = envPaths('web');
 		mkdirSync(paths.root, { recursive: true });
 		writeFileSync(
@@ -253,10 +253,9 @@ describe('shared names', () => {
 			JSON.stringify({
 				main: { checkout: '/a' },
 				b: { checkout: '/b', slot: 3 },
-				c: { checkout: '/c', retired: true },
 			}),
 		);
-		expect(allInstanceKeys('web', paths)).toEqual(['web', 'web_b', 'web_c']);
+		expect(allInstanceKeys('web', paths)).toEqual(['web', 'web_b']);
 	});
 });
 
@@ -349,10 +348,7 @@ describe('shared data', () => {
 
 	it('should drop the databases and keys of every instance on destroy', async () => {
 		const env = saveEnv('web', queue);
-		writeFileSync(
-			env.paths.instancesFile,
-			JSON.stringify({ b: { checkout: '/gone', retired: true } }),
-		);
+		writeFileSync(env.paths.instancesFile, JSON.stringify({ b: { checkout: '/gone', slot: 1 } }));
 		writeFileSync(env.paths.sharedServicesMarker, '');
 		createdSharedStack();
 		const log = fakeDocker();

@@ -31,9 +31,7 @@ import { RigError } from '../errors';
 import { allInstanceKeys } from '../instances';
 import {
 	deleteSharedData,
-	instanceVolumes,
 	removeDedicatedPostgresVolumes,
-	removeInstanceVolumes,
 	servicesDown,
 } from '../services/compose';
 import { liveState, liveStates } from '../runtime/state';
@@ -494,14 +492,14 @@ export const destroyCommand = defineCommand({
 			if (!isInteractive()) throw new RigError('Add --yes to confirm.');
 			if (!(await confirm(`Delete ${pc.bold(env.name)} and all its data?`, false))) return;
 		}
-		const volumes = instanceVolumes(env.name, env.paths);
-		for (const instance of env.instances()) {
+		const instances = env.instances();
+		const usedServices = instances.some((instance) => existsSync(instance.paths.compose));
+		for (const instance of instances) {
 			await stopEverything(instance);
 			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
 		}
-		await removeInstanceVolumes(volumes);
 		const instanceKeys = allInstanceKeys(env.name, new EnvPaths(env.paths.root));
-		if (volumes) await removeDedicatedPostgresVolumes(instanceKeys);
+		if (usedServices) await removeDedicatedPostgresVolumes(instanceKeys);
 		if (existsSync(env.paths.sharedServicesMarker)) await deleteSharedData(instanceKeys);
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);

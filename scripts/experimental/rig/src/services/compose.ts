@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { sleep } from '@n8n/utils/sleep';
 import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
@@ -21,7 +21,7 @@ import {
 	type Topology,
 } from '../config/env-yaml';
 import { loadGlobalConfig, sharedServicePorts } from '../config/global-config';
-import { dataDir, EnvPaths } from '../config/paths';
+import { dataDir, type EnvPaths } from '../config/paths';
 import {
 	ENGINE_DATABASE,
 	POSTGRES_DATABASE,
@@ -617,102 +617,6 @@ export async function sharedServicesDown(): Promise<boolean> {
 	if (containers.status === 0 && containers.stdout.trim() === '') return false;
 	await run(runtime, sharedComposeArgs(['down', '--remove-orphans']));
 	return true;
-}
-
-/** Whether a container of the project runs. Undefined when no container runtime runs to ask. */
-export function projectRunning(envName: string, paths: EnvPaths): boolean | undefined {
-	if (!existsSync(paths.compose)) return false;
-	const runtime = runningRuntime();
-	if (!runtime) return undefined;
-	const result = spawnSync(
-		runtime,
-		['ps', '-q', '--filter', `label=com.docker.compose.project=${projectName(envName)}`],
-		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
-	);
-	if (result.status !== 0) return undefined;
-	return result.stdout.trim().length > 0;
-}
-
-/** Removes the containers of a project and keeps its volumes. False when no container runtime runs to do it. */
-export function removeProjectContainers(envName: string, paths: EnvPaths): boolean {
-	if (!existsSync(paths.compose)) return true;
-	const runtime = runningRuntime();
-	if (!runtime) return false;
-	const result = spawnSync(runtime, composeArgs(envName, paths, ['down', '--remove-orphans']), {
-		stdio: 'ignore',
-		env: { ...process.env, [TUNNEL_TOKEN_KEY]: '' },
-	});
-	if (result.status !== 0) return false;
-	clearTunnelUrl(paths);
-	return true;
-}
-
-/** Whether an instance of the environment, also a retired one, has a compose file: it used services. */
-function usedServices(paths: EnvPaths): boolean {
-	if (existsSync(new EnvPaths(paths.root).compose)) return true;
-	const instancesDir = join(paths.root, 'instances');
-	return (
-		existsSync(instancesDir) &&
-		readdirSync(instancesDir).some((id) =>
-			existsSync(new EnvPaths(paths.root, join(instancesDir, id)).compose),
-		)
-	);
-}
-
-export interface InstanceVolumes {
-	runtime: ContainerRuntime;
-	names: string[];
-}
-
-/**
- * The volumes of the later instances of an environment, also of instances that
- * rig no longer lists. Throws when the environment used services and they
- * cannot be listed, so a delete does not report success with volumes left.
- */
-export function instanceVolumes(envName: string, paths: EnvPaths): InstanceVolumes | undefined {
-	if (!usedServices(paths)) return undefined;
-	let runtime: ContainerRuntime;
-	try {
-		runtime = containerRuntime();
-	} catch {
-		// No runtime is installed, so no volumes are left.
-		return undefined;
-	}
-	assertRuntimeRunning(runtime);
-	const prefix = `${projectName(envName)}_`;
-	const result = spawnSync(runtime, ['volume', 'ls', '-q', '--filter', `name=${prefix}`], {
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'ignore'],
-	});
-	if (result.status !== 0) {
-		throw new RigError(
-			`Could not list the volumes of ${envName} with ${runtime}.`,
-			'Check that the container runtime runs, then try again.',
-		);
-	}
-	// The name filter matches anywhere in the name.
-	const names = result.stdout
-		.split('\n')
-		.map((line) => line.trim())
-		.filter((volume) => volume.startsWith(prefix));
-	return { runtime, names };
-}
-
-export async function removeInstanceVolumes(volumes: InstanceVolumes | undefined): Promise<void> {
-	if (!volumes || volumes.names.length === 0) return;
-	const listed = spawnSync(volumes.runtime, ['volume', 'ls', '-q'], {
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'ignore'],
-	});
-	if (listed.error || listed.status !== 0) {
-		throw new RigError(
-			`Could not list the volumes with ${volumes.runtime}.`,
-			'Check that the container runtime runs, then try again.',
-		);
-	}
-	const existing = new Set(listed.stdout.split('\n').map((line) => line.trim()));
-	const names = volumes.names.filter((volume) => existing.has(volume));
-	if (names.length > 0) await run(volumes.runtime, ['volume', 'rm', ...names]);
 }
 
 /**

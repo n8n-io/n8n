@@ -162,7 +162,6 @@ export class RigEnv {
 		if (this.instance.registered) return;
 		this.requireSlot();
 		const registered = registerInstance(
-			this.name,
 			new EnvPaths(this.paths.root),
 			this.definition,
 			this.instance,
