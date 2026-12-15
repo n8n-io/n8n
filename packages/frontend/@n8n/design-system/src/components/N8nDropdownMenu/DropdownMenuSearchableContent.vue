@@ -489,7 +489,12 @@ defineExpose({ resetNavigation, highlightFirstItem });
 				:get-item-dom-id="getItemDomId"
 			/>
 		</div>
-		<div v-if="slots.footer" ref="footerRef" @pointermove.capture="handleFooterPointerMove">
+		<div
+			v-if="slots.footer"
+			ref="footerRef"
+			:class="$style.footer"
+			@pointermove.capture="handleFooterPointerMove"
+		>
 			<slot name="footer" />
 		</div>
 	</div>
@@ -503,6 +508,12 @@ defineExpose({ resetNavigation, highlightFirstItem });
 	flex-direction: column;
 	min-height: 0;
 	max-height: inherit;
+}
+
+/** Match the items inset, and divide the footer from the list across the full width **/
+.footer {
+	padding: var(--spacing--4xs);
+	border-top: var(--border);
 }
 
 .items {

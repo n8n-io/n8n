@@ -423,6 +423,8 @@ Use an `N8nDropdownMenuItem` in the `#footer` slot to keep an action below a sea
 
 Listen for `select` on the footer item. Set `keep-open` if the menu must stay open after selection.
 
+The footer always shows a full-width divider above it. Do not set `divided` on a footer item.
+
 ```vue
 <script setup lang="ts">
 import {
@@ -443,7 +445,7 @@ const { filteredItems, handleSearch } = useDropdownSearch(agents)
 <template>
   <N8nDropdownMenu :items="filteredItems" searchable @search="handleSearch" @select="openAgent">
     <template #footer>
-      <N8nDropdownMenuItem id="create" label="New agent" divided @select="createAgent" />
+      <N8nDropdownMenuItem id="create" label="New agent" @select="createAgent" />
     </template>
   </N8nDropdownMenu>
 </template>

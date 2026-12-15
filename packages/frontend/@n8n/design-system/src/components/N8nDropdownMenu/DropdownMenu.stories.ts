@@ -754,7 +754,6 @@ export const SearchableWithAction: Story = {
 						id="create"
 						label="New agent"
 						:icon="{ type: 'icon', value: 'plus' }"
-						divided
 						@select="handleCreate"
 					/>
 				</template>
