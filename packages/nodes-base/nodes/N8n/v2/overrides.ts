@@ -71,13 +71,8 @@ export const overrides = {
 	uninstallPackage: { exclude: 'Not reviewed yet' },
 	updatePackage: { exclude: 'Not reviewed yet' },
 
-	createCredential: { default: true },
-	getCredential: { exclude: 'Not reviewed yet' },
-	getCredentialDependencies: { exclude: 'Not reviewed yet' },
-	getCredentials: { exclude: 'Not reviewed yet' },
-	testCredential: { exclude: 'Not reviewed yet' },
-	transferCredential: { exclude: 'Not reviewed yet' },
-	updateCredential: { exclude: 'Not reviewed yet' },
+	getCredentials: { default: true },
+	updateCredential: { fields: { isPartialData: { default: true } } },
 
 	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
@@ -117,15 +112,17 @@ export const overrides = {
 	getTestRuns: { exclude: 'Not reviewed yet' },
 
 	getExecution: { fields: { redactExecutionData: { default: true } } },
-	getExecutionTags: { exclude: 'Not reviewed yet' },
 	getExecutions: {
 		default: true,
 		fields: { redactExecutionData: { default: true }, status: { default: 'success' } },
 	},
-	retryExecution: { exclude: 'Not reviewed yet' },
-	stopExecution: { exclude: 'Not reviewed yet' },
-	stopManyExecutions: { exclude: 'Not reviewed yet' },
-	updateExecutionTags: { exclude: 'Not reviewed yet' },
+	updateExecutionTags: {
+		fields: {
+			body: {
+				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
