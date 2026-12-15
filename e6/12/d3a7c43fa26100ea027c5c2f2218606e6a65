@@ -1,0 +1,34 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_d017d02b8dac1d::t_c316e140033370 5521-5567
+packages/cli/src/modules/promotions.ee/__tests__/branch-index.test.ts
+  s_d017d02b8dac1d::t_64642a9fc51412 90
+  s_d017d02b8dac1d::t_eff63b5aef63ee 5,24,28,51-53
+  s_d017d02b8dac1d::t_e67867f3e36c58 99
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_d017d02b8dac1d::t_4214eacf2d1dac 278,284,305,466-470
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_d017d02b8dac1d::t_bd33c89e735d4a 2156,2201
+packages/cli/src/modules/promotions.ee/branch-index.ts
+  s_d017d02b8dac1d::t_50f7b0706a9cae 18-19,26,45,63
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.data-tables.test.ts
+  s_d017d02b8dac1d::t_74dc114072aae2 1-72
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_d017d02b8dac1d::t_e5802bcac80fbf 222
+  s_d017d02b8dac1d::t_4214eacf2d1dac 8,21,91-95,207-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e612d3a7c43fa26100ea027c5c2f2218606e6a65",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
