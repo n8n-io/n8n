@@ -142,7 +142,7 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 						byProject: [
 							{
 								projectId: 'p1',
-								verdicts: deniedOnInstance(names, [OTHER_API]).withoutProjectPolicy,
+								verdicts: verdicts([OTHER_API], { names }),
 							},
 						],
 					},

@@ -579,7 +579,7 @@ describe('useInstallNode', () => {
 			});
 		});
 
-		it('names the selected node instead of the package counts when a policy restricts it', async () => {
+		it('names only the selected node, without the package note, when a policy restricts it', async () => {
 			vi.mocked(getNodeItemRestriction).mockImplementation((name) =>
 				name === 'test-package.nodeTool'
 					? ({ name, available: false, scope: 'instance' } as never)

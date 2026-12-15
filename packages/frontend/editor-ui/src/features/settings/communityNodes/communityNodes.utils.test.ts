@@ -164,6 +164,13 @@ describe('describeInstallPolicyNote', () => {
 				'1 credential type is restricted on this instance. 1 credential type is restricted in some projects.',
 		);
 	});
+
+	it('keeps the node and credential opt-in sentences apart', () => {
+		expect(note([onInstance('a.a', true)], 5, [onInstance('aApi', true)])).toBe(
+			'1 of 5 nodes is restricted on this instance. Projects can allow some of these nodes. ' +
+				'1 credential type is restricted on this instance. Projects can allow some of these credential types.',
+		);
+	});
 });
 
 describe('describeSelectedNodeRestriction', () => {
