@@ -183,6 +183,7 @@ async function confirmDelete() {
 			message: pending.bulk
 				? t('typeAvailabilityPolicies.projectsOverview.bulk.successMessage')
 				: undefined,
+			keepTitleCase: true,
 		});
 		// The table still shows the old list, so it must not look as if the policy is still there.
 		if (!reloaded) {
