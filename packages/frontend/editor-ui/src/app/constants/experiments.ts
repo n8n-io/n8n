@@ -298,7 +298,14 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+export const GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT = createExperiment(
+	'171_gateway_credits_adoption_nudges',
+);
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
+	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,

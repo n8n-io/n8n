@@ -20,6 +20,7 @@ import InstanceAiEmptyView from '../InstanceAiEmptyView.vue';
 import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useAgentListStore } from '@/features/agents/agentList.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import {
 	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
@@ -111,6 +112,7 @@ const {
 		currentUserCloudInfo: null as null | { information?: Record<string, string | string[]> },
 	},
 	appSettingsStoreMock: {
+		isAgentsEnabled: false,
 		isCloudDeployment: false,
 		settings: { releaseChannel: 'stable' },
 		// The input menu reads it to decide whether to show skills.
@@ -643,6 +645,7 @@ describe('InstanceAiEmptyView', () => {
 		telemetryTrack.mockClear();
 		cloudPlanStoreMock.state.initialized = false;
 		cloudPlanStoreMock.currentUserCloudInfo = null;
+		appSettingsStoreMock.isAgentsEnabled = false;
 		appSettingsStoreMock.isCloudDeployment = false;
 	});
 
@@ -1337,6 +1340,68 @@ describe('InstanceAiEmptyView', () => {
 			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
 		);
 	});
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	it.each([
+		['control', 'v3-workflow-preview'],
+		['variant', 'v1-gateway-credits-starter-prompts'],
+	])('shows the expected prompts and tracks exposure for %s', (variant, catalog) => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue(variant);
+		const { getByTestId } = renderView();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(catalog);
+		const payload = { variant, '$feature/171_gateway_credits_adoption_nudges': variant };
+		expect(getByTestId('instance-ai-input-suggestion-telemetry-payload')).toHaveTextContent(
+			JSON.stringify(payload),
+		);
+		expect(telemetryTrack).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			{ ...payload, placement: 'assistant_starter_prompts' },
+		);
+	});
+
+	it.each([1, undefined])('keeps the defaults when the agent count is %s', async (count) => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		appSettingsStoreMock.isAgentsEnabled = true;
+		const agents = mockedStore(useAgentListStore);
+		if (count === undefined) agents.fetchTotalCount.mockRejectedValueOnce(new Error('Unavailable'));
+		else agents.totalCount = count;
+		const { getByTestId } = renderView();
+		await flushPromises();
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v3-workflow-preview',
+		);
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.anything(),
+		);
+	});
+
+	it('shows Gateway credits prompts only after the picker and agent list are empty', async () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		appSettingsStoreMock.isAgentsEnabled = true;
+		agentsN8nChatVariant.value = 'variant-a';
+		mockedStore(useAgentListStore).totalCount = 0;
+		const { getByTestId } = renderView();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+		await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+		await flushPromises();
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v1-gateway-credits-starter-prompts',
+		);
+	});
+
+	it('keeps the v2 catalog without recording a Gateway credits exposure', () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		experimentMocks.promptSuggestionsV2Enabled.value = true;
+		const { getByTestId } = renderView();
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent('v2');
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.anything(),
+		);
+	});
+	// EOF Experiment cleanup
 
 	it('uses the App empty state and creates a pending App thread on submit', async () => {
 		const appId = '019a4012-272c-7313-91af-5c94a3d819a9';
