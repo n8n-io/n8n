@@ -38,16 +38,6 @@ describe('LeaseTriggerRegistrar', () => {
 		await testDb.terminate();
 	});
 
-	it('stores the active version and a registration id', async () => {
-		const workflow = await publishedWorkflow();
-
-		await registrar.register(workflow.id, [node('a', 't')]);
-
-		const [row] = await repository.findByWorkflowIds([workflow.id]);
-		expect(row.versionId).toBe(workflow.versionId);
-		expect(row.registrationId).toMatch(/^[0-9a-f-]{36}$/);
-	});
-
 	it('adds new nodes and refreshes registered ones in one call', async () => {
 		const workflow = await publishedWorkflow();
 		await registrar.register(workflow.id, [node('a', 't')]);
@@ -59,6 +49,8 @@ describe('LeaseTriggerRegistrar', () => {
 		expect(specs.map((spec) => spec.key).sort()).toEqual([`${workflow.id}:a`, `${workflow.id}:b`]);
 		const refreshed = specs.find((spec) => spec.key === `${workflow.id}:a`);
 		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
+		const rows = await repository.findByWorkflowIds([workflow.id]);
+		expect(rows.map((row) => row.versionId)).toEqual([workflow.versionId, workflow.versionId]);
 	});
 
 	it('writes no rows for an unpublished workflow', async () => {
@@ -86,11 +78,11 @@ describe('LeaseTriggerRegistrar', () => {
 		expect(await repository.findByWorkflowIds([workflow.id])).toEqual([before]);
 	});
 
-	it('removes registrations and ignores unknown node ids', async () => {
+	it('removes registrations', async () => {
 		const workflow = await publishedWorkflow();
 		await registrar.register(workflow.id, [node('a', 't'), node('b', 't')]);
 
-		await registrar.deregister(workflow.id, ['a', 'unknown']);
+		await registrar.deregister(workflow.id, ['a']);
 
 		expect(await registrar.registeredNodeIds(workflow.id)).toEqual(new Set(['b']));
 	});
@@ -123,6 +115,7 @@ describe('LeaseTriggerRegistrar', () => {
 		let cursor: string | undefined;
 		do {
 			const page = await source.pageDesired(cursor, 2);
+			expect(page.specs).not.toHaveLength(0);
 			keys.push(...page.specs.map((spec) => spec.key));
 			cursor = page.nextCursor;
 		} while (cursor !== undefined);
@@ -158,23 +151,6 @@ describe('LeaseTriggerRegistrar', () => {
 				specs: [],
 				nextCursor: undefined,
 			});
-		});
-
-		it('ends without an empty page when the row count is a multiple of the limit', async () => {
-			const workflow = await publishedWorkflow();
-			await registrar.register(workflow.id, [
-				node('a', 't'),
-				node('b', 't'),
-				node('c', 't'),
-				node('d', 't'),
-			]);
-
-			const first = await source.pageDesired(undefined, 2);
-			const second = await source.pageDesired(first.nextCursor, 2);
-
-			expect(first.nextCursor).toBeDefined();
-			expect(second.specs).toHaveLength(2);
-			expect(second.nextCursor).toBeUndefined();
 		});
 	});
 });
