@@ -1,0 +1,16 @@
+packages/@n8n/db/src/migrations/common/1797347413989-AddExpiresAtToOAuthAccessTokens.ts
+  h_435b1d7d3e52c0 27
+packages/cli/test/migration/1797347413989-add-expires-at-to-oauth-access-tokens.test.ts
+  h_435b1d7d3e52c0 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "966a41610570c76a1968dd580beda18f5b1eed2e",
+  "prompts": {},
+  "humans": {
+    "h_435b1d7d3e52c0": {
+      "author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

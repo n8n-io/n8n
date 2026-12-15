@@ -1,0 +1,21 @@
+packages/@n8n/db/src/migrations/common/1797324433986-AddExpiresAtToOAuthAccessTokens.ts
+  s_f7d80d012b5c29::t_239a2ab733bfe5 1-60
+packages/cli/test/migration/1797324433986-add-expires-at-to-oauth-access-tokens.test.ts
+  s_f7d80d012b5c29::t_239a2ab733bfe5 1-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49c3bd17f70d58e19bf34257f22e19eaddfcbe24",
+  "prompts": {},
+  "sessions": {
+    "s_f7d80d012b5c29": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "608316a4-ce89-4ff4-a3ba-79f99d8c2d5d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

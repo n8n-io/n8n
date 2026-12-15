@@ -1,0 +1,28 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 2152-2153,11329
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionListItem.spec.ts
+  h_23d60aac2fe72e 48-49,51,78-81,85-92
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 862-863,871,880-883,889-909
+packages/frontend/editor-ui/src/features/agents/__tests__/toolDisplayName.test.ts
+  h_23d60aac2fe72e 134-167
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 20-24,99-100,316,318-319,321-324
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 16-19,532-538,589-590,592-598
+packages/frontend/editor-ui/src/features/agents/utils/relative-time.ts
+  h_23d60aac2fe72e 1-2,7,130-164
+packages/frontend/editor-ui/src/features/agents/utils/toolDisplayName.ts
+  h_23d60aac2fe72e 8,16,28,83-97,112,141-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7237fd767aeef25799e688279d038807d1c27d89",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
