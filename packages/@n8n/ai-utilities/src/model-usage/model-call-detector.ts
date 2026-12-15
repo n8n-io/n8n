@@ -42,7 +42,7 @@ const MODEL_CALL_PATHS: ModelCallPath[] = [
 	{
 		name: 'AWS Bedrock: invoke, converse and their streams',
 		pattern:
-			/\/model\/(?<model>[^/]+)\/(?<action>invoke|converse)(?:-with-response-stream|-stream)?\/?$/,
+			/\/model\/(?<model>[^/]+)\/(?<action>invoke|converse)(?:-with-response-stream|-stream)?$/,
 		format: (match) =>
 			match.groups?.action === 'converse' ? 'bedrock-converse' : 'bedrock-invoke',
 	},
@@ -73,6 +73,11 @@ const MODEL_CALL_PATHS: ModelCallPath[] = [
 		pattern: /\/chat\/completions$/,
 		format: 'openai',
 	},
+	{
+		name: 'OpenAI Responses, also without a model in the body (a stored prompt names it)',
+		pattern: /\/v1\/responses$/,
+		format: 'openai',
+	},
 ];
 
 /**
@@ -80,18 +85,31 @@ const MODEL_CALL_PATHS: ModelCallPath[] = [
  * alone are no model calls: `/messages` is also an endpoint of many chat apps.
  */
 const FORMAT_BY_PATH: Array<{ name: string; pattern: RegExp; format: ModelApiFormat }> = [
-	{ name: 'Alibaba Cloud DashScope', pattern: /\/services\/aigc\//, format: 'dashscope' },
-	{ name: 'Ollama', pattern: /\/api\/(?:chat|generate)$/, format: 'ollama' },
+	{
+		name: 'Alibaba Cloud DashScope',
+		pattern: /\/services\/(?:aigc|embeddings)\//,
+		format: 'dashscope',
+	},
+	{ name: 'Ollama', pattern: /\/api\/(?:chat|generate|embed|embeddings)$/, format: 'ollama' },
 	{ name: 'Anthropic Messages', pattern: /\/messages$/, format: 'anthropic' },
 ];
 
 /**
- * Paths that take a model call body but generate nothing: they count tokens or store a cache.
- * Some of them answer with token counts, which the usage parser would record as a call.
+ * Paths that take a model call body but bill no tokens: they count tokens, store a cache, moderate
+ * or speak. Some of them answer with token counts, which the usage parser would record as a call.
  */
-const NOT_MODEL_CALL_PATHS = /(?::countTokens|\/count_tokens|\/input_tokens|\/cachedContents)$/;
+const NOT_MODEL_CALL_PATHS =
+	/(?::countTokens|\/count_tokens|\/count-tokens:rawPredict|\/input_tokens|\/cachedContents|\/moderations|\/audio\/speech)$/;
 
 const isSet = (value: unknown) => value !== undefined && value !== null;
+
+/** Gemini `contents`: a list of turns, each with its `parts`. */
+const isGeminiContents = (contents: unknown) =>
+	Array.isArray(contents) &&
+	contents.some(
+		(turn) =>
+			typeof turn === 'object' && turn !== null && 'parts' in turn && Array.isArray(turn.parts),
+	);
 
 /**
  * Whether the body shows a model call on any path, so that gateways and self-hosted servers work
@@ -99,7 +117,7 @@ const isSet = (value: unknown) => value !== undefined && value !== null;
  * conversations) or `prompt`. A completion prompt is a string, a list of strings or token IDs.
  */
 const isModelCallBody = (body: Record<string, unknown>) =>
-	Array.isArray(body.contents) ||
+	isGeminiContents(body.contents) ||
 	(typeof body.model === 'string' &&
 		(Array.isArray(body.messages) ||
 			isSet(body.input) ||
@@ -114,7 +132,7 @@ function mayBeModelCallText(body: string) {
 	let start = 0;
 	while (start < body.length && /\s/.test(body[start])) start++;
 	if (body[start] !== '{') return false;
-	if (body.includes('"contents"')) return true;
+	if (body.includes('"contents"') && body.includes('"parts"')) return true;
 	return (
 		body.includes('"model"') &&
 		(body.includes('"messages"') ||
@@ -124,12 +142,13 @@ function mayBeModelCallText(body: string) {
 	);
 }
 
-/** A plain object. A Buffer, a form or a stream body is no JSON body. */
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-	if (typeof value !== 'object' || value === null) return false;
-	const prototype: unknown = Object.getPrototypeOf(value);
-	return prototype === Object.prototype || prototype === null;
-};
+/**
+ * A JSON object body. The tag check also accepts objects of another realm (a `vm` context), and
+ * rejects a Buffer, a form or URL parameters. A stream or a `form-data` body has `pipe`.
+ */
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+	Object.prototype.toString.call(value) === '[object Object]' &&
+	typeof (value as { pipe?: unknown }).pipe !== 'function';
 
 function parseObject(body: string): Record<string, unknown> | undefined {
 	try {
@@ -158,10 +177,14 @@ function modelInPath(match: RegExpExecArray) {
 const modelInBody = (body: Record<string, unknown>) =>
 	typeof body.model === 'string' ? body.model : undefined;
 
-/** The URL without its query and fragment. A query can hold any path, for example a redirect. */
+/**
+ * The URL without its query, its fragment and a trailing slash. A query can hold any path, for
+ * example a redirect.
+ */
 function pathOf(url: string) {
 	const end = url.search(/[?#]/);
-	return end === -1 ? url : url.slice(0, end);
+	const path = end === -1 ? url : url.slice(0, end);
+	return path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
 function matchModelCallPath(path: string) {
@@ -176,7 +199,7 @@ function fromBody(path: string, body: unknown): DetectedModelCall | undefined {
 	if (typeof body === 'string' && !mayBeModelCallText(body)) return undefined;
 	const parsed = bodyObject(body);
 	if (!parsed || !isModelCallBody(parsed) || NOT_MODEL_CALL_PATHS.test(path)) return undefined;
-	const format = Array.isArray(parsed.contents)
+	const format = isGeminiContents(parsed.contents)
 		? 'gemini'
 		: (FORMAT_BY_PATH.find((rule) => rule.pattern.test(path))?.format ?? 'openai');
 	return { body: parsed, model: modelInBody(parsed), format };
@@ -184,15 +207,17 @@ function fromBody(path: string, body: unknown): DetectedModelCall | undefined {
 
 /**
  * Returns the model call that a request makes, or `undefined` for any other request. A path rule
- * adds calls whose body does not show one. Only the paths that generate nothing rule a call out.
+ * adds calls whose body does not show one. Only the paths that bill no tokens rule a call out.
  */
 export function detectModelCall(url: string, body: unknown): DetectedModelCall | undefined {
 	const path = pathOf(url);
 	const pathMatch = matchModelCallPath(path);
 	if (!pathMatch) return fromBody(path, body);
-	// The path decides. The body is parsed once, without the look at its text first.
+	if (NOT_MODEL_CALL_PATHS.test(path)) return undefined;
+	// The path decides. The body is parsed once, without the look at its text first. An empty
+	// body is a list request on the same path (`GET /v1/chat/completions`).
 	const parsed = bodyObject(body);
-	if (!parsed) return undefined;
+	if (!parsed || Object.keys(parsed).length === 0) return undefined;
 	const { rule, match } = pathMatch;
 	return {
 		body: parsed,

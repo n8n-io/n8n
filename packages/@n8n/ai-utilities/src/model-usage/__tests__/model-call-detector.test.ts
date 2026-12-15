@@ -1,6 +1,9 @@
+import { runInNewContext } from 'node:vm';
+
 import { detectModelCall, type ModelApiFormat } from '../model-call-detector';
 
 const chat = { messages: [{ role: 'user', content: 'Hello' }] };
+const geminiContents = { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] };
 
 describe('detectModelCall', () => {
 	describe('model calls', () => {
@@ -134,7 +137,7 @@ describe('detectModelCall', () => {
 			[
 				'Gemini through a gateway that keeps the body',
 				'https://gateway.example.com/google/v1/generate',
-				{ contents: [] },
+				geminiContents,
 				'gemini',
 				undefined,
 			],
@@ -187,6 +190,41 @@ describe('detectModelCall', () => {
 				'openai',
 				'mistral-medium-latest',
 			],
+			[
+				'OpenAI Responses with a stored prompt that names the model',
+				'https://api.openai.com/v1/responses',
+				{ prompt: { id: 'pmpt_123' }, input: 'Hello' },
+				'openai',
+				undefined,
+			],
+			[
+				'Ollama embeddings',
+				'http://localhost:11434/api/embed',
+				{ model: 'nomic-embed-text', input: 'Hello' },
+				'ollama',
+				'nomic-embed-text',
+			],
+			[
+				'Alibaba Cloud DashScope embeddings',
+				'https://dashscope-intl.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding',
+				{ model: 'text-embedding-v3', input: { texts: ['Hello'] } },
+				'dashscope',
+				'text-embedding-v3',
+			],
+			[
+				'Anthropic Messages with a trailing slash',
+				'https://proxy.example.com/v1/messages/',
+				{ model: 'claude-sonnet-4-5', ...chat },
+				'anthropic',
+				'claude-sonnet-4-5',
+			],
+			[
+				'Chat completions without a model, with a trailing slash',
+				'https://deepsearch.jina.ai/v1/chat/completions/',
+				chat,
+				'openai',
+				undefined,
+			],
 		])('%s', (_name, url, body, format, model) => {
 			const call = detectModelCall(url, body);
 
@@ -200,6 +238,14 @@ describe('detectModelCall', () => {
 			expect(
 				detectModelCall('https://api.openai.com/v1/chat/completions', JSON.stringify(body))?.body,
 			).toEqual(body);
+		});
+
+		it('reads a body object from another realm, such as a vm context', () => {
+			const body: unknown = runInNewContext('({ model: "gpt-4o", messages: [] })');
+
+			expect(detectModelCall('https://api.openai.com/v1/chat/completions', body)?.model).toBe(
+				'gpt-4o',
+			);
 		});
 
 		it('takes the model from the URL when the body names another one', () => {
@@ -294,6 +340,41 @@ describe('detectModelCall', () => {
 				'https://api.example.com/v1/items',
 				{ model: 'Golf', input: null },
 			],
+			[
+				'Vertex AI Anthropic token count',
+				'https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/us-east5/publishers/anthropic/models/count-tokens:rawPredict',
+				{ model: 'claude-sonnet-4-5', ...chat },
+			],
+			[
+				'Anthropic token count with a trailing slash',
+				'https://proxy.example.com/v1/messages/count_tokens/',
+				{ model: 'claude-sonnet-4-5', ...chat },
+			],
+			[
+				'OpenAI speech',
+				'https://api.openai.com/v1/audio/speech',
+				{ model: 'tts-1', input: 'Hello', voice: 'alloy' },
+			],
+			[
+				'OpenAI moderation',
+				'https://api.openai.com/v1/moderations',
+				{ model: 'omni-moderation-latest', input: 'Hello' },
+			],
+			[
+				'A list request with an empty body on a model path',
+				'https://api.openai.com/v1/chat/completions',
+				{},
+			],
+			[
+				'A CMS body with contents that are no Gemini turns',
+				'https://cms.example.com/v1/pages',
+				{ contents: [{ type: 'paragraph', text: 'Hello' }] },
+			],
+			[
+				'A form-data body, which is a stream',
+				'https://api.openai.com/v1/chat/completions',
+				Object.assign({ model: 'gpt-4o', ...chat }, { pipe: () => {} }),
+			],
 		])('%s', (_name, url, body) => {
 			expect(detectModelCall(url, body)).toBeUndefined();
 		});
@@ -319,6 +400,10 @@ describe('detectModelCall', () => {
 
 			detectModelCall('https://api.example.com/v1/records', largeBody);
 			detectModelCall('https://crm.example.com/v1/vehicles', vehicles);
+			detectModelCall(
+				'https://cms.example.com/v1/pages',
+				JSON.stringify({ pages: [{ contents: [{ text: 'Hello' }] }] }),
+			);
 			detectModelCall('https://slack.com/api/chat.postMessage', '{"channel":"C1","text":"Hi"}');
 			detectModelCall('https://api.example.com/v1/token', 'grant_type=client_credentials');
 
