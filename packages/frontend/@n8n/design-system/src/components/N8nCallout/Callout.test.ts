@@ -129,6 +129,30 @@ describe('components', () => {
 			});
 			expect(wrapper.container.querySelector('n8n-tooltip-stub')).toBeFalsy();
 		});
+		it('should stretch the message when fullWidth is set', () => {
+			const wrapper = render(N8nCallout, {
+				props: { theme: 'info', fullWidth: true },
+				slots: { default: 'Full width message' },
+			});
+			const callout = wrapper.container.querySelector('.n8n-callout');
+			expect(callout?.className).toMatch(/fullWidth/);
+		});
+		it('should not add a trailing space after a full-width message', () => {
+			const wrapper = render(N8nCallout, {
+				props: { theme: 'info', fullWidth: true },
+				slots: { default: 'Message' },
+			});
+			const messageSection = wrapper.container.querySelector('.n8n-callout > div');
+			expect(messageSection?.textContent).toBe('Message');
+		});
+		it('should not stretch the message by default', () => {
+			const wrapper = render(N8nCallout, {
+				props: { theme: 'info' },
+				slots: { default: 'Message' },
+			});
+			const callout = wrapper.container.querySelector('.n8n-callout');
+			expect(callout?.className).not.toMatch(/fullWidth/);
+		});
 		it('should render additional slots correctly', () => {
 			const wrapper = render(N8nCallout, {
 				props: {

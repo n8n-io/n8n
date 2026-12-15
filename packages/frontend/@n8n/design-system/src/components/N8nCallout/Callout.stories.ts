@@ -116,3 +116,28 @@ export const Custom: Story = {
 		default: 'This is a custom callout.',
 	},
 };
+
+export const FullWidth: Story = {
+	render: (args) => ({
+		components: { N8nCallout, N8nLink },
+		setup() {
+			return { args };
+		},
+		template: `
+			<div style="width: 560px">
+				<N8nCallout v-bind="args">
+					<div style="display: flex; justify-content: space-between; gap: var(--spacing--xs)">
+						<span>{{ args.default }}</span>
+						<N8nLink size="small">Undo</N8nLink>
+					</div>
+				</N8nCallout>
+			</div>
+		`,
+	}),
+	args: {
+		theme: 'success',
+		iconless: true,
+		fullWidth: true,
+		default: 'Node updated to version 4.2',
+	},
+};

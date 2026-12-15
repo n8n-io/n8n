@@ -8,7 +8,7 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
@@ -174,177 +174,163 @@ async function onFixWithAssistantClick() {
 	}
 }
 // "All parameters are set" would contradict the values that did not carry over.
-const headlineKey = computed(() => {
+const statusKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
 	if (unusedCredentials.value.length > 0) return 'nodeSettings.versionChange.setAuthentication';
-	return setAsideRows.value.length > 0
-		? 'nodeSettings.versionChange.updated'
-		: 'nodeSettings.versionChange.allSet';
+	return setAsideRows.value.length > 0 ? undefined : 'nodeSettings.versionChange.allSet';
 });
 </script>
 
 <template>
 	<N8nCallout
 		:theme="isDanger ? 'danger' : 'success'"
-		iconless
-		:class="$style.banner"
+		full-width
 		aria-atomic="false"
 		data-test-id="node-version-change-banner"
 	>
-		<div :class="$style.content">
-			<N8nIcon
-				:icon="isDanger ? 'triangle-alert' : 'circle-check'"
-				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
-			/>
-			<div :class="$style.body">
-				<div :class="$style.headline">
-					<div>
-						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
-					</div>
-					<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
-						<div v-if="canFixWithAssistant" data-test-id="node-version-change-fix-with-assistant">
-							<N8nInlineAskAssistantButton
-								:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
-								@click="onFixWithAssistantClick"
-							/>
-						</div>
-						<N8nButton
-							v-if="canUndo"
-							variant="ghost"
-							size="xsmall"
-							:class="$style.undo"
-							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
-							data-test-id="node-version-change-undo"
-							@click="emit('undo')"
-						>
-							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
-						</N8nButton>
-					</div>
+		<div :class="$style.body">
+			<div :class="$style.headline">
+				<div>
+					{{
+						i18n.baseText('nodeSettings.versionChange.updated', {
+							interpolate: { version: String(node.typeVersion) },
+						})
+					}}
 				</div>
-
-				<details
-					v-if="needsAttentionLabels.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-needs-attention"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.needsAttention.summary', {
-								adjustToNumber: needsAttentionLabels.length,
-								interpolate: { count: needsAttentionLabels.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="label in needsAttentionLabels" :key="label" :class="$style.row">
-							<span>{{ label }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<details
-					v-if="setAsideRows.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-set-aside"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.setAside.summary', {
-								adjustToNumber: setAsideRows.length,
-								interpolate: { count: setAsideRows.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="row in setAsideRows" :key="row.name" :class="$style.row">
-							<span>{{ row.label }}</span>
-							<span :class="$style.chip">{{ row.value }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<details
-					v-if="changedDefaultRows.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-defaults"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.changedDefaults.summary', {
-								adjustToNumber: changedDefaultRows.length,
-								interpolate: { count: changedDefaultRows.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="row in changedDefaultRows" :key="row.name" :class="$style.row">
-							<span>{{ row.label }}</span>
-							<span :class="$style.chip">{{ row.oldValue }}</span>
-							<span>→</span>
-							<span :class="$style.chip">{{ row.newValue }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<details
-					v-if="change.removedConnections.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-connections"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.removedConnections.summary', {
-								adjustToNumber: change.removedConnections.length,
-								interpolate: { count: change.removedConnections.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="(pair, index) in change.removedConnections" :key="index" :class="$style.row">
-							<span>{{ pair[0].node }}</span>
-							<span>→</span>
-							<span>{{ pair[1].node }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<div
-					v-for="credential in unusedCredentials"
-					:key="credential.type"
-					data-test-id="node-version-change-unused-credential"
-				>
-					<I18nT keypath="nodeSettings.versionChange.unusedCredential" tag="span" scope="global">
-						<template #name>
-							<span :class="$style.chip">{{ credential.name }}</span>
-						</template>
-					</I18nT>
+				<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
+					<N8nButton
+						v-if="canFixWithAssistant"
+						variant="outline"
+						size="xsmall"
+						icon="n8n-assistant"
+						data-test-id="node-version-change-fix-with-assistant"
+						@click="onFixWithAssistantClick"
+					>
+						{{ i18n.baseText('nodeSettings.versionChange.fixWithAssistant') }}
+					</N8nButton>
+					<button
+						v-if="canUndo"
+						type="button"
+						:class="$style.undo"
+						:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+						data-test-id="node-version-change-undo"
+						@click="emit('undo')"
+					>
+						{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+					</button>
 				</div>
-
-				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
 			</div>
+			<div v-if="statusKey">{{ i18n.baseText(statusKey) }}</div>
+
+			<details
+				v-if="needsAttentionLabels.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-needs-attention"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.needsAttention.summary', {
+							adjustToNumber: needsAttentionLabels.length,
+							interpolate: { count: needsAttentionLabels.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="label in needsAttentionLabels" :key="label" :class="$style.row">
+						<span>{{ label }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<details
+				v-if="setAsideRows.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-set-aside"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.setAside.summary', {
+							adjustToNumber: setAsideRows.length,
+							interpolate: { count: setAsideRows.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="row in setAsideRows" :key="row.name" :class="$style.row">
+						<span>{{ row.label }}</span>
+						<span :class="$style.chip">{{ row.value }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<details
+				v-if="changedDefaultRows.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-defaults"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.changedDefaults.summary', {
+							adjustToNumber: changedDefaultRows.length,
+							interpolate: { count: changedDefaultRows.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="row in changedDefaultRows" :key="row.name" :class="$style.row">
+						<span>{{ row.label }}</span>
+						<span :class="$style.chip">{{ row.oldValue }}</span>
+						<span>→</span>
+						<span :class="$style.chip">{{ row.newValue }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<details
+				v-if="change.removedConnections.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-connections"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.removedConnections.summary', {
+							adjustToNumber: change.removedConnections.length,
+							interpolate: { count: change.removedConnections.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="(pair, index) in change.removedConnections" :key="index" :class="$style.row">
+						<span>{{ pair[0].node }}</span>
+						<span>→</span>
+						<span>{{ pair[1].node }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<div
+				v-for="credential in unusedCredentials"
+				:key="credential.type"
+				data-test-id="node-version-change-unused-credential"
+			>
+				<I18nT keypath="nodeSettings.versionChange.unusedCredential" tag="span" scope="global">
+					<template #name>
+						<span :class="$style.chip">{{ credential.name }}</span>
+					</template>
+				</I18nT>
+			</div>
+
+			<div>{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
 		</div>
 	</N8nCallout>
 </template>
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
-
-// The callout sizes its message to the content, which leaves the actions mid-banner in a wide panel.
-.banner > div:first-child,
-.banner > div:first-child > :global(.n8n-text) {
-	flex: 1;
-	min-width: 0;
-}
-
-.content {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--2xs);
-}
 
 .headline {
 	display: flex;
@@ -358,33 +344,31 @@ const headlineKey = computed(() => {
 	flex: none;
 	align-items: center;
 	gap: var(--spacing--sm);
+	// One text line tall, so the buttons overflow the row evenly and leave the row spacing as is.
+	height: 1lh;
 }
 
 .undo {
-	padding-inline: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--color--text--shade-1);
+	font: inherit;
+	cursor: pointer;
 	text-decoration: underline;
-}
 
-.icon {
-	flex: none;
-	margin-top: var(--spacing--5xs);
-}
-
-.dangerIcon {
-	color: var(--callout--icon-color--danger);
-}
-
-.successIcon {
-	color: var(--callout--icon-color--success);
+	@include focus.focus-visible-ring;
 }
 
 .body {
 	display: flex;
 	flex-direction: column;
-	flex: 1;
 	gap: var(--spacing--3xs);
-	min-width: 0;
-	line-height: var(--line-height--md);
+
+	// The headline keeps the callout color; the details below read as body text.
+	> :not(.headline) {
+		color: var(--color--text--shade-1);
+	}
 }
 
 .summary {
@@ -409,10 +393,6 @@ const headlineKey = computed(() => {
 	}
 }
 
-.hint {
-	opacity: 0.8;
-}
-
 .rows {
 	display: flex;
 	flex-direction: column;
@@ -432,7 +412,7 @@ const headlineKey = computed(() => {
 .chip {
 	padding: 0 var(--spacing--3xs);
 	border: var(--border);
-	border-radius: var(--radius);
+	border-radius: var(--radius--3xs);
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
 	overflow-wrap: anywhere;

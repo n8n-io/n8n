@@ -356,14 +356,14 @@ describe('AssistantToolFooter', () => {
 			cards: withCard ? new Map([['c1', artifact]]) : undefined,
 		});
 
-	const behavior = 'This version can also change how the node behaves.';
+	const behavior = 'Results may differ from the last version.';
 
 	it('shows the change block without a workflow card', () => {
 		const { getByTestId, queryByTestId } = renderChanges([kafkaChange]);
 
 		const block = getByTestId('assistant-node-version-changes');
 		expect(block).toHaveTextContent('Kafka');
-		expect(block).toHaveTextContent('Updated to version 2.');
+		expect(block).toHaveTextContent('Updated to version 2');
 		expect(block).toHaveTextContent(behavior);
 		const bucket = getByTestId('assistant-node-version-mapped');
 		expect(bucket).toHaveTextContent('1 value mapped');
@@ -419,7 +419,7 @@ describe('AssistantToolFooter', () => {
 
 		const [kafka, http] = getAllByTestId('assistant-node-version-change');
 		expect(kafka).toHaveTextContent('Kafka');
-		expect(kafka).toHaveTextContent('Updated to version 2.');
+		expect(kafka).toHaveTextContent('Updated to version 2');
 		expect(kafka).toHaveTextContent(behavior);
 		expect([...kafka.querySelectorAll('details')].map((bucket) => bucket.dataset.testId)).toEqual([
 			'assistant-node-version-set-aside',
@@ -442,7 +442,7 @@ describe('AssistantToolFooter', () => {
 		);
 
 		expect(http).toHaveTextContent('HTTP Request');
-		expect(http).toHaveTextContent('Updated to version 3.');
+		expect(http).toHaveTextContent('Updated to version 3');
 		expect(http).toHaveTextContent(behavior);
 		expect(within(http).getByTestId('assistant-node-version-set-aside')).toHaveTextContent(
 			"1 value didn't carry over",
@@ -455,7 +455,7 @@ describe('AssistantToolFooter', () => {
 
 		const entry = getByTestId('assistant-node-version-change');
 		expect(entry).toHaveTextContent('Kafka');
-		expect(entry).toHaveTextContent('Updated to version 2.');
+		expect(entry).toHaveTextContent('Updated to version 2');
 		expect(entry).toHaveTextContent(behavior);
 		expect(entry.querySelector('details')).not.toBeInTheDocument();
 	});

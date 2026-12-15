@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, useCssModule } from 'vue';
+import { computed, useCssModule, useSlots } from 'vue';
 
 import type { IconSize, CalloutTheme } from '../../types';
 import N8nIcon from '../N8nIcon';
@@ -23,6 +23,8 @@ interface CalloutProps {
 	slim?: boolean;
 	roundCorners?: boolean;
 	onlyBottomBorder?: boolean;
+	/** Stretch the message to the full width, so content in it can align to the right edge */
+	fullWidth?: boolean;
 }
 
 defineOptions({ name: 'N8nCallout' });
@@ -40,7 +42,12 @@ const classes = computed(() => [
 	props.slim ? $style.slim : '',
 	props.roundCorners ? $style.round : '',
 	props.onlyBottomBorder ? $style.onlyBottomBorder : '',
+	props.fullWidth ? $style.fullWidth : '',
 ]);
+
+const slots = useSlots();
+// A full-width message has nothing after it to space from, so the space would only pad the right edge.
+const hasTrailingSpace = computed(() => !props.fullWidth || !!slots.actions);
 
 const getIcon = computed(
 	() => props.icon ?? CALLOUT_DEFAULT_ICONS?.[props.theme] ?? CALLOUT_DEFAULT_ICONS.info,
@@ -69,7 +76,7 @@ const getIconSize = computed<IconSize>(() => {
 			<N8nText size="small" :class="$style.text">
 				<slot />
 			</N8nText>
-			&nbsp;
+			<template v-if="hasTrailingSpace"> &nbsp; </template>
 			<slot name="actions" />
 		</div>
 
@@ -120,6 +127,14 @@ const getIconSize = computed<IconSize>(() => {
 .messageSection {
 	display: flex;
 	align-items: center;
+}
+
+.fullWidth {
+	.messageSection,
+	.text {
+		flex: 1;
+		min-width: 0;
+	}
 }
 
 .text {
