@@ -178,11 +178,10 @@ export class PromotionEnvironmentsService {
 
 	/** Leaves out environments whose stored settings this version cannot read. */
 	async list(offset: number, limit: number, filter: PromotionEnvironmentFilter) {
-		const { data, count } = await this.environmentRepository.listEnvironments({
-			offset,
-			limit,
-			filter,
-		});
+		const { data, count } = await this.environmentRepository.listEnvironments(
+			{ offset, limit, filter },
+			{},
+		);
 		const projects = await this.linkedProjectsByEnvironment(data);
 		return {
 			count,
@@ -467,7 +466,7 @@ export class PromotionEnvironmentsService {
 	}
 
 	async getEntity(id: string): Promise<PromotionEnvironment> {
-		const environment = await this.environmentRepository.findByIdWithProvider(id);
+		const environment = await this.environmentRepository.findByIdWithProvider(id, {});
 		if (!environment) throw new NotFoundError('Promotion environment not found');
 		return environment;
 	}

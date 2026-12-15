@@ -132,7 +132,11 @@ describe('AppStorageCleanupTask', () => {
 
 		await task.run(signal);
 
-		expect(apps.listIdsAfter.mock.calls).toEqual([[undefined], ['app-1'], ['app-2']]);
+		expect(apps.listIdsAfter.mock.calls).toEqual([
+			[undefined, {}],
+			['app-1', {}],
+			['app-2', {}],
+		]);
 		expect(sourceVersions.removeVersions.mock.calls).toEqual([
 			[['app-1-oldest'], ctx],
 			[['app-2-oldest'], ctx],

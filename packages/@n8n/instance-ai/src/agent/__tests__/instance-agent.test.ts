@@ -706,6 +706,44 @@ describe('createInstanceAgent', () => {
 		},
 	);
 
+	it.each([
+		{ disabledToolNames: new Set<string>(), mcpRegistryEnabled: true },
+		{ disabledToolNames: new Set(['mcp-servers']), mcpRegistryEnabled: false },
+	])(
+		'renders the MCP registry rule only when mcp-servers survives the tool filter (enabled: $mcpRegistryEnabled)',
+		async ({ disabledToolNames, mcpRegistryEnabled }) => {
+			createOrchestratorDomainTools.mockReturnValueOnce(
+				new Map([['mcp-servers', mockBuiltTool('mcp-servers')]]),
+			);
+
+			await createInstanceAgent({
+				modelId: 'test-model',
+				context: { runLabel: 'mcp-registry-prompt', mcpService: {} },
+				orchestrationContext: { runId: 'mcp-registry-prompt', disabledToolNames },
+				memoryConfig: {},
+				mcpManager: createMcpManagerStub(new Map()),
+			} as never);
+
+			expect(getSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({ mcpRegistryEnabled }));
+		},
+	);
+
+	it('omits registry guidance when only an external tool is named mcp-servers', async () => {
+		const externalTool = mockBuiltTool('mcp-servers');
+		await createInstanceAgent({
+			modelId: 'test-model',
+			context: { runLabel: 'external-mcp-registry' },
+			orchestrationContext: { runId: 'external-mcp-registry' },
+			memoryConfig: {},
+			mcpManager: createMcpManagerStub(new Map([['mcp-servers', externalTool]])),
+		} as never);
+
+		expect(getAttachedTools()['mcp-servers']).toBe(externalTool);
+		expect(getSystemPrompt).toHaveBeenCalledWith(
+			expect.objectContaining({ mcpRegistryEnabled: false }),
+		);
+	});
+
 	describe('connected MCP services', () => {
 		const lastDomainToolContext = () => {
 			const calls = createOrchestratorDomainTools.mock.calls as Array<

@@ -79,7 +79,8 @@ function setup(options: { worker?: boolean } = {}) {
 	const planService = mock<AgentPlanService>();
 	planService.findActivePlan.mockResolvedValue(null);
 	backgroundJobService.markMailConsumed.mockImplementation(
-		async (...args) => await jobRepository.markMailConsumed(...args),
+		async (parentThreadId, ids, includePauseReports = false) =>
+			await jobRepository.markMailConsumed(parentThreadId, ids, includePauseReports, {}),
 	);
 	const executionRepository = mock<AgentExecutionRepository>();
 	const agentRepository = mock<AgentRepository>();
@@ -363,6 +364,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			['job-1', 'job-2', 'job-3', 'job-4', 'job-5', 'workflow'],
 			true,
+			{},
 		);
 		await service.attemptWake('thread-1');
 		expect(orchestrator.executeForWake).toHaveBeenCalledOnce();
@@ -634,10 +636,12 @@ describe('AgentWakeService', () => {
 
 	it('delivers pending job results and marks them as delivered', async () => {
 		const { service, orchestrator, jobRepository, backgroundJobService } = setup();
-		backgroundJobService.markMailConsumed.mockImplementation(async (...args) => {
-			expect(service.isWakeActive('thread-1')).toBe(false);
-			return await jobRepository.markMailConsumed(...args);
-		});
+		backgroundJobService.markMailConsumed.mockImplementation(
+			async (parentThreadId, ids, includePauseReports = false) => {
+				expect(service.isWakeActive('thread-1')).toBe(false);
+				return await jobRepository.markMailConsumed(parentThreadId, ids, includePauseReports, {});
+			},
+		);
 
 		await service.attemptWake('thread-1');
 
@@ -649,7 +653,7 @@ describe('AgentWakeService', () => {
 				identity: expect.objectContaining({ type: 'draft', principalHash }),
 			}),
 		);
-		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 	});
 
 	it('delivers results that arrive during a wake and stops after the queue is empty', async () => {
@@ -681,12 +685,14 @@ describe('AgentWakeService', () => {
 				'thread-1',
 				['job-1'],
 				false,
+				{},
 			);
 			expect(jobRepository.markMailConsumed).toHaveBeenNthCalledWith(
 				2,
 				'thread-1',
 				['job-2'],
 				false,
+				{},
 			);
 
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
@@ -717,7 +723,7 @@ describe('AgentWakeService', () => {
 					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
 				}),
 			);
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
 			expect(lockService.withLease).toHaveBeenCalledTimes(2);
@@ -744,11 +750,17 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, backgroundJobService, jobRepository } = setup();
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
-			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([
-				makeJob({ kind: 'approval' }),
-			]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'threadId' in parent && parent.threadId === 'thread-1'
+					? [makeJob({ kind: 'approval' })]
+					: [],
+			);
 			await service.onParentTurnFinished('thread-1');
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+			expect(jobRepository.findUnconsumedSettledApprovals).toHaveBeenCalledWith(
+				{ threadId: 'thread-1' },
+				{},
+			);
 			expect(backgroundJobService.reconcileSettledApprovals).toHaveBeenCalledWith({
 				threadId: 'thread-1',
 				signal: expect.any(AbortSignal),
@@ -768,7 +780,7 @@ describe('AgentWakeService', () => {
 		await service.attemptWake('thread-1');
 
 		expect(orchestrator.executeForWake).toHaveBeenCalledOnce();
-		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 	});
 
 	it.each(['running', 'suspended'])(
@@ -805,6 +817,7 @@ describe('AgentWakeService', () => {
 				job.id,
 				'child-run',
 				'checkpoint',
+				{},
 			);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		},
@@ -829,6 +842,7 @@ describe('AgentWakeService', () => {
 			waiting.id,
 			'child-run',
 			'checkpoint',
+			{},
 		);
 		expect(orchestrator.executeForWake).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -843,6 +857,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			[completed.id],
 			false,
+			{},
 		);
 	});
 
@@ -1119,8 +1134,9 @@ describe('AgentWakeService', () => {
 				'thread-1',
 				['job-1'],
 				expect.any(String),
+				{},
 			);
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 
 		it('consumes the results when recording fails after the agent started', async () => {
@@ -1130,7 +1146,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(jobRepository.releaseWakeClaim).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true, {});
 		});
 
 		it('does not run the agent again when the consumption update fails', async () => {
@@ -1144,7 +1160,12 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith('thread-1', ['job-1'], true);
+			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith(
+				'thread-1',
+				['job-1'],
+				true,
+				{},
+			);
 		});
 
 		it('wakes for a newly settled result while consuming a received one', async () => {
@@ -1156,9 +1177,14 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true, {});
 			expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith('thread-1', ['job-2'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith(
+				'thread-1',
+				['job-2'],
+				false,
+				{},
+			);
 		});
 
 		it.each([
@@ -1173,6 +1199,7 @@ describe('AgentWakeService', () => {
 			expect(jobRepository.releaseWakeClaim).toHaveBeenCalledWith(
 				'thread-1',
 				jobRepository.claimForWake.mock.calls[0][2],
+				{},
 			);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		});
@@ -1211,6 +1238,7 @@ describe('AgentWakeService', () => {
 				expect(jobRepository.releaseWakeClaim).toHaveBeenCalledWith(
 					'thread-1',
 					jobRepository.claimForWake.mock.calls[0][2],
+					{},
 				);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		});
@@ -1259,7 +1287,7 @@ describe('AgentWakeService', () => {
 					tasks: [{ id: 'job-1', title: 'Research', kind: 'subagent', status: 'completed' }],
 				},
 			});
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 			expect(orchestrator.executeForWake).not.toHaveBeenCalled();
 		});
 
@@ -1290,6 +1318,7 @@ describe('AgentWakeService', () => {
 				'job-1',
 				'child-run',
 				'checkpoint',
+				{},
 			);
 			expect(context.orchestrator.deliverBackgroundApproval).not.toHaveBeenCalled();
 			expect(context.logger.warn).not.toHaveBeenCalled();
@@ -1326,7 +1355,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 
 		it('leaves the results pending when the provider fails', async () => {
@@ -1358,7 +1387,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 
 		it('drops the results when the thread no longer exists', async () => {
@@ -1368,7 +1397,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 	});
 
@@ -1391,6 +1420,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			['job-1'],
 			false,
+			{},
 		);
 	});
 
@@ -1423,6 +1453,11 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, jobRepository, lockService, publisher } = setup({ worker: true });
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'threadId' in parent && parent.threadId === 'thread-1'
+					? []
+					: [makeJob({ kind: 'approval', parentThreadId: 'other-thread' })],
+			);
 
 			await service.onParentTurnFinished('thread-1');
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
@@ -1483,6 +1518,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			[completed.id],
 			false,
+			{},
 		);
 	});
 });

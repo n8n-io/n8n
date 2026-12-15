@@ -5,6 +5,7 @@ import type { ServiceContext, ServiceDefinition, ServiceReply } from '../../core
 import { CapacityExceededError } from '../../core/tenant';
 import type { GymResponse } from '../../core/types';
 import { sheetBounds } from './cells';
+import { drive } from './drive';
 import { googleSheetsProvider } from './index';
 import {
 	type Doc,
@@ -19,16 +20,27 @@ import {
 	type SheetMeta,
 	sortedSheets,
 } from './model';
-import { invalid, notFound, notImplemented, reply, unauthorized } from './replies';
-import { appendValues, getValues, putValues } from './values';
+import { invalid, notFound, notImplemented, oauthError, reply, unauthorized } from './replies';
+import { batchUpdate } from './sheet-updates';
+import {
+	appendValues,
+	batchClear,
+	batchGet,
+	batchUpdateValues,
+	clearValues,
+	getValues,
+	putValues,
+} from './values';
 
 /**
- * Google Sheets (`sheets.googleapis.com`), as in the reference Gym (`google_sheets`).
+ * Google Sheets (`sheets.googleapis.com`) and the Drive file calls that the n8n Google Sheets
+ * node makes (`www.googleapis.com/drive/v3/files`), as in the reference Gym (`google_sheets` and
+ * `google_drive`).
  *
  * The reference Gym has two vendors here. `google-sheets` serves Sheets alone. `google` serves Gmail,
  * Sheets and Google sign-in, and n8n picks it for each Google host that several vendors share.
  * Both read and write the same spreadsheets of a tenant, and each takes the token of the other.
- * This Gym serves the Sheets part of both, and answers the rest of `google` with 501.
+ * This Gym serves the Sheets and Drive part of both, and answers the rest of `google` with 501.
  */
 const SHEETS_SCOPE =
 	'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets';
@@ -104,10 +116,17 @@ export const google = definition('google', hostsOf('google'));
 
 function route(context: ServiceContext, request: ParsedRequest, slug: string): ServiceReply {
 	const { method, path } = request;
+	if (method === 'POST' && (path === '/token' || path === '/o/oauth2/token')) {
+		return token(context, request);
+	}
 	const sheetsPath = path === '/v4/spreadsheets' || path.startsWith('/v4/spreadsheets/');
-	if (!sheetsPath) return notImplemented(path, slug === 'google' && !sheetsHost(request));
+	const drivePath = path === '/drive/v3/files' || path.startsWith('/drive/v3/files/');
+	if (!sheetsPath && !drivePath) {
+		return notImplemented(path, slug === 'google' && !sheetsHost(request));
+	}
 	const caller = authenticate(context, request);
 	if ('response' in caller) return caller;
+	if (drivePath) return drive(context, request, caller.email);
 	if (path === '/v4/spreadsheets') {
 		return method === 'POST'
 			? createSpreadsheet(context, request, caller.email)
@@ -140,6 +159,27 @@ function authenticate(
 		return unauthorized(INVALID_CREDENTIAL);
 	}
 	return { email: EMAIL };
+}
+
+/** `POST /token` with a refresh token that the tenant minted. */
+function token(context: ServiceContext, request: ParsedRequest): ServiceReply {
+	const fields = request.fields ?? {};
+	const field = (name: string) => (typeof fields[name] === 'string' ? fields[name] : '');
+	if (field('grant_type') !== 'refresh_token') {
+		return oauthError(400, 'unsupported_grant_type', 'Unsupported grant_type');
+	}
+	const refresh = field('refresh_token');
+	if (!refresh) return oauthError(400, 'invalid_request', 'Missing refresh_token');
+	const record = context.store.get(KIND.refresh, refresh);
+	if (!record) return oauthError(400, 'invalid_grant', 'Token has been expired or revoked.');
+	const access = derive('ya29.gs_', [context.tenantId, refresh, String(context.nextSeq())], 40);
+	put(context, KIND.access, tokenKey(access), { scope: record.scope });
+	return reply(200, {
+		access_token: access,
+		token_type: 'Bearer',
+		expires_in: TOKEN_TTL,
+		scope: record.scope,
+	});
 }
 
 function createSpreadsheet(
@@ -218,19 +258,22 @@ function spreadsheet(
 	const stored = known ?? (id && served(method, rest) ? standIn(context, id, caller) : undefined);
 	if (!stored) return notFound();
 	const doc = stored as Doc;
-	if (rest === ':batchUpdate' || /^\/values:(batchGet|batchUpdate|batchClear)$/.test(rest)) {
-		return notImplemented(request.path);
-	}
 	if (method === 'GET' || method === 'HEAD') {
 		if (rest === '') return reply(200, spreadsheetJson(context, doc));
+		if (rest === '/values:batchGet') return batchGet(context, request, doc);
 		if (rest.startsWith('/values/')) return getValues(context, request, doc, rest.slice(8));
 		return notFound();
+	}
+	if (method === 'POST') {
+		if (rest === ':batchUpdate') return batchUpdate(context, request, doc);
+		if (rest === '/values:batchUpdate') return batchUpdateValues(context, request, doc);
+		if (rest === '/values:batchClear') return batchClear(context, request, doc);
 	}
 	if (!rest.startsWith('/values/')) return notFound();
 	const range = rest.slice(8);
 	if (method === 'POST') {
 		if (range.endsWith(':append')) return appendValues(context, request, doc, range.slice(0, -7));
-		if (/:(clear|batchUpdate)$/.test(range)) return notImplemented(request.path);
+		if (range.endsWith(':clear')) return clearValues(context, doc, range.slice(0, -6));
 		return notFound();
 	}
 	if (/:(append|clear|batchUpdate)$/.test(range)) return notFound();
@@ -239,9 +282,14 @@ function spreadsheet(
 
 /** `true` for a route of one spreadsheet that `spreadsheet()` answers with a handler. */
 function served(method: string, rest: string): boolean {
-	if (method === 'GET' || method === 'HEAD') return rest === '' || rest.startsWith('/values/');
+	if (method === 'GET' || method === 'HEAD') {
+		return rest === '' || rest === '/values:batchGet' || rest.startsWith('/values/');
+	}
+	if (method === 'POST' && /^(:batchUpdate|\/values:(batchUpdate|batchClear))$/.test(rest)) {
+		return true;
+	}
 	if (!rest.startsWith('/values/')) return false;
-	if (method === 'POST') return rest.endsWith(':append');
+	if (method === 'POST') return /:(append|clear)$/.test(rest);
 	return !/:(append|clear|batchUpdate)$/.test(rest);
 }
 
