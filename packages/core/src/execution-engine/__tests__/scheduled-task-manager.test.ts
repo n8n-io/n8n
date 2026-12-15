@@ -55,6 +55,20 @@ describe('ScheduledTaskManager', () => {
 		vi.useRealTimers();
 	});
 
+	it('fires a distant date once and removes it from the group', () => {
+		const group = agentTaskGroup();
+		const delay = 3_000_000_000;
+		const date = new Date(Date.now() + delay);
+		scheduledTaskManager.registerOnce(group, 'report', date, onTick);
+		scheduledTaskManager.registerOnce(group, 'cancelled', date, onTick);
+		scheduledTaskManager.deregisterTarget(group, 'cancelled');
+		vi.advanceTimersByTime(delay - 1);
+		expect(onTick).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(onTick).toHaveBeenCalledExactlyOnceWith(date);
+		expect(scheduledTaskManager.getTargetIds(group)).toEqual([]);
+	});
+
 	it('does not register duplicate cron contexts', () => {
 		const ctx = cronContext();
 
