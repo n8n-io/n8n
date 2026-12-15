@@ -73,6 +73,20 @@ describe('AuthorizationCodeRepository', () => {
 		});
 	});
 
+	describe('removeCode', () => {
+		it('removes the authorization code entity', async () => {
+			const authCode = mock<AuthorizationCode>({
+				code: 'code-123',
+				clientId: 'client-123',
+			});
+			entityManager.remove.mockResolvedValueOnce(authCode);
+
+			await repository.removeCode(authCode, ROOT);
+
+			expect(entityManager.remove).toHaveBeenCalledWith(AuthorizationCode, authCode);
+		});
+	});
+
 	describe('markAsUsed', () => {
 		it('marks an unused authorization code as used and returns true when a row is updated', async () => {
 			entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 1 });
@@ -118,6 +132,19 @@ describe('AuthorizationCodeRepository', () => {
 			const result = await repository.consumeCode('code-123', ROOT);
 
 			expect(result).toBe(false);
+		});
+	});
+
+	describe('deleteByClientAndUser', () => {
+		it('deletes authorization codes scoped to clientId and userId', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
+
+			await repository.deleteByClientAndUser('client-123', 'user-123', ROOT);
+
+			expect(entityManager.delete).toHaveBeenCalledWith(AuthorizationCode, {
+				clientId: 'client-123',
+				userId: 'user-123',
+			});
 		});
 	});
 });
