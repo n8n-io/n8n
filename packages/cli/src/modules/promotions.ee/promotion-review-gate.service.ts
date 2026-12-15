@@ -71,10 +71,6 @@ export class PromotionReviewGateService {
 		};
 	}
 
-	/**
-	 * The reviews that n8n records as open on the environment and whose runs cover the project.
-	 * No host read, and a failed read throws.
-	 */
 	async findOpenReviewsHoldingProject(
 		projectId: string,
 		environmentId: string,

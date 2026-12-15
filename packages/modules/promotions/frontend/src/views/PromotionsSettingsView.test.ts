@@ -213,7 +213,6 @@ describe('PromotionsSettingsView', () => {
 		);
 		await userEvent.click(await screen.findByTestId('action-remove'));
 		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
-		// A plain Git environment has no promotion reviews to close.
 		expect(dialog).not.toHaveTextContent('promotion reviews');
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
 		await waitFor(() => expect(addProjects).toBeDisabled());

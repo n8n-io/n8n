@@ -33,7 +33,6 @@ const props = defineProps<{
 const emit = defineEmits<{
 	connect: [];
 	edit: [];
-	/** `menuButton` opened the menu. The menu item closes with the menu, so focus can return there. */
 	remove: [menuButton: HTMLElement | null];
 }>();
 

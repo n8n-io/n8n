@@ -423,11 +423,9 @@ export class PromotionsService {
 
 	/**
 	 * Removes a team project from the base branch of the instance Promote environment, then runs
-	 * `afterRemoval`. It holds the lock of the target project environment, so a delete of that
-	 * environment cannot finish between the commit and `afterRemoval`. `beforeRemoval` and
-	 * `afterRemoval` run inside the lock of the instance Promote environment when it exists, so an
-	 * instance Promote cannot write the folder back in between. The commit goes to the base branch
-	 * whatever the review settings say.
+	 * `afterRemoval`. Both steps run inside the target environment lock and, when the instance has a
+	 * Promote environment, inside its lock, so an instance Promote cannot write the folder back in
+	 * between. The commit goes to the base branch whatever the review settings say.
 	 */
 	async removeProjectFromInstancePromoteEnvironment<T>(
 		project: NamedRef,
@@ -442,7 +440,6 @@ export class PromotionsService {
 		try {
 			return await this.environmentLock.run(targetEnvironmentId, async (targetSignal) => {
 				acquiringTargetLock = false;
-				// A target deleted before the lock fails here with 404, before any commit.
 				await this.resolver.resolveForEnvironment(targetEnvironmentId, 'promote');
 				const input = await this.resolver.resolveInstanceEnvironment('promote');
 				if (!input) {
@@ -477,7 +474,6 @@ export class PromotionsService {
 		}
 	}
 
-	/** After a pushed commit, every failure says that the commit is on the branch. */
 	private async commitRemovalThen<T>(
 		current: PromotionOperationInput,
 		project: NamedRef,

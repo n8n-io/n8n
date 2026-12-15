@@ -85,16 +85,11 @@ export class PromotionEnvironmentRepository extends BaseRepository<PromotionEnvi
 		return result.affected === 1;
 	}
 
-	/**
-	 * Locks the environment row on Postgres until the transaction ends, so a link insert waits in
-	 * its foreign key check and then fails.
-	 */
 	async lockEnvironmentForDelete(id: string, ctx: OperationContext): Promise<void> {
 		const manager = this.managerFor(ctx);
 		await manager.findOne(PromotionEnvironment, {
 			select: { id: true },
 			where: { id },
-			// Stryker disable next-line ConditionalExpression,EqualityOperator,StringLiteral,ObjectLiteral: SQLite cannot lock rows, and the default test run uses SQLite
 			lock:
 				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
 		});

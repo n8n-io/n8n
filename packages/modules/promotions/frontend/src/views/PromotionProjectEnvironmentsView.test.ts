@@ -565,14 +565,12 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Remove project' }));
 
 			expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
-			// The open dialog hides the page, so the row has no accessible name.
 			expect(
 				within(screen.getByText('Shared staging').closest('tr')!).getByText('Finance'),
 			).toBeInTheDocument();
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
 			expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
 
-			// Another admin can remove the project in the meantime.
 			api.fetchPromotionEnvironments.mockResolvedValue([
 				billing,
 				{ ...shared, projects: [{ id: 'project-marketing', name: 'Marketing' }] },
@@ -717,12 +715,10 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 				expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
 				expect(screen.queryByRole('button', { name: 'Open the Inbox' }) !== null).toBe(offersInbox);
-				// The open dialog hides the page from the accessibility tree.
 				expect(
 					screen.getByRole('button', { name: 'Add project to Orders production', hidden: true }),
 				).toBeInTheDocument();
 
-				// Another admin can link the project in the meantime.
 				api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
 				await userEvent.click(screen.getByTestId('promotion-project-link-cancel'));
 

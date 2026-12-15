@@ -128,14 +128,13 @@ function trackMenu(environmentId: string, element: Element | ComponentPublicInst
 	else menus.delete(environmentId);
 }
 
-/** Returns false when the row has no menu button. */
-function focusMenu(environmentId: string): boolean {
+function focusMenuIfPresent(environmentId: string): boolean {
 	const button = menus.get(environmentId)?.querySelector('button');
 	button?.focus();
 	return !!button;
 }
 
-defineExpose({ focusMenu });
+defineExpose({ focusMenuIfPresent });
 
 function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	const project = projectOf(environment, action);
@@ -275,8 +274,6 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	@include utils.utils-ellipsis;
 }
 
-/* The cells truncate by default. All linked project names must show. A word breaks only when it
-   is wider than the column. */
 .wrap {
 	display: block;
 	min-width: 0;
@@ -285,7 +282,6 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	overflow-wrap: break-word;
 }
 
-/* The visible label alone does not name the project and the environment. */
 .srOnly {
 	@include utils.utils-sr-only;
 }

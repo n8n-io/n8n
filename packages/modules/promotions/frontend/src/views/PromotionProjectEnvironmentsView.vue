@@ -61,8 +61,7 @@ const unlinking = ref<{
 }>();
 const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
-/** The row that opened the dialog. */
-let triggerEnvironmentId: string | undefined;
+let dialogTriggerEnvironmentId: string | undefined;
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -140,18 +139,17 @@ async function focusAddButton() {
 
 async function focusRowMenu() {
 	await nextTick();
-	if (!triggerEnvironmentId || !table.value?.focusMenu(triggerEnvironmentId))
+	if (!dialogTriggerEnvironmentId || !table.value?.focusMenuIfPresent(dialogTriggerEnvironmentId))
 		await focusAddButton();
 }
 
 function openLinkDialog(environment: PromotionEnvironmentSummary) {
 	linkTrigger = document.activeElement;
-	triggerEnvironmentId = environment.id;
+	dialogTriggerEnvironmentId = environment.id;
 	linking.value = environment;
 }
 
-// The dialog restores focus while the reload still disables the Add project button, so focus it
-// again. If another admin adds a project, the button is gone, so focus the row menu.
+// The reload still disables the Add project button when the dialog restores focus to it.
 async function onOutdated() {
 	const trigger = linkTrigger;
 	await reloadEnvironments();
@@ -183,7 +181,7 @@ function openUnlinkDialog(
 	environment: PromotionEnvironmentSummary,
 	project: PromotionEnvironmentProject,
 ) {
-	triggerEnvironmentId = environment.id;
+	dialogTriggerEnvironmentId = environment.id;
 	unlinking.value = { environment, project };
 }
 
@@ -209,14 +207,13 @@ function usesDefaultMessage(environment: PromotionEnvironmentSummary, project: s
 }
 
 function openRemoveDialog(environment: PromotionEnvironmentSummary) {
-	triggerEnvironmentId = environment.id;
+	dialogTriggerEnvironmentId = environment.id;
 	removal.value = environment;
 }
 
-// The menu item that opened the dialog closed with its menu, so focus the menu button instead.
 async function onRemoveDialogCloseAutoFocus(event: Event) {
 	event.preventDefault();
-	if (triggerEnvironmentId) await focusRowMenu();
+	if (dialogTriggerEnvironmentId) await focusRowMenu();
 }
 
 async function onRemoveDialogOutdated() {
@@ -227,7 +224,7 @@ async function onRemoveDialogOutdated() {
 async function onRemoved() {
 	const environment = removal.value;
 	removal.value = undefined;
-	triggerEnvironmentId = undefined;
+	dialogTriggerEnvironmentId = undefined;
 	if (!environment) return;
 	removing.value = true;
 	await load();

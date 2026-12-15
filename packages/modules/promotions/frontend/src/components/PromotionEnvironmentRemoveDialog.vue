@@ -24,7 +24,6 @@ const props = defineProps<{
 const emit = defineEmits<{
 	'update:open': [value: boolean];
 	removed: [];
-	/** Emitted on close after a failed removal, because the server can have done part of it. */
 	outdated: [];
 }>();
 
@@ -43,7 +42,6 @@ const projectNames = computed(() =>
 const hasProjects = computed(() => props.environment.projects.length > 0);
 const isPromote = computed(() => props.environment.direction === 'promote');
 
-// Only a Promote environment on a Git host has promotion reviews to close.
 const message = computed(() => {
 	const { provider, name } = props.environment;
 	if (hasProjects.value) {

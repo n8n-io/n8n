@@ -22,7 +22,6 @@ const props = defineProps<{
 const emit = defineEmits<{
 	'update:open': [value: boolean];
 	unlinked: [];
-	/** Emitted on close after a failed unlink, because the link can have changed on the server. */
 	outdated: [];
 }>();
 

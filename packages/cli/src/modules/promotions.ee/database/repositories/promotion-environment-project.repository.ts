@@ -79,11 +79,7 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 		return rows.map((row) => row.projectId);
 	}
 
-	/**
-	 * Locks the link rows on Postgres until the transaction ends, so a concurrent unlink waits and
-	 * then deletes nothing. Ordered by project ID.
-	 */
-	async findProjectIdsForEnvironmentDelete(
+	async lockProjectIdsForEnvironmentDelete(
 		environmentId: string,
 		ctx: OperationContext,
 	): Promise<string[]> {
@@ -92,7 +88,7 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 			select: { projectId: true },
 			where: { environmentId },
 			order: { projectId: 'ASC' },
-			// Stryker disable next-line ConditionalExpression,EqualityOperator,StringLiteral,ObjectLiteral: SQLite cannot lock rows, and the default test run uses SQLite
+			// SQLite cannot lock rows.
 			lock:
 				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
 		});

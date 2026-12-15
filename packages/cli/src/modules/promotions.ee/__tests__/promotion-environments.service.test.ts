@@ -122,7 +122,7 @@ describe('PromotionEnvironmentsService', () => {
 		reviewRepository.closeOpenByEnvironmentId.mockResolvedValue(0);
 		settingsService.isProjectEnvironmentsEnabled.mockResolvedValue(true);
 		linkRepository.findLinksByEnvironmentIds.mockResolvedValue([]);
-		linkRepository.findProjectIdsForEnvironmentDelete.mockResolvedValue([]);
+		linkRepository.lockProjectIdsForEnvironmentDelete.mockResolvedValue([]);
 
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-environments-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));

@@ -1986,14 +1986,12 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
-	/** A deleted project link, by an unlink or an environment delete. */
 	'promotion-environment-project-unlinked': {
 		user: UserLike;
 		environmentId: string;
 		environmentName: string;
 		direction: PromotionDirection;
 		projectId: string;
-		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
 

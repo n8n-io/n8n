@@ -12,6 +12,5 @@ export const isLockedError = (error: unknown): error is ResponseError =>
 export const isPreviewNotConfigured = (error: unknown): boolean =>
 	error instanceof ResponseError && error.httpStatusCode === 404;
 
-/** Open reviews in n8n hold the project of a link, an unlink, or an environment removal. */
 export const isOpenReviewsError = (error: unknown): error is ResponseError =>
 	error instanceof ResponseError && error.meta?.code === PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE;

@@ -287,8 +287,7 @@ export class PromotionEnvironmentsService {
 
 	/**
 	 * Cascades to this environment's project links and closes its open reviews. The
-	 * provider stays, because other environments may use it. Open reviews that hold a
-	 * linked project of a Promote environment stop the delete, as they stop an unlink.
+	 * provider stays, because other environments may use it.
 	 */
 	async delete(id: string, actor: User, ctx: OperationContext = {}): Promise<void> {
 		const {
@@ -314,7 +313,7 @@ export class PromotionEnvironmentsService {
 				// Close first: the delete clears the environment of its reviews.
 				return await this.txRunner.run({}, async (trxCtx) => {
 					await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
-					const projectIds = await this.linkRepository.findProjectIdsForEnvironmentDelete(
+					const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
 						environmentId,
 						trxCtx,
 					);
@@ -420,10 +419,6 @@ export class PromotionEnvironmentsService {
 		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
 	}
 
-	/**
-	 * Deletes the link and writes nothing to Git, so the repository of the project environment
-	 * keeps its last content. Open reviews of a Promote environment that hold the project stop it.
-	 */
 	async removeProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
 		ctx: OperationContext = {},
@@ -444,8 +439,7 @@ export class PromotionEnvironmentsService {
 		const removed =
 			direction === 'promote'
 				? await this.environmentLock.run(environmentId, async (signal) => {
-						// A project Promote opens its review while it holds this lease, so none can
-						// appear between the check and the delete.
+						// A project Promote opens its review under this lease, so none appears before the delete.
 						await this.assertNoOpenReviewsHold(
 							{ environmentId, environmentName: environment.name },
 							project,

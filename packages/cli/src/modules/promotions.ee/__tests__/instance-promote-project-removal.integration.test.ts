@@ -107,7 +107,6 @@ const holdDefaultEnvironment = async () =>
 const branchManifest = async (ref = 'main', dir = remoteUrl) =>
 	packageManifestSchema.parse(jsonParse(await git(dir).show([`${ref}:n8n/manifest.json`])));
 
-/** Aborts the lease of one environment when `abort` fires. Returns the restore function. */
 function abortableLease(environmentId: () => string, abort: AbortSignal) {
 	const lockService = Container.get(LockService);
 	const withLease = lockService.withLease.bind(lockService);
@@ -146,7 +145,6 @@ async function deleteEnvironment(environmentId: string) {
 	return await server.publicApiAgentFor(owner).delete(`/promotions/environments/${environmentId}`);
 }
 
-/** Links Orders to its own Promote environment and promotes it there. Returns that remote. */
 async function linkAndPromoteOrders() {
 	const ownRemote = await newRemote('own');
 	expect((await link(ownPromote.id, orders.id)).status).toBe(200);
@@ -158,7 +156,6 @@ async function linkAndPromoteOrders() {
 	return ownRemote;
 }
 
-/** A review row as n8n records it. A run without `projectIds` covers every project. */
 async function insertHoldingReview(
 	environmentId: string,
 	state: PromotionReviewState,
@@ -1041,7 +1038,6 @@ describe('Deleting a project environment with a linked project', () => {
 		'deletes the %s environment with its link, commits nothing, and reports the unlink',
 		async (direction) => {
 			let environment = ownPromote;
-			// An Apply environment has no remote here, so check that the instance repository stays.
 			let ownRemote = remoteUrl;
 			if (direction === 'promote') {
 				ownRemote = await linkAndPromoteOrders();
