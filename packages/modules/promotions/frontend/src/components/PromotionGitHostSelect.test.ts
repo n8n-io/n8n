@@ -431,4 +431,73 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 	});
+
+	it('clears the 255-character validation error without offering Retry and resumes searching once shortened', async () => {
+		const user = setupSearchUser();
+		const validQuery = 'a'.repeat(255);
+		const longQuery = `${validQuery}b`;
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({
+				data: [{ name: validQuery, isDefault: false }],
+				nextCursor: null,
+			});
+
+		renderBranchSelect();
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.paste(longQuery);
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
+		expect(within(dropdown).getByText('Search must be 255 characters or fewer.')).toBeVisible();
+		expect(within(dropdown).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+		await user.keyboard('{Backspace}');
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
+		expect(api.fetchPromotionBranches).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'gitlab-1',
+			'team/workflows',
+			{ search: validQuery, limit: 25 },
+		);
+		expect(
+			within(dropdown).queryByText('Search must be 255 characters or fewer.'),
+		).not.toBeInTheDocument();
+		expect(within(dropdown).getByRole('option', { name: validQuery })).toBeInTheDocument();
+	});
+
+	it('opens the branch dropdown to show an inline error and retry when the initial load fails', async () => {
+		api.fetchPromotionBranches
+			.mockRejectedValueOnce(new Error('GitLab 503'))
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			});
+
+		renderBranchSelect('');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await userEvent.click(input);
+		const dropdown = getDropdown(input);
+		expect(within(dropdown).getByText("Couldn't load branches. Try again.")).toBeVisible();
+		expect(screen.queryByText('GitLab 503')).not.toBeInTheDocument();
+
+		await userEvent.click(within(dropdown).getByRole('button', { name: 'Retry' }));
+		await flushPromises();
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
+		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+	});
 });

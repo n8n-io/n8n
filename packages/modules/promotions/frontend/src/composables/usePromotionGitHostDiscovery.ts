@@ -8,6 +8,9 @@ import { onScopeDispose, ref, watch } from 'vue';
 
 import { fetchPromotionBranches, fetchPromotionRepositories } from '../promotionsSettings.api';
 
+/** Matches the `search` length limit on the promotion discovery API query DTOs. */
+export const MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH = 255;
+
 type DiscoveryContext = {
 	providerId: string;
 	kind: 'repository' | 'branch';
@@ -25,11 +28,17 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 	const search = ref('');
 	const loading = ref(false);
 	const error = ref<string>();
+	const validationError = ref<string>();
 	let generation = 0;
 
 	async function load(requestGeneration: number) {
 		const repositoryId = context.repositoryId;
-		if (requestGeneration !== generation || (context.kind === 'branch' && !repositoryId)) return;
+		if (
+			requestGeneration !== generation ||
+			(context.kind === 'branch' && !repositoryId) ||
+			search.value.length > MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH
+		)
+			return;
 		loading.value = true;
 		error.value = undefined;
 		try {
@@ -61,9 +70,11 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 			if (requestGeneration !== generation) return;
 			options.value = [];
 			error.value =
-				cause instanceof Error
-					? cause.message
-					: i18n.baseText('settings.promotions.discovery.error');
+				context.kind === 'branch'
+					? i18n.baseText('settings.promotions.discovery.branch.error')
+					: cause instanceof Error
+						? cause.message
+						: i18n.baseText('settings.promotions.discovery.error');
 		} finally {
 			if (requestGeneration === generation) loading.value = false;
 		}
@@ -75,8 +86,17 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		const query = value.trim();
 		if (query === search.value) return;
 		search.value = query;
-		// Keep the current options until the new ones arrive, so the list does not collapse.
 		error.value = undefined;
+		if (query.length > MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH) {
+			generation++;
+			loading.value = false;
+			validationError.value = i18n.baseText('settings.promotions.discovery.searchTooLong', {
+				interpolate: { max: String(MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH) },
+			});
+			return;
+		}
+		validationError.value = undefined;
+		// Keep the current options until the new ones arrive, so the list does not collapse.
 		loading.value = true;
 		void debouncedLoad(++generation);
 	}
@@ -85,6 +105,7 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		generation++;
 		loading.value = false;
 		error.value = undefined;
+		validationError.value = undefined;
 	}
 
 	watch(
@@ -107,6 +128,7 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		search,
 		loading,
 		error,
+		validationError,
 		onSearch,
 		cancel,
 		retry: async () => await load(generation),
