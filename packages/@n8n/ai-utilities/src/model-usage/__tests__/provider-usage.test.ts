@@ -271,6 +271,69 @@ describe('parseProviderUsage', () => {
 		expect(parseProviderUsage(JSON.stringify(body))).toMatchObject(expected);
 	});
 
+	it.each([
+		[
+			'DeepSeek, which names cached input prompt_cache_hit_tokens',
+			{
+				usage: {
+					prompt_tokens: 100,
+					completion_tokens: 5,
+					prompt_cache_hit_tokens: 80,
+					prompt_cache_miss_tokens: 20,
+				},
+			},
+			{ inputTokens: 100, cacheReadTokens: 80 },
+		],
+		[
+			'Moonshot, which names cached input cached_tokens',
+			{ usage: { prompt_tokens: 100, completion_tokens: 5, cached_tokens: 60 } },
+			{ inputTokens: 100, cacheReadTokens: 60 },
+		],
+		[
+			'Amazon Nova InvokeModel, which names its cache counts …TokenCount',
+			{
+				usage: {
+					inputTokens: 10,
+					outputTokens: 5,
+					cacheReadInputTokenCount: 900,
+					cacheWriteInputTokenCount: 40,
+				},
+			},
+			{ inputTokens: 950, cacheReadTokens: 900, cacheWriteTokens: 40 },
+		],
+	])('reads the cached input of %s', (_name, body, expected) => {
+		expect(parseProviderUsage(body)).toMatchObject(expected);
+	});
+
+	it('reads the usage at the end of a JSON body over 1 MB, such as a generated image', () => {
+		const body = JSON.stringify({
+			candidates: [
+				{
+					content: {
+						parts: [{ inlineData: { mimeType: 'image/png', data: 'A'.repeat(2_000_000) } }],
+					},
+				},
+			],
+			usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1290 },
+			modelVersion: 'gemini-2.5-flash-image',
+			responseId: 'img-1',
+		});
+
+		expect(parseProviderUsage(body)).toMatchObject({
+			provider: 'google',
+			model: 'gemini-2.5-flash-image',
+			providerResponseId: 'img-1',
+			outputTokens: 1290,
+		});
+		expect(readInChunks(body, 1000)).toMatchObject({ outputTokens: 1290 });
+	});
+
+	it('reads a JSON body that starts with a byte order mark', () => {
+		const body = `\uFEFF${JSON.stringify({ usage: { prompt_tokens: 5, completion_tokens: 1 } })}`;
+
+		expect(parseProviderUsage(body)).toMatchObject({ inputTokens: 5 });
+	});
+
 	it('counts missing output tokens as 0, for example for embeddings', () => {
 		expect(
 			parseProviderUsage({ model: 'text-embedding-3-small', usage: { prompt_tokens: 8 } }),
@@ -497,6 +560,35 @@ describe('createUsageReader', () => {
 			expect(usage).toMatchObject({ outputTokens: 1 + 1 + 4, estimated: true });
 		});
 
+		it('counts a failing token counter by length, and never throws', () => {
+			const failing: TokenCounter = () => {
+				throw new Error('tokenizer failed');
+			};
+
+			expect(
+				readInChunks(body, 1_000_000, { requestBody: request, countTokens: failing }),
+			).toMatchObject({
+				outputTokens: 1 + 1 + 4,
+				estimated: true,
+			});
+		});
+
+		it.each([
+			// The texts join to "Hello there you": 3 words.
+			['a list of texts', ['Hello there', ' you'], 3],
+			['a list of token IDs', [15496, 612, 345], 3],
+		])('counts a completion prompt that is %s', (_name, prompt, inputTokens) => {
+			const completion = sse({
+				id: 'cmpl-1',
+				object: 'text_completion',
+				choices: [{ text: 'Hi' }],
+			});
+
+			expect(
+				readInChunks(completion, 1_000_000, { requestBody: { prompt }, countTokens: words }),
+			).toMatchObject({ inputTokens });
+		});
+
 		it('takes the reported usage over an estimate', () => {
 			const reported =
 				body.replace('data: [DONE]\n\n', '') +
@@ -563,10 +655,10 @@ describe('createUsageReader', () => {
 				{ provider: 'aws-bedrock', inputTokens: 15, outputTokens: 5, cacheReadTokens: 3 },
 			],
 			[
-				'InvokeModel, from the invocation metrics, with the ID and model of the events of the model',
+				'InvokeModel of Claude, from its own events, which keep the cache details',
 				invokeModelStream,
 				{
-					provider: 'aws-bedrock',
+					provider: 'anthropic',
 					model: 'claude-sonnet-4-5',
 					providerResponseId: 'msg_bdrk_1',
 					inputTokens: 12,
@@ -578,6 +670,75 @@ describe('createUsageReader', () => {
 
 			expect(whole).toMatchObject(expected);
 			for (const seed of [1, 2, 3, 4, 5]) expect(readInRandomChunks(body, seed)).toEqual(whole);
+		});
+
+		it('reads InvokeModel of a model without usage events from the invocation metrics', () => {
+			const body = Buffer.concat([
+				invokeModelFrame({ generation: 'Hi', prompt_token_count: null, stop_reason: null }),
+				invokeModelFrame({
+					generation: '',
+					stop_reason: 'stop',
+					'amazon-bedrock-invocationMetrics': { inputTokenCount: 9, outputTokenCount: 4 },
+				}),
+			]);
+
+			expect(parseProviderUsage(body)).toMatchObject({
+				provider: 'aws-bedrock',
+				inputTokens: 9,
+				outputTokens: 4,
+			});
+		});
+
+		it('keeps the one-hour cache writes of Claude on Bedrock over the invocation metrics', () => {
+			const body = Buffer.concat([
+				invokeModelFrame({
+					type: 'message_start',
+					message: {
+						id: 'msg_bdrk_2',
+						usage: {
+							input_tokens: 10,
+							output_tokens: 1,
+							cache_creation_input_tokens: 500,
+							cache_creation: { ephemeral_1h_input_tokens: 500 },
+						},
+					},
+				}),
+				invokeModelFrame({ type: 'message_delta', usage: { output_tokens: 3 } }),
+				invokeModelFrame({
+					type: 'message_stop',
+					'amazon-bedrock-invocationMetrics': { inputTokenCount: 10, outputTokenCount: 3 },
+				}),
+			]);
+
+			expect(parseProviderUsage(body)).toMatchObject({
+				inputTokens: 510,
+				cacheWriteTokens: 500,
+				cacheWriteLongTtlTokens: 500,
+			});
+		});
+
+		it('keeps the usage read before a malformed frame', () => {
+			const broken = Buffer.alloc(16);
+			broken.writeUInt32BE(10, 0);
+
+			expect(parseProviderUsage(Buffer.concat([converseStream, broken]))).toMatchObject({
+				inputTokens: 15,
+			});
+		});
+
+		it('reads a large frame that arrives in many small chunks in linear time', () => {
+			const body = Buffer.concat([
+				eventStreamFrame('contentBlockDelta', { delta: { text: 'x'.repeat(900_000) } }),
+				converseStream,
+			]);
+			const start = performance.now();
+
+			const reader = createUsageReader();
+			for (let i = 0; i < body.length; i += 1024) reader.push(body.subarray(i, i + 1024));
+
+			expect(reader.result()).toMatchObject({ inputTokens: 15 });
+			// About 4 ms with linear buffering. Copying the partial frame on each chunk took over 100 ms.
+			expect(performance.now() - start).toBeLessThan(100);
 		});
 
 		it('skips a frame over the size limit and still reads the frames after it', () => {
@@ -597,6 +758,33 @@ describe('createUsageReader', () => {
 			expect(parseProviderUsage(tooShort)).toBeUndefined();
 			expect(parseProviderUsage(Buffer.from([0, 0, 0]))).toBeUndefined();
 		});
+	});
+
+	it('reads a long SSE line that arrives in many small chunks in linear time', () => {
+		const body =
+			`data: ${JSON.stringify({ x: 'y'.repeat(900_000) })}\n\n` +
+			sse({ id: 'c', choices: [], usage: { prompt_tokens: 1, completion_tokens: 2 } });
+		const start = performance.now();
+
+		expect(readInChunks(body, 1024)).toMatchObject({ inputTokens: 1, outputTokens: 2 });
+		// About 4 ms when only new text is searched for line ends. Searching the whole line on each
+		// chunk took over 200 ms.
+		expect(performance.now() - start).toBeLessThan(100);
+	});
+
+	it('gives the same result when it is read twice', () => {
+		const reader = createUsageReader({ requestBody: { messages: [] } });
+		reader.push(
+			sse({ object: 'chat.completion.chunk', choices: [{ delta: { content: 'Hello' } }] }).replace(
+				'data: [DONE]\n\n',
+				'data: {"object":"chat.completion.chunk","choices":[{"delta":{"content":"again"}}]}',
+			),
+		);
+
+		const first = reader.result();
+
+		expect(reader.result()).toEqual(first);
+		expect(reader.isDone()).toBe(true);
 	});
 
 	it('reads Anthropic SSE when a running total also raises input and cache counts', () => {

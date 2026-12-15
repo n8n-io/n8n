@@ -63,8 +63,10 @@ export function createUsageReader(options: UsageReaderOptions = {}): UsageReader
 	let startText = '';
 	// `undefined` until the start of the body shows the format; `null` for a body without usage.
 	let reader: BodyReader | null | undefined;
+	// Read once: reading again would count the last line of a stream twice.
+	let finished: { usage: ParsedUsage | undefined } | undefined;
 
-	const isDone = () => reader === null || reader?.done === true;
+	const isDone = () => finished !== undefined || reader === null || reader?.done === true;
 
 	return {
 		isDone,
@@ -82,7 +84,10 @@ export function createUsageReader(options: UsageReaderOptions = {}): UsageReader
 			start = [];
 			startText = '';
 		},
-		result: () => reader?.result(),
+		result() {
+			finished ??= { usage: reader?.result() };
+			return finished.usage;
+		},
 	};
 }
 

@@ -48,6 +48,10 @@ export function createStreamUsage(estimate?: StreamEstimate): StreamUsage {
 				keep(usageOfBody(anthropicMessage));
 			} else if (event.type === 'message_delta' && isRecord(event.usage)) {
 				addAnthropicTotals(event.usage);
+			} else if (event.type === 'message_stop' && anthropicMessage) {
+				// Claude on AWS Bedrock closes with the invocation metrics. Its own events already gave
+				// the usage, with the cache details that the metrics leave out.
+				return;
 			} else if (event.type === 'message-start') {
 				cohereMessageId = event.id;
 			} else if (event.type === 'message-end' && isRecord(event.delta)) {

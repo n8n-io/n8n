@@ -40,7 +40,10 @@ const anthropicMessage: UsageFormat = (body) => {
 	};
 };
 
-/** OpenAI Chat Completions, also the format of most OpenAI-compatible providers. */
+/**
+ * OpenAI Chat Completions, also the format of most OpenAI-compatible providers. Some of them name
+ * the cached input their own way: DeepSeek `prompt_cache_hit_tokens`, Moonshot `cached_tokens`.
+ */
 const openAiChat: UsageFormat = (body) => {
 	if (!isRecord(body.usage) || typeof body.usage.prompt_tokens !== 'number') return undefined;
 	const { usage } = body;
@@ -52,7 +55,11 @@ const openAiChat: UsageFormat = (body) => {
 		inputTokens: tokenCount(usage.prompt_tokens),
 		outputTokens: tokenCount(usage.completion_tokens),
 		reasoningTokens: tokenCount(asRecord(usage.completion_tokens_details).reasoning_tokens),
-		cacheReadTokens: tokenCount(asRecord(usage.prompt_tokens_details).cached_tokens),
+		cacheReadTokens: tokenCount(
+			asRecord(usage.prompt_tokens_details).cached_tokens ??
+				usage.prompt_cache_hit_tokens ??
+				usage.cached_tokens,
+		),
 	};
 };
 
@@ -91,14 +98,15 @@ const gemini: UsageFormat = (body) => {
 };
 
 /**
- * AWS Bedrock Converse, and InvokeModel of Amazon Nova models. Like Anthropic, it counts cached
- * input apart from `inputTokens`. The body names no model: the request does.
+ * AWS Bedrock Converse, and InvokeModel of Amazon Nova models, which names its cache counts
+ * `…TokenCount`. Like Anthropic, it counts cached input apart from `inputTokens`. The body names
+ * no model: the request does.
  */
 const bedrockConverse: UsageFormat = (body) => {
 	if (!isRecord(body.usage) || typeof body.usage.inputTokens !== 'number') return undefined;
 	const { usage } = body;
-	const cacheRead = tokenCount(usage.cacheReadInputTokens);
-	const cacheWrite = tokenCount(usage.cacheWriteInputTokens);
+	const cacheRead = tokenCount(usage.cacheReadInputTokens ?? usage.cacheReadInputTokenCount);
+	const cacheWrite = tokenCount(usage.cacheWriteInputTokens ?? usage.cacheWriteInputTokenCount);
 	return {
 		...USAGE_DEFAULTS,
 		provider: 'aws-bedrock',

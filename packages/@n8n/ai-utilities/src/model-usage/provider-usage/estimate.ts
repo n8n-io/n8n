@@ -27,6 +27,14 @@ function textOfToolCalls(toolCalls: unknown): string {
 		.join('');
 }
 
+/** The tokens of a completion prompt: a text, a list of texts, or a list of token IDs. */
+function promptTokens(prompt: unknown, countTokens: TokenCounter): number {
+	if (typeof prompt === 'string') return countTokens(prompt);
+	if (!Array.isArray(prompt)) return 0;
+	if (prompt.every((part) => typeof part === 'number')) return prompt.length;
+	return countTokens(prompt.map((part) => asString(part) ?? '').join(''));
+}
+
 /** The input tokens of an OpenAI-format request: its messages, its prompt and its tools. */
 function estimateInputTokens(request: Record<string, unknown>, countTokens: TokenCounter) {
 	let tokens = 0;
@@ -38,7 +46,7 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 		}
 		tokens += TOKENS_TO_START_ANSWER;
 	}
-	if (typeof request.prompt === 'string') tokens += countTokens(request.prompt);
+	tokens += promptTokens(request.prompt, countTokens);
 	if (Array.isArray(request.tools)) tokens += countTokens(JSON.stringify(request.tools));
 	return tokens;
 }
@@ -64,12 +72,30 @@ export interface StreamEstimate {
  */
 export function createStreamEstimate(
 	request: Record<string, unknown>,
-	countTokens: TokenCounter,
+	tokenCounter: TokenCounter,
 ): StreamEstimate {
+	// The counter comes from the caller. If it fails on a text, the text counts by its length, so
+	// that the reader never throws.
+	const countTokens: TokenCounter = (text) => {
+		try {
+			return tokenCounter(text);
+		} catch {
+			return countByLength(text);
+		}
+	};
 	let outputTokens = 0;
 	let model: string | undefined;
 	let responseId: string | undefined;
 	let isOpenAiStream = false;
+
+	/** A request that cannot be read (for example tools that are no JSON) counts as no input. */
+	const inputTokensOf = (requestBody: Record<string, unknown>) => {
+		try {
+			return estimateInputTokens(requestBody, countTokens);
+		} catch {
+			return 0;
+		}
+	};
 
 	return {
 		add(event) {
@@ -90,7 +116,7 @@ export function createStreamEstimate(
 				provider: 'openai',
 				model,
 				providerResponseId: responseId,
-				inputTokens: estimateInputTokens(request, countTokens),
+				inputTokens: inputTokensOf(request),
 				outputTokens,
 				estimated: true,
 			};
