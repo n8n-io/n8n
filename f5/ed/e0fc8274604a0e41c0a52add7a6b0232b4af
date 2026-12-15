@@ -1,0 +1,14 @@
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance-allowed.ts
+  h_8a472ace01776f 125-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5ede0fc8274604a0e41c0a52add7a6b0232b4af",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

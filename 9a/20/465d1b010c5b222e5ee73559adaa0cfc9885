@@ -1,0 +1,46 @@
+packages/modules/durable-leases/backend/test/chaos/README.md
+  s_e001598b556ba9::t_6fa4c29e8b0082 35
+  s_e001598b556ba9::t_31ff0e7b761e7d 32-34
+  s_e001598b556ba9::t_3b8467cbcd12da 1-31
+packages/modules/durable-leases/backend/test/chaos/scenarios.ts
+  s_e001598b556ba9::t_ea1a8d74adb9c3 36
+  s_e001598b556ba9::t_17f179b4c21dc9 33-35
+  s_e001598b556ba9::t_3c4326a98fb245 37-39
+  s_e001598b556ba9::t_7b1097aca93bf1 1-32,40-70
+packages/modules/durable-leases/backend/package.json
+  s_e001598b556ba9::t_bc10eddbcbc784 34,52,55-56
+packages/modules/durable-leases/backend/test/chaos/database-lease-provider.chaos.ts
+  s_e001598b556ba9::t_c954e0cb48a0ae 1-55
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_e001598b556ba9::t_41110ed1bc23ef 1-100
+packages/modules/durable-leases/backend/test/chaos/runner.ts
+  s_e001598b556ba9::t_e043875f101b4c 1-375
+packages/modules/durable-leases/backend/test/chaos/tsconfig.json
+  s_e001598b556ba9::t_f9f678f8f15f34 1-13
+packages/modules/durable-leases/backend/test/chaos/types.ts
+  s_e001598b556ba9::t_6fe97a634590c6 1-44
+packages/modules/durable-leases/backend/test/chaos/worker.ts
+  s_e001598b556ba9::t_7b0371c7f5f45d 1-136
+packages/modules/durable-leases/backend/vitest.config.chaos.ts
+  s_e001598b556ba9::t_8404b37d2b1689 1-14
+pnpm-lock.yaml
+  s_e001598b556ba9::t_a7c0d9e777529a 8281-8283,8290-8295
+turbo.json
+  s_e001598b556ba9::t_71a15dc0ffbbad 244-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a20465d1b010c5b222e5ee73559adaa0cfc9885",
+  "prompts": {},
+  "sessions": {
+    "s_e001598b556ba9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3bd46e-a5fe-48c5-b9cc-d9f584053188",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

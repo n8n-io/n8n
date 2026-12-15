@@ -1,0 +1,23 @@
+packages/cli/src/commands/__tests__/engine.test.ts
+  s_551401f73f6248::t_3098be8fa5acf3 578,588-592
+packages/cli/src/commands/__tests__/worker.test.ts
+  s_551401f73f6248::t_ee26dedd446042 328,339-343
+packages/cli/src/commands/__tests__/start.test.ts
+  s_551401f73f6248::t_5550d893f35de2 441,449-453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "775bd23c5a053121dbba2d65875baf6e1e38bead",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
