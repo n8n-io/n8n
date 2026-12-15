@@ -96,18 +96,33 @@ describe('LimitFields', () => {
 		expect(emitted('update:modelValue')).toEqual([[{ periodUnit: 'month', maxExecutions: null }]]);
 	});
 
-	it('emits each valid number while the user types, without grouping until blur', async () => {
+	it('marks a pending edit while the user types, and commits it on blur', async () => {
+		const { getByRole, emitted } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+
+		await userEvent.clear(input);
+		await userEvent.type(input, '250');
+
+		expect(emitted('update:pendingEdit')?.at(-1)).toEqual([true]);
+		expect(emitted('update:modelValue')).toBeUndefined();
+
+		await userEvent.tab();
+
+		expect(emitted('update:pendingEdit')?.at(-1)).toEqual([false]);
+	});
+
+	it('clears a typed limit and keeps the focus when the user removes it', async () => {
 		const { getByRole, emitted } = render({
 			modelValue: { periodUnit: 'month', maxExecutions: null },
 		});
+
+		await userEvent.type(getByRole('spinbutton', { name: 'Hard limit' }), '250');
+		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
+
 		const input = getByRole('spinbutton', { name: 'Hard limit' });
-
-		await userEvent.type(input, '1500');
-
-		expect(input).toHaveValue('1500');
-		expect(
-			emitted<[LimitDraft]>('update:modelValue').map(([draft]) => draft.maxExecutions),
-		).toEqual([1, 15, 150, 1500]);
+		expect(input).toHaveValue('');
+		expect(input).toHaveFocus();
+		expect(emitted('update:pendingEdit')?.at(-1)).toEqual([false]);
 	});
 
 	it('shows an empty input with the no limit placeholder, and the suffix only on focus, for no limit', async () => {

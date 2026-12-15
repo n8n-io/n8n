@@ -2,7 +2,7 @@
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
 
 import LimitFields, { type LimitDraft } from './LimitFields.vue';
 
@@ -26,9 +26,13 @@ defineSlots<{
 
 const i18n = useI18n();
 
+const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
+const hasPendingEdit = ref(false);
 const isSaving = ref(false);
-const hasUnsavedChanges = computed(() => !isEqual(draft.value, props.value));
+const hasUnsavedChanges = computed(
+	() => hasPendingEdit.value || !isEqual(draft.value, props.value),
+);
 
 watch(
 	() => props.value,
@@ -48,6 +52,7 @@ function discard() {
 }
 
 async function save() {
+	fields.value?.commit();
 	isSaving.value = true;
 	try {
 		await props.submit(draft.value);
@@ -64,6 +69,8 @@ async function save() {
 			<N8nSettingsRowGroup>
 				<slot name="fields" :draft="draft" :update="update" :errors="errors" :disabled="isSaving">
 					<LimitFields
+						ref="fields"
+						v-model:pending-edit="hasPendingEdit"
 						:model-value="draft"
 						:errors="errors"
 						:disabled="isSaving"

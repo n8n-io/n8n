@@ -3,7 +3,6 @@ import {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
 	EXECUTION_LIMIT_PERIOD_UNITS,
-	executionLimitMaxExecutionsSchema,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitPolicyDto,
 } from '@n8n/api-types';
@@ -18,11 +17,12 @@ import {
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
-import { computed, ref, useId } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
 
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 
 const model = defineModel<LimitDraft>({ required: true });
+const hasPendingEdit = defineModel<boolean>('pendingEdit', { default: false });
 
 const { errors, disabled } = defineProps<{
 	errors?: Partial<Record<keyof LimitDraft, string>>;
@@ -75,6 +75,8 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 	};
 }
 
+const hardLimitInput = useTemplateRef('hardLimitInput');
+const hardLimitInputKey = ref(0);
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 
@@ -82,12 +84,26 @@ function setMaxExecutions(value: number | undefined) {
 	model.value = { ...model.value, maxExecutions: value ?? null };
 }
 
-function onHardLimitInput(event: Event) {
-	if (!(event.target instanceof HTMLInputElement)) return;
-	if (event.target.value === '') return setMaxExecutions(undefined);
-	const typed = executionLimitMaxExecutionsSchema.safeParse(Number(event.target.value));
-	if (typed.success) setMaxExecutions(typed.data);
+function onHardLimitBlur() {
+	isHardLimitFocused.value = false;
+	hasPendingEdit.value = false;
 }
+
+async function removeHardLimit() {
+	setMaxExecutions(undefined);
+	hasPendingEdit.value = false;
+	hardLimitInputKey.value++;
+	await nextTick();
+	hardLimitInput.value?.focus();
+}
+
+function commit() {
+	if (!hasPendingEdit.value) return;
+	hardLimitInput.value?.blur();
+	hardLimitInput.value?.focus();
+}
+
+defineExpose({ commit });
 </script>
 
 <template>
@@ -125,12 +141,14 @@ function onHardLimitInput(event: Event) {
 						{{ i18n.baseText('executionLimits.limitFields.hardLimit.title') }}
 					</N8nVisuallyHidden>
 					<N8nInputNumber
-						:model-value="model.maxExecutions ?? undefined"
+						:key="hardLimitInputKey"
+						ref="hardLimitInput"
+						:model-value="model.maxExecutions"
 						:min="1"
 						:max="EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING"
 						:precision="0"
 						:controls="false"
-						:use-grouping="!isHardLimitFocused"
+						use-grouping
 						align="end"
 						:placeholder="i18n.baseText('executionLimits.noLimit')"
 						:disabled="disabled"
@@ -139,15 +157,15 @@ function onHardLimitInput(event: Event) {
 						:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
 						@update:model-value="setMaxExecutions"
 						@focus="isHardLimitFocused = true"
-						@blur="isHardLimitFocused = false"
-						@input="onHardLimitInput"
+						@blur="onHardLimitBlur"
+						@input="hasPendingEdit = true"
 					>
 						<template v-if="isHardLimitFocused || hasLimit" #suffix>
 							<span :class="$style.unit">
 								{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
 							</span>
 							<N8nTooltip
-								v-if="!disabled && hasLimit"
+								v-if="!disabled && (hasLimit || hasPendingEdit)"
 								:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 								placement="top"
 							>
@@ -160,7 +178,7 @@ function onHardLimitInput(event: Event) {
 									:class="$style.removeButton"
 									:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 									@mousedown.prevent
-									@click="setMaxExecutions(undefined)"
+									@click="removeHardLimit"
 								/>
 							</N8nTooltip>
 						</template>

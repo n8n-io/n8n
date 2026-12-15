@@ -87,42 +87,33 @@ describe('LimitPolicyForm', () => {
 			'no limit, after a period change',
 			{ periodUnit: 'month', maxExecutions: null },
 			'Weekly',
-			'week',
+			'2500',
+			{ periodUnit: 'week', maxExecutions: 2500 },
 		],
-		['a saved limit, after a period change', monthlyLimit, 'Weekly', 'week'],
-		['a saved limit, with only the number changed', monthlyLimit, undefined, 'month'],
+		[
+			'a saved limit, after a period change, with a digit group',
+			monthlyLimit,
+			'Weekly',
+			'1 000',
+			{ periodUnit: 'week', maxExecutions: 1000 },
+		],
 	] as const)(
-		'shows the save bar while the user types and saves the typed number on Cmd+S, from %s',
-		async (_case, value, period, periodUnit) => {
+		'shows the save bar while the user types and saves what the field commits on Cmd+S, from %s',
+		async (_case, value, period, typed, saved) => {
 			const { getByRole, getByText, submit } = render({ value });
 
-			if (period) await userEvent.click(getByRole('radio', { name: period }));
+			await userEvent.click(getByRole('radio', { name: period }));
 			const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
 			await userEvent.clear(hardLimit);
-			await userEvent.type(hardLimit, '2500');
-			expect(hardLimit).toHaveValue('2500');
+			await userEvent.type(hardLimit, typed);
 			expect(getByText('Unsaved changes')).toBeInTheDocument();
 
 			await userEvent.keyboard('{Meta>}s{/Meta}');
 
-			expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit, maxExecutions: 2500 });
+			expect(submit).toHaveBeenCalledExactlyOnceWith(saved);
+			expect(hardLimit).toHaveFocus();
 		},
 	);
-
-	it('keeps the field empty after the user removes a typed limit and a hard limit error arrives', async () => {
-		const { getByRole, queryByTestId, rerender } = render({
-			value: { periodUnit: 'month', maxExecutions: null },
-		});
-		const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
-
-		await userEvent.type(hardLimit, '250');
-		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
-		await rerender({ errors: { maxExecutions: 'Too high' } });
-
-		expect(hardLimit).toHaveValue('');
-		expect(hardLimit).toHaveFocus();
-		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
-	});
 
 	it('keeps the draft and the save bar when the save fails', async () => {
 		const submit = vi.fn().mockRejectedValue(new Error('Request failed'));
