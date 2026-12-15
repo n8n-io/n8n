@@ -12,9 +12,7 @@ export class CreateWorkflowTriggerRegistrationTable1797332783360 implements Reve
 				column('versionId').varchar(36).notNull,
 				column('replicaCount')
 					.int.notNull.default(1)
-					.comment(
-						'Number of leases the trigger runs as; 1 gives one lease keyed workflowId:nodeId',
-					),
+					.comment('Number of leases the trigger runs as'),
 			)
 			.withTimestamps.withForeignKey('workflowId', {
 				tableName: 'workflow_entity',

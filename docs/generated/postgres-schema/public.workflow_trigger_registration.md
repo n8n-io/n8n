@@ -7,7 +7,7 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | nodeId | varchar(64) |  | false |  |  |  |
 | registrationId | uuid |  | false |  |  | Random UUID made at each registration; the lease data carries it to match a lease to this row |
-| replicaCount | integer | 1 | false |  |  | Number of leases the trigger runs as; 1 gives one lease keyed workflowId:nodeId |
+| replicaCount | integer | 1 | false |  |  | Number of leases the trigger runs as |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | versionId | varchar(36) |  | false |  |  |  |
 | workflowId | varchar(36) |  | false |  | [public.workflow_entity](public.workflow_entity.md) |  |
