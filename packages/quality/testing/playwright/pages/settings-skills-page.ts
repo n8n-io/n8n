@@ -18,7 +18,8 @@ export class SettingsSkillsPage extends BasePage {
 	}
 
 	async selectSkillFile(name: string) {
-		await this.getSkillDialog().getByRole('button', { name, exact: true }).click();
+		// A file is an option of the file list. Its name is the full path of the file.
+		await this.getSkillDialog().getByRole('option', { name, exact: true }).click();
 	}
 
 	getSkillDiagram(name: string) {
