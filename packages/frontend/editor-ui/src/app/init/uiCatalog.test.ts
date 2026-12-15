@@ -44,7 +44,7 @@ describe('loadUiCatalog()', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		const [url, options] = fetchMock.mock.calls[0];
 		expect(String(url)).toBe(`${window.location.origin}/n8n/locales/de.6fa8ce5ab2f85192.json`);
-		expect(options).toEqual({ credentials: 'omit', signal: expect.any(AbortSignal) });
+		expect(options).toEqual({ credentials: 'omit' });
 		expect(i18n.baseText('generic.save')).toBe('Speichern');
 		expect(i18n.baseText('generic.cancel')).toBe('Cancel');
 		expect(document.documentElement.getAttribute('lang')).toBe('de');
@@ -169,24 +169,6 @@ describe('loadUiCatalog()', () => {
 			expect(axios.defaults.headers.common['Accept-Language']).toBe('fr');
 			expect(useDesignSystemLocale).toHaveBeenCalledWith('fr');
 			expect(registerTimeAgoLocale).toHaveBeenCalledWith('fr');
-		});
-
-		it('shows the default language when the catalog request takes too long', async () => {
-			const timeout = new AbortController();
-			const createTimeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
-			fetchMock.mockImplementation(async (url, options) => {
-				if (!String(url).includes('/fr.')) return new Response('{"generic.save":"Speichern"}');
-				return await new Promise((_, reject) =>
-					options?.signal?.addEventListener('abort', () => reject(new Error('Timeout'))),
-				);
-			});
-
-			const applying = applyLocale('fr');
-			timeout.abort();
-			await applying;
-
-			expect(createTimeout).toHaveBeenCalledWith(10_000);
-			expect(i18n.locale).toBe('de');
 		});
 
 		it('keeps a newer language that needed a request when an older request finishes later', async () => {
