@@ -30,6 +30,8 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 	const inaccessibleWorkflowCallersCount = ref(0);
 	const workflowCallersErrorMessage = ref('');
 	let active = true;
+	let loadedProjectId: string | undefined;
+	let loadedAgentId: string | undefined;
 
 	onBeforeUnmount(() => {
 		active = false;
@@ -45,6 +47,13 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 		const projectId = toValue(options.projectId);
 		const agentId = toValue(options.agentId);
 		workflowCallersErrorMessage.value = '';
+		/** Rows of another agent must not stay if this request fails. A refresh of the same agent keeps them. **/
+		if (loadedProjectId !== projectId || loadedAgentId !== agentId) {
+			workflowCallers.value = [];
+			inaccessibleWorkflowCallersCount.value = 0;
+			loadedProjectId = projectId;
+			loadedAgentId = agentId;
+		}
 		if (toValue(options.agentUnsaved)) {
 			workflowCallers.value = [];
 			inaccessibleWorkflowCallersCount.value = 0;

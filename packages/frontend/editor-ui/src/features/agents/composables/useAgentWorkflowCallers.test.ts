@@ -86,6 +86,35 @@ describe('useAgentWorkflowCallers', () => {
 		hidden.mockRestore();
 	});
 
+	it('clears the callers of the previous agent when the load for a new agent fails', async () => {
+		getAgentWorkflowCallersMock.mockResolvedValue(response(callers, 4));
+		const agentId = ref('a1');
+		const { workflowCallers, inaccessibleWorkflowCallersCount, workflowCallersErrorMessage } =
+			mountComposable({ projectId: 'p1', agentId });
+		await flushPromises();
+
+		getAgentWorkflowCallersMock.mockRejectedValue(new Error('Could not load'));
+		agentId.value = 'a2';
+		await flushPromises();
+
+		expect(workflowCallersErrorMessage.value).toBe('Could not load');
+		expect(workflowCallers.value).toEqual([]);
+		expect(inaccessibleWorkflowCallersCount.value).toBe(0);
+	});
+
+	it('keeps the callers when a refresh of the same agent fails', async () => {
+		getAgentWorkflowCallersMock.mockResolvedValue(response(callers, 4));
+		const { workflowCallers, inaccessibleWorkflowCallersCount, reloadWorkflowCallers } =
+			mountComposable({ projectId: 'p1', agentId: 'a1' });
+		await flushPromises();
+
+		getAgentWorkflowCallersMock.mockRejectedValue(new Error('Could not load'));
+		await reloadWorkflowCallers();
+
+		expect(workflowCallers.value).toEqual(callers);
+		expect(inaccessibleWorkflowCallersCount.value).toBe(4);
+	});
+
 	it('keeps the count of callers the user cannot access', async () => {
 		getAgentWorkflowCallersMock.mockResolvedValue(response([callers[0]], 4));
 
