@@ -309,6 +309,26 @@ describe('SigninView', () => {
 			expect(router.push).toHaveBeenCalledWith('/home/workflows');
 			expect(continueButton).not.toHaveAttribute('aria-busy');
 		});
+
+		it('should free the MFA form without a sign-in error when the next page does not load', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+			vi.mocked(router.push).mockRejectedValueOnce(
+				new Error('Failed to fetch dynamically imported module'),
+			);
+
+			const { codeInput, continueButton, queryByText } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+			expect(queryByText('This code is invalid, try again or')).not.toBeInTheDocument();
+			expect(telemetry.track).toHaveBeenCalledWith('User attempted to login', {
+				result: 'mfa_success',
+			});
+			expect(telemetry.track).not.toHaveBeenCalledWith('User attempted to login', {
+				result: 'mfa_token_rejected',
+			});
+		});
 	});
 
 	describe('when redirect query parameter is set', () => {

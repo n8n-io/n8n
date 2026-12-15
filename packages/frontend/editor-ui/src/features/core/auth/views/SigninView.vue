@@ -218,11 +218,17 @@ const getRedirectQueryParameter = () => {
 	return redirect;
 };
 
-// router.push() gives a failure when the navigation does not occur, for example when a
-// guard stops it. Then the user stays on this page, so make the form available again.
+// router.push() gives a failure or an error when the navigation does not occur, for
+// example when a guard stops it or a page does not load. Then the user stays on this
+// page, so make the form available again.
 const openNextPage = async (to: RouteLocationRaw) => {
-	const failure = await router.push(to);
-	if (failure) loading.value = false;
+	try {
+		const failure = await router.push(to);
+		if (!failure) return;
+	} catch {
+		// The router logs the error. The sign-in did not fail, so do not report a sign-in error.
+	}
+	loading.value = false;
 };
 
 const login = async (form: LoginRequestDto) => {

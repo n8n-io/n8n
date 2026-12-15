@@ -84,6 +84,9 @@ const formField = (
 };
 
 const onRecoveryCodeClick = () => {
+	// Do not change the form while the parent verifies the code that the user sent.
+	if (props.verifying) return;
+
 	formError.value = '';
 	showRecoveryCodeForm.value = true;
 	hasAnyChanges.value = false;
@@ -234,15 +237,18 @@ onMounted(() => {
 						color="text-base"
 						:bold="false"
 						>{{ i18.baseText('mfa.code.input.info') }}
-						<a data-test-id="mfa-enter-recovery-code-button" @click="onRecoveryCodeClick">{{
-							i18.baseText('mfa.code.input.info.action')
-						}}</a></N8nText
+						<a
+							data-test-id="mfa-enter-recovery-code-button"
+							:class="{ [$style.disabledLink]: verifying }"
+							@click="onRecoveryCodeClick"
+							>{{ i18.baseText('mfa.code.input.info.action') }}</a
+						></N8nText
 					>
 					<N8nText v-if="reportError" color="danger" size="small"
 						>{{ formError }}
 						<a
 							v-if="!showRecoveryCodeForm"
-							:class="$style.recoveryCodeLink"
+							:class="[$style.recoveryCodeLink, { [$style.disabledLink]: verifying }]"
 							@click="onRecoveryCodeClick"
 						>
 							{{ i18.baseText('mfa.recovery.input.info.action') }}</a
@@ -313,6 +319,11 @@ body {
 
 .recoveryCodeLink {
 	text-decoration: underline;
+}
+
+.disabledLink {
+	cursor: not-allowed;
+	opacity: 0.5;
 }
 
 .infoBox {

@@ -28,6 +28,15 @@ describe('MfaView', () => {
 		expect(getByRole('button', { name: 'Back' })).toBeDisabled();
 	});
 
+	it('should keep the code form when the recovery code link is clicked during verification', async () => {
+		const { getByRole, getByTestId, emitted } = renderComponent({ props: { verifying: true } });
+
+		await userEvent.click(getByTestId('mfa-enter-recovery-code-button'));
+
+		expect(getByRole('textbox', { name: 'Two-factor code' })).toBeInTheDocument();
+		expect(emitted('onFormChanged')).toBeUndefined();
+	});
+
 	it('should focus the field and select the code when the verification fails', async () => {
 		const { getByRole, rerender } = renderComponent();
 		const codeInput = getByRole<HTMLInputElement>('textbox', { name: 'Two-factor code' });
