@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNodeToolbar.test.ts
+  h_f8b427917eda26 259-269
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMenuItems.focusHandoff.test.ts
+  h_f8b427917eda26 12-13
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMenuItems.ts
+  h_f8b427917eda26 74-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddfea514c53ee43f6d8c5f65606d939de9145967",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
