@@ -190,7 +190,6 @@ export const overrides = {
 	retryExecution: { exclude: 'Not reviewed yet' },
 	runAgent: { exclude: 'Not reviewed yet' },
 	runLdapSync: { exclude: 'Not reviewed yet' },
-	runWorkflow: { exclude: 'Not reviewed yet' },
 	setOidcConfiguration: { exclude: 'Not reviewed yet' },
 	stopAgentExecution: { exclude: 'Not reviewed yet' },
 	stopExecution: { exclude: 'Not reviewed yet' },
