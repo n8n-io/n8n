@@ -1,6 +1,5 @@
 import type { WorkflowTriggerRegistrationRow } from '@n8n/db';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
-import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
@@ -76,15 +75,6 @@ describe('WorkflowTriggerLeaseSource', () => {
 			expect(repository.pageAfter).toHaveBeenCalledWith({ workflowId: 'a', nodeId: '2' }, 3);
 			expect(page.specs.map((spec) => spec.key)).toEqual(['b:1']);
 			expect(page.nextCursor).toBeUndefined();
-		});
-
-		it.each([
-			['a non-array', '{}'],
-			['a short array', '["a"]'],
-			['non-string items', '["a",1]'],
-		])('rejects a malformed cursor: %s', async (_, cursor) => {
-			await expect(source.pageDesired(cursor, 2)).rejects.toThrow(UnexpectedError);
-			expect(repository.pageAfter).not.toHaveBeenCalled();
 		});
 
 		it('has no next cursor when the rows fit the limit exactly', async () => {
