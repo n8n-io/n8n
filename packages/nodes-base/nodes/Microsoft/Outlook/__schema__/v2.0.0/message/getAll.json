@@ -61,7 +61,10 @@
             }
         },
         "from": {
-            "type": "object",
+            "type": [
+                "string",
+                "object"
+            ],
             "properties": {
                 "emailAddress": {
                     "type": "object",
