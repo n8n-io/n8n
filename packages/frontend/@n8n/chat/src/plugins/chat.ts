@@ -324,7 +324,7 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 					sender: message.id.includes('HumanMessage') ? 'user' : 'bot',
 				}));
 			} else if (currentSessionId.value) {
-				// A refused history request must not replace an active conversation.
+				// A history reply without data must not replace an active conversation.
 				return currentSessionId.value;
 			}
 

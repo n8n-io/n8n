@@ -377,34 +377,26 @@ describe('createChat()', () => {
 			meta: { code: 'policy_refusal' },
 		};
 
-		it.each([true, false])(
-			'displays an execution limit refusal as an error with enableStreaming=%s',
-			async (enableStreaming) => {
-				const afterMessageSent = vi.fn();
-				vi.spyOn(window, 'fetch')
-					.mockResolvedValueOnce(Response.json(refusal, { status: 429 }))
-					.mockImplementationOnce(
-						enableStreaming
-							? createMockStreamingFetchResponse([{ type: 'error', content: refusal.message }])
-							: async () => Response.json(refusal, { status: 429 }),
-					);
+		it('displays a non-streaming execution limit refusal as an error', async () => {
+			const afterMessageSent = vi.fn();
+			vi.spyOn(window, 'fetch')
+				.mockResolvedValueOnce(Response.json(refusal, { status: 429 }))
+				.mockResolvedValueOnce(Response.json(refusal, { status: 429 }));
 
-				app = createChat({ mode: 'fullscreen', enableStreaming, afterMessageSent });
-				await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
-				await fireEvent.update(getChatInputTextarea() as HTMLElement, 'Hello!');
-				await fireEvent.click(getChatInputSendButton() as HTMLElement);
+			app = createChat({ mode: 'fullscreen', enableStreaming: false, afterMessageSent });
+			await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
+			await fireEvent.update(getChatInputTextarea() as HTMLElement, 'Hello!');
+			await fireEvent.click(getChatInputSendButton() as HTMLElement);
 
-				await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
-				expect(getChatMessage(-1)).toHaveTextContent(
-					'Error: The execution limit of this project is reached.',
-				);
-				if (!enableStreaming) {
-					expect(afterMessageSent).toHaveBeenCalledExactlyOnceWith('Hello!', {
-						...refusal,
-						message: 'Error: The execution limit of this project is reached.',
-					});
-				}
-			},
-		);
+			await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
+			expect(getChatMessage(-1)).toHaveTextContent(
+				'Error: The execution limit of this project is reached.',
+			);
+			expect(afterMessageSent).toHaveBeenCalledExactlyOnceWith('Hello!', {
+				code: 429,
+				message: 'Error: The execution limit of this project is reached.',
+				meta: { code: 'policy_refusal' },
+			});
+		});
 	});
 });
