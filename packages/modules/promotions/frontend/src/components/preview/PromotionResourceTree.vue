@@ -4,7 +4,7 @@ import type {
 	PromotionMissingDependency,
 	PromotionResource,
 } from '@n8n/api-types';
-import { N8nButton, N8nCheckbox, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nCheckbox, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -13,6 +13,7 @@ import { blockersOf, type BlockerIndex } from '../../promotionOperation';
 import {
 	availableKeys,
 	groupCheck,
+	selectableKeys,
 	selectionCheck,
 	type DisabledKeys,
 	type Inclusion,
@@ -56,7 +57,17 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const { blockerMessage, missingDependencyMarker, selectLabel } = usePromotionPreviewLabels();
+const { blockerMessage, changeLabel, missingDependencyMarker, selectLabel } =
+	usePromotionPreviewLabels();
+
+/** The color of the change label: green for new, red for removed, amber for the other changes. */
+const CHANGE_COLOR = {
+	added: 'success',
+	modified: 'warning',
+	archived: 'danger',
+	deleted: 'danger',
+	unchanged: 'text-light',
+} as const satisfies Record<PromotionResource['change'], string>;
 
 function markers(resource: PromotionResource) {
 	const blockers = blockersOf(props.blockers, resource);
@@ -71,6 +82,17 @@ function markers(resource: PromotionResource) {
 		meta: blocked ? undefined : meta,
 		missing: missing?.length ? missingDependencyMarker(missing, props.direction) : undefined,
 	};
+}
+
+/**
+ * Why a row is locked: the names of the selected resources that need it. Undefined when nothing
+ * selected needs the resource, so users can clear it.
+ */
+function requiredBy(resource: PromotionResource): string | undefined {
+	const keys = props.inclusion.requiredBy.get(resource.key);
+	if (!keys?.length) return undefined;
+	const names = keys.map((key) => props.graph.resources.get(key)?.name ?? key).join(', ');
+	return i18n.baseText('promotions.preview.tree.requiredBy', { interpolate: { names } });
 }
 
 const rows = computed(() =>
@@ -92,11 +114,16 @@ const rows = computed(() =>
 					})
 				: undefined,
 			marker: resource ? markers(resource) : undefined,
+			required: resource && props.selectable ? requiredBy(resource) : undefined,
+			change: resource ? changeLabel(resource, props.direction) : undefined,
 		};
 	}),
 );
 
 const available = computed(() => availableKeys(props.graph, props.disabled));
+
+/** What "Select all" can select at most. A blocked workflow counts, because users can still clear it. */
+const selectableTotal = computed(() => selectableKeys(props.graph).length);
 
 const allState = computed(() => {
 	if (props.selected.size === 0) return 'unchecked';
@@ -123,6 +150,7 @@ function onToggle(resource: PromotionResource) {
 				/>
 				<N8nText step="xs" bold color="text-dark" :class="$style.selectAllLabel">
 					{{ i18n.baseText('promotions.preview.tree.selectAll') }}
+					<span data-test-id="promotion-preview-select-all-total">({{ selectableTotal }})</span>
 				</N8nText>
 			</div>
 			<span :class="$style.separator" aria-hidden="true" />
@@ -130,7 +158,7 @@ function onToggle(resource: PromotionResource) {
 
 		<ul :class="$style.list" role="list">
 			<template
-				v-for="({ item, indent, resource, check, marker, group }, index) in rows"
+				v-for="({ item, indent, resource, check, marker, group, required, change }, index) in rows"
 				:key="item.id"
 			>
 				<li
@@ -197,6 +225,18 @@ function onToggle(resource: PromotionResource) {
 							</N8nText>
 						</span>
 					</button>
+					<!-- A locked row names the selected resources that need it, so users know why they cannot clear it. -->
+					<N8nTooltip v-if="required" placement="right" as-child>
+						<template #content>{{ required }}</template>
+						<N8nBadge
+							tabindex="0"
+							:aria-label="required"
+							:class="$style.required"
+							data-test-id="promotion-preview-tree-required"
+						>
+							{{ i18n.baseText('promotions.preview.tree.required') }}
+						</N8nBadge>
+					</N8nTooltip>
 					<!-- Only the Issues tab of Apply lists these blockers, so Promote shows a plain marker. As
 					the trigger itself, each one opens the tooltip on keyboard focus. -->
 					<N8nTooltip v-if="marker.blocked" placement="right" as-child>
@@ -242,6 +282,15 @@ function onToggle(resource: PromotionResource) {
 							</template>
 						</N8nButton>
 					</N8nTooltip>
+					<N8nText
+						v-if="change"
+						step="2xs"
+						:color="CHANGE_COLOR[resource.change]"
+						:class="$style.change"
+						data-test-id="promotion-preview-tree-change"
+					>
+						{{ change }}
+					</N8nText>
 				</li>
 			</template>
 		</ul>
@@ -373,5 +422,18 @@ function onToggle(resource: PromotionResource) {
 .meta {
 	flex-shrink: 0;
 	white-space: nowrap;
+}
+
+.change {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.required {
+	flex-shrink: 0;
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
 }
 </style>

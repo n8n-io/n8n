@@ -64,6 +64,46 @@ describe('PromotionResourceTree', () => {
 		expect(row(getAllByTestId, 'workflow:w4').getByRole('checkbox')).not.toBeChecked();
 	});
 
+	it('should tag a locked row as required and name the selected workflows that need it', async () => {
+		const { getAllByTestId, findByTestId } = render(['workflow:w1', 'workflow:w2']);
+
+		const requiredTag = row(getAllByTestId, 'dataTable:t1').getByTestId(
+			'promotion-preview-tree-required',
+		);
+		expect(requiredTag).toHaveTextContent('Required');
+		// The workflows themselves are selected, not required, so they get no tag.
+		expect(
+			row(getAllByTestId, 'workflow:w1').queryByTestId('promotion-preview-tree-required'),
+		).toBeNull();
+		// Unused dependencies are not included, so they get no tag either.
+		expect(
+			row(getAllByTestId, 'credential:c2').queryByTestId('promotion-preview-tree-required'),
+		).toBeNull();
+
+		await userEvent.hover(requiredTag);
+		expect(await findByTestId('tooltip-content')).toHaveTextContent(
+			'Required by Invoice reconciliation, Payment reminders',
+		);
+	});
+
+	it('should show how each changed resource changes, and nothing on unchanged ones', () => {
+		const { getAllByTestId } = render([]);
+		const change = (key: string) =>
+			row(getAllByTestId, key).queryByTestId('promotion-preview-tree-change')?.textContent?.trim();
+
+		expect(change('workflow:w1')).toBe('Modified');
+		expect(change('workflow:w3')).toBe('New');
+		expect(change('folder:f1')).toBe('Renamed');
+		expect(change('workflow:w2')).toBeUndefined();
+	});
+
+	it('should count the resources that "Select all" can select', () => {
+		const { getByTestId } = render([]);
+
+		// The four workflows. Dependencies come with them and are not selectable here.
+		expect(getByTestId('promotion-preview-select-all-total')).toHaveTextContent('(4)');
+	});
+
 	it('should mute the name and icon of a disabled row only, whether it is selected or not', () => {
 		const { getAllByTestId } = render(['workflow:w1']);
 
