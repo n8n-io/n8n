@@ -776,14 +776,14 @@ describe('AgentGuardrailModal', () => {
 		});
 
 		it.each([
-			['keywords', ['beforeTool', 'afterTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['pii', ['beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['jailbreak', ['afterTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['workflow', ['beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-		] as const)('checks the default tool events for %s', (kind, checked, visible) => {
+			['keywords', ['before', 'after', 'beforeTool', 'afterTool']],
+			['pii', ['before', 'after', 'beforeTool', 'afterTool']],
+			['jailbreak', ['before', 'after', 'beforeTool', 'afterTool']],
+			['workflow', ['before', 'after', 'beforeTool', 'afterTool']],
+		] as const)('checks every event when creating a %s guardrail', (kind, checked) => {
 			const wrapper = mountModal({ kind });
 
-			expect(visibleEvents(wrapper)).toEqual([...visible]);
+			expect(visibleEvents(wrapper)).toEqual([...checked]);
 			expect(checkedEvents(wrapper)).toEqual([...checked]);
 		});
 

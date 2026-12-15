@@ -116,6 +116,11 @@ export function guardrailDefaultToolEvents(kind: AgentToolGuardrailKind): Guardr
 	return guardrailEventsForEntry(kind, 'tool', undefined);
 }
 
+/** A new guardrail starts with every event checked. */
+export function guardrailCreateEvents(): GuardrailRunEvent[] {
+	return GUARDRAIL_RUN_EVENTS.map((event) => event.id);
+}
+
 /**
  * A tool kind whose default scope is one stage cannot store both tool stages,
  * except workflow, which stores the pair as `stage: 'both'`.
