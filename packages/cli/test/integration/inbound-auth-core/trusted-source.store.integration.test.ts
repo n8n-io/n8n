@@ -215,9 +215,11 @@ describe('TrustedSourceStore (integration)', () => {
 		});
 
 		it('reads a row that was stored before the sub-identity settings existed with their defaults', async () => {
+			// A setting that differs from its default, so that a reset of the block would show.
 			const { identity, ...document } = trustedSourceConfigSchemaFor('admin').parse({
 				...minimalConfig(),
 				version: 3,
+				identity: { linkByEmail: 'any' },
 			});
 			const {
 				missingSubIdentity: _missingSubIdentity,
@@ -232,6 +234,7 @@ describe('TrustedSourceStore (integration)', () => {
 			const source = await loadSource(row.id);
 
 			expect(source.config.identity).toMatchObject({
+				linkByEmail: 'any',
 				missingSubIdentity: 'accept',
 				claimMapping: { subIdentity: 'jti' },
 			});
