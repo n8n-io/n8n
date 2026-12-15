@@ -59,9 +59,9 @@ export class WorkflowTaskCoordinator implements WorkflowTaskService {
 
 	async getLatestVerifiedVersionId(workflowId: string): Promise<string | undefined> {
 		const outcomes = await this.submittedOutcomesNewestFirst(workflowId);
-		const claim = outcomes.find((outcome) => outcome.verification?.claim?.level === 'verified')
-			?.verification?.claim;
-		return claim?.verifiedVersionId;
+		return outcomes
+			.map((outcome) => outcome.verification?.claim)
+			.find((claim) => claim?.level === 'verified' && claim.verifiedVersionId)?.verifiedVersionId;
 	}
 
 	private async submittedOutcomesNewestFirst(workflowId: string): Promise<WorkflowBuildOutcome[]> {

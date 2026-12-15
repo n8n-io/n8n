@@ -86,11 +86,12 @@ export function describeClaimCoverage(claim: VerificationClaim): string[] {
 
 /**
  * An earlier version passed a full live test, so the gap is the change after
- * that test, not a failure. An empty list means that no node changed.
+ * that test, not a failure. An empty list means that the change is not in a node
+ * (for example, a connection or a workflow setting).
  */
 export function describeEarlierVerifiedVersion(changedNodes: readonly string[]): string {
 	const passed = 'A full live test passed on an earlier version of this workflow.';
-	if (changedNodes.length === 0) return passed;
+	if (changedNodes.length === 0) return `${passed} The workflow changed after that test.`;
 	return `${passed} Nodes added, changed or removed after that test: ${formatClaimNodeList(changedNodes)}.`;
 }
 

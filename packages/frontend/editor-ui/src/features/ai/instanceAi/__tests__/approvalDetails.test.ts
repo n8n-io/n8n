@@ -462,7 +462,10 @@ describe('approval details', () => {
 			['Webhook', 'Manual Trigger'],
 			'A full live test passed on an earlier version of this workflow. Nodes added, changed or removed after that test: Webhook, Manual Trigger.',
 		],
-		[[], 'A full live test passed on an earlier version of this workflow.'],
+		[
+			[],
+			'A full live test passed on an earlier version of this workflow. The workflow changed after that test.',
+		],
 	])('says that an earlier version passed a live test (changed: %j)', (changed, notice) => {
 		expect(
 			formatApprovalDetails({

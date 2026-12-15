@@ -683,6 +683,51 @@ describe('WorkflowTaskCoordinator', () => {
 		});
 	});
 
+	it('finds the newest fully verified version that has a version id', async () => {
+		const { records, storage } = createStorage();
+		const coordinator = new WorkflowTaskCoordinator('thread-1', storage);
+		const verifiedOutcome = (workItemId: string, verifiedVersionId?: string) =>
+			createBuildOutcome({
+				workItemId,
+				verification: {
+					attempted: true,
+					success: true,
+					claim: {
+						level: 'verified',
+						plannedNodeCount: 2,
+						reachedNodeCount: 2,
+						nodesNotReached: [],
+						simulatedNodes: [],
+						pinnedNodes: [],
+						unprovenTargets: [],
+						publishReady: true,
+						liveTestRecommended: false,
+						...(verifiedVersionId ? { verifiedVersionId } : {}),
+					},
+				},
+			});
+		const item = (
+			workItemId: string,
+			createdAt: string,
+			lastBuildOutcome: WorkflowBuildOutcome,
+		) => ({
+			state: { workItemId, threadId: 'thread-1', workflowId: 'wf-1', phase: 'done' },
+			attempts: [{ workItemId, attempt: 1, action: 'build', result: 'success', createdAt }],
+			lastBuildOutcome,
+		});
+		records.set(
+			'wi_with_id',
+			item('wi_with_id', '2026-01-01T00:00:00.000Z', verifiedOutcome('wi_with_id', 'v-1')),
+		);
+		// A claim stored before claims had a version id.
+		records.set(
+			'wi_legacy',
+			item('wi_legacy', '2026-01-01T00:01:00.000Z', verifiedOutcome('wi_legacy')),
+		);
+
+		await expect(coordinator.getLatestVerifiedVersionId('wf-1')).resolves.toBe('v-1');
+	});
+
 	it('carries source file path into repair actions after verification', async () => {
 		const { storage } = createStorage();
 		const coordinator = new WorkflowTaskCoordinator('thread-1', storage);

@@ -386,13 +386,20 @@ function isToolNode(nodeTypes: INodeTypes, node: INode): boolean {
 
 /**
  * Whether the engine skips this node in a run and passes its input on. It does this
- * for a webhook node (`WorkflowExecute.runNode`), so in a run a webhook trigger
- * outputs the item that the run starts with, not a real request.
+ * for a webhook node that is not declarative and has no other run method
+ * (`WorkflowExecute.runNode`), so in a run a webhook trigger outputs the item that
+ * the run starts with, not a real request.
  */
 function isPassThroughWebhookNode(nodeTypes: INodeTypes, node: INode): boolean {
 	try {
 		const nodeType = nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
-		return nodeType.webhook !== undefined && nodeType.execute === undefined;
+		return (
+			nodeType.webhook !== undefined &&
+			!nodeType.execute &&
+			!nodeType.poll &&
+			!nodeType.trigger &&
+			nodeType.description.requestDefaults === undefined
+		);
 	} catch {
 		return false;
 	}

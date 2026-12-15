@@ -6377,12 +6377,21 @@ describe('createExecutionAdapter run()', () => {
 
 	it('names the trigger whose output did not come from a real event', async () => {
 		// The Webhook type has a `webhook` method. The Manual Trigger type does not.
+		// The engine runs a declarative node (`requestDefaults`) that has a `webhook` method.
 		const nodeTypes = mock<NodeTypesProxy>();
 		nodeTypes.getByNameAndVersion.mockImplementation(
 			(type: string) =>
 				({
-					description: { name: type, outputs: [NodeConnectionTypes.Main] },
-					...(type === 'n8n-nodes-base.webhook' ? { webhook: vi.fn() } : { trigger: vi.fn() }),
+					description: {
+						name: type,
+						outputs: [NodeConnectionTypes.Main],
+						...(type === 'n8n-nodes-base.declarativeTrigger'
+							? { requestDefaults: { baseURL: 'https://api.example.com' } }
+							: {}),
+					},
+					...(type === 'n8n-nodes-base.manualTrigger'
+						? { trigger: vi.fn() }
+						: { webhook: vi.fn() }),
 				}) as never,
 		);
 		const runWith = (name: string, type: string) =>
@@ -6402,12 +6411,14 @@ describe('createExecutionAdapter run()', () => {
 		});
 		const noInput = await webhook.run('wf-1');
 		const manual = await runWith('Manual Trigger', 'n8n-nodes-base.manualTrigger').run('wf-1');
+		const declarative = await runWith('Hook', 'n8n-nodes-base.declarativeTrigger').run('wf-1');
 
 		expect(injected.injectedTriggerNodeName).toBe('Webhook');
 		expect(pinned.injectedTriggerNodeName).toBe('Webhook');
 		// No request reached the Webhook: the run started it with an empty item.
 		expect(noInput.injectedTriggerNodeName).toBe('Webhook');
 		expect(manual).not.toHaveProperty('injectedTriggerNodeName');
+		expect(declarative).not.toHaveProperty('injectedTriggerNodeName');
 	});
 
 	it('records the run in the audit log under the user', async () => {
