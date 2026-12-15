@@ -280,9 +280,9 @@ describe('SkillsTable', () => {
 	it('sorts by name and by last update only', async () => {
 		const { getByRole, queryByRole, emitted } = render([skill()]);
 
-		expect(queryByRole('button', { name: 'Scope' })).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Location' })).not.toBeInTheDocument();
 		expect(queryByRole('button', { name: 'Created by' })).not.toBeInTheDocument();
-		await userEvent.click(getByRole('columnheader', { name: 'Scope' }));
+		await userEvent.click(getByRole('columnheader', { name: 'Location' }));
 		expect(emitted('update:options')).toBeUndefined();
 
 		await userEvent.click(getByRole('button', { name: 'Skill' }));
