@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { contentImportPolicyResultSchema } from './content-import-policy-result.schema';
 import { workflowPublishBlockedDetailsSchema } from '../workflow-publish-blocked-details';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 const FileTypeSchema = z.enum([
 	'credential',
@@ -61,8 +62,8 @@ export const SourceControlledFileSchema = z.object({
 	isLocalPublished: z.boolean().optional(),
 	isRemoteArchived: z.boolean().optional(),
 	parentFolderId: z.string().nullable().optional(),
-	folderPath: z.array(z.string()).optional(),
-	remoteFolderPath: z.array(z.string()).optional(),
+	folderPath: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
+	remoteFolderPath: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
 	owner: ResourceOwnerSchema.optional(), // Resource owner can be a personal email or team information
 	publishingError: z.string().optional(),
 	publishingErrorDetails: workflowPublishBlockedDetailsSchema.optional(),

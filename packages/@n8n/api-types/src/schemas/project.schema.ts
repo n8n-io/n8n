@@ -2,6 +2,7 @@ import '../openapi-extend';
 
 import { assignableProjectRoleSchema } from '@n8n/permissions';
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const projectNameSchema = z.string().min(1).max(255);
 
@@ -28,10 +29,13 @@ const customTelemetryTagSchema = z.object({
 	value: z.string(),
 });
 
-export const projectCustomTelemetryTagsSchema = z.array(customTelemetryTagSchema).refine(
-	(tags) => {
-		const trimmedKeys = tags.map((t) => t.key.trim());
-		return trimmedKeys.length === new Set(trimmedKeys).size;
-	},
-	{ message: 'Duplicate keys are not allowed in custom span attributes' },
-);
+export const projectCustomTelemetryTagsSchema = z
+	.array(customTelemetryTagSchema)
+	.max(ARRAY_MAX_LENGTH)
+	.refine(
+		(tags) => {
+			const trimmedKeys = tags.map((t) => t.key.trim());
+			return trimmedKeys.length === new Set(trimmedKeys).size;
+		},
+		{ message: 'Duplicate keys are not allowed in custom span attributes' },
+	);

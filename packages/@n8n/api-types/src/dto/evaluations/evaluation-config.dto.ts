@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { LLM_JUDGE_PROVIDER_NODE_TYPES } from './llm-judge-providers';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const metricOutputTypeSchema = z.enum(['numeric', 'boolean']);
 
@@ -155,7 +156,7 @@ export const evaluationConfigSchema = z
 		invalidReason: z.string().nullable(),
 		startNodeName: z.string().min(1),
 		endNodeName: z.string().min(1),
-		metrics: z.array(evaluationMetricSchema).min(1),
+		metrics: z.array(evaluationMetricSchema).max(ARRAY_MAX_LENGTH).min(1),
 	})
 	.and(datasetRefSchema);
 
@@ -166,7 +167,7 @@ export const upsertEvaluationConfigSchema = z
 		name: z.string().min(1).max(128),
 		startNodeName: z.string().min(1),
 		endNodeName: z.string().min(1),
-		metrics: z.array(evaluationMetricSchema).min(1),
+		metrics: z.array(evaluationMetricSchema).max(ARRAY_MAX_LENGTH).min(1),
 	})
 	.and(datasetRefSchema);
 

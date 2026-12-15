@@ -137,6 +137,7 @@ responses:
                     required:
                       - id
                       - name
+                  maxItems: 10000
               required:
                 - id
                 - vote

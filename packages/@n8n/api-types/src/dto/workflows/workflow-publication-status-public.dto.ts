@@ -7,6 +7,7 @@ import {
 	workflowPublicationTriggerStatusValueSchema,
 } from '../../schemas/workflow-publication-status.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const publicationStatusPublicSchema = workflowPublicationStatusValueSchema.openapi({
 	description:
@@ -52,7 +53,7 @@ export const workflowPublicationStatusPublicSchema = z.object({
 	errorMessage: z.string().nullable().openapi({
 		description: 'Why the publication failed or is partial. `null` otherwise.',
 	}),
-	triggers: z.array(triggerPublicationStatusPublicSchema).openapi({
+	triggers: z.array(triggerPublicationStatusPublicSchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'The status of each trigger in the workflow.',
 	}),
 });

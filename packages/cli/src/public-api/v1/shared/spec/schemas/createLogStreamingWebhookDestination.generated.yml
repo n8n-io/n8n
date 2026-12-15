@@ -80,6 +80,7 @@ properties:
           required:
             - name
             - value
+        maxItems: 10000
     required:
       - parameters
     description: Key-value pairs used when the matching `specify*` field is `keypair`.
@@ -115,6 +116,7 @@ properties:
           required:
             - name
             - value
+        maxItems: 10000
     required:
       - parameters
     description: Key-value pairs used when the matching `specify*` field is `keypair`.

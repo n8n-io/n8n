@@ -13,6 +13,7 @@ import {
 	workflowSettingsFieldDocs,
 } from './workflow-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const customTelemetryTagPublicSchema = z
 	.object({
@@ -46,6 +47,7 @@ const workflowNodeWritePublicSchema = z
 		onError: z.string().optional().openapi(workflowNodeFieldDocs.onError),
 		position: z
 			.array(z.number())
+			.max(ARRAY_MAX_LENGTH)
 			.optional()
 			.openapi({ example: [...workflowNodeFieldDocs.position.example] }),
 		parameters: z.record(z.string(), z.unknown()).optional(),
@@ -54,7 +56,7 @@ const workflowNodeWritePublicSchema = z
 			.optional()
 			.openapi(workflowNodeFieldDocs.credentials),
 		customTelemetryTags: z
-			.object({ tag: z.array(customTelemetryTagPublicSchema).optional() })
+			.object({ tag: z.array(customTelemetryTagPublicSchema).max(ARRAY_MAX_LENGTH).optional() })
 			.strict()
 			.optional(),
 		// Accepted but ignored, this is an internal editor-produced marker for credential-only HTTP Request nodes
@@ -70,7 +72,7 @@ const workflowNodeGroupWritePublicSchema = z
 		id: z.string().openapi(workflowNodeGroupFieldDocs.id),
 		name: z.string().openapi(workflowNodeGroupFieldDocs.name),
 		description: z.string().max(155).optional().openapi(workflowNodeGroupFieldDocs.description),
-		nodeIds: z.array(z.string()).openapi(workflowNodeGroupFieldDocs.nodeIds),
+		nodeIds: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi(workflowNodeGroupFieldDocs.nodeIds),
 	})
 	.strict();
 
@@ -112,7 +114,7 @@ const workflowSettingsWritePublicSchema = z
 			.optional()
 			.openapi(workflowSettingsFieldDocs.redactCallerExecutions),
 		availableInMCP: z.boolean().optional().openapi(workflowSettingsFieldDocs.availableInMCP),
-		customTelemetryTags: z.array(customTelemetryTagPublicSchema).optional(),
+		customTelemetryTags: z.array(customTelemetryTagPublicSchema).max(ARRAY_MAX_LENGTH).optional(),
 		credentialResolverId: z
 			.string()
 			.optional()
@@ -179,7 +181,10 @@ export const workflowWritePublicShape = {
 	isArchived: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.isArchived),
 	versionId: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.versionId),
 	triggerCount: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.triggerCount),
-	nodes: z.array(workflowNodeWritePublicSchema).openapi(workflowCreateFieldDocs.nodes),
+	nodes: z
+		.array(workflowNodeWritePublicSchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi(workflowCreateFieldDocs.nodes),
 	connections: z
 		.custom<IConnections>(
 			(value) => typeof value === 'object' && value !== null && !Array.isArray(value),
@@ -189,6 +194,7 @@ export const workflowWritePublicShape = {
 	settings: workflowSettingsWritePublicSchema,
 	nodeGroups: z
 		.array(workflowNodeGroupWritePublicSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.optional()
 		.openapi(workflowCreateFieldDocs.nodeGroups),
 	staticData: staticDataWritePublicSchema.optional(),
@@ -203,6 +209,7 @@ export const workflowWritePublicShape = {
 	tags: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.tags),
 	shared: z
 		.array(sharedWorkflowWritePublicSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.optional()
 		.openapi(workflowCreateFieldDocs.shared),
 	activeVersion: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.activeVersion),

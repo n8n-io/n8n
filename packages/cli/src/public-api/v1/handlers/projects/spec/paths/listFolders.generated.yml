@@ -162,6 +162,7 @@ responses:
                       required:
                         - id
                         - name
+                    maxItems: 10000
                   workflowCount:
                     type: number
                     description: Number of workflows the folder holds.
@@ -174,6 +175,7 @@ responses:
                     type: array
                     items:
                       type: string
+                    maxItems: 10000
                     description: Names of every folder from the project root down to this folder.
                     readOnly: true
                     example:
@@ -181,6 +183,7 @@ responses:
                       - Campaigns
                 required:
                   - id
+              maxItems: 10000
           required:
             - count
             - data

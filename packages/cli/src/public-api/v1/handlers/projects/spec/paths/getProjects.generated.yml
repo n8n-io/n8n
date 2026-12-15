@@ -70,6 +70,7 @@ responses:
                       required:
                         - key
                         - value
+                    maxItems: 10000
                   creatorId:
                     type: string
                     nullable: true
@@ -92,6 +93,7 @@ responses:
                   - creatorId
                   - createdAt
                   - updatedAt
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

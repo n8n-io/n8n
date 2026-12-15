@@ -37,6 +37,7 @@ requestBody:
                   - type: string
                     format: date-time
             minItems: 1
+            maxItems: 10000
             description: Array of rows to insert. Each row is an object with column names as keys.
           returnType:
             anyOf:
@@ -81,6 +82,7 @@ responses:
                 required:
                   - id
                 additionalProperties: false
+              maxItems: 10000
               description: Returned when returnType is 'id'
             - type: array
               items:
@@ -103,6 +105,7 @@ responses:
                   - updatedAt
                 additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
+              maxItems: 10000
               description: Returned when returnType is 'all'
   '400':
     $ref: ../../../../shared/spec/responses/badRequest.yml

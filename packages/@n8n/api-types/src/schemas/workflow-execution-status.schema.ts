@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const WorkflowExecutionStatusSchema = z.object({
 	workflowId: z.string(),
@@ -13,6 +14,7 @@ export const WorkflowExecutionStatusSchema = z.object({
 				revokeUrl: z.string().optional(),
 			}),
 		)
+		.max(ARRAY_MAX_LENGTH)
 		.optional(),
 	readyToExecute: z.boolean(),
 });

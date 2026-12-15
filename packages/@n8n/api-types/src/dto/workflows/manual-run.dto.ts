@@ -1,5 +1,6 @@
 import type { AiAgentRequest, IDestinationNode, IRunData, ITaskData } from 'n8n-workflow';
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 // The engine validates deeper states
 const isObject = (val: unknown): boolean =>
@@ -42,7 +43,7 @@ const partialManualExecutionToDestinationSchema = z.object({
 	agentRequest: agentRequestSchema.optional(),
 	runData: z.custom<IRunData>(isObject),
 	destinationNode: destinationNodeSchema,
-	dirtyNodeNames: z.array(z.string()).optional(),
+	dirtyNodeNames: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
 });
 
 export type FullManualExecutionFromKnownTriggerPayload = z.infer<

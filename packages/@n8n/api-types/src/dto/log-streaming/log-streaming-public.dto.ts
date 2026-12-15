@@ -29,10 +29,11 @@ import {
 } from './log-streaming-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const logStreamingEventTypesPublicSchema = z
 	.object({
-		data: z.array(z.string()).openapi(logStreamingEventTypesFieldDocs.data),
+		data: z.array(z.string()).max(ARRAY_MAX_LENGTH).openapi(logStreamingEventTypesFieldDocs.data),
 	})
 	.openapi({ additionalProperties: false });
 
@@ -138,12 +139,14 @@ const publicWebhookOptionsSchema = z
 const parameterShape = webhookShape.headerParameters.unwrap().shape.parameters.element.shape;
 const publicParameterListSchema = z
 	.object({
-		parameters: z.array(
-			z.object({
-				name: withDocs(parameterShape.name, logStreamingParameterFieldDocs.name),
-				value: withDocs(parameterShape.value, logStreamingParameterFieldDocs.value),
-			}),
-		),
+		parameters: z
+			.array(
+				z.object({
+					name: withDocs(parameterShape.name, logStreamingParameterFieldDocs.name),
+					value: withDocs(parameterShape.value, logStreamingParameterFieldDocs.value),
+				}),
+			)
+			.max(ARRAY_MAX_LENGTH),
 	})
 	.optional()
 	.openapi(logStreamingParameterListDocs);
@@ -286,6 +289,7 @@ const logStreamingDestinationListPublicSchema = z
 	.object({
 		data: z
 			.array(logStreamingDestinationPublicSchema)
+			.max(ARRAY_MAX_LENGTH)
 			.openapi(logStreamingDestinationListFieldDocs.data),
 	})
 	.openapi({ additionalProperties: false });

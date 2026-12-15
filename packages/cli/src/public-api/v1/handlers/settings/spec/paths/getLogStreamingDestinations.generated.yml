@@ -30,6 +30,7 @@ responses:
                     sentry: ../../../../shared/spec/schemas/logStreamingSentryDestination.generated.yml
                 description: 'A log streaming destination. The `type` field selects the variant and its type-specific fields: `webhook`, `syslog`, or `sentry`.'
                 type: object
+              maxItems: 10000
               description: The configured log streaming destinations.
           required:
             - data

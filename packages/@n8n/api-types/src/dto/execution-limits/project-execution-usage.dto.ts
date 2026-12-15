@@ -13,6 +13,7 @@ import {
 	type ProjectLimitSource,
 	type ResolvedProjectLimit,
 } from './project-execution-limit.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const NO_POLICY = 'Null when the project has no policy.';
 const usageShape = ExecutionUsageDto.schema.shape;
@@ -101,7 +102,7 @@ export class ProjectExecutionUsageDto extends Z.class({
 }) {}
 
 export class ProjectExecutionUsageListDto extends Z.class({
-	data: z.array(ProjectExecutionUsageListItemDto.schema),
+	data: z.array(ProjectExecutionUsageListItemDto.schema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable(),
 }) {}
 

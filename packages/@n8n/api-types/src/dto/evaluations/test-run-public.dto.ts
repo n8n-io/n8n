@@ -13,6 +13,7 @@ import {
 import { nullableObjectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const testRunStatusSchema = z.enum(['new', 'running', 'completed', 'error', 'cancelled']);
 export type TestRunStatusPublic = z.infer<typeof testRunStatusSchema>;
@@ -42,7 +43,7 @@ export type TestRunSummaryPublic = z.infer<typeof testRunSummaryPublicSchema>;
 export class TestRunSummaryPublicDto extends Z.class(testRunSummaryPublicSchema.shape) {}
 
 export class TestRunListPublicDto extends Z.class({
-	data: z.array(testRunSummaryPublicSchema),
+	data: z.array(testRunSummaryPublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable().openapi(testRunListFieldDocs.nextCursor),
 }) {}
 
@@ -95,7 +96,7 @@ export type TestCaseExecutionPublic = z.infer<typeof testCaseExecutionPublicSche
 export class TestCaseExecutionPublicDto extends Z.class(testCaseExecutionPublicSchema.shape) {}
 
 export class TestCaseExecutionListPublicDto extends Z.class({
-	data: z.array(testCaseExecutionPublicSchema),
+	data: z.array(testCaseExecutionPublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable().openapi(testCaseExecutionListFieldDocs.nextCursor),
 }) {}
 

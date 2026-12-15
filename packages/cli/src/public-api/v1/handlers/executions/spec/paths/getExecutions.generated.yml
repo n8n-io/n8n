@@ -222,6 +222,7 @@ responses:
                   - stoppedAt
                   - workflowId
                   - waitTill
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

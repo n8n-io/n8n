@@ -48,7 +48,10 @@ const dataTableColumnPublicSchema = z.object({
 export const dataTablePublicSchema = z.object({
 	id: z.string().openapi(dataTableFieldDocs.id),
 	name: z.string().openapi(dataTableFieldDocs.name),
-	columns: z.array(dataTableColumnPublicSchema).openapi(dataTableFieldDocs.columns),
+	columns: z
+		.array(dataTableColumnPublicSchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi(dataTableFieldDocs.columns),
 	projectId: z.string().openapi(dataTableFieldDocs.projectId),
 	createdAt: isoDateTime().openapi(dataTableFieldDocs.createdAt),
 	updatedAt: isoDateTime().openapi(dataTableFieldDocs.updatedAt),
@@ -60,7 +63,7 @@ export type DataTablePublic = z.infer<typeof dataTablePublicSchema>;
 export class DataTablePublicDto extends Z.class(dataTablePublicSchema.shape) {}
 
 export class DataTableListPublicDto extends Z.class({
-	data: z.array(dataTablePublicSchema),
+	data: z.array(dataTablePublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable().openapi(dataTableListFieldDocs.nextCursor),
 }) {}
 
@@ -72,7 +75,10 @@ const createDataTableColumnPublicSchema = z.object({
 
 export class CreateDataTablePublicDto extends Z.class({
 	name: dataTableNameSchema.openapi(createDataTableFieldDocs.name),
-	columns: z.array(createDataTableColumnPublicSchema).openapi(createDataTableFieldDocs.columns),
+	columns: z
+		.array(createDataTableColumnPublicSchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi(createDataTableFieldDocs.columns),
 	projectId: z.string().optional().openapi(createDataTableFieldDocs.projectId),
 	fileId: z.string().optional().openapi(createDataTableFieldDocs.fileId),
 	hasHeaders: z.boolean().optional().openapi(createDataTableFieldDocs.hasHeaders),
@@ -145,12 +151,16 @@ export const dataTableRowPublicSchema = z
 	});
 
 export class DataTableRowListPublicDto extends Z.class({
-	data: z.array(dataTableRowPublicSchema),
+	data: z.array(dataTableRowPublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable().openapi(dataTableRowListFieldDocs.nextCursor),
 }) {}
 
 export class CreateDataTableRowsPublicDto extends Z.class({
-	data: z.array(dataTableRowSchema).min(1).openapi(createDataTableRowsFieldDocs.data),
+	data: z
+		.array(dataTableRowSchema)
+		.max(ARRAY_MAX_LENGTH)
+		.min(1)
+		.openapi(createDataTableRowsFieldDocs.data),
 	returnType: insertRowReturnType
 
 		.prefault('count')
@@ -163,8 +173,12 @@ const insertDataTableRowsResponseSchema = z.union([
 		.openapi({ description: "Returned when returnType is 'count'" }),
 	z
 		.array(z.object({ id: z.number().int() }).strict())
+		.max(ARRAY_MAX_LENGTH)
 		.openapi({ description: "Returned when returnType is 'id'" }),
-	z.array(dataTableRowPublicSchema).openapi({ description: "Returned when returnType is 'all'" }),
+	z
+		.array(dataTableRowPublicSchema)
+		.max(ARRAY_MAX_LENGTH)
+		.openapi({ description: "Returned when returnType is 'all'" }),
 ]);
 
 export class InsertDataTableRowsResponsePublicDto {
@@ -194,6 +208,7 @@ const publicUpsertUpdateFilterSchema = z.object({
 	type: dataTableFilterTypeSchema.prefault('and'),
 	filters: z
 		.array(dataTableFilterRecordSchema.extend({ condition: legacyFilterConditionSchema }))
+		.max(ARRAY_MAX_LENGTH)
 		.min(1, 'filter must not be empty'),
 });
 
@@ -223,11 +238,12 @@ const dataTableRowWithStatePublicSchema = z
 
 const upsertDataTableRowResponseSchema = z.union([
 	z.boolean().openapi({ description: 'Returned when returnData is false and dryRun is false' }),
-	z.array(dataTableRowWithStatePublicSchema).openapi({
+	z.array(dataTableRowWithStatePublicSchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'Returned when dryRun is true: one entry per row per before/after state',
 	}),
 	z
 		.array(dataTableRowPublicSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.openapi({ description: 'Returned when returnData is true and dryRun is false' }),
 ]);
 
@@ -258,11 +274,12 @@ export class UpdateDataTableRowPublicDto extends Z.class({
 
 const updateDataTableRowResponseSchema = z.union([
 	z.boolean().openapi({ description: 'Returned when returnData is false and dryRun is false' }),
-	z.array(dataTableRowWithStatePublicSchema).openapi({
+	z.array(dataTableRowWithStatePublicSchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'Returned when dryRun is true: one entry per row per before/after state',
 	}),
 	z
 		.array(dataTableRowPublicSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.openapi({ description: 'Returned when returnData is true and dryRun is false' }),
 ]);
 
@@ -321,11 +338,12 @@ export class DeleteDataTableRowsPublicQueryDto extends Z.class({
 
 const deleteDataTableRowsResponseSchema = z.union([
 	z.boolean().openapi({ description: 'Returned when returnData is false and dryRun is false' }),
-	z.array(dataTableRowWithStatePublicSchema).openapi({
+	z.array(dataTableRowWithStatePublicSchema).max(ARRAY_MAX_LENGTH).openapi({
 		description: 'Returned when dryRun is true: one entry per row per before/after state',
 	}),
 	z
 		.array(dataTableRowPublicSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.openapi({ description: 'Returned when returnData is true and dryRun is false' }),
 ]);
 
