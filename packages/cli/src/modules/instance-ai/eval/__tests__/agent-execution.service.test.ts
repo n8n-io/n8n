@@ -732,7 +732,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 
 		it('records the time of the first tool call and of the end of the turn', async () => {
-			const handlers: Array<(data: AgentEventData) => void> = [];
+			const handlers: ((data: AgentEventData) => void)[] = [];
 			const on = vi.fn((event: AgentEvent, handler: (data: AgentEventData) => void) => {
 				if (event === AgentEvent.ToolExecutionStart) handlers.push(handler);
 			});
@@ -855,6 +855,17 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			expect(result.turnTimings).toEqual([
 				{ startedAt: '2026-12-15T10:00:00.000Z', firstTokenMs: 350, endMs: 900 },
 			]);
+		});
+
+		it('streams the turn without text smoothing, so the times are the agent and model time', async () => {
+			const stream = vi.fn(async (_input: unknown, _options: unknown) =>
+				streamOfResult(makeGenerateResult()),
+			);
+			buildRuntime.mockResolvedValue({ stream, on: vi.fn(), close: vi.fn() });
+
+			await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(stream.mock.calls[0]?.[1]).toMatchObject({ smoothStream: false });
 		});
 
 		it('resumes an approval over the stream', async () => {

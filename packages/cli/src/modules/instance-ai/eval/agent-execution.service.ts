@@ -1199,6 +1199,8 @@ export class EvalAgentExecutionService {
 					{
 						abortSignal: budgetSignal,
 						maxIterations,
+						// Latency measures the agent and model, not the word-by-word pacing chat shows.
+						smoothStream: false,
 						...(effectivePersistence ? { persistence: effectivePersistence } : {}),
 						onSideCallUsage: (report) => {
 							sideCalls.push(sideCallUsageOf(report));
@@ -1337,6 +1339,7 @@ export class EvalAgentExecutionService {
 			maxIterations: number;
 			persistence?: EvalPersistence;
 			onSideCallUsage: (report: SideCallUsageReport) => void;
+			smoothStream: false;
 		},
 	): Promise<AgentRunOutput> {
 		const autoApprovedToolNames = new Set<string>();
