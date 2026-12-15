@@ -201,23 +201,27 @@ describe('TriggerEventKeyRepository concurrency', () => {
 					return result;
 				});
 
-				await withTimeout(holding, 'take-over start');
-				const prune = repository.deleteExpired(100, {});
-				const tableName = dataSource().getMetadata(TriggerEventKey).tableName;
-				const isDeleteBlocked = async () => {
-					const rows: unknown[] = await dataSource().query(
-						"SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1",
-						[`DELETE FROM%${tableName}%`],
+				let prune: Promise<number>;
+				try {
+					await withTimeout(holding, 'take-over start');
+					prune = repository.deleteExpired(100, {});
+					const tableName = dataSource().getMetadata(TriggerEventKey).tableName;
+					const isDeleteBlocked = async () => {
+						const rows: unknown[] = await dataSource().query(
+							"SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1",
+							[`DELETE FROM%${tableName}%`],
+						);
+						return rows.length > 0;
+					};
+					await withTimeout(
+						(async () => {
+							while (!(await isDeleteBlocked())) await sleep(20);
+						})(),
+						'prune delete to block',
 					);
-					return rows.length > 0;
-				};
-				await withTimeout(
-					(async () => {
-						while (!(await isDeleteBlocked())) await sleep(20);
-					})(),
-					'prune delete to block',
-				);
-				releaseTakeOver();
+				} finally {
+					releaseTakeOver();
+				}
 
 				const [takeOverResult, pruned] = await withTimeout(
 					Promise.all([takeOver, prune]),
