@@ -285,8 +285,9 @@ export function prepareAllDayRange(
 	end: string,
 	timeZone: string,
 ): { start: string; end: string } {
-	// isValidZone also accepts numeric offsets such as '+03:00'. Graph needs a zone name.
-	if (!IANAZone.isValidZone(timeZone) || /^[+-]/.test(timeZone)) {
+	// isValidZone also accepts numeric offsets such as '+03:00'. Graph needs a zone name,
+	// and every IANA zone name starts with a letter.
+	if (!IANAZone.isValidZone(timeZone) || !/^[A-Za-z]/.test(timeZone)) {
 		throw new NodeOperationError(node, 'Timezone is not valid for an all-day event', {
 			itemIndex,
 			description: 'Use an IANA time zone, for example Europe/Berlin.',
@@ -297,16 +298,18 @@ export function prepareAllDayRange(
 	const startDate = startDay.toISODate();
 	let endDate = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
 
+	// Compare calendar dates, not instants: where midnight repeats (America/Havana 2026-11-01),
+	// two startOf('day') values of the same date differ.
+	if (startDate && endDate && endDate <= startDate) {
+		endDate = startDay.plus({ days: 1 }).toISODate();
+	}
+
 	if (!startDate || !endDate) {
 		throw new NodeOperationError(node, 'Start or End is not valid for an all-day event', {
 			itemIndex,
 			description: 'Use ISO 8601 dates, for example 2026-12-20.',
 		});
 	}
-
-	// Compare calendar dates, not instants: where midnight repeats (America/Havana 2026-11-01),
-	// two startOf('day') values of the same date differ.
-	if (endDate <= startDate) endDate = startDay.plus({ days: 1 }).toFormat('yyyy-MM-dd');
 
 	// Not toFormat('...HH:mm:ss'): where local midnight does not exist (DST gap, for example
 	// America/Santiago 2026-09-06), startOf('day') is 01:00.

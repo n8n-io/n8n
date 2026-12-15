@@ -499,7 +499,7 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		);
 	});
 
-	it.each(['Not/AZone', 'W. Europe Standard Time', 'system', '+03:00'])(
+	it.each(['Not/AZone', 'W. Europe Standard Time', 'system', '+03:00', '\u221203:00'])(
 		'should reject the time zone %s',
 		(timeZone) => {
 			expect(() => prepareAllDayRange(node, 0, '2026-12-20', '2026-12-24', timeZone)).toThrow(
