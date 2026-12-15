@@ -1,5 +1,7 @@
 import type { DatabaseConfig } from '@n8n/config';
 import type {
+	AnnotationTagEntity,
+	AnnotationTagRepository,
 	ExecutionListRepository,
 	ExecutionRepository,
 	ExecutionSummaries,
@@ -11,6 +13,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 
+import { EngineV2AnnotationService } from '../engine-v2-annotation.service';
 import { EngineV2ExecutionReader } from '../engine-v2-execution-reader.service';
 import { parseExecutionCursor } from '../execution-cursor';
 import { COMPLETED_STATUSES, ExecutionListV1Service } from '../execution-list-v1.service';
@@ -24,7 +27,16 @@ describe('ExecutionListV2Service', () => {
 	const reader = new EngineV2ExecutionReader(dataPlane);
 	// The real v1 service, so the control-plane queries it builds are asserted too.
 	const v1Service = new ExecutionListV1Service(databaseConfig, executions);
-	const service = new ExecutionListV2Service(v1Service, executions, workflows, reader, dataPlane);
+	const tagRepository = mock<AnnotationTagRepository>();
+	const annotations = new EngineV2AnnotationService(dataPlane, tagRepository);
+	const service = new ExecutionListV2Service(
+		v1Service,
+		executions,
+		workflows,
+		reader,
+		dataPlane,
+		annotations,
+	);
 
 	const member = mock<User>({ id: 'member', role: { slug: 'global:member', scopes: [] } });
 	const owner = mock<User>({
@@ -88,6 +100,8 @@ describe('ExecutionListV2Service', () => {
 		workflows.findNamesForExecutionList.mockResolvedValue([{ id: 'wf-a', name: 'Workflow A' }]);
 		executions.findManyByRangeQuery.mockResolvedValue([]);
 		executions.fetchCount.mockResolvedValue(0);
+		dataPlane.findHostMetadata.mockResolvedValue([]);
+		tagRepository.findManyById.mockResolvedValue([]);
 	});
 
 	describe('scope', () => {
@@ -130,8 +144,6 @@ describe('ExecutionListV2Service', () => {
 	describe('control-plane-only filters', () => {
 		const cpOnly: Array<Partial<ExecutionSummaries.RangeQuery>> = [
 			{ metadata: [{ key: 'k', value: 'v', exactMatch: true }] },
-			{ annotationTags: ['tag'] },
-			{ vote: 'up' },
 			{ workflowVersionId: 'version' },
 		];
 
@@ -149,6 +161,56 @@ describe('ExecutionListV2Service', () => {
 
 			expect(result.results.map((r) => r.id)).toEqual(['10']);
 			expect(result.count).toBe(4);
+		});
+	});
+
+	describe('annotations', () => {
+		it('lets the data plane filter by every tag and the vote', async () => {
+			await service.findPageWithCount(query({ annotationTags: ['t1', 't2'], vote: 'up' }));
+
+			expect(dataPlane.searchExecutions).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					metadata: [
+						{ scope: 'host', key: 'tag', value: 't1' },
+						{ scope: 'host', key: 'tag', value: 't2' },
+						{ scope: 'host', key: 'vote', value: 'up' },
+					],
+				}),
+			);
+		});
+
+		it('sends no metadata filter without an annotation filter', async () => {
+			await service.findPageWithCount(query());
+
+			expect(searchRequests()[0]).not.toHaveProperty('metadata');
+		});
+
+		it('adds the annotation of each v2 row', async () => {
+			const now = new Date(time);
+			dataPlane.searchExecutions.mockResolvedValue({
+				items: [v2Item(uuid), v2Item(uuid2)],
+				nextCursor: null,
+				total: 2,
+			});
+			dataPlane.findHostMetadata.mockResolvedValue([
+				{ executionId: uuid, key: 'vote', value: 'up' },
+				{ executionId: uuid, key: 'tag', value: 't1' },
+			]);
+			tagRepository.findManyById.mockResolvedValue([
+				{ id: 't1', name: 'first', createdAt: now, updatedAt: now } as AnnotationTagEntity,
+			]);
+
+			const result = await service.findPageWithCount(query());
+
+			expect(dataPlane.findHostMetadata).toHaveBeenCalledWith(
+				expect.arrayContaining([uuid, uuid2]),
+			);
+			expect(result.results.find((r) => r.id === uuid)?.annotation).toEqual({
+				vote: 'up',
+				tags: [{ id: 't1', name: 'first' }],
+			});
+			// The reader's empty annotation, since the data plane has none for it.
+			expect(result.results.find((r) => r.id === uuid2)?.annotation).toEqual({ tags: [] });
 		});
 	});
 

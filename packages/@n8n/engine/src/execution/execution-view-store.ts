@@ -1,3 +1,4 @@
+import type { MetadataCondition } from './execution-metadata-store';
 import type { StoredWorkflowGraph } from '../graph';
 import type {
 	ExecutionMode,
@@ -36,6 +37,8 @@ export interface ExecutionListItemView {
 /** The filter half of a list query: which executions, with no say in how many or from where. */
 export interface ExecutionListFilter {
 	workflowIds: readonly string[] | 'all';
+	/** Each condition must match a metadata row of the execution. */
+	metadata?: readonly MetadataCondition[];
 	status?: ExecutionStatus[];
 	hostMode?: string;
 	/** Only the sub-executions of this execution. */

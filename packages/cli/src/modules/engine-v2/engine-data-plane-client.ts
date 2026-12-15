@@ -5,11 +5,19 @@ import { Service } from '@n8n/di';
 import type {
 	AuthenticatedCaller,
 	CancelExecutionResponse,
+	CountMetadataValuesRequest,
+	CountMetadataValuesResponse,
+	DeleteMetadataValueRequest,
+	DeleteMetadataValueResponse,
 	EngineErrorResponse,
+	ExecutionMetadataEntry,
 	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
+	MetadataValueCount,
+	ReplaceHostMetadataRequest,
+	ReplaceHostMetadataResponse,
 	ResolveStepRequest,
 	ResolveStepResponse,
 	ResumeLocateRequest,
@@ -18,6 +26,8 @@ import type {
 	StartExecutionResult,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
+	SearchMetadataRequest,
+	SearchMetadataResponse,
 } from '@n8n/engine';
 import { mintIdentityToken, parseApprovalCallback } from '@n8n/engine';
 import { InstanceSettings } from 'n8n-core';
@@ -178,6 +188,61 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
 
 		return response.body as ExecutionSnapshot;
+	}
+
+	async replaceHostMetadata(
+		id: ExecutionIdV2,
+		values: Record<string, string[]>,
+	): Promise<ExecutionMetadataEntry[] | undefined> {
+		const body: ReplaceHostMetadataRequest = { values };
+		const response = await this.http.request<ReplaceHostMetadataResponse | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(id)}/metadata/host`,
+			method: 'PUT',
+			body,
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode === 404) return undefined;
+
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+
+		return (response.body as ReplaceHostMetadataResponse).metadata;
+	}
+
+	async findHostMetadata(ids: ExecutionIdV2[]): Promise<ExecutionMetadataEntry[]> {
+		const body: SearchMetadataRequest = { executionIds: ids, scope: 'host' };
+		const response = await this.post<SearchMetadataResponse>('/metadata/search', body);
+		return response.items;
+	}
+
+	async deleteHostMetadataValue(key: string, value: string): Promise<number> {
+		const body: DeleteMetadataValueRequest = { scope: 'host', key, value };
+		const response = await this.post<DeleteMetadataValueResponse>('/metadata/delete-value', body);
+		return response.executions;
+	}
+
+	async countHostMetadataValues(key: string): Promise<MetadataValueCount[]> {
+		const body: CountMetadataValuesRequest = { scope: 'host', key };
+		const response = await this.post<CountMetadataValuesResponse>('/metadata/count-values', body);
+		return response.counts;
+	}
+
+	/** A `POST` to the executions API that answers 200 with `T` or fails. */
+	private async post<T>(path: string, body: object): Promise<T> {
+		const response = await this.http.request<T | EngineErrorResponse>({
+			url: `/api/workflow-executions${path}`,
+			method: 'POST',
+			body,
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+		return response.body as T;
 	}
 
 	async cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined> {

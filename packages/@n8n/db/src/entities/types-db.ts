@@ -122,6 +122,7 @@ export interface IExecutionResponse extends IExecutionBase {
 	workflowVersionId?: string | null;
 	customData: Record<string, string>;
 	annotation: {
+		vote?: AnnotationVote | null;
 		tags: ITagBase[];
 	};
 	/**

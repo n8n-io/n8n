@@ -24,6 +24,7 @@ import { WorkflowRunner } from '@/workflow-runner';
 import {
 	createExecution,
 	createSuccessfulExecution,
+	createAnnotationTags,
 	createWaitingExecution,
 	getAllExecutions,
 } from './shared/db/executions';
@@ -42,6 +43,50 @@ const testServer = setupTestServer({ endpointGroups: ['executions'] });
 let owner: User;
 let member: User;
 
+const dataPlaneMocks = {
+	startExecution: vi.fn(),
+	getExecution: vi.fn(),
+	getExecutionProgress: vi.fn(),
+};
+
+/** The host metadata the data plane holds, by execution id. */
+const hostMetadata = new Map<string, Map<string, string[]>>();
+
+const replaceHostMetadata = vi.fn(async (id: string, values: Record<string, string[]>) => {
+	const current = hostMetadata.get(id) ?? new Map<string, string[]>();
+	for (const [key, list] of Object.entries(values)) current.set(key, list);
+	hostMetadata.set(id, current);
+	return [...current].flatMap(([key, list]) =>
+		list.map((value) => ({ executionId: id, key, value })),
+	);
+});
+
+const findHostMetadata = vi.fn(async (ids: string[]) =>
+	ids.flatMap((id) =>
+		[...(hostMetadata.get(id) ?? [])].flatMap(([key, list]) =>
+			list.map((value) => ({ executionId: id, key, value })),
+		),
+	),
+);
+
+beforeAll(() => {
+	Container.get(EngineDataPlaneProxyService).registerProvider({
+		startExecution: dataPlaneMocks.startExecution,
+		getExecution: dataPlaneMocks.getExecution,
+		getExecutionProgress: dataPlaneMocks.getExecutionProgress,
+		searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
+		findLatestExecution: vi.fn(),
+		cancelExecution: vi.fn(),
+		locateResume: vi.fn(),
+		resolveStep: vi.fn(),
+		readApprovalCallback: vi.fn(),
+		replaceHostMetadata,
+		findHostMetadata,
+		deleteHostMetadataValue: vi.fn(),
+		countHostMetadataValues: vi.fn().mockResolvedValue([]),
+	});
+});
+
 const saveExecution = async ({ belongingTo }: { belongingTo: User }) => {
 	const workflow = await createWorkflow({}, belongingTo);
 	return await createSuccessfulExecution(workflow);
@@ -54,6 +99,10 @@ const saveWaitingExecution = async ({ belongingTo }: { belongingTo: User }) => {
 
 beforeEach(async () => {
 	await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow']);
+	dataPlaneMocks.getExecution.mockReset();
+	dataPlaneMocks.getExecutionProgress.mockReset();
+	hostMetadata.clear();
+	replaceHostMetadata.mockClear();
 	testServer.license.reset();
 	owner = await createOwner();
 	member = await createMember();
@@ -362,28 +411,7 @@ describe('GET /executions/:id', () => {
 
 	describe('engine v2 executions', () => {
 		const V2_EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
-		const startExecution = vi.fn();
-		const getExecution = vi.fn();
-		const getExecutionProgress = vi.fn();
-
-		beforeAll(() => {
-			Container.get(EngineDataPlaneProxyService).registerProvider({
-				startExecution,
-				getExecution,
-				getExecutionProgress,
-				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
-				findLatestExecution: vi.fn(),
-				cancelExecution: vi.fn(),
-				locateResume: vi.fn(),
-				resolveStep: vi.fn(),
-				readApprovalCallback: vi.fn(),
-			});
-		});
-
-		beforeEach(() => {
-			getExecution.mockReset();
-			getExecutionProgress.mockReset();
-		});
+		const { getExecution, getExecutionProgress } = dataPlaneMocks;
 
 		/** The workflow as the data plane stored it when the run started. */
 		const ranWorkflow = (workflowId: string) => ({
@@ -632,14 +660,113 @@ describe('PATCH /executions/:id', () => {
 			.expect(400);
 	});
 
-	test('reports annotating an engine v2 execution as not implemented', async () => {
+	test('reports an engine v2 execution as not found when absent from the data plane', async () => {
 		await createWorkflow({}, owner);
+		dataPlaneMocks.getExecution.mockResolvedValue(undefined);
 
 		await testServer
 			.authAgentFor(owner)
 			.patch('/executions/01a038ae-c4a8-7799-8a3e-e3c2ca055cfa')
 			.send({ vote: 'up' })
-			.expect(501);
+			.expect(404);
+	});
+
+	describe('engine v2 execution', () => {
+		const v2ExecutionId = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
+
+		const snapshot = (workflowId: string, workflowName: string): ExecutionSnapshot => ({
+			id: v2ExecutionId,
+			workflowId,
+			status: 'completed',
+			mode: 'manual',
+			hostMode: 'manual',
+			graph: { nodes: [], edges: [], seeded: [] },
+			workflow: {
+				id: workflowId,
+				name: workflowName,
+				nodes: [],
+				connections: {},
+				settings: {},
+				nodeGroups: [],
+			},
+			parent: null,
+			errorSource: null,
+			createdAt: '2026-08-25T10:00:00.000Z',
+			updatedAt: '2026-08-25T10:00:05.000Z',
+			finishedAt: '2026-08-25T10:00:05.000Z',
+		});
+
+		test('stores the vote and the tags in the data plane, and reads them back', async () => {
+			const workflow = await createWorkflow({}, owner);
+			const [tag] = await createAnnotationTags(['reviewed']);
+			dataPlaneMocks.getExecution.mockResolvedValue(snapshot(workflow.id, workflow.name));
+
+			await testServer
+				.authAgentFor(owner)
+				.patch(`/executions/${v2ExecutionId}`)
+				.send({ vote: 'up', tags: [tag.id] })
+				.expect(200);
+
+			expect(replaceHostMetadata).toHaveBeenCalledWith(v2ExecutionId, {
+				vote: ['up'],
+				tag: [tag.id],
+			});
+			const getResponse = await testServer
+				.authAgentFor(owner)
+				.get(`/executions/${v2ExecutionId}`)
+				.expect(200);
+			expect(getResponse.body.data.annotation).toEqual({
+				vote: 'up',
+				tags: [{ id: tag.id, name: 'reviewed' }],
+			});
+		});
+
+		test('keeps the tags when only the vote changes, and clears the vote with null', async () => {
+			const workflow = await createWorkflow({}, owner);
+			const [tag] = await createAnnotationTags(['kept']);
+			dataPlaneMocks.getExecution.mockResolvedValue(snapshot(workflow.id, workflow.name));
+			const patch = async (body: object) =>
+				await testServer
+					.authAgentFor(owner)
+					.patch(`/executions/${v2ExecutionId}`)
+					.send(body)
+					.expect(200);
+
+			await patch({ vote: 'up', tags: [tag.id] });
+			const response = await patch({ vote: null });
+
+			expect(replaceHostMetadata).toHaveBeenLastCalledWith(v2ExecutionId, { vote: [] });
+			expect(response.body.data.annotation).toEqual({
+				vote: null,
+				tags: [{ id: tag.id, name: 'kept' }],
+			});
+		});
+
+		test('refuses a tag that does not exist, and writes nothing', async () => {
+			const workflow = await createWorkflow({}, owner);
+			dataPlaneMocks.getExecution.mockResolvedValue(snapshot(workflow.id, workflow.name));
+
+			await testServer
+				.authAgentFor(owner)
+				.patch(`/executions/${v2ExecutionId}`)
+				.send({ tags: ['no-such-tag'] })
+				.expect(404);
+
+			expect(replaceHostMetadata).not.toHaveBeenCalled();
+		});
+
+		test('does not annotate an execution of a workflow the user cannot read', async () => {
+			const workflow = await createWorkflow({}, owner);
+			dataPlaneMocks.getExecution.mockResolvedValue(snapshot(workflow.id, workflow.name));
+
+			await testServer
+				.authAgentFor(member)
+				.patch(`/executions/${v2ExecutionId}`)
+				.send({ vote: 'up' })
+				.expect(404);
+
+			expect(replaceHostMetadata).not.toHaveBeenCalled();
+		});
 	});
 
 	test('reports an engine v2 execution as not found when no workflow is accessible', async () => {

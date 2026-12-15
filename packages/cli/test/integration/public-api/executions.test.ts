@@ -1543,6 +1543,28 @@ describe('GET /executions/:id/tags', () => {
 
 		expect(response.statusCode).toBe(404);
 	});
+
+	test('should accept a UUIDv7 execution ID', async () => {
+		const v2ExecutionId = '0195a3f0-1234-7abc-8def-0123456789ab';
+		await createWorkflow({}, owner);
+		const tagDate = new Date('2026-01-01T00:00:00.000Z');
+		const getTagsSpy = vi
+			.spyOn(Container.get(ExecutionService), 'getExecutionTags')
+			.mockResolvedValueOnce([
+				{ id: 'tag-1', name: 'v2-tag', createdAt: tagDate, updatedAt: tagDate },
+			]);
+
+		try {
+			const response = await authOwnerAgent.get(`/executions/${v2ExecutionId}/tags`);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toHaveLength(1);
+			expect(response.body[0]).toMatchObject({ id: 'tag-1', name: 'v2-tag' });
+			expect(getTagsSpy).toHaveBeenCalledWith(v2ExecutionId, expect.any(Array));
+		} finally {
+			getTagsSpy.mockRestore();
+		}
+	});
 });
 
 describe('PUT /executions/:id/tags', () => {
@@ -1653,6 +1675,30 @@ describe('PUT /executions/:id/tags', () => {
 		const response = await authUser1Agent.put(`/executions/${execution.id}/tags`).send([]);
 
 		expect(response.statusCode).toBe(404);
+	});
+
+	test('should accept a UUIDv7 execution ID', async () => {
+		const v2ExecutionId = '0195a3f0-1234-7abc-8def-0123456789ab';
+		await createWorkflow({}, owner);
+		const tagDate = new Date('2026-01-01T00:00:00.000Z');
+		const updateTagsSpy = vi
+			.spyOn(Container.get(ExecutionService), 'updateExecutionTags')
+			.mockResolvedValueOnce([
+				{ id: 'tag-1', name: 'v2-tag', createdAt: tagDate, updatedAt: tagDate },
+			]);
+
+		try {
+			const response = await authOwnerAgent
+				.put(`/executions/${v2ExecutionId}/tags`)
+				.send([{ id: 'tag-1' }]);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toHaveLength(1);
+			expect(response.body[0]).toMatchObject({ id: 'tag-1', name: 'v2-tag' });
+			expect(updateTagsSpy).toHaveBeenCalledWith(v2ExecutionId, ['tag-1'], expect.any(Array));
+		} finally {
+			updateTagsSpy.mockRestore();
+		}
 	});
 
 	test('GET should return tags after PUT', async () => {

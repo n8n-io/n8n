@@ -1,9 +1,11 @@
 import { Service } from '@n8n/di';
 import type {
+	ExecutionMetadataEntry,
 	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
+	MetadataValueCount,
 	ResolveStepRequest,
 	ResolveStepResponse,
 	ResumeLocateRequest,
@@ -96,6 +98,28 @@ export interface EngineDataPlaneProvider {
 	cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined>;
 
 	/**
+	 * Replaces all host metadata values of each named key. Keys that `values`
+	 * does not name keep their values. The data plane keeps the execution out of
+	 * pruning while it has host metadata.
+	 *
+	 * @returns all host metadata of the execution after the write, or `undefined`
+	 * when the data plane holds no execution under that id.
+	 */
+	replaceHostMetadata(
+		id: ExecutionIdV2,
+		values: Record<string, string[]>,
+	): Promise<ExecutionMetadataEntry[] | undefined>;
+
+	/** The host metadata of the given executions. */
+	findHostMetadata(ids: ExecutionIdV2[]): Promise<ExecutionMetadataEntry[]>;
+
+	/** Removes one host value from every execution. Returns the number of executions that had it. */
+	deleteHostMetadataValue(key: string, value: string): Promise<number>;
+
+	/** For each value of a host key, the number of executions that have it. */
+	countHostMetadataValues(key: string): Promise<MetadataValueCount[]>;
+
+	/**
 	 * Phase one of a resume request: the execution's snapshot with its steps,
 	 * and the one step that accepts the request, or `null` when none does. The
 	 * data plane verifies the token; this plane forwards it unread.
@@ -177,6 +201,37 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		if (!this.provider) return undefined;
 
 		return await this.provider.cancelExecution(id);
+	}
+
+	/** As `getExecution`: no provider, no v2 execution to annotate. */
+	async replaceHostMetadata(
+		id: ExecutionIdV2,
+		values: Record<string, string[]>,
+	): Promise<ExecutionMetadataEntry[] | undefined> {
+		if (!this.provider) return undefined;
+
+		return await this.provider.replaceHostMetadata(id, values);
+	}
+
+	/** No provider, no v2 execution with metadata. */
+	async findHostMetadata(ids: ExecutionIdV2[]): Promise<ExecutionMetadataEntry[]> {
+		if (!this.provider || ids.length === 0) return [];
+
+		return await this.provider.findHostMetadata(ids);
+	}
+
+	/** No provider, no v2 execution with metadata. */
+	async deleteHostMetadataValue(key: string, value: string): Promise<number> {
+		if (!this.provider) return 0;
+
+		return await this.provider.deleteHostMetadataValue(key, value);
+	}
+
+	/** No provider, no v2 execution with metadata. */
+	async countHostMetadataValues(key: string): Promise<MetadataValueCount[]> {
+		if (!this.provider) return [];
+
+		return await this.provider.countHostMetadataValues(key);
 	}
 
 	/** As `getExecution`: no provider, no v2 execution that could wait. */

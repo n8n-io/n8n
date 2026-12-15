@@ -15,6 +15,14 @@ export type {
 	ResumeTargetResponse,
 } from './api.types';
 export type {
+	CountMetadataValuesRequest,
+	CountMetadataValuesResponse,
+	DeleteMetadataValueRequest,
+	DeleteMetadataValueResponse,
+	ReplaceHostMetadataRequest,
+	ReplaceHostMetadataResponse,
+	SearchMetadataRequest,
+	SearchMetadataResponse,
 	FindLatestExecutionRequest,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,

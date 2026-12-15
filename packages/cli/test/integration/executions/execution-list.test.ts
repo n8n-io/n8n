@@ -46,6 +46,8 @@ beforeEach(async () => {
 	server.license.reset();
 	provider.searchExecutions.mockReset();
 	provider.searchExecutions.mockResolvedValue({ items: [], nextCursor: null, total: 0 });
+	provider.findHostMetadata.mockReset();
+	provider.findHostMetadata.mockResolvedValue([]);
 	Container.get(EngineDataPlaneProxyService).registerProvider(provider);
 });
 

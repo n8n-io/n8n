@@ -186,6 +186,7 @@ export {
 	credentialTypePolicyScopeIdParamSchema,
 	dataTableIdParamSchema,
 	executionIdParamSchema,
+	executionTagsExecutionIdParamSchema,
 	executionLimitPolicyIdParamSchema,
 	executionLimitPolicyScopeParamSchema,
 	type ExecutionLimitPolicyAssignableScope,

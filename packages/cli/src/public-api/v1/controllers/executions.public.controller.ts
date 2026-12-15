@@ -4,6 +4,7 @@ import {
 	ExecutionPublicDto,
 	ExecutionTagsPublicDto,
 	executionIdParamSchema,
+	executionTagsExecutionIdParamSchema,
 	GetExecutionQueryDto,
 	ListExecutionsQueryDto,
 	MAX_ITEMS_PER_PAGE,
@@ -261,7 +262,7 @@ export class ExecutionsPublicController {
 	async getExecutionTags(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Param('executionId', executionIdParamSchema) executionId: string,
+		@Param('executionId', executionTagsExecutionIdParamSchema) executionId: string,
 	): Promise<ExecutionTagsPublicDto> {
 		const sharedWorkflowsIds = await this.workflowSharingService.getSharedWorkflowIdsForScopes(
 			req.user,
@@ -287,7 +288,7 @@ export class ExecutionsPublicController {
 	async updateExecutionTags(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Param('executionId', executionIdParamSchema) executionId: string,
+		@Param('executionId', executionTagsExecutionIdParamSchema) executionId: string,
 		@Body body: TagIdsPublicDto,
 	): Promise<ExecutionTagsPublicDto> {
 		const sharedWorkflowsIds = await this.workflowSharingService.getSharedWorkflowIdsForScopes(

@@ -18,6 +18,7 @@ import type {
 	StepDetail,
 } from '../api.types';
 import { fail } from '../error-response';
+import { metadataConditionSchema } from './execution-metadata.handlers';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
 
@@ -42,6 +43,8 @@ const ExecutionStatusSchema = z.enum([
 /** Which executions a search matches. The search body adds the paging. */
 const ExecutionFilterShape = {
 	workflowIds: z.union([z.literal('all'), z.array(z.string().min(1)).min(1).max(10_000)]),
+	/** Each condition must match. One EXISTS each, so the list stays short. */
+	metadata: z.array(metadataConditionSchema).min(1).max(20).optional(),
 	status: z.array(ExecutionStatusSchema).min(1).optional(),
 	hostMode: z.string().min(1).max(32).optional(),
 	/** Only the executions this one started. */

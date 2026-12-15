@@ -62,6 +62,18 @@ export type {
 	StepView,
 } from './execution-view-store';
 export { StepNotFoundError } from './step-store';
+export {
+	MAX_METADATA_KEY_LENGTH,
+	MAX_METADATA_VALUE_LENGTH,
+	METADATA_SCOPES,
+} from './execution-metadata-store';
+export type {
+	ExecutionMetadataEntry,
+	ExecutionMetadataStore,
+	MetadataCondition,
+	MetadataScope,
+	MetadataValueCount,
+} from './execution-metadata-store';
 export { announceStepFailed } from './step-events';
 export { validateStepContext } from './validate-step-context';
 export type {

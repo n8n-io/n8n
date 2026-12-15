@@ -75,6 +75,7 @@ import { WaitTracker } from '@/wait-tracker';
 import { WorkflowRunner } from '@/workflow-runner';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
+import { EngineV2AnnotationService } from './engine-v2-annotation.service';
 import { EngineV2ExecutionReader } from './engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from './execution-data/missing-execution-data.error';
 import { isExecutionIdV2, type ExecutionIdV2 } from './execution-id';
@@ -151,6 +152,7 @@ export class ExecutionService {
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
 		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly engineV2Annotations: EngineV2AnnotationService,
 	) {}
 
 	/**
@@ -902,6 +904,11 @@ export class ExecutionService {
 		updateData: ExecutionRequest.ExecutionUpdatePayload,
 		sharedWorkflowIds: string[],
 	) {
+		if (isExecutionIdV2(executionId)) {
+			await this.annotateV2(executionId, updateData, sharedWorkflowIds);
+			return;
+		}
+
 		// Check if user can access the execution
 		const execution = await this.executionRepository.findIfAccessible(
 			executionId,
@@ -938,7 +945,7 @@ export class ExecutionService {
 	/**
 	 * Load an execution from engine v1 or v2, based on the shape of the id.
 	 * Returns `undefined` if the execution does not belong to one of `workflowIds`.
-	 * A v2 execution has no annotations, retries or `waitTill`.
+	 * A v2 execution has no retries or `waitTill`.
 	 */
 	async findOneAcrossEngines(
 		executionId: string,
@@ -950,9 +957,18 @@ export class ExecutionService {
 		} = {},
 	): Promise<IExecutionResponse | IExecutionBase | undefined> {
 		if (isExecutionIdV2(executionId)) {
-			// The data plane stores no annotation and caps no data size, so it
-			// reads only `includeData` off the options.
-			return await this.engineV2ExecutionReader.findOne(executionId, workflowIds, options);
+			// The data plane caps no data size, so the reader reads only
+			// `includeData` off the options.
+			const execution = await this.engineV2ExecutionReader.findOne(
+				executionId,
+				workflowIds,
+				options,
+			);
+			if (execution && 'annotation' in execution && options.includeAnnotation !== false) {
+				const { vote, tags } = await this.engineV2Annotations.findOne(executionId);
+				execution.annotation = { vote, tags: tags.map(({ id, name }) => ({ id, name })) };
+			}
+			return execution;
 		}
 
 		return await this.executionPersistence.findOneInWorkflows(executionId, workflowIds, options);
@@ -1054,6 +1070,11 @@ export class ExecutionService {
 	}
 
 	async getExecutionTags(executionId: string, sharedWorkflowIds: string[]) {
+		if (isExecutionIdV2(executionId)) {
+			await this.assertV2ExecutionAccessible(executionId, sharedWorkflowIds, 'Not Found');
+			return (await this.engineV2Annotations.findOne(executionId)).tags;
+		}
+
 		const execution = await this.findOneInWorkflows(executionId, sharedWorkflowIds, {
 			includeData: false,
 			includeAnnotation: false,
@@ -1077,6 +1098,13 @@ export class ExecutionService {
 	}
 
 	async updateExecutionTags(executionId: string, tagIds: string[], sharedWorkflowIds: string[]) {
+		if (isExecutionIdV2(executionId)) {
+			await this.assertV2ExecutionAccessible(executionId, sharedWorkflowIds, 'Not Found');
+			const annotation = await this.engineV2Annotations.update(executionId, { tags: tagIds });
+			if (!annotation) throw new NotFoundError('Not Found');
+			return annotation.tags;
+		}
+
 		const execution = await this.findOneInWorkflows(executionId, sharedWorkflowIds, {
 			includeData: false,
 			includeAnnotation: false,
@@ -1114,6 +1142,41 @@ export class ExecutionService {
 			createdAt,
 			updatedAt,
 		}));
+	}
+
+	/**
+	 * The data plane stores the annotation next to the execution, and keeps an
+	 * annotated execution out of pruning in the same write.
+	 */
+	private async annotateV2(
+		executionId: ExecutionIdV2,
+		updateData: ExecutionRequest.ExecutionUpdatePayload,
+		sharedWorkflowIds: string[],
+	) {
+		await this.assertV2ExecutionAccessible(executionId, sharedWorkflowIds, 'Execution not found');
+
+		const annotation = await this.engineV2Annotations.update(executionId, {
+			vote: updateData.vote,
+			tags: updateData.tags,
+		});
+		// Pruned between the read and the write.
+		if (!annotation) throw new NotFoundError('Execution not found');
+	}
+
+	private async assertV2ExecutionAccessible(
+		executionId: ExecutionIdV2,
+		sharedWorkflowIds: string[],
+		notFoundMessage: string,
+	) {
+		const execution = await this.engineV2ExecutionReader.findOne(executionId, sharedWorkflowIds, {
+			includeData: false,
+		});
+		if (!execution) {
+			this.logger.info('Attempt to read execution was blocked due to insufficient permissions', {
+				executionId,
+			});
+			throw new NotFoundError(notFoundMessage);
+		}
 	}
 
 	async getExecutedVersions(

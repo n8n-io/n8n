@@ -3,6 +3,12 @@ import { Router, type Router as RouterType } from 'express';
 import { z } from 'zod/v3';
 
 import {
+	createCountMetadataValuesHandler,
+	createDeleteMetadataValueHandler,
+	createReplaceHostMetadataHandler,
+	createSearchMetadataHandler,
+} from './execution-metadata.handlers';
+import {
 	createCancelExecutionHandler,
 	createFindLatestExecutionHandler,
 	createGetExecutionHandler,
@@ -59,6 +65,9 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 	const router = Router();
 	router.post('/search', createSearchExecutionsHandler(deps.executionQuery));
 	router.post('/search/latest', createFindLatestExecutionHandler(deps.executionQuery));
+	router.post('/metadata/search', createSearchMetadataHandler(deps.executionMetadata));
+	router.post('/metadata/delete-value', createDeleteMetadataValueHandler(deps.executionMetadata));
+	router.post('/metadata/count-values', createCountMetadataValuesHandler(deps.executionMetadata));
 
 	router.post('/', async (req, res) => {
 		const parsed = StartExecutionBody.safeParse(req.body);
@@ -90,6 +99,7 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
 	router.get('/:id/progress', createGetExecutionProgressHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
+	router.put('/:id/metadata/host', createReplaceHostMetadataHandler(deps.executionMetadata));
 
 	return router;
 }

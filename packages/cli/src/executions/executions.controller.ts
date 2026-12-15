@@ -182,11 +182,6 @@ export class ExecutionsController {
 		// Fail fast if no workflows are accessible
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
-		// The data plane stores no annotations.
-		if (isExecutionIdV2(req.params.id)) {
-			throw new NotImplementedError('Annotating engine v2 executions is not supported yet');
-		}
-
 		const { body: payload } = req;
 		const validatedPayload = validateExecutionUpdatePayload(payload);
 

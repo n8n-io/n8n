@@ -435,7 +435,9 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 				)`,
 			)
 			// The error execution has not started yet, and its start reads this row.
-			.andWhere('execution.error_workflow_due_at IS NULL');
+			.andWhere('execution.error_workflow_due_at IS NULL')
+			// The host keeps it, for example because a person annotated it.
+			.andWhere('execution.exclude_from_pruning = false');
 		if (after) {
 			qb.andWhere('(execution.finished_at, execution.id) > (:afterFinishedAt, :afterId)', {
 				afterFinishedAt: after.finishedAt,
@@ -458,6 +460,8 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 			.addSelect('execution.finished_at', 'finishedAt')
 			// Only an ended execution has a finish time.
 			.where('execution.finished_at IS NOT NULL')
+			// A kept execution does not use up the count of the others.
+			.andWhere('execution.exclude_from_pruning = false')
 			.orderBy('execution.finished_at', 'DESC')
 			.addOrderBy('execution.id', 'DESC')
 			.offset(maxCount)
@@ -470,6 +474,8 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		const result = await this.repo.delete({
 			id: In(ids),
 			status: In([...ENDED_EXECUTION_STATUSES]),
+			// Checked again at delete time: a host write can set it after the read.
+			excludeFromPruning: false,
 		});
 		return result.affected ?? 0;
 	}

@@ -12,7 +12,7 @@ import {
 	type StepStatus,
 } from '../../execution/execution.types';
 import { RetentionSweeper } from '../../retention/retention-sweeper';
-import { createStores } from '../create-stores';
+import { createMetadataStore, createStores } from '../create-stores';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
 import { generateId } from '../generate-id';
@@ -453,6 +453,63 @@ describe('execution retention (integration)', () => {
 			]);
 
 			expect(deleted.sort()).toEqual([0, 1]);
+		});
+	});
+
+	describe('an execution with exclude_from_pruning', () => {
+		async function keep(id: string) {
+			await dataSource.query(
+				'UPDATE workflow_execution SET exclude_from_pruning = true WHERE id = $1',
+				[id],
+			);
+		}
+
+		it('is not selected, and not deleted', async () => {
+			const kept = await addExecution();
+			const pruned = await addExecution();
+			await keep(kept);
+
+			expect(await prunableIds()).toEqual([pruned]);
+			expect(await store.deleteEndedExecutions([kept, pruned])).toBe(1);
+			expect(await countRows('workflow_execution', 'id', [kept])).toBe(1);
+		});
+
+		it('does not count toward the newest maxCount', async () => {
+			const oldest = await addExecution({ finishedAt: secondsAgo(4) });
+			await addExecution({ finishedAt: secondsAgo(3) });
+			const kept = await addExecution({ finishedAt: secondsAgo(2) });
+			await addExecution({ finishedAt: secondsAgo(1) });
+			await keep(kept);
+
+			expect(await prunableIds(2)).toEqual([oldest]);
+		});
+
+		it('is not deleted when a host write keeps it after the read', async () => {
+			const id = await addExecution();
+			const [candidate] = await prunableIds();
+			expect(candidate).toBe(id);
+
+			await createMetadataStore(dataSource).replaceHostMetadata(id, { vote: ['up'] });
+
+			expect(await store.deleteEndedExecutions([id])).toBe(0);
+		});
+
+		it('is deleted with its runtime metadata once the host releases it', async () => {
+			const id = await addExecution();
+			const metadata = createMetadataStore(dataSource);
+			await metadata.replaceHostMetadata(id, { tag: ['t1'] });
+			await dataSource.query(
+				`INSERT INTO workflow_execution_metadata (execution_id, scope, key, value)
+				 VALUES ($1, 'runtime', 'orderId', 'A-1')`,
+				[id],
+			);
+			expect(await store.deleteEndedExecutions([id])).toBe(0);
+
+			await metadata.replaceHostMetadata(id, { tag: [] });
+
+			// Runtime metadata alone never keeps an execution.
+			expect(await store.deleteEndedExecutions([id])).toBe(1);
+			expect(await countRows('workflow_execution_metadata', 'execution_id', [id])).toBe(0);
 		});
 	});
 });

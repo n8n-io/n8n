@@ -99,6 +99,10 @@ beforeAll(async () => {
 		locateResume: vi.fn(),
 		resolveStep: vi.fn(),
 		readApprovalCallback: vi.fn(),
+		replaceHostMetadata: vi.fn(),
+		findHostMetadata: vi.fn().mockResolvedValue([]),
+		deleteHostMetadataValue: vi.fn(),
+		countHostMetadataValues: vi.fn().mockResolvedValue([]),
 	});
 });
 

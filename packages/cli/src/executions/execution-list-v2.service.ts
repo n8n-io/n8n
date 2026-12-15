@@ -8,6 +8,7 @@ import assert from 'node:assert';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 
+import { EngineV2AnnotationService } from './engine-v2-annotation.service';
 import {
 	EngineV2ExecutionReader,
 	type EngineV2SearchQuery,
@@ -43,6 +44,7 @@ export class ExecutionListV2Service {
 		private readonly executionListRepository: ExecutionListRepository,
 		private readonly reader: EngineV2ExecutionReader,
 		private readonly dataPlane: EngineDataPlaneProxyService,
+		private readonly annotations: EngineV2AnnotationService,
 	) {}
 
 	async findPageWithCount(
@@ -52,7 +54,10 @@ export class ExecutionListV2Service {
 		const ctx = await this.buildCtx(query, cursor);
 
 		const result = await this.findPageMerged(ctx);
-		await this.resolveWorkflowNames(result.results);
+		await Promise.all([
+			this.resolveWorkflowNames(result.results),
+			this.resolveAnnotations(result.results),
+		]);
 
 		return result;
 	}
@@ -75,7 +80,7 @@ export class ExecutionListV2Service {
 		]);
 
 		const results = currentMerged.concat(completedMerged.results);
-		await this.resolveWorkflowNames(results);
+		await Promise.all([this.resolveWorkflowNames(results), this.resolveAnnotations(results)]);
 
 		return {
 			results,
@@ -120,18 +125,13 @@ export class ExecutionListV2Service {
 	 * Which workflows the data plane may be searched for, or `null` to keep it out
 	 * of this request.
 	 *
-	 * The data plane search has no equivalent for a metadata, annotation, vote, or
+	 * The data plane search has no equivalent for a custom data or
 	 * workflow-version filter, so a query using one is answered from the control
 	 * plane alone. That silently drops every engine v2 execution from the result.
+	 * The data plane filters annotation tags and votes itself.
 	 */
 	async resolveV2Scope(query: ExecutionSummaries.RangeQuery): Promise<V2Scope | null> {
-		if (
-			query.metadata?.length ||
-			query.annotationTags?.length ||
-			query.vote ||
-			query.workflowVersionId !== undefined
-		)
-			return null;
+		if (query.metadata?.length || query.workflowVersionId !== undefined) return null;
 
 		const user = query.user;
 		assert(user);
@@ -189,6 +189,7 @@ export class ExecutionListV2Service {
 	): EngineV2SearchQuery {
 		return {
 			status: query.status,
+			metadata: this.annotations.toMetadataConditions(query),
 			mode: query.mode,
 			startedAfter: query.startedAfter,
 			startedBefore: query.startedBefore,
@@ -210,6 +211,23 @@ export class ExecutionListV2Service {
 		const namesById = new Map(workflowNames.map((workflow) => [workflow.id, workflow.name]));
 
 		for (const item of v2Results) item.workflowName = namesById.get(item.workflowId);
+	}
+
+	/** Assigns `annotation` on every v2 result that has one, in place. */
+	private async resolveAnnotations(results: ExecutionSummary[]): Promise<void> {
+		const v2Ids = results.map((item) => item.id).filter(isExecutionIdV2);
+		if (!v2Ids.length) return;
+
+		const annotationsById = await this.annotations.findMany(v2Ids);
+		for (const item of results) {
+			const annotation = annotationsById.get(item.id);
+			if (annotation) {
+				item.annotation = {
+					vote: annotation.vote,
+					tags: annotation.tags.map(({ id, name }) => ({ id, name })),
+				};
+			}
+		}
 	}
 
 	private async findCurrentExecutionsV1(ctx: ExecutionListCtx) {

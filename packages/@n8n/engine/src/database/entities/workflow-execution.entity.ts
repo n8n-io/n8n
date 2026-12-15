@@ -114,6 +114,13 @@ export class WorkflowExecution {
 	@Column({ name: 'stale_after', type: 'timestamptz', precision: 3, nullable: true })
 	staleAfter!: Date | null;
 
+	/**
+	 * Keeps the execution out of automatic pruning. The metadata store sets it
+	 * in the same transaction that writes host metadata.
+	 */
+	@Column('boolean', { name: 'exclude_from_pruning', default: false })
+	excludeFromPruning!: boolean;
+
 	@CreateDateColumn({ name: 'created_at', type: 'timestamptz', precision: 3 })
 	createdAt!: Date;
 
