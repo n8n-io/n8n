@@ -29,6 +29,7 @@ const elementAttrs = computed(() =>
 
 <template>
 	<div :class="$style.row">
+		<!-- Raw element: N8nButton does not fit a full-width, multi-column list row with an end slot -->
 		<component
 			:is="props.as"
 			:class="[
