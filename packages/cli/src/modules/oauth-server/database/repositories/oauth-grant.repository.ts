@@ -21,11 +21,11 @@ export class OAuthGrantRepository {
 		this.table = new OAuthGrantTable(dataSource, transactionRunner);
 	}
 
-	async deleteGrantsForDisabledUsers(ctx: OperationContext): Promise<void> {
+	async deleteGrantsForDisabledUsers(): Promise<void> {
 		const batchSize = 100;
 		let afterId: string | undefined;
 		while (true) {
-			const ids = await this.table.runInTransaction(ctx, async (manager) => {
+			const ids = await this.table.runInTransaction({}, async (manager) => {
 				// Keep locks within one batch and serialize reactivation with cleanup of all four tables.
 				const users = await manager.find(User, {
 					where: { disabled: true, ...(afterId ? { id: MoreThan(afterId) } : {}) },

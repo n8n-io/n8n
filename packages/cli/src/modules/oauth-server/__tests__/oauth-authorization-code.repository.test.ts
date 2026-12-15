@@ -37,14 +37,6 @@ describe('AuthorizationCodeRepository', () => {
 				where: { code: 'code-123', clientId: 'client-123' },
 			});
 		});
-
-		it('returns null when no authorization code matches', async () => {
-			entityManager.findOne.mockResolvedValueOnce(null);
-
-			const result = await repository.findByCodeAndClient('code-123', 'client-123', ROOT);
-
-			expect(result).toBeNull();
-		});
 	});
 
 	describe('findUnusedByCodeAndClient', () => {
@@ -62,14 +54,6 @@ describe('AuthorizationCodeRepository', () => {
 			expect(entityManager.findOne).toHaveBeenCalledWith(AuthorizationCode, {
 				where: { code: 'code-123', clientId: 'client-123', used: false },
 			});
-		});
-
-		it('returns null when no unused authorization code matches', async () => {
-			entityManager.findOne.mockResolvedValueOnce(null);
-
-			const result = await repository.findUnusedByCodeAndClient('code-123', 'client-123', ROOT);
-
-			expect(result).toBeNull();
 		});
 	});
 

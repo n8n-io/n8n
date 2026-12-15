@@ -78,7 +78,7 @@ beforeAll(async () => {
 	await testDb.init();
 	dataSource = Container.get(DataSource);
 	grants = Container.get(OAuthGrantRepository);
-	await grants.deleteGrantsForDisabledUsers({});
+	await grants.deleteGrantsForDisabledUsers();
 	if (dataSource.options.type === 'postgres') {
 		peer = await new DataSource({
 			...dataSource.options,
@@ -319,7 +319,7 @@ it('deactivates LDAP users when the OAuth module is inactive', async () => {
 
 it('clears pre-existing disabled-user grants when the module initializes', async () => {
 	await dataSource.manager.update(User, { id: person.id }, { disabled: true });
-	await grants.deleteGrantsForDisabledUsers({});
+	await grants.deleteGrantsForDisabledUsers();
 	await expectGrantCounts(person.id, 0);
 	await expectGrantCounts(otherUser.id, 1);
 });
@@ -329,7 +329,7 @@ it('clears disabled-user grants across batches while keeping active-user grants'
 	for (const disabledUser of disabledUsers) await seedGrant(disabledUser.id);
 	const transactions = vi.spyOn(Container.get(TransactionRunner), 'run');
 
-	await grants.deleteGrantsForDisabledUsers({});
+	await grants.deleteGrantsForDisabledUsers();
 
 	expect(transactions.mock.calls.length).toBeGreaterThanOrEqual(2);
 	for (const entity of grantEntities) {

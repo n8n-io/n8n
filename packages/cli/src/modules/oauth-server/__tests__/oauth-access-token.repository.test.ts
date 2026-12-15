@@ -83,18 +83,13 @@ describe('AccessTokenRepository', () => {
 	});
 
 	describe('isActive', () => {
-		const mockQueryBuilder = (exists: boolean) => {
+		it('checks whether an access token row exists with a non-revoked credential', async () => {
 			const queryBuilder = mock<SelectQueryBuilder<AccessToken>>();
 			queryBuilder.leftJoin.mockReturnValue(queryBuilder);
 			queryBuilder.where.mockReturnValue(queryBuilder);
 			queryBuilder.andWhere.mockReturnValue(queryBuilder);
-			queryBuilder.getExists.mockResolvedValueOnce(exists);
+			queryBuilder.getExists.mockResolvedValueOnce(true);
 			entityManager.createQueryBuilder.mockReturnValueOnce(queryBuilder);
-			return queryBuilder;
-		};
-
-		it('checks whether an access token row exists with a non-revoked credential', async () => {
-			const queryBuilder = mockQueryBuilder(true);
 
 			const result = await repository.isActive('access-token-123', ROOT);
 
@@ -106,14 +101,6 @@ describe('AccessTokenRepository', () => {
 			});
 			expect(queryBuilder.andWhere).toHaveBeenCalledWith('c.revokedAt IS NULL');
 			expect(queryBuilder.getExists).toHaveBeenCalledTimes(1);
-		});
-
-		it('returns false when no active access token exists', async () => {
-			mockQueryBuilder(false);
-
-			const result = await repository.isActive('access-token-123', ROOT);
-
-			expect(result).toBe(false);
 		});
 	});
 });

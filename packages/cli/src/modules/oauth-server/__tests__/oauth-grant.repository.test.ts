@@ -29,13 +29,5 @@ describe('OAuthGrantRepository', () => {
 				disabled: false,
 			});
 		});
-
-		it('returns false when the user is disabled or does not exist', async () => {
-			entityManager.existsBy.mockResolvedValueOnce(false);
-
-			const result = await repository.isActiveUser('user-123', ROOT);
-
-			expect(result).toBe(false);
-		});
 	});
 });

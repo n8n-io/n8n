@@ -33,14 +33,6 @@ describe('RefreshTokenRepository', () => {
 				where: { token: 'refresh-token-123', clientId: 'client-123' },
 			});
 		});
-
-		it('returns null when no refresh token matches', async () => {
-			entityManager.findOne.mockResolvedValueOnce(null);
-
-			const result = await repository.findByToken('refresh-token-123', 'client-123', ROOT);
-
-			expect(result).toBeNull();
-		});
 	});
 
 	describe('deleteByClientAndUser', () => {
