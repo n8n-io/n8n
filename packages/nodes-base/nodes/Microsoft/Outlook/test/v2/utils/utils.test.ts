@@ -452,6 +452,9 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		['an End in the year 10000', '2026-12-01', '9999-12-31T23:30:00Z'],
 		['a Start in the year 10000', '9999-12-31T23:30:00Z', '2026-12-01'],
 		['a negative year', '-000001-01-01', '2026-12-01'],
+		['a next day in the year 10000', '9999-12-31', '9999-12-31'],
+		['an End that is null', '2026-12-20', null as unknown as string],
+		['an End that is undefined', '2026-12-20', undefined as unknown as string],
 	])('should reject %s', (_, start, end) => {
 		for (const typeVersion of [2.1, 2.2]) {
 			expect(() =>
@@ -460,11 +463,14 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		}
 	});
 
-	it.each(['10', '10:30', '10:30:00Z'])('should reject the time %s with no date as End', (end) => {
-		expect(() => prepareAllDayRange(node, 0, '2026-12-01', end, 'UTC')).toThrow(
-			'Start or End is not valid for an all-day event',
-		);
-	});
+	it.each(['10', '10:30', '10:30:00Z', '1230Z', '120000Z', '120000.000Z'])(
+		'should reject the time %s with no date as End',
+		(end) => {
+			expect(() => prepareAllDayRange(node, 0, '2026-12-01', end, 'UTC')).toThrow(
+				'Start or End is not valid for an all-day event',
+			);
+		},
+	);
 
 	it('should not use a time with no date as End before version 2.2', () => {
 		expect(
