@@ -934,7 +934,7 @@ catalogs:
       specifier: ^6.1.1
       version: 6.1.1
     '@vue/compiler-dom':
-      specifier: ^3.5.13
+      specifier: ^3.5.47
       version: 3.5.47
     '@vue/language-core':
       specifier: ^3.3.11
@@ -1187,7 +1187,7 @@ overrides:
   '@grpc/grpc-js@<1.14.5': 1.14.5
   prosemirror-model: 1.25.12
   prosemirror-view@<1.42.3: 1.42.3
-  '@vue/compiler-dom@<3.5.46': 3.5.47
+  '@vue/compiler-dom@<3.5.46': ^3.5.47
   '@vue/shared@<3.5.46': 3.5.47
   pdf-parse>@napi-rs/canvas: 1.0.11
   '@icetee/ftp>xregexp': npm:empty-npm-package@1.0.0
