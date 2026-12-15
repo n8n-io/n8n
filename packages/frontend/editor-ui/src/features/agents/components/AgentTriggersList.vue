@@ -116,6 +116,8 @@ const WORKFLOW_CALLERS_STACK_THRESHOLD = 3;
 
 const isWorkflowCallersListOpen = ref(false);
 const isWorkflowCallersListFocused = ref(false);
+/** Focus on the trigger after the list closes would open the hover card again. **/
+const suppressWorkflowCallersReopen = ref(false);
 const workflowCallersTrigger = useTemplateRef<HTMLButtonElement>('workflowCallersTrigger');
 const workflowCallersList = useTemplateRef<HTMLElement>('workflowCallersList');
 
@@ -125,6 +127,7 @@ const workflowCallersList = useTemplateRef<HTMLElement>('workflowCallersList');
  */
 function onWorkflowCallersListOpenChange(open: boolean) {
 	if (!open && isWorkflowCallersListFocused.value) return;
+	if (open && suppressWorkflowCallersReopen.value) return;
 	isWorkflowCallersListOpen.value = open;
 }
 
@@ -154,7 +157,9 @@ function closeWorkflowCallersList() {
 	const hadFocus = isWorkflowCallersListFocused.value;
 	isWorkflowCallersListFocused.value = false;
 	isWorkflowCallersListOpen.value = false;
-	if (hadFocus) workflowCallersTrigger.value?.focus();
+	if (!hadFocus) return;
+	suppressWorkflowCallersReopen.value = true;
+	workflowCallersTrigger.value?.focus();
 }
 
 /**
@@ -413,6 +418,8 @@ defineExpose({ reloadTasks });
 									:aria-expanded="isWorkflowCallersListOpen"
 									data-testid="agent-triggers-workflow-stack"
 									@click="isWorkflowCallersListOpen = true"
+									@blur="suppressWorkflowCallersReopen = false"
+									@pointerenter="suppressWorkflowCallersReopen = false"
 									@keydown.down.prevent="focusWorkflowCallersList('first')"
 									@keydown.up.prevent="focusWorkflowCallersList('last')"
 								>
