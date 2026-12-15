@@ -29,6 +29,30 @@ describe('convertDbMessages — execution errors', () => {
 		});
 	});
 
+	it('keeps a model guardrail stop code on the assistant message', () => {
+		const dbMessages: AgentPersistedMessageDto[] = [
+			{
+				id: 'exec-1:assistant',
+				role: 'assistant',
+				content: [],
+				executionId: 'exec-1',
+				executionStatus: 'success',
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+
+		const messages = convertDbMessages(dbMessages);
+
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toMatchObject({
+			role: 'assistant',
+			content: '',
+			guardrailStopCode: 'guardrail.pii.pii_1',
+			executionId: 'exec-1',
+		});
+		expect(messages[0]?.errorNotice).toBeUndefined();
+	});
+
 	it('renders an error bubble even when the errored turn produced no content', () => {
 		const dbMessages: AgentPersistedMessageDto[] = [
 			{

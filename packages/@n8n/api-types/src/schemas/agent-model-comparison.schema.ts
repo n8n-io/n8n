@@ -55,13 +55,13 @@ export class StartModelComparisonDto extends Z.class({
 		.max(MODEL_COMPARISON_MAX_REPEATS)
 		.optional(),
 	/** Empty or missing: all gold cases of the agent. Each case has at least two runs. */
-	goldCaseIds: z.array(z.string().uuid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
+	goldCaseIds: z.array(z.guid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
 /** Runs the tried models of a finished comparison again, on some of its examples. */
 export class ReplayModelComparisonDto extends Z.class({
 	/** Empty or missing: every example of the comparison. */
-	goldCaseIds: z.array(z.string().uuid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
+	goldCaseIds: z.array(z.guid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
 export const modelComparisonStatusSchema = z.enum([

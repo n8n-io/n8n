@@ -9,6 +9,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
 import { useUIStore } from '@/app/stores/ui.store';
+import type { AgentTaskTestRequest } from '../types';
 import AgentTaskForm from './AgentTaskForm.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentModal from './modals/AgentModal.vue';
@@ -25,7 +26,7 @@ export type AgentTaskModalData = {
 	taskState?: {
 		enabled: boolean;
 	};
-	onPreview?: (instructions: string) => void;
+	onPreview?: (request: AgentTaskTestRequest) => void;
 	onSaved: () => void;
 };
 
@@ -46,12 +47,36 @@ function closeModal() {
 	uiStore.closeModal(props.modalName);
 }
 
-function onPreview() {
-	const objective = formRef.value?.previewObjective();
-	if (!objective || !props.data.onPreview || props.data.getPreviewDisabledReason?.()) return;
+/** A schedule that is not saved yet has no task to test, and one that is changing is not a stable target. */
+const previewDisabledReason = computed(() => {
+	if (!props.data.task) return i18n.baseText('agents.builder.tasks.test.saveFirst');
+	if (formRef.value?.saving || formRef.value?.deleting) {
+		return i18n.baseText('agents.builder.tasks.test.busy');
+	}
+	return props.data.getPreviewDisabledReason?.();
+});
+
+/**
+ * Tests the saved schedule. Saving only changes the agent's draft, so edits in the form are
+ * saved first and the test runs the saved result. A failed save keeps the modal open.
+ */
+async function onPreview() {
+	let task = props.data.task;
+	if (!task || !props.data.onPreview || previewDisabledReason.value) return;
+
+	if (formRef.value?.isDirty) {
+		const saved = await formRef.value.save();
+		if (!saved) return;
+		props.data.onSaved();
+		task = saved;
+	}
 
 	closeModal();
-	props.data.onPreview(objective);
+	props.data.onPreview({
+		objective: task.objective.trim(),
+		taskId: task.id,
+		source: 'schedule_modal',
+	});
 }
 
 async function onDelete() {
@@ -104,7 +129,7 @@ async function onSave() {
 		</template>
 		<template #footerBeforeCancel>
 			<AgentTestButton
-				:disabled-reason="data.getPreviewDisabledReason?.()"
+				:disabled-reason="previewDisabledReason"
 				:is-runnable="data.isRunnable === true"
 				:validation-issues="data.validationIssues ?? []"
 				variant="ghost"

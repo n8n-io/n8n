@@ -4,6 +4,7 @@ import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { registerToastNotifier } from '@/app/init/toastNotifier';
+import { loadUiCatalog } from '@/app/init/uiCatalog';
 import { registerExperimentModals } from '@/app/modals.manifest';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -36,6 +37,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { h } from 'vue';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { initializeExpressionEngine } from '@/app/init/expressionEngine';
@@ -116,6 +118,12 @@ export async function initializeCore() {
 	).catch((error) => {
 		console.error('Failed to initialize the expression engine', error);
 	});
+
+	const { defaultLocale } = useRootStore();
+	if (defaultLocale !== 'en') {
+		// Awaited, so that the first page, also the sign-in page, does not show English text first.
+		await loadUiCatalog(defaultLocale);
+	}
 
 	ssoStore.initialize({
 		authenticationMethod: settingsStore.userManagement.authenticationMethod as AuthenticationMethod,
@@ -382,6 +390,7 @@ function registerAuthenticationHooks() {
 		telemetry.reset();
 		RBACStore.setGlobalScopes([]);
 		favoritesStore.reset();
+		useInboxStore().reset();
 		clearSelfHealingStatusCache();
 		// So a soft-redirect re-login (no page reload) re-fetches per-user data.
 		authenticatedFeaturesInitialized = false;

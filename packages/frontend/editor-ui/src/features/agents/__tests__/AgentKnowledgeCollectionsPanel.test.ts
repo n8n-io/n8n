@@ -48,7 +48,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 	useRouter: () => ({
 		resolve: ({ name, params }: { name: string; params?: Record<string, string> }) => ({
 			href: params?.collectionId
-				? `/projects/${params.projectId}/collections/${params.collectionId}`
+				? `/settings/context/collections/${params.collectionProjectId}/${params.collectionId}`
 				: `/${name}`,
 		}),
 	}),
@@ -63,13 +63,6 @@ vi.mock('@n8n/i18n', () => {
 
 vi.mock('@/features/agents/components/modals/AgentModal.vue', async () => ({
 	default: (await import('./utils/AgentModalTestStub')).AgentModalTestStub,
-}));
-vi.mock('@/features/agents/components/AgentItemContextMenu.vue', () => ({
-	default: {
-		props: ['disabled', 'removeLabel'],
-		emits: ['remove'],
-		template: `<div><slot /><button data-testid="chip-menu-remove" :disabled="disabled" @click="$emit('remove')">{{ removeLabel }}</button></div>`,
-	},
 }));
 vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 	default: {
@@ -286,7 +279,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 		await waitFor(() =>
 			expect(open).toHaveBeenCalledWith(
-				'/projects/project-1/collections/new',
+				'/settings/context/collections/project-1/new',
 				'_blank',
 				'noopener',
 			),
@@ -315,11 +308,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(chipNames(result)).toEqual([]);
 	});
 
-	it('removes a collection from the pill menu', async () => {
+	it('removes a collection from the x on its pill', async () => {
 		const result = await render();
 
-		const remove = await result.findByTestId('chip-menu-remove');
-		expect(remove).toHaveTextContent('agents.builder.collections.remove');
+		const remove = await result.findByTestId('agent-collections-chip-remove');
+		expect(remove).toHaveAccessibleName('agents.pillField.remove Collection a');
 		await userEvent.click(remove);
 
 		expect(removeAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'a');
@@ -330,7 +323,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		removeAgentKnowledgeCollection.mockRejectedValue(new Error('nope'));
 		const result = await render();
 
-		await userEvent.click(await result.findByTestId('chip-menu-remove'));
+		await userEvent.click(await result.findByTestId('agent-collections-chip-remove'));
 
 		await waitFor(() => expect(chipNames(result)).toEqual(['Collection a']));
 		expect(showError).toHaveBeenCalledWith(
@@ -359,7 +352,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		removeAgentKnowledgeCollection.mockReturnValue(remove.promise);
 		const result = await render();
 
-		await userEvent.click(await result.findByTestId('chip-menu-remove'));
+		await userEvent.click(await result.findByTestId('agent-collections-chip-remove'));
 		// The picker reads the list while the remove still runs, and the server still has it.
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 		await waitFor(() => expect(listAgentKnowledgeCollections).toHaveBeenCalledTimes(2));
@@ -378,7 +371,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		removeAgentKnowledgeCollection.mockReturnValueOnce(oldRemove.promise);
 		const result = await render();
 
-		await userEvent.click(await result.findByTestId('chip-menu-remove'));
+		await userEvent.click(await result.findByTestId('agent-collections-chip-remove'));
 		await result.rerender({ agentId: 'agent-2' });
 		await result.rerender({ agentId: 'agent-1' });
 		await waitFor(() => expect(chipNames(result)).toEqual(['Collection a']));
@@ -386,7 +379,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		// The earlier request still runs, but the new visit can remove the collection.
 		const newRemove = deferred();
 		removeAgentKnowledgeCollection.mockReturnValueOnce(newRemove.promise);
-		await userEvent.click(await result.findByTestId('chip-menu-remove'));
+		await userEvent.click(await result.findByTestId('agent-collections-chip-remove'));
 		expect(removeAgentKnowledgeCollection).toHaveBeenCalledTimes(2);
 
 		oldRemove.reject(new Error('nope'));
@@ -485,14 +478,19 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 		await userEvent.click(await result.findByTestId('agent-collections-chip'));
 
-		expect(open).toHaveBeenCalledWith('/projects/project-1/collections/a', '_blank', 'noopener');
+		expect(open).toHaveBeenCalledWith(
+			'/settings/context/collections/project-1/a',
+			'_blank',
+			'noopener',
+		);
 		open.mockRestore();
 	});
 
 	it('does not let a user who cannot edit the agent remove a pill', async () => {
 		const result = await render({ disabled: true });
 
-		expect(await result.findByTestId('chip-menu-remove')).toBeDisabled();
+		await waitFor(() => expect(chipNames(result)).toEqual(['Collection a']));
+		expect(result.queryByTestId('agent-collections-chip-remove')).not.toBeInTheDocument();
 	});
 
 	it('gives the picker only the All category, and explains collections when the project has none', async () => {
@@ -599,7 +597,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		);
 		await waitFor(() =>
 			expect(open).toHaveBeenCalledWith(
-				'/projects/project-1/collections/new',
+				'/settings/context/collections/project-1/new',
 				'_blank',
 				'noopener',
 			),
@@ -651,7 +649,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 				'agents.builder.collections.addError',
 			),
 		);
-		expect(open).toHaveBeenCalledWith('/projects/project-1/collections/new', '_blank', 'noopener');
+		expect(open).toHaveBeenCalledWith(
+			'/settings/context/collections/project-1/new',
+			'_blank',
+			'noopener',
+		);
 		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
 		open.mockRestore();
 	});

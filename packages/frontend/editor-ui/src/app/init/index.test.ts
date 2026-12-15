@@ -1,3 +1,4 @@
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { initializeAuthenticatedFeatures, initializeCore, state } from '@/app/init';
@@ -33,6 +34,7 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { flushPromises } from '@vue/test-utils';
+import { setLanguage } from '@n8n/i18n';
 
 const showMessage = vi.fn();
 const showToast = vi.fn();
@@ -254,6 +256,32 @@ describe('Init', () => {
 			expect(moduleInitializer.registerModuleRunDataDisplayModes).toHaveBeenCalledTimes(1);
 		});
 
+		it.each([
+			['de', 1],
+			['en', 0],
+		])(
+			'should request the UI catalog of the default locale "%s" %i time(s)',
+			async (defaultLocale, requestCount) => {
+				const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+				vi.stubGlobal('fetch', fetchMock);
+				settingsStore.settings.availableLocales = [
+					{ code: 'en', uiCatalogUrl: 'locales/en.0000000000000000.json' },
+					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+				];
+				rootStore.defaultLocale = defaultLocale;
+
+				try {
+					await initializeCore();
+				} finally {
+					vi.unstubAllGlobals();
+					// The i18n instance is shared, so the locale would stay for the later tests.
+					setLanguage('en');
+				}
+
+				expect(fetchMock).toHaveBeenCalledTimes(requestCount);
+			},
+		);
+
 		it('should start the expression engine from the settings payload', async () => {
 			await initializeCore();
 
@@ -327,6 +355,17 @@ describe('Init', () => {
 
 			expect(initializeExpressionEngine).toHaveBeenCalledTimes(2);
 			expect(initializeExpressionEngine).toHaveBeenLastCalledWith('quickjs');
+		});
+
+		it('resets the Inbox on logout before another user can sign in', async () => {
+			const inboxStore = mockedStore(useInboxStore);
+			await initializeCore();
+			inboxStore.reset.mockClear();
+			const logout = usersStore.registerLogoutHook.mock.calls[0][0];
+
+			await logout();
+
+			expect(inboxStore.reset).toHaveBeenCalledOnce();
 		});
 
 		it('should stop the expression shadow run on logout', async () => {

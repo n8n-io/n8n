@@ -138,6 +138,7 @@ describe('resumePaused', () => {
 					sharedWorkspace: false,
 					messageContext: null,
 					runtimeSnapshot: 'saved-configuration',
+					rootSessionCapUsd: 2,
 				},
 				scope: {
 					projectId: 'project-1',
@@ -178,6 +179,7 @@ describe('resumePaused', () => {
 			'running',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobRepository.resumeIfPaused.mock.calls[0][3].getTime()).toBeGreaterThan(
 			Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS - 1000,
@@ -239,6 +241,7 @@ describe('resumePaused', () => {
 			'suspended',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobService.notifyResumed).toHaveBeenCalledWith(job.id);
 		expect(runner.resumeForeground).not.toHaveBeenCalled();
@@ -290,6 +293,13 @@ describe('resumePaused', () => {
 		expect(runner.resumeForeground.mock.lastCall?.[1].planTask).toEqual({
 			planId: 'plan-1',
 			planTaskId: 'task-1',
+		});
+		// The approved run keeps "for session" answers and its budget in the parent thread.
+		// The caller passes no cap, so the run takes the cap saved at the first run.
+		expect(runner.resumeForeground.mock.lastCall?.[1]).toMatchObject({
+			rootSessionId: 'thread-1',
+			rootSessionCapUsd: 2,
+			budgetForwarded: true,
 		});
 	});
 

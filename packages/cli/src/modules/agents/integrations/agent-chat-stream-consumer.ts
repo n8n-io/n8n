@@ -1,4 +1,5 @@
 import type { StreamChunk } from '@n8n/agents';
+import { unwrapToolCatalogCall } from '@n8n/api-types';
 import type { Thread } from 'chat';
 import type { Logger } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
@@ -113,6 +114,8 @@ interface ResponseState {
 	quietErrors: boolean;
 	/** File IDs that respond queued for the final reply, by tool call. */
 	replyFiles: Map<string, string[]>;
+	/** Unwrapped tool names by toolCallId (for `call_tool` catalog dispatch). */
+	toolCallNames: Map<string, string>;
 	/** The run stopped at a suspension. The resume sends the queued files. */
 	suspended: boolean;
 }
@@ -131,6 +134,7 @@ const createResponseState = (options: ConsumeStreamOptions): ResponseState => ({
 	fallbackError: null,
 	quietErrors: options.quietErrors === true,
 	replyFiles: new Map(),
+	toolCallNames: new Map(),
 	suspended: false,
 });
 
@@ -149,6 +153,8 @@ function budgetStopText(code: string | undefined): string | undefined {
 	}
 	return undefined;
 }
+
+const GUARDRAIL_USER_REPLY = "I can't respond to that.";
 
 export class AgentChatStreamConsumer {
 	constructor(private readonly options: AgentChatStreamConsumerOptions) {}
@@ -295,6 +301,7 @@ export class AgentChatStreamConsumer {
 		const responseState = createResponseState(options);
 		this.seedReplyFiles(options, responseState);
 		let budgetStop: string | undefined;
+		let guardrailReply: string | undefined;
 		let stopped = false;
 
 		const streamDelta = async (delta: string) => {
@@ -338,6 +345,10 @@ export class AgentChatStreamConsumer {
 						await flushStreamingPost();
 						break;
 					case 'tool-call':
+						responseState.toolCallNames.set(
+							chunk.toolCallId,
+							unwrapToolCatalogCall(chunk.toolName, chunk.input).toolName,
+						);
 						await flushStreamingPost();
 						await responseLifecycle.resumeThinking();
 						break;
@@ -366,17 +377,22 @@ export class AgentChatStreamConsumer {
 						break;
 					case 'tool-result':
 						this.noteToolResult(chunk, responseState);
-						if (this.isSilentOutcome(chunk)) {
+						if (this.isSilentOutcome(chunk, responseState)) {
 							responseState.suppressText = true;
 							// Whatever already reached the platform cannot be recalled, but
 							// text still pending can be dropped.
 							pendingText = '';
 						}
 						break;
-					case 'finish':
-						budgetStop ??= budgetStopText(chunk.guardrail?.code);
+					case 'finish': {
+						const budgetText = budgetStopText(chunk.guardrail?.code);
+						budgetStop ??= budgetText;
+						if (chunk.finishReason === 'guardrail' && budgetText === undefined) {
+							guardrailReply ??= GUARDRAIL_USER_REPLY;
+						}
 						stopped ||= chunk.finishReason === 'cancelled';
 						break;
+					}
 					default:
 						// Ignore non-user-visible chunks (reasoning, tool-input-*,
 						// start-step, finish-step, etc.)
@@ -388,6 +404,8 @@ export class AgentChatStreamConsumer {
 				await this.postBufferedText(thread, 'Session stopped', responseState);
 			} else if (budgetStop !== undefined) {
 				await this.postBudgetStop(thread, budgetStop, responseState, responseLifecycle);
+			} else if (guardrailReply !== undefined) {
+				await this.postBudgetStop(thread, guardrailReply, responseState, responseLifecycle);
 			} else {
 				await this.postFallbackIfNeeded(responseState, responseLifecycle, thread);
 			}
@@ -496,7 +514,8 @@ export class AgentChatStreamConsumer {
 	}
 
 	private noteReplyFiles(result: EarlierToolResult, state: ResponseState): void {
-		if (!(this.options.isIntegrationActionTool?.(result.toolName) ?? false)) return;
+		const toolName = state.toolCallNames.get(result.toolCallId) ?? result.toolName;
+		if (!(this.options.isIntegrationActionTool?.(toolName) ?? false)) return;
 		const fileIds = readQueuedFileIds(result.output);
 		if (fileIds.length > 0) state.replyFiles.set(result.toolCallId, fileIds);
 	}
@@ -553,8 +572,9 @@ export class AgentChatStreamConsumer {
 	 * will be sent (`do_not_respond`). Checked per tool so an arbitrary tool
 	 * returning a `silent` field cannot mute the reply.
 	 */
-	private isSilentOutcome(chunk: ToolResultChunk): boolean {
-		if (chunk.isError || !(this.options.isIntegrationActionTool?.(chunk.toolName) ?? false)) {
+	private isSilentOutcome(chunk: ToolResultChunk, state: ResponseState): boolean {
+		const toolName = state.toolCallNames.get(chunk.toolCallId) ?? chunk.toolName;
+		if (chunk.isError || !(this.options.isIntegrationActionTool?.(toolName) ?? false)) {
 			return false;
 		}
 		return isSilentActionOutput(chunk.output);
@@ -639,6 +659,7 @@ export class AgentChatStreamConsumer {
 			responseState.hasVisibleResponse = true;
 		};
 		let budgetStop: string | undefined;
+		let guardrailReply: string | undefined;
 		let stopped = false;
 
 		try {
@@ -646,6 +667,12 @@ export class AgentChatStreamConsumer {
 				switch (chunk.type) {
 					case 'text-delta':
 						if (!responseState.suppressText) buffer += chunk.delta;
+						break;
+					case 'tool-call':
+						responseState.toolCallNames.set(
+							chunk.toolCallId,
+							unwrapToolCatalogCall(chunk.toolName, chunk.input).toolName,
+						);
 						break;
 					case 'tool-call-suspended': {
 						responseState.suspended = true;
@@ -686,17 +713,22 @@ export class AgentChatStreamConsumer {
 						break;
 					case 'tool-result':
 						this.noteToolResult(chunk, responseState);
-						if (this.isSilentOutcome(chunk)) {
+						if (this.isSilentOutcome(chunk, responseState)) {
 							responseState.suppressText = true;
 							// Nothing has been posted yet in buffered mode, so the
 							// silence can be honored for already-buffered text too.
 							buffer = '';
 						}
 						break;
-					case 'finish':
-						budgetStop ??= budgetStopText(chunk.guardrail?.code);
+					case 'finish': {
+						const budgetText = budgetStopText(chunk.guardrail?.code);
+						budgetStop ??= budgetText;
+						if (chunk.finishReason === 'guardrail' && budgetText === undefined) {
+							guardrailReply ??= GUARDRAIL_USER_REPLY;
+						}
 						stopped ||= chunk.finishReason === 'cancelled';
 						break;
+					}
 					default:
 						break;
 				}
@@ -721,6 +753,14 @@ export class AgentChatStreamConsumer {
 				await this.postBudgetStop(
 					thread,
 					budgetStop,
+					responseState,
+					responseLifecycle,
+					options.throwOnDeliveryError,
+				);
+			} else if (guardrailReply !== undefined) {
+				await this.postBudgetStop(
+					thread,
+					guardrailReply,
 					responseState,
 					responseLifecycle,
 					options.throwOnDeliveryError,

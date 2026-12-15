@@ -121,7 +121,12 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 			vendorForNodeType: async (nodeType) =>
 				nodeType.startsWith('n8n-nodes-base.slack') ? 'slack' : undefined,
 			vendorForHost: async (host) => (host === 'slack.com' ? 'slack' : undefined),
-			openTenant: async (id) => ({ id, handle, close: async () => {} }),
+			openTenant: async (id) => ({
+				id,
+				handle,
+				signingSecret: async () => undefined,
+				close: async () => {},
+			}),
 		});
 		const backend = new GymSimulationBackend(provider, logger);
 		const agent = {

@@ -65,7 +65,7 @@ import { createFolder } from '@test-integration/db/folders';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
-import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -112,7 +112,7 @@ beforeAll(async () => {
 beforeEach(async () => {
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
 	await Container.get(AgentRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate([
 		'WorkflowTagMapping',
@@ -153,18 +153,21 @@ async function createInstanceEnvironments(directions: PromotionDirection[] = ['p
 }
 
 async function addEnvironment(providerId: string, direction: PromotionDirection) {
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Preview',
-		scope: 'instance',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		...(direction === 'promote'
-			? {
-					direction,
-					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-				}
-			: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Preview',
+			scope: 'instance',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			...(direction === 'promote'
+				? {
+						direction,
+						settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+					}
+				: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
+		},
+		{},
+	);
 	await Container.get(PromotionsService).clone(environment.id, { id: 'clone-actor' } as User);
 	return environment;
 }
@@ -325,14 +328,17 @@ it("previews against the project's environment, not the instance one", async () 
 	const linked = await createTeamProject('Linked', owner);
 	const other = await createTeamProject('Other', owner);
 	const instance = await createInstanceEnvironments();
-	const projectPromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Project',
-		scope: 'projects',
-		providerId: instance.promote.providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
-	});
+	const projectPromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Project',
+			scope: 'projects',
+			providerId: instance.promote.providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
+		},
+		{},
+	);
 	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 	onTestFinished(async () => {
 		vi.unstubAllEnvs();

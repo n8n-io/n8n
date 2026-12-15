@@ -58,7 +58,7 @@ describe('AgentDependencyIndexListener', () => {
 			emitWorkflowEvent(eventName);
 			await new Promise(setImmediate);
 
-			expect(workflowDependencyRepository.findByWorkflowIds).toHaveBeenCalledWith(['wf-1']);
+			expect(workflowDependencyRepository.findByWorkflowIds).toHaveBeenCalledWith(['wf-1'], {});
 			expect(runtimeCache.clearRuntimes).toHaveBeenCalledWith('agent-a');
 			expect(runtimeCache.clearRuntimes).toHaveBeenCalledWith('agent-b');
 		},

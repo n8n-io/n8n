@@ -17,7 +17,7 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -47,7 +47,11 @@ import {
 	resolveBlockedDuplicate,
 	sourceLineOf,
 } from '@/features/settings/context/skillSourceReview.utils';
-import { parseScope, useSkillSourceReasons } from '@/features/settings/context/skills.utils';
+import {
+	toScopeItem,
+	parseScope,
+	useSkillSourceReasons,
+} from '@/features/settings/context/skills.utils';
 
 /** What the page needs to confirm an import: the answer, and the names it shows in the toast. */
 export type SkillSourceConnected = {
@@ -281,13 +285,7 @@ const scopeSkill = computed(() => {
 	};
 });
 
-const scopeItems = computed<SelectItem[]>(() =>
-	props.scopeOptions.map((option) => ({
-		value: option.value,
-		label: option.label,
-		icon: { type: 'icon', value: option.icon },
-	})),
-);
+const scopeItems = computed(() => props.scopeOptions.map(toScopeItem));
 
 const scopeLabel = computed(() =>
 	i18n.baseText(
@@ -966,7 +964,7 @@ function onCloseAutoFocus(event: Event) {
 					:label="i18n.baseText('settings.context.skills.connect.repository.label')"
 					color="text-dark"
 				>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="repository || undefined"
 						:items="repositoryItems"
 						size="large"
@@ -987,7 +985,7 @@ function onCloseAutoFocus(event: Event) {
 								:title="i18n.baseText('settings.context.skills.connect.repository.private')"
 							/>
 						</template>
-					</N8nCombobox2>
+					</N8nCombobox>
 				</N8nInputLabel>
 				<!-- The error takes the place of the hint, so the field shows one line under it. -->
 				<N8nText

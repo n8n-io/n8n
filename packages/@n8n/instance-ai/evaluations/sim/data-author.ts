@@ -9,7 +9,7 @@
 import { Tool } from '@n8n/agents';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createEvalAgent } from '../../src';
 import {

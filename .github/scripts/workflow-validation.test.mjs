@@ -841,12 +841,34 @@ describe('unpublished package handling', () => {
 
 describe('release volume jobs', () => {
 	const { jobs } = workflowFile('release-publish.yml');
+	const VOLUME_WORKFLOWS = [
+		'release-build-volume-reusable.yml',
+		'release-build-volumes-reusable.yml',
+		'release-upload-volume-reusable.yml',
+		'release-upload-volumes-reusable.yml',
+	].map((file) => `./.github/workflows/${file}`);
 	const UPLOAD_WORKFLOW = './.github/workflows/release-upload-volume-reusable.yml';
-	const uploads = Object.values(jobs).filter((job) => job.uses === UPLOAD_WORKFLOW);
+	const UPLOADS_WORKFLOW = './.github/workflows/release-upload-volumes-reusable.yml';
 
 	it('gives each volume upload its own concurrency group', () => {
 		const upload = workflowFile('release-upload-volume-reusable.yml').jobs.upload;
-		const volumes = uploads.map((job) => job.with.volume);
+		const architectureVolumes = Object.values(
+			workflowFile('release-upload-volumes-reusable.yml').jobs,
+		)
+			.filter((job) => job.uses === UPLOAD_WORKFLOW)
+			.map((job) => job.with.volume);
+		const volumesOf = (job) => {
+			if (job.uses === UPLOAD_WORKFLOW) {
+				return [job.with.volume];
+			}
+			if (job.uses === UPLOADS_WORKFLOW) {
+				return architectureVolumes.map((volume) =>
+					volume.replaceAll('${{ inputs.volume }}', job.with.volume),
+				);
+			}
+			return [];
+		};
+		const volumes = Object.values(jobs).flatMap(volumesOf);
 
 		assert.equal(
 			upload.concurrency.group,
@@ -860,14 +882,22 @@ describe('release volume jobs', () => {
 		);
 	});
 
-	it('reports each failed volume job', () => {
-		const volumeJobs = Object.keys(jobs).filter((name) => name.endsWith('-volume'));
-		const reported = jobs['notify-on-failure'].needs;
-
-		assert.deepEqual(
-			volumeJobs.filter((name) => !reported.includes(name)),
-			[],
-			'notify-on-failure must need each volume job',
+	it('reports each failed volume job as a volume failure', () => {
+		const notifyScript = stepNamed({ jobs }, 'notify-on-failure', 'Notify Slack').run;
+		const volumeJobPattern = new RegExp(
+			notifyScript.match(/all\(\.\[\]; \.key \| test\("([^"]+)"\)\)/)[1],
 		);
+		const volumeJobNames = Object.keys(jobs).filter(
+			(name) => VOLUME_WORKFLOWS.includes(jobs[name].uses) || /-volumes?$/.test(name),
+		);
+
+		assert.ok(volumeJobNames.length > 0, 'release-publish.yml has no volume job');
+		for (const name of volumeJobNames) {
+			assert.ok(
+				jobs['notify-on-failure'].needs.includes(name),
+				`notify-on-failure must need ${name}`,
+			);
+			assert.match(name, volumeJobPattern, `the Slack summary must treat ${name} as a volume job`);
+		}
 	});
 });
