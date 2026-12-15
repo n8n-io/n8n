@@ -440,15 +440,17 @@ export class AgentRuntimeCacheService {
 	}
 
 	/**
-	 * The principal of the agent's account, for a published runtime only. The
-	 * account always exists, so a missing one is a bug: a run without it would
-	 * act with no identity and send no audit event.
+	 * The principal of the agent's account. A published runtime always acts as
+	 * it. A draft runtime acts as it when the connection checks are on, so a
+	 * test run reaches what the published agent will reach. The account always
+	 * exists, so a missing one is a bug: a run without it would act with no
+	 * identity and send no audit event.
 	 */
 	private async loadAgentAccount(
 		identityId: string,
 		usePublishedVersion: boolean | undefined,
 	): Promise<Principal | undefined> {
-		if (!usePublishedVersion) return undefined;
+		if (!usePublishedVersion && !Container.get(AgentConnectionService).enforced) return undefined;
 		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
 		if (!account)
 			throw new UnexpectedError('Agent service account not found', { extra: { identityId } });

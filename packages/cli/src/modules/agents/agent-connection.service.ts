@@ -359,16 +359,43 @@ export class AgentConnectionService {
 	// Run-time checks. Every one starts from the account that the run acts as.
 	// ---------------------------------------------------------------------
 
-	/** The credential ids that the account can use, through any config entry. For lists only. */
-	async connectedCredentialIds(
+	/**
+	 * The project through which the account reaches resources: the project of
+	 * its agent, because the agent is in it. The check starts from the account,
+	 * so a caller cannot name another project. Undefined for an instance agent,
+	 * which has no project, and while the checks are off.
+	 *
+	 * Reach alone runs nothing: `clear` must also find a connection.
+	 */
+	async reachProjectId(accountId: string): Promise<string | undefined> {
+		if (!this.enforced) return undefined;
+		// Not cached: an agent can move to another project.
+		const agent = (await this.agentRepository.findByIdentityIds([accountId])).get(accountId);
+		return agent?.project?.id;
+	}
+
+	/**
+	 * Step 1 for a list: the credential ids that the account was given. With
+	 * `usageKey`, only the ones given for that config entry. This is what the
+	 * agent has. The caller must still check that each one is valid.
+	 */
+	async grantedCredentialIds(
 		accountId: string,
+		usageKey?: string,
 		ctx: OperationContext = {},
 	): Promise<Set<string>> {
-		return await this.connectionRepository.findConnectedResourceIds(
+		const rows = await this.connectionRepository.findForProject(
 			await this.accountProjectId(accountId, ctx),
-			'credential',
-			undefined,
 			ctx,
+		);
+		return new Set(
+			rows
+				.filter(
+					(row) =>
+						row.resourceType === 'credential' &&
+						(usageKey === undefined || row.usageKey === usageKey),
+				)
+				.map((row) => row.resourceId),
 		);
 	}
 

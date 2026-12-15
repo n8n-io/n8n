@@ -797,7 +797,22 @@ describe('AgentRuntimeCacheService', () => {
 			).rejects.toThrow('Agent service account not found');
 		});
 
-		it('gives a draft runtime no agent account', async () => {
+		it('gives a draft runtime the agent account when the connection checks are on', async () => {
+			const { service, agentRepository, reconstructionService } = makeService();
+			Container.set(AgentConnectionService, mock<AgentConnectionService>({ enforced: true }));
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(runtime.agentAccount).toEqual({
+				id: 'agent-account-1',
+				type: 'service',
+				role: agentAccountRole,
+			});
+		});
+
+		it('gives a draft runtime no agent account when the connection checks are off', async () => {
 			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
 				makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());

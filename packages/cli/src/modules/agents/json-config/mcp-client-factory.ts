@@ -28,6 +28,8 @@ import {
 } from '@/modules/mcp-registry/mcp-auth-fetch';
 import type { OauthService } from '@/oauth/oauth.service';
 
+import { forCredentialUsage } from '../utils/credential-usage';
+
 type DerivedAuth = {
 	headers: Record<string, string>;
 	credentialData?: ICredentialDataDecryptedObject;
@@ -53,9 +55,11 @@ async function deriveAuthHeaders(
 	if (server.authentication === 'none' || !server.credential) return { headers: {} };
 
 	try {
+		// The server gets only the credentials given for this server.
+		const provider = forCredentialUsage(credentialProvider, `mcp:${server.name}`);
 		const [resolved, credentials] = await Promise.all([
-			credentialProvider.resolve(server.credential),
-			credentialProvider.list(),
+			provider.resolve(server.credential),
+			provider.list(),
 		]);
 		const credential = credentials?.find((candidate) => candidate.id === server.credential);
 		if (credentials !== undefined && !credential) {

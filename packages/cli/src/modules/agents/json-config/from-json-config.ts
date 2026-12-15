@@ -44,6 +44,7 @@ import {
 	type ManagedEmbeddingProviderOptionsResolver,
 } from '@/modules/knowledge/vector-stores/embedding-credential';
 import { resolveCredentialAwareModelConfig } from './model-config';
+import { forCredentialUsage, WEB_SEARCH_USAGE_KEY } from '../utils/credential-usage';
 import { resolveProviderToolName } from './provider-tool-aliases';
 import {
 	resolveWebSearchGatewayProxyConfig,
@@ -443,7 +444,10 @@ function buildFallbackWebSearchTool(
 					);
 					return await braveSearch('', args.query, { ...searchOptions, proxyConfig });
 				}
-				const credential = await credentialProvider.resolve(credentialId);
+				const credential = await forCredentialUsage(
+					credentialProvider,
+					WEB_SEARCH_USAGE_KEY,
+				).resolve(credentialId);
 				if (typeof credential.apiKey !== 'string') {
 					throw new Error('Brave Search credential is missing an API key.');
 				}
@@ -454,7 +458,9 @@ function buildFallbackWebSearchTool(
 			if (credentialId === AI_GATEWAY_MANAGED_TAG) {
 				throw new UserError('Gateway credits web search is only available for Brave Search.');
 			}
-			const credential = await credentialProvider.resolve(credentialId);
+			const credential = await forCredentialUsage(credentialProvider, WEB_SEARCH_USAGE_KEY).resolve(
+				credentialId,
+			);
 			if (typeof credential.apiUrl !== 'string') {
 				throw new Error('SearXNG credential is missing an API URL.');
 			}
@@ -738,7 +744,10 @@ export async function resolveModelConfig(
 	return await resolveCredentialAwareModelConfig(
 		config.model,
 		config.credential,
-		credentialProvider,
+		// The provider records the Gateway credits token it mints, so that one stays unbound.
+		config.credential === AI_GATEWAY_MANAGED_TAG
+			? credentialProvider
+			: forCredentialUsage(credentialProvider, 'model'),
 		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 }

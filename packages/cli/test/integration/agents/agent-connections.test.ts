@@ -27,6 +27,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { AgentsCredentialProvider } from '@/modules/agents/adapters/agents-credential-provider';
 import { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
+import { WEB_SEARCH_USAGE_KEY } from '@/modules/agents/utils/credential-usage';
 import { AgentConnectionService } from '@/modules/agents/agent-connection.service';
 import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
@@ -349,6 +350,141 @@ describe('Agent connections', () => {
 			);
 
 			expect((await provider.list()).map((c) => c.id)).toEqual([slackId]);
+		});
+	});
+
+	describe('reach of the agent account', () => {
+		const providerFor = async (agentId: string) =>
+			new AgentsCredentialProvider(
+				Container.get(CredentialsService),
+				project.id,
+				undefined,
+				agentId,
+				{},
+				(await accountOf(agentId)).accountId,
+			);
+
+		const agentOnlyCredential = async (agentId: string) => {
+			const { accountId } = await accountOf(agentId);
+			const personalProject =
+				await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(accountId);
+			return (
+				await saveCredential(
+					{ name: 'Agent only', type: 'slackApi', data: { accessToken: 'z' } },
+					{ project: personalProject, role: 'credential:owner' },
+				)
+			).id;
+		};
+
+		it('does not let a run reach a credential outside the project of the agent, also with a connection', async () => {
+			const agent = await newAgent();
+			const ownId = await agentOnlyCredential(agent.id);
+			// A connection alone is not reach: the credential must be in the project of the agent.
+			await saveDraft(agent.id, schemaWith([nodeTool('Post update', ownId)]), owner);
+
+			const provider = await providerFor(agent.id);
+
+			expect(await provider.list()).toEqual([]);
+			await expect(provider.resolve(ownId)).rejects.toThrow('not found or not accessible');
+		});
+
+		it('takes the reach from the account of the run, not from the project that the caller names', async () => {
+			const agent = await newAgent();
+			await saveDraft(agent.id, schemaWith([nodeTool('Post update', slackId)]), owner);
+			const otherProject = await createTeamProject('Sales team', owner);
+			const provider = new AgentsCredentialProvider(
+				Container.get(CredentialsService),
+				otherProject.id,
+				undefined,
+				agent.id,
+				{},
+				(await accountOf(agent.id)).accountId,
+			);
+
+			expect((await provider.list()).map((c) => c.id)).toEqual([slackId]);
+		});
+
+		it('gives a config entry only the credentials given for that entry', async () => {
+			const agent = await newAgent();
+			await saveDraft(agent.id, schemaWith([nodeTool('Post update', slackId)]), owner);
+			const provider = await providerFor(agent.id);
+
+			expect((await provider.forUsage('tool:Post update').list()).map((c) => c.id)).toEqual([
+				slackId,
+			]);
+			expect(await provider.forUsage('mcp:github').list()).toEqual([]);
+			await expect(provider.forUsage('mcp:github').resolve(slackId)).rejects.toThrow(
+				'no access to credential',
+			);
+		});
+
+		it('uses the same key for the model, an MCP server and web search as the connections do', async () => {
+			const agent = await newAgent();
+			await saveDraft(
+				agent.id,
+				{
+					...schemaWith([]),
+					credential: gmailId,
+					mcpServers: [{ name: 'github', url: 'https://example.com/mcp', credential: slackId }],
+					config: { webSearch: { provider: 'brave', credential: slackId } },
+				},
+				owner,
+			);
+			const provider = await providerFor(agent.id);
+			const idsFor = async (usageKey: string) =>
+				(await provider.forUsage(usageKey).list()).map((c) => c.id);
+
+			expect(await idsFor('model')).toEqual([gmailId]);
+			expect(await idsFor('mcp:github')).toEqual([slackId]);
+			expect(await idsFor(WEB_SEARCH_USAGE_KEY)).toEqual([slackId]);
+		});
+
+		it('stops a grant when the project of the agent no longer has the credential', async () => {
+			const agent = await newAgent();
+			const leavingId = (
+				await saveCredential(
+					{ name: 'Leaving', type: 'slackApi', data: { accessToken: 'q' } },
+					{ project, role: 'credential:owner' },
+				)
+			).id;
+			await saveDraft(agent.id, schemaWith([nodeTool('Post update', leavingId)]), owner);
+			const provider = await providerFor(agent.id);
+			expect((await provider.list()).map((c) => c.id)).toEqual([leavingId]);
+
+			await Container.get(SharedCredentialsRepository).delete({
+				credentialsId: leavingId,
+				projectId: project.id,
+			});
+
+			// The grant stays, and it is not valid.
+			expect(await connectionRows(agent.id)).toEqual([
+				{ resourceId: leavingId, usageKey: 'tool:Post update' },
+			]);
+			expect(await provider.list()).toEqual([]);
+			await expect(provider.resolve(leavingId)).rejects.toThrow('not found or not accessible');
+		});
+
+		it('gives a draft run only what both the agent account and the builder can use', async () => {
+			const agent = await newAgent();
+			await saveDraft(agent.id, schemaWith([nodeTool('Post update', slackId)]), owner);
+			const { accountId } = await accountOf(agent.id);
+			// Not in the project, so this user cannot read its credentials.
+			const outsider = await createMember();
+			const draftRunOf = (user: User) =>
+				new AgentsCredentialProvider(
+					Container.get(CredentialsService),
+					project.id,
+					user,
+					agent.id,
+					{},
+					accountId,
+				);
+
+			expect((await draftRunOf(owner).list()).map((c) => c.id)).toEqual([slackId]);
+			expect(await draftRunOf(outsider).list()).toEqual([]);
+			await expect(draftRunOf(outsider).resolve(slackId)).rejects.toThrow(
+				'not found or not accessible',
+			);
 		});
 	});
 

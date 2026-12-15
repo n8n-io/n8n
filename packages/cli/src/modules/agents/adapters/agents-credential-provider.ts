@@ -72,7 +72,26 @@ export class AgentsCredentialProvider
 		 * connection to.
 		 */
 		private readonly agentAccountId?: string,
+		/**
+		 * The config entry that asks, for example `mcp:github`. A run that acts as
+		 * the agent's account then gets only the credentials given for this entry.
+		 * Without it, a credential given for any entry counts.
+		 */
+		private readonly usageKey?: string,
 	) {}
+
+	/** A provider for one config entry of the same run. See `usageKey`. */
+	forUsage(usageKey: string): AgentsCredentialProvider {
+		return new AgentsCredentialProvider(
+			this.credentialsService,
+			this.projectId,
+			this.user,
+			this.agentId,
+			this.ctx,
+			this.agentAccountId,
+			usageKey,
+		);
+	}
 
 	/**
 	 * A provider for the same scope that serves one run with its own `ctx`. A
@@ -87,6 +106,7 @@ export class AgentsCredentialProvider
 			this.agentId,
 			ctx,
 			this.agentAccountId,
+			this.usageKey,
 		);
 	}
 
@@ -227,15 +247,21 @@ export class AgentsCredentialProvider
 	 * a user can never decrypt a credential they wouldn't see listed.
 	 */
 	async resolve(credentialId: string): Promise<ResolvedCredential> {
-		// A published run acts as the agent's account: the account needs a
-		// connection to the credential through some config entry.
+		// Step 1: the grant. A run that acts as the agent's account starts with
+		// nothing: the account must have been given this credential, for the
+		// config entry that asks when the caller names it.
 		if (this.agentAccountId) {
 			await Container.get(AgentConnectionService).clear(
 				this.agentAccountId,
-				{ resourceType: 'credential', resourceIds: [credentialId] },
+				{
+					resourceType: 'credential',
+					resourceIds: [credentialId],
+					...(this.usageKey ? { usageKey: this.usageKey } : {}),
+				},
 				this.ctx,
 			);
 		}
+		// Step 2: the grant is valid while the project of the agent has the credential.
 		const credential = await this.findCredentialEntity(credentialId);
 
 		if (!credential) {
@@ -253,26 +279,21 @@ export class AgentsCredentialProvider
 	 * List all credentials available in this provider's scope.
 	 */
 	async list(): Promise<CredentialListItem[]> {
-		if (this.user) {
-			const accessible = await this.filterToConnected(await this.getUserAccessibleCredentials());
+		// Step 1: what the agent's account was given. Nothing given, nothing listed.
+		const granted = await this.grantedCredentialIds();
+		if (granted?.size === 0) return [];
 
-			return accessible.map((c) => ({
-				id: c.id,
-				name: c.name,
-				type: c.type,
-			}));
-		}
+		// Step 2: of those, the ones that are still valid. A draft run has a user
+		// and acts as the agent's account: it gets only what both can use.
+		const inSource = this.user
+			? await this.getUserAccessibleCredentials()
+			: await this.getAllProjectAndGlobalCredentials();
+		const valid = granted ? inSource.filter((c) => granted.has(c.id)) : inSource;
 
-		// this fetches all credentials accessible to the project
-		const accessible = await this.filterToConnected(await this.getAllProjectAndGlobalCredentials());
-
-		return accessible.map((c) => ({
-			id: c.id,
-			name: c.name,
-			type: c.type,
-		}));
+		return valid.map((c) => ({ id: c.id, name: c.name, type: c.type }));
 	}
 
+	/** Step 2 for one credential. `resolve` runs step 1 before it. */
 	private async findCredentialEntity(credentialId: string): Promise<CredentialsEntity | null> {
 		if (this.user) {
 			// Same user-scoped intersection as list() — a credential the project
@@ -281,17 +302,20 @@ export class AgentsCredentialProvider
 			if (!userAccessible.some((c) => c.id === credentialId)) return null;
 		}
 
-		const accessible = await this.filterToConnected(await this.getAllProjectAndGlobalCredentials());
-		return accessible.find((c) => c.id === credentialId) ?? null;
+		const inSource = await this.getAllProjectAndGlobalCredentials();
+		return inSource.find((c) => c.id === credentialId) ?? null;
 	}
 
-	/** A published agent sees only the credentials its account is connected to, not the whole project. */
-	private async filterToConnected<T extends { id: string }>(credentials: T[]): Promise<T[]> {
-		if (!this.agentAccountId) return credentials;
+	/**
+	 * The credential ids given to the account that this run acts as. Undefined
+	 * when the run acts as no account, or while the checks are off: the run
+	 * then uses what its scope has.
+	 */
+	private async grantedCredentialIds(): Promise<Set<string> | undefined> {
+		if (!this.agentAccountId) return undefined;
 		const connections = Container.get(AgentConnectionService);
-		if (!connections.enforced) return credentials;
-		const connected = await connections.connectedCredentialIds(this.agentAccountId, this.ctx);
-		return credentials.filter((c) => connected.has(c.id));
+		if (!connections.enforced) return undefined;
+		return await connections.grantedCredentialIds(this.agentAccountId, this.usageKey, this.ctx);
 	}
 
 	private async getUserAccessibleCredentials() {
@@ -307,9 +331,13 @@ export class AgentsCredentialProvider
 	}
 
 	private async getAllProjectAndGlobalCredentials(): Promise<CredentialsEntity[]> {
-		const projectCredentials = await this.credentialsService.findAllCredentialIdsForProject(
-			this.projectId,
-		);
+		// A run that acts as the agent's account reaches the project of its agent.
+		const reachProjectId =
+			(this.agentAccountId
+				? await Container.get(AgentConnectionService).reachProjectId(this.agentAccountId)
+				: undefined) ?? this.projectId;
+		const projectCredentials =
+			await this.credentialsService.findAllCredentialIdsForProject(reachProjectId);
 		// No `includeData` — only id/name/type are read here, and `getDecrypted`
 		// re-reads the row it decrypts.
 		const globalCredentials = await this.credentialsService.findAllGlobalCredentialIds();
