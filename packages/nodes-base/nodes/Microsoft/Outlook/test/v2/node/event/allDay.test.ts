@@ -32,15 +32,19 @@ function expectRequest(mockExecuteFunctions: IExecuteFunctions, method: string, 
 }
 
 describe('Microsoft Outlook V2 - event:create all-day', () => {
-	const createParams = (startDateTime: string, endDateTime: string) => ({
+	const createParams = (
+		startDateTime: string,
+		endDateTime: string,
+		timeZone = 'Europe/Berlin',
+	) => ({
 		calendarId: 'cal-1',
 		subject: 'Holiday',
 		startDateTime,
 		endDateTime,
-		additionalFields: { isAllDay: true, timeZone: 'Europe/Berlin' },
+		additionalFields: { isAllDay: true, timeZone },
 	});
 
-	it('keeps the End date of a multi-day event', async () => {
+	it('should keep the End date of a multi-day event', async () => {
 		const mockExecuteFunctions = mockExecute(
 			createParams('2026-12-20T09:30:00', '2026-12-23T23:00:00.000Z'),
 		);
@@ -58,7 +62,7 @@ describe('Microsoft Outlook V2 - event:create all-day', () => {
 	it.each([
 		['on the same day', '2026-12-20T10:00:00', '2026-12-20T10:30:00'],
 		['on an earlier day', '2026-12-20T00:00:00', '2026-12-18T00:00:00'],
-	])('ends on the next day when End is %s', async (_, start, end) => {
+	])('should end on the next day when End is %s', async (_, start, end) => {
 		const mockExecuteFunctions = mockExecute(createParams(start, end));
 
 		await create.call(mockExecuteFunctions, 0);
@@ -70,12 +74,27 @@ describe('Microsoft Outlook V2 - event:create all-day', () => {
 			isAllDay: true,
 		});
 	});
+
+	it('should use UTC when Timezone is empty', async () => {
+		const mockExecuteFunctions = mockExecute(
+			createParams('2026-12-20T09:30:00', '2026-12-23T10:00:00', ''),
+		);
+
+		await create.call(mockExecuteFunctions, 0);
+
+		expectRequest(mockExecuteFunctions, 'POST', {
+			subject: 'Holiday',
+			start: { dateTime: '2026-12-20T00:00:00', timeZone: 'UTC' },
+			end: { dateTime: '2026-12-23T00:00:00', timeZone: 'UTC' },
+			isAllDay: true,
+		});
+	});
 });
 
 describe('Microsoft Outlook V2 - event:update', () => {
 	const updateParams = (additionalFields: IDataObject) => ({ eventId: 'evt-1', additionalFields });
 
-	it('keeps the End date of a multi-day all-day event', async () => {
+	it('should keep the End date of a multi-day all-day event', async () => {
 		const mockExecuteFunctions = mockExecute(
 			updateParams({
 				isAllDay: true,
@@ -94,11 +113,25 @@ describe('Microsoft Outlook V2 - event:update', () => {
 		});
 	});
 
+	it('should use UTC for an all-day event with no Timezone', async () => {
+		const mockExecuteFunctions = mockExecute(
+			updateParams({ isAllDay: true, start: '2026-12-20T09:30:00', end: '2026-12-23T10:00:00' }),
+		);
+
+		await update.call(mockExecuteFunctions, 0);
+
+		expectRequest(mockExecuteFunctions, 'PATCH', {
+			isAllDay: true,
+			start: { dateTime: '2026-12-20T00:00:00', timeZone: 'UTC' },
+			end: { dateTime: '2026-12-23T00:00:00', timeZone: 'UTC' },
+		});
+	});
+
 	it.each([
 		['only Start', { start: '2026-12-20T00:00:00' }],
 		['only End', { end: '2026-12-24T00:00:00' }],
 		['Start and an empty End', { start: '2026-12-20T00:00:00', end: '' }],
-	])('throws for an all-day event with %s', async (_, dates) => {
+	])('should throw for an all-day event with %s', async (_, dates) => {
 		const mockExecuteFunctions = mockExecute(updateParams({ isAllDay: true, ...dates }));
 
 		const result = update.call(mockExecuteFunctions, 0);
@@ -114,7 +147,7 @@ describe('Microsoft Outlook V2 - event:update', () => {
 		['no dates', {}],
 		['empty dates', { start: '', end: '' }],
 		['an empty Timezone', { timeZone: '' }],
-	])('sends no dates for an all-day event with %s', async (_, fields) => {
+	])('should send no dates for an all-day event with %s', async (_, fields) => {
 		const mockExecuteFunctions = mockExecute(
 			updateParams({ isAllDay: true, subject: 'Holiday', ...fields }),
 		);
@@ -124,6 +157,7 @@ describe('Microsoft Outlook V2 - event:update', () => {
 		expectRequest(mockExecuteFunctions, 'PATCH', { isAllDay: true, subject: 'Holiday' });
 	});
 
+	// Guards the start/end destructure for events that are not all-day.
 	it.each([
 		[
 			'both dates',
@@ -140,7 +174,7 @@ describe('Microsoft Outlook V2 - event:update', () => {
 			{ start: { dateTime: '2026-12-20T10:00:00', timeZone: 'UTC' } },
 		],
 	])(
-		'sends the dates as given for an event that is not all-day with %s',
+		'should send the dates as given for an event that is not all-day with %s',
 		async (_, dates, sent) => {
 			const mockExecuteFunctions = mockExecute(updateParams({ subject: 'Sync', ...dates }));
 

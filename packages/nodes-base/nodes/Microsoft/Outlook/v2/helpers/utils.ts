@@ -285,29 +285,32 @@ export function prepareAllDayRange(
 	end: string,
 	timeZone: string,
 ): { start: string; end: string } {
-	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
-	let endDay = DateTime.fromISO(end, { zone: timeZone }).startOf('day');
-
-	// isValidZone also accepts numeric offsets such as '+03:00'; Graph needs a zone name.
-	if (
-		!IANAZone.isValidZone(timeZone) ||
-		/^[+-]/.test(timeZone) ||
-		!startDay.isValid ||
-		!endDay.isValid
-	) {
-		throw new NodeOperationError(node, 'Start, End or Timezone is not valid for an all-day event', {
+	// isValidZone also accepts numeric offsets such as '+03:00'. Graph needs a zone name.
+	if (!IANAZone.isValidZone(timeZone) || /^[+-]/.test(timeZone)) {
+		throw new NodeOperationError(node, 'Timezone is not valid for an all-day event', {
 			itemIndex,
-			description: 'Use ISO 8601 dates and an IANA time zone, for example Europe/Berlin.',
+			description: 'Use an IANA time zone, for example Europe/Berlin.',
+		});
+	}
+
+	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
+	const startDate = startDay.toISODate();
+	let endDate = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
+
+	if (!startDate || !endDate) {
+		throw new NodeOperationError(node, 'Start or End is not valid for an all-day event', {
+			itemIndex,
+			description: 'Use ISO 8601 dates, for example 2026-12-20.',
 		});
 	}
 
 	// Compare calendar dates, not instants: where midnight repeats (America/Havana 2026-11-01),
 	// two startOf('day') values of the same date differ.
-	if (endDay.toISODate()! <= startDay.toISODate()!) endDay = startDay.plus({ days: 1 });
+	if (endDate <= startDate) endDate = startDay.plus({ days: 1 }).toFormat('yyyy-MM-dd');
 
-	// Not toFormat('...HH:mm:ss'): where local midnight does not exist (DST gap, e.g.
+	// Not toFormat('...HH:mm:ss'): where local midnight does not exist (DST gap, for example
 	// America/Santiago 2026-09-06), startOf('day') is 01:00.
-	return { start: `${startDay.toISODate()}T00:00:00`, end: `${endDay.toISODate()}T00:00:00` };
+	return { start: `${startDate}T00:00:00`, end: `${endDate}T00:00:00` };
 }
 
 export function prepareFilterString(filters: IDataObject) {
