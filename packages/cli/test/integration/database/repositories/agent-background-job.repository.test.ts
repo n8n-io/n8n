@@ -715,11 +715,15 @@ describe('AgentBackgroundJobRepository', () => {
 
 	it('returns only group fields for the selected agent and thread', async () => {
 		const id = uuid();
+		const subAgentId = uuid();
+		const childThreadId = uuid();
 		const createdAt = new Date('2026-09-01T10:00:00Z');
 		const settledAt = new Date('2026-09-01T10:01:00Z');
 		await insertJob({
 			id,
 			parentThreadId: 'thread-1',
+			subAgentId,
+			childThreadId,
 			createdAt,
 			settledAt,
 			result: 'Stored result',
@@ -741,6 +745,8 @@ describe('AgentBackgroundJobRepository', () => {
 			planTaskId: null,
 			id,
 			kind: 'subagent',
+			subAgentId,
+			childThreadId,
 			title: 'Research',
 			status: 'completed',
 			createdAt,
