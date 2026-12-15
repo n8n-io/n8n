@@ -7,6 +7,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry'; // Experiment cleanup (124_wor
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { fireEvent } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -38,7 +39,7 @@ import * as availability from '@/features/ai/instanceAi/composables/useInstanceA
 import { claimOnboardingBuild } from '@/features/ai/instanceAi/onboardingBuild';
 
 vi.mock('@/features/ai/instanceAi/onboardingBuild', () => ({ claimOnboardingBuild: vi.fn() }));
-const buildRoute = { hash: '', name: INSTANCE_AI_VIEW as string };
+const buildRoute = reactive({ hash: '', name: INSTANCE_AI_VIEW as string });
 // EOF Experiment cleanup
 
 const PERSONAL_PROJECT_ID = 'personal-project-id';
@@ -688,6 +689,23 @@ describe('InstanceAiEmptyView', () => {
 
 		afterEach(() => vi.mocked(availability.useInstanceAiReady).mockRestore());
 
+		it('keeps the composer hidden until the draft is ready to edit', async () => {
+			const claim = createDeferredPromise<CloudClaim>();
+			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+			const view = renderDraft();
+			expect(view.getByRole('status')).toHaveTextContent('Opening your prompt…');
+			const input = view.getByRole('textbox', { hidden: true });
+			expect(input).not.toBeVisible();
+			await userEvent.keyboard('x');
+
+			claim.resolve(draftClaim);
+			await flushPromises();
+			expect(view.queryByRole('status')).not.toBeInTheDocument();
+			expect(input).toBeVisible();
+			expect(input).toHaveValue(prompt);
+			expect(input).toHaveFocus();
+		});
+
 		it('reopens the same unsent draft on reload', async () => {
 			const first = renderDraft();
 			await flushPromises();
@@ -710,6 +728,8 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 			const first = renderDraft();
 			await flushPromises();
+			expect(first.getByRole('status')).toHaveTextContent('Opening your prompt…');
+			expect(first.getByRole('textbox', { hidden: true })).not.toBeVisible();
 			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
 			expect(eventPayloads(acceptedEvent)).toEqual([]);
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -1082,8 +1102,15 @@ describe('InstanceAiEmptyView', () => {
 			});
 
 			it('hands the build to the Assistant agent once without a click', async () => {
+				const navigation = createDeferredPromise<void>();
+				router.beforeEach(() => navigation.promise);
 				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-				renderDraft();
+				const view = renderDraft();
+				await flushPromises();
+				expect(view.getByRole('status')).toHaveTextContent('Opening your prompt…');
+				expect(view.getByTestId('chat-input-composer')).not.toBeVisible();
+
+				navigation.resolve();
 				await flushPromises();
 				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
 				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toMatchObject({
@@ -1222,12 +1249,12 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it.each([draftClaim, buildClaim])(
-			'keeps text typed while the Cloud $intent is loading',
+			'preserves a draft restored while the Cloud $intent is loading',
 			async (result) => {
 				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
-				const input = view.getByRole('textbox');
+				const input = view.getByRole('textbox', { hidden: true });
 				await fireEvent.update(input, 'My own draft');
 				claim.resolve(result);
 				await flushPromises();
@@ -1241,6 +1268,7 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockRejectedValueOnce(new Error('offline'));
 			const first = renderDraft();
 			await flushPromises();
+			expect(first.queryByRole('status')).not.toBeInTheDocument();
 			expect(first.getByRole('textbox')).toHaveValue('');
 			expect(showMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
 			first.unmount();
@@ -1274,9 +1302,13 @@ describe('InstanceAiEmptyView', () => {
 				expect(claimOnboardingBuild).toHaveBeenCalledOnce();
 				if (changed === 'route') buildRoute.name = INSTANCE_AI_THREAD_VIEW;
 				else mockedStore(useUsersStore).currentUserId = 'another-owner';
+				await nextTick();
+				expect(view.getByRole('textbox')).toBeVisible();
+
 				claim.resolve(buildClaim);
 				await flushPromises();
 				expect(view.getByRole('textbox')).toHaveValue('');
+				expect(view.getByRole('textbox')).not.toHaveFocus();
 				expect(replaceMock).not.toHaveBeenCalled();
 				expect(thread.sendMessage).not.toHaveBeenCalled();
 			},
@@ -1308,8 +1340,9 @@ describe('InstanceAiEmptyView', () => {
 				if (context === 'self-hosted') appSettingsStoreMock.isCloudDeployment = false;
 				if (context === 'member') mockedStore(useUsersStore).isInstanceOwner = false;
 				if (context === 'arbitrary-prompt') buildRoute.hash = '#onboardingBuild=Build%20this';
-				renderView();
+				const view = renderView();
 				await flushPromises();
+				expect(view.getByTestId('instance-ai-input-stub')).toBeVisible();
 				expect(claimOnboardingBuild).not.toHaveBeenCalled();
 				expect(store.syncThread).not.toHaveBeenCalled();
 			},
