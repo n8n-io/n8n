@@ -64,6 +64,15 @@ export abstract class AgentToolPort {
 
 	abstract inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection>;
 
+	/**
+	 * The id of the published version of each agent, for the record of a server publish. An agent
+	 * that the project does not own, or that is not published, maps to `null`.
+	 */
+	abstract publishedVersionIds(
+		projectId: string,
+		agentIds: string[],
+	): Promise<Map<string, string | null>>;
+
 	abstract run(
 		projectId: string,
 		agentId: string,

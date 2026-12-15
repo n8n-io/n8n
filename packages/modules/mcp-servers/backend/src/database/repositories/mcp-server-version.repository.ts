@@ -73,6 +73,16 @@ export class McpServerVersionRepository {
 		return next;
 	}
 
+	/** Sets the label of a version: the version name and the description of the publish dialog. */
+	async setLabel(
+		serverId: string,
+		versionId: string,
+		label: { labelName: string; labelDescription: string | null },
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.table.managerFor(ctx).update(McpServerVersion, { id: versionId, serverId }, label);
+	}
+
 	async insertPublishEvent(
 		row: Pick<McpServerPublishEvent, 'serverId' | 'versionId' | 'event' | 'userId'> &
 			Partial<Pick<McpServerPublishEvent, 'dependencies'>>,

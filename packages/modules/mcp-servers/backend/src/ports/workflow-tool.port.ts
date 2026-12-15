@@ -140,6 +140,15 @@ export abstract class WorkflowToolPort {
 	 */
 	abstract listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]>;
 
+	/**
+	 * The id of the published version of each workflow, for the record of a server publish. A
+	 * workflow that the project does not own, or that is not published, maps to `null`.
+	 */
+	abstract publishedVersionIds(
+		projectId: string,
+		workflowIds: string[],
+	): Promise<Map<string, string | null>>;
+
 	/** Runs the published version in the mode `integrated`, with the credentials of the workflow. */
 	abstract run(
 		projectId: string,

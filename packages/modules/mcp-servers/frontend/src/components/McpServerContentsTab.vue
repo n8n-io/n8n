@@ -64,6 +64,8 @@ const emit = defineEmits<{
 	'server-updated': [server: McpServerResponse];
 	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
 	'tools-changed': [count: number];
+	/** A tool add, edit, or remove moved the draft, so the publish state of the server changed. */
+	'draft-changed': [];
 }>();
 
 const i18n = useI18n();
@@ -131,6 +133,7 @@ const selectedSkillDetailError = ref(false);
 const handledSkill = ref('');
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
+const serverPublished = computed(() => server.value?.publishState.status === 'published');
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
@@ -464,7 +467,8 @@ async function reload() {
 				old.updatedAt === tool.updatedAt &&
 				old.brokenReason === tool.brokenReason &&
 				old.toolName === tool.toolName &&
-				old.description === tool.description
+				old.description === tool.description &&
+				old.unpublishedChange === tool.unpublishedChange
 				? old
 				: tool;
 		});
@@ -601,8 +605,14 @@ function backToPicker() {
 	void (kind === 'agent' ? openAgentPicker() : openPicker());
 }
 
+function onNodeToolSaved(updated: McpServerToolResponse) {
+	replaceTool(updated);
+	emit('draft-changed');
+}
+
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
+	emit('draft-changed');
 }
 
 function onWorkflowCreated(candidate: McpServerToolCandidate) {
@@ -698,6 +708,7 @@ async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolD
 			changes,
 		);
 		replaceTool(updated);
+		emit('draft-changed');
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.saveError'));
@@ -712,6 +723,7 @@ async function onRemove(tool: McpServerToolResponse) {
 	try {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
+		emit('draft-changed');
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
@@ -793,6 +805,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 									:tool="tool"
 									:highlighted="highlightedIds.has(tool.id)"
 									:warning-reasons="toolWarningReasons(tool)"
+									:server-published="serverPublished"
 									@click="selectedToolId = tool.id"
 								/>
 							</McpServerChipRow>
@@ -818,6 +831,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 									:tool="tool"
 									:highlighted="highlightedIds.has(tool.id)"
 									:warning-reasons="toolWarningReasons(tool)"
+									:server-published="serverPublished"
 									@click="selectedToolId = tool.id"
 								/>
 							</McpServerChipRow>
@@ -848,6 +862,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 									:tool="tool"
 									:highlighted="highlightedIds.has(tool.id)"
 									:warning-reasons="toolWarningReasons(tool)"
+									:server-published="serverPublished"
 									@click="selectedToolId = tool.id"
 								/>
 							</McpServerChipRow>
@@ -888,6 +903,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						:tool="skill"
 						:highlighted="highlightedIds.has(skill.id)"
 						:warning-reasons="skillWarningReasons(skill)"
+						:server-published="serverPublished"
 						@click="selectedSkillId = skill.id"
 					/>
 				</McpServerChipRow>
@@ -954,7 +970,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:existing-node-names="otherNodeNames(selectedNodeTool?.id)"
 				:can-update="canUpdate"
 				:removing="selectedNodeTool ? removingToolId === selectedNodeTool.id : false"
-				@saved="replaceTool"
+				@saved="onNodeToolSaved"
 				@remove="selectedNodeTool && onRemove(selectedNodeTool)"
 			/>
 

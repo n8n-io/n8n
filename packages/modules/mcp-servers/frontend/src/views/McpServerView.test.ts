@@ -60,6 +60,12 @@ const server: McpServerDetailResponse = {
 	slug: 'sales-tools',
 	description: 'Pipeline numbers',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	publishState: {
+		status: 'published',
+		hasPendingChanges: true,
+		publishedVersionNumber: 2,
+		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	},
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
 	tools: [
@@ -73,6 +79,7 @@ const server: McpServerDetailResponse = {
 			draftSource: 'ai',
 			position: 0,
 			brokenReason: null,
+			unpublishedChange: null,
 			createdAt: '2026-11-24T10:00:00.000Z',
 			updatedAt: '2026-11-24T10:00:00.000Z',
 		},
@@ -85,15 +92,17 @@ const BUILDER: Scope[] = [
 	'mcpServer:list',
 	'mcpServer:update',
 	'mcpServer:delete',
+	'mcpServer:publish',
 ];
 const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list'];
 
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
 	props: ['assistantAvailable', 'refreshKey'],
-	emits: ['build-with-assistant', 'tools-changed'],
+	emits: ['build-with-assistant', 'tools-changed', 'draft-changed'],
 	template: `<div data-test-id="mcp-server-contents" :data-refresh-key="refreshKey">
 		<button data-test-id="stub-add-tool" type="button" @click="$emit('tools-changed', 1)" />
+		<button data-test-id="stub-draft-changed" type="button" @click="$emit('draft-changed')" />
 		<button
 			v-if="assistantAvailable"
 			data-test-id="stub-build"
@@ -103,10 +112,30 @@ const McpServerContentsTabStub = defineComponent({
 	</div>`,
 });
 
+const publishedServer: McpServerDetailResponse = {
+	...server,
+	publishState: { ...server.publishState, hasPendingChanges: false, publishedVersionNumber: 3 },
+};
+
+// The publish dialog loads the changes and publishes. Its own test covers it.
+const McpServerPublishDialogStub = defineComponent({
+	props: ['open', 'projectId', 'serverId'],
+	emits: ['update:open', 'published'],
+	setup: () => ({ publishedServer }),
+	template: `<div v-if="open" data-test-id="stub-publish-dialog" :data-server-id="serverId">
+		<button
+			data-test-id="stub-publish-done"
+			type="button"
+			@click="$emit('published', publishedServer); $emit('update:open', false)"
+		/>
+	</div>`,
+});
+
 const renderComponent = createComponentRenderer(McpServerView, {
 	global: {
 		stubs: {
 			McpServerContentsTab: McpServerContentsTabStub,
+			McpServerPublishDialog: McpServerPublishDialogStub,
 		},
 	},
 });
@@ -1285,6 +1314,76 @@ describe('McpServerView', () => {
 			await screen.findByTestId('mcp-server-not-found');
 			// The connections call would answer 404 too and show a second error toast.
 			expect(api.listMcpServerConnections).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('publish', () => {
+		it('shows "Publish" with a dot when the draft has changes', async () => {
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent(/^\s*Publish\s*$/);
+			expect(screen.getByTestId('mcp-server-publish-indicator')).toHaveAttribute(
+				'data-state',
+				'changes',
+			);
+		});
+
+		it('shows "Published" when the draft has no changes', async () => {
+			api.getMcpServer.mockResolvedValue(publishedServer);
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent('Published');
+			expect(screen.getByTestId('mcp-server-publish-button')).toBeDisabled();
+		});
+
+		it('disables "Publish" for a user without the publish scope', async () => {
+			await renderPage(VIEWER);
+
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('opens the publish dialog, then shows the toast and refreshes the page after a publish', async () => {
+			await renderPage();
+			const contents = screen.getByTestId('mcp-server-contents');
+			const refreshKey = contents.getAttribute('data-refresh-key');
+
+			await userEvent.click(screen.getByTestId('mcp-server-publish-button'));
+			expect(await screen.findByTestId('stub-publish-dialog')).toHaveAttribute(
+				'data-server-id',
+				server.id,
+			);
+			await userEvent.click(screen.getByTestId('stub-publish-done'));
+
+			expect(toast.showMessage).toHaveBeenCalledWith({ type: 'success', title: 'Published v3' });
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent('Published'),
+			);
+			expect(screen.getByTestId('mcp-server-contents').getAttribute('data-refresh-key')).not.toBe(
+				refreshKey,
+			);
+			expect(screen.queryByTestId('stub-publish-dialog')).not.toBeInTheDocument();
+		});
+
+		it('loads the publish state again when a tool change moves the draft', async () => {
+			api.getMcpServer.mockResolvedValueOnce(publishedServer);
+			await renderPage();
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent('Published');
+
+			api.getMcpServer.mockResolvedValueOnce(server);
+			await userEvent.click(screen.getByTestId('stub-draft-changed'));
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent(
+					/^\s*Publish\s*$/,
+				),
+			);
+			expect(screen.getByTestId('mcp-server-publish-indicator')).toHaveAttribute(
+				'data-state',
+				'changes',
+			);
 		});
 	});
 });

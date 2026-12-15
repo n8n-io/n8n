@@ -30,6 +30,8 @@ import McpServerConnectModal from '../components/McpServerConnectModal.vue';
 import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
 import McpServerLogsTab from '../components/McpServerLogsTab.vue';
+import McpServerPublishButton from '../components/McpServerPublishButton.vue';
+import McpServerPublishDialog from '../components/McpServerPublishDialog.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
@@ -75,6 +77,8 @@ const telemetry = useTelemetry();
 const toast = useToast();
 const { serverUrl, copyServerUrl, copyShareLink } = useMcpServerUrl();
 const latestFetch = useLatestFetch();
+/** Publish state loads after a tool change: only the newest response sets it. */
+const latestPublishStateFetch = useLatestFetch();
 const assistant = capabilityRegistry.use(capabilities.createMcpServerAssistantHandoff)();
 
 const projectId = computed(() =>
@@ -107,6 +111,7 @@ const renaming = ref(false);
 const renameSlugConflict = ref<{ slug: string; reason: 'taken' | 'reserved' } | null>(null);
 const deleteOpen = ref(false);
 const deleting = ref(false);
+const publishOpen = ref(false);
 
 /**
  * Distinct non-blocked people who have at least one connection on this server.
@@ -207,6 +212,7 @@ async function load({ silent = false } = {}) {
 		renameSlugConflict.value = null;
 		deleteOpen.value = false;
 		connectOpen.value = false;
+		publishOpen.value = false;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -401,6 +407,40 @@ async function onDelete() {
 	}
 }
 
+/**
+ * A tool add, edit, or remove moves the draft. The response of a tool change has no publish
+ * state, so the page loads the server again for it.
+ */
+async function onDraftChanged() {
+	const current = server.value;
+	if (!current) return;
+	const isLatest = latestPublishStateFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, current.projectId, current.id);
+		if (!isLatest() || server.value?.id !== next.id) return;
+		server.value = {
+			...server.value,
+			draftVersionId: next.draftVersionId,
+			publishState: next.publishState,
+		};
+	} catch {
+		// The button keeps the last known state. The next load or save sets it again.
+	}
+}
+
+function onPublished(published: McpServerResponse) {
+	latestPublishStateFetch.invalidate();
+	applyResponse(published);
+	toast.showMessage({
+		type: 'success',
+		title: i18n.baseText('mcpServers.publish.success', {
+			interpolate: { version: String(published.publishState.publishedVersionNumber ?? '') },
+		}),
+	});
+	// The chips drop their pencil when the Build tab loads the tools again.
+	contentsRefreshKey.value++;
+}
+
 async function onBreadcrumbSelected(item: PathItem) {
 	if (item.id !== MCP_SERVER_VIEW) await router.push({ name: item.id });
 }
@@ -519,6 +559,11 @@ defineExpose({ refresh });
 								<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
 									{{ i18n.baseText('mcpServers.actions.share.noTools') }}
 								</N8nVisuallyHidden>
+								<McpServerPublishButton
+									:publish-state="server.publishState"
+									:can-publish="permissions.canPublish"
+									@publish="publishOpen = true"
+								/>
 								<span data-test-id="mcp-server-menu">
 									<N8nActionDropdown
 										:items="menuActions"
@@ -556,6 +601,7 @@ defineExpose({ refresh });
 						@build-with-assistant="onBuildWithAssistant"
 						@server-updated="applyResponse"
 						@tools-changed="shareableToolCount = $event"
+						@draft-changed="onDraftChanged"
 					/>
 					<McpServerConnectionsTab
 						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"
@@ -571,6 +617,12 @@ defineExpose({ refresh });
 				</div>
 
 				<McpServerConnectModal v-model:open="connectOpen" :server="server" />
+				<McpServerPublishDialog
+					v-model:open="publishOpen"
+					:project-id="server.projectId"
+					:server-id="server.id"
+					@published="onPublished"
+				/>
 				<RenameMcpServerDialog
 					v-model:open="renameOpen"
 					v-model:slug-conflict="renameSlugConflict"

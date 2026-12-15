@@ -41,6 +41,8 @@ export type McpServerRecord = {
 	previewAccess: McpServerPreviewAccess;
 	versionId: string;
 	versionNumber: number | null;
+	/** The number of the published version. `null` when the server is not published. */
+	publishedVersionNumber: number | null;
 	name: string;
 	slug: string;
 	description: string;
@@ -73,7 +75,11 @@ export type McpServerWithProject = { server: McpServerRecord; project: McpServer
  */
 export type McpServerSlugStatus = 'free' | 'taken' | 'reserved';
 
-function toRecord(server: McpServer, version: McpServerVersion): McpServerRecord {
+function toRecord(
+	server: McpServer,
+	version: McpServerVersion,
+	publishedVersionNumber: number | null,
+): McpServerRecord {
 	if (server.draftVersionId === null) {
 		// The insert sets the draft in the same transaction, so a committed row always has one.
 		throw new UnexpectedError('MCP server has no draft version', {
@@ -92,6 +98,7 @@ function toRecord(server: McpServer, version: McpServerVersion): McpServerRecord
 		previewAccess: server.previewAccess,
 		versionId: version.id,
 		versionNumber: version.number,
+		publishedVersionNumber,
 		name: version.name,
 		slug: version.slug,
 		description: version.description,
@@ -207,6 +214,20 @@ export class McpServerRepository {
 			.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
 			.where('version.slug = :slug AND server.deletedAt IS NULL', { slug })
 			.getOne();
+		if (!server) return null;
+		const [record] = await this.toRecords([server], 'published', ctx);
+		return record ?? null;
+	}
+
+	/** The server with the fields of its published version. `null` when it is not published. */
+	async findPublishedInProject(
+		projectId: string,
+		serverId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerRecord | null> {
+		const server = await this.table
+			.managerFor(ctx)
+			.findOneBy(McpServer, { id: serverId, projectId, deletedAt: IsNull() });
 		if (!server) return null;
 		const [record] = await this.toRecords([server], 'published', ctx);
 		return record ?? null;
@@ -403,15 +424,18 @@ export class McpServerRepository {
 		pointer: McpServerPointer,
 		ctx: OperationContext = {},
 	): Promise<McpServerRecord[]> {
-		const versionIds = servers.flatMap((server) => pointerOf(server, pointer) ?? []);
+		const versionIds = servers.flatMap((server) =>
+			[pointerOf(server, pointer), server.publishedVersionId].filter((id) => id !== null),
+		);
 		if (versionIds.length === 0) return [];
 		const versions = await this.table
 			.managerFor(ctx)
-			.findBy(McpServerVersion, { id: In(versionIds) });
+			.findBy(McpServerVersion, { id: In([...new Set(versionIds)]) });
 		const byId = new Map(versions.map((version) => [version.id, version]));
 		return servers.flatMap((server) => {
 			const version = byId.get(pointerOf(server, pointer) ?? '');
-			return version ? [toRecord(server, version)] : [];
+			const published = server.publishedVersionId ? byId.get(server.publishedVersionId) : undefined;
+			return version ? [toRecord(server, version, published?.number ?? null)] : [];
 		});
 	}
 

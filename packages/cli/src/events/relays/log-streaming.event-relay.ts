@@ -136,6 +136,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'workflow-archived': (event) => this.workflowArchived(event),
 			'workflow-unarchived': (event) => this.workflowUnarchived(event),
 			'agent-archived': (event) => this.agentArchived(event),
+			'mcp-server-published': (event) => this.mcpServerPublished(event),
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
@@ -426,6 +427,19 @@ export class LogStreamingEventRelay extends EventRelay {
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
 			},
+		});
+	}
+
+	private mcpServerPublished({
+		userId,
+		serverId,
+		projectId,
+		versionNumber,
+		source,
+	}: RelayEventMap['mcp-server-published']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.mcp-server.published',
+			payload: { userId, serverId, projectId, versionNumber, source },
 		});
 	}
 

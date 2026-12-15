@@ -2,6 +2,7 @@ import {
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
 	McpServerSlugQueryDto,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -16,6 +17,7 @@ import {
 	RestController,
 } from '@n8n/decorators';
 
+import { McpServerPublishService } from '../services/mcp-server-publish.service';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServersService } from '../services/mcp-servers.service';
@@ -31,6 +33,7 @@ export class McpServersController {
 	constructor(
 		private readonly service: McpServersService,
 		private readonly toolsService: McpServerToolsService,
+		private readonly publishService: McpServerPublishService,
 		private readonly gate: CustomMcpServersGate,
 	) {}
 
@@ -91,6 +94,25 @@ export class McpServersController {
 	async update(req: ServerRequest, _res: unknown, @Body dto: UpdateMcpServerDto) {
 		await this.gate.assertEnabled();
 		return await this.service.update(req.params.projectId, req.params.serverId, dto, {
+			userId: req.user.id,
+			source: 'ui',
+		});
+	}
+
+	/** The changes of the draft since the last publish, and what blocks a publish. */
+	@Get('/:serverId/changeset')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.changeset)
+	async changeset(req: ServerRequest) {
+		await this.gate.assertEnabled();
+		return await this.publishService.changeset(req.params.projectId, req.params.serverId);
+	}
+
+	/** Publishes the draft that the dialog showed as the next version. */
+	@Post('/:serverId/publish')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.publish)
+	async publish(req: ServerRequest, _res: unknown, @Body dto: PublishMcpServerDto) {
+		await this.gate.assertEnabled();
+		return await this.service.publish(req.params.projectId, req.params.serverId, dto, {
 			userId: req.user.id,
 			source: 'ui',
 		});

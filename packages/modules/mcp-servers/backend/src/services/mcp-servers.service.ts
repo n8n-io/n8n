@@ -4,6 +4,7 @@ import {
 	type McpServerListItem,
 	type McpServerResponse,
 	type McpServerSlugAvailability,
+	type PublishMcpServerDto,
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
@@ -11,7 +12,6 @@ import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
-import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import {
@@ -29,6 +29,7 @@ import type {
 } from '../utils/mcp-server-events';
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
+import { McpServerPublishService } from './mcp-server-publish.service';
 
 function toResponse(server: McpServerRecord, project: McpServerProject): McpServerResponse {
 	return {
@@ -39,6 +40,12 @@ function toResponse(server: McpServerRecord, project: McpServerProject): McpServ
 		slug: server.slug,
 		description: server.description,
 		draftVersionId: server.draftVersionId,
+		publishState: {
+			status: server.publishedVersionId === null ? 'unpublished' : 'published',
+			hasPendingChanges: server.draftVersionId !== server.publishedVersionId,
+			publishedVersionNumber: server.publishedVersionNumber,
+			draftVersionId: server.draftVersionId,
+		},
 		createdAt: server.createdAt.toISOString(),
 		updatedAt: server.updatedAt.toISOString(),
 	};
@@ -54,12 +61,12 @@ export class McpServersService {
 		private readonly servers: McpServerRepository,
 		private readonly tools: McpServerToolRepository,
 		private readonly connections: McpServerConnectionRepository,
-		private readonly blocks: McpServerBlockRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly events: EventService,
 		private readonly resources: McpServerProtectedResource,
 		private readonly refreshTokens: RefreshTokenPort,
 		private readonly drafts: McpServerDraftsService,
+		private readonly publishing: McpServerPublishService,
 	) {}
 
 	async create(
@@ -114,6 +121,16 @@ export class McpServersService {
 		return await this.withProject(await this.find(projectId, serverId));
 	}
 
+	/** Publishes the draft that the dialog showed. See `McpServerPublishService.publish`. */
+	async publish(
+		projectId: string,
+		serverId: string,
+		dto: PublishMcpServerDto,
+		actor: McpServerActor,
+	): Promise<McpServerResponse> {
+		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
+	}
+
 	async update(
 		projectId: string,
 		serverId: string,
@@ -147,48 +164,17 @@ export class McpServersService {
 			];
 			if (!slugChanged && updatedFields.length === 0) return current;
 
-			// A URL change goes live at once and ends the connections of the old URL.
-			const endsConnections = slugChanged;
-			const { server, result: connectionCount } = await this.drafts.save(
-				projectId,
-				serverId,
-				{
-					seenDraftVersionId: draftVersionId,
-					userId: actor.userId,
-					changes: {
-						...(nameChanged && { name }),
-						...(descriptionChanged && { description }),
-						...(slugChanged && { slug }),
-					},
+			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
+			const { server } = await this.drafts.save(projectId, serverId, {
+				seenDraftVersionId: draftVersionId,
+				userId: actor.userId,
+				changes: {
+					...(nameChanged && { name }),
+					...(descriptionChanged && { description }),
+					...(slugChanged && { slug }),
 				},
-				async ({ ctx }) => {
-					if (!endsConnections) return 0;
-					// A blocked person has no access, so only the connections of the other people end.
-					const [connections, blocks] = await Promise.all([
-						this.connections.listByServer(serverId, ctx),
-						this.blocks.listByServer(serverId, ctx),
-					]);
-					const blocked = new Set(blocks.map((block) => block.userId));
-					const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
-					await this.connections.deleteForServer(serverId, ctx);
-					// Revoke refresh and access tokens for the old and new URLs inside the transaction so a
-					// failure rolls back the URL change and taking back an old URL never revives old tokens.
-					await this.refreshTokens.deleteForResource(this.resources.serverUrl(current), ctx);
-					await this.refreshTokens.deleteForResource(
-						this.resources.serverUrl({ slug: slug ?? current.slug }),
-						ctx,
-					);
-					return activeCount;
-				},
-			);
+			});
 
-			if (endsConnections) {
-				this.events.emit('mcp-server-url-changed', {
-					...actor,
-					serverId: server.id,
-					connectionCount,
-				});
-			}
 			if (updatedFields.length > 0) {
 				this.events.emit('mcp-server-updated', {
 					...actor,

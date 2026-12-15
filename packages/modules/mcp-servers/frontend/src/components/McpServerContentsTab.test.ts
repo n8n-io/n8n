@@ -218,6 +218,7 @@ function tool(overrides: Partial<McpServerToolResponse> = {}): McpServerToolResp
 		draftSource: 'defaults',
 		position: 0,
 		brokenReason: null,
+		unpublishedChange: null,
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		...overrides,
@@ -276,6 +277,12 @@ function server(
 		slug: 'marketing-tools',
 		description,
 		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		publishState: {
+			status: 'published',
+			hasPendingChanges: false,
+			publishedVersionNumber: 1,
+			draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		},
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		tools,
@@ -1497,6 +1504,57 @@ describe('McpServerContentsTab', () => {
 					message: expect.objectContaining({ children: 'get_campaign_numbers' }),
 				}),
 			);
+		});
+	});
+
+	describe('unpublished changes', () => {
+		it('tells the page that the draft changed after a remove and after a save', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.removeTool.mockResolvedValue(undefined);
+			api.updateTool.mockImplementation(async (_ctx, _projectId, _serverId, _toolId, body) =>
+				tool({ ...body, unpublishedChange: 'changed' }),
+			);
+			const { findByTestId, emitted } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(1));
+			expect(screen.getByTestId('mcp-tool-chip-unpublished')).toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-chip'));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(2));
+		});
+
+		it('drops the pencil of a chip after a reload when the tool is published', async () => {
+			api.getMcpServer.mockResolvedValueOnce(server([tool({ unpublishedChange: 'added' })]));
+			const { findByTestId, rerender } = await render();
+			await findByTestId('mcp-tool-chip-unpublished');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows only "Not published yet" on a chip of a server that was never published', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server([tool({ unpublishedChange: 'added' })]),
+				publishState: {
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+					draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				},
+			});
+			const { findByTestId } = await render();
+
+			await userEvent.hover(await findByTestId('mcp-tool-chip'));
+			expect((await screen.findAllByText('Not published yet')).length).toBeGreaterThan(0);
+			expect(screen.queryByText('Added since the last publish')).not.toBeInTheDocument();
 		});
 	});
 

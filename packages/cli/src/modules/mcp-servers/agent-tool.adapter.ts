@@ -135,6 +135,17 @@ export class AgentToolAdapter extends AgentToolPort {
 		};
 	}
 
+	async publishedVersionIds(
+		projectId: string,
+		agentIds: string[],
+	): Promise<Map<string, string | null>> {
+		if (!this.agentsEnabled()) return new Map(agentIds.map((id) => [id, null]));
+		const { agents } = await agentServices();
+		const projectAgents = await agents.findByProjectId(projectId);
+		const versions = new Map(projectAgents.map((agent) => [agent.id, agent.activeVersionId]));
+		return new Map(agentIds.map((id) => [id, versions.get(id) ?? null]));
+	}
+
 	async inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection> {
 		const hidden = { sourceName: null };
 		if (!this.moduleRegistry.isActive('agents')) return hidden;
