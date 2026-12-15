@@ -1,5 +1,9 @@
 import type { WorkflowPublishedDataService } from '@n8n/backend-services';
-import type { WorkflowEntity, WorkflowTriggerRegistrationRepository } from '@n8n/db';
+import type {
+	WorkflowEntity,
+	WorkflowHistory,
+	WorkflowTriggerRegistrationRepository,
+} from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import type { Lease } from '@n8n/leases';
 import type { LeaseTransaction } from '@n8n/backend-module-durable-leases';
@@ -12,7 +16,10 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import type { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import type { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
-import type { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
+import type {
+	TriggerExecutionContextFactory,
+	TriggerFailureHandler,
+} from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowTriggerLeaseHolder } from '@/workflows/triggers/workflow-trigger-lease-holder';
 import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { workflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
@@ -54,14 +61,19 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			settings: {},
 			staticData: {},
 		});
-		publishedDataService.getPublishedWorkflowData.mockResolvedValue({
-			workflow,
-			publishedVersion: { nodes, connections: {} } as never,
-		});
+		const publishedVersion = mock<WorkflowHistory>();
+		publishedVersion.nodes = nodes;
+		publishedVersion.connections = {};
+		publishedDataService.getPublishedWorkflowData.mockResolvedValue({ workflow, publishedVersion });
 		return workflow;
 	};
 
 	const contextOptions = () => registrar.createRegistrationContext.mock.calls[0][1];
+	const reportTriggerFailure = (error: Error) => {
+		const payload = mock<Parameters<TriggerFailureHandler>[0]>();
+		payload.error = error;
+		contextOptions().onTriggerFailure(payload);
+	};
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -160,7 +172,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		const settled = held.catch((error: unknown) => error);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 
-		contextOptions().onTriggerFailure({ error: failure } as never);
+		reportTriggerFailure(failure);
 
 		expect(await settled).toBe(failure);
 		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
@@ -169,7 +181,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 	it('fails the start and disarms when a trigger reports an error while arming', async () => {
 		const failure = new Error('connection lost');
 		registry.addTriggers.mockImplementation(async () => {
-			contextOptions().onTriggerFailure({ error: failure } as never);
+			reportTriggerFailure(failure);
 		});
 
 		await expect(holder.hold(lease)).rejects.toBe(failure);
@@ -313,7 +325,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		const settled = held.catch((error: unknown) => error);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 
-		contextOptions().onTriggerFailure({ error: failure } as never);
+		reportTriggerFailure(failure);
 
 		expect(await settled).toBe(failure);
 		expect(registry.removeTriggers).toHaveBeenCalledTimes(1);
