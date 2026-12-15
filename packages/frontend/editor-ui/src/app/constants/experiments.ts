@@ -235,7 +235,6 @@ export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_
 /** Boolean flag. Shows the new model picker in the agent builder. */
 export const AGENT_MODEL_PICKER_EXPERIMENT = createExperiment('172_agent_model_picker');
 
-export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
 export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
 	'162_agent_builder_full_width_ai_panel',
 );
@@ -306,7 +305,6 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
-	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
