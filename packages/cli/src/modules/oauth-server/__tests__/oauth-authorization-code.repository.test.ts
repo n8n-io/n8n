@@ -58,15 +58,12 @@ describe('AuthorizationCodeRepository', () => {
 			);
 		});
 
-		it.each([0, undefined])(
-			'returns false when update affects %s rows',
-			async (affected) => {
-				entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected });
+		it.each([0, undefined])('returns false when update affects %s rows', async (affected) => {
+			entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected });
 
-				const result = await repository.markAsUsed('code-123', ROOT);
+			const result = await repository.markAsUsed('code-123', ROOT);
 
-				expect(result).toBe(false);
-			},
-		);
+			expect(result).toBe(false);
+		});
 	});
 });

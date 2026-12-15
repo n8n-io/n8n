@@ -35,19 +35,16 @@ describe('RefreshTokenRepository', () => {
 			});
 		});
 
-		it.each([0, undefined])(
-			'returns false when delete affects %s rows',
-			async (affected) => {
-				entityManager.delete.mockResolvedValueOnce({ raw: [], affected });
+		it.each([0, undefined])('returns false when delete affects %s rows', async (affected) => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected });
 
-				const result = await repository.deleteByTokenAndClient(
-					'refresh-token-123',
-					'client-123',
-					ROOT,
-				);
+			const result = await repository.deleteByTokenAndClient(
+				'refresh-token-123',
+				'client-123',
+				ROOT,
+			);
 
-				expect(result).toBe(false);
-			},
-		);
+			expect(result).toBe(false);
+		});
 	});
 });
