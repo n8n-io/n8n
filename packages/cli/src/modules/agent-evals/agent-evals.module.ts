@@ -11,13 +11,44 @@ import { Container } from '@n8n/di';
  */
 @BackendModule({ name: 'agent-evals', instanceTypes: ['main'] })
 export class AgentEvalsModule implements ModuleInterface {
+	async entities() {
+		const { AgentGoldCase } = await import('./entities/agent-gold-case.entity.js');
+		const { AgentModelComparison } = await import('./entities/agent-model-comparison.entity.js');
+		const { AgentModelComparisonRun } = await import(
+			'./entities/agent-model-comparison-run.entity.js'
+		);
+		const { AgentModelComparisonRecording } = await import(
+			'./entities/agent-model-comparison-recording.entity.js'
+		);
+
+		return [
+			AgentGoldCase,
+			AgentModelComparison,
+			AgentModelComparisonRun,
+			AgentModelComparisonRecording,
+		];
+	}
+
 	async init() {
 		await import('./agent-evals.controller.js');
+		await import('./agent-model-comparison.controller.js');
+
+		// The guard keeps the reads of a baseline run here, so a comparison survives a long job.
+		const { useDbReplayStore } = await import('./model-comparison/db-replay-storage.js');
+		useDbReplayStore();
 
 		const { AgentEvalRunnerService } = await import('./agent-eval-runner.service.js');
 		const runner = Container.get(AgentEvalRunnerService);
 		// The runner can't resume runs interrupted by a restart — sweep any left
 		// over from a previous process so they don't poll as `running` forever.
 		await runner.cleanupInterruptedRuns();
+
+		// Same for model comparisons: a restart ends their background job. The sweep only ends comparisons
+		// with no heartbeat, so it keeps the ones that another main runs. The store above is set first,
+		// because the runner reads it when it is made.
+		const { ModelComparisonRunner } = await import(
+			'./model-comparison/model-comparison-runner.service.js'
+		);
+		await Container.get(ModelComparisonRunner).cleanupInterrupted();
 	}
 }

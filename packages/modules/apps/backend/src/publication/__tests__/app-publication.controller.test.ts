@@ -59,7 +59,7 @@ describe('App controller access', () => {
 		expect(metadata.routes.size).toBeGreaterThan(0);
 		for (const route of metadata.routes.values()) {
 			expect(route.skipAuth).toBe(true);
-			expect(route.ipRateLimit).toBe(true);
+			expect(route.ipRateLimit).toEqual({ limit: 60, windowMs: 60_000 });
 		}
 	});
 });

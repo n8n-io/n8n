@@ -13,7 +13,12 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 } from '../constants';
 import { useAgentCapabilitiesActions } from '../composables/useAgentCapabilitiesActions';
-import { createAgentSkill, getSkillDetail, getNewSkillName } from '../composables/useAgentApi';
+import {
+	createAgentSkill,
+	getSkillDetail,
+	getNewSkillName,
+	updateAgentSkill,
+} from '../composables/useAgentApi';
 import {
 	SKILL_NAME_TAKEN_MESSAGE,
 	type AgentToolGuardrailConfig,
@@ -53,6 +58,7 @@ vi.mock('../composables/useAgentApi', () => ({
 	createAgentSkill: vi.fn(),
 	getSkillDetail: vi.fn(),
 	getNewSkillName: vi.fn(),
+	updateAgentSkill: vi.fn(),
 }));
 
 const { hasScopeSpy } = vi.hoisted(() => ({
@@ -783,6 +789,7 @@ type SkillModalData = {
 	}) => unknown;
 	onAttach?: (skill: SkillListItem) => Promise<void>;
 	onRemove?: (skillId: string) => void;
+	onMove?: (destination: string) => Promise<unknown>;
 };
 
 describe('useAgentCapabilitiesActions — localSkills host seam', () => {
@@ -1316,6 +1323,54 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		},
 	);
 
+	describe('move from the editor', () => {
+		function openSaved() {
+			const result = setupHub();
+			result.actions.onOpenSkillFromList('tone');
+			const data = result.uiStore.modalsById[AGENT_SKILL_MODAL_KEY]
+				.data as unknown as SkillModalData;
+			return { ...result, data };
+		}
+
+		it('changes only the target, without the skill content', async () => {
+			vi.mocked(updateAgentSkill).mockResolvedValue({} as never);
+			const { data } = openSaved();
+
+			await expect(data.onMove?.('instance')).resolves.toEqual({ moved: true });
+			expect(updateAgentSkill).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				'tone',
+				{},
+				undefined,
+				'instance',
+			);
+		});
+
+		it('gives the reason when the destination already has the name', async () => {
+			vi.mocked(updateAgentSkill).mockRejectedValue(
+				new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+			);
+			const { data } = openSaved();
+
+			await expect(data.onMove?.('instance')).resolves.toEqual({
+				moved: false,
+				reason: 'settings.context.skills.moveSkill.nameTaken',
+			});
+			expect(showErrorSpy).not.toHaveBeenCalled();
+		});
+
+		it('reports another failure and does not move', async () => {
+			const error = new Error('boom');
+			vi.mocked(updateAgentSkill).mockRejectedValue(error);
+			const { data } = openSaved();
+
+			await expect(data.onMove?.('project')).resolves.toEqual({ moved: false });
+			expect(showErrorSpy).toHaveBeenCalledWith(error, 'agents.builder.skills.move.error');
+		});
+	});
+
 	it('keeps the modal open with the error on the name when the name is taken', async () => {
 		vi.mocked(createAgentSkill).mockRejectedValue(
 			new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
@@ -1555,6 +1610,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			version: 1,
 			createdBy: null,
 			createdAt: '2026-10-20T00:00:00.000Z',
+			versionNote: null,
 			skill: older,
 		});
 		await flushPromises();
@@ -1637,6 +1693,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();
@@ -1698,6 +1755,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();
@@ -1725,6 +1783,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();

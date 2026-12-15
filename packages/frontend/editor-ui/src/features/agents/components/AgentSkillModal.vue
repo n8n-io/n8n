@@ -13,7 +13,6 @@ import {
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
 	formatSkillWorkflowMention,
 	MCP_SKILLS_EXTENSION_FLAG,
-	parseAgentSkillWorkflowMentions,
 	skillNameKey,
 	type AgentSkillAvailability,
 	type ProjectIcon,
@@ -49,7 +48,8 @@ import {
 	preferenceUserName,
 } from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
-import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncFlag';
+import SkillMoveDialog from '@/features/settings/context/components/SkillMoveDialog.vue';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
 import { parseScope } from '@/features/settings/context/skills.utils';
 import {
 	skillNavigationQuery,
@@ -61,6 +61,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useSkillWorkflowScopeRule } from '../composables/useSkillWorkflowScopeRule';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
@@ -86,7 +87,7 @@ import { useSkillWorkflowMentionNames } from '@/features/agents/composables/useS
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import type { AgentSkill } from '../types';
 import {
-	agentsLosingSkill,
+	moveBlockedMessage,
 	normalizeAgentSkillForSave,
 	type SkillMoveTarget,
 } from '../utils/agentSkill';
@@ -121,6 +122,15 @@ export type AgentSkillConfirmResult =
 	| AgentSkillConfirmFailure
 	| AgentSkillConfirmSuccess
 	| undefined;
+
+/**
+ * What `onMove` returns. A failed move keeps the move dialog open. `reason` blocks that
+ * destination in the dialog, for example when it already has a skill with the name.
+ */
+export type AgentSkillMoveResult = { moved: true } | { moved: false; reason?: string };
+
+/** A skill as the picker lists it. */
+export type AttachableSkill = Pick<SkillListItem, 'id' | 'name' | 'description' | 'scope'>;
 
 export type AgentSkillModalData = {
 	/** Set when opened from an agent. Absent when opened from Settings > Context > Skills. */
@@ -209,10 +219,23 @@ export type AgentSkillModalData = {
 		/** Set when the save restores this older version. */
 		restoredFrom?: number;
 	}) => AgentSkillConfirmResult | Promise<AgentSkillConfirmResult>;
+	/**
+	 * Moves a saved skill without a save of its content: the Settings scope value, or the
+	 * agent builder's "available to" target. The editor stays open with the user's edits.
+	 * Without it, a saved skill cannot move from the editor.
+	 */
+	onMove?: (destination: string) => Promise<AgentSkillMoveResult>;
 	outdated?: boolean;
 	onUseLatestVersion?: (id: string) => void;
-	onAttach?: (skill: SkillListItem) => Promise<void>;
+	onAttach?: (skill: AttachableSkill) => Promise<void>;
 	onRemove?: (id: string) => void;
+	/**
+	 * Set when the picker adds skills to a custom MCP server and not to an agent. It sets the
+	 * text of the picker and the source in telemetry.
+	 */
+	pickerTarget?: 'mcp_server';
+	/** The skills that the picker lists. Without it, the picker lists what the agent can attach. */
+	listSkills?: () => Promise<AttachableSkill[]>;
 };
 
 const props = withDefaults(
@@ -232,7 +255,7 @@ const uiStore = useUIStore();
 const router = useRouter();
 const rootStore = useRootStore();
 const projectsStore = useProjectsStore();
-const { showError } = useToast();
+const { showError, showMessage } = useToast();
 const agentTelemetry = useAgentTelemetry();
 const modalOpen = computed(
 	() => props.inline || uiStore.modalsById[props.modalName]?.open === true,
@@ -282,7 +305,14 @@ const selectedPath = ref(SKILL_FILE);
 const isEditing = computed(() => !!props.data.skillId);
 // An upload lands on the edit step like a saved skill does, so the step alone cannot tell.
 const createMethod = ref<SkillCreateMethod>(props.data.initialMethod ?? 'manual');
-const skillTelemetry = useSkillTelemetry('agent_picker');
+const forMcpServer = props.data.pickerTarget === 'mcp_server';
+// Server use must not count as agent use in telemetry.
+const pickerSource = forMcpServer ? 'mcp_server_picker' : 'agent_picker';
+const recommendedEntryPoint = forMcpServer ? 'mcp_server_skill_modal' : 'agent_skill_modal';
+const skillTelemetry = useSkillTelemetry(pickerSource);
+const manageSources = forMcpServer
+	? ({ discover: 'mcp_server_picker_discover', manage: 'mcp_server_picker_manage' } as const)
+	: ({ discover: 'agent_picker_discover', manage: 'agent_picker_manage' } as const);
 const createTelemetry = ref<SkillTelemetryContext>();
 const hasPicker = !props.data.skillId && !!props.data.skillRefsEnabled && !!props.data.onAttach;
 // The caller chose "Create manually", so there is no upload step to go back to.
@@ -304,6 +334,8 @@ const isSaving = ref(false);
 /** A name error from the server, such as a taken name. Typing a new name clears it. */
 const serverNameError = ref('');
 const scope = ref(props.data.initialScope ?? props.data.scopeOptions?.[0]?.value ?? '');
+/** The Settings scope the skill is saved in. A move from the editor changes it. */
+const savedScope = ref(props.data.initialScope);
 const availableToAssistant = ref(props.data.availableToAssistant ?? false);
 const showAssistantAvailability = computed(
 	() =>
@@ -376,7 +408,7 @@ watch(nameScope, () => {
 	if (step.value === 'manual') void refreshDefaultName();
 });
 
-const librarySkills = ref<SkillListItem[]>([]);
+const librarySkills = ref<AttachableSkill[]>([]);
 const libraryLoading = ref(false);
 const attachedSkills = computed(() => props.data.getAttachedSkills?.() ?? []);
 const attachedSkillIds = computed(() => new Set(attachedSkills.value.map(({ id }) => id)));
@@ -653,38 +685,45 @@ const scopeEditable = computed(
 		(showScope.value ? canChangeScope.value && !isSaving.value : showAvailabilitySelect.value),
 );
 
+/** A saved skill moves in a modal, as a workflow does. */
+const moveOpen = ref(false);
+/** Settings moves a saved skill between scopes, the agent builder between its targets. */
+const movesInDialog = computed(
+	() => isEditing.value && !!props.data.onMove && (showScope.value || showAvailabilitySelect.value),
+);
+const isMoving = ref(false);
+/** Destinations a move from the editor failed for, with the reason, by scope value. */
+const moveFailures = ref(new Map<string, string>());
+watch(moveOpen, (open) => {
+	if (open) moveFailures.value = new Map();
+});
+
 const savedScopeValue = computed(() => {
 	if (!isEditing.value) return selectedScopeValue.value;
-	return showScope.value ? props.data.initialScope : savedTarget.value;
+	return showScope.value ? savedScope.value : savedTarget.value;
 });
 
-const scopeLockedByWorkflows = computed(
-	() =>
-		savedScopeValue.value !== undefined &&
-		savedScopeValue.value !== 'instance' &&
-		posthog.isVariantEnabled(
-			WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
-			WORKFLOWS_IN_SKILLS_EXPERIMENT.variant,
-		) &&
-		parseAgentSkillWorkflowMentions(skill.value).length > 0,
+const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
+
+/** Why a scope is blocked, by scope value. */
+const workflowBlockedScopes = computed(() =>
+	workflowScopeBlockedReasons(
+		skill.value,
+		savedScopeValue.value,
+		scopeChoices.value.map(({ value }) => value),
+	),
 );
 
-const scopeBlockedReasons = computed(() => {
-	const reasons = new Map<string, string>();
-	if (!scopeLockedByWorkflows.value) return reasons;
-	for (const { value } of scopeChoices.value) {
-		if (value === savedScopeValue.value) continue;
-		reasons.set(
-			`scope:${value}`,
-			i18n.baseText(
-				value === 'instance'
-					? 'agents.builder.skills.workflowMentions.scope.instanceBlocked'
-					: 'agents.builder.skills.workflowMentions.scope.projectBlocked',
-			),
-		);
-	}
-	return reasons;
-});
+/** The reasons the move dialog shows: the workflow rule, then failed moves. */
+const moveBlockedReasons = computed(
+	() => new Map([...workflowBlockedScopes.value, ...moveFailures.value]),
+);
+
+/** The same reasons, keyed by scope menu item id. */
+const scopeBlockedReasons = computed(
+	() =>
+		new Map([...workflowBlockedScopes.value].map(([value, reason]) => [`scope:${value}`, reason])),
+);
 
 function onScopeChoice(value: string) {
 	if (!scopeEditable.value) return;
@@ -694,6 +733,27 @@ function onScopeChoice(value: string) {
 	}
 	if (value === 'project' || value === 'instance') availableTo.value = value;
 }
+
+/** Where a saved skill can move. The current scope is not a destination. */
+const moveDestinations = computed<AgentSkillModalScopeOption[]>(() => {
+	if (!movesInDialog.value) return [];
+	const others = scopeChoices.value.filter(({ value }) => value !== savedScopeValue.value);
+	if (showScope.value) return others;
+	// The builder targets carry no move target, so the dialog cannot warn without one.
+	return others.map((choice) => ({
+		...choice,
+		target: { projectId: choice.value === 'project' ? (props.data.projectId ?? null) : null },
+	}));
+});
+/** The agents that use the skill, for the warning in the move dialog. */
+const moveUsedBy = computed(() =>
+	showScope.value ? props.data.usedBy : skillAccess.value?.usedBy,
+);
+
+/** The label of the scope the skill is in now, for the move message. */
+const currentScopeLabel = computed(
+	() => scopeChoices.value.find(({ value }) => value === savedScopeValue.value)?.label ?? '',
+);
 
 /** A project row shows the project's own icon or emoji, as the scope badge does. */
 function scopeItemIcon(choice: ScopeChoice): IconOrEmoji {
@@ -772,18 +832,31 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	}
 	// A synced skill changes scope through its source, so its menu has no scope item.
 	if (showScopeBadge.value && !syncedFrom.value) {
-		items.push({
-			id: 'change-scope',
-			label: i18n.baseText('agents.builder.skills.menu.changeScope'),
-			icon: { type: 'icon', value: 'globe' },
-			disabled: !scopeEditable.value,
-			class: $style.menuItem,
-			testId: 'agent-skill-menu-change-scope',
-			children: scopeItems('agent-skill-menu-scope-option-').map((item) => ({
-				...item,
+		// A saved skill moves in a modal, as a workflow does. A new skill still picks its
+		// scope or its availability target here.
+		if (movesInDialog.value) {
+			items.push({
+				id: 'move',
+				label: i18n.baseText('agents.builder.skills.menu.move'),
+				icon: { type: 'icon', value: 'folder' },
+				disabled: !scopeEditable.value || isSaving.value,
 				class: $style.menuItem,
-			})),
-		});
+				testId: 'agent-skill-menu-move',
+			});
+		} else {
+			items.push({
+				id: 'change-scope',
+				label: i18n.baseText('agents.builder.skills.menu.changeScope'),
+				icon: { type: 'icon', value: 'globe' },
+				disabled: !scopeEditable.value,
+				class: $style.menuItem,
+				testId: 'agent-skill-menu-change-scope',
+				children: scopeItems('agent-skill-menu-scope-option-').map((item) => ({
+					...item,
+					class: $style.menuItem,
+				})),
+			});
+		}
 	}
 	if (syncedFrom.value) {
 		items.push({
@@ -842,6 +915,10 @@ function onHeaderMenuSelect(action: string) {
 		availableToMCP.value = !availableToMCP.value;
 		return;
 	}
+	if (action === 'move') {
+		if (scopeEditable.value && !isSaving.value) moveOpen.value = true;
+		return;
+	}
 	if (action.startsWith('scope:')) {
 		onScopeChoice(action.slice('scope:'.length));
 		return;
@@ -860,7 +937,7 @@ const pendingMove = computed<
 	{ target: SkillMoveTarget; destination: string; usage: SkillUsedBy } | undefined
 >(() => {
 	if (showScope.value) {
-		if (!canChangeScope.value || scope.value === props.data.initialScope) return undefined;
+		if (!canChangeScope.value || scope.value === savedScope.value) return undefined;
 		const option = props.data.scopeOptions?.find(({ value }) => value === scope.value);
 		const usage = props.data.usedBy;
 		return option?.target && usage
@@ -879,31 +956,13 @@ const pendingMove = computed<
 	return { target, destination: option?.label ?? '', usage };
 });
 /**
- * The warning for a move that takes the skill from agents that use it, or an empty string.
- * The backend refuses such a move, so Save stays off while the warning shows.
+ * Why the move would take the skill from agents that use it, or an empty string.
+ * The backend refuses such a move, so Save stays off while the message shows.
  */
 const accessWarning = computed(() => {
 	if (!pendingMove.value) return '';
 	const { target, destination, usage } = pendingMove.value;
-	const { names, hidden } = agentsLosingSkill(usage, target, props.data.agentId);
-	const parts: string[] = [];
-	if (names.length > 0) {
-		parts.push(
-			i18n.baseText('agents.builder.skills.loseAccess', {
-				interpolate: { agents: names.join(', '), destination },
-				adjustToNumber: names.length,
-			}),
-		);
-	}
-	if (hidden > 0) {
-		parts.push(
-			i18n.baseText('agents.builder.skills.loseAccess.hidden', {
-				interpolate: { count: hidden },
-				adjustToNumber: hidden,
-			}),
-		);
-	}
-	return parts.join(' ');
+	return moveBlockedMessage(i18n, usage, target, destination, props.data.agentId);
 });
 const removeLabel = computed(() =>
 	props.data.skillRefsEnabled
@@ -921,7 +980,8 @@ const footerHint = computed(() => {
 			? i18n.baseText('agents.builder.skills.hint.readOnly.instance')
 			: i18n.baseText('agents.builder.skills.hint.readOnly.project');
 	}
-	if (step.value !== 'preview' || previewIsAdded.value) return '';
+	// Adding a skill to a server does not make it editable there, so only an agent says it.
+	if (step.value !== 'preview' || previewIsAdded.value || forMcpServer) return '';
 	return i18n.baseText('agents.builder.skills.hint.addToEdit');
 });
 
@@ -1018,7 +1078,7 @@ const hasChanges = computed(
 		assistantAvailabilityChanged.value ||
 		availableToMCPChanged.value ||
 		(showAvailabilitySelect.value && availableTo.value !== savedTarget.value) ||
-		(canChangeScope.value && scope.value !== props.data.initialScope),
+		(canChangeScope.value && scope.value !== savedScope.value),
 );
 
 function getSimilarNameReason(name: string): string | undefined {
@@ -1032,16 +1092,20 @@ function getSimilarNameReason(name: string): string | undefined {
 	});
 }
 
-function getPickerCategory(librarySkill: SkillListItem): 'project' | 'global' {
+function getPickerCategory(librarySkill: AttachableSkill): 'project' | 'global' {
 	return librarySkill.scope === 'instance' ? 'global' : 'project';
 }
 
 async function loadLibrarySkills() {
-	// The picker lists what one agent may attach. Settings opens the modal without an agent.
-	if (!props.data.agentId) return;
+	const { listSkills, agentId } = props.data;
+	// The picker lists what one agent or server may attach. Settings opens the modal without either.
+	if (!listSkills && !agentId) return;
 	libraryLoading.value = true;
 	try {
-		librarySkills.value = await listAttachableSkills(rootStore.restApiContext, props.data.agentId);
+		if (listSkills) librarySkills.value = await listSkills();
+		else if (agentId) {
+			librarySkills.value = await listAttachableSkills(rootStore.restApiContext, agentId);
+		}
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.skills.picker.loadError'));
 	} finally {
@@ -1067,7 +1131,7 @@ function targetForPickerCategory(category: ToolCategoryKey): AgentSkillAvailabil
 }
 
 function onPickerCreate(category: ToolCategoryKey) {
-	createTelemetry.value = skillTelemetry.startAdding('agent_picker');
+	createTelemetry.value = skillTelemetry.startAdding(pickerSource);
 	availableTo.value = targetForPickerCategory(category);
 	step.value = 'upload';
 }
@@ -1091,7 +1155,7 @@ async function selectRecommendedSkill(id: string) {
 	if (!recommended) return;
 	const loadedSkill = await loadRecommendedSkill(recommended);
 	if (!loadedSkill || step.value !== 'select') return;
-	createTelemetry.value = skillTelemetry.startAdding('agent_picker', {
+	createTelemetry.value = skillTelemetry.startAdding(pickerSource, {
 		recommended_skill_id: recommended.id,
 	});
 	onSkillUploaded(loadedSkill);
@@ -1178,7 +1242,7 @@ function onManageSkills(discover = false) {
 		router.resolve({
 			name: VIEWS.SETTINGS_CONTEXT_SKILLS,
 			query: {
-				...skillNavigationQuery(discover ? 'agent_picker_discover' : 'agent_picker_manage'),
+				...skillNavigationQuery(discover ? manageSources.discover : manageSources.manage),
 				...(discover ? { view: 'discover' } : {}),
 			},
 		}).href,
@@ -1200,7 +1264,7 @@ onMounted(() => {
 	if (startsManual) void refreshDefaultName();
 	if (hasPicker) {
 		void loadLibrarySkills();
-		if (showRecommendedSkills.value) trackRecommendedSkillsShown('agent_skill_modal');
+		if (showRecommendedSkills.value) trackRecommendedSkillsShown(recommendedEntryPoint);
 	}
 	if (props.data.skillId && props.data.skillRefsEnabled) void loadSkillAccess(props.data.skillId);
 	void loadSkillOutsideProjectWorkflowIds();
@@ -1540,11 +1604,51 @@ async function onSave() {
 	});
 	if (saved) {
 		if (recommendedSkillId.value) {
-			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, 'agent_skill_modal');
+			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, recommendedEntryPoint);
 		}
 		if (props.inline) showSavedSkill(payload);
 		else closeModal();
 	}
+}
+
+/**
+ * A move from the header menu saves the skill in its destination scope, as a workflow move
+ * does. The move dialog closed, so a refused save reports on the skill modal.
+ */
+/**
+ * Moves the saved skill without a save of its content, so empty or invalid fields do not
+ * block it. The editor stays open with the user's unsaved edits.
+ */
+async function onMoveConfirm(destination: string) {
+	if (!props.data.onMove || isMoving.value) return;
+	isMoving.value = true;
+	let result: AgentSkillMoveResult;
+	try {
+		result = await props.data.onMove(destination);
+	} catch {
+		// The caller reports its own errors.
+		result = { moved: false };
+	} finally {
+		isMoving.value = false;
+	}
+	if (!result.moved) {
+		if (result.reason) {
+			moveFailures.value = new Map(moveFailures.value).set(destination, result.reason);
+		}
+		return;
+	}
+	moveOpen.value = false;
+	if (showScope.value) {
+		savedScope.value = destination;
+		scope.value = destination;
+	} else if (props.data.skillId) {
+		// The detail gives the new target, its project icon and the agents that use the skill.
+		await loadSkillAccess(props.data.skillId);
+	}
+	showMessage({
+		title: i18n.baseText('settings.context.skills.moveSkill.success'),
+		type: 'success',
+	});
 }
 
 /**
@@ -1764,7 +1868,11 @@ function onRemove() {
 				:no-results-message="i18n.baseText('agents.builder.skills.picker.noResults')"
 				:create-action="{
 					label: i18n.baseText('agents.builder.skills.picker.create'),
-					description: i18n.baseText('agents.builder.skills.picker.create.description'),
+					description: i18n.baseText(
+						forMcpServer
+							? 'agents.builder.skills.picker.create.description.mcpServer'
+							: 'agents.builder.skills.picker.create.description',
+					),
 					testId: 'agent-skill-picker-create',
 				}"
 				:connect-label="
@@ -1780,7 +1888,9 @@ function onRemove() {
 						i18n.baseText(
 							item.category === 'recommended'
 								? 'experiments.recommendedSkills.useAriaLabel'
-								: 'agents.builder.skills.picker.addAriaLabel',
+								: forMcpServer
+									? 'agents.builder.skills.picker.addAriaLabel.mcpServer'
+									: 'agents.builder.skills.picker.addAriaLabel',
 							{ interpolate: { name: item.title } },
 						)
 				"
@@ -1862,7 +1972,7 @@ function onRemove() {
 			</N8nCallout>
 			<N8nCallout
 				v-if="accessWarning"
-				theme="warning"
+				theme="danger"
 				:class="[$style.callout, isFormStep && $style.calloutInset]"
 				data-testid="agent-skill-access-warning"
 			>
@@ -2141,6 +2251,19 @@ function onRemove() {
 				{{ i18n.baseText('agents.builder.skills.save') }}
 			</N8nButton>
 		</template>
+		<SkillMoveDialog
+			v-if="movesInDialog"
+			v-model:open="moveOpen"
+			:stacked="!inline"
+			:name="skill.name"
+			:current-scope="currentScopeLabel"
+			:scope-options="moveDestinations"
+			:used-by="moveUsedBy"
+			:keep-agent-id="data.agentId"
+			:blocked-reasons="moveBlockedReasons"
+			:moving="isMoving"
+			@confirm="onMoveConfirm"
+		/>
 	</component>
 </template>
 

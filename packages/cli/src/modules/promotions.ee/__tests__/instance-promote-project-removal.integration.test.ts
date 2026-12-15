@@ -8,6 +8,7 @@ import {
 import type { Person, Project, WorkflowEntity } from '@n8n/db';
 import { GLOBAL_ADMIN_ROLE, ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { mkdtempSync } from 'node:fs';
@@ -30,10 +31,10 @@ import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
-import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME } from '../constants';
@@ -74,6 +75,7 @@ let ownPromote: PromotionEnvironment;
 let emit: MockInstance<EventService['emit']>;
 
 const linkRepository = () => Container.get(PromotionEnvironmentProjectRepository);
+const environmentRows = () => Container.get(DataSource).getRepository(PromotionEnvironment);
 const git = (dir: string) => createFixtureGit(dir);
 const head = async (dir = remoteUrl) => (await git(dir).revparse(['main'])).trim();
 const refs = async (dir = remoteUrl) => await git(dir).raw(['for-each-ref']);
@@ -102,7 +104,7 @@ async function newRemote(name: string) {
 }
 
 async function pointDefaultEnvironmentAt(dir: string) {
-	await Container.get(PromotionEnvironmentRepository).update(defaultEnvironment.id, {
+	await environmentRows().update(defaultEnvironment.id, {
 		remote: { schemaVersion: 1, remoteUrl: dir },
 	});
 }
@@ -119,8 +121,8 @@ beforeAll(async () => {
 beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository().delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
-	await Container.get(PromotionProviderRepository).delete({});
+	await environmentRows().delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
 	await testDb.truncate([
 		'WorkflowTagMapping',
@@ -156,14 +158,17 @@ beforeEach(async () => {
 	remoteRoot = await mkdtemp(path.join(tmpdir(), 'promote-project-removal-remote-'));
 	remoteUrl = await newRemote('default');
 	providerId = (await insertTokenProvider({ name: 'Default' })).id;
-	defaultEnvironment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Default',
-		scope: 'instance',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-	});
+	defaultEnvironment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Default',
+			scope: 'instance',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+		},
+		{},
+	);
 	const baseline = await Container.get(PromotionsService).promote(defaultEnvironment.id, owner, {
 		commitMessage: 'Baseline',
 	});
@@ -292,7 +297,7 @@ describe('Linking a project to its own Promote environment', () => {
 	}, 30_000);
 
 	it('commits to the base branch when promotions use a new branch and approval is always required', async () => {
-		await Container.get(PromotionEnvironmentRepository).update(defaultEnvironment.id, {
+		await environmentRows().update(defaultEnvironment.id, {
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
 		});
 		await Container.get(PromotionSettingsService).update(owner, {
@@ -359,7 +364,7 @@ describe('Linking a project to its own Promote environment', () => {
 		{
 			case: 'there is no instance Promote environment',
 			setup: async () => {
-				await Container.get(PromotionEnvironmentRepository).delete({ id: defaultEnvironment.id });
+				await environmentRows().delete({ id: defaultEnvironment.id });
 				return { projectId: orders.id, remote: remoteUrl };
 			},
 		},

@@ -189,6 +189,10 @@ export class OAuthServerService implements OAuthServerProvider {
 					return await this.resolveVirtualClient(clientId);
 				}
 
+				// A service account client has no secret here, only hashed credentials. The flows of
+				// this store would accept it as a public client, so they do not see it at all.
+				if (client.serviceAccountId) return undefined;
+
 				// A persisted first-party row is only an FK placeholder (see `resolveVirtualClient`);
 				// the live resource decides, e.g. after a webhook is switched to bearer-only.
 				if (client.isFirstParty) {

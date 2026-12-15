@@ -1213,9 +1213,11 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			const result = await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith('thread-1', [
-				'run_recent',
-			]);
+			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith(
+				'thread-1',
+				['run_recent'],
+				{},
+			);
 			expect(result.messages).toHaveLength(2);
 			expect(result.messages[1].runId).toBe('run_recent');
 			expect(result.messages[1].agentTree?.toolCalls.map((tc) => tc.toolName)).toEqual([
@@ -1233,13 +1235,18 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			const result = await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {
-				since: userMessage.createdAt,
-			});
-			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith('thread-1', [
-				'run_recent',
-				'run_live',
-			]);
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith(
+				'thread-1',
+				{
+					since: userMessage.createdAt,
+				},
+				{},
+			);
+			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith(
+				'thread-1',
+				['run_recent', 'run_live'],
+				{},
+			);
 			expect(result.messages.some((m) => m.runId === 'run_live')).toBe(true);
 		});
 
@@ -1260,10 +1267,14 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			expect(mockListMessages).toHaveBeenCalledWith(
 				expect.objectContaining({ before: { createdAt: nextPageAt, id: 'msg-next' } }),
 			);
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {
-				since: userMessage.createdAt,
-				before: nextPageAt,
-			});
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith(
+				'thread-1',
+				{
+					since: userMessage.createdAt,
+					before: nextPageAt,
+				},
+				{},
+			);
 		});
 
 		it('hydrates nothing for an empty older page', async () => {
@@ -1354,10 +1365,11 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			});
 
 			// `run_bg` is outside the page bounds; it rides in on its group.
-			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith('thread-1', [
-				'run_parent',
-				'run_bg',
-			]);
+			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith(
+				'thread-1',
+				['run_parent', 'run_bg'],
+				{},
+			);
 			const toolNames = result.messages[1].agentTree?.toolCalls.map((tc) => tc.toolName) ?? [];
 			expect(toolNames).toContain('tool-run_parent');
 			expect(toolNames).toContain('tool-run_bg');
@@ -1372,7 +1384,7 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			const result = await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {});
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {}, {});
 			expect(result.messages).toHaveLength(1);
 			expect(result.messages[0].runId).toBe('run_live');
 		});
@@ -1385,9 +1397,13 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {
-				since: userMessage.createdAt,
-			});
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith(
+				'thread-1',
+				{
+					since: userMessage.createdAt,
+				},
+				{},
+			);
 		});
 	});
 });
@@ -1744,6 +1760,34 @@ describe('InstanceAiMemoryService.cleanupExpiredThreads', () => {
 		});
 		expect(mockDeleteThread).toHaveBeenCalledWith(expiredThread.id);
 		expect(mockDeleteThread).not.toHaveBeenCalledWith(freshThread.id);
+
+		dateNow.mockRestore();
+	});
+
+	it('gives the callback the user who acts on each expired thread', async () => {
+		const dateNow = vi
+			.spyOn(Date, 'now')
+			.mockReturnValue(new Date('2026-05-15T00:00:00.000Z').getTime());
+		const userThread = makeThread('expired-1', '2026-05-01T00:00:00.000Z');
+		const selfHealingThread = {
+			...makeThread('expired-2', '2026-05-02T00:00:00.000Z'),
+			resourceId: 'ia-self-healing:user-2',
+		};
+		mockListThreads.mockResolvedValue({
+			threads: [userThread, selfHealingThread],
+			total: 2,
+			page: 0,
+			hasMore: false,
+		});
+		const onThreadDeleted = vi.fn(async () => {});
+
+		const service = createService({ threadTtlDays: 7 });
+		await service.cleanupExpiredThreads(onThreadDeleted);
+
+		expect(onThreadDeleted.mock.calls).toEqual([
+			['expired-1', 'user-1'],
+			['expired-2', 'user-2'],
+		]);
 
 		dateNow.mockRestore();
 	});

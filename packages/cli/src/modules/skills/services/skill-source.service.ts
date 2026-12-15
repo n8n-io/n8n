@@ -62,6 +62,7 @@ import {
 } from '../errors/skill-source-request.error';
 import { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 import {
+	findBlockingSkillSource,
 	skillSourceIdentityKey,
 	skillSourceFolderKeyPrefix,
 	skillSourceRepositoryKey,
@@ -93,7 +94,7 @@ import { SkillSecurityScanner } from './skill-security-scanner.service';
 import { SkillService } from './skill.service';
 import { publicAccessKey, SkillSourceBackoff } from './skill-source-backoff';
 import { SkillSourceToolBudget } from './skill-source-tool-budget';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { SkillSyncGate } from './skill-sync-gate';
 import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
 import { SkillUsageProxy } from './skill-usage-proxy.service';
 import {
@@ -168,7 +169,7 @@ type ReadSkill = {
 @Service()
 export class SkillSourceService {
 	constructor(
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 		private readonly skillAccess: SkillAccessService,
 		private readonly skillService: SkillService,
 		private readonly skillRepository: SkillRepository,
@@ -191,7 +192,7 @@ export class SkillSourceService {
 		{ id, path }: CatalogSkillFileQueryDto,
 		projectId: string | null,
 	): Promise<string> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		if (!(await this.recommendedSkillsGate.isDiscoveryEnabled(user)))
 			throw new NotFoundError('Not found');
 		await this.skillAccess.assertCanCreate(user, { projectId });
@@ -265,7 +266,7 @@ export class SkillSourceService {
 		) => T,
 		surface?: SourceToolSurface,
 	) {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		const report = {
 			...connectReport(scopeType, payload.credentialId, surface),
@@ -277,24 +278,36 @@ export class SkillSourceService {
 			report.provider = source.type;
 			const duplicate = await this.duplicateOf(user, source, target.projectId);
 			report.duplicate_result = duplicate.kind;
-			const discovered = await this.discoverAll(source);
-			const skills = await this.readAll(source, discovered);
-			const names = await this.skillRepository.findLatestNamesInTarget(target);
-			const nameTaken = (read: ReadSkill) =>
-				read.skill !== undefined && isNameTaken(read.skill.name, names);
 			const { client, locator } = source;
+			const described = {
+				type: source.type,
+				...client.describe(locator),
+				webUrl: client.webUrl(locator),
+			};
+			// Nothing from this repository can be imported, so the answer does not read its skills.
 			if (duplicate.kind === 'blocked') {
 				await this.skillsTelemetry.connectedSource(
 					{ ...report, status: 'failure', reason: 'duplicate_source' },
 					user.id,
 				);
-			} else {
-				// A row with a taken name shows that, and not the verdict.
-				const shown = skills.filter((read) => !nameTaken(read));
-				await this.trackFlagged(user, source.type, shown);
+				return {
+					source: described,
+					duplicate,
+					revision: null,
+					skills: [] as T[],
+					truncated: false,
+				};
 			}
+			const discovered = await this.discoverAll(source);
+			const skills = await this.readAll(source, discovered);
+			const names = await this.skillRepository.findLatestNamesInTarget(target);
+			const nameTaken = (read: ReadSkill) =>
+				read.skill !== undefined && isNameTaken(read.skill.name, names);
+			// A row with a taken name shows that, and not the verdict.
+			const shown = skills.filter((read) => !nameTaken(read));
+			await this.trackFlagged(user, source.type, shown);
 			return {
-				source: { type: source.type, ...client.describe(locator), webUrl: client.webUrl(locator) },
+				source: described,
 				duplicate,
 				revision: discovered.revision ?? null,
 				skills: skills.map((read) =>
@@ -350,7 +363,7 @@ export class SkillSourceService {
 		{ url, scope, projectId, skillKeys, revision }: ConnectPublicSkillSource,
 		surface: SourceToolSurface,
 	): Promise<PublicSkillSourceImportCheck> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const payload = { url, scope, projectId };
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		const report = connectReport(scopeType, undefined, surface);
@@ -360,7 +373,7 @@ export class SkillSourceService {
 			report.provider = source.type;
 			const duplicate = await this.duplicateOf(user, source, target.projectId);
 			report.duplicate_result = duplicate.kind;
-			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where);
+			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where, duplicate.overlap);
 			const discovered = await this.discoverAll(source);
 			assertPreviewedRevision(discovered, revision);
 			const { importable: passed, failed } = selectImportable(
@@ -404,7 +417,7 @@ export class SkillSourceService {
 		payload: ConnectSkillSourceDto,
 		preview?: SourceToolPreview,
 	): Promise<SkillSourceConnectResponse> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		const telemetry = await this.skillsTelemetry.experimentContext(user, payload.telemetry);
 		const report = {
@@ -417,7 +430,7 @@ export class SkillSourceService {
 			report.provider = source.type;
 			const duplicate = await this.duplicateOf(user, source, target.projectId);
 			report.duplicate_result = duplicate.kind;
-			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where);
+			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where, duplicate.overlap);
 			const { response, warning } = await this.importSkills(user, source, target, scopeType, {
 				skillKeys: payload.skillKeys,
 				reviewedSkillKeys: payload.reviewedSkillKeys ?? [],
@@ -443,7 +456,7 @@ export class SkillSourceService {
 		user: User,
 		{ includeCatalogSkills }: ListSkillSourcesQueryDto = {},
 	): Promise<SkillSourceListItem[]> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const showCatalog =
 			includeCatalogSkills && (await this.recommendedSkillsGate.isDiscoveryEnabled(user));
 		const writable = !this.instanceWriteAccess.isReadOnly();
@@ -529,7 +542,7 @@ export class SkillSourceService {
 		sourceId: string,
 		payload: MoveSkillSourceDto,
 	): Promise<SkillSourceMovePreview> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = await this.requireMoveSource(user, sourceId, payload.fromProjectId);
 		const { target } = await this.resolveScope(user, payload);
 		const access = await this.moveAccess(user, source, target, payload.credentialId);
@@ -538,7 +551,7 @@ export class SkillSourceService {
 
 	/** Move the source and its current members together. Recheck the preview under locks. */
 	async move(user: User, sourceId: string, payload: MoveSkillSourceDto): Promise<{ ok: true }> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = await this.requireMoveSource(user, sourceId, payload.fromProjectId);
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		if (source.projectId === target.projectId) throw new UserError('Choose a different scope.');
@@ -804,7 +817,7 @@ export class SkillSourceService {
 		sourceId: string,
 		projectId: string | null,
 	): Promise<{ source: SkillSourceConnection; client: SkillSourceClient }> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		const client = source && this.clients.get(source.type);
 		if (
@@ -831,7 +844,7 @@ export class SkillSourceService {
 		{ keepSkills = false, onlySkillId }: DeleteSkillSourceQueryDto = {},
 	): Promise<void> {
 		this.skillService.assertWritable();
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		if (!source || !(await this.skillAccess.canOnSource(user, source, 'view'))) {
 			throw new NotFoundError('Source not found');
@@ -995,7 +1008,7 @@ export class SkillSourceService {
 					ctx,
 					[],
 				);
-				if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where);
+				if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where, duplicate.overlap);
 				try {
 					await this.sourceRepository.insertConnected(
 						{
@@ -1142,7 +1155,7 @@ export class SkillSourceService {
 		user: User,
 		query: ListSkillSourceCredentialsQueryDto,
 	): Promise<SkillSourceCredentialOption[]> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target } = await this.resolveScope(user, query);
 		return await this.credentials.listUsable(user, target.projectId, this.credentialTypes());
 	}
@@ -1152,7 +1165,7 @@ export class SkillSourceService {
 		user: User,
 		query: ListSkillSourceRepositoriesQueryDto,
 	): Promise<SkillSourceRepositoryList> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target } = await this.resolveScope(user, query);
 		const credential = await this.resolveCredential(user, query.credentialId, target.projectId);
 		const client = this.clientFor(credential.type);
@@ -1291,32 +1304,36 @@ export class SkillSourceService {
 		ctx: OperationContext = {},
 		visibleProjectIds?: string[] | 'all',
 	): Promise<SkillSourceDuplicate> {
-		const identity = this.identityOf(source);
+		const client = this.clients.get(source.type);
+		if (!client) throw new NotFoundError('Source not found');
+		const identity = client.identity(source.locator);
+		const requestedPath = identity.path ?? '';
 		const candidates = await this.sourceRepository.findSourcesInRepository(
 			skillSourceRepositoryKey(identity),
 			await skillSourceFolderKeyPrefix(identity),
 			ctx,
 		);
-		const same = candidates.filter(
-			({ id, locator }) =>
-				id !== exceptSourceId &&
-				skillSourcePathsOverlap(
-					identity.path,
-					this.identityOf({ type: source.type, locator }).path,
-				),
-		);
+		const same = candidates.flatMap((candidate) => {
+			if (candidate.id === exceptSourceId) return [];
+			const path = client.identity(candidate.locator).path ?? '';
+			return skillSourcePathsOverlap(requestedPath, path) ? [{ ...candidate, path }] : [];
+		});
 		if (same.length === 0) return { kind: 'none' };
-		const blocking =
-			same.find((source) => source.projectId === null) ??
-			same.find((source) => source.projectId === projectId);
+		const blocking = findBlockingSkillSource(requestedPath, projectId, same);
 		if (blocking) {
 			const canAdd =
-				blocking.projectId === projectId ||
-				(await this.skillAccess.canOnSource(user, blocking, 'addSkills'));
+				blocking.source.projectId === projectId ||
+				(await this.skillAccess.canOnSource(user, blocking.source, 'addSkills'));
 			return {
 				kind: 'blocked',
-				where: blocking.projectId === null ? 'global' : 'scope',
-				sourceId: canAdd ? blocking.id : null,
+				where: blocking.source.projectId === null ? 'global' : 'scope',
+				sourceId: canAdd ? blocking.source.id : null,
+				...(blocking.overlap
+					? {
+							overlap: true as const,
+							...(canAdd ? { existingSource: client.describe(blocking.source.locator) } : {}),
+						}
+					: {}),
 			};
 		}
 		const visible = visibleProjectIds ?? (await this.skillAccess.visibleSourceProjects(user));
@@ -1538,7 +1555,15 @@ function noImportMessage(
 	return 'n8n could not import any of the picked skills.';
 }
 
-function duplicateError(where: 'global' | 'scope'): SkillSourceRequestError {
+function duplicateError(where: 'global' | 'scope', overlap = false): SkillSourceRequestError {
+	if (overlap) {
+		return new SkillSourceRequestError(
+			'duplicate_source',
+			where === 'global'
+				? 'This location overlaps an existing source in Global. Every project can use its skills.'
+				: 'This location overlaps an existing source in this scope.',
+		);
+	}
 	return new SkillSourceRequestError(
 		'duplicate_source',
 		where === 'global'

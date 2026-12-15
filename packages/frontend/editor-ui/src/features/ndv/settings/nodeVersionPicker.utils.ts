@@ -7,8 +7,12 @@ import {
 	type INodePropertyCollection,
 	type INodePropertyOptions,
 	type NodeParameterValueType,
+	type INodeTypeDescription,
 } from 'n8n-workflow';
+import isEmpty from 'lodash/isEmpty';
+import type { INodeUi } from '@/Interface';
 import { MASK } from '@/app/utils/maskSecret';
+import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 
 /**
  * Returns the versions that the version picker lists, highest first, and the version to tag as latest.
@@ -102,6 +106,64 @@ export function formatVersionChangeValue(
 }
 
 /**
+ * Returns the first message for the assistant after a node version change.
+ * Pass only the texts that the version change banner shows. It masks password parameters only,
+ * so other values reach the assistant as typed.
+ */
+export function buildVersionChangeAssistantMessage(summary: {
+	nodeName: string;
+	fromVersion: number;
+	toVersion: number;
+	needsAttention: string[];
+	setAside: Array<{ name: string; label: string; value: string }>;
+	changedDefaults: Array<{ label: string; oldValue: string; newValue: string }>;
+}): string {
+	const ask =
+		summary.needsAttention.length > 0
+			? 'Help me set the parameters that still need a value.'
+			: 'Help me decide what to do with the values that did not carry over.';
+	// JSON.stringify escapes line breaks, so a multi-line value stays on one row.
+	const sections = [
+		`I updated the ${JSON.stringify(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. ${ask}`,
+	];
+
+	if (summary.needsAttention.length > 0) {
+		sections.push(
+			[
+				'Fields that still need a value:',
+				...summary.needsAttention.map((label) => `- ${label}`),
+			].join('\n'),
+		);
+	}
+
+	if (summary.setAside.length > 0) {
+		sections.push(
+			[
+				'Values that did not carry over:',
+				...summary.setAside.map(
+					({ name, label, value }) =>
+						`- ${name === label ? JSON.stringify(label) : `${label} (${JSON.stringify(name)})`}: ${JSON.stringify(value)}`,
+				),
+			].join('\n'),
+		);
+	}
+
+	if (summary.changedDefaults.length > 0) {
+		sections.push(
+			[
+				'Defaults that changed:',
+				...summary.changedDefaults.map(
+					({ label, oldValue, newValue }) =>
+						`- ${label}: ${JSON.stringify(oldValue)} -> ${JSON.stringify(newValue)}`,
+				),
+			].join('\n'),
+		);
+	}
+
+	return sections.join('\n\n');
+}
+
+/**
  * Returns the lookup keys of what the new version adds: a parameter path such as `options.timeout`,
  * or `path=value` for a new dropdown value.
  */
@@ -123,4 +185,30 @@ export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string):
 	if (eq === -1) return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
 	// Before the `=`, the path of a repeated dropdown ends in an index (`values[0]=foo`).
 	return newPaths.has(path.slice(0, eq).replace(/\[\d+\](?=\.|$)/g, '') + path.slice(eq));
+}
+
+// An empty value gives the user nothing to set again, so the banner leaves it out.
+// Telemetry does not count such a value either.
+const isBlank = (value: NodeParameterValueType) =>
+	value === '' ||
+	value === null ||
+	value === undefined ||
+	(typeof value === 'object' && isEmpty(value));
+
+/** Returns the set-aside values that the version change banner lists. */
+export function getVisibleSetAside<T extends { value: NodeParameterValueType }>(
+	setAside: readonly T[],
+): T[] {
+	return setAside.filter(({ value }) => !isBlank(value));
+}
+
+/** Returns the types of the dropped credentials that the node does not use with its current values. */
+export function getUnusedDroppedCredentials(
+	node: INodeUi,
+	nodeType: INodeTypeDescription,
+	droppedCredentials: readonly string[],
+): string[] {
+	const inactive = getInactiveCredentials(node, nodeType);
+
+	return droppedCredentials.filter((type) => inactive.includes(type));
 }

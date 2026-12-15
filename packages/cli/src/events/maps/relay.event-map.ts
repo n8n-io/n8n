@@ -19,7 +19,7 @@ import type {
 	RedactionFloor,
 	ScimDeprovisioningPolicy,
 } from '@n8n/api-types';
-import type { AuthProviderType, User, IWorkflowDb } from '@n8n/db';
+import type { AuthProviderType, User, IWorkflowDb, UserKind } from '@n8n/db';
 import type {
 	CancellationReason,
 	HitlResponseTelemetryPayload,
@@ -50,6 +50,7 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
+import type { TimeSavedSummary } from '@/workflows/time-saved-summary';
 import type {
 	AssistantApprovalDecider,
 	AssistantApprovalScope,
@@ -114,6 +115,19 @@ export type AuthRequestRejectionReason =
 	| 'mfa';
 
 /**
+ * Why the token endpoint refused the login of a service account. The audit event holds the
+ * reason. The response does not.
+ */
+export type ServiceAccountLoginFailureReason =
+	| 'grant-not-allowed'
+	| 'wrong-secret'
+	| 'credential-revoked'
+	| 'credential-expired'
+	| 'account-disabled'
+	| 'invalid-target'
+	| 'invalid-scope';
+
+/**
  * Which write path produced a policy document event. A composed save emits a document event
  * of its own, so a consumer that already reports the composed save uses this to skip it
  * instead of counting one save twice.
@@ -140,6 +154,17 @@ export type ProjectSummary = {
 };
 
 type ModuleEventMap = DataTableEventMap & AppEventMap & ExecutionLimitsEventMap & McpServerEventMap;
+
+/** What each lifecycle event of a service account carries. */
+type ServiceAccountLifecycleEvent = {
+	/** The owner or admin who acted. */
+	user: UserLike;
+	serviceAccountId: string;
+	/** The current name, so that audit names the account after a rename or a deletion. */
+	serviceAccountName: string;
+	/** Login of the service account that acted. Absent for people and outside a request. */
+	loginId?: string;
+};
 
 export type RelayEventMap = ModuleEventMap & {
 	// #region Lifecycle
@@ -268,6 +293,7 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -276,6 +302,7 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -381,11 +408,14 @@ export type RelayEventMap = ModuleEventMap & {
 		versionId: string;
 		versionName?: string | null;
 		versionDescription?: string | null;
+		source?: WorkflowActionSource;
 	};
 
 	/** A source-control pull wrote a workflow, which happens outside the save path. */
 	'workflow-imported': {
 		workflowId: string;
+		userId: string;
+		timeSaved: TimeSavedSummary;
 	};
 
 	// #endregion
@@ -428,6 +458,11 @@ export type RelayEventMap = ModuleEventMap & {
 		targetUserOldStatus: 'active' | 'invited';
 		migrationStrategy?: 'transfer_data' | 'delete_data';
 		targetUserId?: string;
+		/**
+		 * The kind of the deleted account. Modules clean up after either kind. The
+		 * audit and telemetry of a person skip a service account: it has its own event.
+		 */
+		targetUserKind: UserKind;
 		migrationUserId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
@@ -1412,6 +1447,34 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #endregion
 
+	// #region Service account login
+
+	/** A service account logged in with the client-credentials grant. Sent after the transaction commits. */
+	'service-account-login-succeeded': {
+		serviceAccountId: string;
+		clientId: string;
+		/** The credential that the client presented. */
+		credentialId: string;
+		/** The `jti` claim of the access token. */
+		loginId: string;
+		/** The canonical URL of the resource that the token is for. */
+		resource: string;
+		/** The surface of the resource that the token is for. */
+		surface: SurfaceId;
+		scopes: string[];
+		clientIp: string;
+	};
+
+	/** The token endpoint refused the login of a known client of a service account. */
+	'service-account-login-failed': {
+		serviceAccountId: string;
+		clientId: string;
+		reason: ServiceAccountLoginFailureReason;
+		clientIp: string;
+	};
+
+	// #endregion
+
 	// #region runner
 
 	'runner-task-requested': {
@@ -1552,6 +1615,11 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string;
 	};
 
+	/** The run of a thread ended and cannot continue. */
+	'agent-run-ended': {
+		threadId: string;
+	};
+
 	'agent-archived': {
 		user: UserLike;
 		agentId: string;
@@ -1573,7 +1641,7 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user who created the agent. `null` when n8n created the account. */
 		user: UserLike | null;
 		/** Why n8n created the account without a user. */
-		source?: PolicySystemReason | 'startup';
+		source?: PolicySystemReason | 'startup' | 'first-use';
 		/** The run that created the agent, when `source` is `execution`. */
 		executionId?: string;
 		serviceAccountId: string;
@@ -1604,6 +1672,71 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	/** A published agent started a run as its service account. Resumes of the run send no new event. */
+	'agent-run-started': {
+		/** The agent's service account. The run acts as this account. */
+		serviceAccountId: string;
+		agentId: string;
+		projectId: string;
+		/** The ID that the agent runtime gives the run. Workflow events of the run carry it as `agentRunId`. */
+		runId: string;
+		/** The agent execution of the run. Absent when n8n did not record one yet. */
+		executionId?: string;
+		/** Where the run came from, for example `chat`, `slack` or `task`. */
+		source?: string;
+		/** The scheduled task that started the run. */
+		taskId?: string;
+		/** The n8n user who asked. Absent for chat app users without a linked account, and for tasks. */
+		requesterId?: string;
+	};
+
+	/** An admin created a service account through the management API. Sent after the transaction commits. */
+	'service-account-created': {
+		/** The owner or admin who created the account. */
+		user: UserLike;
+		serviceAccountId: string;
+		/** The name at creation, so that audit names the account after a rename or a deletion. */
+		serviceAccountName: string;
+		/** Slug of the global role of the account. */
+		role: string;
+		/** ID of the client of the account at the OAuth server of n8n. */
+		clientId: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+	/** An admin changed the name, the description or the role of a service account. */
+	'service-account-updated': ServiceAccountLifecycleEvent & {
+		/** The fields that changed. */
+		changedFields: Array<'name' | 'description' | 'role'>;
+		/** The name before the change. Present only when the name changed. */
+		previousName?: string;
+		/** Slugs of the old and the new global role. Present only when the role changed. */
+		previousRole?: string;
+		role?: string;
+	};
+
+	/** An admin disabled a service account. */
+	'service-account-disabled': ServiceAccountLifecycleEvent;
+
+	/** An admin enabled a service account again. */
+	'service-account-enabled': ServiceAccountLifecycleEvent;
+
+	/** An admin deleted a service account. Sent after the account is gone. */
+	'service-account-deleted': ServiceAccountLifecycleEvent;
+
+	/** An admin gave a service account a credential. The event never holds the secret. */
+	'service-account-credential-created': ServiceAccountLifecycleEvent & {
+		credentialId: string;
+		credentialName: string;
+	};
+
+	/** An admin revoked a credential of a service account. */
+	'service-account-credential-revoked': ServiceAccountLifecycleEvent & {
+		credentialId: string;
+		credentialName: string;
+	};
+
 	// #region Instance Policies
 
 	'instance-policies-updated': {
@@ -1630,6 +1763,7 @@ export type RelayEventMap = ModuleEventMap & {
 					| 'promotions_who_can_promote'
 					| 'promotions_who_can_approve'
 					| 'promotions_who_can_apply'
+					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';
 				value: PromotionSettings[keyof PromotionSettings];
@@ -2084,6 +2218,9 @@ export type RelayEventMap = ModuleEventMap & {
 		activeState: 'false' | 'fromJson';
 		workflowCount: number;
 		separate: boolean;
+		/** The user the import acts as. */
+		userId: string;
+		workflows: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
 	};
 
 	'server-cli-export': {
@@ -2216,6 +2353,7 @@ export type RelayEventMap = ModuleEventMap & {
 		rulesAfter: readonly PolicyRule[];
 		shadowWarningCount: number;
 		notLoadedWarningCount: number;
+		blockedByInstanceWarningCount: number;
 		/** `add-project-policy` is the one-call create of an empty project policy. Absent means a composed save. */
 		origin?: 'add-project-policy';
 	};

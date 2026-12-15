@@ -51,6 +51,7 @@ const slack = (
 	matchedRuleId: null,
 	optInAvailable: false,
 	blockedAllow: false,
+	instanceAccess: access === 'deny' && scope === 'instance' ? 'deny' : 'allow',
 });
 
 const accessResponse = (
@@ -340,7 +341,7 @@ describe('useProjectPolicyStore', () => {
 		])('%s', async (_name, availabilityProject, reloads) => {
 			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
 			const availability = useTypeAvailabilityPoliciesStore();
-			availability.requestedProjectId = availabilityProject;
+			availability.requestedSource = { projectId: availabilityProject };
 			const store = openStore();
 			await store.load(['node']);
 

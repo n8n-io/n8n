@@ -1,7 +1,5 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import type { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { AppGrantRevocation } from '@n8n/backend-module-apps';
-import { Container } from '@n8n/di';
+import type { Logger } from '@n8n/backend-common';
 import { ConflictError } from '@n8n/errors';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import {
@@ -39,9 +37,6 @@ import fsp from 'node:fs/promises';
 import { mockServiceAccount } from '@test/mock-objects';
 
 vi.mock('node:fs/promises');
-vi.mock('@n8n/backend-module-apps', () => ({
-	AppGrantRevocation: class AppGrantRevocation {},
-}));
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -64,7 +59,11 @@ import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { type ProjectService, TeamProjectOverQuotaError } from '@/services/project.service.ee';
 import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
-import type { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
+import type {
+	ProjectMutationHooksProxy,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+} from '@n8n/backend-services';
 
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
@@ -77,6 +76,8 @@ import type { ExportableProject } from '../types/exportable-project';
 import { SourceControlContext } from '../types/source-control-context';
 
 vi.mock('fast-glob');
+
+const NO_TIME_SAVED = { mode: 'fixed', nodeModes: { once: 0, perItem: 0 } };
 
 describe('SourceControlImportService', () => {
 	const workflowRepository = mock<WorkflowRepository>();
@@ -107,7 +108,7 @@ describe('SourceControlImportService', () => {
 	const dataTableDDLService = mock<DataTableDDLService>();
 	const redactionEnforcementService = mock<RedactionEnforcementService>();
 	const deprecatedNodesValidationService = mock<DeprecatedNodesValidationService>();
-	const moduleRegistry = mock<ModuleRegistry>();
+	const projectMutationHooks = mock<ProjectMutationHooksProxy>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	policyEnforcementService.hasChecksFor.mockReturnValue(true);
 	policyEnforcementService.enforceContentImport.mockResolvedValue(mock());
@@ -167,7 +168,7 @@ describe('SourceControlImportService', () => {
 		workflowFinderService,
 		deprecatedNodesValidationService,
 		mock(),
-		moduleRegistry,
+		projectMutationHooks,
 		projectService,
 	);
 
@@ -176,7 +177,7 @@ describe('SourceControlImportService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		moduleRegistry.isActive.mockReturnValue(false);
+		projectMutationHooks.beforeProjectDeleted.mockResolvedValue(async () => {});
 		sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValue(false);
 		workflowPublishGuard.assertCanPublish.mockResolvedValue(undefined);
 		// Default: nothing is published, so pull deletions never wait on an unpublish.
@@ -413,10 +414,12 @@ describe('SourceControlImportService', () => {
 				{
 					id: mockWorkflowData1.id,
 					name: mockWorkflowFile1,
+					timeSaved: NO_TIME_SAVED,
 				},
 				{
 					id: mockWorkflowData2.id,
 					name: mockWorkflowFile2,
+					timeSaved: NO_TIME_SAVED,
 				},
 			]);
 		});
@@ -601,6 +604,7 @@ describe('SourceControlImportService', () => {
 				{
 					id: 'workflow2',
 					name: mockValidFile,
+					timeSaved: NO_TIME_SAVED,
 				},
 			]);
 		});
@@ -637,7 +641,7 @@ describe('SourceControlImportService', () => {
 				'Failed to save or update workflow history for workflow wf1',
 				expect.any(Object),
 			);
-			expect(result).toEqual([{ id: 'wf2', name: '/mock/wf2.json' }]);
+			expect(result).toEqual([{ id: 'wf2', name: '/mock/wf2.json', timeSaved: NO_TIME_SAVED }]);
 		});
 
 		it('should name a service account by its name in the history authors', async () => {
@@ -1273,6 +1277,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: expect.stringContaining('review is open'),
 						publishingErrorDetails: {
 							reason: 'review_pending',
@@ -1319,6 +1324,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: expect.stringContaining('requested changes'),
 						publishingErrorDetails: {
 							reason: 'changes_requested',
@@ -1515,7 +1521,12 @@ describe('SourceControlImportService', () => {
 					expect.any(Object),
 				);
 				expect(result).toEqual([
-					{ id: 'workflow1', name: mockWorkflowFile, publishingError: 'Activation failed' },
+					{
+						id: 'workflow1',
+						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
+						publishingError: 'Activation failed',
+					},
 				]);
 			});
 
@@ -1570,6 +1581,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: 'Failed to unpublish workflow before import',
 					},
 				]);
@@ -1625,6 +1637,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: 'Failed to unpublish workflow before import',
 					},
 				]);
@@ -1707,11 +1720,13 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'wf-parent',
 						name: '/mock/parent.json',
+						timeSaved: NO_TIME_SAVED,
 						publishingError: 'Child workflow is not published',
 					},
 					{
 						id: 'wf-child',
 						name: '/mock/child.json',
+						timeSaved: NO_TIME_SAVED,
 						publishingError: expect.stringContaining('review is open'),
 						publishingErrorDetails: {
 							reason: 'review_pending',
@@ -1958,6 +1973,33 @@ describe('SourceControlImportService', () => {
 					'1',
 				);
 				expect(deprecatedNodesValidationService.validateOnCreate).not.toHaveBeenCalled();
+				expect(workflowRepository.upsertImportedContent).toHaveBeenCalled();
+			});
+
+			it.each(['-abc', 'con', 'a.b'])('rejects a new workflow with the id "%s"', async (id) => {
+				workflowRepository.findByIds.mockResolvedValue([]);
+				fsReadFile.mockResolvedValueOnce(workflowFile(id));
+
+				const candidates = [mock<SourceControlledFile>({ file: '/mock/workflow.json', id })];
+
+				await expect(service.importWorkflowFromWorkFolder(candidates, mockUserId)).rejects.toThrow(
+					`invalid workflow id "${id}"`,
+				);
+				expect(workflowRepository.upsertImportedContent).not.toHaveBeenCalled();
+			});
+
+			it('keeps updating an existing workflow whose id has an old format', async () => {
+				workflowRepository.findByIds.mockResolvedValue([
+					Object.assign(new WorkflowEntity(), { id: 'a.b', nodes: [deprecatedNode] }),
+				]);
+				fsReadFile.mockResolvedValueOnce(workflowFile('a.b'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/workflow1.json', id: 'a.b' }),
+				];
+
+				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
+
 				expect(workflowRepository.upsertImportedContent).toHaveBeenCalled();
 			});
 		});
@@ -4823,22 +4865,70 @@ describe('SourceControlImportService', () => {
 		describe('deleteTeamProjectsNotInWorkfolder', () => {
 			const user = Object.assign(new User(), { id: 'user-1' });
 
-			it('revokes app grants before the project rows go away', async () => {
+			it('calls beforeProjectDeleted for each project before the project rows go away', async () => {
 				const candidates = [
 					mock<SourceControlledFile>({ id: 'project-1' }),
 					mock<SourceControlledFile>({ id: 'project-2' }),
 				];
 				sharedWorkflowRepository.find.mockResolvedValue([]);
-				moduleRegistry.isActive.mockReturnValue(true);
-				const revokeProjects = vi.fn();
-				Container.set(AppGrantRevocation, { revokeProjects } as unknown as AppGrantRevocation);
 
 				await service.deleteTeamProjectsNotInWorkfolder(user, candidates, []);
 
-				expect(revokeProjects).toHaveBeenCalledExactlyOnceWith(['project-1', 'project-2'], {});
-				expect(revokeProjects.mock.invocationCallOrder[0]).toBeLessThan(
+				expect(projectMutationHooks.beforeProjectDeleted).toHaveBeenCalledTimes(2);
+				expect(projectMutationHooks.beforeProjectDeleted).toHaveBeenNthCalledWith(
+					1,
+					{ projectId: 'project-1', userId: 'user-1' },
+					{},
+				);
+				expect(projectMutationHooks.beforeProjectDeleted).toHaveBeenNthCalledWith(
+					2,
+					{ projectId: 'project-2', userId: 'user-1' },
+					{},
+				);
+				expect(projectMutationHooks.beforeProjectDeleted.mock.invocationCallOrder[1]).toBeLessThan(
 					projectRepository.delete.mock.invocationCallOrder[0],
 				);
+			});
+
+			it('runs the hook callbacks after the commit', async () => {
+				const candidates = [
+					mock<SourceControlledFile>({ id: 'project-1' }),
+					mock<SourceControlledFile>({ id: 'project-2' }),
+				];
+				sharedWorkflowRepository.find.mockResolvedValue([]);
+				const afterCommit1 = vi.fn();
+				const afterCommit2 = vi.fn();
+				projectMutationHooks.beforeProjectDeleted
+					.mockResolvedValueOnce(afterCommit1)
+					.mockResolvedValueOnce(afterCommit2);
+				const callbackCallsAtCommit: number[] = [];
+				workflowRepository.runInTransaction.mockImplementationOnce(async (ctx, fn) => {
+					const result = await fn(cascadeManager, ctx);
+					callbackCallsAtCommit.push(
+						afterCommit1.mock.calls.length + afterCommit2.mock.calls.length,
+					);
+					return result;
+				});
+
+				await service.deleteTeamProjectsNotInWorkfolder(user, candidates, []);
+
+				expect(callbackCallsAtCommit).toEqual([0]);
+				expect(afterCommit1).toHaveBeenCalledTimes(1);
+				expect(afterCommit2).toHaveBeenCalledTimes(1);
+			});
+
+			it('deletes no project when a hook fails', async () => {
+				const candidates = [mock<SourceControlledFile>({ id: 'project-1', name: 'Project 1' })];
+				sharedWorkflowRepository.find.mockResolvedValue([]);
+				projectMutationHooks.beforeProjectDeleted.mockRejectedValueOnce(new Error('hook failed'));
+
+				await expect(
+					service.deleteTeamProjectsNotInWorkfolder(user, candidates, []),
+				).rejects.toThrow(
+					'Failed to delete project(s) "Project 1" (project-1) while pulling from source control: hook failed',
+				);
+
+				expect(projectRepository.delete).not.toHaveBeenCalled();
 			});
 
 			it('should delete candidate files', async () => {

@@ -12,7 +12,7 @@ Read the root `AGENTS.md` first. This file adds module-specific boundaries and p
 
 ## Backend modules: `<name>/backend`
 
-- Read `packages/cli/AGENTS.md`.
+- Read `packages/@n8n/db/AGENTS.md` when touching database accounts or persistence.
 - Read `docs/backend/how-to/build-a-backend-module.md`.
 - A module must never import `packages/cli`.
 
