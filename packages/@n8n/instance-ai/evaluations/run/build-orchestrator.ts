@@ -39,6 +39,7 @@ import {
 } from '../harness/agent-execution';
 import { isDirectAgentRun } from '../harness/agent-run-schema';
 import { resolveArtifactContext } from '../harness/artifacts/artifact-context';
+import { accountNotesForJudge } from '../sim/build-space';
 import { attributionForExpectation } from '../harness/attribution';
 import {
 	buildFailedOnInfra,
@@ -170,6 +171,12 @@ export interface LaneState {
 		buildTrace?: BuildResult['buildTrace'];
 		timeoutMs: number;
 		seedContext?: ScenarioSeedContext;
+		/** The case's file slug; `--mocking sim` reads the case's request through it. */
+		fileSlug?: string;
+		/** World ref -> id in the simulated accounts the workflow was built against. */
+		simRefs?: Record<string, Record<string, string>>;
+		/** A replay case's opening turn, from its trace: the case itself does not hold it. */
+		liveTurn?: string;
 	}) => Promise<Awaited<ReturnType<typeof executeScenario>>>;
 	tracedExecuteAgent: (execArgs: {
 		agentId: string;
@@ -351,6 +358,15 @@ async function buildWorkflowViaMcpOnLane(config: {
 			}
 		: {};
 
+	// A prior turn may have saved a workflow. Keep it registered for cleanup, but do not grade it.
+	if (result.mcpConnectionFailed) {
+		return {
+			...failure(result.failureReason ?? 'MCP server failed to connect', transcript),
+			...seedFields,
+			mcpConnectionFailed: true,
+		};
+	}
+
 	// A conversation the build timeout ended is graded on what it saved, with its
 	// verdicts kept out of the rate, as on the Instance AI arm.
 	const timeoutField = result.timeout ? { timeout: result.timeout } : {};
@@ -474,6 +490,7 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 	// Nms") does not — that is the agent being slow on a healthy lane.
 	async function isTransportFailure(build: BuildResult, lane: LaneState): Promise<boolean> {
 		if (build.success) return false;
+		if (build.mcpConnectionFailed) return true;
 		if (
 			build.error !== undefined &&
 			(isTransientNetworkError(build.error) || isRequestAbort(build.error))
@@ -734,11 +751,17 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 						// with "(no <type> produced)" fallbacks, so outcome expectations can
 						// judge artifact existence, absence and content — parity with the
 						// retired direct loop, which always threaded resolveArtifactContext.
-						artifactContext: await resolveArtifactContext({
-							artifactRefs: build.artifactRefs ?? [],
-							client,
-							logger,
-						}),
+						artifactContext:
+							[
+								await resolveArtifactContext({
+									artifactRefs: build.artifactRefs ?? [],
+									client,
+									logger,
+								}),
+								accountNotesForJudge(build.simAccountNotes),
+							]
+								.filter((block) => block !== undefined)
+								.join('\n\n') || undefined,
 					});
 				})()
 					.catch((error: unknown) =>

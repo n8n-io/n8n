@@ -15,7 +15,6 @@ import { AiBuilderTemporaryWorkflow } from './ai-builder-temporary-workflow';
 import { AiPreference } from './ai-preference';
 import { AnnotationTagEntity } from './annotation-tag-entity.ee';
 import { AnnotationTagMapping } from './annotation-tag-mapping.ee';
-import { AnnotationTagMappingV2 } from './annotation-tag-mapping-v2.ee';
 import { ApiKey } from './api-key';
 import { AuthIdentity } from './auth-identity';
 import { AuthProviderSyncHistory } from './auth-provider-sync-history';
@@ -34,7 +33,6 @@ import {
 import { EvaluationCollection } from './evaluation-collection.ee';
 import { EvaluationConfig } from './evaluation-config.ee';
 import { ExecutionAnnotation } from './execution-annotation.ee';
-import { ExecutionAnnotationV2 } from './execution-annotation-v2.ee';
 import { ExecutionData } from './execution-data';
 import { ExecutionEntity } from './execution-entity';
 import type { ExecutionDataStorageLocation } from './execution-entity';
@@ -88,6 +86,7 @@ import { TestCaseExecution } from './test-case-execution.ee';
 import { TestRun } from './test-run.ee';
 import { Person } from './person';
 import { ServiceAccount } from './service-account';
+import { ServiceAccountClientCredential } from './service-account-client-credential';
 import { ServiceAccountDetails } from './service-account-details';
 import { User, type UserKind } from './user';
 import { Variables } from './variables';
@@ -105,6 +104,7 @@ import {
 	WorkflowPublicationReason,
 } from './workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from './workflow-publication-retry-state';
+import { WorkflowTriggerRegistration } from './workflow-trigger-registration';
 import {
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
@@ -132,6 +132,7 @@ export {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	type UserKind,
 	ActivityEvent,
 	activityEventCategories,
@@ -214,6 +215,7 @@ export {
 	WorkflowPublicationReason,
 	UNPUBLISH_VERSION_SENTINEL,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
 	type WorkflowPublicationTriggerKind,
@@ -233,9 +235,7 @@ export {
 	ExecutionMetadata,
 	AnnotationTagEntity,
 	ExecutionAnnotation,
-	ExecutionAnnotationV2,
 	AnnotationTagMapping,
-	AnnotationTagMappingV2,
 	TestRun,
 	TestCaseExecution,
 	ExecutionEntity,
@@ -287,6 +287,7 @@ export const entities = {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	WorkflowDependency,
 	WorkflowEntity,
 	WorkflowStatistics,
@@ -296,6 +297,7 @@ export const entities = {
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	WorkflowPublishedVersion,
 	WorkflowPublishHistory,
@@ -309,9 +311,7 @@ export const entities = {
 	ExecutionMetadata,
 	AnnotationTagEntity,
 	ExecutionAnnotation,
-	ExecutionAnnotationV2,
 	AnnotationTagMapping,
-	AnnotationTagMappingV2,
 	TestRun,
 	TestCaseExecution,
 	ExecutionEntity,

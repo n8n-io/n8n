@@ -53,8 +53,10 @@ describe('WebhookServer', () => {
 					webhookWaiting: 'webhook-waiting',
 					mcp: 'mcp',
 					mcpTest: 'mcp-test',
+					agentWebhook: 'agent-webhook',
 					health: '/healthz',
 				},
+				publicApi: { path: 'api' },
 			}),
 		);
 	});

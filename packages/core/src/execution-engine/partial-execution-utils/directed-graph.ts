@@ -324,8 +324,6 @@ export class DirectedGraph {
 	 * The smallest strongly connected component is a single node, since it can
 	 * reach itself from itself by not following any edges.
 	 *
-	 * The algorithm implement here is Tarjan's algorithm.
-	 *
 	 * Example:
 	 * ┌─────┐    ┌─────┐    ┌─────┐    ┌─────┐
 	 * │node1├────►node2◄────┤node3├────►node5│

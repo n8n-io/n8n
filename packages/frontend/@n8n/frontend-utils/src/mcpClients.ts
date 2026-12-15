@@ -49,7 +49,8 @@ export interface McpClientCatalogOptions {
 
 /**
  * Opens the "Add custom connector" dialog of Claude with the name and the URL filled in.
- * Anthropic does not document this link, so the page must also show the manual steps.
+ * Anthropic documents this link for custom connectors. It does not open on Team and Enterprise
+ * plans, where an owner adds the connector, so the page must also show the manual steps.
  */
 export function claudeAddConnectorUrl(name: string, serverUrl: string): string {
 	return `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(

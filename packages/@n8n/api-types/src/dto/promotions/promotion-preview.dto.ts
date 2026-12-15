@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import {
 	promotionBindingProjectSchema,
-	promotionCredentialExpressionValueRef,
+	promotionCredentialDataValueRef,
 	promotionDataTableChangeSchema,
 	promotionDependencyWarningSchema,
 	promotionInstanceProjectSchema,
@@ -115,6 +115,10 @@ export type PromotionResourceDependency = z.infer<typeof promotionResourceDepend
 export const promotionBlockerSchema = z.object({
 	code: z.literal('reviewOpen'),
 	reviewId: z.string(),
+	viewerCanRead: z.boolean().openapi({
+		description:
+			'Whether the user, or the owner of the API key, can read the open review in the Inbox. Reading it through the API also needs the `promotions:readReviews` key scope. A review of a whole-instance promotion can block a project, and only instance owners and admins can read it.',
+	}),
 });
 
 export type PromotionBlocker = z.infer<typeof promotionBlockerSchema>;
@@ -225,7 +229,7 @@ export class PromotionResourceDetailsRequestDto extends Z.class(
 	{ strict: true },
 ) {}
 
-const resourceDetailSchema = <Type extends PromotionResourceType, Content extends z.ZodTypeAny>(
+const resourceDetailSchema = <Type extends PromotionResourceType, Content extends z.ZodType>(
 	type: Type,
 	content: Content,
 ) =>
@@ -243,28 +247,36 @@ const resourceDetailSchema = <Type extends PromotionResourceType, Content extend
 
 export const promotionResourceDetailSchema = z
 	.discriminatedUnion('type', [
-		resourceDetailSchema('project', serializedProjectSchema),
-		resourceDetailSchema('folder', serializedFolderSchema),
-		resourceDetailSchema('workflow', serializedWorkflowSchema),
+		resourceDetailSchema('project', serializedProjectSchema).openapi(
+			'PromotionProjectResourceDetail',
+		),
+		resourceDetailSchema('folder', serializedFolderSchema).openapi('PromotionFolderResourceDetail'),
+		resourceDetailSchema('workflow', serializedWorkflowSchema).openapi(
+			'PromotionWorkflowResourceDetail',
+		),
 		resourceDetailSchema(
 			'credential',
 			serializedCredentialSchema.extend({
 				// The generator cannot read the recursive schema. Describe it, and keep its validation.
 				data: serializedCredentialDataSchema.optional().openapi({
 					type: 'object',
-					additionalProperties: promotionCredentialExpressionValueRef,
+					additionalProperties: promotionCredentialDataValueRef,
 				}),
 			}),
-		),
-		resourceDetailSchema('dataTable', serializedDataTableSchema).extend({
-			/** Column and name changes of a data table that exists on both sides. */
-			dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
-		}),
-		resourceDetailSchema('variable', serializedVariableSchema).extend({
-			/** True when variable values are left out, because the user cannot list variables. */
-			valueHidden: z.boolean().optional(),
-		}),
-		resourceDetailSchema('tag', serializedTagSchema),
+		).openapi('PromotionCredentialResourceDetail'),
+		resourceDetailSchema('dataTable', serializedDataTableSchema)
+			.extend({
+				/** Column and name changes of a data table that exists on both sides. */
+				dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
+			})
+			.openapi('PromotionDataTableResourceDetail'),
+		resourceDetailSchema('variable', serializedVariableSchema)
+			.extend({
+				/** True when variable values are left out, because the user cannot list variables. */
+				valueHidden: z.boolean().optional(),
+			})
+			.openapi('PromotionVariableResourceDetail'),
+		resourceDetailSchema('tag', serializedTagSchema).openapi('PromotionTagResourceDetail'),
 	])
 	.openapi('PromotionResourceDetail');
 

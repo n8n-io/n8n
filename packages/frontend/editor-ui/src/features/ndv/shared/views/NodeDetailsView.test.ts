@@ -4,7 +4,8 @@ import { waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import NodeDetailsView from '@/features/ndv/shared/views/NodeDetailsView.vue';
-import { MANUAL_TRIGGER_NODE_TYPE, SET_NODE_TYPE, STICKY_NODE_TYPE, VIEWS } from '@/app/constants';
+import { MANUAL_TRIGGER_NODE_TYPE, SET_NODE_TYPE, STICKY_NODE_TYPE } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -20,6 +21,7 @@ import {
 	defaultNodeDescriptions,
 	mockNodeTypeDescription,
 } from '@/__tests__/mocks';
+import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { computed, shallowRef } from 'vue';
 import { WorkflowDocumentStoreKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
@@ -369,6 +371,43 @@ describe('NodeDetailsView', () => {
 			workflowId = store.workflow.id;
 			workflowDocumentStoreRef = store.workflowDocumentStoreRef;
 			mockRestrictedNodeTypes({ [SET_NODE_TYPE]: 'instance' });
+		});
+
+		test('reloads the policies when a node opens', async () => {
+			const reload = vi
+				.spyOn(useTypeAvailabilityPoliciesStore(), 'reload')
+				.mockResolvedValue(undefined);
+
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
+
+			await waitFor(() => expect(getByTestId('ndv')).toBeInTheDocument());
+			expect(reload).toHaveBeenCalledTimes(1);
+		});
+
+		test('reloads the policies when it switches to a node of another type', async () => {
+			const reload = vi
+				.spyOn(useTypeAvailabilityPoliciesStore(), 'reload')
+				.mockResolvedValue(undefined);
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
+			await waitFor(() => expect(getByTestId('ndv')).toBeInTheDocument());
+
+			useNDVStore(createWorkflowDocumentId(workflowId)).setActiveNodeName(
+				manualTriggerNode.name,
+				'other',
+			);
+
+			await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+		});
+
+		test('does not replace a policy load that is still in flight', async () => {
+			const policiesStore = useTypeAvailabilityPoliciesStore();
+			policiesStore.isLoading = true;
+			const reload = vi.spyOn(policiesStore, 'reload').mockResolvedValue(undefined);
+
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
+
+			await waitFor(() => expect(getByTestId('ndv')).toBeInTheDocument());
+			expect(reload).not.toHaveBeenCalled();
 		});
 
 		test('makes the output panel read-only', async () => {

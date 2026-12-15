@@ -22,7 +22,9 @@ import type {
 } from 'n8n-workflow';
 import { isCommunityPackageName, replaceCircularReferences } from 'n8n-workflow';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
-import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL, VIEWS } from '@/app/constants';
+import { ALLOWED_HTML_TAGS } from '@n8n/frontend-utils/constants/sanitization';
+import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { BaseTextKey } from '@n8n/i18n';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useAssistantStore } from '@/features/ai/assistant/assistant.store';
@@ -210,8 +212,23 @@ function nodeVersionTag(nodeType: NodeError['node']): string {
 	});
 }
 
+// Markup is a tag that sanitizeHtml keeps, or any closing tag, like those of an HTML error page.
+// Text like `<column name>` is neither, so it stays plain text.
+const HTML_TAG_PATTERN = new RegExp(
+	`<(?:/[a-z][^>]*|(?:${ALLOWED_HTML_TAGS.join('|')})\\b[^>]*)>`,
+	'i',
+);
+const LINE_BREAK_PATTERN = /\r?\n/g;
+
 function prepareDescription(description: string): string {
-	return sanitizeHtml(description.replace(/`(.*?)`/g, '<code>$1</code>'));
+	// Replace code spans first, so that a code span cannot continue across a line break.
+	const withCode = description.replace(/`(.*?)`/g, '<code>$1</code>');
+	// HTML ignores line breaks in plain text, so change them to <br>.
+	// Markup sets its own layout, and line breaks between its tags must not add empty lines.
+	const text = HTML_TAG_PATTERN.test(description)
+		? withCode
+		: withCode.trim().replace(LINE_BREAK_PATTERN, '<br>');
+	return sanitizeHtml(text);
 }
 
 function getErrorDescription(): string {

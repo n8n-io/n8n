@@ -1,4 +1,4 @@
-import type { MessageBoxConfirmResult } from '@n8n/design-system';
+import type { MessageBoxConfirmResult } from '@n8n/design-system/legacy';
 import type { INodeProperties } from 'n8n-workflow';
 import {
 	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue';
-import type { UserAction } from '@n8n/design-system';
+import type { ActionDropdownItem, UserAction } from '@n8n/design-system';
 import type {
 	WorkflowHistory,
 	WorkflowVersionId,
@@ -9,7 +9,7 @@ import type {
 import { useI18n } from '@n8n/i18n';
 import type { IUser } from 'n8n-workflow';
 
-import { N8nActionToggle, N8nIconButton, N8nTooltip, N8nText } from '@n8n/design-system';
+import { N8nActionDropdown, N8nIconButton, N8nTooltip, N8nText } from '@n8n/design-system';
 import {
 	getLastPublishedVersion,
 	formatTimestamp,
@@ -137,6 +137,17 @@ const compareTooltipLines = computed(() => {
 	};
 });
 
+const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
+	props.actions.map((action) => ({
+		id: action.value,
+		label: action.label,
+		disabled: action.disabled,
+		divided: action.divided,
+		tooltip: action.tooltip,
+		trailingIcon: action.type === 'external-link' ? 'external-link' : undefined,
+	})),
+);
+
 const onAction = (value: string) => {
 	const action = value as WorkflowHistoryActionTypes[number];
 	emit('action', {
@@ -249,15 +260,23 @@ onMounted(() => {
 						data-test-id="workflow-history-list-item-pending"
 					/>
 				</span>
-				<N8nActionToggle
+				<span
 					v-else
 					:class="$style.actions"
-					:actions="props.actions"
-					placement="bottom-end"
-					@action="onAction"
+					data-test-id="workflow-history-list-item-actions"
 					@click.stop
-					@visible-change="onVisibleChange"
-				/>
+				>
+					<N8nActionDropdown
+						:items="dropdownItems"
+						activator-icon="ellipsis-12"
+						activator-size="small"
+						activator-icon-size="small"
+						placement="bottom-end"
+						:modal="false"
+						@select="onAction"
+						@visible-change="onVisibleChange"
+					/>
+				</span>
 			</div>
 		</li>
 	</component>

@@ -17,6 +17,7 @@ import {
 	ExecutionStartHandler,
 	OrchestrationWorker,
 	ResumeRequestService,
+	RoundRecordedHandler,
 	StartExecutionService,
 	StepReadyHandler,
 	StepSettledHandler,
@@ -311,7 +312,6 @@ export function createEngineRuntime({
 			startExecution,
 			cancelExecution,
 			executionQuery: new ExecutionQueryService(executionViewStore),
-			executionRetention: executionStore,
 			resumeRequests:
 				resumeSecret === undefined
 					? undefined
@@ -349,6 +349,12 @@ export function createEngineRuntime({
 					cancelExecution,
 					logger,
 					errorWorkflowStarter,
+				),
+				new RoundRecordedHandler(
+					executionStore,
+					stepStore,
+					stepPublisher,
+					lifecycleEventPublisherFactory,
 				),
 			),
 		);

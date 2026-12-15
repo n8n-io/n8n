@@ -639,5 +639,23 @@ describe('components', () => {
 			expect(wrapper.container.querySelector('input')).toBeNull();
 			expect(wrapper.container.textContent).toContain('<input type="checkbox"');
 		});
+
+		it('renders typographic quotes with the default options', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: { content: "It's a \"quoted\" and 'single' text" },
+			});
+
+			expect(wrapper.container.textContent).toContain('It’s a “quoted” and ‘single’ text');
+		});
+
+		it('linkifies plain URLs with the default options', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: { content: 'Visit https://n8n.io for details' },
+			});
+
+			const link = wrapper.container.querySelector('a');
+			expect(link).toHaveAttribute('href', 'https://n8n.io');
+			expect(link).toHaveTextContent('https://n8n.io');
+		});
 	});
 });

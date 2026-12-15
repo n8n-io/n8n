@@ -15,6 +15,8 @@ import { useToast } from '@n8n/composables/useToast';
 import ChatHistoryDropdown, {
 	type ChatHistoryItemData,
 } from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
+import { useCanExecuteAnyAgent } from '@/features/agents/composables/useAgentPermissions';
+import { useAgentsN8nChatAvailable } from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
@@ -66,7 +68,9 @@ const i18n = useI18n();
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
+const isChatFlagOn = useAgentsN8nChatFlag();
+const canExecuteAnyAgent = useCanExecuteAnyAgent();
 // An embedding host that scopes or disables navigation has no route for an agent
 // thread to land on — show only the Assistant threads it asked for, same as before
 // n8n Chat threads existed.
@@ -74,14 +78,18 @@ const isScoped = computed(() => Boolean(props.filter) || !props.navigate);
 const agentThreadsStore = useAgentN8nChatThreadsStore();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
-const showChatIcons = computed(() => isAgentsN8nChatFlag.value && !isScoped.value);
+const showChatIcons = computed(() => isAgentsN8nChatAvailable.value && !isScoped.value);
+// Variant C keeps the row icons (the Assistant glyph) but no agent threads.
+const showLeadingIcons = computed(
+	() => isChatFlagOn.value && canExecuteAnyAgent.value && !isScoped.value,
+);
 // Falls back to the route param when omitted (the page's own use).
 const activeThreadId = computed(
 	() =>
 		props.activeThreadId ??
 		(typeof route.params.threadId === 'string' ? route.params.threadId : undefined),
 );
-// With n8n Chat on, the dropdown shows the same few recent chats as the sidebar; "View all"
+// When n8n Chat is available, the dropdown shows the same few recent chats as the sidebar; "View all"
 // leads to the full, paged list. Reads the store directly, rather than the `history` below:
 // `useMergedChatHistory`'s `enabled` option needs this to be built before it hands `history`
 // back.
@@ -470,7 +478,7 @@ function handleThreadAction(action: string, itemId: string) {
 			<slot name="trigger" />
 		</template>
 
-		<template v-if="showChatIcons" #item-leading="{ item, ui }">
+		<template v-if="showLeadingIcons" #item-leading="{ item, ui }">
 			<RecentChatIcon :class="ui.class" :item="itemsById.get(item.id)" />
 		</template>
 

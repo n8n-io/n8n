@@ -2,20 +2,23 @@ import { createTestingPinia } from '@pinia/testing';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAgentEvalsStore } from '../agentEvals.store';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import type { AgentJsonConfig, AgentResource } from '../types';
-import type {
-	SetupTask,
-	SetupTaskId,
-} from '../components/AgentSetupTasks/agentSetupTasks.registry';
-import AgentSetupTasks from '../components/AgentSetupTasks/AgentSetupTasks.vue';
+import AgentTestButton from '../components/AgentTestButton.vue';
 
 const track = vi.fn();
 const triggerRedesignEnabled = vi.hoisted(() => ({ value: false }));
+const capabilitiesSubSectionsEnabled = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentCapabilitiesSubSectionsFlag', async () => {
+	const { computed } = await import('vue');
+	return {
+		useAgentCapabilitiesSubSectionsFlag: () => computed(() => capabilitiesSubSectionsEnabled.value),
+	};
+});
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
@@ -27,6 +30,12 @@ vi.mock('@/app/stores/posthog.store', () => ({
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ pushRef: 'session-xyz' }),
+}));
+
+const getAgentTasks = vi.hoisted(() => vi.fn());
+vi.mock('../composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
+	getAgentTasks,
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -47,7 +56,13 @@ vi.mock('vue-router', async (importOriginal) => {
 	return { ...actual, useRoute: () => ({ params: {} }) };
 });
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItemGroup,
+	N8nActionDropdown: {
+		template: '<div data-testid="stub-action-dropdown"><slot name="activator" /></div>',
+		props: ['items', 'placement'],
+	},
 	N8nEmptyState: { template: '<div />', props: ['icon', 'description'] },
 	N8nButton: {
 		template:
@@ -67,19 +82,17 @@ vi.mock('@n8n/design-system', () => ({
 	N8nDialogHeader: { template: '<div><slot /></div>' },
 	N8nDialogBody: { template: '<div><slot /></div>' },
 	N8nDialogTitle: { template: '<div><slot /></div>' },
-	N8nHeading: { template: '<h2><slot /></h2>', props: ['size'] },
 	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button><slot /></button>',
 		props: ['disabled', 'ariaLabel'],
 	},
-	N8nLoading: { template: '<div />', props: ['rows', 'variant'] },
 	N8nSegmentControl: { template: '<div />', props: ['modelValue', 'options'] },
-	N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },
 	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
-	N8nSelect: { template: '<div><slot /></div>', props: ['modelValue', 'disabled', 'size'] },
-	N8nSwitch: { template: '<button data-test-id="agent-memory-toggle"></button>' },
-	N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
+	N8nSwitch: {
+		template: '<button data-test-id="agent-memory-toggle"></button>',
+		props: ['modelValue', 'disabled'],
+	},
 	N8nText: { template: '<span><slot /></span>', props: ['tag', 'bold', 'size', 'color'] },
 	N8nTabs: {
 		name: 'N8nTabs',
@@ -102,6 +115,12 @@ vi.mock('@n8n/design-system', () => ({
 	},
 }));
 
+vi.mock('@n8n/design-system/legacy', () => ({
+	N8nLoading: { template: '<div />', props: ['rows', 'variant'] },
+	N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },
+	N8nSelect: { template: '<div><slot /></div>', props: ['modelValue', 'disabled', 'size'] },
+}));
+
 vi.mock('../components/AgentAdvancedPanel.vue', () => ({
 	default: {
 		name: 'AgentAdvancedPanel',
@@ -111,11 +130,15 @@ vi.mock('../components/AgentAdvancedPanel.vue', () => ({
 }));
 
 vi.mock('../components/AgentCapabilitiesSection.vue', () => ({
-	default: { name: 'AgentCapabilitiesSection', template: '<div />' },
+	default: {
+		name: 'AgentCapabilitiesSection',
+		template: '<div />',
+		props: ['tools', 'skills', 'sections', 'outdatedSkillIds', 'rowVariant'],
+	},
 }));
 
 vi.mock('../components/AgentTriggersSection.vue', () => ({
-	default: { name: 'AgentTriggersSection', template: '<div />' },
+	default: { name: 'AgentTriggersSection', props: ['validationIssues'], template: '<div />' },
 }));
 
 vi.mock('../components/AgentIdentityHeader.vue', () => ({
@@ -131,12 +154,39 @@ vi.mock('../components/AgentInfoPanel.vue', () => ({
 	},
 }));
 
+const variantC = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentsN8nChatVariantC', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useAgentsN8nChatVariantC')>()),
+	useAgentsN8nChatVariantC: () => ({ isVariantC: variantC }),
+}));
+
 vi.mock('../components/AgentFilesPanel.vue', () => ({
 	default: {
 		name: 'AgentFilesPanel',
 		template: '<div data-testid="agent-files-panel" />',
 		props: ['agentId', 'files', 'disabled', 'loading', 'uploading', 'deletingFileId'],
 		emits: ['upload-files', 'delete-file'],
+	},
+}));
+
+const collectionsEnabled = vi.hoisted(() => ({ value: false }));
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
+	const { computed } = await import('vue');
+	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
+});
+
+vi.mock('../components/AgentKnowledgeCollectionsPanel.vue', () => ({
+	default: {
+		name: 'AgentKnowledgeCollectionsPanel',
+		template: '<div data-testid="agent-collections-panel" />',
+		props: [
+			'projectId',
+			'agentId',
+			'agentName',
+			'agentUnsaved',
+			'ensureAgentPersisted',
+			'disabled',
+		],
 	},
 }));
 
@@ -185,6 +235,7 @@ vi.mock('../components/AgentGuardrailsSection.vue', () => ({
 			'disabled',
 			'validationIssues',
 			'approvalContext',
+			'toolGuardrailsEnabled',
 		],
 		emits: ['update:config', 'update:budget-config'],
 	},
@@ -236,9 +287,9 @@ async function mountColumn(
 		agent: AgentResource | null;
 		localConfig: AgentJsonConfig;
 		agentUnsaved: boolean;
+		ensureAgentPersisted: () => Promise<void>;
 		humanReviewEnabled: boolean;
-		tasks: Array<SetupTask<SetupTaskId>>;
-		hidePreviewButton: boolean;
+		traceCollectionAllowed: boolean;
 	}> = {},
 ) {
 	const { default: AgentBuilderEditorColumn } = await import(
@@ -248,6 +299,14 @@ async function mountColumn(
 	vi.mocked(useSettingsStore().isAgentModuleActive).mockReturnValue(
 		overrides.humanReviewEnabled ?? false,
 	);
+	useSettingsStore().moduleSettings = {
+		agents: {
+			modules: [],
+			knowledgeBaseEnabled: false,
+			proxyEnabled: true,
+			traceCollectionAllowed: overrides.traceCollectionAllowed ?? false,
+		},
+	};
 
 	return mount(AgentBuilderEditorColumn, {
 		props: {
@@ -268,16 +327,16 @@ async function mountColumn(
 			projectId: 'project-1',
 			agentId: 'agent-1',
 			agentUnsaved: overrides.agentUnsaved,
+			ensureAgentPersisted: overrides.ensureAgentPersisted,
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
 			connectedTriggers: [],
 			canEditAgent: overrides.canEditAgent ?? true,
 			isPreviewOpen: overrides.isPreviewOpen,
-			tasks: overrides.tasks,
-			hidePreviewButton: overrides.hidePreviewButton,
 			executionsDescription: '',
 		},
 		global: {
@@ -292,8 +351,13 @@ async function mountColumn(
 					props: ['showModel', 'showInstructions'],
 					emits: ['update:config'],
 				},
-				AgentSetupTasks: true,
 				AgentAdvancedPanel: true,
+				AgentTraceCollectionPanel: {
+					name: 'AgentTraceCollectionPanel',
+					template: '<div />',
+					props: ['projectId', 'agentId', 'collectTraces', 'disabled'],
+					emits: ['update:collectTraces'],
+				},
 				AgentSessionsListView: true,
 				AgentVectorStoresPanel: true,
 			},
@@ -305,34 +369,175 @@ describe('AgentBuilderEditorColumn', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		triggerRedesignEnabled.value = false;
+		capabilitiesSubSectionsEnabled.value = false;
+		collectionsEnabled.value = false;
+		getAgentTasks.mockReset();
+		getAgentTasks.mockResolvedValue([]);
 	});
 
-	it('places setup tasks beside Test Agent and forwards task actions', async () => {
-		const task: SetupTask<SetupTaskId> = {
-			id: 'add-tool',
-			titleKey: 'agents.builder.setupTasks.addTool',
-			required: false,
-			state: 'todo',
-			visible: true,
-			action: { labelKey: 'agents.builder.setupTasks.addTool', target: { kind: 'tool' } },
-		};
-		const wrapper = await mountColumn({ tasks: [task] });
-		const actions = wrapper.get('[data-testid="agent-identity-actions"]');
-		const setupTasks = actions.getComponent(AgentSetupTasks);
-		expect(setupTasks.props('tasks')).toEqual([task]);
-		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
+	describe('schedules in the header Test agent menu', () => {
+		const task = (id: string) => ({ id, name: `Task ${id}`, objective: `Do ${id}` });
+		const headerSchedules = (wrapper: Awaited<ReturnType<typeof mountColumn>>) =>
+			wrapper.getComponent(AgentTestButton).props('schedules');
 
-		setupTasks.vm.$emit('action', task);
-		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
+		it('lists the saved schedules when the page opens on a tab other than Build', async () => {
+			getAgentTasks.mockResolvedValue([task('t1')]);
+			const wrapper = await mountColumn({ activeMainTab: 'settings' });
+			await flushPromises();
 
-		await wrapper.setProps({ hidePreviewButton: true });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(true);
-		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(false);
+			expect(getAgentTasks).toHaveBeenCalledWith(undefined, 'project-1', 'agent-1');
+			expect(headerSchedules(wrapper)).toEqual([task('t1')]);
+		});
 
-		await wrapper.setProps({ tasks: undefined });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
-		await wrapper.setProps({ tasks: [] });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
+		it('offers no schedules for an unsaved agent', async () => {
+			const wrapper = await mountColumn({ agentUnsaved: true });
+			await flushPromises();
+
+			expect(getAgentTasks).not.toHaveBeenCalled();
+			expect(headerSchedules(wrapper)).toEqual([]);
+		});
+
+		it('clears the list when a reload fails', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('t1')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			expect(headerSchedules(wrapper)).toEqual([task('t1')]);
+
+			getAgentTasks.mockRejectedValueOnce(new Error('offline'));
+			wrapper.getComponent({ name: 'AgentTriggersSection' }).vm.$emit('tasks-changed');
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([]);
+		});
+
+		it('keeps the menu disabled after a removal until the updated list is applied', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('t1'), task('t2')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			const section = wrapper.getComponent({ name: 'AgentTriggersSection' });
+			const disabled = () => wrapper.getComponent(AgentTestButton).props('schedulesDisabled');
+
+			let answer: (tasks: unknown[]) => void = () => {};
+			getAgentTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			section.vm.$emit('update:test-targets', { schedules: [], removing: true });
+			section.vm.$emit('tasks-changed');
+			section.vm.$emit('update:test-targets', { schedules: [], removing: false });
+			await flushPromises();
+
+			expect(disabled()).toBe(true);
+			expect(headerSchedules(wrapper)).toEqual([task('t1'), task('t2')]);
+
+			answer([task('t2')]);
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('t2')]);
+			expect(disabled()).toBe(false);
+		});
+
+		it('re-enables the menu when the tab changes during a removal', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('t1'), task('t2')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			const disabled = () => wrapper.getComponent(AgentTestButton).props('schedulesDisabled');
+
+			wrapper
+				.getComponent({ name: 'AgentTriggersSection' })
+				.vm.$emit('update:test-targets', { schedules: [], removing: true });
+			await flushPromises();
+			expect(disabled()).toBe(true);
+
+			// The triggers section unmounts with the Build tab and can no longer report the end.
+			getAgentTasks.mockResolvedValueOnce([task('t2')]);
+			await wrapper.setProps({ activeMainTab: 'settings' });
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('t2')]);
+			expect(disabled()).toBe(false);
+		});
+
+		it('ignores an older reload of the same agent that answers late', async () => {
+			const wrapper = await mountColumn();
+			await flushPromises();
+
+			let answerOlder: (tasks: unknown[]) => void = () => {};
+			let answerNewer: (tasks: unknown[]) => void = () => {};
+			getAgentTasks
+				.mockReturnValueOnce(new Promise((resolve) => (answerOlder = resolve)))
+				.mockReturnValueOnce(new Promise((resolve) => (answerNewer = resolve)));
+			const section = wrapper.getComponent({ name: 'AgentTriggersSection' });
+			section.vm.$emit('tasks-changed');
+			section.vm.$emit('tasks-changed');
+
+			answerNewer([task('new')]);
+			await flushPromises();
+			answerOlder([task('old')]);
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('new')]);
+		});
+
+		it('drops the schedules of the previous agent and ignores its late answer', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('old')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			expect(headerSchedules(wrapper)).toEqual([task('old')]);
+
+			let answerForAgent2: (tasks: unknown[]) => void = () => {};
+			let answerForAgent3: (tasks: unknown[]) => void = () => {};
+			getAgentTasks
+				.mockReturnValueOnce(new Promise((resolve) => (answerForAgent2 = resolve)))
+				.mockReturnValueOnce(new Promise((resolve) => (answerForAgent3 = resolve)));
+
+			await wrapper.setProps({ agentId: 'agent-2' });
+			expect(headerSchedules(wrapper)).toEqual([]);
+			await wrapper.setProps({ agentId: 'agent-3' });
+
+			answerForAgent3([task('new')]);
+			await flushPromises();
+			answerForAgent2([task('stale')]);
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('new')]);
+		});
+	});
+
+	describe('validation issues given to the Triggers section (n8n Chat variant C)', () => {
+		const emptyConfig: AgentJsonConfig = { name: 'Agent', model: '', instructions: '' };
+		const triggersIssues = (wrapper: Awaited<ReturnType<typeof mountColumn>>) =>
+			wrapper.findComponent({ name: 'AgentTriggersSection' }).props('validationIssues');
+
+		afterEach(() => {
+			variantC.value = false;
+		});
+
+		it('names the required fields a new agent lacks, when there is no server result', async () => {
+			variantC.value = true;
+			const wrapper = await mountColumn({ localConfig: emptyConfig });
+
+			expect(triggersIssues(wrapper)).toEqual([
+				{ code: 'missing_required', path: 'instructions', capability: { kind: 'agent' } },
+				{ code: 'missing_required', path: 'model', capability: { kind: 'agent' } },
+			]);
+		});
+
+		it('passes the server issues through when there are some', async () => {
+			variantC.value = true;
+			const wrapper = await mountColumn({ localConfig: emptyConfig });
+			const serverIssues = [
+				{ code: 'invalid_value', path: 'model', capability: { kind: 'agent' } },
+			] as const;
+			await wrapper.setProps({ configValidationIssues: [...serverIssues] });
+
+			expect(triggersIssues(wrapper)).toEqual(serverIssues);
+		});
+
+		it('adds nothing for a complete config, or outside variant C', async () => {
+			variantC.value = true;
+			expect(triggersIssues(await mountColumn())).toEqual([]);
+
+			variantC.value = false;
+			expect(triggersIssues(await mountColumn({ localConfig: emptyConfig }))).toEqual([]);
+		});
 	});
 
 	it.each([
@@ -420,10 +625,15 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.emitted('open-preview')).toBeUndefined();
 	});
 
-	it('shows the outlined test action beside the Agent title', async () => {
+	it('shows the solid test action beside the Agent title in standalone mode and outlined in artifact mode', async () => {
 		const wrapper = await mountColumn();
 		const titleRow = wrapper.get('[data-testid="agent-builder-identity-header"]');
 		expect(titleRow.find('[data-testid="agent-identity-header"]').exists()).toBe(true);
+		expect(
+			titleRow.get('[data-testid="agent-header-preview-btn"]').attributes('data-variant'),
+		).toBe('solid');
+
+		await wrapper.setProps({ artifactMode: true });
 		expect(
 			titleRow.get('[data-testid="agent-header-preview-btn"]').attributes('data-variant'),
 		).toBe('outline');
@@ -588,6 +798,36 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBe('agents.builder.files.titleTooltip');
 	});
 
+	it.each([
+		{ agentUnsaved: false, ensureAgentPersisted: undefined },
+		{ agentUnsaved: true, ensureAgentPersisted: vi.fn(async () => {}) },
+	])(
+		'shows the collections panel on the Knowledge tab when agentUnsaved is $agentUnsaved',
+		async ({ agentUnsaved, ensureAgentPersisted }) => {
+			collectionsEnabled.value = true;
+			const wrapper = await mountColumn({
+				activeMainTab: 'knowledge',
+				agentUnsaved,
+				ensureAgentPersisted,
+			});
+
+			expect(wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props()).toEqual({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				agentUnsaved,
+				ensureAgentPersisted,
+				disabled: false,
+			});
+		},
+	);
+
+	it('hides the collections panel while collections are off', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
+
+		expect(wrapper.find('[data-testid="agent-collections-panel"]').exists()).toBe(false);
+	});
+
 	it('keeps vector stores under the collapsed Advanced disclosure on the Knowledge tab', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'knowledge', knowledgeBaseEnabled: false });
 
@@ -639,34 +879,58 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(tabsRule.find('[data-testid="agent-header-tabs"]').exists()).toBe(true);
 	});
 
-	it.each([false, true])(
-		'renders named Agent tab cards with trigger redesign %s',
-		async (enabled) => {
-			triggerRedesignEnabled.value = enabled;
+	it.each([
+		{
+			triggerRedesign: false,
+			subSections: false,
+			expected: [
+				'agents.builder.skills.title',
+				'agents.builder.triggers.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
+				'agents.builder.memory.title',
+			],
+		},
+		{
+			triggerRedesign: true,
+			subSections: false,
+			expected: [
+				'agents.builder.triggers.title',
+				'agents.builder.skills.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
+				'agents.builder.memory.title',
+			],
+		},
+		{
+			triggerRedesign: false,
+			subSections: true,
+			expected: [
+				'agents.builder.triggers.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
+				'agents.builder.memory.title',
+			],
+		},
+		{
+			triggerRedesign: true,
+			subSections: true,
+			expected: [
+				'agents.builder.triggers.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
+				'agents.builder.memory.title',
+			],
+		},
+	])(
+		'renders named Agent tab cards with trigger redesign $triggerRedesign and capability sub-sections $subSections',
+		async ({ triggerRedesign, subSections, expected }) => {
+			triggerRedesignEnabled.value = triggerRedesign;
+			capabilitiesSubSectionsEnabled.value = subSections;
 			const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
 			const panels = wrapper.findAllComponents({ name: 'AgentPanel' });
 
-			expect(
-				panels.map(function getPanelHeader(panel) {
-					return panel.props('header');
-				}),
-			).toEqual(
-				enabled
-					? [
-							'agents.builder.triggers.title',
-							'agents.builder.skills.title',
-							'agents.builder.capabilities.title',
-							'agents.builder.guardrails.title',
-							'agents.builder.memory.title',
-						]
-					: [
-							'agents.builder.skills.title',
-							'agents.builder.triggers.title',
-							'agents.builder.capabilities.title',
-							'agents.builder.guardrails.title',
-							'agents.builder.memory.title',
-						],
-			);
+			expect(panels.map((panel) => panel.props('header'))).toEqual(expected);
 		},
 	);
 
@@ -680,6 +944,14 @@ describe('AgentBuilderEditorColumn', () => {
 			expect(wrapper.emitted('open-preview')).toEqual(isRunnable ? [['icon']] : undefined);
 		},
 	);
+
+	it('keeps the test button beside the avatar and omits it from Triggers when trigger redesign is enabled', async () => {
+		triggerRedesignEnabled.value = true;
+		const wrapper = await mountColumn({ agent: { isRunnable: true } as AgentResource });
+
+		expect(wrapper.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-triggers-preview-chat-button"]').exists()).toBe(false);
+	});
 
 	it('renders the episodic memory row on the Agent tab', async function rendersMemoryOnAgentTab() {
 		const wrapper = await mountColumn();
@@ -760,6 +1032,46 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(advancedPanel.props('projectId')).toBe('project-1');
 	});
 
+	it('shows the trace collection setting when the instance allows it', async () => {
+		const agent = { id: 'agent-1', collectTraces: true } as AgentResource;
+		const wrapper = await mountColumn({
+			activeMainTab: 'settings',
+			traceCollectionAllowed: true,
+			agent,
+		});
+		await flushPromises();
+
+		const panel = wrapper.findComponent({ name: 'AgentTraceCollectionPanel' });
+		expect(panel.exists()).toBe(true);
+		expect(panel.props()).toMatchObject({
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			collectTraces: true,
+			disabled: false,
+		});
+
+		panel.vm.$emit('update:collectTraces', false);
+		expect(wrapper.emitted('update:collect-traces')).toEqual([[false]]);
+	});
+
+	it('hides the trace collection setting when the instance does not allow it', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'settings' });
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
+	});
+
+	it('hides the trace collection setting before the agent is saved', async () => {
+		const wrapper = await mountColumn({
+			activeMainTab: 'settings',
+			traceCollectionAllowed: true,
+			agentUnsaved: true,
+		});
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
+	});
+
 	it('does not render Guardrails or Approval on the Settings tab', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'settings', humanReviewEnabled: true });
 		await flushPromises();
@@ -792,26 +1104,16 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.findComponent({ name: 'AgentAdvancedPanel' }).exists()).toBe(false);
 	});
 
-	it('keeps the Agent tab card order', async function ordersAgentCards() {
+	it('keeps the Agent tab card order with a separate Skills card', async () => {
 		const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
 		await flushPromises();
 
-		const model = wrapper.find('[data-testid="agent-model-panel"]');
 		const instructions = wrapper.find('[data-testid="agent-instructions-panel"]');
 		const skills = wrapper.find('[data-testid="agent-skills-panel"]');
 		const triggers = wrapper.findComponent({ name: 'AgentTriggersSection' });
 		const capabilities = wrapper.findComponent({ name: 'AgentCapabilitiesSection' });
-		const memory = wrapper.getComponent({ name: 'AgentMemoryPanel' });
 
-		expect(model.exists()).toBe(true);
-		expect(instructions.exists()).toBe(true);
 		expect(skills.exists()).toBe(true);
-		expect(triggers.exists()).toBe(true);
-		expect(capabilities.exists()).toBe(true);
-		expect(
-			model.element.compareDocumentPosition(instructions.element) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
 		expect(
 			instructions.element.compareDocumentPosition(skills.element) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
@@ -823,13 +1125,43 @@ describe('AgentBuilderEditorColumn', () => {
 			triggers.element.compareDocumentPosition(capabilities.element) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
+	});
+
+	it('keeps the Agent tab card order with capability sub-sections', async function ordersAgentCards() {
+		capabilitiesSubSectionsEnabled.value = true;
+		const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
+		await flushPromises();
+
+		const model = wrapper.find('[data-testid="agent-model-panel"]');
+		const instructions = wrapper.find('[data-testid="agent-instructions-panel"]');
+		const triggers = wrapper.findComponent({ name: 'AgentTriggersSection' });
+		const capabilities = wrapper.findComponent({ name: 'AgentCapabilitiesSection' });
+		const memory = wrapper.getComponent({ name: 'AgentMemoryPanel' });
+
+		expect(model.exists()).toBe(true);
+		expect(instructions.exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-skills-panel"]').exists()).toBe(false);
+		expect(triggers.exists()).toBe(true);
+		expect(capabilities.exists()).toBe(true);
+		expect(
+			model.element.compareDocumentPosition(instructions.element) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			instructions.element.compareDocumentPosition(triggers.element) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			instructions.element.compareDocumentPosition(capabilities.element) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 		expect(
 			capabilities.element.compareDocumentPosition(memory.element) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
 
-	it('gives the skills section the attached tools and forwards skill opens from capabilities', async () => {
+	it('gives the separate skills section the attached tools', async () => {
 		const tools: AgentJsonConfig['tools'] = [
 			{ type: 'workflow', workflow: 'Send report', workflowId: 'wf-1' },
 		];
@@ -839,6 +1171,27 @@ describe('AgentBuilderEditorColumn', () => {
 		await flushPromises();
 
 		expect(wrapper.getComponent({ name: 'AgentSkillsSection' }).props('tools')).toEqual(tools);
+
+		const capabilities = wrapper.getComponent({ name: 'AgentCapabilitiesSection' });
+		expect(capabilities.props('sections')).toEqual(['tools', 'subAgents', 'tasks']);
+		expect(capabilities.props('rowVariant')).toBe('chipRow');
+	});
+
+	it('gives capabilities the attached tools and forwards skill opens', async () => {
+		capabilitiesSubSectionsEnabled.value = true;
+		const tools: AgentJsonConfig['tools'] = [
+			{ type: 'workflow', workflow: 'Send report', workflowId: 'wf-1' },
+		];
+		const wrapper = await mountColumn({
+			localConfig: { name: 'Agent', model: '', instructions: '', tools },
+		});
+		await flushPromises();
+
+		const capabilities = wrapper.getComponent({ name: 'AgentCapabilitiesSection' });
+		expect(capabilities.props('tools')).toEqual(tools);
+		expect(capabilities.props('sections')).toEqual(['tools', 'subAgents', 'skills', 'tasks']);
+		expect(capabilities.props('rowVariant')).toBe('subSection');
+		expect(wrapper.findComponent({ name: 'AgentSkillsSection' }).exists()).toBe(false);
 
 		wrapper.getComponent({ name: 'AgentCapabilitiesSection' }).vm.$emit('open-skill', 'skill-1');
 
@@ -874,5 +1227,17 @@ describe('AgentBuilderEditorColumn', () => {
 			guardrailsPanel?.element.compareDocumentPosition(guardrails.element) &
 				Node.DOCUMENT_POSITION_CONTAINED_BY,
 		).toBeTruthy();
+	});
+
+	it('passes the approvals module gate to the guardrails section', async () => {
+		const disabled = await mountColumn();
+		expect(
+			disabled.getComponent({ name: 'AgentGuardrailsSection' }).props('toolGuardrailsEnabled'),
+		).toBe(false);
+
+		const enabled = await mountColumn({ humanReviewEnabled: true });
+		expect(
+			enabled.getComponent({ name: 'AgentGuardrailsSection' }).props('toolGuardrailsEnabled'),
+		).toBe(true);
 	});
 });

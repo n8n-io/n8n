@@ -1,5 +1,5 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createEvaluatorChain, invokeEvaluatorChain } from './base';
 import type { EvaluationInput } from '../evaluation';

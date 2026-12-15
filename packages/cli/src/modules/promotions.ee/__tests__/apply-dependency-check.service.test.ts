@@ -1,5 +1,7 @@
+import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type {
+	CredentialsRepository,
 	Project,
 	SharedWorkflowRepository,
 	User,
@@ -9,15 +11,19 @@ import type {
 import type { Scope } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialsService } from '@/credentials/credentials.service';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
+import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
+import type { PackageRequirements } from '@/modules/n8n-packages';
 import type { ProjectService } from '@/services/project.service.ee';
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { ApplyDependencyCheckService } from '../apply-dependency-check.service';
-import type { WorkflowReference } from '../package-references';
+import type { CredentialReference, WorkflowReference } from '../package-references';
 
 const userWith = (...scopes: Scope[]) =>
 	({ role: { slug: 'custom', scopes: scopes.map((slug) => ({ slug })) } }) as User;
@@ -33,16 +39,24 @@ describe('ApplyDependencyCheckService', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 	const projectService = mock<ProjectService>();
+	const credentialsService = mock<CredentialsService>();
+	const credentialsRepository = mock<CredentialsRepository>();
+	const credentialsFinder = mock<CredentialsFinderService>();
+	const workflowFinder = mock<WorkflowFinderService>();
 	const service = new ApplyDependencyCheckService(
 		workflowRepository,
 		sharedWorkflowRepository,
 		projectService,
+		credentialsService,
+		credentialsRepository,
+		credentialsFinder,
+		workflowFinder,
 		mock<GlobalConfig>({ workflows: { callerPolicyDefaultOption: 'none' } }),
 	);
 
 	/**
 	 * The package holds the projects `alpha`, `beta` and `gamma`. Beta holds `on-branch` and the
-	 * credential `beta-key`. By default, the plan does not find `beta-key`.
+	 * credential `beta-key`. By default, the plan does not find `beta-key` and creates no project.
 	 */
 	const facts = async ({
 		user = userWith(),
@@ -51,6 +65,10 @@ describe('ApplyDependencyCheckService', () => {
 		missingCredentialIds = ['beta-key'],
 		wholeInstance = false,
 		selectionOpen = false,
+		issues = [],
+		createdProjectIds = [],
+		credentialReferences = [],
+		requirements = {},
 	}: {
 		user?: User;
 		references?: WorkflowReference[];
@@ -58,14 +76,27 @@ describe('ApplyDependencyCheckService', () => {
 		missingCredentialIds?: string[];
 		wholeInstance?: boolean;
 		selectionOpen?: boolean;
+		issues?: BlockingIssue[];
+		createdProjectIds?: string[];
+		credentialReferences?: CredentialReference[];
+		/** The requirement rows of the derived manifest. */
+		requirements?: PackageRequirements;
 	}) =>
 		await service.facts({
 			plan: {
 				request: { user },
+				manifest: { requirements },
+				projectPlan: {
+					items: createdProjectIds.map((sourceProjectId) => ({
+						action: 'create',
+						sourceProjectId,
+					})),
+				},
 				scopes: [{ plan: { removalPlan: { removals: removedIds.map((id) => ({ id })) } } }],
 				issues: [
 					{ type: 'workflow-conflict', sourceWorkflowId: 'applied' },
 					...missingCredentialIds.map((sourceId) => ({ type: 'credential-unresolved', sourceId })),
+					...issues,
 				],
 			} as unknown as PackageImportPlan,
 			inventory: {
@@ -80,8 +111,9 @@ describe('ApplyDependencyCheckService', () => {
 					{ projectId: null, credential: { id: 'top-level-key' } },
 				],
 			} as unknown as PackageDirectoryInventory,
-			applied: [{ id: 'applied', projectId: 'alpha' }] as InventoryWorkflow[],
+			applied: [{ id: 'applied', name: 'Applied', projectId: 'alpha' }] as InventoryWorkflow[],
 			references,
+			credentialReferences,
 			wholeInstance,
 			selectionOpen,
 		});
@@ -91,7 +123,63 @@ describe('ApplyDependencyCheckService', () => {
 		workflowRepository.findByIds.mockResolvedValue([]);
 		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 		projectService.getProjectIdsWithScope.mockResolvedValue([]);
-		projectService.findExistingProjectIds.mockResolvedValue(new Set());
+		credentialsService.findUsageScopes.mockResolvedValue(new Map());
+		credentialsRepository.findNamesByIds.mockResolvedValue([]);
+		credentialsFinder.findCredentialIdsWithScopeForUser.mockImplementation(
+			async (ids) => new Set(ids),
+		);
+		workflowFinder.findWorkflowIdsWithScopeForUser.mockImplementation(async (ids) => new Set(ids));
+	});
+
+	it('reads the names on this instance of the referenced workflows that the user can read', async () => {
+		workflowRepository.findByIds.mockResolvedValue([
+			{ id: 'readable', name: 'Helper', isArchived: false },
+			{ id: 'hidden', name: 'Secret helper', isArchived: false },
+		] as WorkflowEntity[]);
+		workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['readable']));
+		const references = ['readable', 'hidden'].map((id) => ({ id, workflows: [] }));
+
+		const result = await facts({ references });
+
+		expect(workflowFinder.findWorkflowIdsWithScopeForUser).toHaveBeenCalledWith(
+			['readable', 'hidden'],
+			expect.anything(),
+			['workflow:read'],
+		);
+		expect([...result.workflowNames]).toEqual([['readable', 'Helper']]);
+	});
+
+	it('names a dependency by its committed name when this instance cannot, and prefers the local name', async () => {
+		workflowRepository.findByIds.mockResolvedValue([
+			{ id: 'readable', name: 'Helper here', isArchived: false },
+			{ id: 'hidden', name: 'Secret helper', isArchived: false },
+		] as WorkflowEntity[]);
+		workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['readable']));
+		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+		const references = ['readable', 'hidden', 'deleted'].map((id) => ({ id, workflows: [] }));
+
+		const result = await facts({
+			references,
+			requirements: {
+				workflows: [
+					{ id: 'readable', name: 'Helper', usedBy: [] },
+					{ id: 'hidden', name: 'Hidden', usedBy: [] },
+					{ id: 'deleted', name: 'Notify', usedBy: [] },
+				],
+				// A derived row without a committed name has the id as its name.
+				credentials: [
+					{ id: 'beta-key', name: 'Beta key', type: 'httpHeaderAuth', usedBy: [] },
+					{ id: 'gamma-key', name: 'gamma-key', type: 'httpHeaderAuth', usedBy: [] },
+				],
+			},
+		});
+
+		expect(Object.fromEntries(result.workflowNames)).toEqual({
+			readable: 'Helper here',
+			hidden: 'Hidden',
+			deleted: 'Notify',
+		});
+		expect(Object.fromEntries(result.credentialNames)).toEqual({ 'beta-key': 'Beta key' });
 	});
 
 	it('gives the default caller policy and the applied workflows, and reads no workflow without a reference', async () => {
@@ -115,7 +203,6 @@ describe('ApplyDependencyCheckService', () => {
 			['credential:create'],
 			['gamma'],
 		);
-		expect(projectService.findExistingProjectIds).toHaveBeenCalledWith(['gamma']);
 	});
 
 	it('reads no access to a credential project when the plan finds every credential', async () => {
@@ -126,7 +213,6 @@ describe('ApplyDependencyCheckService', () => {
 
 		expect(result.credentialProjectIds.size).toBe(0);
 		expect(projectService.getProjectIdsWithScope).not.toHaveBeenCalled();
-		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
 	it('lets a project member create a credential only in a project that grants it', async () => {
@@ -141,23 +227,114 @@ describe('ApplyDependencyCheckService', () => {
 			['credential:create'],
 			['beta'],
 		);
-		// Without the scope to create projects, a missing project gives no access.
-		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
-	it('lets a user who can create projects create a credential in a project that this instance lacks', async () => {
-		const result = await facts({ user: userWith('project:create') });
+	it('lets the user create a credential in a project that the Apply creates first', async () => {
+		const result = await facts({ createdProjectIds: ['beta'] });
 
 		expect([...result.credentialProjectIds]).toEqual(['beta']);
 	});
 
-	it('gives a user who can create projects no access to an existing project', async () => {
-		projectService.findExistingProjectIds.mockResolvedValue(new Set(['beta']));
-
-		const result = await facts({ user: userWith('project:create') });
+	it('gives a user who can create projects no access to a project that the Apply does not create', async () => {
+		// A project Apply plans only its own project, even when the owner project is missing.
+		const result = await facts({ user: userWith('project:create'), createdProjectIds: ['alpha'] });
 
 		expect([...result.credentialProjectIds]).toEqual([]);
 	});
+
+	it('reads which of the credentials that the plan did not find exist on this instance', async () => {
+		const unresolved = (
+			sourceId: string,
+			kind: Extract<BlockingIssue, { type: 'credential-unresolved' }>['kind'] = 'not_found',
+		): BlockingIssue => ({ type: 'credential-unresolved', kind, sourceId, usedBy: [] });
+		credentialsService.findUsageScopes.mockResolvedValue(new Map([['unshared', 'project']]));
+
+		const result = await facts({
+			issues: [
+				unresolved('unshared'),
+				unresolved('missing'),
+				// Two projects of the package raise the issue for one credential.
+				unresolved('missing'),
+				unresolved('other-type', 'type_mismatch'),
+				{ type: 'policy-check-failed', point: 'contentImport' },
+			],
+		});
+
+		// The lookup does not depend on the access of the user.
+		expect(credentialsService.findUsageScopes).toHaveBeenCalledWith(['unshared', 'missing']);
+		expect([...result.unusableCredentials]).toEqual([['unshared', 'project']]);
+	});
+
+	it('reads the names on this instance of the unresolved credentials that the user can read', async () => {
+		credentialsRepository.findNamesByIds.mockResolvedValue([{ id: 'unshared', name: 'My key' }]);
+
+		const result = await facts({
+			missingCredentialIds: [],
+			issues: [
+				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
+				{ type: 'credential-unresolved', kind: 'type_mismatch', sourceId: 'other', usedBy: [] },
+				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
+			],
+		});
+
+		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['unshared', 'other']);
+		expect([...result.credentialNames]).toEqual([['unshared', 'My key']]);
+	});
+
+	it('reads no name of an unresolved credential that the user cannot read', async () => {
+		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['other']));
+
+		await facts({
+			missingCredentialIds: [],
+			issues: [
+				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
+				{ type: 'credential-unresolved', kind: 'type_mismatch', sourceId: 'other', usedBy: [] },
+			],
+		});
+
+		expect(credentialsFinder.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+			['unshared', 'other'],
+			expect.anything(),
+			['credential:read'],
+		);
+		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['other']);
+	});
+
+	it.each([
+		{ readable: true, names: [['shared-key', 'Shared key']] },
+		{ readable: false, names: [] },
+	])(
+		'reads the name of a credential with two types that the plan resolves, when readable is $readable',
+		async ({ readable, names }) => {
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(
+				new Set(readable ? ['shared-key'] : []),
+			);
+			credentialsRepository.findNamesByIds.mockImplementation(async (ids) =>
+				ids.includes('shared-key') ? [{ id: 'shared-key', name: 'Shared key' }] : [],
+			);
+
+			// The plan resolves the first type, so it raises no issue for the credential.
+			const result = await facts({
+				missingCredentialIds: [],
+				credentialReferences: [
+					{
+						sourceId: 'shared-key',
+						name: 'Shared key',
+						expectedTypes: ['httpHeaderAuth', 'httpBasicAuth'],
+						file: undefined,
+						workflows: [],
+					},
+				],
+			});
+
+			expect(credentialsFinder.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+				['shared-key'],
+				expect.anything(),
+				['credential:read'],
+			);
+			expect([...result.credentialNames]).toEqual(names);
+		},
+	);
 
 	it('reads the state and the owner project of a referenced workflow that the Apply does not import', async () => {
 		workflowRepository.findByIds.mockResolvedValue([
@@ -173,7 +350,7 @@ describe('ApplyDependencyCheckService', () => {
 		});
 
 		expect(workflowRepository.findByIds).toHaveBeenCalledWith(['target', 'orphan'], {
-			fields: ['isArchived', 'settings'],
+			fields: ['name', 'isArchived', 'settings'],
 		});
 		expect([...result.instanceWorkflows]).toEqual([
 			['target', { isArchived: true, settings: { callerPolicy: 'any' }, projectId: 'gamma' }],
@@ -273,7 +450,7 @@ describe('ApplyDependencyCheckService', () => {
 		const open = await facts({ references, removedIds: ['removed'], selectionOpen: true });
 
 		expect(workflowRepository.findByIds).toHaveBeenCalledWith(['applied', 'removed', 'other'], {
-			fields: ['isArchived', 'settings'],
+			fields: ['name', 'isArchived', 'settings'],
 		});
 		expect([...open.instanceWorkflows.keys()]).toEqual(['applied', 'removed']);
 		expect([...open.selectableWorkflowIds]).toEqual(['applied', 'removed']);
@@ -281,7 +458,7 @@ describe('ApplyDependencyCheckService', () => {
 		const known = await facts({ references, removedIds: ['removed'] });
 
 		expect(workflowRepository.findByIds).toHaveBeenLastCalledWith(['removed', 'other'], {
-			fields: ['isArchived', 'settings'],
+			fields: ['name', 'isArchived', 'settings'],
 		});
 		expect(known.selectableWorkflowIds.size).toBe(0);
 	});

@@ -1,19 +1,20 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	ExecutionNotFoundError,
 	type CancelExecutionResult,
 	type CancelExecutionService,
 	type ExecutionQueryService,
+	type ExecutionProgressView,
 	type ExecutionView,
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
 import type {
 	CancelExecutionResponse,
+	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
-	SetExecutionRetentionResponse,
 	StepDetail,
 } from '../api.types';
 import { fail } from '../error-response';
@@ -41,7 +42,6 @@ const ExecutionStatusSchema = z.enum([
 /** Which executions a search matches. The search body adds the paging. */
 const ExecutionFilterShape = {
 	workflowIds: z.union([z.literal('all'), z.array(z.string().min(1)).min(1).max(10_000)]),
-	executionIds: z.array(z.string().uuid()).min(1).max(10_000).optional(),
 	status: z.array(ExecutionStatusSchema).min(1).optional(),
 	hostMode: z.string().min(1).max(32).optional(),
 	/** Only the executions this one started. */
@@ -196,6 +196,40 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 	};
 }
 
+function toExecutionProgressSnapshot(record: ExecutionProgressView): ExecutionProgressSnapshot {
+	return {
+		id: record.id,
+		workflowId: record.workflowId,
+		status: record.status,
+		createdAt: record.createdAt.toISOString(),
+		finishedAt: record.finishedAt?.toISOString() ?? null,
+		steps: record.steps,
+		subExecutions: record.subExecutions,
+	};
+}
+
+export function createGetExecutionProgressHandler(
+	executionQuery: ExecutionQueryService,
+): RequestHandler {
+	return async (req, res) => {
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		let progress: ExecutionProgressView;
+		try {
+			progress = await executionQuery.getExecutionProgress(id);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		res.status(200).json(toExecutionProgressSnapshot(progress));
+	};
+}
+
 export function createCancelExecutionHandler(
 	cancelExecution: CancelExecutionService,
 ): RequestHandler {
@@ -228,49 +262,6 @@ export function createCancelExecutionHandler(
 			executionId: id,
 			status: result.status,
 			finishedAt: result.finishedAt.toISOString(),
-		};
-		res.status(200).json(body);
-	};
-}
-
-const SetExecutionRetentionBody = z.object({ retained: z.boolean() }).strict();
-
-export function createSetExecutionRetentionHandler(
-	executionRetention:
-		| { setExecutionRetention(id: string, retained: boolean): Promise<void> }
-		| undefined,
-): RequestHandler {
-	return async (req, res) => {
-		if (!executionRetention) {
-			fail(res, 501, {
-				error: 'unimplemented',
-				reason: 'Execution retention updates are not configured',
-			});
-			return;
-		}
-
-		const id = parseExecutionId(req, res);
-		if (id === null) return;
-
-		const parsed = SetExecutionRetentionBody.safeParse(req.body);
-		if (!parsed.success) {
-			fail(res, 400, { error: 'invalid_request', details: parsed.error.flatten() });
-			return;
-		}
-
-		try {
-			await executionRetention.setExecutionRetention(id, parsed.data.retained);
-		} catch (error) {
-			if (error instanceof ExecutionNotFoundError) {
-				fail(res, 404, { error: 'not_found' });
-				return;
-			}
-			throw error;
-		}
-
-		const body: SetExecutionRetentionResponse = {
-			executionId: id,
-			retained: parsed.data.retained,
 		};
 		res.status(200).json(body);
 	};

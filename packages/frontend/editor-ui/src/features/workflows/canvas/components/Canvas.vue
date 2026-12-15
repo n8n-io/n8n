@@ -24,6 +24,7 @@ import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { NODE_CREATOR_SHORTCUT_COACHMARK_KEY } from '@/features/shared/nodeCreator/composables/useNodeCreatorShortcutCoachmark';
 import type { NodeCreatorOpenSource } from '@/Interface';
@@ -81,7 +82,7 @@ import {
 	shouldIgnoreCanvasShortcut,
 	type CanvasRenderData,
 } from '../canvas.utils';
-import { CanvasRenderDataKey } from '@/app/constants/injectionKeys';
+import { CanvasNodesAddedToChatKey, CanvasRenderDataKey } from '@/app/constants/injectionKeys';
 import {
 	computed,
 	inject,
@@ -113,7 +114,7 @@ import {
 import { NodeGroupViewKey } from '../composables/useCanvasNodeGroupView';
 import { NodeGroupDescriptionVisibilityKey } from '../composables/useCanvasNodeGroupDescriptionVisibility';
 import { useExperimentalNdvStore } from '../experimental/experimentalNdv.store';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
@@ -145,6 +146,7 @@ const emit = defineEmits<{
 	'update:logs:output-open': [open?: boolean];
 	'update:has-range-selection': [isActive: boolean];
 	'update:selected-group': [id: string | null];
+	'update:selected-nodes': [nodes: CanvasNodeOrGroup[]];
 	'click:node': [id: string, position: XYPosition];
 	'click:node:add': [id: string, handle: string];
 	'run:node': [id: string];
@@ -236,6 +238,7 @@ const { isMobileDevice, isTouchDevice, controlKeyCode } = useDeviceSupport();
 const usersStore = useUsersStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
+const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const message = useMessage();
 const toast = useToast();
@@ -318,6 +321,7 @@ const isPaneReady = ref(false);
 const autofocusGroupTitleId = ref<string | null>(null);
 const injectedNodeGroupView = inject(NodeGroupViewKey, null);
 const injectedNodeGroupDescriptionVisibility = inject(NodeGroupDescriptionVisibilityKey, null);
+const onNodesAddedToChat = inject(CanvasNodesAddedToChatKey, null);
 
 const classes = computed(() => ({
 	[$style.canvas]: true,
@@ -710,9 +714,14 @@ async function onAddNodesToChat(
 		selectedNodeIds: ids,
 		workflow: buildNodeContextWorkflow(),
 		isInsideThread: !instanceAiCapability.openWorkflow,
-		onStaged: () => instanceAiStore.requestComposerFocus(),
+		onStaged: () => {
+			onNodesAddedToChat?.();
+			instanceAiStore.requestComposerFocus();
+		},
 		workflowName: doc.name,
 		workflowSnapshot: doc.getSnapshot(),
+		// A new workflow has an id before it is saved, so the id alone is not enough.
+		workflowSaved: !!workflowsListStore.getWorkflowById(doc.workflowId)?.id,
 		source,
 	});
 }
@@ -772,6 +781,10 @@ const selectedCanvasGroupId = computed(() => {
 	return (groupNode && parseCanvasGroupNodeId(groupNode.id)) ?? null;
 });
 watch(selectedCanvasGroupId, (id) => emit('update:selected-group', id), { immediate: true });
+
+watch(selectedNodesAndGroups, (nodes) => emit('update:selected-nodes', [...nodes]), {
+	immediate: true,
+});
 
 watch(
 	() => chatPanelStore.isOpen,
@@ -1288,6 +1301,13 @@ function onSelectNode() {
 // A pan request for nodes that Vue Flow does not have yet, for example a node that was just added
 const pendingPanIntoView = ref<CanvasEventBusEvents['nodes:select']>();
 
+function isInWorkflow(id: string) {
+	const groupId = parseCanvasGroupNodeId(id);
+	return groupId
+		? workflowDocumentStore.value.getGroupById(groupId) !== undefined
+		: workflowDocumentStore.value.getNodeById(id) !== undefined;
+}
+
 function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select']) {
 	pendingPanIntoView.value = undefined;
 
@@ -1311,8 +1331,10 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 		const nodes = resolvedIds.map(findNode).filter(isPresent);
 
 		if (nodes.length === 0) {
-			// Select and pan when the nodes mount
-			pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
+			// Select and pan when the nodes mount, if they are in the workflow and so on their way
+			if (resolvedIds.some(isInWorkflow)) {
+				pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
+			}
 			return;
 		}
 
@@ -1330,6 +1352,16 @@ watch(graphNodes, () => {
 		onSelectNodes(request);
 	}
 });
+
+// An undo can remove the nodes before they mount. A later add of the same IDs must not replay the request.
+watch(
+	() => pendingPanIntoView.value?.ids.some(isInWorkflow),
+	(inWorkflow) => {
+		if (inWorkflow === false) {
+			pendingPanIntoView.value = undefined;
+		}
+	},
+);
 
 function onToggleNodeEnabled(id: string) {
 	emit('update:node:enabled', id);
@@ -1714,14 +1746,8 @@ function onOpenSelectionContextMenu({ event }: { event: MouseEvent }) {
 	onOpenContextMenu(event);
 }
 
-function onOpenNodeContextMenu(
-	id: string,
-	event: MouseEvent,
-	source: 'node-button' | 'node-right-click',
-) {
-	if (source === 'node-button') {
-		contextMenu.open(event, { source, nodeId: id, readOnly: isContextMenuReadOnly.value });
-	} else if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
+function onOpenNodeContextMenu(id: string, event: MouseEvent, source: 'node-right-click') {
+	if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
 		onOpenContextMenu(event, { nodeId: id });
 	} else {
 		onSelectNodes({ ids: [id] });
@@ -1759,7 +1785,7 @@ function onOpenGroupContextMenu(groupId: string, event: MouseEvent) {
 	});
 }
 
-async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[], groupId?: string) {
+async function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[], groupId?: string) {
 	switch (action) {
 		case 'add_node':
 			return emit('create:node', 'context_menu');
@@ -2093,7 +2119,7 @@ provide(CanvasKey, {
 });
 
 defineExpose({
-	executeContextMenuAction: onContextMenuAction,
+	executeCanvasMenuAction: onCanvasMenuAction,
 });
 </script>
 
@@ -2165,6 +2191,7 @@ defineExpose({
 					:data="nodeDataById[nodeProps.id]"
 					:selected="nodeProps.selected && !fullySelectedGroupMemberIds.has(nodeProps.id)"
 					:read-only="readOnly"
+					:menu-read-only="isContextMenuReadOnly"
 					:can-execute="canExecute"
 					:event-bus="eventBus"
 					:hovered="nodesHoveredById[nodeProps.id]"
@@ -2177,6 +2204,7 @@ defineExpose({
 					@activate="onSetNodeActivated"
 					@deactivate="onSetNodeDeactivated"
 					@open:contextmenu="onOpenNodeContextMenu"
+					@menu:action="onCanvasMenuAction"
 					@update="onUpdateNodeParameters"
 					@update:inputs="onUpdateNodeInputs"
 					@update:outputs="onUpdateNodeOutputs"
@@ -2265,7 +2293,7 @@ defineExpose({
 		/>
 
 		<Suspense>
-			<ContextMenu @action="onContextMenuAction" />
+			<ContextMenu @action="onCanvasMenuAction" />
 		</Suspense>
 	</VueFlow>
 </template>

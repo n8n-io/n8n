@@ -30,9 +30,7 @@ describe('ExportEntitiesCommand', () => {
 				'./exports',
 				new Set<string>([
 					'execution_annotation_tags',
-					'execution_annotation_tags_v2',
 					'execution_annotations',
-					'execution_annotations_v2',
 					'execution_data',
 					'execution_entity',
 					'execution_metadata',
@@ -82,9 +80,7 @@ describe('ExportEntitiesCommand', () => {
 				'./exports',
 				new Set<string>([
 					'execution_annotation_tags',
-					'execution_annotation_tags_v2',
 					'execution_annotations',
-					'execution_annotations_v2',
 					'execution_data',
 					'execution_entity',
 					'execution_metadata',

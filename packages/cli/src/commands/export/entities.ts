@@ -1,7 +1,7 @@
 import { safeJoinPath } from '@n8n/backend-common';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BINARY_ENCODINGS } from '@/services/entity-archive-binary';
 import { ExportService } from '@/services/export.service';
@@ -60,9 +60,7 @@ export class ExportEntitiesCommand extends BaseCommand<z.infer<typeof flagsSchem
 
 		if (!this.flags.includeExecutionHistoryDataTables) {
 			excludedDataTables.add('execution_annotation_tags');
-			excludedDataTables.add('execution_annotation_tags_v2');
 			excludedDataTables.add('execution_annotations');
-			excludedDataTables.add('execution_annotations_v2');
 			excludedDataTables.add('execution_data');
 			excludedDataTables.add('execution_entity');
 			excludedDataTables.add('execution_metadata');

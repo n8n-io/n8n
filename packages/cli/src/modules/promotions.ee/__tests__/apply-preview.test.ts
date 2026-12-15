@@ -1,4 +1,10 @@
-import type { INode } from 'n8n-workflow';
+import {
+	promotionPreviewCheckSchema,
+	type PromotionApplyCheck,
+	type PromotionBindingConflict,
+	type PromotionMissingDependency,
+} from '@n8n/api-types';
+import type { INode, INodeCredentialsDetails } from 'n8n-workflow';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
@@ -12,7 +18,7 @@ import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
 import type { PackageRequirements } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import type { ApplyDependencyFacts } from '../apply-dependency-check';
-import { toPreviewCheck } from '../apply-preview';
+import { credentialsLeftUnresolved, stopsApply, toPreviewCheck } from '../apply-preview';
 import {
 	collectCredentialReferences,
 	collectVariableReferences,
@@ -85,6 +91,9 @@ const consumer = (project: typeof ALPHA, ...ids: string[]) => ({
 /** The user holds no access outside the projects of the workflows, and no workflow is applied. */
 const NO_ACCESS: ApplyDependencyFacts = {
 	credentialProjectIds: new Set(),
+	unusableCredentials: new Map(),
+	credentialNames: new Map(),
+	workflowNames: new Map(),
 	appliedWorkflowIds: new Set(),
 	removedWorkflowIds: new Set(),
 	selectableWorkflowIds: new Set(),
@@ -125,12 +134,15 @@ function checkPackage(
 		projectPlan: { items: [] },
 		scopes: [ALPHA, BETA].map(({ id }) => ({
 			project: { id },
-			plan: { blockingIssues: [], variablePlan: { matched: matched[id] ?? [] } },
+			plan: {
+				blockingIssues: [],
+				variablePlan: { matched: matched[id] ?? [] },
+			},
 		})),
 		issues,
 	} as unknown as PackageImportPlan;
 
-	return toPreviewCheck({
+	const check = toPreviewCheck({
 		plan,
 		inventory,
 		credentials: collectCredentialReferences(inventory),
@@ -139,6 +151,9 @@ function checkPackage(
 		moves: { workflows: [], folders: [] },
 		dependencies: { ...NO_ACCESS, ...dependencies },
 	});
+	// Each route parses the check with this schema before it answers.
+	promotionPreviewCheckSchema.parse(check);
+	return check;
 }
 
 describe('toPreviewCheck', () => {
@@ -147,7 +162,10 @@ describe('toPreviewCheck', () => {
 		const checkNotRun: BlockingIssue = { type: 'policy-check-failed', point: 'contentImport' };
 		const scope = (id: string, blockingIssues: BlockingIssue[]) => ({
 			project: { id },
-			plan: { blockingIssues, variablePlan: { matched: [] } },
+			plan: {
+				blockingIssues,
+				variablePlan: { matched: [] },
+			},
 		});
 		const plan = {
 			manifest: {},
@@ -184,6 +202,101 @@ describe('toPreviewCheck', () => {
 				project: { id: 'p2', name: 'Beta' },
 				reason: 'contentImport',
 			},
+		]);
+	});
+
+	it('lists a missing selected credential that no workflow uses as a binding to create', () => {
+		const missing: BlockingIssue = {
+			type: 'credential-unresolved',
+			kind: 'not_found',
+			reason: 'not-on-instance',
+			sourceId: 'cred-1',
+			usedBy: [],
+		};
+		const plan = {
+			manifest: {},
+			projectPlan: { items: [] },
+			scopes: [
+				{
+					project: { id: ALPHA.id },
+					plan: {
+						blockingIssues: [missing],
+						variablePlan: { matched: [] },
+					},
+				},
+			],
+			issues: [missing],
+		} as unknown as PackageImportPlan;
+		const inventory = {
+			projects: [{ ...ALPHA, path: `projects/${ALPHA.id}` }],
+			workflows: [],
+			folders: [],
+			credentials: [
+				{
+					path: `projects/${ALPHA.id}/credentials/cred-1/credential.json`,
+					projectId: ALPHA.id,
+					credential: {
+						id: 'cred-1',
+						name: 'Stripe',
+						type: 'stripeApi',
+						data: { apiKey: '={{ $vars.stripeKey }}' },
+					},
+				},
+			],
+			variables: [],
+			dataTables: [],
+		} as unknown as PackageDirectoryInventory;
+
+		const check = toPreviewCheck({
+			plan,
+			inventory,
+			credentials: [],
+			variables: [],
+			workflows: [],
+			moves: { workflows: [], folders: [] },
+			dependencies: { ...NO_ACCESS, credentialProjectIds: new Set([ALPHA.id]) },
+		});
+
+		expect(check.missingBindings).toEqual([
+			{
+				kind: 'credential',
+				sourceId: 'cred-1',
+				name: 'Stripe',
+				credentialType: 'stripeApi',
+				consumers: [],
+				ownerProject: ALPHA,
+				expressionData: { apiKey: '={{ $vars.stripeKey }}' },
+			},
+		]);
+		expect(check.missingDependencies).toMatchObject([
+			{
+				kind: 'credential',
+				id: 'cred-1',
+				name: 'Stripe',
+				reason: 'not-on-instance',
+				blocking: true,
+				consumers: [],
+			},
+		]);
+		expect(check.conflicts).toEqual([]);
+	});
+
+	it('lists no binding for a missing selected credential when the user cannot create it', () => {
+		const check = checkPackage({
+			workflows: [],
+			credentials: [credentialFile('cred-1', ALPHA.id, 'GitHub key')],
+			issues: [credentialIssue('cred-1', [])],
+		});
+
+		expect(check.missingBindings).toEqual([]);
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({
+				kind: 'credential',
+				id: 'cred-1',
+				reason: 'not-on-instance',
+				accessible: false,
+				consumers: [],
+			}),
 		]);
 	});
 
@@ -317,11 +430,12 @@ describe('toPreviewCheck: missing dependencies', () => {
 		]);
 	});
 
-	it('lists a missing credential of a project that the user cannot access, without its binding', () => {
+	it('lists a missing credential of a project that the user cannot access, without its binding, and does not stop on it', () => {
 		const check = checkPackage({
 			workflows: [usesCredential('wf-1', ALPHA.id)],
 			credentials: [credentialFile('cred-1', BETA.id, 'GitHub key')],
-			issues: [credentialIssue('cred-1', ['wf-1'])],
+			// The import gives no reason to a user who cannot read all credentials.
+			issues: [credentialIssue('cred-1', ['wf-1'], { reason: undefined })],
 		});
 
 		expect(check.missingBindings).toEqual([]);
@@ -331,6 +445,7 @@ describe('toPreviewCheck: missing dependencies', () => {
 				...credentialEntry,
 				...outsideAccess,
 				reason: 'not-on-instance',
+				blocking: false,
 				consumers: [consumer(ALPHA, 'wf-1')],
 			},
 		]);
@@ -359,23 +474,13 @@ describe('toPreviewCheck: missing dependencies', () => {
 
 	it.each([
 		['a file at the top level', [credentialFile('cred-1', null, 'GitHub key')], 'GitHub key'],
-		['no file', [], 'Row name'],
+		['no file', [], 'cred-1'],
 	])(
-		'lists a missing credential with %s only in the list as not on the branch, and reports no conflict',
+		'lists a missing credential with %s only in the list as not on the branch, reports no conflict, and does not stop on it',
 		(_case, credentials, name) => {
 			const check = checkPackage({
 				workflows: [usesCredential('wf-1', ALPHA.id)],
 				credentials,
-				requirements: {
-					credentials: [
-						{
-							id: 'cred-1',
-							name: 'Row name',
-							type: 'githubApi',
-							usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-						},
-					],
-				},
 				issues: [credentialIssue('cred-1', ['wf-1'])],
 				// Access to the projects does not help: the credential has no owner project.
 				dependencies: { credentialProjectIds: new Set([ALPHA.id, BETA.id]) },
@@ -389,22 +494,20 @@ describe('toPreviewCheck: missing dependencies', () => {
 					name,
 					...outsideAccess,
 					reason: 'not-on-branch',
+					blocking: false,
 					consumers: [consumer(ALPHA, 'wf-1')],
 				},
 			]);
+			// The Apply needs the confirmation, then it leaves the reference as it is.
+			expect(stopsApply(check, { destructiveChanges: true, missingDependencies: false })).toBe(
+				true,
+			);
+			expect(stopsApply(check, { destructiveChanges: false, missingDependencies: true })).toBe(
+				false,
+			);
+			expect(credentialsLeftUnresolved(check)).toEqual(['cred-1']);
 		},
 	);
-
-	it('names a credential without a file and without a requirement row by its id', () => {
-		const check = checkPackage({
-			workflows: [usesCredential('wf-1', ALPHA.id)],
-			issues: [credentialIssue('cred-1', ['wf-1'])],
-		});
-
-		expect(check.missingDependencies).toEqual([
-			expect.objectContaining({ id: 'cred-1', name: 'cred-1' }),
-		]);
-	});
 
 	it('lists a credential that the project cannot use, next to its access requirement', () => {
 		const check = checkPackage({
@@ -452,6 +555,140 @@ describe('toPreviewCheck: missing dependencies', () => {
 		]);
 	});
 
+	describe.each([
+		['its name on this instance', new Map([['cred-1', 'Local name']]), 'Local name'],
+		['its id, when this instance gives no name', new Map<string, string>(), 'cred-1'],
+	])('a credential without a file on the branch takes %s', (_case, credentialNames, name) => {
+		/** A workflow file of a branch holds the id of a credential, without its name. */
+		const usesCredentialOfBranch = (id: string) =>
+			workflow(id, ALPHA.id, [
+				node('Request', {
+					credentials: { githubApi: { id: 'cred-1' } as INodeCredentialsDetails },
+				}),
+			]);
+		const checkWithIssue = (
+			failure: Partial<Extract<BlockingIssue, { type: 'credential-unresolved' }>>,
+		) =>
+			checkPackage({
+				workflows: [usesCredentialOfBranch('wf-1')],
+				dependencies: { credentialNames },
+				issues: [credentialIssue('cred-1', ['wf-1'], failure)],
+			});
+
+		it('in the access requirement of a credential that the project cannot use', () => {
+			const check = checkWithIssue({ reason: 'access-required' });
+
+			expect(check.accessRequirements).toEqual([
+				{
+					kind: 'credential',
+					code: 'access-required',
+					sourceId: 'cred-1',
+					name,
+					credentialType: 'githubApi',
+					consumers: [consumer(ALPHA, 'wf-1')],
+				},
+			]);
+			expect(check.missingDependencies).toEqual([
+				{
+					...credentialEntry,
+					name,
+					...needsAction,
+					reason: 'not-shared',
+					consumers: [consumer(ALPHA, 'wf-1')],
+				},
+			]);
+		});
+
+		it.each([
+			['type-mismatch', { kind: 'type_mismatch', actualType: 'gitlabApi' }],
+			['unknown-type', { kind: 'unknown_type' }],
+			['incompatible-usage-scope', { reason: 'incompatible-usage-scope' }],
+		] as const)('in the conflict %s', (code, failure) => {
+			const check = checkWithIssue(failure);
+
+			expect(check.conflicts).toEqual([
+				expect.objectContaining({ kind: 'credential', code, sourceId: 'cred-1', name }),
+			]);
+			expect(check.missingDependencies).toEqual([
+				expect.objectContaining({ id: 'cred-1', name, reason: code }),
+			]);
+		});
+
+		it('in the conflict of an id that the workflows use with two types', () => {
+			const check = checkPackage({
+				workflows: [
+					workflow('wf-1', ALPHA.id, [
+						node('Request', {
+							credentials: {
+								githubApi: { id: 'cred-1' } as INodeCredentialsDetails,
+								gitlabApi: { id: 'cred-1' } as INodeCredentialsDetails,
+							},
+						}),
+					]),
+				],
+				dependencies: { credentialNames },
+			});
+
+			expect(check.conflicts).toEqual([
+				expect.objectContaining({ code: 'conflicting-types', sourceId: 'cred-1', name }),
+			]);
+		});
+	});
+
+	it('gives an empty name to a reference without an id when the workflow file holds no name', () => {
+		const check = checkPackage({
+			workflows: [
+				workflow('wf-1', ALPHA.id, [
+					node('Request', {
+						credentials: { githubApi: { id: null } as INodeCredentialsDetails },
+					}),
+				]),
+			],
+		});
+
+		expect(check.conflicts).toEqual([
+			expect.objectContaining({ code: 'missing-id', sourceId: null, name: '' }),
+		]);
+	});
+
+	it.each([
+		['project', 'not-shared'],
+		['instance', 'incompatible-usage-scope'],
+	] as const)(
+		'stops on a credential that this instance holds with the usage scope %s, for a user who gets no reason from the import',
+		(usageScope, reason) => {
+			const check = checkPackage({
+				workflows: [usesCredential('wf-1', ALPHA.id)],
+				credentials: [credentialFile('cred-1', BETA.id, 'GitHub key')],
+				requirements: {
+					credentials: [
+						{
+							id: 'cred-1',
+							type: 'githubApi',
+							usedBy: [{ kind: 'workflow', id: 'wf-1' }],
+						},
+					],
+				},
+				issues: [credentialIssue('cred-1', ['wf-1'], { reason: undefined })],
+				// The user can create credentials in Beta, but this id is taken.
+				dependencies: {
+					credentialProjectIds: new Set([BETA.id]),
+					unusableCredentials: new Map([['cred-1', usageScope]]),
+				},
+			});
+
+			expect(check).toMatchObject({
+				missingBindings: [],
+				accessRequirements: [],
+				conflicts: [],
+				warnings: [],
+			});
+			expect(check.missingDependencies).toEqual([
+				{ ...credentialEntry, ...outsideAccess, reason, consumers: [consumer(ALPHA, 'wf-1')] },
+			]);
+		},
+	);
+
 	it('does not list a reference without an id, or an id with two types', () => {
 		const check = checkPackage({
 			workflows: [
@@ -469,6 +706,52 @@ describe('toPreviewCheck: missing dependencies', () => {
 			'missing-id',
 		]);
 		expect(check.missingDependencies).toEqual([]);
+	});
+
+	it('ignores plain-text $vars and reports optional-chaining and template-literal references like dot notation', () => {
+		const check = checkPackage({
+			workflows: [
+				workflow('wf-a', ALPHA.id, [
+					variableNode('Fixed text', 'Documentation example: $vars.LITERAL_ONLY'),
+					variableNode('Optional dot', '={{ $vars?.DEFINED_OPT }}'),
+					variableNode('Optional bracket', "={{ $vars?.['DEFINED_BRACKET'] }}"),
+					variableNode('Template literal', '={{ $vars[`MISSING_TEMPLATE`] }}'),
+				]),
+			],
+			variables: [variableFile('DEFINED_OPT', ALPHA.id), variableFile('DEFINED_BRACKET', null)],
+		});
+
+		expect(check.missingBindings).toEqual([
+			expect.objectContaining({ kind: 'variable', name: 'DEFINED_BRACKET' }),
+			expect.objectContaining({ kind: 'variable', name: 'DEFINED_OPT' }),
+		]);
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'variable',
+				name: 'DEFINED_BRACKET',
+				...needsAction,
+				reason: 'not-on-instance',
+				blocking: true,
+				consumers: [consumer(ALPHA, 'wf-a')],
+			},
+			{
+				kind: 'variable',
+				name: 'DEFINED_OPT',
+				...needsAction,
+				reason: 'not-on-instance',
+				blocking: true,
+				consumers: [consumer(ALPHA, 'wf-a')],
+			},
+		]);
+		expect(check.conflicts).toEqual([
+			{
+				kind: 'variable',
+				code: 'missing-definition',
+				name: 'MISSING_TEMPLATE',
+				consumers: [consumer(ALPHA, 'wf-a')],
+				referenceFiles: ['projects/p1/workflows/wf-a/workflow.json'],
+			},
+		]);
 	});
 
 	it('lists a missing variable next to its binding, and no variable without a definition or with a shadow', () => {
@@ -595,7 +878,8 @@ describe('toPreviewCheck: missing dependencies', () => {
 		const entry = {
 			kind: 'workflow',
 			id: 'sub-1',
-			name: 'sub-1',
+			// The branch holds the workflow, so the entry takes its name there.
+			name: 'Workflow sub-1',
 			...needsAction,
 			blocking: false,
 			consumers: [consumer(ALPHA, 'wf-1')],
@@ -605,5 +889,235 @@ describe('toPreviewCheck: missing dependencies', () => {
 			{ ...entry, reason: 'caller-policy', condition: 'target-not-selected' },
 		]);
 		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
+	});
+});
+
+describe('toPreviewCheck: a requirement that this instance does not hold', () => {
+	const usesCredential = (id: string, projectId: string, credentialId = 'cred-1') =>
+		workflow(id, projectId, [credentialNode('Request', 'githubApi', credentialId, 'Node name')]);
+	const callsWorkflow = (id: string, projectId: string, calledId = 'sub-1') =>
+		workflow(id, projectId, [
+			node('Call', {
+				type: 'n8n-nodes-base.executeWorkflow',
+				parameters: { workflowId: calledId },
+			}),
+		]);
+	const row = (id: string, workflowIds: string[]) => ({
+		id,
+		name: `Row ${id}`,
+		usedBy: workflowIds.map((workflowId) => ({ kind: 'workflow' as const, id: workflowId })),
+	});
+
+	it('lists a credential that this instance does not hold as a missing dependency', () => {
+		const check = checkPackage({
+			workflows: [usesCredential('wf-1', ALPHA.id)],
+			requirements: {
+				credentials: [{ ...row('cred-1', ['wf-1']), type: 'githubApi' }],
+			},
+			issues: [credentialIssue('cred-1', ['wf-1'])],
+		});
+
+		expect(check.warnings).toEqual([]);
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({ kind: 'credential', id: 'cred-1', blocking: false }),
+		]);
+	});
+
+	it('stops the Apply on a credential without an owner project until the caller confirms it', () => {
+		const check = checkPackage({
+			workflows: [usesCredential('wf-1', ALPHA.id)],
+			credentials: [credentialFile('cred-1', null, 'GitHub key')],
+			requirements: {
+				credentials: [{ ...row('cred-1', ['wf-1']), type: 'githubApi' }],
+			},
+			issues: [credentialIssue('cred-1', ['wf-1'])],
+		});
+
+		expect(check.warnings).toEqual([]);
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({ id: 'cred-1', reason: 'not-on-branch', blocking: false }),
+		]);
+		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: false })).toBe(true);
+		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: true })).toBe(false);
+		expect(credentialsLeftUnresolved(check)).toEqual(['cred-1']);
+	});
+
+	it('lists a sub-workflow that this instance does not hold as a missing dependency', () => {
+		const check = checkPackage({
+			workflows: [callsWorkflow('wf-1', ALPHA.id)],
+			requirements: { workflows: [row('sub-1', ['wf-1'])] },
+			dependencies: { appliedWorkflowIds: new Set(['wf-1']) },
+		});
+
+		expect(check.warnings).toEqual([]);
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({ kind: 'workflow', id: 'sub-1', blocking: false }),
+		]);
+	});
+});
+
+describe('stopsApply', () => {
+	const entry = (
+		blocking: boolean,
+		kind: PromotionMissingDependency['kind'] = 'credential',
+		id = 'cred-1',
+	): PromotionMissingDependency => ({
+		kind,
+		id,
+		name: 'Name',
+		group: blocking ? 'needs-action' : 'outside-access',
+		reason: 'not-on-instance',
+		accessible: blocking,
+		blocking,
+		consumers: [consumer(ALPHA, 'wf-1')],
+	});
+	const checkWith = (overrides: Partial<PromotionApplyCheck> = {}): PromotionApplyCheck => ({
+		missingProjects: [],
+		missingBindings: [],
+		accessRequirements: [],
+		conflicts: [],
+		warnings: [],
+		missingDependencies: [],
+		...overrides,
+	});
+	const projectDeletion: PromotionBindingConflict = {
+		kind: 'project',
+		code: 'project-deletion',
+		project: ALPHA,
+	};
+	const confirmationStates = [
+		{ destructiveChanges: false, missingDependencies: false },
+		{ destructiveChanges: true, missingDependencies: false },
+		{ destructiveChanges: false, missingDependencies: true },
+		{ destructiveChanges: true, missingDependencies: true },
+	];
+
+	it.each(confirmationStates)(
+		'stops on an entry that stops the Apply, with the confirmations %j',
+		(confirmations) => {
+			expect(stopsApply(checkWith({ missingDependencies: [entry(true)] }), confirmations)).toBe(
+				true,
+			);
+		},
+	);
+
+	it.each(confirmationStates)(
+		'stops on an entry that does not stop the Apply only without its confirmation, with the confirmations %j',
+		(confirmations) => {
+			for (const kind of ['credential', 'workflow'] as const) {
+				expect(
+					stopsApply(checkWith({ missingDependencies: [entry(false, kind)] }), confirmations),
+				).toBe(!confirmations.missingDependencies);
+			}
+		},
+	);
+
+	it.each(confirmationStates)(
+		'stops on a deletion of a project only without its confirmation, with the confirmations %j',
+		(confirmations) => {
+			expect(stopsApply(checkWith({ conflicts: [projectDeletion] }), confirmations)).toBe(
+				!confirmations.destructiveChanges,
+			);
+		},
+	);
+
+	it.each(confirmationStates)(
+		'continues past a deletion of a project and a missing dependency only with both confirmations, with the confirmations %j',
+		(confirmations) => {
+			const check = checkWith({
+				conflicts: [projectDeletion],
+				missingDependencies: [entry(false)],
+			});
+
+			expect(stopsApply(check, confirmations)).toBe(
+				!(confirmations.destructiveChanges && confirmations.missingDependencies),
+			);
+		},
+	);
+
+	it('never stops on a warning', () => {
+		const check = checkWith({
+			warnings: [
+				{
+					kind: 'variable',
+					code: 'variable-shadowed',
+					name: 'API_URL',
+					scope: { kind: 'global' },
+					consumers: [consumer(ALPHA, 'wf-1')],
+				},
+			],
+		});
+
+		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: false })).toBe(
+			false,
+		);
+	});
+
+	it('stops on the other blockers with both confirmations', () => {
+		const both = { destructiveChanges: true, missingDependencies: true };
+		const accessRequirement: PromotionApplyCheck['accessRequirements'][number] = {
+			kind: 'credential',
+			code: 'access-required',
+			sourceId: 'cred-1',
+			name: 'Name',
+			credentialType: 'githubApi',
+			consumers: [consumer(ALPHA, 'wf-1')],
+		};
+		const moved: PromotionBindingConflict = {
+			kind: 'workflow',
+			code: 'moved',
+			id: 'wf-1',
+			name: 'Workflow wf-1',
+			project: ALPHA,
+			projectExists: true,
+			instanceProject: BETA,
+		};
+
+		expect(stopsApply(checkWith({ accessRequirements: [accessRequirement] }), both)).toBe(true);
+		expect(stopsApply(checkWith({ conflicts: [moved] }), both)).toBe(true);
+		expect(stopsApply(checkWith(), both)).toBe(false);
+	});
+});
+
+describe('credentialsLeftUnresolved', () => {
+	it('gives the credentials that the Apply continues without, once each and in order', () => {
+		const dependency = (
+			kind: PromotionMissingDependency['kind'],
+			id: string,
+			blocking: boolean,
+		): PromotionMissingDependency => ({
+			kind,
+			id,
+			name: id,
+			group: 'outside-access',
+			reason: 'not-on-instance',
+			accessible: false,
+			blocking,
+			consumers: [consumer(ALPHA, 'wf-1')],
+		});
+
+		const ids = credentialsLeftUnresolved({
+			missingProjects: [],
+			missingBindings: [],
+			accessRequirements: [],
+			conflicts: [],
+			warnings: [
+				{
+					kind: 'variable',
+					code: 'variable-shadowed',
+					name: 'ZONE',
+					scope: { kind: 'global' },
+					consumers: [consumer(ALPHA, 'wf-1')],
+				},
+			],
+			missingDependencies: [
+				dependency('credential', 'cred-outside', false),
+				dependency('credential', 'cred-outside', false),
+				dependency('credential', 'cred-to-create', true),
+				dependency('workflow', 'sub-missing', false),
+			],
+		});
+
+		expect(ids).toEqual(['cred-outside']);
 	});
 });

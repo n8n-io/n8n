@@ -77,7 +77,7 @@ function cancel() {
 		data-test-id="instance-ai-app-blueprint"
 	>
 		<header :class="$style.header">
-			<N8nIcon icon="layout-template" size="medium" />
+			<N8nIcon icon="app-window" size="medium" />
 			<N8nText size="medium" color="text-dark" bold>
 				{{ i18n.baseText('instanceAi.appBlueprint.title') }}
 			</N8nText>
@@ -158,14 +158,13 @@ function cancel() {
 			</N8nText>
 		</div>
 
-		<div :class="$style.instructions">
+		<div v-if="!readOnly" :class="$style.instructions">
 			<N8nInput
 				v-model="additionalInstructions"
 				type="textarea"
 				size="medium"
 				:rows="2"
 				:maxlength="2000"
-				:disabled="readOnly"
 				:placeholder="i18n.baseText('instanceAi.appBlueprint.instructionsPlaceholder')"
 				data-test-id="instance-ai-app-blueprint-instructions"
 			/>

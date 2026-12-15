@@ -87,7 +87,7 @@ describe('queued step with no event (integration)', () => {
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: false,
 		});
-		await stepStore.createSteps(executionId, [
+		await stepStore.createGraphSteps(executionId, [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },
 		]);

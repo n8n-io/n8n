@@ -28,9 +28,16 @@ import { z } from 'zod';
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../constants/resource-exploration';
 import type { ExploreResourcesParams, InstanceAiContext, NodeDescription } from '../types';
+import { createParameterResolver, resourceOperationLabel } from './nodes/operation-label';
 import { needsModelSelection } from './nodes/model-selection';
 import { pickPreferredChatModelNode } from './nodes/preferred-chat-model';
 import { addSetupPreference, type NodeWithSetupPreference } from './nodes/setup-preference';
+import {
+	describeInputFiles,
+	inputItemFilesSchema,
+	readItemFiles,
+	workflowFilesOf,
+} from './shared/workflow-files';
 import { buildCredentialMap } from './workflows/resolve-credentials';
 import { DOMAIN_TOOL_IDS } from './tool-ids';
 
@@ -76,16 +83,19 @@ export type NodeTypeRequest = z.infer<typeof nodeRequestSchema>;
 
 const MAX_EXECUTE_TIMEOUT_MS = 600_000;
 
+const INPUT_ITEMS_DESCRIPTION = 'Input items for the node (defaults to one empty item)';
+
 const executeNodeFieldsShape = {
 	type: z.string().min(1).describe(NODE_TYPE_ID_DESCRIPTION),
 	version: z.number().describe('Node version, e.g. 4.7'),
 	config: z
 		.object({
 			parameters: z
-				.record(z.unknown())
+				.record(z.string(), z.unknown())
 				.describe('Node parameters — same shape as workflow-sdk NodeConfig.parameters'),
 			credentials: z
 				.record(
+					z.string(),
 					z.object({
 						id: z.string().nullable(),
 						name: z.string(),
@@ -101,9 +111,9 @@ const executeNodeFieldsShape = {
 		})
 		.describe('Node config — same shape as a workflow-sdk node config'),
 	input: z
-		.array(z.object({ json: z.record(z.unknown()) }))
+		.array(z.object({ json: z.record(z.string(), z.unknown()) }))
 		.optional()
-		.describe('Input items for the node (defaults to one empty item)'),
+		.describe(INPUT_ITEMS_DESCRIPTION),
 	timeoutMs: z
 		.number()
 		.int()
@@ -115,7 +125,31 @@ const executeNodeFieldsShape = {
 		),
 };
 
-const executeNodeInputSchema = z.object(executeNodeFieldsShape);
+// Only when the host can pass files to node runs. See `createExecuteNodeTool`.
+const executeNodeFileFieldsShape = {
+	input: z
+		.array(
+			z.object({
+				json: z.record(z.string(), z.unknown()),
+				files: inputItemFilesSchema,
+			}),
+		)
+		.optional()
+		.describe(INPUT_ITEMS_DESCRIPTION),
+	storeFiles: z
+		.boolean()
+		.optional()
+		.describe(
+			'Store the files (binary data) of the output items as conversation files, at most 10. ' +
+				'The result lists them in `files`, and the `binary` metadata of each output item gives the fileId of its file. ' +
+				'Without it, binary output is metadata only and is lost after the run.',
+		),
+};
+
+const executeNodeInputSchema = z.object({
+	...executeNodeFieldsShape,
+	...executeNodeFileFieldsShape,
+});
 
 type ExecuteInput = z.infer<typeof executeNodeInputSchema>;
 
@@ -152,6 +186,7 @@ async function enrichWithSetupPreference<T extends { name: string }>(
 async function enrichSearchResults(
 	context: InstanceAiContext,
 	results: ReturnType<NodeSearchEngine['searchByName']>,
+	nodeTypes: SearchableNodeType[],
 ) {
 	// Enrich results with discriminator and credential setup metadata when available.
 	const enriched = await Promise.all(
@@ -176,7 +211,11 @@ async function enrichSearchResults(
 	}
 
 	const credentialMap = await buildCredentialMap(context.credentialService);
-	const suggestedModelNode = pickPreferredChatModelNode(credentialMap.keys());
+	// The catalog excludes node types that the project's policies block.
+	const suggestedModelNode = pickPreferredChatModelNode(
+		credentialMap.keys(),
+		new Set(nodeTypes.map((n) => n.name)),
+	);
 	if (!suggestedModelNode) {
 		return { results: enriched, totalResults: enriched.length };
 	}
@@ -301,7 +340,7 @@ async function resolveNodeTypeDefinitions(
 async function handleSuggested(
 	context: InstanceAiContext,
 	categories: string[],
-	toNodeName: (name: string) => string | undefined = (name) => name,
+	toNodeName: (name: string) => string | undefined,
 ) {
 	const results: Array<{
 		category: string;
@@ -336,14 +375,17 @@ async function handleSuggested(
 }
 
 /**
- * Curated categories list workflow nodes such as `gmail`. An n8n Agent can only run the
- * `*Tool` variant, so map each name to that variant and drop nodes without one.
+ * Keeps only curated category nodes that this run can use. Curated categories list workflow
+ * nodes such as `gmail`. An n8n Agent can only run the `*Tool` variant, so in agent scope map
+ * each name to that variant and drop nodes without one.
  */
-async function buildAgentToolNameResolver(
-	context: InstanceAiContext,
-): Promise<(name: string) => string | undefined> {
-	const available = new Set((await context.nodeService.listSearchable()).map((n) => n.name));
+function buildCategoryNodeNameResolver(
+	nodeTypes: SearchableNodeType[],
+	agentToolsOnly: boolean,
+): (name: string) => string | undefined {
+	const available = new Set(nodeTypes.map((n) => n.name));
 	return (name) => {
+		if (!agentToolsOnly) return available.has(name) ? name : undefined;
 		if (isAgentToolNodeType(name) && available.has(name)) return name;
 		const toolName = `${name}Tool`;
 		return isAgentToolNodeType(toolName) && available.has(toolName) ? toolName : undefined;
@@ -373,16 +415,6 @@ async function handleExploreResources(context: InstanceAiContext, input: Explore
 	}
 }
 
-/** True when the property is not gated on `resource`, or is gated on the resolved one. */
-function isShownForResource(
-	property: NodeDescription['properties'][number],
-	resource: string | undefined,
-): boolean {
-	const shownFor = property.displayOptions?.show?.resource;
-	if (!Array.isArray(shownFor)) return true;
-	return resource !== undefined && shownFor.includes(resource);
-}
-
 /** Description for the 45 node types that carry no parameter worth naming (If, Filter, Sort, ...). */
 const EXECUTE_DESCRIPTION_FALLBACK = 'Single run';
 
@@ -404,27 +436,10 @@ async function buildExecuteNodeLabels(
 	}
 	const properties = description?.properties ?? [];
 
-	/**
-	 * A split node declares one `operation` property for each resource, so the same operation
-	 * value can carry a different label under another resource — only the properties shown for
-	 * the resolved resource may name it. An omitted parameter falls back to the node default at
-	 * runtime, so the prompt resolves it the same way and names the call the user really gets.
-	 */
-	const resolveParameter = (name: string, resource?: string) => {
-		const declaredBy = properties.filter(
-			(property) => property.name === name && isShownForResource(property, resource),
-		);
-		const value = input.config.parameters[name] ?? declaredBy[0]?.default;
-		if (typeof value !== 'string' || value.length === 0) return undefined;
-		const option = declaredBy
-			.flatMap((property) => property.options ?? [])
-			.find((candidate) => candidate.value === value);
-		return { value, label: option?.name ?? value };
-	};
-
-	const resource = resolveParameter('resource');
-	const operation = resolveParameter('operation', resource?.value);
-	let label = [resource?.label, operation?.label].filter(Boolean).join(' > ');
+	// An omitted parameter falls back to the node default at runtime, so the prompt resolves it
+	// the same way and names the call the user really gets.
+	const resolveParameter = createParameterResolver(properties, input.config.parameters);
+	let label = resourceOperationLabel(resolveParameter);
 	for (const name of NODE_RESOURCE_GRANT_FALLBACK_KEYS) {
 		if (label) break;
 		label = resolveParameter(name)?.label ?? '';
@@ -485,25 +500,42 @@ async function handleExecute(
 		};
 	}
 
-	const grantKey = buildExecuteNodeSessionGrantKey(input.type, input.config.parameters);
-	const allowedByScope = context.permissions?.executeNode === 'always_allow';
-	const allowedBySessionGrant =
-		grantKey !== null && context.sessionApprovedToolKeys?.has(grantKey) === true;
-	const needsApproval = !allowedByScope && !allowedBySessionGrant;
-
-	if (needsApproval && (resumeData === undefined || resumeData === null)) {
-		return await suspend({
-			requestId: nanoid(),
-			...(await buildExecuteNodeLabels(context, input)),
-			severity: 'warning' as const,
-		});
-	}
-
 	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
 		return { status: 'error' as const, denied: true, reason: 'User denied the action' };
 	}
 
-	if (resumeData?.approved && resumeData.scope === 'session' && grantKey !== null) {
+	// Read the files before the approval, so a missing file fails early and the prompt can name them.
+	const workflowFiles = workflowFilesOf(context);
+	const read = input.input ? await readItemFiles(workflowFiles, input.input) : undefined;
+	if (read?.error !== undefined)
+		return { status: 'error' as const, error: { message: read.error } };
+
+	const grantKey = buildExecuteNodeSessionGrantKey(input.type, input.config.parameters);
+	const allowedByScope = context.permissions?.executeNode === 'always_allow';
+	const allowedBySessionGrant =
+		grantKey !== null && context.sessionApprovedToolKeys?.has(grantKey) === true;
+	// The node can send the files to an outside service, so the user confirms every run
+	// with files. Grants and the `always_allow` permission cover only runs without files.
+	const carriesFiles = read?.items?.some((item) => item.binary !== undefined) ?? false;
+	const needsApproval = carriesFiles || (!allowedByScope && !allowedBySessionGrant);
+
+	if (needsApproval && (resumeData === undefined || resumeData === null)) {
+		const labels = await buildExecuteNodeLabels(context, input);
+		return await suspend({
+			requestId: nanoid(),
+			...labels,
+			message: labels.message + describeInputFiles((read?.items ?? []).map((item) => item.binary)),
+			severity: 'warning' as const,
+		});
+	}
+
+	// A run with files never stores a grant, because it must not approve the next one.
+	if (
+		resumeData?.approved &&
+		resumeData.scope === 'session' &&
+		grantKey !== null &&
+		!carriesFiles
+	) {
 		await context.grantSessionToolApproval?.(grantKey);
 	}
 
@@ -511,7 +543,10 @@ async function handleExecute(
 		type: input.type,
 		version: input.version,
 		config: input.config,
-		input: input.input,
+		input: read?.items,
+		...(workflowFiles && input.storeFiles
+			? { storeOutputFile: workflowFiles.storeWorkflowFile }
+			: {}),
 		timeoutMs: input.timeoutMs,
 	});
 }
@@ -542,7 +577,7 @@ const searchNodesInputSchema = z.object({
 	scope: z
 		.enum(['all', 'agent_tool'])
 		.optional()
-		.default('all')
+		.prefault('all')
 		.describe(
 			'Filter scope: "all" (default) searches workflow and tool nodes; "agent_tool" restricts to executable *Tool nodes usable by an n8n Agent.',
 		),
@@ -559,7 +594,7 @@ const searchNodesInputSchema = z.object({
 	limit: z
 		.number()
 		.optional()
-		.default(10)
+		.prefault(10)
 		.describe('Maximum number of results to return per query (default: 10)'),
 });
 
@@ -575,6 +610,7 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					'Use `categories` for curated workflow category recommendations, `query` or `queries` for service-specific discovery ' +
 					'(short service names like "Gmail" or "Slack", not full task phrases), `scope="agent_tool"` when finding executable *Tool ' +
 					'nodes for an n8n Agent, and `gatewayCreditsOnly=true` to list services covered by Gateway credits (no API key needed). ' +
+					'If a requested node appears in `restrictedMatches`, explain the restriction to the user. Do not use the blocked node. ' +
 					'After finding a node, read its parameter schema with `get_node_types`.',
 			)
 			.input(searchNodesInputSchema)
@@ -589,21 +625,23 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					Boolean(input.connectionType) ||
 					Boolean(input.gatewayCreditsOnly);
 
-				const toCategoryNodeName =
-					input.scope === 'agent_tool' && hasCategoryLookup
-						? await buildAgentToolNameResolver(context)
-						: undefined;
-				const categories = input.categories ?? [];
-
-				if (hasCategoryLookup && !hasSearchLookup) {
-					return await handleSuggested(context, categories, toCategoryNodeName);
-				}
-
+				const gatewayOnly = input.gatewayCreditsOnly && !input.connectionType;
+				const nameSearch = queryList.length > 0 && !input.connectionType && !gatewayOnly;
+				const [nodeTypes, restricted] = await Promise.all([
+					gatewayOnly && !hasCategoryLookup ? [] : context.nodeService.listSearchable(),
+					nameSearch ? context.nodeService.listRestrictedNodes?.() : undefined,
+				]);
 				const categorySummary = hasCategoryLookup
-					? await handleSuggested(context, categories, toCategoryNodeName)
+					? await handleSuggested(
+							context,
+							input.categories ?? [],
+							buildCategoryNodeNameResolver(nodeTypes, input.scope === 'agent_tool'),
+						)
 					: undefined;
 
-				if (input.gatewayCreditsOnly && !input.connectionType) {
+				if (categorySummary && !hasSearchLookup) return categorySummary;
+
+				if (gatewayOnly) {
 					const queriesOrUndefined = queryList.length > 0 ? queryList : [undefined];
 					const batches = await Promise.all(
 						queriesOrUndefined.map(
@@ -628,7 +666,6 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					};
 				}
 
-				const nodeTypes = await context.nodeService.listSearchable();
 				const engine = getOrBuildSearchEngine(nodeTypes, searchEngineCache);
 				const nodeFilter = input.scope === 'agent_tool' ? isAgentToolNodeType : undefined;
 
@@ -664,9 +701,25 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					return { results: [], totalResults: 0 };
 				}
 
-				const enriched = await enrichSearchResults(context, [...matchedByName.values()]);
+				const queries = new Set(queryList.map((query) => query.trim().toLowerCase()));
+				const restrictedMatches = restricted?.filter(({ name, displayName }) => {
+					if (nodeFilter && !nodeFilter(name)) return false;
+					const type = name.toLowerCase();
+					const shortType = type.slice(type.lastIndexOf('.') + 1);
+					const label = displayName.toLowerCase();
+					if (queries.has(label) || queries.has(type) || queries.has(shortType)) return true;
+
+					// Agent searches use the service name without the generated tool suffix.
+					return (
+						input.scope === 'agent_tool' &&
+						(queries.has(label.replace(/ tool$/, '')) ||
+							queries.has(shortType.replace(/tool$/, '')))
+					);
+				});
+				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);
 				return {
 					...enriched,
+					...(restrictedMatches?.length ? { restrictedMatches } : {}),
 					...(categorySummary
 						? {
 								categoryResults: categorySummary.results,
@@ -733,16 +786,19 @@ const getNodeParameterOptionsInputSchema = z.object({
 		.describe('Credential type key, e.g. "googleSheetsOAuth2Api" or "slackApi"'),
 	credentialId: z.string().optional().describe('Credential ID from credential lookup or setup'),
 	credentials: z
-		.record(z.object({ id: z.string(), name: z.string() }))
+		.record(z.string(), z.object({ id: z.string(), name: z.string() }))
 		.optional()
 		.describe(
 			'Node credentials map (e.g. built from a credentials setup result), as an alternative to credentialType + credentialId.',
 		),
 	currentNodeParameters: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(CURRENT_NODE_PARAMETERS_DESCRIPTION),
-	nodeParameters: z.record(z.unknown()).optional().describe('Alias for currentNodeParameters'),
+	nodeParameters: z
+		.record(z.string(), z.unknown())
+		.optional()
+		.describe('Alias for currentNodeParameters'),
 	filter: z.string().optional().describe('Search/filter text to narrow results'),
 	paginationToken: z
 		.string()
@@ -837,7 +893,15 @@ export function createGetNodeParameterOptionsTool(context: InstanceAiContext) {
 		.build();
 }
 
+const EXECUTE_NODE_DESCRIPTION =
+	'Execute a single n8n node standalone with real credentials and return its real output items. ' +
+	'Use it to perform a one-off operation or to learn the exact output shape of a node before wiring ' +
+	'downstream expressions. Always read the node by running `get_node_types` through `call_tool` first and build the parameters ' +
+	'from it — never guess parameter names, resource/operation values, or the version. The node really ' +
+	'runs (requires user approval, real side effects). Expressions referencing other nodes cannot resolve; ';
+
 export function createExecuteNodeTool(context: InstanceAiContext) {
+	const withFiles = workflowFilesOf(context) !== undefined;
 	return new Tool(DOMAIN_TOOL_IDS.EXECUTE_NODE)
 		.legacyNames(
 			...getLegacyBuilderToolNames(DOMAIN_TOOL_IDS.EXECUTE_NODE),
@@ -847,14 +911,14 @@ export function createExecuteNodeTool(context: InstanceAiContext) {
 			...getLegacyBuilderToolNames(DOMAIN_TOOL_IDS.NODES),
 		)
 		.description(
-			'Execute a single n8n node standalone with real credentials and return its real output items. ' +
-				'Use it to perform a one-off operation or to learn the exact output shape of a node before wiring ' +
-				'downstream expressions. Always read the node by running `get_node_types` through `call_tool` first and build the parameters ' +
-				'from it — never guess parameter names, resource/operation values, or the version. The node really ' +
-				'runs (requires user approval, real side effects). Expressions referencing other nodes cannot resolve; ' +
-				'binary output is returned as metadata only.',
+			EXECUTE_NODE_DESCRIPTION +
+				(withFiles
+					? 'give an input item conversation files with its `files`, and keep the binary output with `storeFiles`.'
+					: 'binary output is returned as metadata only.'),
 		)
-		.input(sanitizeInputSchema(executeNodeInputSchema))
+		.input(
+			sanitizeInputSchema(withFiles ? executeNodeInputSchema : z.object(executeNodeFieldsShape)),
+		)
 		.suspend(suspendSchema)
 		.resume(instanceAiApprovalResumeSchema)
 		.handler(async (input, ctx) => {

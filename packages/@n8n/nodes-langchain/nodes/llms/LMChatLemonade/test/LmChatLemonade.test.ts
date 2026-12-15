@@ -7,6 +7,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { LmChatLemonade } from '../LmChatLemonade.node';
 
 vi.mock('@langchain/openai');
@@ -64,11 +65,12 @@ describe('LmChatLemonade', () => {
 			const result = await node.supplyData.call(ctx, 0);
 
 			expect(ctx.getCredentials).toHaveBeenCalledWith('lemonadeApi');
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, mockedAiClientFetch);
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					model: 'Llama-3.2-1B-Instruct-Hybrid',
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'http://localhost:8000/api/v1',
 					}),
 				}),

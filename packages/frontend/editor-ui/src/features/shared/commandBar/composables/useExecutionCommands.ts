@@ -11,8 +11,10 @@ import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { getResourcePermissions } from '@n8n/permissions';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { executionRetryMessage } from '@/features/execution/executions/executions.utils';
+import { isEngineV2ExecutionId } from '@/features/execution/executions/executionEngine';
 import type { ExecutionSummary, AnnotationVote } from 'n8n-workflow';
 import type { CommandGroup, CommandBarItem } from '../types';
 
@@ -89,7 +91,7 @@ export function useExecutionCommands(): CommandGroup {
 	);
 
 	const isRetriable = computed(() => {
-		if (!activeExecution.value) return false;
+		if (!activeExecution.value || isEngineV2ExecutionId(activeExecution.value.id)) return false;
 		const status = activeExecution.value.status;
 		return status === 'error' || status === 'crashed' || status === 'canceled';
 	});

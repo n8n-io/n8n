@@ -56,7 +56,7 @@ export class ExecutionStartHandler {
 		// No payload means no slots at all: every successor edge reads undefined
 		// and is treated as dead, same as any other step that produced nothing.
 		// The claim above makes this the only writer, so no row can exist yet.
-		const [triggerStep] = await this.stepStore.createSteps(event.executionId, [
+		const [triggerStep] = await this.stepStore.createGraphSteps(event.executionId, [
 			{
 				nodeId: trigger.id,
 				iteration: 0,

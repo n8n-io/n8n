@@ -84,7 +84,11 @@ export const IMPORT_DESCRIPTION =
 	'`workflow:delete` and `workflow:activate`. Archiving or restoring a matched Agent needs ' +
 	'`agent:delete`. ' +
 	'Creating a missing credential requires `credential:create`. ' +
-	'Destination-project permissions and dependency scopes still apply.\n\n' +
+	"Destination-project permissions and dependency scopes still apply. The caller's role in " +
+	'the target project must allow each folder and workflow that the import creates or ' +
+	'changes. Otherwise the import returns `folder-write-forbidden` or ' +
+	'`workflow-write-forbidden` before any write. A workflow package with folders checks ' +
+	'`folder:create` and `folder:update` first, and returns 403 when the role lacks them.\n\n' +
 	'The response contains Agent summaries in `agents`, source IDs in `bindings.agents`, and ' +
 	'totals in `counts.agents`. Definition import and publication have separate outcomes. ' +
 	'Check `agents[].publishing.state` and `workflows[].publishing.state` for publication ' +
@@ -95,10 +99,17 @@ export const IMPORT_DESCRIPTION =
 	'removals. Unselected Skills remain unchanged. Instance Skills need no destination project. ' +
 	'Project Skills use the destination project of the import. Skill conflicts are checked before ' +
 	'writes. Source-managed destinations and Skills used by consumers cannot be removed. ' +
-	'Identical content creates no version. `new-version` updates followers of latest and keeps ' +
+	'In formats 1 and 2, identical Skill content creates no version. `new-version` updates followers of latest and keeps ' +
 	'published pins unchanged. Results include `skills` and `counts.skills`. Error metadata ' +
 	'includes saved Skill outcomes if a later step fails. Protected instances reject ordinary ' +
-	'Skill writes. Formats 1 and 2 are supported; unsupported files or unavailable Skills fail.\n\n' +
+	'Skill writes. The importer accepts formats 1, 2, and 3. Unsupported files or unavailable Skills fail.\n\n' +
+	'Format 3 imports selected Skill snapshots and maps source version UUIDs to local UUIDs. ' +
+	'Agent pins keep their exact content. Under `skip`, missing pinned snapshots can still add versions; ' +
+	'the import appends a preservation copy when needed to keep destination content current. ' +
+	'The highest local version remains current. Retries reuse saved mappings. Source snapshots become ' +
+	'editable, unsynced copies. External-source updates do not update these copies. A destination Skill ' +
+	'with a sync link blocks the import. Results include `skills[].snapshots` and successful ' +
+	'Agents include their committed `skillRefs`. Workflow mentions within snapshots retain their source IDs.\n\n' +
 	'Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, ' +
 	'directory imports, and Promotions before writes.\n\n' +
 	'Preferences keep their UUIDs. Identical content is a no-op. Changed content requires ' +
@@ -126,11 +137,12 @@ export const IMPORT_409_DESCRIPTION =
 export const IMPORT_422_DESCRIPTION =
 	'Import blocked by non-conflict issues only — for example unresolved credentials or ' +
 	'variables, invalid Agent definitions or dependencies, node types this instance does not have, ' +
-	'a delete the caller may not perform, or ' +
+	"a delete the caller may not perform, a folder or workflow write that the caller's " +
+	'project role does not allow, or ' +
 	'variable stubs whose creation would exceed the instance variable quota. ' +
-	'An Agent Skill dependency conflict returns 422, also under `conflictPolicy=fail`. The import plans ' +
-	'a skill as part of each Agent that uses it, so it reports every skill problem as an ' +
-	'`agent-invalid` issue on that Agent, with the path `skills.<skillId>`.';
+	'In formats 1 and 2, an Agent Skill dependency conflict returns 422, also under `conflictPolicy=fail`. ' +
+	'The import reports it as an `agent-invalid` issue on the Agent, with the path `skills.<skillId>`. ' +
+	'Format 3 reports Skill conflicts as `skill-conflict` issues with HTTP 409.';
 
 export const IMPORT_SELECTION_SUMMARY =
 	'Beta: Import selected workflows and Skills from an n8n package';
@@ -182,5 +194,6 @@ export const IMPORT_SELECTION_409_DESCRIPTION =
 	'named for deletion (`workflow-removal-conflict`).';
 export const IMPORT_SELECTION_422_DESCRIPTION =
 	'Import blocked by non-conflict issues only — for example a delete the caller may not ' +
-	'perform (`workflow-removal-forbidden`), unresolved credentials, or node types this ' +
-	'instance does not have.';
+	"perform (`workflow-removal-forbidden`), a folder or workflow write that the caller's " +
+	'project role does not allow, unresolved credentials, or node types this instance does ' +
+	'not have.';

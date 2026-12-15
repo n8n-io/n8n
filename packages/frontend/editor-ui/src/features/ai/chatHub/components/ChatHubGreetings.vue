@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { truncate } from '@n8n/utils/string/truncate';
-import { N8nHeading, N8nLoading } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { type ChatModelDto } from '@n8n/api-types';
 import { computed } from 'vue';
@@ -34,9 +35,9 @@ const isAgentModel = computed(
 				</template>
 				<template v-else>
 					<ChatHubAgentAvatar :agent="selectedAgent" size="xl" />
-					<N8nHeading tag="h2" size="xlarge" :class="$style.agentName">
+					<N8nText tag="h2" step="xl" :class="$style.agentName">
 						{{ truncate(selectedAgent.name, 40) }}
-					</N8nHeading>
+					</N8nText>
 				</template>
 				<template v-if="loading">
 					<N8nLoading
@@ -66,12 +67,14 @@ const isAgentModel = computed(
 		<template v-else>
 			<div :class="$style.header">
 				<template v-if="selectedAgent">
-					<N8nHeading tag="h2">{{ i18n.baseText('chatHub.chat.greeting') }}</N8nHeading>
+					<N8nText tag="h2" step="md">{{ i18n.baseText('chatHub.chat.greeting') }}</N8nText>
 					<ChatHubAgentAvatar :agent="selectedAgent" size="md" :class="$style.inlineIcon" />
-					<N8nHeading bold>{{ truncate(selectedAgent.name, 40) }}</N8nHeading>
+					<N8nText bold step="md">{{ truncate(selectedAgent.name, 40) }}</N8nText>
 				</template>
 				<template v-else>
-					<N8nHeading tag="h2">{{ i18n.baseText('chatHub.chat.greeting.fallback') }}</N8nHeading>
+					<N8nText tag="h2" step="md">{{
+						i18n.baseText('chatHub.chat.greeting.fallback')
+					}}</N8nText>
 				</template>
 			</div>
 		</template>

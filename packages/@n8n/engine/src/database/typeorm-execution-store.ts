@@ -333,27 +333,31 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 	async refreshLiveStatus(id: string): Promise<ExecutionWaitSummary | undefined> {
 		// The probes read the steps before the UPDATE takes the row's lock, so a
 		// step can change in between.
+		//
+		// Keep the probes in the UPDATE's FROM clause. Postgres locks the target
+		// table first, in the same order as migrations and execution deletes.
+		// This prevents deadlocks between this query and a migration.
 		const [row] = await this.repo.manager.query<
 			Array<ExecutionWaitSummary & { status: ExecutionStatus }>
 		>(
-			// MATERIALIZED, because `live.runnable` is read three times below.
-			`WITH live AS MATERIALIZED (
-				SELECT
-					EXISTS (
-						SELECT 1 FROM workflow_step_execution
-						WHERE execution_id = $1 AND status IN ('queued', 'running')
-					) AS runnable,
-					EXISTS (
-						SELECT 1 FROM workflow_step_execution
-						WHERE execution_id = $1 AND status = 'waiting'
-					) AS waiting
-			),
-			updated AS (
+			`WITH updated AS (
 				UPDATE workflow_execution e
 				SET status = CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END,
 					-- A raw query bypasses the UpdateDateColumn hook, so set the time here.
 					updated_at = now()
-				FROM live
+				FROM (
+					SELECT
+						EXISTS (
+							SELECT 1 FROM workflow_step_execution
+							WHERE execution_id = $1 AND status IN ('queued', 'running')
+						) AS runnable,
+						EXISTS (
+							SELECT 1 FROM workflow_step_execution
+							WHERE execution_id = $1 AND status = 'waiting'
+						) AS waiting
+					-- Prevent inlining so each probe runs only once.
+					OFFSET 0
+				) live
 				WHERE e.id = $1
 					-- Re-checked against the row it locks, so losing to finishExecution writes nothing.
 					AND e.status IN ('running', 'waiting')
@@ -431,9 +435,7 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 				)`,
 			)
 			// The error execution has not started yet, and its start reads this row.
-			.andWhere('execution.error_workflow_due_at IS NULL')
-			// Retained executions (e.g. annotated) are exempt from automatic pruning.
-			.andWhere('execution.retained = false');
+			.andWhere('execution.error_workflow_due_at IS NULL');
 		if (after) {
 			qb.andWhere('(execution.finished_at, execution.id) > (:afterFinishedAt, :afterId)', {
 				afterFinishedAt: after.finishedAt,
@@ -454,9 +456,8 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 			.createQueryBuilder('execution')
 			.select('execution.id', 'id')
 			.addSelect('execution.finished_at', 'finishedAt')
-			// Only an ended, non-retained execution counts toward the retention limit.
+			// Only an ended execution has a finish time.
 			.where('execution.finished_at IS NOT NULL')
-			.andWhere('execution.retained = false')
 			.orderBy('execution.finished_at', 'DESC')
 			.addOrderBy('execution.id', 'DESC')
 			.offset(maxCount)
@@ -469,13 +470,7 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		const result = await this.repo.delete({
 			id: In(ids),
 			status: In([...ENDED_EXECUTION_STATUSES]),
-			retained: false,
 		});
 		return result.affected ?? 0;
-	}
-
-	async setExecutionRetention(id: string, retained: boolean): Promise<void> {
-		const result = await this.repo.update({ id }, { retained, ...KEEP_UPDATED_AT });
-		if (!result.affected) throw new ExecutionNotFoundError(id);
 	}
 }

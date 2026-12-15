@@ -4,7 +4,7 @@
 
 import { CORE_WORKSPACE_TOOL_NAMES } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { DOMAIN_TOOL_IDS } from '../../src/tools/tool-ids';
 import { WORKFLOW_TOOLS, extractOutcomeFromEvents } from '../outcome/event-parser';

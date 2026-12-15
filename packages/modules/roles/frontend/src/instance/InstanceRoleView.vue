@@ -1,12 +1,6 @@
 <script setup lang="ts">
-import {
-	useMessage,
-	N8nButton,
-	N8nHeading,
-	N8nTabs,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nButton, N8nTabs, N8nText, N8nTooltip } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -291,9 +285,9 @@ async function deleteRole() {
 			<ScopeGroupSelector v-model="form.scopes" :readonly="isReadOnly" :loading="isLoading" />
 
 			<div v-if="roleSlug && !isReadOnly" class="mt-xl">
-				<N8nHeading tag="h2" class="mb-2xs" size="large">
+				<N8nText tag="h2" class="mb-2xs" step="lg">
 					{{ i18n.baseText('roles.instance.dangerZone') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText tag="p" class="mb-s">
 					{{ i18n.baseText('roles.instance.action.delete.warning') }}
 				</N8nText>

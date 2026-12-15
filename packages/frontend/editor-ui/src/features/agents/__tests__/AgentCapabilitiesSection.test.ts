@@ -182,6 +182,7 @@ function makeAgent(overrides: Partial<AgentResource> = {}): AgentResource {
 		project: null,
 		resourceType: 'agent',
 		availableInMCP: false,
+		collectTraces: false,
 		isArchived: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
@@ -222,6 +223,25 @@ describe('AgentCapabilitiesSection', () => {
 		refreshProjectAgentsSpy.mockImplementation(async () => projectAgentsListRef.value ?? []);
 		integrationsCatalogRef.value = [];
 		canCreateAgentRef.value = true;
+	});
+
+	it('shows row descriptions in the default variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], { sections: ['tools', 'skills'] });
+
+		expect(wrapper.text()).toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).toContain('agents.builder.skills.description');
+	});
+
+	it('hides row descriptions in the chip row variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], {
+			sections: ['tools', 'skills'],
+			rowVariant: 'chipRow',
+		});
+
+		expect(wrapper.text()).not.toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).not.toContain('agents.builder.skills.description');
+		expect(wrapper.find('[data-testid="agent-capabilities-add-tool"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-capabilities-add-skill"]').exists()).toBe(true);
 	});
 
 	it('renders web search and forwards its config updates', () => {
@@ -299,10 +319,7 @@ describe('AgentCapabilitiesSection', () => {
 		);
 		await flushPromises();
 
-		await wrapper.get('[data-testid="agent-capabilities-skill-row"]').trigger('contextmenu');
-		await userEvent.click(
-			await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' }),
-		);
+		await wrapper.get('[data-testid="agent-capabilities-skill-row-remove"]').trigger('click');
 		expect(wrapper.emitted('remove-skill')).toEqual([['skill-1']]);
 		expect(wrapper.emitted('open-skill')).toBeUndefined();
 
@@ -411,13 +428,10 @@ describe('AgentCapabilitiesSection', () => {
 		expect(skill.attributes('aria-description')).toBeUndefined();
 		await skill.trigger('click');
 		expect(wrapper.emitted('open-skill')).toEqual([['skill-1']]);
-		// A skill has no on/off toggle: its menu only removes it.
+		// A skill has no on/off toggle and no menu: its x removes it.
 		await skill.trigger('contextmenu');
-		await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' });
-		expect(
-			screen.queryByRole('menuitem', { name: 'agents.builder.contextMenu.activate' }),
-		).not.toBeInTheDocument();
-		await userEvent.keyboard('{Escape}');
+		await flushPromises();
+		expect(screen.queryAllByRole('menuitem')).toEqual([]);
 
 		const subAgent = wrapper.findAll('[data-testid="agent-capabilities-sub-agent-row"]')[0];
 		expect(subAgent.attributes('aria-description')).toBe('agents.builder.capabilities.deactivated');

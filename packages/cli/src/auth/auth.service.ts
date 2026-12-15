@@ -633,10 +633,15 @@ export class AuthService {
 		return person;
 	}
 
-	createJWTHash({ email, password, mfaEnabled, mfaSecret }: Person) {
+	createJWTHash({ email, password, mfaEnabled, mfaSecret, sessionGeneration }: Person) {
 		const payload = [email, password];
 		if (mfaEnabled && mfaSecret) {
 			payload.push(mfaSecret);
+		}
+		// Undefined counts as 0, the column default. Keep the column `int`:
+		// Postgres returns `bigint` as a string, which this check would skip.
+		if (typeof sessionGeneration === 'number' && sessionGeneration > 0) {
+			payload.push(`gen:${sessionGeneration}`);
 		}
 		return this.hash(payload.join(':')).substring(0, 10);
 	}

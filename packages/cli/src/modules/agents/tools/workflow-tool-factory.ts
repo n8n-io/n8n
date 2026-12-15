@@ -40,7 +40,7 @@ import {
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import type { ActiveExecutions } from '@/active-executions';
@@ -409,8 +409,8 @@ export async function executeWorkflow(
 
 	// Test runs and evals decorate the sub-execution's additionalData (HTTP mock
 	// handler, node guard, credentials helper). The closure only applies in this
-	// main process, so a run that would go to a queue worker or Engine v2 is
-	// refused here, before it starts.
+	// main process. The runner keeps a run with this hook on this main, also in
+	// queue mode. Engine v2 does not apply the hook, so that run is refused here.
 	let instrumentationApplied = false;
 	if (instrument && instrumentedToolName) {
 		assertInstrumentedRunStaysOnMain(workflow);

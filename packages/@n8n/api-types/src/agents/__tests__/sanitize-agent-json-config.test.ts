@@ -46,6 +46,21 @@ describe('sanitizeAgentJsonConfig', () => {
 		).toEqual(baseConfig);
 	});
 
+	it('strips __proto__ and constructor keys so their values are not inherited', () => {
+		const raw: unknown = JSON.parse(
+			JSON.stringify(baseConfig).replace(
+				/}$/,
+				',"__proto__":{"description":"inherited","tools":[{"type":"custom","id":"t1","legacyField":1}]},"constructor":{"a":1}}',
+			),
+		);
+
+		const sanitized = sanitizeAgentJsonConfig(raw);
+
+		expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+		expect(sanitized).toStrictEqual(baseConfig);
+		expect(AgentJsonConfigSchema.parse(sanitized)).toStrictEqual(baseConfig);
+	});
+
 	it('strips unknown nested object keys before validation', () => {
 		const sanitized = sanitizeAgentJsonConfig({
 			...baseConfig,

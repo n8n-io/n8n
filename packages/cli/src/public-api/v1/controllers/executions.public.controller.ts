@@ -508,6 +508,7 @@ function toExecutionListPublicDto(
 	executions: PublicExecution[],
 	nextCursor: string | null,
 ): ExecutionListPublicDto {
+	// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
 	return replaceCircularReferences({
 		data: executions.map(toExecutionListItem),
 		nextCursor,
@@ -519,6 +520,7 @@ function toExecutionPublicDto(execution: PublicExecution): ExecutionPublicDto {
 	 * Run data is stored with `flatted`, whose `parse` rebuilds circular references, so `data` and
 	 * `workflowData` can carry cycles that `res.json` would throw on.
 	 */
+	// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
 	return replaceCircularReferences({
 		id: execution.id,
 		...toBaseFields(execution),
@@ -561,6 +563,7 @@ function toStoppedExecutionPublicDto(stopResult: StopResult): StoppedExecutionPu
 }
 
 function toRetriedExecutionPublicDto(retried: RetriedExecution): RetriedExecutionPublicDto {
+	// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
 	return replaceCircularReferences({
 		id: retried.id,
 		mode: retried.mode,

@@ -21,6 +21,10 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 
 describe('useExecutionHelpers()', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	describe('getUIDetails()', () => {
 		it.each([
 			['waiting', 'waiting', i18n.baseText('executionsList.waiting')],
@@ -51,6 +55,7 @@ describe('useExecutionHelpers()', () => {
 		);
 
 		it('use `createdAt` if `startedAt` is null', async () => {
+			vi.stubEnv('TZ', 'UTC');
 			const date = new Date('2025-01-01T00:00:00.000Z');
 			const execution = mock<ExecutionSummary>({
 				id: '1',
@@ -62,15 +67,19 @@ describe('useExecutionHelpers()', () => {
 			const { getUIDetails } = useExecutionHelpers();
 			const uiDetails = getUIDetails(execution);
 
-			expect(uiDetails.startTime).toEqual('Jan 1, 2025, 00:00:00');
+			expect(uiDetails.startTime).toEqual('Jan 1, 2025, 00:00:00 UTC');
 		});
 	});
 
 	describe('formatDate()', () => {
-		it('should return formatted date', async () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('should return formatted date with time zone', async () => {
 			const { formatDate } = useExecutionHelpers();
 			const fullDate = new Date();
-			const { date, time } = convertToDisplayDate(fullDate);
+			const { date, time } = convertToDisplayDate(fullDate, { includeTimeZone: true });
 
 			expect(formatDate(fullDate)).toEqual(
 				i18n.baseText('executionsList.started', {
@@ -78,13 +87,31 @@ describe('useExecutionHelpers()', () => {
 				}),
 			);
 		});
+
+		it('includes the local time zone label for standard time and DST dates', () => {
+			vi.stubEnv('TZ', 'Europe/Berlin');
+			vi.useFakeTimers({
+				now: new Date('2026-10-27T12:00:00.000Z'),
+				toFake: ['Date'],
+			});
+
+			const { formatDate } = useExecutionHelpers();
+
+			expect(formatDate(new Date('2026-10-27T10:20:28.000Z'))).toEqual('Oct 27, 11:20:28 GMT+1');
+			expect(formatDate(new Date('2026-07-15T10:20:28.000Z'))).toEqual('Jul 15, 12:20:28 GMT+2');
+		});
 	});
 
 	describe('isExecutionRetriable', () => {
 		const { isExecutionRetriable } = useExecutionHelpers();
 
-		it.each(['crashed', 'error'])('returns true when execution status is %s', (status) => {
-			expect(isExecutionRetriable({ status } as ExecutionSummary)).toEqual(true);
+		it.each(['crashed', 'error'])('allows retry for a v1 execution with status %s', (status) => {
+			expect(isExecutionRetriable({ id: '123', status } as ExecutionSummary)).toBe(true);
+		});
+
+		it.each(['crashed', 'error'])('hides retry for a v2 execution with status %s', (status) => {
+			const id = '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b';
+			expect(isExecutionRetriable({ id, status } as ExecutionSummary)).toBe(false);
 		});
 
 		it.each(['canceled', 'new', 'running', 'success', 'unknown', 'waiting'])(

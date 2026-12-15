@@ -60,7 +60,6 @@ export const frontendConfig = tseslint.config(
 		rules: {
 			'vue/no-deprecated-slot-attribute': 'error',
 			'vue/no-deprecated-slot-scope-attribute': 'error',
-			'vue/no-multiple-template-root': 'error',
 			'vue/v-slot-style': 'error',
 			'vue/no-unused-components': 'error',
 			'vue/no-undef-components': [

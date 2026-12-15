@@ -85,6 +85,15 @@ describe('rig env set with a bare key', () => {
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain('stdin has no value for A_KEY');
 	}, 30_000);
+
+	it('should refuse the code execution backend, which comes from the topology', () => {
+		const result = rig(
+			['env', 'set', 'N8N_CODE_TASKS_BACKEND=sandbox', '--env', 't', '--no-restart'],
+			'',
+		);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain('N8N_CODE_TASKS_BACKEND comes from the topology');
+	}, 30_000);
 });
 
 // The environment lives for the whole file. Delete it at the end.

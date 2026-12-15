@@ -5,7 +5,7 @@ summary: 'Preview: Replace the instance execution limit'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Replaces the instance execution limit settings. All three fields are required, and a `GET` response is a valid `PUT` body. `defaultProjectMaxExecutions` cannot be above `maxExecutions`. Each new team project gets `defaultProjectMaxExecutions` as its own limit when it is created. Existing projects keep their limits.
+  Replaces the instance execution limit. Both fields are required, and a `GET` response is a valid `PUT` body. `maxExecutions: null` removes the maximum. The limit uses the `periodUnit` that you send.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update
@@ -31,17 +31,9 @@ requestBody:
             maximum: 2147483647
             description: Maximum executions allowed across the instance per period, or null for no limit.
             example: 100000
-          defaultProjectMaxExecutions:
-            type: integer
-            nullable: true
-            minimum: 1
-            maximum: 2147483647
-            description: Default execution limit for new team projects, or null for no default. Cannot be above maxExecutions. Each new team project gets this limit when it is created. Existing projects keep their limits.
-            example: 10000
         required:
           - periodUnit
           - maxExecutions
-          - defaultProjectMaxExecutions
         additionalProperties: false
 responses:
   '200':

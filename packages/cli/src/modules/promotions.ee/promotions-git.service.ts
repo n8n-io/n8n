@@ -36,10 +36,16 @@ import {
 } from './constants';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
-import { PromotionGitError, PromotionLocalGitError } from './promotions-git.error';
+import {
+	PromotionGitError,
+	PromotionLocalGitError,
+	PromotionPushRejectedError,
+	PromotionRemoteBranchMissingError,
+} from './promotions-git.error';
 import {
 	buildHttpsGitConfig,
 	buildPromotionCaPathConfig,
+	HTTPS_GIT_ALLOW_CONFIG,
 	buildSshCommand,
 	generateSshKeyPair,
 } from './promotions-git.utils';
@@ -55,7 +61,8 @@ type PromotionGitPaths = {
 	trashFolder: string;
 };
 
-type GitOperation = {
+/** The repository, checkout and branch that one Git call works on. */
+export type GitOperation = {
 	remoteUrl: string;
 	credentials: PromotionGitCredentials;
 	paths: PromotionGitPaths;
@@ -251,7 +258,7 @@ export class PromotionsGitService {
 								// Bootstrap only an empty remote; otherwise the requested branch is missing.
 								const anyRefs = await git.listRemote([remoteUrl]);
 								if (anyRefs.trim()) {
-									throw new BadRequestError(`Remote branch does not exist: ${branchName}`);
+									throw new PromotionRemoteBranchMissingError(branchName);
 								}
 								// branchName is check-ref-format validated and passed without a shell.
 								await git.raw(['init', `--initial-branch=${branchName}`, nextRepositoryFolder]);
@@ -454,7 +461,7 @@ export class PromotionsGitService {
 							`refs/heads/${branchName}`,
 						]);
 						if (!branchRefs.trim()) {
-							throw new BadRequestError(`Remote branch does not exist: ${branchName}`);
+							throw new PromotionRemoteBranchMissingError(branchName);
 						}
 
 						await git.fetch(
@@ -995,7 +1002,7 @@ export class PromotionsGitService {
 				git = simpleGit({
 					...options,
 					config,
-					unsafe: { allowUnsafeCredentialHelper: true },
+					allowConfig: HTTPS_GIT_ALLOW_CONFIG,
 					allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 				})
 					.env('GIT_TERMINAL_PROMPT', '0')
@@ -1016,7 +1023,6 @@ export class PromotionsGitService {
 				});
 				git = simpleGit({
 					...options,
-					unsafe: { allowUnsafeSshCommand: true },
 					allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 				})
 					.env('GIT_SSH_COMMAND', sshCommand)
@@ -1055,7 +1061,10 @@ export class PromotionsGitService {
 			{ ...ctx, cause, ...(httpStatus && { httpStatus }) },
 		);
 		const message = failure?.message ?? GIT_FAILURE_MESSAGE;
-		return remote ? new PromotionGitError(message) : new PromotionLocalGitError(message);
+		if (!remote) return new PromotionLocalGitError(message);
+		return cause === 'push_rejected'
+			? new PromotionPushRejectedError(message)
+			: new PromotionGitError(message);
 	}
 }
 
@@ -1179,7 +1188,7 @@ const REMOTE_GIT_FAILURES: GitFailures = [
 		message:
 			'The Git host rejected the push. Check the branch protection and push rules of the branch on the Git host.',
 		// simple-git pushes with --porcelain. A server hook declined it, for example branch protection.
-		lines: [/^!\t\S+:\S+\t\[remote rejected\] \(pre-receive hook declined\)$/],
+		lines: [/^!\t\S+:\S+\t\[remote rejected\] \((?:pre-receive|protected branch) hook declined\)$/],
 	},
 	{
 		cause: 'branch_behind',
@@ -1328,7 +1337,10 @@ function parseTreeEntries(output: string, directory: string): TreeEntry[] {
 		});
 }
 
-/** The package import limits, with the same messages as `DirectoryPackageReader`. */
+/**
+ * The package import limits, with the messages of `DirectoryPackageReader`. A message here also
+ * names the path, so a person can find the file to repair on the branch.
+ */
 function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
 	if (entries.length > limits.maxEntries) {
 		throw new BadRequestError('Package contains too many entries');
@@ -1336,7 +1348,9 @@ function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
 	let totalBytes = 0;
 	for (const { path: entryPath, size } of entries) {
 		if (entryPath.length > limits.maxPathLength) {
-			throw new BadRequestError('Package entry path exceeds the maximum allowed length');
+			throw new BadRequestError(
+				`Package entry path "${entryPath}" exceeds the maximum allowed length`,
+			);
 		}
 		if (size > limits.maxEntryBytes) {
 			throw new BadRequestError(

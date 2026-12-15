@@ -19,7 +19,7 @@ import type {
 	ExecutionTracingContext,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import type { OperationContext } from '../services/transaction';
 import type { CredentialUsageScope, CredentialsEntity } from './credentials-entity';
@@ -122,7 +122,6 @@ export interface IExecutionResponse extends IExecutionBase {
 	workflowVersionId?: string | null;
 	customData: Record<string, string>;
 	annotation: {
-		vote?: AnnotationVote | null;
 		tags: ITagBase[];
 	};
 	/**

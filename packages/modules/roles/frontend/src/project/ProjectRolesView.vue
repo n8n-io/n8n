@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMessage } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { MODAL_CONFIRM } from '../roles.constants';
 import { useRolesStore } from '@n8n/stores/roles.store';
