@@ -718,7 +718,7 @@ describe('WorkflowExecutionService', () => {
 					deduplicationKey: 'key-1',
 				}),
 				expect.objectContaining({ trx, policyCleared: admission }),
-				{ projectId: 'test-project-id' },
+				{ projectId: 'test-project-id', deferUntilCommitted: expect.any(Function) },
 			);
 			expect(fence.isHeld.mock.invocationCallOrder[0]).toBeLessThan(
 				executionPersistence.createForAdmittedRun.mock.invocationCallOrder[0],
@@ -730,6 +730,42 @@ describe('WorkflowExecutionService', () => {
 				{ executionId: 'exec-7', expectedStatus: 'new' },
 				responsePromise,
 			);
+		});
+
+		test('runs the work the insert deferred only after the transaction commits', async () => {
+			const deferredTask = vi.fn(async () => {});
+			let ranInsideTransaction = false;
+			executionPersistence.createForAdmittedRun.mockImplementation(async (_p, _c, options) => {
+				options?.deferUntilCommitted?.(deferredTask);
+				return 'exec-7';
+			});
+			transactionRunner.run.mockImplementation(async (context, fn) => {
+				const result = await fn({ ...context, trx });
+				ranInsideTransaction = deferredTask.mock.calls.length > 0;
+				return result;
+			});
+
+			await runFencedWorkflow('key-1');
+
+			expect(ranInsideTransaction).toBe(false);
+			expect(deferredTask).toHaveBeenCalledTimes(1);
+		});
+
+		test('drops the work the insert deferred when the transaction fails', async () => {
+			const deferredTask = vi.fn(async () => {});
+			const commitError = new Error('commit failed');
+			executionPersistence.createForAdmittedRun.mockImplementation(async (_p, _c, options) => {
+				options?.deferUntilCommitted?.(deferredTask);
+				return 'exec-7';
+			});
+			transactionRunner.run.mockImplementation(async (context, fn) => {
+				await fn({ ...context, trx });
+				throw commitError;
+			});
+
+			await expect(runFencedWorkflow('key-1')).rejects.toBe(commitError);
+
+			expect(deferredTask).not.toHaveBeenCalled();
 		});
 
 		test('starts no execution and rejects with a refusal when the lease is no longer held', async () => {

@@ -447,15 +447,17 @@ export class WorkflowExecutionService {
 			deduplicationKey,
 		};
 
+		const afterCommit: Array<() => Promise<void>> = [];
 		const executionId = await this.transactionRunner.run({}, async (ctx) => {
 			if (!(await fence.isHeld(ctx))) return null;
 
 			return await this.executionPersistence.createForAdmittedRun(
 				payload,
 				{ ...ctx, policyCleared: admission },
-				{ projectId },
+				{ projectId, deferUntilCommitted: (task) => afterCommit.push(task) },
 			);
 		});
+		for (const task of afterCommit) await task();
 
 		if (executionId === null) {
 			const error = new LeasedTriggerStartRefusedError();
