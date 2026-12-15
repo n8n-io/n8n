@@ -297,12 +297,12 @@ export function prepareAllDayRange(
 	// Before node version 2.2, the node ignored the End of an all-day event (End = Start + 1 day).
 	// An End that is not valid still throws in these versions.
 	const useEnd = node.typeVersion >= 2.2;
+	// Graph accepts only 4-digit years. luxon writes other years with a sign, for example
+	// +010000-01-01, and these do not sort correctly as strings.
+	const isDate = (date: string | null): date is string => /^\d{4}-/.test(date ?? '');
 	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
 	const startDate = startDay.toISODate();
-	// An empty End gives Start + 1 day.
-	let endDate: string | null = end
-		? DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate()
-		: startDate;
+	let endDate: string | null = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
 
 	// luxon reads a time with no date (for example 10 or 10:30) as that time today.
 	if (useEnd && /^\d{2}(?!\d)/.test(end)) {
@@ -311,11 +311,11 @@ export function prepareAllDayRange(
 
 	// Compare the calendar dates, not the instants. Where midnight occurs two times
 	// (America/Havana, 2026-11-01), two startOf('day') values of the same date are different.
-	if (startDate && endDate && (!useEnd || endDate <= startDate)) {
+	if (isDate(startDate) && isDate(endDate) && (!useEnd || endDate <= startDate)) {
 		endDate = startDay.plus({ days: 1 }).toISODate();
 	}
 
-	if (!startDate || !endDate) {
+	if (!isDate(startDate) || !isDate(endDate)) {
 		throw new NodeOperationError(node, 'Start or End is not valid for an all-day event', {
 			itemIndex,
 			description: 'Use ISO 8601 dates, for example 2026-12-20.',

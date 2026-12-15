@@ -447,15 +447,18 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		).toEqual({ start: '2026-12-20T00:00:00', end: '2026-12-21T00:00:00' });
 	});
 
-	it.each([2.2, 2.1])(
-		'should end on the next day when End is empty in version %s',
-		(typeVersion) => {
-			expect(prepareAllDayRange({ ...node, typeVersion }, 0, '2026-12-20', '', 'UTC')).toEqual({
-				start: '2026-12-20T00:00:00',
-				end: '2026-12-21T00:00:00',
-			});
-		},
-	);
+	it.each([
+		['an empty End', '2026-12-20', ''],
+		['an End in the year 10000', '2026-12-01', '9999-12-31T23:30:00Z'],
+		['a Start in the year 10000', '9999-12-31T23:30:00Z', '2026-12-01'],
+		['a negative year', '-000001-01-01', '2026-12-01'],
+	])('should reject %s', (_, start, end) => {
+		for (const typeVersion of [2.1, 2.2]) {
+			expect(() =>
+				prepareAllDayRange({ ...node, typeVersion }, 0, start, end, 'Europe/Berlin'),
+			).toThrow('Start or End is not valid for an all-day event');
+		}
+	});
 
 	it.each(['10', '10:30', '10:30:00Z'])('should reject the time %s with no date as End', (end) => {
 		expect(() => prepareAllDayRange(node, 0, '2026-12-01', end, 'UTC')).toThrow(

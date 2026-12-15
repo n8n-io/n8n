@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import { mockDeep } from 'vitest-mock-extended';
 import type {
 	IDataObject,
@@ -131,7 +132,6 @@ describe('Microsoft Outlook V2 - event:create', () => {
 	it.each([
 		['on the same day', '2026-12-20T10:00:00', '2026-12-20T10:30:00'],
 		['on an earlier day', '2026-12-20T00:00:00', '2026-12-18T00:00:00'],
-		['empty', '2026-12-20T10:00:00', ''],
 	])('should end on the next day when End is %s', async (_, start, end) => {
 		const mockExecuteFunctions = mockExecute(createParams(start, end));
 
@@ -324,7 +324,17 @@ describe('Microsoft Outlook V2 - event Start and End fields', () => {
 			expect([starts.length, ends.length, updateEnds.length]).toEqual([1, 1, 1]);
 			expect([starts[0].required, ends[0].required]).toEqual([true, true]);
 			expect([starts[0].default === '', ends[0].default === '']).toEqual([noDefault, noDefault]);
-			expect([ends[0].description, updateEnds[0].description]).toEqual([description, description]);
+			expect([starts[0].description, ends[0].description, updateEnds[0].description]).toEqual([
+				undefined,
+				description,
+				description,
+			]);
+			if (!noDefault) {
+				const [startDefault, endDefault] = [starts[0], ends[0]].map((property) =>
+					DateTime.fromISO(property.default as string),
+				);
+				expect(endDefault.diff(startDefault, 'minutes').minutes).toBeCloseTo(30, 0);
+			}
 		},
 	);
 });
