@@ -2972,7 +2972,7 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
-					visibility: 'public',
+					visibility: 'user',
 					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
@@ -3162,7 +3162,7 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
-				visibility: 'public',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),

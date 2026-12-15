@@ -233,8 +233,8 @@ export class SystemAgentExecutionService {
 		}
 	}
 
-	isPublic(agentId: string): boolean {
-		return this.registry.get(agentId)?.visibility === 'public';
+	isUserFacing(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'user';
 	}
 
 	/** Throws NotFoundError when no provider is registered for the id. */

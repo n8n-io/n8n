@@ -28,9 +28,9 @@ let owner: User;
 
 beforeAll(async () => {
 	owner = await createOwner();
-	for (const visibility of ['public', 'internal'] as const) {
+	for (const visibility of ['user', 'internal'] as const) {
 		Container.get(SystemAgentRegistry).register({
-			agentId: visibility === 'public' ? AGENT_ID : 'internal-agent',
+			agentId: visibility === 'user' ? AGENT_ID : 'internal-agent',
 			visibility,
 			name: 'Test system agent',
 			authorizeUser: async () => true,

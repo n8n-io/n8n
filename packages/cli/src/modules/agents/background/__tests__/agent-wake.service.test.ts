@@ -1257,7 +1257,7 @@ describe('AgentWakeService', () => {
 			context.systemAgents.register({
 				agentId: 'system-agent-1',
 				name: 'System Agent',
-				visibility: 'public',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),

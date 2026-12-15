@@ -309,7 +309,7 @@ describe('Agent service accounts', () => {
 			await Container.get(SystemAgentRegistrationService).register({
 				agentId,
 				name: 'Assistant',
-				visibility: 'public',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),

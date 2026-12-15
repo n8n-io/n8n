@@ -97,7 +97,7 @@ export class SystemAgentChatController {
 		next: NextFunction,
 	) {
 		const { agentId } = req.params;
-		if (!this.systemAgents.isPublic(agentId)) {
+		if (!this.systemAgents.isUserFacing(agentId)) {
 			sendErrorResponse(res, new NotFoundError(`Agent "${agentId}" not found`));
 			return;
 		}
