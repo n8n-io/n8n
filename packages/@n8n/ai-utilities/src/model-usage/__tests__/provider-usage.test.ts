@@ -11,14 +11,14 @@ const readInChunks = (body: string, size: number, options?: UsageReaderOptions) 
 };
 
 /** Cuts the body into chunks of random sizes. The seed keeps each run the same. */
-const readInRandomChunks = (body: string, seed: number, options?: UsageReaderOptions) => {
+const readInRandomChunks = (body: string | Buffer, seed: number, options?: UsageReaderOptions) => {
 	let state = seed;
 	const nextSize = () => {
 		state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
 		return 1 + (state % 97);
 	};
 	const reader = createUsageReader(options);
-	const bytes = Buffer.from(body, 'utf8');
+	const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
 	for (let i = 0; i < bytes.length; ) {
 		const size = nextSize();
 		reader.push(bytes.subarray(i, i + size));
@@ -26,6 +26,38 @@ const readInRandomChunks = (body: string, seed: number, options?: UsageReaderOpt
 	}
 	return reader.result();
 };
+
+/**
+ * One frame of an AWS event stream: its length, its header length, a checksum, string headers,
+ * the JSON payload and a checksum. The checksums are zero: the reader does not check them.
+ */
+function eventStreamFrame(eventType: string, payload: object) {
+	const header = (name: string, value: string) => {
+		const length = Buffer.alloc(2);
+		length.writeUInt16BE(value.length);
+		return Buffer.concat([
+			Buffer.from([name.length]),
+			Buffer.from(name),
+			Buffer.from([7]),
+			length,
+			Buffer.from(value),
+		]);
+	};
+	const headers = Buffer.concat([
+		header(':event-type', eventType),
+		header(':content-type', 'application/json'),
+		header(':message-type', 'event'),
+	]);
+	const body = Buffer.from(JSON.stringify(payload));
+	const prelude = Buffer.alloc(12);
+	prelude.writeUInt32BE(12 + headers.length + body.length + 4, 0);
+	prelude.writeUInt32BE(headers.length, 4);
+	return Buffer.concat([prelude, headers, body, Buffer.alloc(4)]);
+}
+
+/** An InvokeModel stream frame: the model's own event in base64 `bytes`. */
+const invokeModelFrame = (event: object) =>
+	eventStreamFrame('chunk', { bytes: Buffer.from(JSON.stringify(event)).toString('base64') });
 
 const noCache = { cacheWriteTokens: 0, cacheWriteLongTtlTokens: 0 };
 
@@ -399,6 +431,81 @@ describe('createUsageReader', () => {
 		});
 
 		expect(parseProviderUsage(body, { lineDelimitedJson: true })).toMatchObject({ inputTokens: 3 });
+	});
+
+	describe('AWS Bedrock event streams', () => {
+		const converseStream = Buffer.concat([
+			eventStreamFrame('messageStart', { role: 'assistant' }),
+			eventStreamFrame('contentBlockDelta', { contentBlockIndex: 0, delta: { text: 'Hi' } }),
+			eventStreamFrame('messageStop', { stopReason: 'end_turn' }),
+			eventStreamFrame('metadata', {
+				usage: { inputTokens: 12, outputTokens: 5, totalTokens: 20, cacheReadInputTokens: 3 },
+				metrics: { latencyMs: 300 },
+			}),
+		]);
+		const invokeModelStream = Buffer.concat([
+			invokeModelFrame({
+				type: 'message_start',
+				message: {
+					id: 'msg_bdrk_1',
+					model: 'claude-sonnet-4-5',
+					usage: { input_tokens: 12, output_tokens: 1 },
+				},
+			}),
+			invokeModelFrame({ type: 'content_block_delta', delta: { text: 'Hi' } }),
+			invokeModelFrame({ type: 'message_delta', usage: { output_tokens: 5 } }),
+			invokeModelFrame({
+				type: 'message_stop',
+				'amazon-bedrock-invocationMetrics': {
+					inputTokenCount: 12,
+					outputTokenCount: 5,
+					invocationLatency: 900,
+					firstByteLatency: 300,
+				},
+			}),
+		]);
+
+		it.each([
+			[
+				'ConverseStream, from its metadata event',
+				converseStream,
+				{ provider: 'aws-bedrock', inputTokens: 15, outputTokens: 5, cacheReadTokens: 3 },
+			],
+			[
+				'InvokeModel, from the invocation metrics, with the ID and model of the events of the model',
+				invokeModelStream,
+				{
+					provider: 'aws-bedrock',
+					model: 'claude-sonnet-4-5',
+					providerResponseId: 'msg_bdrk_1',
+					inputTokens: 12,
+					outputTokens: 5,
+				},
+			],
+		])('reads %s, also from random chunks', (_name, body, expected) => {
+			const whole = parseProviderUsage(body);
+
+			expect(whole).toMatchObject(expected);
+			for (const seed of [1, 2, 3, 4, 5]) expect(readInRandomChunks(body, seed)).toEqual(whole);
+		});
+
+		it('skips a frame over the size limit and still reads the frames after it', () => {
+			const body = Buffer.concat([
+				eventStreamFrame('contentBlockDelta', { delta: { text: 'x'.repeat(1_100_000) } }),
+				converseStream,
+			]);
+
+			expect(parseProviderUsage(body)).toMatchObject({ inputTokens: 15, outputTokens: 5 });
+			expect(readInRandomChunks(body, 7)).toMatchObject({ inputTokens: 15, outputTokens: 5 });
+		});
+
+		it('returns undefined for a malformed frame, and keeps no frame data', () => {
+			const tooShort = Buffer.alloc(16);
+			tooShort.writeUInt32BE(10, 0);
+
+			expect(parseProviderUsage(tooShort)).toBeUndefined();
+			expect(parseProviderUsage(Buffer.from([0, 0, 0]))).toBeUndefined();
+		});
 	});
 
 	it('reads Anthropic SSE when a running total also raises input and cache counts', () => {

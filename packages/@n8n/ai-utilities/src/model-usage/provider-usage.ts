@@ -187,6 +187,22 @@ const ollama: UsageFormat = (body) => {
 	};
 };
 
+/** The last event of an AWS Bedrock InvokeModel stream carries the counts of the whole call. */
+const bedrockInvocationMetrics: UsageFormat = (body) => {
+	const metrics = body['amazon-bedrock-invocationMetrics'];
+	if (!isRecord(metrics) || typeof metrics.inputTokenCount !== 'number') return undefined;
+	const cacheRead = tokenCount(metrics.cacheReadInputTokenCount);
+	const cacheWrite = tokenCount(metrics.cacheWriteInputTokenCount);
+	return {
+		...NO_EXTRA_TOKENS,
+		provider: 'aws-bedrock',
+		inputTokens: tokenCount(metrics.inputTokenCount) + cacheRead + cacheWrite,
+		outputTokens: tokenCount(metrics.outputTokenCount),
+		cacheReadTokens: cacheRead,
+		cacheWriteTokens: cacheWrite,
+	};
+};
+
 /** The response formats, in the order they are tried. Add a provider's format here. */
 const USAGE_FORMATS: UsageFormat[] = [
 	anthropicMessage,
@@ -195,6 +211,7 @@ const USAGE_FORMATS: UsageFormat[] = [
 	gemini,
 	bedrockConverse,
 	bedrockLlama,
+	bedrockInvocationMetrics,
 	dashScope,
 	cohere,
 	ollama,
@@ -218,9 +235,21 @@ const usageOfArray = (items: unknown[]) =>
 const usageOfJson = (value: unknown) =>
 	Array.isArray(value) ? usageOfArray(value) : isRecord(value) ? usageOfBody(value) : undefined;
 
-/** Keeps the usage of a stream of events, one event at a time. */
+/**
+ * Keeps the usage of a stream of events, one event at a time. A later event can carry the totals
+ * without the response ID and model that an earlier one named (AWS Bedrock streams), so these are
+ * kept: the call identity needs the response ID.
+ */
 function createEventUsage() {
 	let usage: ParsedUsage | undefined;
+	const keep = (next: ParsedUsage | undefined) => {
+		if (!next) return;
+		usage = {
+			...next,
+			model: next.model ?? usage?.model,
+			providerResponseId: next.providerResponseId ?? usage?.providerResponseId,
+		};
+	};
 	// Anthropic sends the message with its usage first, then running totals. A total can also
 	// raise the input and cache counts, for example after a server tool.
 	let anthropic: Record<string, unknown> | undefined;
@@ -234,26 +263,26 @@ function createEventUsage() {
 			...anthropic,
 			usage: { ...asRecord(anthropic.usage), ...Object.fromEntries(numbers) },
 		};
-		usage = usageOfBody(anthropic) ?? usage;
+		keep(usageOfBody(anthropic));
 	};
 
 	return {
 		add(event: Record<string, unknown>) {
 			if (event.type === 'message_start' && isRecord(event.message)) {
 				anthropic = { ...event.message, type: 'message' };
-				usage = usageOfBody(anthropic);
+				keep(usageOfBody(anthropic));
 			} else if (event.type === 'message_delta' && isRecord(event.usage)) {
 				addAnthropicTotals(event.usage);
 			} else if (event.type === 'message-start') {
 				cohereMessageId = event.id;
 			} else if (event.type === 'message-end' && isRecord(event.delta)) {
-				usage = usageOfBody({ ...event.delta, id: cohereMessageId }) ?? usage;
+				keep(usageOfBody({ ...event.delta, id: cohereMessageId }));
 			} else if (typeof event.type === 'string' && event.type.startsWith('response.')) {
 				// OpenAI Responses ends with `response.completed`, `.incomplete` or `.failed`, and
 				// each carries the usage that is billed.
-				if (isRecord(event.response)) usage = usageOfBody(event.response) ?? usage;
+				if (isRecord(event.response)) keep(usageOfBody(event.response));
 			} else {
-				usage = usageOfBody(event) ?? usage;
+				keep(usageOfBody(event));
 			}
 		},
 		result: () => usage,
@@ -360,6 +389,75 @@ function createNdjsonReader(): BodyReader {
 	);
 }
 
+/** An AWS event stream frame starts with 12 bytes: its length, its header length and a checksum. */
+const FRAME_PRELUDE_BYTES = 12;
+/** Each frame ends with a checksum of the frame. */
+const FRAME_CHECKSUM_BYTES = 4;
+/** The largest frame that a reader keeps. A larger one, such as an image, is skipped. */
+const MAX_FRAME_BYTES = MAX_BUFFERED_CHARS;
+
+/** The JSON payload of one frame. An InvokeModel stream wraps the model's own event in base64. */
+function eventOfFramePayload(payload: Buffer) {
+	const frame = parseRecord(payload.toString('utf8'));
+	if (!frame || typeof frame.bytes !== 'string') return frame;
+	return parseRecord(Buffer.from(frame.bytes, 'base64').toString('utf8'));
+}
+
+/**
+ * Reads an AWS event stream (`application/vnd.amazon.eventstream`), the binary stream of AWS
+ * Bedrock. It reads only the JSON payload of each frame, so it skips the headers and does not
+ * check the checksums. It keeps at most one frame.
+ */
+function createEventStreamReader() {
+	const events = createEventUsage();
+	let frame: Buffer = Buffer.alloc(0);
+	let bytesToSkip = 0;
+	let malformed = false;
+
+	const readFrames = () => {
+		while (frame.length >= FRAME_PRELUDE_BYTES) {
+			const frameBytes = frame.readUInt32BE(0);
+			const headerBytes = frame.readUInt32BE(4);
+			if (frameBytes < FRAME_PRELUDE_BYTES + headerBytes + FRAME_CHECKSUM_BYTES) {
+				malformed = true;
+				return;
+			}
+			if (frameBytes > MAX_FRAME_BYTES) {
+				// Too large to keep: drop what is here, and the rest of it as it arrives.
+				const dropped = Math.min(frameBytes, frame.length);
+				frame = frame.subarray(dropped);
+				bytesToSkip = frameBytes - dropped;
+				if (bytesToSkip > 0) return;
+				continue;
+			}
+			if (frame.length < frameBytes) return;
+			const payload = frame.subarray(
+				FRAME_PRELUDE_BYTES + headerBytes,
+				frameBytes - FRAME_CHECKSUM_BYTES,
+			);
+			const event = eventOfFramePayload(payload);
+			if (event) events.add(event);
+			frame = frame.subarray(frameBytes);
+		}
+	};
+
+	return {
+		push(bytes: Buffer) {
+			if (malformed) return;
+			const skipped = Math.min(bytesToSkip, bytes.length);
+			bytesToSkip -= skipped;
+			if (bytesToSkip > 0) return;
+			const rest = bytes.subarray(skipped);
+			frame = frame.length ? Buffer.concat([frame, rest]) : rest;
+			readFrames();
+		},
+		get done() {
+			return malformed;
+		},
+		result: () => (malformed ? undefined : events.result()),
+	};
+}
+
 /** The start of an SSE stream: a field name and a colon, or a comment line. */
 const SSE_START = /^(data|event|id|retry)?:/;
 
@@ -402,8 +500,13 @@ export function createUsageReader({
 	let head = '';
 	// `undefined` until the first characters show the format; `null` for a body without usage.
 	let reader: BodyReader | null | undefined;
+	let eventStream: ReturnType<typeof createEventStreamReader> | undefined;
 
-	const isDone = () => reader === null || reader?.done === true;
+	const isDone = () => reader === null || reader?.done === true || eventStream?.done === true;
+
+	/** An AWS event stream starts with its frame length, so with byte 0. JSON and SSE never do. */
+	const startsEventStream = (chunk: Buffer | string): chunk is Buffer =>
+		reader === undefined && head === '' && Buffer.isBuffer(chunk) && chunk[0] === 0;
 
 	const pushText = (text: string) => {
 		if (reader) {
@@ -420,9 +523,15 @@ export function createUsageReader({
 		isDone,
 		push(chunk) {
 			if (isDone()) return;
+			if (!eventStream && startsEventStream(chunk)) eventStream = createEventStreamReader();
+			if (eventStream) {
+				eventStream.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+				return;
+			}
 			pushText(typeof chunk === 'string' ? chunk : decoder.write(chunk));
 		},
 		result() {
+			if (eventStream) return eventStream.result();
 			if (reader === null) return undefined;
 			pushText(decoder.end());
 			return reader?.result();
