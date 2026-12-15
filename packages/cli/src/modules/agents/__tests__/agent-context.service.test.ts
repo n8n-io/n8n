@@ -826,7 +826,7 @@ describe('AgentContextService', () => {
 
 	it('returns no session data for an agent outside the project', async () => {
 		const { service, agentsService, agentExecutionService } = makeService();
-		agentsService.findById.mockResolvedValue(null);
+		agentsService.existsByIdAndProjectId.mockResolvedValue(false);
 		agentExecutionService.getThreads.mockResolvedValue({ threads: [], nextCursor: 'next' });
 
 		await expect(service.listSessions(user, 'project-1', 'instance-agent', {})).resolves.toEqual({
@@ -841,7 +841,7 @@ describe('AgentContextService', () => {
 
 	it('scopes session reads to the user and checks access on each read', async () => {
 		const { service, agentsService, agentExecutionService, agentsSettingsService } = makeService();
-		agentsService.findById.mockResolvedValue(agent);
+		agentsService.existsByIdAndProjectId.mockResolvedValue(true);
 		agentExecutionService.getThreadDetail.mockResolvedValue(null);
 		expect(await service.readSession(user, 'project-1', 'agent-1', 'thread-1')).toBeNull();
 		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledWith(
@@ -863,7 +863,7 @@ describe('AgentContextService', () => {
 
 	it('lists sessions for the user and checks access on each list', async () => {
 		const { service, agentsService, agentExecutionService } = makeService();
-		agentsService.findById.mockResolvedValue(agent);
+		agentsService.existsByIdAndProjectId.mockResolvedValue(true);
 		agentExecutionService.getThreads.mockResolvedValue({ threads: [], nextCursor: 'next' });
 
 		await expect(
