@@ -17,6 +17,22 @@ export const importedSkillSummarySchema = z.object({
 	projectId: z.string().nullable(),
 	status: z.enum(['created', 'updated', 'unchanged', 'skipped', 'deleted']),
 	followingAgentCount: z.number().int().nonnegative(),
+	snapshots: z
+		.object({
+			mappings: z.array(
+				z.object({
+					originVersionId: z.guid(),
+					versionId: z.guid(),
+					version: z.number().int().positive(),
+				}),
+			),
+			addedVersionIds: z.array(z.guid()),
+			preservationVersionId: z.guid().nullable(),
+			currentVersionId: z.guid(),
+			copyPolicy: z.literal('independent-unsynced'),
+		})
+		.openapi('SkillSnapshotImportSummary')
+		.optional(),
 });
 
 export type ImportedSkillSummary = z.infer<typeof importedSkillSummarySchema>;

@@ -580,7 +580,7 @@ describe('GlobalConfig', () => {
 			misfireGraceSeconds: 60,
 			durableCursorsEnabled: true,
 			enabledForSystemTasks: true,
-			enabledForAgentTasks: false,
+			enabledForAgentTasks: true,
 			ownerReconciliationEnabled: true,
 			ownerReconciliationIntervalSeconds: 900,
 			ownerReconciliationTimeoutSeconds: 300,
