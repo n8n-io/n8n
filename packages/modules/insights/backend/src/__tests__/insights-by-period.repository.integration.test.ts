@@ -31,16 +31,16 @@ import {
 } from '../insights-by-period.repository';
 import { InsightsConfig } from '../insights.config';
 import { InsightsRaw } from '../insights-raw.entity';
-import { TypeToNumber } from '../insights-shared';
+import { PeriodUnitToNumber, TypeToNumber } from '../insights-shared';
 import { createMember } from './test-users';
 
 const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
 
-/** Holds the first transaction open after it copied its batch, so a second runner can start. */
+/** Hold the source locks until the second connection issues its write. */
 function pauseFirstTransactionAfterRead(manager: EntityManager) {
-	let reached!: () => void;
+	let reached!: (trx: EntityManager) => void;
 	let resume!: () => void;
-	const reachedPromise = new Promise<void>((resolve) => (reached = resolve));
+	const reachedPromise = new Promise<EntityManager>((resolve) => (reached = resolve));
 	const resumePromise = new Promise<void>((resolve) => (resume = resolve));
 	const transaction = manager.transaction.bind(manager);
 	let intercepted = false;
@@ -52,7 +52,7 @@ function pauseFirstTransactionAfterRead(manager: EntityManager) {
 			vi.spyOn(trx, 'query').mockImplementation(async (sql: string, parameters?: unknown[]) => {
 				const result: unknown = await query(sql, parameters);
 				if (sql.includes('CREATE TEMPORARY TABLE')) {
-					reached();
+					reached(trx);
 					await resumePromise;
 				}
 				return result;
@@ -496,6 +496,154 @@ describe('InsightsByPeriodRepository', () => {
 				expect(hourly[0].value).toBe(3);
 			},
 		);
+	});
+
+	describe.runIf(isPostgres)('hourly compaction with concurrent writes', () => {
+		const hour = DateTime.utc(2000, 1, 1, 7);
+		let writer: DataSource;
+		let workflow: WorkflowEntity;
+		let metaId: number;
+
+		beforeAll(async () => {
+			writer = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			await writer.initialize();
+		});
+
+		afterAll(async () => {
+			await writer.destroy();
+		});
+
+		beforeEach(async () => {
+			await testDb.truncate(['InsightsByPeriod', 'InsightsMetadata', 'WorkflowEntity', 'Project']);
+			workflow = await createWorkflow({}, await createTeamProject());
+			const bucket = await createCompactedInsightsEvent(workflow, {
+				type: 'success',
+				value: 10,
+				periodUnit: 'hour',
+				periodStart: hour,
+			});
+			metaId = bucket.metaId;
+		});
+
+		async function addToHour(manager: EntityManager) {
+			const table = writer.driver.escape(writer.getMetadata(InsightsByPeriod).tableName);
+			await manager.query(
+				`INSERT INTO ${table} AS bucket ("metaId", type, "periodUnit", "periodStart", value)
+				 VALUES ($1, $2, $3, $4, 3)
+				 ON CONFLICT ("metaId", type, "periodUnit", "periodStart")
+				 DO UPDATE SET value = bucket.value + excluded.value`,
+				[metaId, TypeToNumber.success, PeriodUnitToNumber.hour, hour.toJSDate()],
+			);
+		}
+
+		async function compact() {
+			return await Container.get(InsightsByPeriodRepository).compactPeriodDataIntoPeriod(
+				{
+					periodUnitToCompactFrom: 'hour',
+					periodUnitToCompactInto: 'day',
+					compactionBatchSize: 500,
+					maxAgeInDays: 90,
+				},
+				{},
+			);
+		}
+
+		// The caller releases the lock and awaits the pending operation to check its result.
+		async function waitForLockOrCompletion(holder: EntityManager, pending: Promise<unknown>) {
+			let done = false;
+			const markDone = () => {
+				done = true;
+			};
+			void pending.then(markDone, markDone);
+			await vi.waitUntil(
+				async () => {
+					if (done) return true;
+					const [row] = await holder.query<Array<{ blocked: boolean }>>(
+						`SELECT EXISTS (
+							SELECT 1 FROM pg_stat_activity
+							WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+						) AS blocked`,
+					);
+					return row.blocked;
+				},
+				{ timeout: 5000 },
+			);
+		}
+
+		test('keeps the source hour if the daily update fails', async () => {
+			const table = writer.driver.escape(writer.getMetadata(InsightsByPeriod).tableName);
+			const day = await createCompactedInsightsEvent(workflow, {
+				type: 'success',
+				value: 1,
+				periodUnit: 'day',
+				periodStart: hour.startOf('day'),
+			});
+			await writer.query(`UPDATE ${table} SET value = 9223372036854775807 WHERE id = $1`, [day.id]);
+
+			await expect(compact()).rejects.toMatchObject({ code: '22003' });
+
+			await writer.query(`UPDATE ${table} SET value = 1 WHERE id = $1`, [day.id]);
+			await expect(compact()).resolves.toBe(1);
+			expect(await writer.getRepository(InsightsByPeriod).find()).toMatchObject([
+				{ periodUnit: 'day', value: 11 },
+			]);
+		});
+
+		test('retains an increment to an hour that compaction has already claimed', async () => {
+			const dataSource = Container.get(DataSource);
+			const pause = pauseFirstTransactionAfterRead(dataSource.manager);
+			const compaction = compact();
+			let write: Promise<void> | undefined;
+			try {
+				const holder = await Promise.race([
+					pause.reached,
+					compaction.then(() => {
+						throw new Error('Compaction finished before it claimed the hourly batch');
+					}),
+				]);
+				write = addToHour(writer.manager);
+				await waitForLockOrCompletion(holder, write);
+			} finally {
+				pause.resume();
+				pause.restore();
+				await Promise.all([compaction, write]);
+			}
+
+			const buckets = dataSource.getRepository(InsightsByPeriod);
+			const rows = await buckets.find({ order: { periodStart: 'ASC' } });
+			expect(rows.reduce((sum, row) => sum + row.value, 0)).toBe(13);
+			expect(rows).toMatchObject([
+				{ periodUnit: 'day', value: 10 },
+				{ periodUnit: 'hour', value: 3, periodStart: hour.toJSDate() },
+			]);
+			await expect(compact()).resolves.toBe(1);
+			expect(await buckets.find()).toMatchObject([{ periodUnit: 'day', value: 13 }]);
+		});
+
+		test('skips a locked hour and compacts the other hour on the same day', async () => {
+			await createCompactedInsightsEvent(workflow, {
+				type: 'success',
+				value: 20,
+				periodUnit: 'hour',
+				periodStart: hour.plus({ hours: 1 }),
+			});
+
+			let compaction!: Promise<number>;
+			await writer.transaction(async (holder) => {
+				await addToHour(holder);
+				compaction = compact();
+				await waitForLockOrCompletion(holder, compaction);
+			});
+
+			const buckets = Container.get(DataSource).getRepository(InsightsByPeriod);
+			await expect(compaction).resolves.toBe(1);
+			expect(await buckets.find({ order: { periodStart: 'ASC' } })).toMatchObject([
+				{ periodUnit: 'day', value: 20 },
+				{ periodUnit: 'hour', value: 13, periodStart: hour.toJSDate() },
+			]);
+			await expect(compact()).resolves.toBe(1);
+			expect(await buckets.find()).toMatchObject([{ periodUnit: 'day', value: 33 }]);
+		});
 	});
 
 	describe('concurrent pruning across processes', () => {

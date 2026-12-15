@@ -42,3 +42,16 @@ export type ByTimeInsightType = Exclude<TypeUnit, 'billable'>;
 export function isValidTypeNumber(value: number) {
 	return isValid(value, NumberToType);
 }
+
+/** Keep the historical per-run limit for both Insights writers. */
+export const MAX_RUNTIME_MS = 2 ** 31 - 1;
+
+/** Keep metadata and hourly values below the bind limit of both databases. */
+export const FOLD_ROWS_PER_STATEMENT = 1000;
+
+export type HourlyDelta = {
+	metaId: number;
+	periodStart: Date;
+	type: TypeUnit;
+	value: bigint;
+};

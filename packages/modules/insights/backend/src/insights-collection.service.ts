@@ -14,12 +14,10 @@ import { InsightsMetadata } from './insights-metadata.entity';
 import { InsightsRaw } from './insights-raw.entity';
 import { InsightsMetadataRepository } from './insights-metadata.repository';
 import { InsightsRawRepository } from './insights-raw.repository';
+import { MAX_RUNTIME_MS } from './insights-shared';
 import { InsightsConfig } from './insights.config';
 
 const MIN_RUNTIME = 0;
-
-// PostgreSQL INTEGER max (signed 32-bit)
-const MAX_RUNTIME = 2 ** 31 - 1;
 
 /**
  * `insights_raw.value` is stored as BIGINT in PostgreSQL. Non-integer JavaScript
@@ -149,10 +147,10 @@ export class InsightsCollectionService {
 		// run time event
 		if (ctx.runData.stoppedAt) {
 			const runtimeMs = ctx.runData.stoppedAt.getTime() - ctx.runData.startedAt.getTime();
-			if (runtimeMs < MIN_RUNTIME || runtimeMs > MAX_RUNTIME) {
+			if (runtimeMs < MIN_RUNTIME || runtimeMs > MAX_RUNTIME_MS) {
 				this.logger.warn(`Invalid runtime detected: ${runtimeMs}ms, clamping to safe range`);
 			}
-			const value = Math.min(Math.max(runtimeMs, MIN_RUNTIME), MAX_RUNTIME);
+			const value = Math.min(Math.max(runtimeMs, MIN_RUNTIME), MAX_RUNTIME_MS);
 			this.bufferedInsights.add({
 				...commonWorkflowData,
 				type: 'runtime_ms',

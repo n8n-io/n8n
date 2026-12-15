@@ -8,6 +8,7 @@ import {
 	parseListQuerySortBy,
 	sql,
 	SharedWorkflowRepository,
+	toDialectQuery,
 	TransactionRunner,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -25,8 +26,8 @@ import {
 } from './insights-by-period-query.helper';
 import { InsightsByPeriod } from './insights-by-period.entity';
 import { InsightsRaw } from './insights-raw.entity';
-import type { PeriodUnit, TypeUnitNumber, ByTimeInsightType } from './insights-shared';
-import { PeriodUnitToNumber, TypeToNumber } from './insights-shared';
+import type { HourlyDelta, PeriodUnit, TypeUnitNumber, ByTimeInsightType } from './insights-shared';
+import { FOLD_ROWS_PER_STATEMENT, PeriodUnitToNumber, TypeToNumber } from './insights-shared';
 
 const dbType = Container.get(GlobalConfig).database.type;
 const displayTypeName = {
@@ -148,6 +149,34 @@ export class InsightsByPeriodRepository {
 		this.table = new InsightsByPeriodTable(dataSource, transactionRunner);
 	}
 
+	/** Each key occurs once. Add to prior batches and any rows from raw compaction. */
+	async addHourlyDeltas(deltas: readonly HourlyDelta[], ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		const table = manager.connection.driver.escape(this.table.metadata.tableName);
+		const isPostgres = dbType === 'postgresdb';
+		const key = '"metaId", "type", "periodUnit", "periodStart"';
+		for (let start = 0; start < deltas.length; start += FOLD_ROWS_PER_STATEMENT) {
+			const batch = deltas.slice(start, start + FOLD_ROWS_PER_STATEMENT);
+			const params: Array<string | number | Date> = [];
+			const values = batch.map(({ metaId, type, periodStart, value }) => {
+				// SQLite compares timestamps as text. Match raw compaction, including milliseconds.
+				const hour = isPostgres
+					? periodStart
+					: periodStart.toISOString().replace('T', ' ').replace('Z', '');
+				const first = params.length + 1;
+				params.push(metaId, TypeToNumber[type], hour, value.toString());
+				return `($${first}, $${first + 1}, ${PeriodUnitToNumber.hour}, $${first + 2}, $${first + 3})`;
+			});
+			const query = toDialectQuery(
+				isPostgres,
+				`INSERT INTO ${table} (${key}, "value") VALUES ${values.join(', ')}
+				ON CONFLICT (${key}) DO UPDATE SET "value" = ${table}."value" + EXCLUDED."value"`,
+				params,
+			);
+			await manager.query(query.sql, query.params);
+		}
+	}
+
 	private escapeField(fieldName: string, manager: EntityManager) {
 		return manager.connection.driver.escape(fieldName);
 	}
@@ -258,8 +287,7 @@ export class InsightsByPeriodRepository {
 		}: { periodUnitToCompactFrom: PeriodUnit; compactionBatchSize: number; maxAgeInDays: number },
 		manager: EntityManager,
 	) {
-		// Build the query to gather period insights data for the batch
-		return manager
+		const batchQuery = manager
 			.createQueryBuilder(InsightsByPeriod, 'insightsByPeriod')
 			.select(
 				['id', 'metaId', 'type', 'periodStart', 'value'].map((fieldName) =>
@@ -274,6 +302,14 @@ export class InsightsByPeriodRepository {
 			)
 			.orderBy(this.escapeField('periodStart', manager), 'ASC')
 			.limit(compactionBatchSize);
+
+		// Lock each hour until we delete it to prevent loss of late increments.
+		// Leave hours that another writer has locked for the next batch.
+		if (dbType === 'postgresdb' && periodUnitToCompactFrom === 'hour') {
+			batchQuery.setLock('pessimistic_write').setOnLocked('skip_locked');
+		}
+
+		return batchQuery;
 	}
 
 	private getAggregationQuery(periodUnit: PeriodUnit, manager: EntityManager) {
@@ -292,6 +328,14 @@ export class InsightsByPeriodRepository {
 			.groupBy(this.escapeField('metaId', manager))
 			.addGroupBy(this.escapeField('type', manager))
 			.addGroupBy(periodStartExpr);
+
+		// After cutover, residual raw rows can update the same hours as the fold. Lock keys in fold order.
+		if (dbType === 'postgresdb' && periodUnit === 'hour') {
+			aggregationQuery
+				.orderBy(this.escapeField('metaId', manager))
+				.addOrderBy(this.escapeField('type', manager))
+				.addOrderBy(periodStartExpr);
+		}
 
 		return aggregationQuery;
 	}
@@ -425,19 +469,18 @@ export class InsightsByPeriodRepository {
 			// Database-specific duplicate key logic
 			const deduplicateQuery = sql`
 				ON CONFLICT(${targetColumnNamesStr})
-				DO UPDATE SET value = ${targetTableName}.value + excluded.value
-				RETURNING *`;
+				DO UPDATE SET value = ${targetTableName}.value + excluded.value`;
 
 			const upsertEvents = sql`
 				${insertQueryBase}
 				${deduplicateQuery}
 			`;
 
-			// Delete the processed rows
-			const deleteBatch = sql`
-				DELETE FROM ${sourceTableName}
-				WHERE id IN (SELECT id FROM rows_to_compact);
-			`;
+			// Postgres can scan the primary index once for the batch instead of once per locked row.
+			const deleteBatch =
+				dbType === 'postgresdb'
+					? sql`DELETE FROM ${sourceTableName} WHERE id = ANY(ARRAY(SELECT id FROM rows_to_compact));`
+					: sql`DELETE FROM ${sourceTableName} WHERE id IN (SELECT id FROM rows_to_compact);`;
 
 			// Clean up
 			const dropTemporaryTable = sql`
@@ -448,7 +491,7 @@ export class InsightsByPeriodRepository {
 			const result = await this.dbLockService.withLock(DbLock.INSIGHTS_COMPACTION, async (trx) => {
 				await trx.query(getBatchAndStoreInTemporaryTable);
 
-				await trx.query<Array<{ type: unknown; value: number }>>(upsertEvents);
+				await trx.query(upsertEvents);
 
 				const rowsInBatch = await trx.query<[{ rowsInBatch: number | string }]>(countBatch);
 
