@@ -570,6 +570,8 @@ describe('httpRequest', () => {
 			['http://example.com', 'https://example.com:8443', undefined],
 			['https://example.com', 'https://sub.example.com', undefined],
 			['https://example.com', 'https://sub.example.com', false],
+			['http://example.com', 'https://example.com', undefined],
+			['http://example.com', 'https://example.com', false],
 		])(
 			'should not forward credential headers on a redirect from %s to %s when sendCredentialsOnCrossOriginRedirect is %s',
 			async (fromOrigin, toOrigin, sendCredentialsOnCrossOriginRedirect) => {
@@ -595,32 +597,6 @@ describe('httpRequest', () => {
 				expect(response.authorization).toBeUndefined();
 				expect(response.cookie).toBeUndefined();
 				expect(response['x-other-header']).toBe('otherHeaderContent');
-			},
-		);
-
-		test.each([[undefined], [false]])(
-			'should forward credential headers on a redirect from http to https on the same host when sendCredentialsOnCrossOriginRedirect is %s',
-			async (sendCredentialsOnCrossOriginRedirect) => {
-				nock('http://example.com')
-					.get('/redirect')
-					.reply(301, '', { Location: 'https://example.com/test' });
-				nock('https://example.com')
-					.get('/test')
-					.reply(200, function () {
-						return this.req.headers;
-					});
-
-				const response = (await httpRequest({
-					url: 'http://example.com/redirect',
-					headers: {
-						authorization: 'Bearer secret',
-						Cookie: 'session=secret',
-					},
-					sendCredentialsOnCrossOriginRedirect,
-				})) as Record<string, string | undefined>;
-
-				expect(response.authorization).toBe('Bearer secret');
-				expect(response.cookie).toBe('session=secret');
 			},
 		);
 
