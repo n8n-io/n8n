@@ -1467,6 +1467,7 @@ export class McpAgentToolsService {
 				name: task.name,
 				objective: task.objective,
 				cronExpression: task.cronExpression,
+				...(task.runAt && { runAt: task.runAt }),
 				timezone: task.timezone,
 				enabled: enabledTasks.get(id) ?? false,
 			})),

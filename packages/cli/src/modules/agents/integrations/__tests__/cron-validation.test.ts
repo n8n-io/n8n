@@ -13,6 +13,8 @@ describe('isValidCronExpression', () => {
 		['an impossible date', '0 9 30 2 *'],
 		['a malformed expression', 'not a cron'],
 		['an empty string', ''],
+		['a null expression', null],
+		['an omitted expression', undefined],
 	])('rejects %s', (_name, expression) => {
 		expect(isValidCronExpression(expression)).toBe(false);
 	});

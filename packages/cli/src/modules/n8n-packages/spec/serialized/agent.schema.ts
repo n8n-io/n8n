@@ -38,7 +38,7 @@ export const serializedAgentToolSchema = z
 	.strict();
 
 export const serializedAgentTaskSchema = agentTaskSchema
-	.extend({
+	.safeExtend({
 		timezone: agentTaskSchema.shape.timezone.prefault(null),
 	})
 	.strict();

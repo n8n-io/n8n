@@ -342,7 +342,7 @@ const updateTaskFieldsSchema = z
 		objective: agentTaskSchema.shape.objective
 			.optional()
 			.describe('Complete replacement objective'),
-		cronExpression: agentTaskSchema.shape.cronExpression.optional(),
+		cronExpression: agentTaskSchema.shape.cronExpression.unwrap().unwrap().optional(),
 		timezone: agentTaskSchema.shape.timezone.describe('Pass null for the instance timezone'),
 	})
 	.strict()
@@ -1489,7 +1489,7 @@ export class AgentsBuilderToolsService {
 							z.object({
 								name: agentTaskSchema.shape.name,
 								objective: agentTaskSchema.shape.objective.describe('Objective in the template'),
-								cronExpression: agentTaskSchema.shape.cronExpression,
+								cronExpression: agentTaskSchema.shape.cronExpression.unwrap().unwrap(),
 								timezone: agentTaskSchema.shape.timezone.describe(
 									'Set when the user names a timezone or location',
 								),

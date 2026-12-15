@@ -19,6 +19,7 @@ import type { AgentSkillsService } from '../agent-skills.service';
 import { AgentDefinitionService } from '../agent-definition.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { AgentValidationService } from '../agent-validation.service';
+import type { AgentTask } from '../entities/agent-task.entity';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { WebhookIntegration } from '../integrations/platforms/webhook/webhook-integration';
@@ -1895,6 +1896,36 @@ describe('AgentValidationService — structured issues', () => {
 				).resolves.toEqual([]);
 			},
 		);
+	});
+
+	it('accepts a past one-time task but rejects invalid or ambiguous schedules', async () => {
+		const { service, agentRepository, agentTaskRepository } = makeService();
+		const runAt = '2024-02-29T09:00:00Z';
+		const tasks = [
+			{ id: 'past', runAt, cronExpression: null },
+			{ id: 'both', runAt, cronExpression: '0 9 * * *' },
+			{ id: 'neither', runAt: null, cronExpression: null },
+			{ id: 'invalid', runAt: '2025-02-29T09:00:00Z', cronExpression: null },
+		];
+		agentTaskRepository.findByAgentId.mockResolvedValue(
+			tasks.map((task) =>
+				mock<AgentTask>({ ...task, name: 'Review', objective: 'Check the report', timezone: null }),
+			),
+		);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				tasks: tasks.map(({ id }) => ({ type: 'task', id, enabled: true })),
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(result.issues.map(({ path }) => path)).toEqual(['tasks.1', 'tasks.2', 'tasks.3']);
 	});
 
 	it('flags an enabled task with an invalid schedule while keeping its body available, but ignores the same invalid body on a disabled task', async () => {
