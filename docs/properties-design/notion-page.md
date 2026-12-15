@@ -24,6 +24,8 @@ erDiagram
   property_definition ||--o{ property_option : has
   property_definition ||--o{ workflow_property_value : has
   property_definition ||--o{ agent_property_value : has
+  property_option ||--o{ workflow_property_value : fills
+  property_option ||--o{ agent_property_value : fills
   property_definition {
     string id PK
     string key UK
@@ -60,7 +62,7 @@ erDiagram
 - **Storage:** workflows and Agents each have a value table with one typed column for each value kind: `optionId` and `userId`. The definition `type` selects the column, and a check constraint permits exactly one filled column in each row. Each typed column has a real foreign key. An option rename updates one row.
 - **Keys:** `property_definition.key` is lowercase, unique and immutable. A deleted key is free for reuse. `property_option.labelKey` enforces case-insensitive uniqueness.
 - **Cardinality:** each row holds one value. v1 limits `user` to one member in the service, so multi-user needs zero migration.
-- **Deletes:** each foreign key uses `ON DELETE CASCADE`. A definition delete removes its options and its values. An option delete removes its values. Each user deletion clears the values of that user (open decision 3).
+- **Deletes:** each foreign key uses `ON DELETE CASCADE`. A definition delete removes its options and its values. An option delete removes its values. Each user deletion clears the values of that user (open decision 3e).
 - **Single-value replace:** no index limits single-value rows. The service deletes the old row and inserts the new row in one transaction. Part 2 gives the lock.
 - **Folders:** folders hold zero values, and the UI hides them during a property filter.
 
@@ -74,10 +76,11 @@ erDiagram
 |`POST /properties`|`property:create`|yes|no|yes, no|
 |`PATCH /properties/:id` (edit)|`property:update`|yes|no|yes, no|
 |`DELETE /properties/:id` (hard delete)|`property:delete`|yes|no|yes, no|
+|`DELETE /properties/:id/options/:optionId` (hard delete)|`property:delete`|yes|no|yes, no|
 |Write values or create option|`workflow:update` or `agent:update`|resource|resource|resource|
 
-- **Option creation:** one service method creates each inline option, so a future option-create permission gets one place. Admins edit and delete options through `PATCH /properties/:id`.
-- **Hard delete:** a delete of a definition or an option is permanent, and no restore exists. Any editor can create a deleted option again with the same label. A deleted option can leave a required property empty, and the resource then shows "missing required".
+- **Option creation:** one service method creates each inline option, so a future option-create permission gets one place. Admins edit options through `PATCH /properties/:id`, and an omitted option stays. An option delete has its own route.
+- **Hard delete:** a delete of a definition or an option is permanent, and no restore exists. Any user with `workflow:update` or `agent:update` can create a deleted option again with the same label. A deleted option can leave a required property empty, and the resource then shows "missing required".
 - **Validation:** a write to an unknown key, or to a key with the wrong `appliesTo`, returns HTTP 400. Part 2 has the list.
 - **Required rule:** the API rejects empty required properties when a request includes `properties` (open decision 7). Requests without `properties` skip required checks. Resources with empty required properties show "missing required".
 - **Versions:** values sit outside workflow versions. A properties-only write keeps `versionId` and stays outside the optimistic-lock checksum, and publish and rollback leave values intact.
@@ -88,7 +91,7 @@ Packages carry workflows and Agents, with the values inside each file. Definitio
 
 **Import rules (both identity options):**
 1. Apply definitions and options before resources, for applied (non-skipped) resources only.
-2. Imports only add options and never delete a target option. Thus an import can restore a definition or an option that an admin deleted.
+2. Imports only add options and never delete a target option. Thus an import can create a deleted definition or option again. Rule 3 applies to the definition. The values of other resources stay deleted.
 3. Missing definitions need `property:create`. A member import drops values for missing definitions and lists them.
 4. When an email matches zero users, the import drops that user value and lists it. A dropped value never clears a target value. When the import drops every value of a key, that key stays intact (open decision 8). Every import skips required checks and finishes.
 5. An update of an existing resource replaces each key present in `properties`. Omitted keys stay intact. A replace for each key keeps the values of a target-only definition.
@@ -129,12 +132,12 @@ The product lead decides each item.
 |---|---|---|
 |1|Identity across instances|Option B (natural keys) is recommended|
 |2|Module location|Option B (workspace module) is recommended|
-|3|Proposed simplifications|Each one is deferred until confirmed|
+|3|Proposed simplifications|3a, 3b, 3d and 3e are deferred until confirmed|
 |3a|Option-list lock|Omit it in v1. A later option-create permission covers it|
 |3b|Tags in the properties API|Keep Tags outside it, to avoid a second write path|
-|3c|Hard delete|Decided: definitions and options use hard delete, and `archivedAt` is removed|
+|3c|Hard delete|Decided: definitions and options use hard delete. The tables have no archive column|
 |3d|`appliesTo`|Drop it, so every definition applies to workflows and Agents|
-|3e|User values on member deletion|Move them to a personal transfer owner. Clear them on team transfer|
+|3e|User values on user deletion|Move them to a personal transfer owner. Clear them on team transfer|
 |4|Tag-family conversion (`tier:1` tags)|Leave out of v1. A public API script can run it|
 |5|Tag filters and property limit|Keep name-based tag filters in the public API and the 50-property limit|
 |6|MCP and Instance AI tag case behaviour|Address separately with the `PATCH` partial map and case-insensitive match|
@@ -154,7 +157,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |Migrations|`packages/@n8n/db/src/migrations/` (`common/`, `postgresdb/`, `sqlite/`). Use the `n8n:db-migrations` skill|
 |Module load|Add a thunk to `packagedModules` (`packages/cli/src/modules/modules.manifest.ts:8`; `data-table` is at `:9`)|
 |Entities, migrations, `buildPropertyValueSubquery()`|`@n8n/db`. `AgentPropertyValue` keeps `agentId` as a plain column, like `AgentTagMapping` (`packages/@n8n/db/src/entities/agent-tag-mapping.ts:6`)|
-|Value tables|`workflow_property_value` and `agent_property_value` reference their resource like `workflows_tags` and `agents_tags`. `workflowId` references `workflow_entity(id)`. `agentId` references `agents(id)`. `optionId` references `property_option(id)`. `userId` is a `uuid` column that references `user(id)`, like `project_relation` (`packages/@n8n/db/src/migrations/common/1714133768519-CreateProject.ts:56`, `:66-70`). Each row has a surrogate `id` primary key, because a primary key rejects a nullable column. Add the check with `withCheck` (`packages/@n8n/db/src/migrations/dsl/table.ts:91`). The precedent is `packages/@n8n/db/src/migrations/common/1794906454000-CreateLeaseTables.ts:33`|
+|Value tables|`workflow_property_value` and `agent_property_value` reference their resource like `workflows_tags` and `agents_tags`. `workflowId` references `workflow_entity(id)`. `agentId` references `agents(id)`. `optionId` references `property_option(id)`. `userId` is a `uuid` column that references `user(id)`, like `project_relation` (`packages/@n8n/db/src/migrations/common/1714133768519-CreateProject.ts:56`, `:66-70`). Each row has a surrogate `id` primary key, because Postgres rejects a nullable column in a primary key. Add the check with `withCheck` (`packages/@n8n/db/src/migrations/dsl/table.ts:91`). The precedent is `packages/@n8n/db/src/migrations/common/1794906454000-CreateLeaseTables.ts:33`|
 |Type registry metadata|`@n8n/api-types`; the frontend imports it from there|
 |Scopes|`@n8n/permissions` (see Scope registration)|
 |Telemetry events|`@n8n/telemetry` (see Telemetry registration)|
@@ -167,7 +170,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |`.n8np` packages|`cli` calls the module|`n8n-packages/entities/data-table/data-table-importer.ts:6-11`|
 |Public API|`cli` controller calls the module|`packages/cli/src/public-api/v1/controllers/data-tables.public.controller.ts:61`|
 |Telemetry|`cli` imports the event map type of the module|`packages/cli/src/events/maps/relay.event-map.ts:2`|
-|Member deletion|Only for the transfer of open decision 3. The module registers a handler in `OwnershipTransferHandlerRegistry` (`@n8n/backend-services`)|`packages/modules/data-table/backend/src/data-table.module.ts:19-24` registers `transferAll`. `packages/cli/src/modules/agents/register-user-deletion-handler.ts:20-29` registers `deleteAllForUser`|
+|User deletion|v1 registers zero handler. Only the transfer of open decision 3e needs a handler. The module then registers it in `OwnershipTransferHandlerRegistry` (`@n8n/backend-services`)|`packages/modules/data-table/backend/src/data-table.module.ts:19-24` registers `transferAll`. `packages/cli/src/modules/agents/register-user-deletion-handler.ts:20-29` registers `deleteAllForUser`|
 |Admin settings page|The module descriptor mounts it (`settingsPages`)|`packages/modules/mcp-servers/frontend/src/mcp-servers.module.ts:119`|
 |Picker and filter components|`editor-ui` imports the module components|`packages/frontend/editor-ui/src/app/views/WorkflowsView.vue:61` imports `InsightsSummary`|
 
@@ -186,7 +189,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |Workflow list filter|`WorkflowRepository.applyFilters` (`packages/@n8n/db/src/repositories/workflow.repository.ts:1764`)|Covers `getManyQuery` (`:1740`), `getManyQueryWithSharingSubquery` (`:1543`), the two UNION builders (`:982`, `:1346`) and the public API (`workflow-finder.service.ts:498-509`)|
 |Agent list filter|`AgentRepository.applyFilters` (`packages/cli/src/modules/agents/repositories/agent.repository.ts:496`)|The tag filter at `:518` is the precedent|
 |Folders|`FolderRepository.getManyQuery` (`packages/@n8n/db/src/repositories/folder.repository.ts:153`)|The query ignores `properties`. The folder fetch condition of the UI is at `WorkflowsView.vue:948-951` (see Important aspects, data model, folders)|
-|Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`). The caller is `packages/cli/src/services/user.service.ts:814`. The route is `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. v1 needs zero handler, because the `userId` foreign key clears the values. The transfer of open decision 3 goes through `deleteAllForUser`|
+|User deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`). The caller is `packages/cli/src/services/user.service.ts:814`. The route is `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. v1 needs zero handler, because the `userId` foreign key clears the values. The transfer of open decision 3e goes through `deleteAllForUser`|
 |CLI resets|`user-management:reset` (`packages/cli/src/commands/user-management/reset.ts:38`), `ldap:reset` (`packages/cli/src/commands/ldap/reset.ts:126`)|Both commands delete user rows, so the `userId` foreign key clears their values (see Important aspects, data model, deletes)|
 
 ### Idioms to copy
@@ -224,20 +227,21 @@ type PropertyTypeSpec = {
 - `owner` is a standard `user` property (`?properties[owner]=<userId>`).
 - `valueKind` names the value column that a type fills.
 - After v1, free text adds a `text` column (length cap, access-scoped values).
-- After v1, number and date add a typed column, an index, a registry entry and a picker. They need a typed column because string ranges compare text.
+- After v1, number and date add a typed column, an index, a registry entry and a picker. They need a typed column because string ranges compare text. Each new typed column also changes the check constraint.
 
 ### Indexes
 
-Each value table has a surrogate primary key and three indexes.
+Each value table has a surrogate primary key and four indexes.
 
 |Table|Index|Purpose|
 |---|---|---|
 |Value tables|Unique `(definitionId, optionId, <resourceId>)`|Filter and duplicates for option values|
 |Value tables|Unique `(definitionId, userId, <resourceId>)`|Filter and duplicates for user values|
+|Value tables|`(optionId)`|Cascade of an option delete and of a definition delete|
 |Value tables|`(<resourceId>)`|Resource load|
 |`property_option`|Unique `(definitionId, labelKey)`|Unique labels|
 
-Postgres and SQLite treat `NULL` values as distinct in a unique index. Thus a user row never collides in the option index. The `userId` cascade scans the value table, because `userId` is the second column of its index. Add a `(userId)` index if user deletion becomes slow. An option delete has the same limit, because `optionId` is the second column of its index. The service deletes the value rows by `definitionId` and `optionId` first, and that query uses the unique index.
+Postgres and SQLite treat `NULL` values as distinct in a unique index. Thus a user row never collides in the option index. The `userId` cascade scans the value table, because `userId` is the second column of its index. Add a `(userId)` index if user deletion becomes slow. A definition delete removes each option. Each option delete runs the `optionId` cascade on both value tables, and the `(optionId)` index serves it.
 
 ### Read, write and list filter
 
@@ -275,6 +279,7 @@ The API rejects these values. The required rule is in Important aspects, API and
 
 - An unknown key, or a key with the wrong `appliesTo`.
 - An unknown option id.
+- An option that an admin deletes during the request. The foreign key rejects the insert, and the repository returns a typed error.
 - A user who is a non-member, or more than one member.
 
 ### Workflow versions
