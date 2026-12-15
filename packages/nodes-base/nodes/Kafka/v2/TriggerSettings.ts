@@ -3,7 +3,12 @@ import type { ITriggerFunctions, Logger } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
 import { DEFAULT_EXECUTION_TIMEOUT_SECONDS } from './consumer';
-import type { DataEmitterOptions, KafkaMessageParserOptions, ResolveOffsetMode } from './consumer';
+import type {
+	DataEmitterOptions,
+	DeduplicationScope,
+	KafkaMessageParserOptions,
+	ResolveOffsetMode,
+} from './consumer';
 import type { KafkaConsumerOptions } from './transport';
 
 /** v1.3's `options` collection. Every field is optional: a `collection` node
@@ -43,6 +48,10 @@ export interface KafkaTriggerSettings {
 	batchSize?: number;
 	partitionsConsumedConcurrently?: number;
 	errorRetryDelay?: number;
+}
+
+export function isDeduplicatingVersion(typeVersion: number): boolean {
+	return typeVersion >= 2.1;
 }
 
 /** v1's defaults for the consumer settings, from `createConsumerConfig`. v2 is
@@ -163,6 +172,12 @@ export function getSettings(this: ITriggerFunctions): KafkaTriggerSettings {
 
 	const configuredGroupId = this.getNodeParameter('groupId') as string;
 
+	const workflowId = this.getWorkflow().id;
+	const deduplication: DeduplicationScope | undefined =
+		!isManualRun && workflowId && isDeduplicatingVersion(this.getNode().typeVersion)
+			? { workflowId, nodeId: this.getNode().id, groupId: configuredGroupId }
+			: undefined;
+
 	return {
 		topic: this.getNodeParameter('topic') as string,
 		isManualRun,
@@ -182,6 +197,7 @@ export function getSettings(this: ITriggerFunctions): KafkaTriggerSettings {
 			resolveOffsetMode,
 			this.getNodeParameter('allowedStatuses', []) as string[],
 			executionTimeout,
+			deduplication,
 		),
 		parser: options,
 		batchSize: options.batchSize,
@@ -363,17 +379,20 @@ export function toConsumerOptions(
  * @param resolveOffsetMode - Already resolved, including the manual-mode override
  * @param allowedStatuses - Only meaningful when the mode is `onStatus`
  * @param executionTimeoutSeconds - `getWorkflowSettings().executionTimeout`, raw
+ * @param deduplication - Set only when emits should carry a deduplication key
  */
 export function toEmitterOptions(
 	options: KafkaTriggerV2Options,
 	resolveOffsetMode: ResolveOffsetMode,
 	allowedStatuses: string[],
 	executionTimeoutSeconds: number | undefined,
+	deduplication?: DeduplicationScope,
 ): DataEmitterOptions {
 	return {
 		resolveOffsetMode,
 		allowedStatuses,
 		executionTimeoutSeconds,
 		errorRetryDelay: options.errorRetryDelay,
+		...(deduplication && { deduplication }),
 	};
 }

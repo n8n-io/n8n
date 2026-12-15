@@ -11,7 +11,7 @@ export class KafkaTrigger extends VersionedNodeType {
 			name: 'kafkaTrigger',
 			icon: { light: 'file:kafka.svg', dark: 'file:kafka.dark.svg' },
 			group: ['trigger'],
-			defaultVersion: 2,
+			defaultVersion: 2.1,
 			description: 'Consume messages from a Kafka topic',
 		};
 
@@ -21,6 +21,7 @@ export class KafkaTrigger extends VersionedNodeType {
 			1.2: new KafkaTriggerV1(baseDescription),
 			1.3: new KafkaTriggerV1(baseDescription),
 			2: new KafkaTriggerV2(baseDescription),
+			2.1: new KafkaTriggerV2(baseDescription),
 		};
 
 		super(nodeVersions, baseDescription);
