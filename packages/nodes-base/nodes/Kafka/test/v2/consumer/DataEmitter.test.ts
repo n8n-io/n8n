@@ -368,6 +368,26 @@ describe('createDataEmitter', () => {
 			},
 		);
 
+		it('holds back after an error run on onSuccess', async () => {
+			const { pending, deferred } = await emitWithKey(deduplicating());
+			deferred.resolve(run('error'));
+
+			expect(await pending).toStrictEqual({ mayAdvance: false });
+		});
+
+		it('holds back and logs at debug when the run fails after the trigger closes', async () => {
+			const controller = new AbortController();
+			const { pending } = await emitWithKey(deduplicating(), controller.signal);
+			controller.abort();
+			(emitSpy.mock.calls[0][2] as { reject: (error: Error) => void }).reject(
+				new Error('Execution cancelled'),
+			);
+
+			expect(await pending).toStrictEqual({ mayAdvance: false });
+			expect(logger.debug).toHaveBeenCalled();
+			expect(logger.error).not.toHaveBeenCalled();
+		});
+
 		describe('window', () => {
 			it.each([
 				[120, 120],
