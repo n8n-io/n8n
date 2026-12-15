@@ -56,9 +56,16 @@ export const state = {
 let authenticatedFeaturesInitialized = false;
 let listensToDataWorker = false;
 
-// Sends the data worker its context on each login, since logout replaces the browser ID. Then
-// passes other tabs' node types changes to the store, once per page.
-async function initializeDataWorker() {
+// Sends the data worker its context on each login, since logout replaces the browser ID, or once in
+// preview mode, which has no login. The node types load waits for it, and shows its error if it fails.
+function initializeDataWorker() {
+	if (!isDataWorkerEnabled()) return;
+	connectDataWorker().catch((error: unknown) => {
+		console.error('Failed to connect the data worker', error);
+	});
+}
+
+async function connectDataWorker() {
 	const rootStore = useRootStore();
 	const worker = await import('@/app/workers');
 	await worker.initialize({
@@ -157,6 +164,8 @@ export async function initializeCore() {
 
 	if (!settingsStore.isPreviewMode) {
 		await usersStore.initialize();
+	} else {
+		initializeDataWorker();
 	}
 
 	// Expressions evaluate as soon as workflow data is displayed, so the engine must
@@ -295,12 +304,7 @@ export async function initializeAuthenticatedFeatures(
 		void versionsStore.checkForNewVersions();
 	}
 
-	// The node types load waits for this connection, and shows its error if it fails.
-	if (isDataWorkerEnabled()) {
-		initializeDataWorker().catch((error: unknown) => {
-			console.error('Failed to connect the data worker', error);
-		});
-	}
+	initializeDataWorker();
 
 	// Start to load the node and credential types, but do not wait for them. The pages that need
 	// the types wait for the same load through the stores, so no route waits for them by default.

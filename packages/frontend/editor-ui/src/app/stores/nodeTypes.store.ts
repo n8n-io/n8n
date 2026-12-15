@@ -348,14 +348,12 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		mergeNodeTypes(newNodeTypes);
 	};
 
-	// With the data worker, the cache holds only what the worker returned, and the `ETag` of the
-	// `types/nodes.json` it came from.
+	// With the data worker, the cache holds only what the worker returned, and its `ETag`.
 	let cachedEtag: string | null = null;
 	let lastRead = 0;
 	let lastAppliedRead = 0;
 
-	// Replaces the cache, so a type that the worker no longer has leaves it. A read that ends after
-	// a newer read is dropped.
+	// Replaces the cache, so removed types leave it. A read that ends after a newer one is dropped.
 	const readNodeTypesFromDataWorker = async (worker: typeof DataWorker) => {
 		const read = ++lastRead;
 		const snapshot = await worker.getAllNodeTypes();

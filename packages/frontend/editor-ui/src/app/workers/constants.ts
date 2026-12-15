@@ -18,7 +18,7 @@ const BUILD_SCOPE_SEPARATOR = '@';
 /**
  * The encoded path of the main-thread module that starts the workers. It changes with each build
  * that changes a worker, and with the base path. Worker names, locks and the OPFS directory carry
- * it, so two builds or instances never share a coordinator or a database.
+ * it, so two builds, or two base paths of one origin, never share a coordinator or a database.
  */
 export function buildScopeOf(moduleUrl: string): string {
 	return encodeURIComponent(new URL(moduleUrl).pathname);

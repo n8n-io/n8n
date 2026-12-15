@@ -164,8 +164,7 @@ async function call<T>(
 	try {
 		return await withTimeout(callOnce(operation), CALL_TIMEOUT, callTimeoutError);
 	} catch (error) {
-		// A registration that failed, or that a stopped coordinator never answers, leaves the
-		// connection unusable, so the next call starts a new one.
+		// A failed or unanswered registration leaves the connection unusable: the next call starts anew.
 		if (connection && !connection.isRegistered) {
 			connection.close();
 			connection = null;

@@ -602,6 +602,25 @@ describe('Init', () => {
 				expect(dataWorker.moduleLoaded).not.toHaveBeenCalled();
 				expect(dataWorker.initialize).not.toHaveBeenCalled();
 			});
+
+			it.each([
+				[true, 1],
+				[false, 0],
+			])(
+				'connects the data worker in core init when preview mode is %s',
+				async (isPreviewMode, connections) => {
+					usersStore.currentUser = null;
+					settingsStore.isPreviewMode = isPreviewMode;
+					vi.resetModules();
+					const { initializeCore } = await import('@/app/init');
+
+					await initializeCore();
+					await flushPromises();
+					settingsStore.isPreviewMode = false;
+
+					expect(dataWorker.initialize).toHaveBeenCalledTimes(connections);
+				},
+			);
 		});
 
 		it('starts to load credential types but does not wait for them', async () => {
