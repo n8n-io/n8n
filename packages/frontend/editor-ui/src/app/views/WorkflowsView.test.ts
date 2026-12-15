@@ -168,6 +168,7 @@ describe('WorkflowsView', () => {
 
 		it('with the archived hint when all workflows are archived', async () => {
 			foldersStore.totalWorkflowCount = 3;
+			foldersStore.workflowsCountLoaded = true;
 			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(3);
 
 			const { getByTestId } = renderComponent({ pinia });
@@ -609,6 +610,7 @@ describe('WorkflowsView', () => {
 
 		it('should show archived only hint', async () => {
 			foldersStore.totalWorkflowCount = 1;
+			foldersStore.workflowsCountLoaded = true;
 			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 			const { getByTestId } = renderComponent({ pinia });
 			await waitAllPromises();

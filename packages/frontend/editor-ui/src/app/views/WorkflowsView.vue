@@ -622,6 +622,7 @@ const hasFilters = computed(() => {
 const showArchivedOnlyHint = computed(() => {
 	return (
 		!loading.value &&
+		foldersStore.workflowsCountLoaded &&
 		workflowsAndFolders.value.length === 0 &&
 		!hasFilters.value &&
 		!filters.value.showArchived &&
