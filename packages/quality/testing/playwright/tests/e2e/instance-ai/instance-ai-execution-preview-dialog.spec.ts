@@ -1,9 +1,14 @@
 import { nanoid } from 'nanoid';
 
 import { test, expect, instanceAiTestConfig, SKIP_PROXY_SETUP_ANNOTATION } from './fixtures';
-import { seededExecutionWorkflow } from './workflow-execution-helpers';
+import { EXECUTION_SET_NODE_NAME, seededExecutionWorkflow } from './workflow-execution-helpers';
 
 test.use(instanceAiTestConfig);
+
+function previewWorkflow(name: string) {
+	const { id: _, ...workflow } = seededExecutionWorkflow();
+	return { ...workflow, name: `${name} ${nanoid()}` };
+}
 
 test.describe(
 	'Instance AI execution preview dialog',
@@ -16,30 +21,27 @@ test.describe(
 			// The workflow deep link opens the artifact without a model call.
 			{ annotation: [{ type: SKIP_PROXY_SETUP_ANNOTATION }] },
 			async ({ n8n, api }) => {
-				const setNodeName = 'preview set';
-				const workflow = await api.workflows.createWorkflow(
-					seededExecutionWorkflow(`Execution preview ${nanoid()}`, setNodeName),
-				);
+				const workflow = await api.workflows.createWorkflow(previewWorkflow('Execution preview'));
 
 				await n8n.navigate.toInstanceAi();
 				await n8n.page.goto(`/assistant/new?workflowId=${workflow.id}`);
-				await n8n.instanceAi.waitForPreviewCanvasNode(setNodeName, 30_000);
+				await n8n.instanceAi.waitForPreviewCanvasNode(EXECUTION_SET_NODE_NAME, 30_000);
 
 				await n8n.instanceAi.runPreviewWorkflow();
-				await expect(n8n.instanceAi.getPreviewNodeSuccessIndicator(setNodeName)).toBeVisible({
-					timeout: 30_000,
-				});
+				await expect(
+					n8n.instanceAi.getPreviewNodeSuccessIndicator(EXECUTION_SET_NODE_NAME),
+				).toBeVisible({ timeout: 30_000 });
 
 				// The executions menu shows once it loads a workflow with executions.
 				await n8n.page.reload();
-				await n8n.instanceAi.waitForPreviewCanvasNode(setNodeName, 30_000);
+				await n8n.instanceAi.waitForPreviewCanvasNode(EXECUTION_SET_NODE_NAME, 30_000);
 				await n8n.instanceAi.getExecutionsMenuButton().click();
 				await n8n.instanceAi.getExecutionsMenuItems().first().click();
 
 				const { executionPreviewDialog } = n8n.instanceAi;
 				const dialog = executionPreviewDialog.container;
 				await expect(dialog).toBeVisible();
-				const dialogNode = executionPreviewDialog.getNodeByName(setNodeName);
+				const dialogNode = executionPreviewDialog.getNodeByName(EXECUTION_SET_NODE_NAME);
 				await expect(dialogNode).toBeVisible();
 
 				await dialogNode.dblclick();
@@ -70,22 +72,21 @@ test.describe(
 			'canvas shortcuts in the dialog do not change the canvas behind it',
 			{ annotation: [{ type: SKIP_PROXY_SETUP_ANNOTATION }] },
 			async ({ n8n, api }) => {
-				const setNodeName = 'preview set';
 				const workflow = await api.workflows.createWorkflow(
-					seededExecutionWorkflow(`Execution preview shortcuts ${nanoid()}`, setNodeName),
+					previewWorkflow('Execution preview shortcuts'),
 				);
 
 				await n8n.navigate.toInstanceAi();
 				await n8n.page.goto(`/assistant/new?workflowId=${workflow.id}`);
-				await n8n.instanceAi.waitForPreviewCanvasNode(setNodeName, 30_000);
+				await n8n.instanceAi.waitForPreviewCanvasNode(EXECUTION_SET_NODE_NAME, 30_000);
 
 				await n8n.instanceAi.runPreviewWorkflow();
-				await expect(n8n.instanceAi.getPreviewNodeSuccessIndicator(setNodeName)).toBeVisible({
-					timeout: 30_000,
-				});
+				await expect(
+					n8n.instanceAi.getPreviewNodeSuccessIndicator(EXECUTION_SET_NODE_NAME),
+				).toBeVisible({ timeout: 30_000 });
 
 				await n8n.page.reload();
-				await n8n.instanceAi.waitForPreviewCanvasNode(setNodeName, 30_000);
+				await n8n.instanceAi.waitForPreviewCanvasNode(EXECUTION_SET_NODE_NAME, 30_000);
 				const canvasNodesBehind = n8n.instanceAi.getPreviewCanvasNodes();
 				const nodeCountBefore = await canvasNodesBehind.count();
 				expect(nodeCountBefore).toBeGreaterThan(0);
@@ -98,7 +99,7 @@ test.describe(
 				const { executionPreviewDialog } = n8n.instanceAi;
 				const dialog = executionPreviewDialog.container;
 				await expect(dialog).toBeVisible();
-				await executionPreviewDialog.getNodeByName(setNodeName).dblclick();
+				await executionPreviewDialog.getNodeByName(EXECUTION_SET_NODE_NAME).dblclick();
 				await expect(n8n.ndv.container).toBeVisible();
 				await n8n.ndv.outputPanel.getDataContainer().click();
 

@@ -3112,9 +3112,11 @@ export function useCanvasOperations() {
 		nodeHelpers.credentialsUpdated.value = false;
 	}
 
-	async function initializeWorkspace(data: IWorkflowDb) {
-		const { workflowDocumentStore: initializedDocumentStore } =
-			await workflowHelpers.initState(data);
+	async function initializeWorkspace(data: IWorkflowDb, isSaved?: boolean) {
+		const { workflowDocumentStore: initializedDocumentStore } = await workflowHelpers.initState(
+			data,
+			isSaved,
+		);
 
 		const { nodes, connections } = normalizeWorkflowData(data);
 
