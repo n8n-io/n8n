@@ -251,11 +251,13 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			const enforceCredentialUsabilityRedaction = inaccessibleCredentialIds.length > 0;
 			// The user an end-user credential execution ran as, and the owner of a
 			// personal workflow, saw this data before the deletion: it stays visible.
+			// A user who can reveal it sees it directly when no redaction policy applies.
 			const enforceDeletedCredentialRedaction =
 				!enforceCredentialUsabilityRedaction &&
 				credentialCheck.deleted.has(execution) &&
 				!isOwnDynCreds &&
-				!deletedCredentialAccess.ownsData(execution);
+				!deletedCredentialAccess.ownsData(execution) &&
+				!(policyAllowsReveal && deletedCredentialAccess.canReveal(execution));
 			const policyGrantsReveal = policyAllowsReveal || revealableIds.has(execution.workflowId);
 			const userCanReveal = enforceCredentialUsabilityRedaction
 				? false
@@ -458,7 +460,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * - `ownsData`: the workflow lives in the viewer's personal project. They were
 	 *   the only user who could see that data, so it is not redacted for them.
 	 * - `canReveal`: the viewer owns the data or holds
-	 *   {@link DELETED_CREDENTIAL_REVEAL_SCOPE}.
+	 *   {@link DELETED_CREDENTIAL_REVEAL_SCOPE}. When no redaction policy applies,
+	 *   such a viewer sees the data without a reveal.
 	 * Looks nothing up when no execution used a deleted credential.
 	 */
 	private async resolveDeletedCredentialAccess(

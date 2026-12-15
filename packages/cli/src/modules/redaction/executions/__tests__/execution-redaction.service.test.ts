@@ -1732,7 +1732,7 @@ describe('ExecutionRedactionService', () => {
 		it('redacts by default, even without a redaction policy', async () => {
 			deleted('cred-1');
 
-			await service.processExecution(executionUsing('cred-1'), { user: admin });
+			await service.processExecution(executionUsing('cred-1'), { user: member });
 
 			expect(fullItemRedactionStrategy.apply).toHaveBeenCalledTimes(1);
 			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
@@ -1740,15 +1740,29 @@ describe('ExecutionRedactionService', () => {
 			expect(context.enforceCredentialUsabilityRedaction).toBe(false);
 		});
 
-		it('lets a user with the credential:share scope reveal it', async () => {
+		it('shows it to a user with the credential:share scope when no redaction policy applies', async () => {
 			deleted('cred-1');
 
 			await service.processExecution(executionUsing('cred-1'), { user: admin });
 
-			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
-			expect(context.userCanReveal).toBe(true);
+			expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+		});
 
-			fullItemRedactionStrategy.apply.mockClear();
+		it('shows it to a user with the credential:share scope without the data-redaction license', async () => {
+			deleted('cred-1');
+			licenseState.isDataRedactionLicensed.mockReturnValue(false);
+
+			await service.processExecution(
+				makeExecution({ policy: 'all', mode: 'trigger', nodes: [nodeWithCredential('cred-1')] }),
+				{ user: admin },
+			);
+
+			expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+		});
+
+		it('lets a user with the credential:share scope reveal it', async () => {
+			deleted('cred-1');
+
 			await service.processExecution(executionUsing('cred-1'), {
 				user: admin,
 				redactExecutionData: false,
@@ -1825,11 +1839,11 @@ describe('ExecutionRedactionService', () => {
 				],
 			};
 
-			await service.processExecution(execution, { user: admin });
+			await service.processExecution(execution, { user: member });
 
 			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
 			expect(context.enforceDeletedCredentialRedaction).toBe(true);
-			expect(context.userCanReveal).toBe(true);
+			expect(context.userCanReveal).toBe(false);
 		});
 
 		it('keeps an existing credential the viewer cannot use as the reason', async () => {
