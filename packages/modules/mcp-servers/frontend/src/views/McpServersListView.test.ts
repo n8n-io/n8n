@@ -52,7 +52,13 @@ const LayoutStub = defineComponent({
 });
 const ProjectHeaderStub = defineComponent({
 	props: { mainButton: String },
-	setup: (props) => () => h('div', { 'data-test-id': 'project-header' }, props.mainButton),
+	setup:
+		(props, { slots }) =>
+		() =>
+			h('div', { 'data-test-id': 'project-header' }, [props.mainButton, slots.default?.()]),
+});
+const InsightsSummaryStub = defineComponent({
+	setup: () => () => h('div', { 'data-test-id': 'insights-summary' }),
 });
 
 function server(overrides: Partial<McpServerListItem>): McpServerListItem {
@@ -90,6 +96,7 @@ const renderComponent = createComponentRenderer(McpServersListView, {
 function setUp(scopes: Scope[] = ['mcpServer:list', 'mcpServer:create']) {
 	componentRegistry.register('resources-list-layout', LayoutStub);
 	componentRegistry.register('project-header', ProjectHeaderStub);
+	componentRegistry.register('insights-summary', InsightsSummaryStub);
 	capabilityRegistry.provide(capabilities.projectPermissions, {
 		scopesFor: () => scopes,
 		defaultProjectId: () => 'personal-1',
@@ -105,6 +112,7 @@ describe('McpServersListView', () => {
 	afterEach(() => {
 		componentRegistry.unregister('resources-list-layout');
 		componentRegistry.unregister('project-header');
+		componentRegistry.unregister('insights-summary');
 		capabilityRegistry.clear();
 		useCreateMcpServerDialog().close();
 		vi.clearAllMocks();
@@ -201,6 +209,22 @@ describe('McpServersListView', () => {
 
 		expect(api.listMcpServers).toHaveBeenCalledWith(expect.anything(), 'project-1');
 		expect(screen.getByTestId('project-header')).toHaveTextContent('mcpServer');
+	});
+
+	it('shows the insights summary in the header on Overview only', async () => {
+		api.listMcpServers.mockResolvedValue([server({})]);
+		setUp();
+		const overview = renderComponent();
+		await overview.findByTestId('mcp-server-card');
+		expect(
+			within(overview.getByTestId('project-header')).getByTestId('insights-summary'),
+		).toBeInTheDocument();
+		overview.unmount();
+
+		route.params = { projectId: 'project-1' };
+		const project = renderComponent();
+		await project.findByTestId('mcp-server-card');
+		expect(project.queryByTestId('insights-summary')).not.toBeInTheDocument();
 	});
 
 	it('links each card to its server page', async () => {

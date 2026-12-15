@@ -6,7 +6,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	getRagStarterWorkflowJson,
 	getSampleWorkflowByTemplateId,

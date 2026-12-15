@@ -549,6 +549,8 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.workflow_builder_build_workflow.imperative',
 			'instanceAi.tools.workflow_builder_build_workflow.imperativeWithResource',
 			'instanceAi.tools.build-workflow-with-agent.imperative',
+			'instanceAi.tools.bind_app_resource.imperative',
+			'instanceAi.tools.bind_app_resource.imperativeWithResource',
 		] satisfies BaseTextKey[]
 	).map((key) => [key, key]),
 );

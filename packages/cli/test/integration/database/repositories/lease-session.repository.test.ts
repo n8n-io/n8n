@@ -2,7 +2,7 @@ import { testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import type { NewLeaseSession } from '@n8n/db';
 import {
-	dbNowLiteral,
+	dbTxNowLiteral,
 	LeaseKind,
 	LeaseSession,
 	LeaseSessionRepository,
@@ -22,7 +22,7 @@ describe('LeaseSessionRepository', () => {
 	const readDbNow = async () => {
 		const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
 		const [row]: { dbNow: Date | string }[] = await Container.get(DataSource).query(
-			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+			`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow).getTime();
 	};
@@ -158,6 +158,28 @@ describe('LeaseSessionRepository', () => {
 
 		it('is false for a missing session', async () => {
 			await expect(repository.existsUnexpired(randomUUID(), {})).resolves.toBe(false);
+		});
+	});
+
+	describe('countUnexpired', () => {
+		const expire = async (id: string) =>
+			await Container.get(DataSource)
+				.getRepository(LeaseSession)
+				.update({ id }, { expiresAt: new Date(Date.now() - 60_000) });
+
+		beforeEach(async () => {
+			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
+		});
+
+		it('counts only the unexpired sessions of the kind', async () => {
+			const expired = newSession(20);
+			await repository.insertSession(newSession(20), {});
+			await repository.insertSession(newSession(20), {});
+			await repository.insertSession(expired, {});
+			await repository.insertSession({ ...newSession(20), leaseKind: 'other-kind' }, {});
+			await expire(expired.id);
+
+			await expect(repository.countUnexpired('test-kind', {})).resolves.toBe(2);
 		});
 	});
 });

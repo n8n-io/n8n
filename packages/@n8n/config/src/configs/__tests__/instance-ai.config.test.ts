@@ -2,6 +2,30 @@ import { Container } from '@n8n/di';
 
 import { GlobalConfig } from '../../index';
 
+describe('InstanceAiConfig trusted domains', () => {
+	beforeEach(() => {
+		Container.reset();
+		vi.unstubAllEnvs();
+	});
+
+	it('keeps the built-in list and adds no domains by default', () => {
+		const { instanceAi } = Container.get(GlobalConfig);
+
+		expect(instanceAi.defaultTrustedDomainsEnabled).toBe(true);
+		expect(instanceAi.trustedDomains).toEqual([]);
+	});
+
+	it('reads the env vars', () => {
+		vi.stubEnv('N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED', 'false');
+		vi.stubEnv('N8N_INSTANCE_AI_TRUSTED_DOMAINS', 'docs.example.com,wiki.example.com');
+
+		const { instanceAi } = Container.get(GlobalConfig);
+
+		expect(instanceAi.defaultTrustedDomainsEnabled).toBe(false);
+		expect(instanceAi.trustedDomains).toEqual(['docs.example.com', 'wiki.example.com']);
+	});
+});
+
 describe('InstanceAiConfig concurrency caps', () => {
 	beforeEach(() => {
 		Container.reset();

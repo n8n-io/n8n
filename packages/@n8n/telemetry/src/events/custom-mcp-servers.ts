@@ -455,6 +455,46 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			...builderSource,
 		}),
 	},
+	CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED: {
+		name: 'Custom MCP server builder action failed',
+		description:
+			'A builder action on a custom MCP server failed in the backend service. Covers editor, n8n Assistant, and n8n MCP server actions. Excludes controller DTO validation, read-only calls, and tool drafts.',
+		properties: z.object({
+			action: z
+				.enum([
+					'create_server',
+					'update_server',
+					'change_url',
+					'delete_server',
+					'add_tool',
+					'update_tool',
+					'remove_tool',
+				])
+				.describe('Builder action that failed'),
+			error_reason: z
+				.enum(['validation', 'conflict', 'not_found', 'permission', 'unexpected'])
+				.describe(
+					'Error category mapped from the error base class: validation (BadRequestError), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
+				),
+			error_name: z
+				.string()
+				.describe(
+					'Class name of the error, for example McpServerToolNameTakenError. Never the error message',
+				),
+			server_id: serverId
+				.optional()
+				.describe(
+					'ID of the custom MCP server. Absent when the server does not exist yet (create_server)',
+				),
+			tool_kind: toolKind
+				.optional()
+				.describe(
+					'Kind of item on the custom MCP server: workflow, node, agent, or skill. Only for tool actions, when known',
+				),
+			user_id: userId,
+			...builderSource,
+		}),
+	},
 	CUSTOM_MCP_SERVERS_SNAPSHOT: {
 		name: 'Custom MCP servers snapshot',
 		description:

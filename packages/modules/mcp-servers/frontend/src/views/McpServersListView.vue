@@ -33,6 +33,7 @@ const projectPermissions = capabilityRegistry.use(capabilities.projectPermission
 
 const ResourcesListLayout = computed(() => componentRegistry.get('resources-list-layout'));
 const ProjectHeader = computed(() => componentRegistry.get('project-header'));
+const InsightsSummary = computed(() => componentRegistry.get('insights-summary'));
 
 const servers = ref<McpServerListItem[]>([]);
 const loading = ref(true);
@@ -115,7 +116,9 @@ function openServer(server: McpServerListItem) {
 		:ui-config="{ searchEnabled: false, showFiltersDropdown: false, sortEnabled: false }"
 	>
 		<template #header>
-			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="mcpServer" />
+			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="mcpServer">
+				<component :is="InsightsSummary" v-if="InsightsSummary && !projectId" />
+			</component>
 			<BuiltInMcpBanner :class="$style.banner" />
 			<!-- In a portal. The header slot shows in every state, so the dialog lives here. -->
 			<CreateMcpServerDialog />

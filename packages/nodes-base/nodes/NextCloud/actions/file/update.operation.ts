@@ -53,7 +53,7 @@ const properties: INodeProperties[] = [
 			},
 		],
 		description:
-			'The file to update. A file ID is the fileId field that Search and Create From Text return.',
+			'The file to update. A file ID is the fileId field that Search, Create From Text and Folder List (node version 1.2 or later) return.',
 	},
 	{
 		displayName: 'New Content',

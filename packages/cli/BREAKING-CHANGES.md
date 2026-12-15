@@ -4,6 +4,14 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## MongoDB nodes
+
+The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.
+This driver does not support MongoDB server 4.2 or earlier.
+Connections to these servers fail with `MongoServerSelectionError`.
+Upgrade your MongoDB server to version 4.4 or later before you upgrade n8n.
+MongoDB 4.2 reached end of life in April 2023.
+
 ## Design system package
 
 `@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
@@ -114,6 +122,7 @@ Such an Apply still returns `blocked`.
 
 A Promote or an Apply with missing dependencies now stops, returns the list and changes nothing.
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
+In the CLI, use `--confirm-missing-dependencies`.
 The instance Promote now returns a `status`, as the selective Promote does.
 
 # 3.0.0

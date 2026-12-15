@@ -176,13 +176,16 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 			username,
 			password,
 			db,
+			// Keep RESP2: ioredis 6 defaults to RESP3, which fails behind proxies that reject HELLO.
+			protocol: 2,
 			enableReadyCheck: false,
 			maxRetriesPerRequest: null,
 			retryStrategy,
 			...extraOptions,
 		};
 
-		if (dualStack) options.family = 0;
+		// Set family explicitly: ioredis 6 defaults to 0 (dual-stack) instead of 4 (IPv4).
+		options.family = dualStack ? 0 : 4;
 
 		if (tls)
 			options.tls = {
@@ -195,6 +198,9 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 			options.keepAlive = keepAliveDelay;
 			// @ts-expect-error: keepAliveInterval is missing in ioRedis types but supported in node js socket since v18.4.0
 			options.keepAliveInterval = keepAliveInterval;
+		} else {
+			// Set explicitly: ioredis 6 defaults to 30000 (keep-alive on) instead of 0 (off).
+			options.keepAlive = 0;
 		}
 
 		if (reconnectOnFailover) {

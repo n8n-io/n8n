@@ -4,7 +4,7 @@ import type { IWebhookFunctions } from 'n8n-workflow';
 import { MCP_CLIENT_TOOL_NODE_TYPE, NodeOperationError } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { getOptionalOutputParser } from '../../../../utils/output_parsers/N8nOutputParser';
 import {

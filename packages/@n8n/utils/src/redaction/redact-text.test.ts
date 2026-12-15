@@ -193,4 +193,13 @@ describe('redactDeep', () => {
 	it('leaves primitives at the depth bound alone', () => {
 		expect(redactDeep(nest(8, 42)).value).toEqual(nest(8, 42));
 	});
+
+	it('keeps a __proto__ key as an own property and redacts inside it', () => {
+		const input: unknown = JSON.parse('{"__proto__":{"api_key":"secret one","note":"hi"}}');
+
+		const { value } = redactDeep(input, { redactSensitiveKeys: true });
+
+		expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+		expect(JSON.stringify(value)).toBe('{"__proto__":{"api_key":"[REDACTED]","note":"hi"}}');
+	});
 });

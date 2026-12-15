@@ -2,11 +2,13 @@ import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils'
 import type { User } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
 import { createMember, createOwner } from '@test-integration/db/users';
 
 import type { InboxSourceBoundary } from '../../inbox/inbox-source.registry';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import {
@@ -42,17 +44,20 @@ beforeEach(async () => {
 	await runRepository.delete({});
 	await reviewRepository.delete({});
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate(['User']);
 	owner = await createOwner();
 	// Only one instance Promote environment may exist, so every review of a test shares it.
-	const provider = await providerRepository.insertProvider({
-		name: 'repo',
-		type: 'git',
-		authType: 'token',
-		config: { schemaVersion: 1 },
-		auth: 'encrypted-repo',
-	});
+	const provider = await providerRepository.insertProvider(
+		{
+			name: 'repo',
+			type: 'git',
+			authType: 'token',
+			config: { schemaVersion: 1 },
+			auth: 'encrypted-repo',
+		},
+		{},
+	);
 	providerId = provider.id;
 	const environment = await environmentRepository.insertEnvironment({
 		name: 'repo',

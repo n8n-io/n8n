@@ -82,7 +82,7 @@ describe('running step with no worker (integration)', () => {
 
 	async function loadStepOfNodeA(executionId: string) {
 		const { stepStore } = createStores(dataSource, staleness);
-		const [step] = await stepStore.loadStepsByNodeIds(executionId, ['node-a']);
+		const [step] = await stepStore.loadGraphStepsByNodeIds(executionId, ['node-a']);
 		return step;
 	}
 
@@ -110,7 +110,7 @@ describe('running step with no worker (integration)', () => {
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: false,
 		});
-		const created = await stepStore.createSteps(executionId, [
+		const created = await stepStore.createGraphSteps(executionId, [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },
 		]);

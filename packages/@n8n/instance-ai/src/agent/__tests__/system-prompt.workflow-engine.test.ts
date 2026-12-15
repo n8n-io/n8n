@@ -48,7 +48,7 @@ describe('getSystemPrompt — workflow engine', () => {
 		});
 
 		expect(prompt).toContain('New workflows run on engine v2 by default.');
-		expect(prompt).toContain('add a Limit node (1 item) before this node');
+		expect(prompt).toContain('Execute Once (`executeOnce`) on a Loop Over Items node');
 		expect(prompt).toContain("`onError: 'continueRegularOutput'` is v2-safe");
 		expect(prompt).toContain('`n8n-nodes-base.formTrigger`');
 		expect(prompt).toContain('every node whose type starts with `@n8n/n8n-nodes-langchain.`');
@@ -94,6 +94,19 @@ describe('getSystemPrompt — workflow engine', () => {
 		// A new workflow already gets v2, so the prompt does not tell the model to opt in.
 		expect(onV2Default).not.toContain(optIn);
 	});
+
+	it.each(['v1', 'v2'] as const)(
+		'keeps the engine out of user-facing text with %s as the default',
+		(newWorkflowEngine) => {
+			const section = getWorkflowEngineSection({ engineV2Available: true, newWorkflowEngine });
+
+			expect(section).toContain('### Talking to the user about engines');
+			expect(section).toContain(
+				'Do not mention engine v1, engine v2, `engineType` or `targetEngine` in your replies',
+			);
+			expect(section).not.toContain('tell the user why');
+		},
+	);
 
 	it('changes nothing else in the prompt', () => {
 		const engineSetup = { engineV2Available: true, newWorkflowEngine: 'v2' } as const;

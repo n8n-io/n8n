@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { RawLedgerRow } from '../database/ledger-row.parser';
 import type { NewExecutionLedgerRow } from '../database/repositories/execution-ledger.repository';
 
 export const ledgerRow = (
@@ -20,5 +21,12 @@ export const ledgerRow = (
 	timeSavedMin: 0,
 	origin: 'v1',
 	eventId: randomUUID(),
+	...overrides,
+});
+
+/** A ledger row as the parked table stores it, with a stable `id` and `executionId`. */
+export const rawRow = (id: number, overrides: Partial<RawLedgerRow> = {}): RawLedgerRow => ({
+	id: String(id),
+	...ledgerRow({ executionId: `exec-${id}` }),
 	...overrides,
 });

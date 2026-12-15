@@ -5,7 +5,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { isRecord } from '@n8n/utils/is-record';
 import { useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import {

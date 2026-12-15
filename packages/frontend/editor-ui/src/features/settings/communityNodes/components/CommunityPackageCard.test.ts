@@ -24,11 +24,11 @@ const communityPackage: PublicInstalledPackage = {
 const renderComponent = createComponentRenderer(CommunityPackageCard, {
 	global: {
 		stubs: {
-			N8nActionToggle: {
-				props: ['actions'],
+			ActionDropdown: {
+				props: ['items'],
 				template:
-					'<div data-test-id="action-toggle-stub">' +
-					'<span v-for="action in actions" :key="action.value" :data-action-value="action.value">{{ action.label }}</span>' +
+					'<div data-test-id="action-dropdown-stub">' +
+					'<span v-for="action in items" :key="action.id" :data-action-value="action.id">{{ action.label }}</span>' +
 					'</div>',
 			},
 		},

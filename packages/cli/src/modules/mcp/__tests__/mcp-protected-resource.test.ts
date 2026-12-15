@@ -34,7 +34,7 @@ import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
-import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate } from '@/modules/skills';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import { ACTIVITY_LOG_TOOLS, INSTANCE_CONTEXT_TOOLS } from '../mcp-scopes';
@@ -47,7 +47,7 @@ const makeGlobalConfig = ({
 } = {}) =>
 	({
 		activityLog: { enabled: activityLogEnabled },
-		endpoints: { mcpBuilderEnabled: builderEnabled },
+		endpoints: { mcpBuilderEnabled: builderEnabled, mcpAppsEnabled: true },
 		instanceSettingsLoader: { communityPackagesManagedByEnv: managedByEnv },
 	}) as unknown as GlobalConfig;
 
@@ -57,11 +57,12 @@ describe('McpProtectedResource', () => {
 	const mcpConfig = mock<McpConfig>();
 	const moduleRegistry = mock<ModuleRegistry>({ settings: mock<ModuleRegistry['settings']>() });
 	const licenseState = mock<LicenseState>();
+	const globalConfig = makeGlobalConfig();
 	const resource = new McpProtectedResource(
 		urlService,
 		mcpSettingsService,
 		mcpConfig,
-		makeGlobalConfig(),
+		globalConfig,
 		moduleRegistry,
 		licenseState,
 	);
@@ -78,6 +79,8 @@ describe('McpProtectedResource', () => {
 		vi.clearAllMocks();
 		report.target = null;
 		mcpConfig.baseUrl = '';
+		mcpConfig.workflowFormsEnabled = true;
+		globalConfig.endpoints.mcpAppsEnabled = true;
 		moduleRegistry.isActive.mockReturnValue(true);
 		mockModuleSettings({});
 		licenseState.isFoldersLicensed.mockReturnValue(true);
@@ -86,7 +89,7 @@ describe('McpProtectedResource', () => {
 			mock<CommunityPackagesConfig>({ enabled: true, verifiedEnabled: true }),
 		);
 		Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
-		Container.set(SkillSyncFlagGate, mock<SkillSyncFlagGate>({ isAvailable: true }));
+		Container.set(SkillSyncGate, mock<SkillSyncGate>({ isEnabled: true }));
 		Container.set(
 			AiPreferenceSettingsService,
 			mock<AiPreferenceSettingsService>({ isEnabled: true }),
@@ -98,6 +101,23 @@ describe('McpProtectedResource', () => {
 	});
 
 	describe('getScopeTools', () => {
+		it('lists the workflow form tools only while forms and MCP Apps are on', async () => {
+			expect((await resource.getScopeTools())['workflow:execute']).toEqual(
+				expect.arrayContaining(['open_workflow_form', 'submit_workflow_form']),
+			);
+
+			mcpConfig.workflowFormsEnabled = false;
+			expect((await resource.getScopeTools())['workflow:execute']).not.toContain(
+				'open_workflow_form',
+			);
+
+			mcpConfig.workflowFormsEnabled = true;
+			globalConfig.endpoints.mcpAppsEnabled = false;
+			expect((await resource.getScopeTools())['workflow:execute']).not.toContain(
+				'submit_workflow_form',
+			);
+		});
+
 		it('lists description updates', async () => {
 			expect((await resource.getScopeTools())['credential:update']).toEqual([
 				'update_credential_description',
@@ -135,7 +155,7 @@ describe('McpProtectedResource', () => {
 		});
 
 		it('withholds the skill source tools while Skill Sync is off for the instance', async () => {
-			Container.set(SkillSyncFlagGate, mock<SkillSyncFlagGate>({ isAvailable: false }));
+			Container.set(SkillSyncGate, mock<SkillSyncGate>({ isEnabled: false }));
 
 			const scopeTools = await resource.getScopeTools();
 

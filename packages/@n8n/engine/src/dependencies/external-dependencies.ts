@@ -1,5 +1,7 @@
 import type {
+	ActionsDeclaration,
 	CallerContext,
+	Continuation,
 	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
@@ -76,6 +78,8 @@ export interface StepExecutionRequest {
 	 * answers the node's sub-execution call from it instead of asking for a sub-execution again.
 	 */
 	resume?: SubExecutionResumeCause;
+	/** Set when the step continues after a round of actions. */
+	continuation?: Continuation;
 }
 
 /**
@@ -108,9 +112,9 @@ export type SubExecutionMode =
 	  };
 
 /**
- * What running a step produced: its output slots, a wait, or a sub-execution.
- * Exclusive — a step that waits has no outputs yet, and the outputs a deadline
- * or a detached sub-execution would emit ride inside the declaration.
+ * What running a step produced: its output slots, a wait, a sub-execution, or
+ * actions. Exclusive — a step that waits has no outputs yet, and the outputs a
+ * deadline or a detached sub-execution would emit ride inside the declaration.
  *
  * The `?: never` members give every branch the same keys, so `result.wait`
  * reads on the union and narrows it — without them a caller could only test
@@ -122,16 +126,25 @@ export type StepExecutionResult =
 			outputs: StepSlots;
 			wait?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			wait: ExecutorWaitDeclaration;
 			outputs?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			subExecution: SubExecutionDeclaration;
 			outputs?: never;
 			wait?: never;
+			actions?: never;
+	  }
+	| {
+			actions: ActionsDeclaration;
+			outputs?: never;
+			wait?: never;
+			subExecution?: never;
 	  };
 
 /**

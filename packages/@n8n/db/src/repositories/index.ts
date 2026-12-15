@@ -71,9 +71,13 @@ export {
 	LeaseRepository,
 	type ClaimableFilter,
 	type ClaimableLease,
+	type DesiredLease,
+	type FencedTransactionLimits,
 	type HeldLeaseToken,
 	type LeaseAssignment,
+	type LeaseHoldEnding,
 	type LeaseHolderFence,
+	type StoredLeaseDigest,
 } from './lease.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';
@@ -83,6 +87,7 @@ export {
 	ProjectRepository,
 	ProjectIdConflictError,
 	type ProjectListOptions,
+	type ServiceAccountProjectFilter,
 	type TeamProjectWithMemberCount,
 } from './project.repository';
 export { RoleRepository } from './role.repository';

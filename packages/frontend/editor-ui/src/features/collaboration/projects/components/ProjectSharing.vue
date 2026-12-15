@@ -40,6 +40,8 @@ type Props = {
 	 * name, so sharing with one does not move it.
 	 */
 	sortSelected?: boolean;
+	/** List team projects before personal projects in the dropdown. */
+	teamProjectsFirst?: boolean;
 	/**
 	 * Projects not shared with yet, listed among the shared ones. The
 	 * `unshared-actions` slot renders what can be done with each.
@@ -160,8 +162,12 @@ const selectedProjectOption = computed((): ProjectSharingData | null => {
 
 const sortedProjects = computed((): ProjectSharingData[] => {
 	const option = selectedProjectOption.value;
+	const isPersonal = (project: ProjectSharingData) =>
+		props.teamProjectsFirst && project.type === ProjectTypes.Personal ? 1 : 0;
 	const projects = [...filteredProjects.value, ...(option ? [option] : [])].sort(
-		(projectA, projectB) => (projectA.name ?? '').localeCompare(projectB.name ?? ''),
+		(projectA, projectB) =>
+			isPersonal(projectA) - isPersonal(projectB) ||
+			(projectA.name ?? '').localeCompare(projectB.name ?? ''),
 	);
 	return [
 		...(props.canShareGlobally && !props.isSharedGlobally ? [GLOBAL_GROUP] : []),
@@ -304,7 +310,6 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 				:clearable
 				:teleported="props.teleported"
 				:popper-options="props.teleported ? undefined : inPlacePopperOptions"
-				:popper-class="$style.popper"
 				@update:model-value="onProjectSelected"
 				@clear="emit('clear')"
 			>
@@ -503,10 +508,6 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 
 .projectRoleSelect {
 	width: auto;
-}
-
-.popper :global(.el-scrollbar__wrap) {
-	scrollbar-width: none; // <-- hides scrollbar but maintains scrolling
 }
 
 .emoji {

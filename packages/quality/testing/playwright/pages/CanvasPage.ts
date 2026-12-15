@@ -558,12 +558,6 @@ export class CanvasPage extends BasePage {
 		return this.getProductionChecklistActionItem('Test reliability of AI steps');
 	}
 
-	getProductionChecklistActionCompletedIcon(index = 0): Locator {
-		return this.getProductionChecklistActionItem()
-			.nth(index)
-			.locator('svg[data-icon="circle-check"]');
-	}
-
 	async duplicateNode(nodeName: string): Promise<void> {
 		await this.nodeByName(nodeName).click({ button: 'right' });
 		await this.clickContextMenuAction('duplicate');
@@ -634,6 +628,14 @@ export class CanvasPage extends BasePage {
 
 	canvasBody(): Locator {
 		return this.page.getByTestId('canvas');
+	}
+
+	getMinimap(): Locator {
+		return this.page.getByTestId('canvas-minimap');
+	}
+
+	getBackgroundPatternDots(): Locator {
+		return this.page.locator('.vue-flow__background pattern circle');
 	}
 
 	toggleFocusPanelButton(): Locator {
@@ -812,6 +814,10 @@ export class CanvasPage extends BasePage {
 
 	async rightClickCanvas(): Promise<void> {
 		await this.canvasBody().click({ button: 'right' });
+	}
+
+	getNodeMenuItem(itemId: string): Locator {
+		return this.page.getByTestId(`canvas-node-menu-item-${itemId}`);
 	}
 
 	getContextMenuItem(itemId: string): Locator {

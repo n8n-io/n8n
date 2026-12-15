@@ -1,6 +1,6 @@
 import { customMiddleware } from '@/app/utils/rbac/middleware/custom';
 import type { RouteLocationNormalized } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 describe('Middleware', () => {
 	describe('custom', () => {

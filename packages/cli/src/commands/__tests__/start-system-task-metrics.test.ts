@@ -78,7 +78,7 @@ describe('Start system task metrics', () => {
 		mockInstance(AuthService, { createAuthMiddleware: () => async (_req, _res, next) => next() });
 		mockInstance(ApiKeyAuthStrategy);
 		mockInstance(SessionCookieAuthStrategy);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(PubSubRegistry);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(WorkflowIndexService);

@@ -148,6 +148,7 @@ async function connectEnvironment(
 				},
 	);
 	expect((await promotions.connect(environment.id)).hasCheckout).toBe(true);
+	return environment;
 }
 
 test.describe(
@@ -163,7 +164,7 @@ test.describe(
 			const { projectA, credential, subWorkflow, caller, independent } =
 				await seedCrossProjectUse(api);
 			const repository = await createRepository(promotions, services.gitea);
-			await connectEnvironment(promotions, repository, 'promote');
+			const environment = await connectEnvironment(promotions, repository, 'promote');
 			const preview = n8n.promotionPreview;
 			// The button counts the changes. It does not name the dependencies.
 			const promoteLabel = /^Promote \d+ changes$/;
@@ -178,10 +179,12 @@ test.describe(
 				await expect(preview.getSubmitButton()).toHaveText(promoteLabel);
 			});
 
-			await test.step('show no issues for a workflow without such dependencies', async () => {
+			await test.step('count no issues for a workflow without such dependencies', async () => {
 				await preview.getWorkflowCheckbox(caller.id).uncheck();
 				await expect(preview.getWorkflowCheckbox(independent.id)).toBeChecked();
-				await expect(preview.getIssuesTab()).toBeHidden();
+				// The tab stays, with a count of 0, so it does not disappear when the selection changes.
+				await expect(preview.getIssuesTab()).toBeVisible();
+				await expect(preview.getIssuesTab()).toHaveText(/Issues\s*0$/);
 				// The project and the workflow that stays selected.
 				await expect(preview.getSubmitButton()).toHaveText('Promote 2 changes');
 				await preview.getWorkflowCheckbox(caller.id).check();
@@ -204,8 +207,11 @@ test.describe(
 				const label = (await preview.getSubmitButton().innerText()).trim();
 				await preview.getSubmitButton().click();
 				const dialog = preview.getPromoteDialog();
-				// The title and the confirm button repeat the label of the button of the page.
-				await expect(preview.getPromoteDialogTitle()).toHaveText(`${label}?`);
+				// The title names the destination environment. The confirm button repeats the label of
+				// the button of the page.
+				await expect(preview.getPromoteDialogTitle()).toHaveText(
+					`${label} to ${environment.name}?`,
+				);
 				await expect(preview.getPromoteConfirmButton()).toHaveText(label);
 				await expect(preview.getUnresolvedLead(dialog)).toHaveText(
 					"1 workflow can't be published because its dependency can't be promoted.",
@@ -284,7 +290,7 @@ test.describe(
 			await test.step('list the missing workflow on the Issues tab', async () => {
 				await expect(preview.getIssuesTab()).toHaveText(/Issues\s*1$/);
 				await preview.getIssuesTab().click();
-				await expect(preview.getIssueRow(subWorkflow.name)).toContainText('Not on the branch');
+				await expect(preview.getIssueRow(subWorkflow.name)).toContainText('No access');
 			});
 
 			await test.step('keep the workflow that calls it selectable', async () => {

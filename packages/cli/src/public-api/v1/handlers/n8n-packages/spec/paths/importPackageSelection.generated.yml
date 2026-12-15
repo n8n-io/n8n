@@ -34,8 +34,8 @@ requestBody:
             description: JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.
           package:
             type: string
-            description: Gzip-compressed tar package (`.n8np`).
             format: binary
+            description: Gzip-compressed tar package (`.n8np`).
           selectedPreferenceIds:
             type: string
             description: JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.
@@ -113,51 +113,14 @@ responses:
               type: array
               items:
                 oneOf:
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - project
-                      projectId:
-                        type: string
-                        minLength: 1
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - projectId
-                      - status
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - instance
-                          - user
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - status
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
             skills:
               type: array
@@ -184,6 +147,8 @@ responses:
                   followingAgentCount:
                     type: integer
                     minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
                   - sourceSkillId
                   - localId
@@ -241,7 +206,7 @@ responses:
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
   '422':
-    description: Import blocked by non-conflict issues only — for example a delete the caller may not perform (`workflow-removal-forbidden`), unresolved credentials, or node types this instance does not have.
+    description: Import blocked by non-conflict issues only — for example a delete the caller may not perform (`workflow-removal-forbidden`), a folder or workflow write that the caller's project role does not allow, unresolved credentials, or node types this instance does not have.
     content:
       application/json:
         schema:
@@ -257,51 +222,14 @@ responses:
               type: array
               items:
                 oneOf:
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - project
-                      projectId:
-                        type: string
-                        minLength: 1
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - projectId
-                      - status
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - instance
-                          - user
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - status
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
             skills:
               type: array
@@ -328,6 +256,8 @@ responses:
                   followingAgentCount:
                     type: integer
                     minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
                   - sourceSkillId
                   - localId
@@ -399,51 +329,14 @@ responses:
               type: array
               items:
                 oneOf:
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - project
-                      projectId:
-                        type: string
-                        minLength: 1
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - projectId
-                      - status
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - instance
-                          - user
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - status
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
             skills:
               type: array
@@ -470,6 +363,8 @@ responses:
                   followingAgentCount:
                     type: integer
                     minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
                   - sourceSkillId
                   - localId

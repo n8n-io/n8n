@@ -72,7 +72,13 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'validate_workflow',
 		'validate_node_config',
 	],
-	'workflow:execute': ['execute_workflow', 'test_workflow', 'prepare_workflow_pin_data'],
+	'workflow:execute': [
+		'execute_workflow',
+		'test_workflow',
+		'prepare_workflow_pin_data',
+		'open_workflow_form',
+		'submit_workflow_form',
+	],
 	'execution:read': ['get_workflow_execution', 'search_workflow_executions'],
 	'agent:read': [
 		'search_agents',
@@ -280,6 +286,11 @@ export const SKILL_TOOLS: ReadonlySet<string> = new Set([
 export const CUSTOM_MCP_SERVER_TOOLS: ReadonlySet<string> = new Set([
 	...TOOLS_BY_SCOPE['mcpServer:read'],
 	...TOOLS_BY_SCOPE['mcpServer:write'],
+]);
+
+export const WORKFLOW_FORM_TOOLS: ReadonlySet<string> = new Set([
+	'open_workflow_form',
+	'submit_workflow_form',
 ]);
 
 /** Registered only while Skill Sync is on. */

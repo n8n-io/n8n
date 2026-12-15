@@ -4,7 +4,7 @@ import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nAlertDialog,
 	N8nBreadcrumbs,
 	N8nButton,
@@ -13,6 +13,7 @@ import {
 	N8nText,
 	N8nTooltip,
 	N8nVisuallyHidden,
+	type ActionDropdownItem,
 	type PathItem,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
@@ -165,30 +166,24 @@ const breadcrumbs = computed<PathItem[]>(() => [
 type MenuAction = 'rename' | 'copy-share-link' | 'copy-url' | 'delete';
 
 const menuActions = computed(() => {
-	const actions: Array<{
-		value: MenuAction;
-		label: string;
-		disabled?: boolean;
-		divided?: boolean;
-		destructive?: boolean;
-	}> = [];
+	const actions: Array<ActionDropdownItem<MenuAction>> = [];
 	if (permissions.value.canUpdate) {
-		actions.push({ value: 'rename', label: i18n.baseText('mcpServers.actions.rename') });
+		actions.push({ id: 'rename', label: i18n.baseText('mcpServers.actions.rename') });
 	}
 	actions.push(
 		{
-			value: 'copy-share-link',
+			id: 'copy-share-link',
 			label: i18n.baseText('mcpServers.actions.copyShareLink'),
 			disabled: !canShare.value,
 		},
-		{ value: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
+		{ id: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
 	);
 	if (permissions.value.canDelete) {
 		actions.push({
-			value: 'delete',
+			id: 'delete',
 			label: i18n.baseText('mcpServers.actions.delete'),
 			divided: true,
-			destructive: true,
+			variant: 'destructive',
 		});
 	}
 	return actions;
@@ -524,13 +519,14 @@ defineExpose({ refresh });
 								<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
 									{{ i18n.baseText('mcpServers.actions.share.noTools') }}
 								</N8nVisuallyHidden>
-								<N8nActionToggle
-									:actions="menuActions"
-									:aria-label="i18n.baseText('mcpServers.server.menu')"
-									placement="bottom-end"
-									data-test-id="mcp-server-menu"
-									@action="onMenu"
-								/>
+								<span data-test-id="mcp-server-menu">
+									<N8nActionDropdown
+										:items="menuActions"
+										:aria-label="i18n.baseText('mcpServers.server.menu')"
+										placement="bottom-end"
+										@select="onMenu"
+									/>
+								</span>
 							</div>
 						</div>
 					</div>

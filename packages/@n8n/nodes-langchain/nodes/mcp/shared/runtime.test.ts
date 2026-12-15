@@ -15,7 +15,7 @@ import {
 	type IWebhookFunctions,
 	type NodeEgressFilter,
 } from 'n8n-workflow';
-import { z, ZodType } from 'zod';
+import { z, ZodType } from 'zod/v3';
 
 import { buildSteps } from '@utils/agent-execution/buildSteps';
 import { createEngineRequests } from '@utils/agent-execution/createEngineRequests';
