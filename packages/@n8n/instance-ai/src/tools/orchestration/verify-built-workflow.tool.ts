@@ -78,7 +78,7 @@ export const verifyBuiltWorkflowInputSchema = z.object({
 			'The work item ID from the build (wi_XXXXXXXX). Optional for follow-up verification; when omitted, the latest build outcome for workflowId in this thread is used.',
 		),
 	workflowId: z.string().describe('The workflow ID to verify'),
-	inputData: z.record(z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
+	inputData: z.record(z.string(), z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
 	triggerNodeName: z.string().min(1).optional().describe(TRIGGER_NODE_NAME_DESCRIPTION),
 	timeout: z
 		.number()
@@ -99,7 +99,7 @@ export const verifyBuiltWorkflowInputSchema = z.object({
 		.optional()
 		.describe('Max characters per node preview in the compact response (default 600).'),
 	fixtureOverrides: z
-		.record(z.array(z.record(z.unknown())))
+		.record(z.string(), z.array(z.record(z.string(), z.unknown())))
 		.optional()
 		.describe(
 			'Optional per-run output fixtures keyed by node name. Only nodes already classified as simulated in the build outcome may be overridden. Use this for alternate deterministic scenarios, not raw trigger input. ' +
@@ -182,7 +182,7 @@ const verifyBuiltWorkflowOutputSchema = z.object({
 	 */
 	liveStateNote: z.string().optional(),
 	claim: verificationClaimSchema.optional(),
-	data: z.record(z.unknown()).optional(),
+	data: z.record(z.string(), z.unknown()).optional(),
 	error: z.string().optional(),
 	remediation: remediationOutputSchema,
 	guidance: z.string().optional(),

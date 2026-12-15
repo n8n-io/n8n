@@ -34,6 +34,11 @@ describe('cloudBrowserJobOutcome', () => {
 		['- blocked: the site needs a sign-in', 'blocked'],
 		['Page unchanged; continuing.succeeded: I read 5 pages', 'succeeded'],
 		['Following your note.\n\n**blocked:** the site needs a sign-in', 'blocked'],
+		// The step text has a label too, and the report comes after it.
+		[
+			'Page loaded. Failed: the first sign-in, so I tried again.\nsucceeded: I read the page',
+			'succeeded',
+		],
 		['I checked the page and 3 checks failed: see the list', 'unreported'],
 		['I looked at the page and the price is 10 EUR', 'unreported'],
 		['', 'unreported'],

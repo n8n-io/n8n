@@ -68,6 +68,15 @@ export class OAuthClientRepository {
 		});
 	}
 
+	/** Gives the client of a service account the new name of the account. */
+	async renameServiceAccountClient(
+		serviceAccountId: string,
+		name: string,
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.table.managerFor(ctx).update(OAuthClient, { serviceAccountId }, { name });
+	}
+
 	/** The client ID of each of these service accounts at this server, by account ID. */
 	async findServiceAccountClientIds(
 		serviceAccountIds: string[],

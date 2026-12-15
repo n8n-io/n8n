@@ -8,7 +8,7 @@ import { InsightsDateFilterDto, ListInsightsWorkflowQueryDto } from '@n8n/api-ty
 import { AuthenticatedRequest } from '@n8n/db';
 import { Get, GlobalScope, Licensed, Query, RestController } from '@n8n/decorators';
 import { DateTime } from 'luxon';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BadRequestError, ForbiddenError, InternalServerError, UserError } from '@n8n/errors';
 

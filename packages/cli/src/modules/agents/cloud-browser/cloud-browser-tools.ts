@@ -16,7 +16,7 @@ import {
 import type { Logger } from '@n8n/backend-common';
 import {
 	APPROVAL_RESUME_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	type ApprovalResumePayload,
 	Tool,
 } from '@n8n/agents/tool';
@@ -33,7 +33,8 @@ import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { escapeXmlText } from '@n8n/utils/string/escape-xml';
-import { z } from 'zod';
+import { z as z4 } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	safeErrorDetails,
@@ -168,15 +169,17 @@ const CLOSE_FIRST_WINDOW_MESSAGE =
  * The card of a browser tool that asks the user about a hostname. The hostname is beside the
  * approval fields, not in `args`: the chat shows `args` to the user as JSON.
  */
-const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA.extend(cloudBrowserApprovalSchema.shape);
+const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
+	cloudBrowserApprovalSchema.shape,
+);
 
 /**
  * A browser tool waits for the user's answer about a hostname or a new credential, or for the
  * user to give control back. The hostname card comes first, so it keeps its hostname.
  */
-const BROWSER_TOOL_SUSPEND_SCHEMA = z.union([
+const BROWSER_TOOL_SUSPEND_SCHEMA = z4.union([
 	HOSTNAME_APPROVAL_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	agentUserActionSuspendSchema,
 ]);
 
@@ -214,7 +217,7 @@ export interface CloudBrowserCredentialOptions {
 }
 
 type BrowserToolRunContext = InterruptibleToolContext<
-	z.infer<typeof BROWSER_TOOL_SUSPEND_SCHEMA>,
+	z4.infer<typeof BROWSER_TOOL_SUSPEND_SCHEMA>,
 	ApprovalResumePayload | AgentUserActionResumePayload
 >;
 
@@ -743,7 +746,7 @@ function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | un
  */
 function readCredentialDecision(ctx: BrowserToolRunContext): ApprovalResumePayload | undefined {
 	if (HOSTNAME_APPROVAL_SCHEMA.safeParse(ctx.suspendPayload).success) return undefined;
-	const card = APPROVAL_SUSPEND_SCHEMA.safeParse(ctx.suspendPayload);
+	const card = APPROVAL_SUSPEND_SCHEMA_V4.safeParse(ctx.suspendPayload);
 	if (!card.success || card.data.toolName !== CREATE_CREDENTIAL_TOOL_NAME) return undefined;
 	return APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData).data ?? { approved: false };
 }

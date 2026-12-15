@@ -13,7 +13,11 @@ import {
 	SUB_AGENT_BACKGROUND_TIMEOUT_MS,
 	type BackgroundJobReceipt,
 } from './agent-background-job.service';
-import { couldNotResumeMessage, noLongerAvailableMessage } from './background-job-open-suspension';
+import {
+	couldNotResumeMessage,
+	expiredMessage,
+	noLongerAvailableMessage,
+} from './background-job-open-suspension';
 import type {
 	AgentBackgroundJobSettlement,
 	ExpectedBackgroundJobState,
@@ -138,7 +142,7 @@ export class SubAgentBackgroundRunner {
 		const expected: ExpectedBackgroundJobState = { status: 'running' };
 		this.jobService.registerAbortController(jobId, abortController);
 		void this.dispatch(jobId, abortController, expected, async () => {
-			const job = await this.jobRepository.findById(jobId);
+			const job = await this.jobRepository.findById(jobId, {});
 			if (job?.status !== 'running') {
 				abortController.abort();
 				abortController.signal.throwIfAborted();
@@ -216,6 +220,11 @@ export class SubAgentBackgroundRunner {
 				noLongerAvailableMessage(openSuspension ? openSuspension.kind : undefined),
 			);
 		}
+		// An expired job stays suspended until the next timeout sweep ends it. Do not resume it
+		// in that time: what it waited for can be gone, for example a closed browser session.
+		if (openSuspension.expiresAt.getTime() <= Date.now()) {
+			throw new UserError(expiredMessage(openSuspension.kind));
+		}
 		const { metadata, scope } = openSuspension;
 		const workspace = metadata.sharedWorkspace
 			? metadata.sharedWorkspaceEgress !== undefined
@@ -270,13 +279,17 @@ export class SubAgentBackgroundRunner {
 						budgetForwarded: true,
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.
-							const currentJob = await this.jobRepository.findById(job.id);
+							const currentJob = await this.jobRepository.findById(job.id, {});
 							const currentSuspension =
 								currentJob?.status === 'suspended' &&
 								!currentJob.pauseRequestId &&
 								(await this.jobService.getOpenSuspension(currentJob));
 							if (!currentSuspension || currentSuspension.token !== response.token) {
 								throw new UserError(noLongerAvailableMessage(openSuspension.kind));
+							}
+							// The admission can take long enough for the deadline to pass.
+							if (currentSuspension.expiresAt.getTime() <= Date.now()) {
+								throw new UserError(expiredMessage(currentSuspension.kind));
 							}
 						},
 						onResumeClaimed: async () => {
@@ -334,6 +347,7 @@ export class SubAgentBackgroundRunner {
 					'suspended',
 					openSuspension.expiresAt,
 					reservationTimeoutAt,
+					{},
 				))
 			) {
 				throw new UserError('This background task has already resumed');
@@ -389,7 +403,7 @@ export class SubAgentBackgroundRunner {
 						budgetForwarded: true,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						beforeResume: async () => {
-							const current = await this.jobRepository.findById(job.id);
+							const current = await this.jobRepository.findById(job.id, {});
 							if (
 								current?.status !== 'suspended' ||
 								current.pauseRequestId !== pauseRequestId ||
@@ -408,6 +422,7 @@ export class SubAgentBackgroundRunner {
 									'running',
 									timeoutAt,
 									reservationTimeoutAt,
+									{},
 								))
 							) {
 								throw new UserError('This background task has already ended');

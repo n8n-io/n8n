@@ -6,7 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import type { AiGatewayCloudBrowserSessionProvider } from '../ai-gateway-cloud-browser-session-provider';
 import { CloudBrowserSessionManager, safeErrorDetails } from '../cloud-browser-session-manager';
 import type { CloudBrowserSessionScope } from '../cloud-browser-session-provider';
-import { EventService } from '@n8n/backend-services';
+import { EventService, type PushProxy } from '@n8n/backend-services';
 
 const createBrowserTools = vi.fn();
 vi.mock('@n8n/mcp-browser', () => ({
@@ -57,6 +57,7 @@ describe('CloudBrowserSessionManager', () => {
 	const logger = mock<Logger>();
 	const provider = mock<AiGatewayCloudBrowserSessionProvider>();
 	let eventService: EventService;
+	let push: ReturnType<typeof mock<PushProxy>>;
 	let manager: CloudBrowserSessionManager;
 	let sessionCount: number;
 
@@ -83,7 +84,8 @@ describe('CloudBrowserSessionManager', () => {
 		provider.releaseSession.mockResolvedValue();
 		provider.isAvailable.mockReturnValue(true);
 		eventService = new EventService();
-		manager = new CloudBrowserSessionManager(provider, eventService, logger);
+		push = mock<PushProxy>();
+		manager = new CloudBrowserSessionManager(provider, eventService, logger, push);
 	});
 
 	afterEach(() => {
@@ -481,6 +483,50 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.markAgentWaitingForUser('thread-1')).toBe(true);
 		});
 
+		it('says that a call of the agent waits for the user, until the user gives control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			// The user has control, but no call of the agent waits for them yet.
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.markAgentWaitingForUser('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(true);
+
+			manager.returnControlToAgent('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.requestUserTakeover('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(true);
+			expect(manager.isAgentWaitingForUser('thread-2')).toBe(false);
+		});
+
+		it('keeps only the last 5 notes of the user until the agent reads them', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			for (const note of ['1', '2', '3', '4', '5', '6', '7']) {
+				manager.returnControlToAgent('thread-1', note);
+			}
+
+			expect(manager.drainUserNotes('thread-1')).toEqual(['3', '4', '5', '6', '7']);
+		});
+
+		it('drops the notes of the user when the run of the thread ends', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+			manager.returnControlToAgent('thread-2', 'Use the other account.');
+
+			eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
+			expect(manager.drainUserNotes('thread-2')).toEqual(['Use the other account.']);
+		});
+
 		it('lets no other call wait when the agent asked the user to take over', async () => {
 			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 			await manager.start(scope);
@@ -752,6 +798,22 @@ describe('CloudBrowserSessionManager', () => {
 				count: 1,
 				change: { type: 'closed', pageId: 'page-1' },
 			});
+		});
+
+		it('tells the user of the session when a window opens or closes, so the live view can show it', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			expect(push.sendToUsers).not.toHaveBeenCalled();
+
+			changeWindow('opened', 'page-2');
+			changeWindow('closed', 'page-2');
+
+			const message = { type: 'agentCloudBrowserWindowChanged', data: { threadId: 'thread-1' } };
+			expect(push.sendToUsers.mock.calls).toEqual([
+				[message, ['user-1']],
+				[message, ['user-1']],
+			]);
 		});
 
 		it('keeps a running call on its window, and moves the tools when the call returns', async () => {

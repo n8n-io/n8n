@@ -22,6 +22,7 @@ import { blockedByInstance, mockProjectPolicy, typeAccessSelectStub } from '../_
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import {
 	accessFilter,
+	allRowsCheckbox,
 	hoverTooltipTrigger,
 	policyTableCells,
 	rowCheckbox,
@@ -39,7 +40,6 @@ import {
 } from '../type-availability-policies.constants';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
-import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -203,11 +203,9 @@ function renderWithScopes(
 		'nodeTypePolicy:manage',
 		'credentialTypePolicy:manage',
 	],
-	{ projectPoliciesEnabled = true } = {},
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	return renderView({ pinia });
@@ -344,15 +342,6 @@ describe('ProjectPolicyView', () => {
 			expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
 		},
 	);
-
-	it('redirects the admin to the landing page when project policies are off', () => {
-		const { queryByTestId } = renderWithScopes(undefined, { projectPoliciesEnabled: false });
-
-		expect(mocks.replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
-		expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
-		expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
-		expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
-	});
 
 	describe('delete policy', () => {
 		it('turns the action off with a reason when the project has no policy', async () => {
@@ -815,7 +804,7 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
-		it('allows a type again by removing the rule of the project', async () => {
+		it('allows a type again that the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
 					access(
@@ -838,7 +827,7 @@ describe('ProjectPolicyView', () => {
 					expect.anything(),
 					'node',
 					'security',
-					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+					{ changes: [{ type: SLACK, access: 'allow' }], version: 3 },
 				),
 			);
 		});
@@ -945,8 +934,11 @@ describe('ProjectPolicyView', () => {
 			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
 			await findByText('Slack');
 
-			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
+			// The header checkbox leaves out the locked row.
+			await userEvent.click(allRowsCheckbox(getByRole));
+			expect(within(getByTestId('selected-items-info')).getByText('2 rows selected')).toBeVisible();
+			await userEvent.click(allRowsCheckbox(getByRole));
 
 			await restrictSelected(['Slack', 'Slack Trigger']);
 			// Only Slack is in use, so the review counts it, and it restricts both rows.
@@ -1247,7 +1239,6 @@ describe('ProjectPolicyView', () => {
 			route.query = query;
 			const pinia = createTestingPinia({ stubActions: false });
 			useSettingsStore().isModuleActive = vi.fn(() => true);
-			setProjectPoliciesFlag(true);
 			useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 			return renderWithDialog({ pinia });
@@ -1473,7 +1464,7 @@ describe('ProjectPolicyView', () => {
 			expect((await dialogItem('Slack API')).select).not.toHaveAttribute('data-value');
 		});
 
-		it('allows a type again from the dialog by removing the rule of the project', async () => {
+		it('allows a type again from the dialog that the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
 					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
@@ -1491,7 +1482,7 @@ describe('ProjectPolicyView', () => {
 					expect.anything(),
 					'node',
 					'security',
-					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+					{ changes: [{ type: SLACK, access: 'allow' }], version: 3 },
 				),
 			);
 		});

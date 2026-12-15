@@ -1,6 +1,7 @@
 import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
@@ -35,6 +36,7 @@ import {
 	agentChatModeSchema,
 	agentTestRunCommitRequestSchema,
 } from '../schemas/agent-safe-testing.schema';
+import { projectIconSchema } from '../schemas/project.schema';
 import { alsoNullable } from '../dto/openapi-nullable';
 import { workflowParentFolderPublicSchema } from '../dto/workflows/workflow-public.dto';
 import {
@@ -155,7 +157,8 @@ const agentListFilterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export class ListAgentsQueryDto extends Z.class({
 	offset: offsetValidator,
@@ -284,7 +287,7 @@ export class ListAgentMemoryEntriesQueryDto extends Z.class({
 	sourceFacetId: z.string().min(1).max(255).optional(),
 }) {}
 
-const threadCursorTimestamp = z.string().datetime();
+const threadCursorTimestamp = isoDateTime();
 
 /** Cross-agent n8n Chat thread list: no status, origin, or scope filters. */
 export class ListN8nChatThreadsQueryDto extends Z.class({
@@ -374,7 +377,7 @@ export const clientMintedAgentIdSchema = z.string().regex(/^[0-9A-Za-z]{16}$/);
 
 const createAgentToolEntrySchema = z.object({
 	code: z.string(),
-	descriptor: z.object({ name: z.string() }).passthrough(),
+	descriptor: z.object({ name: z.string() }).loose(),
 });
 
 const createAgentShape = {
@@ -497,6 +500,15 @@ const agentProjectResponseSchema = z
 		id: z.string(),
 		name: z.string(),
 		type: z.string(),
+	})
+	.nullable();
+
+const agentListItemProjectResponseSchema = z
+	.object({
+		id: z.string(),
+		name: z.string(),
+		type: z.string(),
+		icon: projectIconSchema.nullable().optional(),
 	})
 	.nullable();
 
@@ -704,7 +716,7 @@ const agentListItemShape = {
 	projectId: z.string(),
 	parentFolderId: z.string().nullable().optional(),
 	folderPath: z.array(z.string()).optional(),
-	project: agentProjectResponseSchema,
+	project: agentListItemProjectResponseSchema,
 	availableInMCP: z.boolean(),
 	isArchived: z.boolean(),
 	versionId: z.string().nullable(),
@@ -875,7 +887,7 @@ export class CreateAgentTaskDto extends Z.class({
 	cronExpression: agentTaskSchema.shape.cronExpression,
 	timezone: agentTaskSchema.shape.timezone,
 	// Seeds the config ref's enabled flag; the task body itself has no enabled.
-	enabled: z.boolean().optional().default(true),
+	enabled: z.boolean().prefault(true),
 }) {}
 
 export class UpdateAgentTaskDto extends Z.class({
@@ -972,7 +984,7 @@ const agentChatMessageShape = {
 	// (attachment-only sends) — see the schema-level refinement below.
 	message: z.string(),
 	sessionId: z.string().min(1).optional(),
-	messageId: z.string().uuid().optional(),
+	messageId: z.guid().optional(),
 	newSession: z.literal(true).optional(),
 	attachments: z
 		.array(agentChatAttachmentSchema)
@@ -998,6 +1010,11 @@ const agentPreviewChatMessageShape = {
 	 * stays one. Absent or `live` runs the draft against real services.
 	 */
 	mode: agentChatModeSchema.optional(),
+	/**
+	 * Test a schedule. The server sends the message as that task's scheduled run
+	 * would, and runs the turn without background tasks. Needs `newSession`.
+	 */
+	testTaskId: z.string().min(1).optional(),
 };
 
 /** Rules that every chat message DTO applies on top of its shape. */
@@ -1011,6 +1028,18 @@ const hasSessionForMessageId = {
 		!value.messageId || !!value.sessionId,
 	options: { message: 'A session ID is required with a message ID', path: ['sessionId'] },
 };
+const hasNewSessionForTestTaskId = {
+	check: (value: { testTaskId?: string; newSession?: true }) =>
+		!value.testTaskId || !!value.newSession,
+	options: { message: 'A task test must start a new session', path: ['newSession'] },
+};
+// A scheduled run sends only the objective, so a test does too.
+const hasOnlyObjectiveForTestTaskId = {
+	check: (value: { testTaskId?: string; message: string; attachments?: unknown[] }) =>
+		!value.testTaskId ||
+		(value.message.trim().length > 0 && (value.attachments?.length ?? 0) === 0),
+	options: { message: 'A task test sends only the schedule objective', path: ['message'] },
+};
 
 const agentChatMessageSchema = z
 	.object(agentChatMessageShape)
@@ -1020,7 +1049,9 @@ const agentChatMessageSchema = z
 const agentPreviewChatMessageSchema = z
 	.object(agentPreviewChatMessageShape)
 	.refine(hasMessageContent.check, hasMessageContent.options)
-	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options);
+	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options)
+	.refine(hasNewSessionForTestTaskId.check, hasNewSessionForTestTaskId.options)
+	.refine(hasOnlyObjectiveForTestTaskId.check, hasOnlyObjectiveForTestTaskId.options);
 
 /**
  * A UUID in canonical lowercase form. Use it where an id becomes part of a
@@ -1028,8 +1059,7 @@ const agentPreviewChatMessageSchema = z
  * same name.
  */
 export const lowercaseUuidSchema = z
-	.string()
-	.uuid()
+	.guid()
 	.refine((value) => value === value.toLowerCase(), { message: 'The UUID must be lowercase' });
 
 /**
@@ -1143,12 +1173,12 @@ export class AgentTestRunCommitRequestDto extends Z.class(agentTestRunCommitRequ
 
 export class AgentTaskApprovalDto extends Z.class({
 	toolCallId: z.string().min(1),
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 /** Gives control of a background job's cloud browser back to the agent, with what the user did. */
 export class CloudBrowserReturnControlDto extends Z.class({
-	note: z.string().max(2000).optional(),
+	note: z.string().trim().max(2000).optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({
@@ -1160,7 +1190,7 @@ export class AgentChatResumeDto extends Z.class({
 	// matches first, silently stripping fields the "wrong" schema doesn't
 	// know about). Each interactive tool validates its own resume payload via
 	// `.resume(schema)`.
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 export class GenerateAgentTestScenariosDto extends Z.class({
@@ -1230,7 +1260,7 @@ export class AgentTeamsPackageDto extends Z.class({
  * escaped at each use: Microsoft issues these as GUIDs, and nothing else is a
  * legitimate value.
  */
-const microsoftId = z.string().uuid();
+const microsoftId = z.guid();
 
 /** Names the Microsoft sign-in the Entra app is registered with. */
 export class AgentTeamsProvisionAppDto extends Z.class({
@@ -1298,7 +1328,7 @@ export class AgentChatCancelDto extends Z.class({
 }) {}
 
 export class AgentTaskCancellationDto extends Z.class({
-	planId: z.string().uuid().toLowerCase().nullable(),
+	planId: z.guid().toLowerCase().nullable(),
 }) {}
 
 /** Request body to reset the simulated world of one test chat. */
@@ -1307,3 +1337,7 @@ export class AgentTestRunResetDto extends Z.class({
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
+
+export class AgentSlackAccessOptionsQueryDto extends Z.class(
+	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
+) {}
