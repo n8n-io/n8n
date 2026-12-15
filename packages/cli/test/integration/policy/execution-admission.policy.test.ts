@@ -55,7 +55,7 @@ import path from 'node:path';
 import { agent as testAgent } from 'supertest';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing';
 import { ActiveExecutions } from '@/active-executions';

@@ -1,4 +1,4 @@
-import { jsonBytes, SeedTemplate, TenantStore } from '../core/store';
+import { jsonBytes, SeedTemplate, SortedKeys, TenantStore } from '../core/store';
 
 describe('TenantStore', () => {
 	const seed = () =>
@@ -129,6 +129,20 @@ describe('TenantStore', () => {
 		expect(store.size).toBe(0);
 		expect(store.get('notes.note', 'welcome')).toBeUndefined();
 		expect(store.index('notes.byText', () => new Map())).not.toBe(index);
+	});
+});
+
+describe('SortedKeys', () => {
+	it('keeps keys in order, and refuses a key without an order', () => {
+		const sorted = new SortedKeys();
+		sorted.add('b', 2);
+		sorted.add('a', 1);
+		sorted.add('c', 3);
+		expect([0, 1, 2].map((at) => sorted.keyAt(at))).toEqual(['a', 'b', 'c']);
+		expect(() => sorted.add('x', Number.NaN)).toThrow('The key x has no order.');
+		expect(sorted.length).toBe(3);
+		expect(sorted.remove('b', 2)).toBe(true);
+		expect(sorted.remove('b', 2)).toBe(false);
 	});
 });
 

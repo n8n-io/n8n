@@ -13,10 +13,17 @@ const props = withDefaults(
 		refreshKey?: number;
 		/** Workflow data to open without a fetch (e.g. an editor hand-off snapshot). Falls back to fetching by id. */
 		initialWorkflow?: IWorkflowDb;
+		/** Whether the server has `initialWorkflow`. A new editor workflow has an id before it is saved. */
+		initialWorkflowSaved?: boolean;
 		/** Execution to display once on open, seeded directly (e.g. an editor hand-off snapshot). */
 		initialExecution?: IExecutionResponse;
 	}>(),
-	{ refreshKey: 0, initialWorkflow: undefined, initialExecution: undefined },
+	{
+		refreshKey: 0,
+		initialWorkflow: undefined,
+		initialWorkflowSaved: false,
+		initialExecution: undefined,
+	},
 );
 
 const emit = defineEmits<{
@@ -55,6 +62,7 @@ defineExpose({ requestFitView });
 		:workflow-id="workflowId"
 		:refresh-key="refreshKey"
 		:initial-workflow="initialWorkflow"
+		:initial-workflow-saved="initialWorkflowSaved"
 		:initial-execution="initialExecution"
 		@ready="emit('ready')"
 		@workflow-loaded="(id) => emit('workflow-loaded', id)"
