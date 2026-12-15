@@ -1189,7 +1189,7 @@ describe('KafkaTriggerV2 Node', () => {
 				messages: [{ value: Buffer.from('message'), offset: '42', timestamp: '1700000000000' }],
 			});
 			await new Promise((resolve) => setImmediate(resolve));
-			return delivered;
+			return await delivered;
 		};
 
 		const settle = async (
