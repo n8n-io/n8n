@@ -232,6 +232,9 @@ export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_in
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
 
+/** Boolean flag. Shows the new model picker in the agent builder. */
+export const AGENT_MODEL_PICKER_EXPERIMENT = createExperiment('172_agent_model_picker');
+
 export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
 	'162_agent_builder_full_width_ai_panel',
 );
@@ -357,6 +360,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
+	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
 	// EOF Experiment cleanup
