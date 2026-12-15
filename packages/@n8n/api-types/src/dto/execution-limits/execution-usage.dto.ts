@@ -14,10 +14,9 @@ const executionUsageShape = {
 		description: 'The period over which executions are counted.',
 		example: 'month',
 	}),
-	periodStart: z.iso.date().openapi({
-		format: 'date',
-		description: 'The first UTC day of the current period.',
-		example: '2026-11-01',
+	startsAt: isoDateTime().openapi({
+		description: 'Start of the current period, at 00:00 UTC.',
+		example: '2026-11-01T00:00:00.000Z',
 	}),
 	resetsAt: isoDateTime().openapi({
 		description: 'Start of the next period, at 00:00 UTC.',
@@ -28,8 +27,9 @@ const executionUsageShape = {
 			'Maximum executions allowed for the scope per period, or null when the scope has no limit.',
 		example: 100_000,
 	}),
-	workflowExecutions: z.number().int().min(0).openapi({
-		description: 'Workflow executions counted in the current period.',
+	executions: z.number().int().min(0).openapi({
+		description:
+			'Total executions of the instance or the project in the current period that count toward the limit. It is not a count for one workflow.',
 		example: 42_500,
 	}),
 	remaining: z.number().int().min(0).nullable().openapi({
@@ -54,10 +54,10 @@ export function toExecutionUsage(
 ): ExecutionUsageDto {
 	return {
 		periodUnit: usage.period.unit,
-		periodStart: usage.period.firstDay,
+		startsAt: `${usage.period.firstDay}T00:00:00.000Z`,
 		resetsAt: usage.period.resetsAt.toISOString(),
 		maxExecutions,
-		workflowExecutions: usage.executions,
+		executions: usage.executions,
 		remaining: maxExecutions === null ? null : Math.max(0, maxExecutions - usage.executions),
 	};
 }

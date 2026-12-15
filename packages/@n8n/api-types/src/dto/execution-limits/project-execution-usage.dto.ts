@@ -70,10 +70,9 @@ export class ProjectExecutionUsageDto extends Z.class({
 		description: `The period of the policy of the project. ${NO_POLICY}`,
 		example: 'month',
 	}),
-	periodStart: usageShape.periodStart.nullable().openapi({
-		format: 'date',
-		description: `The first UTC day of the current period. ${NO_POLICY}`,
-		example: '2026-11-01',
+	startsAt: usageShape.startsAt.nullable().openapi({
+		description: `Start of the current period, at 00:00 UTC. ${NO_POLICY}`,
+		example: '2026-11-01T00:00:00.000Z',
 	}),
 	resetsAt: usageShape.resetsAt.nullable().openapi({
 		description: `Start of the next period, at 00:00 UTC. ${NO_POLICY}`,
@@ -84,8 +83,8 @@ export class ProjectExecutionUsageDto extends Z.class({
 			'Maximum executions allowed for the project per period. Null when the policy has no maximum, or the project has no policy.',
 		example: 100_000,
 	}),
-	workflowExecutions: usageShape.workflowExecutions.nullable().openapi({
-		description: `Workflow executions counted in the current period. ${NO_POLICY}`,
+	executions: usageShape.executions.nullable().openapi({
+		description: `Total executions of the project in the current period that count toward the limit. It is not a count for one workflow. ${NO_POLICY}`,
 		example: 42_500,
 	}),
 	remaining: usageShape.remaining.openapi({
@@ -170,10 +169,10 @@ export function toProjectExecutionUsage(project: ProjectUsageSource): ProjectExe
 
 	return {
 		periodUnit: null,
-		periodStart: null,
+		startsAt: null,
 		resetsAt: null,
 		maxExecutions: null,
-		workflowExecutions: null,
+		executions: null,
 		remaining: null,
 		projectId: project.projectId,
 		source: 'none',

@@ -17,10 +17,10 @@ const usage: ExecutionUsageSource = {
 
 const valid = {
 	periodUnit: 'week',
-	periodStart: '2026-11-30',
+	startsAt: '2026-11-30T00:00:00.000Z',
 	resetsAt: '2026-12-07T00:00:00.000Z',
 	maxExecutions: 100,
-	workflowExecutions: 40,
+	executions: 40,
 	remaining: 60,
 	projectId: 'project-1',
 	source: 'policy',
@@ -60,7 +60,7 @@ describe('toProjectExecutionUsage', () => {
 			policyId: null,
 			policyName: null,
 			maxExecutions: 100,
-			workflowExecutions: 40,
+			executions: 40,
 		});
 		expect(ProjectExecutionUsageDto.safeParse(result).success).toBe(true);
 	});
@@ -79,7 +79,7 @@ describe('toProjectExecutionUsage', () => {
 		expect(result).toMatchObject({
 			maxExecutions: null,
 			remaining: null,
-			workflowExecutions: 40,
+			executions: 40,
 			source: 'policy',
 			policyId: POLICY_ID,
 		});
@@ -91,10 +91,10 @@ describe('toProjectExecutionUsage', () => {
 
 		expect(result).toEqual({
 			periodUnit: null,
-			periodStart: null,
+			startsAt: null,
 			resetsAt: null,
 			maxExecutions: null,
-			workflowExecutions: null,
+			executions: null,
 			remaining: null,
 			projectId: 'project-1',
 			source: 'none',
@@ -125,7 +125,8 @@ describe('ProjectExecutionUsageDto', () => {
 		['policyId not a string', { policyId: 1 }],
 		['source missing', { source: undefined }],
 		['unknown source', { source: 'instance' }],
-		['negative workflowExecutions', { workflowExecutions: -1 }],
+		['negative executions', { executions: -1 }],
+		['a date-only startsAt', { startsAt: '2026-11-30' }],
 	])('rejects an item with %s', (_, override) => {
 		expect(ProjectExecutionUsageDto.safeParse({ ...valid, ...override }).success).toBe(false);
 	});
@@ -180,9 +181,9 @@ describe('ProjectExecutionUsageListItemDto', () => {
 
 	test.each([
 		['a null periodUnit', { periodUnit: null }],
-		['a null periodStart', { periodStart: null }],
+		['a null startsAt', { startsAt: null }],
 		['a null resetsAt', { resetsAt: null }],
-		['a null workflowExecutions', { workflowExecutions: null }],
+		['a null executions', { executions: null }],
 		['source none', { source: 'none' }],
 	])('rejects an item with %s, because each project in the list has a policy', (_, override) => {
 		expect(ProjectExecutionUsageListItemDto.safeParse({ ...valid, ...override }).success).toBe(

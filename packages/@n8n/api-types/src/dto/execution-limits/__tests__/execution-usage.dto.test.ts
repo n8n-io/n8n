@@ -5,14 +5,7 @@ import {
 	type ExecutionUsageSource,
 } from '../execution-usage.dto';
 
-const DTO_KEYS = [
-	'periodUnit',
-	'periodStart',
-	'resetsAt',
-	'maxExecutions',
-	'workflowExecutions',
-	'remaining',
-];
+const DTO_KEYS = ['periodUnit', 'startsAt', 'resetsAt', 'maxExecutions', 'executions', 'remaining'];
 
 const makeUsage = (executions: number): ExecutionUsageSource => ({
 	period: {
@@ -25,10 +18,10 @@ const makeUsage = (executions: number): ExecutionUsageSource => ({
 
 const valid = {
 	periodUnit: 'month',
-	periodStart: '2026-11-01',
+	startsAt: '2026-11-01T00:00:00.000Z',
 	resetsAt: '2026-12-01T00:00:00.000Z',
 	maxExecutions: 100,
-	workflowExecutions: 40,
+	executions: 40,
 	remaining: 60,
 };
 
@@ -39,10 +32,10 @@ describe('toExecutionUsage', () => {
 
 			expect(result).toEqual({
 				periodUnit: 'month',
-				periodStart: '2026-11-01',
+				startsAt: '2026-11-01T00:00:00.000Z',
 				resetsAt: '2026-12-01T00:00:00.000Z',
 				maxExecutions: 100,
-				workflowExecutions: 40,
+				executions: 40,
 				remaining: 60,
 			});
 			expect(ExecutionUsageDto.safeParse(result).success).toBe(true);
@@ -51,7 +44,7 @@ describe('toExecutionUsage', () => {
 		test('returns the full limit as remaining when no executions are counted', () => {
 			const result = toExecutionUsage(makeUsage(0), 100);
 
-			expect(result.workflowExecutions).toBe(0);
+			expect(result.executions).toBe(0);
 			expect(result.remaining).toBe(100);
 			expect(ExecutionUsageDto.safeParse(result).success).toBe(true);
 		});
@@ -70,7 +63,7 @@ describe('toExecutionUsage', () => {
 
 			expect(result.maxExecutions).toBeNull();
 			expect(result.remaining).toBeNull();
-			expect(result.workflowExecutions).toBe(40);
+			expect(result.executions).toBe(40);
 			expect(ExecutionUsageDto.safeParse(result).success).toBe(true);
 		});
 	});
@@ -79,7 +72,7 @@ describe('toExecutionUsage', () => {
 		test('returns 0 as remaining', () => {
 			const result = toExecutionUsage(makeUsage(150), 100);
 
-			expect(result.workflowExecutions).toBe(150);
+			expect(result.executions).toBe(150);
 			expect(result.remaining).toBe(0);
 			expect(ExecutionUsageDto.safeParse(result).success).toBe(true);
 		});
@@ -91,7 +84,7 @@ describe('toExecutionUsage', () => {
 				EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 			);
 
-			expect(result.workflowExecutions).toBe(executions);
+			expect(result.executions).toBe(executions);
 			expect(result.remaining).toBe(0);
 			expect(ExecutionUsageDto.safeParse(result).success).toBe(true);
 		});
@@ -115,10 +108,10 @@ describe('toExecutionUsage', () => {
 		expect(Object.keys(result).sort()).toEqual([...DTO_KEYS].sort());
 		expect(result).toEqual({
 			periodUnit: 'week',
-			periodStart: '2026-11-23',
+			startsAt: '2026-11-23T00:00:00.000Z',
 			resetsAt: '2026-11-30T00:00:00.000Z',
 			maxExecutions: 10,
-			workflowExecutions: 5,
+			executions: 5,
 			remaining: 5,
 		});
 	});
@@ -145,16 +138,16 @@ describe('ExecutionUsageDto', () => {
 
 	test.each([
 		{ field: 'periodUnit', value: 'year' },
-		{ field: 'periodStart', value: '2026-11-01T00:00:00.000Z' },
-		{ field: 'periodStart', value: '2026-02-30' },
+		{ field: 'startsAt', value: '2026-11-01' },
+		{ field: 'startsAt', value: null },
 		{ field: 'resetsAt', value: '2026-12-01' },
 		{ field: 'maxExecutions', value: 0 },
 		{ field: 'maxExecutions', value: -1 },
 		{ field: 'maxExecutions', value: 1.5 },
 		{ field: 'maxExecutions', value: EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING + 1 },
-		{ field: 'workflowExecutions', value: -1 },
-		{ field: 'workflowExecutions', value: 1.5 },
-		{ field: 'workflowExecutions', value: null },
+		{ field: 'executions', value: -1 },
+		{ field: 'executions', value: 1.5 },
+		{ field: 'executions', value: null },
 		{ field: 'remaining', value: -1 },
 		{ field: 'remaining', value: 1.5 },
 	])('rejects $field: $value', ({ field, value }) => {
