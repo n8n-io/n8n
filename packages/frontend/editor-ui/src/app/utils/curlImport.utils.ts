@@ -1,3 +1,4 @@
+import { HTTP_REQUEST_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import type { CurlToJSONResponse } from '@/Interface';
 
 /**
@@ -10,7 +11,7 @@ export function mapCurlParametersForNode(
 ): Record<string, unknown> {
 	if (
 		!node ||
-		!node.type.endsWith('Tool') ||
+		node.type !== HTTP_REQUEST_TOOL_NODE_TYPE ||
 		node.typeVersion < 4.6 ||
 		typeof parameters['parameters.url'] !== 'string'
 	) {
@@ -20,7 +21,8 @@ export function mapCurlParametersForNode(
 	const { 'parameters.url': importedUrl, ...rest } = parameters;
 	try {
 		const parsed = new URL(importedUrl);
-		const pathname = parsed.pathname.replaceAll('%7B', '{').replaceAll('%7D', '}');
+		// Slice path from the raw string so spaces inside `{{ ... }}` placeholders stay intact.
+		const pathname = /^[^:/?#]+:\/\/[^/?#]*([^?#]*)/.exec(importedUrl)?.[1] ?? '';
 		return {
 			...rest,
 			'parameters.baseUrl': parsed.origin,

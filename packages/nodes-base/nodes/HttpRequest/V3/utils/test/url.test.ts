@@ -38,6 +38,16 @@ describe('combineBaseUrlAndPath', () => {
 			'https://api.example.com/v1/items/42?api_version=2&limit=10',
 		],
 		[
+			'https://api.example.com/v1?fields=id,name&flag&q=a%20b',
+			'/items',
+			'https://api.example.com/v1/items?fields=id,name&flag&q=a%20b',
+		],
+		[
+			'https://api.example.com/api/v1',
+			'/projects/group%2Frepo',
+			'https://api.example.com/api/v1/projects/group%2Frepo',
+		],
+		[
 			'https://user:pass@api.example.com/v1',
 			'/items',
 			'https://user:pass@api.example.com/v1/items',
@@ -58,11 +68,14 @@ describe('combineBaseUrlAndPath', () => {
 		expect(new URL(result).origin).toBe('https://api.example.com');
 	});
 
-	it('throws NodeOperationError when path traverses above the base path prefix', () => {
-		expect(() =>
-			combineBaseUrlAndPath(node, 'https://api.example.com/api/v1', '/../../admin'),
-		).toThrow(NodeOperationError);
-	});
+	it.each(['/../../admin', '..%2F..%2Fadmin', '%2e%2e%5c%2e%2e%5cadmin'])(
+		'throws NodeOperationError when path %s resolves outside the base path prefix',
+		(path) => {
+			expect(() => combineBaseUrlAndPath(node, 'https://api.example.com/api/v1', path)).toThrow(
+				NodeOperationError,
+			);
+		},
+	);
 
 	it.each([null, undefined, 123, '', '   ', 'ftp://example.com', 'not-a-url'])(
 		'throws NodeOperationError for invalid baseUrl %s',

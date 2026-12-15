@@ -267,7 +267,7 @@ function makeUniqueName(baseName: string, existingNames: string[]): string {
 }
 
 function handleImportCurlParameters(curlParameters: CurlToJSONResponse) {
-	if (!node.value) return;
+	if (!node.value || props.readOnly) return;
 
 	const nodeType = nodeTypeDescription.value;
 	const mapped = mapCurlParametersForNode(curlParameters, node.value);

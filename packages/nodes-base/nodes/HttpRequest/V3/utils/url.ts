@@ -44,11 +44,8 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 		}
 
 		if (base.search && !trimmedPath.startsWith('#')) {
-			const merged = new URLSearchParams(base.search);
-			for (const [key, value] of resolved.searchParams) {
-				merged.append(key, value);
-			}
-			resolved.search = merged.toString();
+			const pathQuery = resolved.search.slice(1);
+			resolved.search = pathQuery ? `${base.search}&${pathQuery}` : base.search;
 		}
 	} catch {
 		throw new NodeOperationError(node, `Invalid Path: ${trimmedPath}`);
@@ -59,12 +56,14 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 	}
 
 	const basePrefix = base.pathname.replace(/\/+$/, '');
-	if (
-		basePrefix &&
-		resolved.pathname !== basePrefix &&
-		!resolved.pathname.startsWith(`${basePrefix}/`)
-	) {
-		throw new NodeOperationError(node, 'Path cannot escape the Base URL path prefix');
+	if (basePrefix) {
+		const decodedPathname = new URL(resolved.pathname.replace(/%2f|%5c/gi, '/'), base.origin)
+			.pathname;
+		const staysUnderPrefix = (p: string) => p === basePrefix || p.startsWith(`${basePrefix}/`);
+
+		if (!staysUnderPrefix(resolved.pathname) || !staysUnderPrefix(decodedPathname)) {
+			throw new NodeOperationError(node, 'Path cannot escape the Base URL path prefix');
+		}
 	}
 
 	return resolved.href;

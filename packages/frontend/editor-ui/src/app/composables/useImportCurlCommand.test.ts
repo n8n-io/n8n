@@ -801,6 +801,31 @@ describe('sanitizeCurlUrlPlaceholders', () => {
 			});
 		});
 
+		test('preserves spaces inside placeholders and ignores non-HTTP Tool nodes', () => {
+			const exprCurl = {
+				'parameters.url': "https://api.example.com/v1/workflows/{{ $fromAI('workflow_id') }}",
+				'parameters.method': 'GET',
+			} as unknown as CurlToJSONResponse;
+
+			expect(
+				mapCurlParametersForNode(exprCurl, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.6,
+				}),
+			).toEqual({
+				'parameters.method': 'GET',
+				'parameters.baseUrl': 'https://api.example.com',
+				'parameters.path': "/v1/workflows/{{ $fromAI('workflow_id') }}",
+			});
+
+			expect(
+				mapCurlParametersForNode(exprCurl, {
+					type: 'n8n-nodes-base.otherTool',
+					typeVersion: 5,
+				}),
+			).toBe(exprCurl);
+		});
+
 		test('keeps parameters.url unchanged for workflow httpRequest and older tool versions', () => {
 			expect(
 				mapCurlParametersForNode(curlParams, {

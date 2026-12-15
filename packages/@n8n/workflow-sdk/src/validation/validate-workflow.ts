@@ -665,7 +665,8 @@ export function validateWorkflow(
 		for (const node of json.nodes) {
 			// HTTP Request should have a URL
 			if (isHttpRequestType(node.type)) {
-				if (!node.parameters?.url && !node.parameters?.baseUrl && !node.parameters?.requestUrl) {
+				const hasToolBaseUrl = node.type.endsWith('Tool') && Boolean(node.parameters?.baseUrl);
+				if (!node.parameters?.url && !hasToolBaseUrl && !node.parameters?.requestUrl) {
 					warnings.push(
 						new ValidationWarning(
 							'MISSING_PARAMETER',
