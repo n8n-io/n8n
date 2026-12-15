@@ -83,6 +83,7 @@ describe('Splunk v2 transport', () => {
 		const xmlRequest = requestWithAuthentication.mock.calls[0][1];
 		expect(xmlRequest.form).toMatchObject({ search: 'search index=main', exec_mode: 'normal' });
 		expect(xmlRequest.form).not.toHaveProperty('output_mode');
+		expect(xmlRequest.form).not.toHaveProperty('count');
 		expect(xmlRequest.qs).toEqual({ output_mode: 'xml' });
 		const jsonRequest = httpRequestWithAuthentication.mock.calls[0][1];
 		expect(jsonRequest).toMatchObject({ json: true, qs: { output_mode: 'json' } });
@@ -91,8 +92,6 @@ describe('Splunk v2 transport', () => {
 
 	test('returns inline results for search:create when exec_mode is oneshot', async () => {
 		// NODE-5950: Splunk returns inline results with no sid when exec_mode is oneshot.
-		const xmlResults =
-			'<results preview="0"><result offset="0"><field k="host"><value><text>web-01</text></value></field><field k="count"><value><text>3</text></value></field></result></results>';
 		const jsonResults = {
 			preview: false,
 			init_offset: 0,
@@ -106,29 +105,24 @@ describe('Splunk v2 transport', () => {
 		context.getNodeParameter
 			.calledWith('additionalFields', 0)
 			.mockReturnValue({ exec_mode: 'oneshot' });
-		requestWithAuthentication.mockImplementation(async (_credentials, options) =>
-			options.qs?.output_mode === 'json'
-				? options.json
-					? jsonResults
-					: JSON.stringify(jsonResults)
-				: xmlResults,
-		);
-		httpRequestWithAuthentication.mockImplementation(async (_credentials, options) => {
-			if (options.method === 'POST') return jsonResults;
-			throw new Error(`Unexpected ${options.method} request to ${String(options.url)}`);
-		});
+		httpRequestWithAuthentication.mockResolvedValue(jsonResults);
 
 		const responseData = await execute.call(context, 0);
 
-		const rows = Array.isArray(responseData) ? responseData : responseData?.results;
-		expect(rows).toEqual([{ host: 'web-01', count: '3' }]);
-
-		const requests = [
-			...requestWithAuthentication.mock.calls.map(([, options]) => options),
-			...httpRequestWithAuthentication.mock.calls.map(([, options]) => options),
-		];
-		expect(requests).toHaveLength(1);
-		expect(requests[0].method).toBe('POST');
+		expect(responseData).toEqual(jsonResults);
+		expect(requestWithAuthentication).not.toHaveBeenCalled();
+		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
+		expect(httpRequestWithAuthentication.mock.calls[0][1]).toMatchObject({
+			method: 'POST',
+			json: true,
+			qs: { output_mode: 'json' },
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: {
+				search: 'search index=_internal | head 3',
+				exec_mode: 'oneshot',
+				count: 0,
+			},
+		});
 	});
 
 	test('sends form-encoded POST with output_mode=json and handles empty oneshot responses', async () => {
@@ -166,6 +160,7 @@ describe('Splunk v2 transport', () => {
 			body: {
 				search: 'search index=_internal | head 3',
 				exec_mode: 'oneshot',
+				count: 0,
 			},
 		});
 		expect(requestOptions.body).not.toHaveProperty('output_mode');

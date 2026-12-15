@@ -251,7 +251,10 @@ export async function execute(
 	const endpoint = requestPath`/services/search/jobs`;
 
 	if (body.exec_mode === 'oneshot') {
-		const responseData = await splunkApiJsonRequest.call(this, 'POST', endpoint, body);
+		const responseData = await splunkApiJsonRequest.call(this, 'POST', endpoint, {
+			count: 0,
+			...body,
+		});
 		if (!responseData || typeof responseData !== 'object') {
 			return { results: [] };
 		}
