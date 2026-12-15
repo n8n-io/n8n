@@ -37,6 +37,11 @@ export class GuardrailRunner {
 		return this.hooks.some((hook) => hook.checksOutput === true);
 	}
 
+	/** True when any hook checks the user input before the model call. */
+	get hasBeforeModelHooks(): boolean {
+		return this.hooks.some((hook) => hook.checksInput === true);
+	}
+
 	modelCallContext(
 		source: GuardrailModelCallSource,
 		model: string,
