@@ -2,13 +2,18 @@ import type { Logger } from '@n8n/backend-common';
 import type { UrlService } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type { ProjectRepository } from '@n8n/db';
-import type { ToolGuardrailApprovalContext } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 
 import type { UserManagementMailer } from '@/user-management/email';
 
-import { AgentBudgetAlertService, type MonthlyBudgetAlertNotice } from '../agent-budget-alert.service';
-import type { ToolGuardrailApprovalService } from '../guardrail-approval';
+import {
+	AgentBudgetAlertService,
+	type MonthlyBudgetAlertNotice,
+} from '../agent-budget-alert.service';
+import type {
+	ToolGuardrailApprovalContext,
+	ToolGuardrailApprovalService,
+} from '../guardrail-approval';
 import type { AgentRepository } from '../repositories/agent.repository';
 
 const baseNotice: MonthlyBudgetAlertNotice = { agentId: 'agent-1', alertThresholdPercent: 80 };
@@ -56,7 +61,8 @@ describe('AgentBudgetAlertService', () => {
 	});
 
 	it('sends one email to the project owner when the threshold is crossed on cloud', async () => {
-		const { service, agentRepository, projectRepository, mailer, reviewService } = makeService('cloud');
+		const { service, agentRepository, projectRepository, mailer, reviewService } =
+			makeService('cloud');
 		agentRepository.findBudgetAlertTarget.mockResolvedValue({
 			name: 'Support Agent',
 			projectId: 'project-1',
@@ -170,7 +176,8 @@ describe('AgentBudgetAlertService', () => {
 	});
 
 	it('routes a review and sends an email on cloud when both are configured', async () => {
-		const { service, agentRepository, projectRepository, mailer, reviewService } = makeService('cloud');
+		const { service, agentRepository, projectRepository, mailer, reviewService } =
+			makeService('cloud');
 		agentRepository.findBudgetAlertTarget.mockResolvedValue({
 			name: 'Support Agent',
 			projectId: 'project-1',

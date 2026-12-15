@@ -288,7 +288,12 @@ describe('withBudgetGuardrail', () => {
 		});
 		const hook = attached.guardrails?.hooks[0];
 		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
-		const ctx = { callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn' as const, input: '' };
+		const ctx = {
+			callId: 'call-1',
+			model: 'openai/gpt-4o-mini',
+			source: 'turn' as const,
+			input: '',
+		};
 		const usage = { promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 18 };
 
 		await hook.after(ctx, usage);

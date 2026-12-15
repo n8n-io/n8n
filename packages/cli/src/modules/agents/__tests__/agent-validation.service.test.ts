@@ -1975,14 +1975,19 @@ describe('AgentValidationService — structured issues', () => {
 			['unpublished', { code: 'incompatible_reference', reason: 'review_not_published' }],
 			['wrong-trigger', { code: 'incompatible_reference', reason: 'review_no_decision_trigger' }],
 			['valid', undefined],
-		] as const)('checks the budget alert review workflow before publication: %s', async (state, expected) => {
-			const issues = await validateBudgetAlert({ state });
+		] as const)(
+			'checks the budget alert review workflow before publication: %s',
+			async (state, expected) => {
+				const issues = await validateBudgetAlert({ state });
 
-			expect(issues).toEqual(expected ? [{ ...expected, path: budgetPath, capability }] : []);
-		});
+				expect(issues).toEqual(expected ? [{ ...expected, path: budgetPath, capability }] : []);
+			},
+		);
 
 		it('does not require a published review workflow at runtime scope', async () => {
-			await expect(validateBudgetAlert({ state: 'unpublished', scope: 'runtime' })).resolves.toEqual([]);
+			await expect(
+				validateBudgetAlert({ state: 'unpublished', scope: 'runtime' }),
+			).resolves.toEqual([]);
 		});
 
 		it('reports a review configuration that no longer exists', async () => {
@@ -2016,9 +2021,9 @@ describe('AgentValidationService — structured issues', () => {
 		});
 
 		it('skips the check when no alert review is configured', async () => {
-			await expect(validateBudgetAlert({ alertConfigurationId: undefined, state: 'missing' })).resolves.toEqual(
-				[],
-			);
+			await expect(
+				validateBudgetAlert({ alertConfigurationId: undefined, state: 'missing' }),
+			).resolves.toEqual([]);
 		});
 
 		it('skips the check when the alert threshold is off but a stale review ref remains', async () => {
@@ -2039,9 +2044,7 @@ describe('AgentValidationService — structured issues', () => {
 				projectId,
 				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
 			);
-			expect(
-				result.issues.filter((issue) => issue.path === budgetPath),
-			).toEqual([]);
+			expect(result.issues.filter((issue) => issue.path === budgetPath)).toEqual([]);
 		});
 	});
 

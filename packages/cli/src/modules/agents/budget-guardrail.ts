@@ -216,7 +216,9 @@ function monthlyAlertNotice(
 	if (!alertService) return previewNotice;
 	const monthlyBudgetUsd = positiveUsd(input.budget?.monthlyBudgetUsd);
 	const wantsReview =
-		input.alertConfigurationId !== undefined && input.approvalContext !== undefined && monthlyBudgetUsd !== undefined;
+		input.alertConfigurationId !== undefined &&
+		input.approvalContext !== undefined &&
+		monthlyBudgetUsd !== undefined;
 	return (notice) => {
 		previewNotice?.(notice);
 		void deliverMonthlyAlert(
