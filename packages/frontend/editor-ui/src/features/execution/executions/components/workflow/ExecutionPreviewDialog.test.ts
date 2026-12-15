@@ -7,7 +7,9 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 
 import { createComponentRenderer } from '@/__tests__/render';
+import { useUIStore } from '@/app/stores/ui.store';
 import {
+	CanvasLayerDepthKey,
 	EmbeddedCanvasElementKey,
 	LogsPanelHostKey,
 	NdvLayerKey,
@@ -35,6 +37,7 @@ vi.mock('./ExecutionPreviewHost.vue', () => ({
 				ndvLayer: inject(NdvLayerKey, undefined),
 				embeddedCanvas: inject(EmbeddedCanvasElementKey, undefined),
 				logsPanelHost: inject(LogsPanelHostKey, undefined),
+				canvasLayerDepth: inject(CanvasLayerDepthKey, 0),
 			};
 			expose({ isNodeDetailsViewOpen });
 			return () => h('div', { 'data-test-id': 'execution-preview-host' });
@@ -207,5 +210,34 @@ describe('ExecutionPreviewDialog', () => {
 
 		await rerender({ execution });
 		await waitFor(() => expect(hostState.mounts).toBe(mountsBeforeChange + 1));
+	});
+
+	describe('canvas behind the dialog', () => {
+		beforeEach(() => {
+			createTestingPinia({ stubActions: false });
+		});
+
+		it('covers the canvas behind while open and releases it on close', async () => {
+			const uiStore = useUIStore();
+			const { rerender } = renderComponent();
+			await screen.findByTestId('execution-preview-host');
+
+			expect(uiStore.canvasCoverCount).toBe(1);
+			expect(hostState.injected.canvasLayerDepth).toBe(1);
+
+			await rerender({ open: false });
+
+			expect(uiStore.canvasCoverCount).toBe(0);
+		});
+
+		it('releases the canvas behind when it unmounts while open', async () => {
+			const uiStore = useUIStore();
+			const { unmount } = renderComponent();
+			await screen.findByTestId('execution-preview-host');
+
+			unmount();
+
+			expect(uiStore.canvasCoverCount).toBe(0);
+		});
 	});
 });

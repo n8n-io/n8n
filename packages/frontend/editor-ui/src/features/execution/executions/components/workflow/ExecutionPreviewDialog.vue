@@ -1,5 +1,14 @@
 <script lang="ts" setup>
-import { computed, nextTick, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	inject,
+	nextTick,
+	onScopeDispose,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useEventListener } from '@vueuse/core';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
 import type { PermissionsRecord } from '@n8n/permissions';
@@ -14,6 +23,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import {
+	CanvasLayerDepthKey,
 	CanvasNodesAddedToChatKey,
 	ContextMenuZIndexKey,
 	EmbeddedCanvasElementKey,
@@ -25,6 +35,7 @@ import {
 	LOCAL_STORAGE_EXECUTION_PREVIEW_DIALOG_LOGS_PANEL_HEIGHT,
 } from '@/app/constants';
 import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
+import { useUIStore } from '@/app/stores/ui.store';
 import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 
@@ -44,6 +55,7 @@ const emit = defineEmits<{
 const open = defineModel<boolean>('open', { required: true });
 
 const i18n = useI18n();
+const uiStore = useUIStore();
 const { APP_Z_INDEXES } = useStyles();
 const body = useTemplateRef<HTMLElement>('body');
 const host = useTemplateRef<InstanceType<typeof ExecutionPreviewHost>>('host');
@@ -67,6 +79,26 @@ provide(LogsPanelHostKey, {
 	heightStorageKey: LOCAL_STORAGE_EXECUTION_PREVIEW_DIALOG_LOGS_PANEL_HEIGHT,
 	heightContainer: () => body.value,
 });
+
+/**
+ * The canvas behind the dialog must not handle shortcuts, such as delete or
+ * paste, that the user presses in this dialog or in its node details view.
+ */
+provide(CanvasLayerDepthKey, inject(CanvasLayerDepthKey, 0) + 1);
+let releaseCanvas: (() => void) | undefined;
+watch(
+	open,
+	(isOpen) => {
+		if (isOpen) {
+			releaseCanvas ??= uiStore.coverCanvas();
+			return;
+		}
+		releaseCanvas?.();
+		releaseCanvas = undefined;
+	},
+	{ immediate: true },
+);
+onScopeDispose(() => releaseCanvas?.());
 
 const isPending = computed(
 	() => props.execution?.status === 'new' || props.execution?.status === 'running',

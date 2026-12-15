@@ -65,5 +65,55 @@ test.describe(
 					.toBe(true);
 			},
 		);
+
+		test(
+			'canvas shortcuts in the dialog do not change the canvas behind it',
+			{ annotation: [{ type: SKIP_PROXY_SETUP_ANNOTATION }] },
+			async ({ n8n, api }) => {
+				const setNodeName = 'preview set';
+				const workflow = await api.workflows.createWorkflow(
+					seededExecutionWorkflow(`Execution preview shortcuts ${nanoid()}`, setNodeName),
+				);
+
+				await n8n.navigate.toInstanceAi();
+				await n8n.page.goto(`/assistant/new?workflowId=${workflow.id}`);
+				await n8n.instanceAi.waitForPreviewCanvasNode(setNodeName, 30_000);
+
+				await n8n.instanceAi.runPreviewWorkflow();
+				await expect(n8n.instanceAi.getPreviewNodeSuccessIndicator(setNodeName)).toBeVisible({
+					timeout: 30_000,
+				});
+
+				await n8n.page.reload();
+				await n8n.instanceAi.waitForPreviewCanvasNode(setNodeName, 30_000);
+				const canvasNodesBehind = n8n.instanceAi.getPreviewCanvasNodes();
+				const nodeCountBefore = await canvasNodesBehind.count();
+				expect(nodeCountBefore).toBeGreaterThan(0);
+
+				await n8n.instanceAi.getExecutionsMenuButton().click();
+				await n8n.instanceAi.getExecutionsMenuItems().first().click();
+
+				const { executionPreviewDialog } = n8n.instanceAi;
+				const dialog = executionPreviewDialog.container;
+				await expect(dialog).toBeVisible();
+				await executionPreviewDialog.getNodeByName(setNodeName).dblclick();
+				await expect(n8n.ndv.container).toBeVisible();
+				await n8n.ndv.outputPanel.getDataContainer().click();
+
+				await n8n.page.keyboard.press('ControlOrMeta+a');
+				await n8n.page.keyboard.press('Backspace');
+				await n8n.page.keyboard.press('Shift+s');
+				await n8n.page.keyboard.press('n');
+
+				await expect(n8n.canvas.nodeCreator.getRoot()).toBeHidden();
+
+				await n8n.page.keyboard.press('Escape');
+				await expect(n8n.ndv.container).toBeHidden();
+				await n8n.page.keyboard.press('Escape');
+				await expect(dialog).toBeHidden();
+
+				await expect(canvasNodesBehind).toHaveCount(nodeCountBefore);
+			},
+		);
 	},
 );

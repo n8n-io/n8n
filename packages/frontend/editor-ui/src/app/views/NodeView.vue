@@ -11,7 +11,9 @@ import {
 	onBeforeUnmount,
 	shallowRef,
 	useTemplateRef,
+	inject,
 } from 'vue';
+import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import WorkflowCanvas from '@/features/workflows/canvas/components/WorkflowCanvas.vue';
@@ -420,8 +422,12 @@ const isWriterAnotherTab = computed(() => {
 
 const showFallbackNodes = computed(() => triggerNodes.value.length === 0);
 
+const canvasLayerDepth = inject(CanvasLayerDepthKey, 0);
+/** A canvas is covered when a layer opens above its own layer. */
+const isCanvasCovered = computed(() => uiStore.canvasCoverCount > canvasLayerDepth);
+
 const keyBindingsEnabled = computed(() => {
-	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0;
+	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0 && !isCanvasCovered.value;
 });
 
 const isLogsPanelOpen = computed(() => logsStore.isOpen);

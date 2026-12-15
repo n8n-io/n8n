@@ -161,6 +161,13 @@ export const ContextMenuZIndexKey: InjectionKey<number> = Symbol('ContextMenuZIn
 export const CanvasNodesAddedToChatKey: InjectionKey<() => void> = Symbol('CanvasNodesAddedToChat');
 
 /**
+ * The number of canvas layers, such as dialogs, that a canvas renders in. The
+ * page canvas is at depth 0. A host that shows a canvas in a dialog provides
+ * its parent depth plus one, and covers the canvases below it while it is open.
+ */
+export const CanvasLayerDepthKey: InjectionKey<number> = Symbol('CanvasLayerDepth');
+
+/**
  * Tells if a parameter path, such as `parameters.options.timeout`, is new
  * in the node version that the user selected.
  */
