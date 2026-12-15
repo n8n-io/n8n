@@ -16,9 +16,13 @@ import { CloudBrowserTasksKey, type CloudBrowserTask } from '../composables/useC
 import { useThread } from '../instanceAi.store';
 
 const i18n = useI18n();
-// The new assistant-agent view has no cloud browser tasks or thread yet, so skip the thread there.
 const tasks = inject(CloudBrowserTasksKey, undefined);
-const thread = tasks ? useThread() : undefined;
+// The Assistant agent view stops a task through its own API. The v1 view uses the thread store.
+const stopCloudBrowserTask = inject<((taskId: string) => void) | undefined>(
+	'stopCloudBrowserTask',
+	undefined,
+);
+const thread = tasks && !stopCloudBrowserTask ? useThread() : undefined;
 const liveViews = inject(CloudBrowserLiveViewsKey, undefined);
 const openCloudBrowserTab = inject<((taskId: string) => void) | undefined>(
 	'openCloudBrowserTab',
@@ -53,6 +57,11 @@ const rows = computed(() =>
 		}),
 );
 
+function stopTask(taskId: string) {
+	if (stopCloudBrowserTask) stopCloudBrowserTask(taskId);
+	else void thread?.cancelBackgroundTask(taskId);
+}
+
 function subtitleOf(task: CloudBrowserTask): string {
 	if (task.state === 'done') return i18n.baseText('instanceAi.cloudBrowser.doneWaitingToSend');
 	if (task.state === 'failed') return i18n.baseText('instanceAi.cloudBrowser.failedWaitingToSend');
@@ -61,7 +70,9 @@ function subtitleOf(task: CloudBrowserTask): string {
 	if (view?.status === 'live' && view.userHasTakenOver) {
 		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
 	}
-	if (task.userAction) return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	if (task.userAction || task.waitsForApproval) {
+		return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	}
 	if (view?.status === 'live') return i18n.baseText('instanceAi.cloudBrowser.working');
 	if (view?.status === 'disconnected') return i18n.baseText('instanceAi.cloudBrowser.disconnected');
 	return i18n.baseText('instanceAi.cloudBrowser.opening');
@@ -112,7 +123,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 							:aria-label="i18n.baseText('instanceAi.cloudBrowser.stop')"
 							:title="i18n.baseText('instanceAi.cloudBrowser.stop')"
 							data-test-id="instance-ai-cloud-browser-stop"
-							@click="thread?.cancelBackgroundTask(task.taskId)"
+							@click="stopTask(task.taskId)"
 						/>
 					</span>
 				</div>

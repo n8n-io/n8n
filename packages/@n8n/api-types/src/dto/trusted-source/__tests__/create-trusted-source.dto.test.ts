@@ -21,6 +21,20 @@ describe('CreateTrustedSourceDto', () => {
 		expect(result.data?.config.identity.subject).toBe('binding');
 	});
 
+	test('keeps the missingTokenType that the config sets', () => {
+		const result = CreateTrustedSourceDto.safeParse(
+			request({
+				config: {
+					...config,
+					authentication: { type: 'oauth2', missingTokenType: 'accept-unless-id-token' },
+				},
+			}),
+		);
+
+		expect(result.error?.issues).toBeUndefined();
+		expect(result.data?.config.authentication.missingTokenType).toBe('accept-unless-id-token');
+	});
+
 	test('keeps the path of an issue raised by the config schema', () => {
 		const result = CreateTrustedSourceDto.safeParse(
 			request({ config: { ...config, identity: { subject: 'n8n-user-id' } } }),
