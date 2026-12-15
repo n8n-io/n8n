@@ -84,6 +84,24 @@ describe('resolveProcessEnv', () => {
 		expect(env.N8N_PORT).toBeUndefined();
 	});
 
+	it('should give a webhook process its port, queue mode, and its role and component layers', () => {
+		const { ctx, byName } = setup(PRESETS['queue-webhook'].topology);
+		layer('webhook', 'A=role\nB=role\n');
+		layer('webhook-1', 'B=component\n');
+		const { env } = resolveProcessEnv(ctx, byName('webhook-1'));
+		expect(env).toMatchObject({
+			N8N_PORT: '5888',
+			EXECUTIONS_MODE: 'queue',
+			QUEUE_BULL_REDIS_PORT: '6379',
+			DB_TYPE: 'postgresdb',
+			N8N_USER_FOLDER: paths.userFolder('webhook-1'),
+			A: 'role',
+			B: 'component',
+		});
+		expect(env.QUEUE_HEALTH_CHECK_PORT).toBeUndefined();
+		expect(resolveProcessEnv(ctx, byName('main-1')).env.A).toBeUndefined();
+	});
+
 	it('should keep engine-v2 when a layer sets other modules', () => {
 		const { ctx, byName } = setup(PRESETS['enginev2-local'].topology);
 		layer('shared', 'N8N_ENABLED_MODULES=instance-ai\n');

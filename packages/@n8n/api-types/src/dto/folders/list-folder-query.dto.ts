@@ -1,3 +1,5 @@
+import '../../openapi-extend';
+
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -54,19 +56,20 @@ export const filterValidator = z
 				return filterSchema.parse(parsed);
 			} catch (e) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 				});
 				return z.NEVER;
 			}
 		} catch (e) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // Skip parameter validation
 export const skipValidator = z
@@ -105,19 +108,20 @@ export const selectValidator = z
 				);
 			} catch (e) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `Invalid select fields. Valid fields are: ${VALID_SELECT_FIELDS.join(', ')}`,
 				});
 				return z.NEVER;
 			}
 		} catch (e) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid select format',
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // SortBy parameter validation
 const sortByValidator = z
@@ -125,7 +129,7 @@ const sortByValidator = z
 	.optional();
 
 export class ListFolderQueryDto extends Z.class({
-	resourceType: folderResourceTypeSchema.default('workflow'),
+	resourceType: folderResourceTypeSchema.prefault('workflow'),
 	filter: filterValidator,
 	skip: skipValidator,
 	take: takeValidator,

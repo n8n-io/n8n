@@ -9,7 +9,7 @@ import {
 	buildDataTablesSessionGrantKey,
 } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { sanitizeInputSchema } from '../../agent/sanitize-mcp-schemas';
 import type { InstanceAiContext } from '../../types';

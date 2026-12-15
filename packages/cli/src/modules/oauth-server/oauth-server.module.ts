@@ -39,6 +39,16 @@ export class OAuthServerModule implements ModuleInterface {
 			await import('./oauth.controller.js');
 			await import('./oauth-consent.controller.js');
 			await import('./oauth-clients.controller.js');
+
+			// The module resolves the service on purpose, so the flusher is registered even if the relay changes.
+			const { ServiceAccountUsageTelemetryService } = await import(
+				'./service-account-usage-telemetry.service.js'
+			);
+			const { ServiceAccountUsageTelemetryEventRelay } = await import(
+				'./service-account-usage-telemetry.event-relay.js'
+			);
+			Container.get(ServiceAccountUsageTelemetryService);
+			Container.get(ServiceAccountUsageTelemetryEventRelay).init();
 		}
 
 		// Main and webhook processes mint access tokens (Form and Chat flows mint

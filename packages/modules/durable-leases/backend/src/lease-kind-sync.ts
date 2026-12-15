@@ -6,13 +6,14 @@ import type {
 	LeaseRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError } from '@n8n/errors';
-import type { LeaseSource, LeaseSpec } from '@n8n/leases';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
+import type { LeaseMetrics, LeaseSource, LeaseSpec } from '@n8n/leases';
+import { raceAbort } from '@n8n/utils/race-abort';
 import { sleep } from '@n8n/utils/sleep';
 
 import { hashLeaseData } from './lease-data-hash';
 import type { SessionClock } from './lease-session-manager';
-import { LeaseSyncLock } from './lease-sync-lock';
+import { LeaseSyncLock, LeaseSyncLockBusyError } from './lease-sync-lock';
 import { settled, track } from './promises';
 
 const RETRY_MIN_DELAY_MS = 1000;
@@ -25,6 +26,8 @@ const FULL_SYNC_MIN_PAUSE_MS = 100;
 
 const FULL_SYNC_MAX_PAUSE_MS = 300;
 
+class LeaseSyncStoppedError extends OperationalError {}
+
 export interface LeaseKindSyncDeps {
 	kind: string;
 	source: LeaseSource;
@@ -34,6 +37,7 @@ export interface LeaseKindSyncDeps {
 	txRunner: TransactionRunner;
 	clock: SessionClock;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 export class LeaseKindSync {
@@ -118,9 +122,17 @@ export class LeaseKindSync {
 	}
 
 	private assertNotStopped(): void {
-		if (this.stopped) {
-			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
-		}
+		if (this.stopped) throw this.stoppedError();
+	}
+
+	private stoppedError(): OperationalError {
+		return new LeaseSyncStoppedError(`Lease sync of kind "${this.deps.kind}" has stopped`);
+	}
+
+	/** Rejects at once when the sync stops, so a stop does not wait for a source read that hangs. */
+	private async unlessStopped<T>(read: () => Promise<T>): Promise<T> {
+		this.assertNotStopped();
+		return await raceAbort(read(), this.abort.signal, () => this.stoppedError());
 	}
 
 	private async syncRound(keys: readonly string[]): Promise<string[]> {
@@ -137,7 +149,7 @@ export class LeaseKindSync {
 			if (cursor !== undefined) {
 				// A repeated cursor would page forever.
 				if (seenCursors.has(cursor)) {
-					throw new OperationalError(
+					throw new UnexpectedError(
 						`Full lease sync of kind "${this.deps.kind}" stopped because the source cursor did not advance`,
 					);
 				}
@@ -146,7 +158,9 @@ export class LeaseKindSync {
 			}
 			// Each page is its own lock round and removes nothing.
 			cursor = await this.lockedRound(async (roundId) => {
-				const page = await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE);
+				const page = await this.unlessStopped(
+					async () => await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE),
+				);
 				const desired = this.toDesired(page.specs);
 				await this.write(
 					roundId,
@@ -190,10 +204,24 @@ export class LeaseKindSync {
 	}
 
 	private async lockedRound<T>(work: (roundId: string) => Promise<T>): Promise<T> {
-		const roundId = await this.lock.take(this.abort.signal);
+		const { kind, metrics } = this.deps;
+		let roundId: string;
 		try {
-			return await work(roundId);
+			roundId = await this.lock.take(this.abort.signal);
 		} catch (error) {
+			if (this.abort.signal.aborted) throw error;
+			metrics.recordSyncRound(
+				kind,
+				error instanceof LeaseSyncLockBusyError ? 'lock-busy' : 'failed',
+			);
+			throw error;
+		}
+		try {
+			const result = await work(roundId);
+			metrics.recordSyncRound(kind, 'ok');
+			return result;
+		} catch (error) {
+			if (!(error instanceof LeaseSyncStoppedError)) metrics.recordSyncRound(kind, 'failed');
 			await this.lock.release(roundId).catch((releaseError: unknown) => {
 				this.deps.logger.warn('Failed to release lease sync lock', {
 					kind: this.deps.kind,
@@ -206,7 +234,7 @@ export class LeaseKindSync {
 
 	private async listDesired(keys: string[]): Promise<DesiredLease[]> {
 		const scope = new Set(keys);
-		const specs = await this.deps.source.listDesired(keys);
+		const specs = await this.unlessStopped(async () => await this.deps.source.listDesired(keys));
 		return this.toDesired(specs.filter((spec) => scope.has(spec.key)));
 	}
 
@@ -269,8 +297,8 @@ export class LeaseKindSync {
 	}
 
 	private async write(roundId: string, keys: string[], desired: DesiredLease[]): Promise<string[]> {
-		const { kind, config, kinds, leases, txRunner } = this.deps;
-		return await txRunner.run({}, async (ctx) => {
+		const { kind, config, kinds, leases, txRunner, metrics } = this.deps;
+		const { retry, rows } = await txRunner.run({}, async (ctx) => {
 			// First statement of the transaction: its kind-row lock serialises the write with claims.
 			if (!(await kinds.confirmAndExtendSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" was lost`);
@@ -285,22 +313,39 @@ export class LeaseKindSync {
 				if (digest === undefined) missing.push(lease);
 				else if (digest.removed || digest.dataHash !== lease.dataHash) changed.push(lease);
 			}
+			let inserted = missing.length;
+			const written: string[] = [];
 			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
 			if (changed.length > 0) {
 				// A release can delete a removed-marked row after the digest read.
 				const updated = new Set(await leases.replaceDataAndRevokeHeld(kind, changed, ctx));
 				const deleted = changed.filter((lease) => !updated.has(lease.key));
 				if (deleted.length > 0) await leases.insertMissing(kind, deleted, ctx);
+				inserted += deleted.length;
+				written.push(...updated);
 			}
 			const desiredKeys = new Set(desired.map((lease) => lease.key));
 			const gone = [...stored.keys()].filter((key) => !desiredKeys.has(key));
 			const retry: string[] = [];
+			let removed = 0;
 			if (gone.length > 0) {
-				const { marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
+				const { deleted, marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
 				retry.push(...marked, ...skipped);
+				written.push(...marked);
+				removed = deleted.length;
+			}
+			let revoked = 0;
+			if (metrics.recording) {
+				// A release can commit between the digest read and the writes, and the written rows stay locked until commit.
+				const afterWrite = await leases.fetchStoredDigests(kind, written, ctx);
+				revoked = afterWrite.filter(
+					(digest) => digest.held && digest.revoked && !stored.get(digest.key)?.revoked,
+				).length;
 			}
 			await kinds.releaseSyncLock(kind, roundId, ctx);
-			return retry;
+			return { retry, rows: { inserted, revoked, removed } };
 		});
+		metrics.recordSyncRows(kind, rows);
+		return retry;
 	}
 }

@@ -34,6 +34,8 @@ on:
         required: false
         default: '3'
 
+permissions: {}
+
 jobs:
   run-discovery-evals:
     name: 'Run Discovery Evals'
@@ -47,7 +49,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 1

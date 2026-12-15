@@ -68,11 +68,13 @@ The generator makes these parts of the node:
 | Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
+| Header parameter in `headerParameters` of `src/n8n-node.config.ts`, for example `Idempotency-Key` | Field with the name from `headerParameters`, for example `idempotencyKey`. The node sends the value in the header |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
 | `cursor` query parameter | `Return All` field. When it is off, `limit` sets the number of items, from 1. The node does not show `offset` |
 | List with enum items | Multi-select field. The options are the enum values, sorted by name |
 | String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
+| Request body with `oneOf` and a `discriminator` | A required dropdown for the discriminator property, with the variant values. The default is the value of the first variant. Each field of a variant shows only for the values of its variants. Optional fields go in `Options`, and variants with the same optional fields share one collection. A `oneOf` without a `discriminator` becomes one JSON field |
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
@@ -165,9 +167,18 @@ blocker:
 - `no summary`: the operation has no `summary`.
 - `parameter name "…"`: a required parameter has the name of a node field
   (`resource`, `operation`, `returnAll`, or `options`).
-- `header parameter "…"`: the operation has a header parameter.
+- `header parameter "…"`: the operation has a header parameter that is not in
+  `headerParameters`.
+- `two parameters with the name "…"`: two parameters of the operation get the
+  same field name.
 - `… request body`: the request body is not JSON.
 - `… response`: the successful response is not JSON.
+- `variant field "…"`: two variants of a body with a `discriminator` give one
+  field different schemas, or make it required in one variant and optional in
+  the other. A different description is allowed: the field takes the
+  description of the first variant that has one.
+- `variant without "…"`: a variant of a body with a `discriminator` has no
+  enum value for the discriminator property.
 
 To continue, add the operation to `exclude` with a reason, or add support to
 the generator.
@@ -191,6 +202,7 @@ you add it to the node.
 | Rename an `operationId` | The node cannot find the operation. |
 | Rename a tag, or move an operation to another tag | The node cannot find the resource. |
 | Rename a parameter | The field loses its value. |
+| Change the field name of a header in `headerParameters` | The field loses its value. |
 | Make a required parameter optional, or the opposite | The field moves into or out of `Options` and loses its value. |
 | Add a required parameter | The new field is empty. |
 | Change the type of a parameter, or remove an enum value | The saved value does not fit the field. |
@@ -200,6 +212,9 @@ you add it to the node.
 | Add or remove the enum on the items of a list | The field changes between a JSON field and a multi-select field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
+| Add or remove the `discriminator` of a `oneOf` body | The JSON field changes to variant fields, or the opposite. |
+| Change the order of the variants, so that another variant is first | A workflow that kept the default gets another variant. To keep the old default, set `fields.<discriminator>.default` in `overrides.ts`. |
+| Remove a variant, or a field from a variant | The saved value does not fit, or the field loses its value. |
 | Change `defaultResource`, or move `default: true` to another operation | A workflow that kept the default gets another resource or operation. |
 | Add, change, or remove a field in `fields` or in `'*'` | The type, the default, or the stored format of the field can change. |
 | Remove an operation from the node or from the spec | The node cannot find the operation. |
@@ -210,6 +225,8 @@ These changes are safe:
 - Mark an operation or a parameter as deprecated.
 - Add an optional parameter (but not `limit` next to `cursor`), or an enum value.
 - Add an operation to the node.
+- Add a variant as the last element of `z.discriminatedUnion`, if no old variant
+  gets a new required field.
 - Change the name or the order of a dropdown option. A saved workflow stores
   only the value.
 

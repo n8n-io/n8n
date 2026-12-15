@@ -541,7 +541,7 @@ paths:
       $ref: ./handlers/variables/spec/paths/getVariables.generated.yml
     post:
       $ref: ./handlers/variables/spec/paths/createVariable.generated.yml
-  /variables/{id}:
+  /variables/{variableId}:
     put:
       $ref: ./handlers/variables/spec/paths/updateVariable.generated.yml
     delete:
@@ -593,9 +593,9 @@ paths:
   /workflows/{workflowId}/dependencies:
     get:
       $ref: ./handlers/workflows/spec/paths/getWorkflowDependencies.generated.yml
-  /workflows/{workflowId}/run:
-    post:
-      $ref: ./handlers/workflows/spec/paths/runWorkflow.generated.yml
+  /workflows/{workflowId}/publication-status:
+    get:
+      $ref: ./handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
   /workflows/{workflowId}/{workflowVersionId}:
     get:
       $ref: ./handlers/workflows/spec/paths/getDeprecatedWorkflowVersion.generated.yml

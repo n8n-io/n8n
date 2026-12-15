@@ -28,9 +28,7 @@ export function usePolicyAdminAccess() {
 
 	// A project policy covers both kinds, so the server asks for both scopes to read or change one.
 	const canManageProjectPolicies = computed(
-		() =>
-			manageableKinds.value.length === POLICY_KINDS.length &&
-			policiesStore.isProjectPoliciesEnabled,
+		() => manageableKinds.value.length === POLICY_KINDS.length,
 	);
 
 	// A user with one scope has nothing to choose on the landing page, so they skip it.

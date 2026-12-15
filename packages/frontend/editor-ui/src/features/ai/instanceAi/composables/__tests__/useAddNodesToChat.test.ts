@@ -79,11 +79,13 @@ describe('useAddNodesToChat', () => {
 			workflow: wf,
 			isInsideThread: false,
 			workflowName: 'My workflow',
+			workflowSaved: true,
 		});
 		expect(openThreadForDraft).toHaveBeenCalledWith({
 			id: 'w1',
 			name: 'My workflow',
 			snapshot: undefined,
+			saved: true,
 		});
 		expect(stash).toHaveBeenCalledWith('t1', expect.any(Array), 'w1');
 		expect(routerPush).toHaveBeenCalledWith({

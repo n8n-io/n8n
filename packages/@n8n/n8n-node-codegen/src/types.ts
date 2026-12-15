@@ -15,11 +15,13 @@ export interface Schema {
 	items?: Schema;
 	properties?: Record<string, Schema>;
 	anyOf?: Schema[];
+	oneOf?: Schema[];
+	discriminator?: { propertyName: string };
 	required?: string[];
 	[key: string]: unknown;
 }
 
-export type ParameterLocation = 'path' | 'query' | 'body' | 'wholeBody';
+export type ParameterLocation = 'path' | 'query' | 'header' | 'body' | 'wholeBody';
 
 export interface ApiParameter {
 	name: string;
@@ -29,6 +31,7 @@ export interface ApiParameter {
 	schema: Schema;
 	description?: string;
 	property?: string;
+	variantOf?: { property: string; values: string[] };
 }
 
 export interface SpecGroup {
@@ -60,7 +63,7 @@ export interface Spec {
 }
 
 export interface SpecOptions {
-	ignoredHeaderParameters: string[];
+	headerParameters: Partial<Record<string, string>>;
 	cursorParameter: string;
 	offsetParameter: string;
 	limitParameter: string;

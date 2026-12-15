@@ -12,7 +12,12 @@ import {
 	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
-import { fetchAssistantAgentThreadCredits } from './assistantAgentTabs.api';
+import { getDismissedContextKeys } from '@/features/ai/instanceAi/instanceAi.handoffContext';
+
+import {
+	dismissAssistantAgentContextKey,
+	fetchAssistantAgentThreadCredits,
+} from './assistantAgentTabs.api';
 import {
 	ASSISTANT_AGENT_ID,
 	forgetAssistantAgentThread,
@@ -26,6 +31,20 @@ export function withRenamedTitle(
 ): SystemAgentThreadSummary {
 	const title = renamedTitles.get(thread.id);
 	return title === undefined ? thread : { ...thread, title };
+}
+
+/** The thread with the offer keys dismissed in this session added to its metadata. */
+function withDismissedKeys(
+	thread: SystemAgentThreadSummary,
+	dismissedKeys: ReadonlyMap<string, readonly string[]>,
+): SystemAgentThreadSummary {
+	const keys = dismissedKeys.get(thread.id);
+	if (!keys) return thread;
+	const stored = getDismissedContextKeys(thread.metadata);
+	return {
+		...thread,
+		metadata: { ...thread.metadata, dismissedContextKeys: [...new Set([...stored, ...keys])] },
+	};
 }
 
 /** How many Assistant agent threads the sidebar's recent chats load. */
@@ -55,6 +74,11 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 	 * response that a rename overtook can still hold the old title.
 	 */
 	const renamedTitles = ref<Map<string, string>>(new Map());
+	/**
+	 * Offer keys dismissed in this session, for each thread. A response that a
+	 * dismissal overtook can still lack the key.
+	 */
+	const dismissedKeys = ref<Map<string, string[]>>(new Map());
 	/** The credit total of each thread, from its load and the credit pushes. */
 	const creditsUsed = ref<Map<string, number>>(new Map());
 	const threadsById = computed(
@@ -62,7 +86,10 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 			new Map(
 				[...openedThreads.value, ...recentThreads.value]
 					.filter((thread) => !deletedThreadIds.value.has(thread.id))
-					.map((thread) => [thread.id, withRenamedTitle(thread, renamedTitles.value)]),
+					.map((thread) => [
+						thread.id,
+						withDismissedKeys(withRenamedTitle(thread, renamedTitles.value), dismissedKeys.value),
+					]),
 			),
 	);
 	/** Every known thread, newest `updatedAt` first. */
@@ -181,6 +208,16 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		openedThreads.value = retitle(openedThreads.value);
 	}
 
+	/**
+	 * Hides a chat offer at once, and keeps the dismissal in the thread metadata
+	 * so the offer stays hidden after a reload.
+	 */
+	async function dismissContextKey(threadId: string, key: string): Promise<void> {
+		const keys = dismissedKeys.value.get(threadId) ?? [];
+		if (!keys.includes(key)) dismissedKeys.value.set(threadId, [...keys, key]);
+		await dismissAssistantAgentContextKey(rootStore.restApiContext, threadId, key);
+	}
+
 	/** The credit total of a thread, or `undefined` before its first claim. */
 	function threadCreditsUsed(threadId: string): number | undefined {
 		return creditsUsed.value.get(threadId);
@@ -228,6 +265,7 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		deleteThread,
 		renameThread,
 		applyGeneratedTitle,
+		dismissContextKey,
 		threadCreditsUsed,
 		setThreadCreditsUsed,
 		loadThreadCredits,

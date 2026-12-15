@@ -42,7 +42,7 @@ const makeFilterValidator = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
 				const result = schema.safeParse(jsonParse(val));
 				if (!result.success) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: 'Invalid filter fields',
 						path: ['filter'],
 					});
@@ -51,13 +51,14 @@ const makeFilterValidator = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
 				return result.data;
 			} catch {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter format',
 					path: ['filter'],
 				});
 				return z.NEVER;
 			}
-		});
+		})
+		.optional();
 
 const filterValidator = makeFilterValidator(filterSchema);
 const publicApiFilterValidator = makeFilterValidator(publicApiFilterSchema);

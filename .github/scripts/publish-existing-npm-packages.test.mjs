@@ -6,7 +6,9 @@ import {
 	findUnpublishedDependencies,
 	formatUnpublishedDependencyError,
 	isPackagePublishedOnNpm,
+	isStagedVersionConflictOutput,
 	partitionPublishedPackages,
+	runPnpmPublishWithRetry,
 } from './publish-existing-npm-packages.mjs';
 
 describe('isPackagePublishedOnNpm', () => {
@@ -231,5 +233,98 @@ describe('buildPnpmPublishArgs', () => {
 			() => buildPnpmPublishArgs([], ['--no-git-checks']),
 			/No already-published npm packages found/,
 		);
+	});
+});
+
+describe('isStagedVersionConflictOutput', () => {
+	it('matches boxed, wrapped, and ANSI-colored pnpm 409 staged version errors', () => {
+		const boxedOutput = [
+			'\u001b[31m×\u001b[0m Failed to publish package @n8n/utils@2.6.0 (status 409',
+			'│ Conflict): {"success":false,"error":"Cannot publish over',
+			'│ previously staged version \\"2.6.0\\"."}',
+		].join('\n');
+
+		assert.equal(isStagedVersionConflictOutput(boxedOutput), true);
+	});
+
+	it('does not match unrelated publish errors', () => {
+		assert.equal(
+			isStagedVersionConflictOutput(
+				'ERR_PNPM_FAILED_TO_PUBLISH: Failed to publish package @n8n/utils@2.6.0 (status 401 Unauthorized)',
+			),
+			false,
+		);
+	});
+});
+
+describe('runPnpmPublishWithRetry', () => {
+	it('retries with backoff on staged version conflicts and returns 0 once npm catches up', async () => {
+		const delays = [];
+		let attempts = 0;
+		const exitCode = await runPnpmPublishWithRetry('pnpm', ['publish', '-r'], {
+			maxAttempts: 4,
+			baseDelayMs: 60_000,
+			sleep: async (ms) => {
+				delays.push(ms);
+			},
+			runOnce: async () => {
+				attempts++;
+				if (attempts < 3) {
+					return {
+						exitCode: 1,
+						output:
+							'ERR_PNPM_FAILED_TO_PUBLISH: (status 409 Conflict): {"error":"Cannot publish over previously staged version \\"3.6.0\\"."}',
+					};
+				}
+				return { exitCode: 0, output: '' };
+			},
+		});
+
+		assert.equal(exitCode, 0);
+		assert.equal(attempts, 3);
+		assert.deepEqual(delays, [60_000, 120_000]);
+	});
+
+	it('does not retry on unrelated publish failures', async () => {
+		const delays = [];
+		let attempts = 0;
+		const exitCode = await runPnpmPublishWithRetry('pnpm', ['publish', '-r'], {
+			maxAttempts: 4,
+			baseDelayMs: 60_000,
+			sleep: async (ms) => {
+				delays.push(ms);
+			},
+			runOnce: async () => {
+				attempts++;
+				return { exitCode: 1, output: 'status 403 Forbidden: invalid token' };
+			},
+		});
+
+		assert.equal(exitCode, 1);
+		assert.equal(attempts, 1);
+		assert.deepEqual(delays, []);
+	});
+
+	it('returns the non-zero exit code after exhausting staged conflict retries', async () => {
+		const delays = [];
+		let attempts = 0;
+		const exitCode = await runPnpmPublishWithRetry('pnpm', ['publish', '-r'], {
+			maxAttempts: 3,
+			baseDelayMs: 30_000,
+			sleep: async (ms) => {
+				delays.push(ms);
+			},
+			runOnce: async () => {
+				attempts++;
+				return {
+					exitCode: 1,
+					output: 'Cannot publish over previously staged version "3.6.0"',
+				};
+			},
+		});
+
+		assert.equal(exitCode, 1);
+		assert.equal(attempts, 3);
+		assert.deepEqual(delays, [30_000, 60_000]);
 	});
 });

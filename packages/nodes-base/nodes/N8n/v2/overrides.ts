@@ -23,7 +23,14 @@ interface Overrides {
 export const defaultResource = 'workflow';
 
 export const overrides = {
-	'*': { fields: { workflowId: workflowIdLocator } },
+	'*': {
+		fields: {
+			workflowId: workflowIdLocator,
+			idempotencyKey: {
+				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
+			},
+		},
+	},
 
 	archiveAgent: { exclude: 'Not reviewed yet' },
 	createAgent: { exclude: 'Not reviewed yet' },
@@ -251,11 +258,7 @@ export const overrides = {
 	pullSourceControl: { exclude: 'Not reviewed yet' },
 	pushSourceControl: { exclude: 'Not reviewed yet' },
 
-	createTag: { exclude: 'Not reviewed yet' },
-	deleteTag: { exclude: 'Not reviewed yet' },
-	getTag: { exclude: 'Not reviewed yet' },
-	getTags: { exclude: 'Not reviewed yet' },
-	updateTag: { exclude: 'Not reviewed yet' },
+	getTags: { default: true },
 
 	changeRole: { exclude: 'Not reviewed yet' },
 	createUser: { exclude: 'Not reviewed yet' },
@@ -263,10 +266,7 @@ export const overrides = {
 	getUser: { default: true },
 	getUsers: { exclude: 'Not reviewed yet' },
 
-	createVariable: { exclude: 'Not reviewed yet' },
-	deleteVariable: { exclude: 'Not reviewed yet' },
-	getVariables: { exclude: 'Not reviewed yet' },
-	updateVariable: { exclude: 'Not reviewed yet' },
+	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
 	archiveWorkflow: { exclude: 'Not reviewed yet' },
@@ -274,9 +274,9 @@ export const overrides = {
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
 	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
 	getWorkflowHistory: { exclude: 'Not reviewed yet' },
+	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	runWorkflow: { exclude: 'Not reviewed yet' },
 	transferWorkflow: { exclude: 'Not reviewed yet' },
 	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
 	updateWorkflowTags: { exclude: 'Not reviewed yet' },

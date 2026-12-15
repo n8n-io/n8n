@@ -707,11 +707,17 @@
 						}, 500);
 					}
 
+					function isErrorSignal(data) {
+						return (
+							data === 'error' ||
+							(data !== null && typeof data === 'object' && data.status === 'error')
+						);
+					}
 					try {
 						var channel = new BroadcastChannel('oauth-callback');
 						channel.addEventListener('message', function (event) {
 							if (event.data === 'success') onSuccessSignal();
-							else if (event.data === 'error') onErrorSignal();
+							else if (isErrorSignal(event.data)) onErrorSignal();
 						});
 					} catch (e) {}
 					// The AS callback page and this shell can live on different origins
@@ -722,7 +728,7 @@
 					window.addEventListener('message', function (event) {
 						if (!pendingPopup || event.source !== pendingPopup) return;
 						if (event.data === 'success') onSuccessSignal();
-						else if (event.data === 'error') onErrorSignal();
+						else if (isErrorSignal(event.data)) onErrorSignal();
 					});
 
 					// Centred on the window the visitor is looking at, not wherever the browser

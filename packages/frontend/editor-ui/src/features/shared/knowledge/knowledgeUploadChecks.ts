@@ -3,6 +3,7 @@ import {
 	MAX_AGENT_FILE_SIZE_BYTES,
 	MAX_AGENT_FILES_PER_UPLOAD,
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
+	getKnowledgeContentFileName,
 	type FrontendModuleSettings,
 } from '@n8n/api-types';
 
@@ -65,4 +66,63 @@ export function checkKnowledgeUpload(
 	}
 
 	return result;
+}
+
+export interface KnowledgeDuplicateFile<T> {
+	file: File;
+	/** The file of the collection that has the same stored name. */
+	existingFile: T;
+}
+
+/**
+ * Splits a selection into new files and files whose stored name is already in the
+ * collection. A PDF is stored as text, so `a.pdf` is a duplicate of `a.txt`.
+ */
+export function findDuplicateKnowledgeFiles<T extends { fileName: string }>(
+	files: File[],
+	existingFiles: T[],
+): { newFiles: File[]; duplicates: Array<KnowledgeDuplicateFile<T>> } {
+	const existingByContentName = new Map<string, T>();
+	for (const existingFile of existingFiles) {
+		const contentName = getKnowledgeContentFileName(existingFile.fileName);
+		if (contentName !== undefined) {
+			existingByContentName.set(contentName, existingFile);
+		}
+	}
+
+	const newFiles: File[] = [];
+	const duplicates: Array<KnowledgeDuplicateFile<T>> = [];
+	for (const file of files) {
+		const contentName = getKnowledgeContentFileName(file.name);
+		const existingFile =
+			contentName === undefined ? undefined : existingByContentName.get(contentName);
+		if (existingFile) {
+			duplicates.push({ file, existingFile });
+		} else {
+			newFiles.push(file);
+		}
+	}
+	return { newFiles, duplicates };
+}
+
+export interface KnowledgeUploadRejectionReport {
+	reason: NonNullable<KnowledgeUploadCheck['rejection']> | 'file_type' | 'file_size';
+	fileCount: number;
+}
+
+/** The client rejections to report for one selection. A rejected selection reports only its own reason. */
+export function uploadRejectionReports(
+	check: KnowledgeUploadCheck,
+): KnowledgeUploadRejectionReport[] {
+	if (check.rejection) {
+		return [{ reason: check.rejection, fileCount: check.accepted.length }];
+	}
+	const reports: KnowledgeUploadRejectionReport[] = [];
+	if (check.wrongType.length > 0) {
+		reports.push({ reason: 'file_type', fileCount: check.wrongType.length });
+	}
+	if (check.tooLarge.length > 0) {
+		reports.push({ reason: 'file_size', fileCount: check.tooLarge.length });
+	}
+	return reports;
 }
