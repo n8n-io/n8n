@@ -58,7 +58,7 @@ describe('WorkflowReviewLifecycleService', () => {
 		dbLockService.withLockContext.mockImplementation(async (_id, fn) => await fn(ctx));
 		requestRepository.closeRequests.mockResolvedValue(undefined);
 		lifecycleRepository.findUnreviewableOpenRequestIds.mockImplementation(
-			async (_ctx, candidateRequestIds) => candidateRequestIds ?? [],
+			async (candidateRequestIds) => candidateRequestIds ?? [],
 		);
 		activityRepository.createActivity.mockResolvedValue(mock<WorkflowReviewActivity>());
 		collaborationService.broadcastWorkflowReviewStateChanged.mockResolvedValue(undefined);
@@ -100,9 +100,10 @@ describe('WorkflowReviewLifecycleService', () => {
 				ctx,
 			);
 			// Evaluate the linked request, then close it by ID.
-			expect(lifecycleRepository.findUnreviewableOpenRequestIds).toHaveBeenCalledWith(ctx, [
-				'req-1',
-			]);
+			expect(lifecycleRepository.findUnreviewableOpenRequestIds).toHaveBeenCalledWith(
+				['req-1'],
+				ctx,
+			);
 			expect(requestRepository.closeRequests).toHaveBeenCalledWith(['req-1'], ctx);
 			expect(
 				collaborationService.broadcastWorkflowReviewStateChanged,
@@ -146,9 +147,10 @@ describe('WorkflowReviewLifecycleService', () => {
 
 			await service.afterWorkflowArchived('wf-1', 'user-9');
 
-			expect(lifecycleRepository.findUnreviewableOpenRequestIds).toHaveBeenCalledWith(ctx, [
-				'req-1',
-			]);
+			expect(lifecycleRepository.findUnreviewableOpenRequestIds).toHaveBeenCalledWith(
+				['req-1'],
+				ctx,
+			);
 			// The cause entry is still recorded; only the close is withheld.
 			expect(activityRepository.createActivity).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({ type: 'workflow.archived' }),
@@ -187,7 +189,7 @@ describe('WorkflowReviewLifecycleService', () => {
 			]);
 			// Reconciliation also finds req-9.
 			lifecycleRepository.findUnreviewableOpenRequestIds.mockImplementation(
-				async (_ctx, ids) => ids ?? ['req-9'],
+				async (ids) => ids ?? ['req-9'],
 			);
 			eventService.emit.mockImplementation(() => {
 				throw new Error('listener down');
@@ -352,9 +354,10 @@ describe('WorkflowReviewLifecycleService', () => {
 				ctx,
 			);
 			// Evaluate and close the request once.
-			expect(lifecycleRepository.findUnreviewableOpenRequestIds).toHaveBeenCalledWith(ctx, [
-				'req-1',
-			]);
+			expect(lifecycleRepository.findUnreviewableOpenRequestIds).toHaveBeenCalledWith(
+				['req-1'],
+				ctx,
+			);
 			expect(
 				activityRepository.createActivity.mock.calls.filter(
 					([input]) => input.type === 'review.closed',
@@ -494,7 +497,7 @@ describe('WorkflowReviewLifecycleService', () => {
 			lifecycleRepository.findOpenRequestsAffectedByWorkflows.mockResolvedValue([]);
 			// Reconciliation finds req-9 and req-10.
 			lifecycleRepository.findUnreviewableOpenRequestIds.mockImplementation(
-				async (_ctx, ids) => ids ?? ['req-9', 'req-10'],
+				async (ids) => ids ?? ['req-9', 'req-10'],
 			);
 
 			await service.afterWorkflowArchived('wf-1', 'user-9');
@@ -550,7 +553,7 @@ describe('WorkflowReviewLifecycleService', () => {
 		it('runs after the targeted close on archive, and again on transfer', async () => {
 			lifecycleRepository.findOpenRequestsAffectedByWorkflows.mockResolvedValue([]);
 			lifecycleRepository.findUnreviewableOpenRequestIds.mockImplementation(
-				async (_ctx, ids) => ids ?? ['req-9'],
+				async (ids) => ids ?? ['req-9'],
 			);
 
 			await service.afterWorkflowArchived('wf-1', 'user-9');
@@ -569,7 +572,7 @@ describe('WorkflowReviewLifecycleService', () => {
 				new Error('db down'),
 			);
 			lifecycleRepository.findUnreviewableOpenRequestIds.mockImplementation(
-				async (_ctx, ids) => ids ?? ['req-9'],
+				async (ids) => ids ?? ['req-9'],
 			);
 
 			await expect(service.afterWorkflowArchived('wf-1', 'user-9')).resolves.toBeUndefined();

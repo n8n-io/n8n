@@ -56,8 +56,8 @@ describe('WorkflowReviewParticipantResolver', () => {
 
 		const participants = (await resolver.resolve([request('req-1')])).for('req-1');
 
-		expect(authorRepository.findByRequestIds).toHaveBeenCalledWith(['req-1']);
-		expect(reviewerRepository.findByRequestIds).toHaveBeenCalledWith(['req-1']);
+		expect(authorRepository.findByRequestIds).toHaveBeenCalledWith(['req-1'], {});
+		expect(reviewerRepository.findByRequestIds).toHaveBeenCalledWith(['req-1'], {});
 		expect(participants.requester).toMatchObject({
 			id: 'requester-1',
 			email: 'requester-1@example.com',

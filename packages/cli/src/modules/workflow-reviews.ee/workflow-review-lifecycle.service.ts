@@ -329,8 +329,8 @@ export class WorkflowReviewLifecycleService implements WorkflowMutationHooks {
 	): Promise<string[]> {
 		const closableRequestIds =
 			await this.workflowReviewLifecycleRepository.findUnreviewableOpenRequestIds(
-				ctx,
 				candidateRequestIds,
+				ctx,
 			);
 
 		await this.workflowReviewRequestRepository.closeRequests(closableRequestIds, ctx);

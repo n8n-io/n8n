@@ -8,12 +8,13 @@ import {
 import type { Project, User } from '@n8n/db';
 import {
 	WorkflowHistoryRepository,
-	WorkflowReviewRequestAuthorRepository,
-	WorkflowReviewRequestRepository,
-	WorkflowReviewRequestReviewerRepository,
-	WorkflowReviewRequestWorkflowRepository,
+	WorkflowReviewRequest,
+	WorkflowReviewRequestAuthor,
+	WorkflowReviewRequestReviewer,
+	WorkflowReviewRequestWorkflow,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
@@ -50,19 +51,20 @@ let memberAgent: SuperAgentTest;
 /** A global admin, so it is publish-capable on every project under test. */
 let reviewer: User;
 
-let requestRepository: WorkflowReviewRequestRepository;
-let workflowRepository: WorkflowReviewRequestWorkflowRepository;
-let authorRepository: WorkflowReviewRequestAuthorRepository;
-let reviewerRepository: WorkflowReviewRequestReviewerRepository;
+let requestRepository: Repository<WorkflowReviewRequest>;
+let workflowRepository: Repository<WorkflowReviewRequestWorkflow>;
+let authorRepository: Repository<WorkflowReviewRequestAuthor>;
+let reviewerRepository: Repository<WorkflowReviewRequestReviewer>;
 let workflowHistoryRepository: WorkflowHistoryRepository;
 let policyService: WorkflowReviewPolicyService;
 
 beforeAll(async () => {
 	await utils.initNodeTypes();
-	requestRepository = Container.get(WorkflowReviewRequestRepository);
-	workflowRepository = Container.get(WorkflowReviewRequestWorkflowRepository);
-	authorRepository = Container.get(WorkflowReviewRequestAuthorRepository);
-	reviewerRepository = Container.get(WorkflowReviewRequestReviewerRepository);
+	const dataSource = Container.get(DataSource);
+	requestRepository = dataSource.getRepository(WorkflowReviewRequest);
+	workflowRepository = dataSource.getRepository(WorkflowReviewRequestWorkflow);
+	authorRepository = dataSource.getRepository(WorkflowReviewRequestAuthor);
+	reviewerRepository = dataSource.getRepository(WorkflowReviewRequestReviewer);
 	workflowHistoryRepository = Container.get(WorkflowHistoryRepository);
 	policyService = Container.get(WorkflowReviewPolicyService);
 });

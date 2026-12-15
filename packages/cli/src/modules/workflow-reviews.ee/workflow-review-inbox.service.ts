@@ -66,6 +66,7 @@ export class WorkflowReviewInboxService {
 		const [linkedWorkflowByRequestId, participants] = await Promise.all([
 			this.workflowReviewRequestWorkflowRepository.findLinkedWorkflowsByRequestIds(
 				rows.map((row) => row.id),
+				{},
 			),
 			this.participantResolver.resolve(rows),
 		]);

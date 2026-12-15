@@ -27,10 +27,18 @@ export type WorkflowReviewRequestForWorkflowRow = Pick<
 	workflowVersionName: string | null;
 };
 
-@Service()
-export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowReviewRequest> {
+class WorkflowReviewRequestTable extends BaseRepository<WorkflowReviewRequest> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewRequest, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewRequestRepository {
+	private readonly table: WorkflowReviewRequestTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewRequestTable(dataSource, transactionRunner);
 	}
 
 	async createRequest(
@@ -46,7 +54,7 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 		},
 		ctx: OperationContext,
 	): Promise<WorkflowReviewRequest> {
-		const entity = this.create({
+		const entity = this.table.create({
 			id: input.id,
 			projectId: input.projectId,
 			state: input.state ?? 'open',
@@ -59,7 +67,7 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 			approvedAt: null,
 		});
 
-		return await this.managerFor(ctx).save(WorkflowReviewRequest, entity);
+		return await this.table.managerFor(ctx).save(WorkflowReviewRequest, entity);
 	}
 
 	/** Uses save so the entity's BeforeUpdate hook updates updatedAt. */
@@ -67,7 +75,7 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 		request: WorkflowReviewRequest,
 		ctx: OperationContext,
 	): Promise<WorkflowReviewRequest> {
-		return await this.managerFor(ctx).save(WorkflowReviewRequest, request);
+		return await this.table.managerFor(ctx).save(WorkflowReviewRequest, request);
 	}
 
 	/** The caller selects the request IDs and holds the review mutation lock. */
@@ -75,7 +83,7 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 		if (requestIds.length === 0) return;
 
 		const closedState: WorkflowReviewRequestState = 'closed';
-		await this.managerFor(ctx).update(WorkflowReviewRequest, requestIds, {
+		await this.table.managerFor(ctx).update(WorkflowReviewRequest, requestIds, {
 			state: closedState,
 			closedById: null,
 			// update() does not run the entity's BeforeUpdate hook.
@@ -84,14 +92,16 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 	}
 
 	async findById(id: string, ctx: OperationContext): Promise<WorkflowReviewRequest | null> {
-		return await this.managerFor(ctx).findOne(WorkflowReviewRequest, { where: { id } });
+		return await this.table.managerFor(ctx).findOne(WorkflowReviewRequest, { where: { id } });
 	}
 
 	async findRequestsForWorkflow(
 		workflowId: string,
-		options: { state?: WorkflowReviewRequestState; skip?: number; take?: number } = {},
+		options: { state?: WorkflowReviewRequestState; skip?: number; take?: number },
+		ctx: OperationContext,
 	): Promise<[WorkflowReviewRequestForWorkflowRow[], number]> {
-		const qb = this.manager
+		const qb = this.table
+			.managerFor(ctx)
 			.createQueryBuilder(WorkflowReviewRequest, 'request')
 			.innerJoin(
 				WorkflowReviewRequestWorkflow,
@@ -157,7 +167,8 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 	): Promise<WorkflowReviewRequest | null> {
 		const state: WorkflowReviewRequestState = 'open';
 
-		return await this.managerFor(ctx)
+		return await this.table
+			.managerFor(ctx)
 			.createQueryBuilder(WorkflowReviewRequest, 'request')
 			.innerJoin(
 				WorkflowReviewRequestWorkflow,
@@ -181,7 +192,8 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 	): Promise<boolean> {
 		const decision: WorkflowReviewRequestDecision = 'approved';
 
-		return await this.managerFor(ctx)
+		return await this.table
+			.managerFor(ctx)
 			.createQueryBuilder(WorkflowReviewRequest, 'request')
 			.innerJoin(
 				WorkflowReviewRequestWorkflow,

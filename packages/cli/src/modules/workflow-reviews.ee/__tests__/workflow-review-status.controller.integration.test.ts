@@ -7,8 +7,9 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { Person, Project, User } from '@n8n/db';
-import { UserRepository, WorkflowReviewRequestRepository } from '@n8n/db';
+import { UserRepository, WorkflowReviewRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { v4 as uuid } from 'uuid';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -44,13 +45,13 @@ let ownerAgent: SuperAgentTest;
 let memberAgent: SuperAgentTest;
 let viewerAgent: SuperAgentTest;
 
-let requestRepository: WorkflowReviewRequestRepository;
+let requestRepository: Repository<WorkflowReviewRequest>;
 let userRepository: UserRepository;
 let policyService: WorkflowReviewPolicyService;
 
 beforeAll(async () => {
 	await utils.initNodeTypes();
-	requestRepository = Container.get(WorkflowReviewRequestRepository);
+	requestRepository = Container.get(DataSource).getRepository(WorkflowReviewRequest);
 	userRepository = Container.get(UserRepository);
 	policyService = Container.get(WorkflowReviewPolicyService);
 });
