@@ -15,6 +15,7 @@ import {
 	InstanceSettings,
 	ExecutionLifecycleHooks,
 	BinaryDataConfig,
+	collectAllowedBinaryDataIds,
 } from 'n8n-core';
 import { createRunExecutionData, ExpressionError, WorkflowOperationError } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
@@ -3034,5 +3035,118 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(binaryDataService.duplicateBinaryData).not.toHaveBeenCalled();
 			});
 		});
+	});
+
+	describe('a file of a webhook run, read by a sub-workflow that the run does not wait for', () => {
+		const parentExecutionId = '135';
+		const subWorkflowId = 'sub-workflow-id';
+		const triggerNodeName = 'Webhook';
+		const triggerNode: INode = {
+			id: 'webhook-node-id',
+			name: triggerNodeName,
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {},
+		};
+		const tempBinaryDataId = `filesystem-v2:workflows/${workflowId}/executions/temp/binary_data/5f1c3a7e-2b8d-4c6a-9e0f-1d2c3b4a5e6f`;
+
+		/** Mirrors `WorkflowExecute.initializeExecution`: the hooks it fires at the start of a run. */
+		const fireStartHooks = async (
+			hooks: ExecutionLifecycleHooks,
+			data: IRunExecutionData,
+			isResume: boolean,
+		) => {
+			if (isResume) {
+				await hooks.runHook('workflowExecuteResume', [workflow, data]);
+			} else {
+				await hooks.runHook('workflowExecuteBefore', [workflow, data]);
+			}
+		};
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: false },
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: true },
+			{
+				hooksType: 'scaling worker',
+				createHooks: getLifecycleHooksForScalingWorker,
+				isResume: false,
+			},
+			{
+				hooksType: 'scaling worker',
+				createHooks: getLifecycleHooksForScalingWorker,
+				isResume: true,
+			},
+		])(
+			'stays readable to the sub-workflow after the run ends ($hooksType, resume: $isResume)',
+			async ({ createHooks, isResume }) => {
+				mockInstance(BinaryDataConfig, { mode: 'filesystem' });
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+
+				const item = {
+					json: {},
+					binary: {
+						attachment_0: { id: tempBinaryDataId, data: '', mimeType: 'application/pdf' },
+					},
+				};
+				const runData = createRunExecutionData({
+					executionData: {
+						nodeExecutionStack: [{ node: triggerNode, data: { main: [[item]] }, source: null }],
+					},
+					resultData: { runData: {} },
+					binaryDataAccess: [tempBinaryDataId],
+				});
+
+				await fireStartHooks(hooks, runData, isResume);
+
+				// The engine passes the webhook items through to the trigger's run data.
+				runData.resultData.runData = {
+					[triggerNodeName]: [
+						{
+							startTime: 1,
+							executionIndex: 0,
+							executionTime: 1,
+							source: [],
+							data: { main: [[item]] },
+						},
+					],
+				};
+
+				const executions = mock<ExecutionRepository>();
+				executions.existsForAccessibleWorkflows.mockImplementation(
+					async (id, workflowIds) => id === parentExecutionId && workflowIds.includes(workflowId),
+				);
+				const accessService = new BinaryDataAccessService(mock(), executions, mock(), mock());
+
+				// Execute Workflow grants the sub-workflow the ids of its input items.
+				const grants = await collectAllowedBinaryDataIds(
+					[item],
+					{
+						grant: () => {},
+						isGranted: () => false,
+						isAllowed: async (id, executingWorkflowId, grantedIds) =>
+							grantedIds?.includes(id) === true ||
+							(await accessService.isOwnedByWorkflow(executingWorkflowId, id)),
+					},
+					{ id: workflowId, settings: {} },
+					runData.binaryDataAccess,
+				);
+
+				const run: IRun = {
+					data: runData,
+					mode: 'webhook',
+					status: 'success',
+					finished: true,
+					startedAt: now,
+					stoppedAt,
+					storedAt: 'db',
+				};
+				await hooks.runHook('workflowExecuteAfter', [run, {}]);
+
+				await expect(
+					accessService.assertIsAllowed(item.binary.attachment_0.id, subWorkflowId, grants),
+				).resolves.toBeUndefined();
+			},
+		);
 	});
 });
