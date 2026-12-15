@@ -625,7 +625,7 @@ describe('VariableExporter', () => {
 				row: { value: 'x'.repeat(1001) },
 				rule: /1000 characters/,
 			},
-			{ field: 'a type outside the enum', row: { type: 'json' }, rule: /Expected 'string'/ },
+			{ field: 'a type outside the enum', row: { type: 'json' }, rule: /expected "string"/ },
 		])('blocks the export and names the variable for $field', async ({ row, rule }) => {
 			const deps = makeExporter();
 			wireVariables(deps, {

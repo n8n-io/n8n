@@ -13,6 +13,9 @@ on:
     types:
       - created
 
+permissions:
+  contents: read
+
 jobs:
   pr-policy:
     if: github.event_name != 'issue_comment'
@@ -126,7 +129,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      checks: read
       actions: write
       issues: read
     steps:
@@ -199,7 +201,7 @@ jobs:
 
       - name: Detect changed paths
         id: filter
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           filters: |
@@ -270,7 +272,7 @@ jobs:
 
       - name: Detect changed paths
         id: filter
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           filters: |
@@ -355,20 +357,23 @@ jobs:
 
   required-pr-quality-checks:
     name: Required PR Quality Checks
-    needs: [pr-policy, check-pr-size, check-merge-queue-guard, check-static-analysis, check-n8n-node, check-knip, check-do-not-merge]
+    needs:
+      [
+        pr-policy,
+        check-pr-size,
+        check-merge-queue-guard,
+        check-static-analysis,
+        check-n8n-node,
+        check-knip,
+        check-do-not-merge,
+      ]
     if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout CI filter
-        if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions/ci-filter
-          sparse-checkout-cone-mode: false
       - name: Validate required checks
         if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}

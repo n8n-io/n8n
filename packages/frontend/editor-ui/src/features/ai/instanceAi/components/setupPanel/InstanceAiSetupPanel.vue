@@ -649,7 +649,8 @@ function finishSubmission(
 }
 
 const terminalStatus = computed(() => {
-	if (!allRowsDone.value || hasChanges.value) return 'incomplete';
+	if (!allRowsDone.value || hasChanges.value || actions.failedApplyCount.value > 0)
+		return 'incomplete';
 	if (requestingExecution.value) return 'executing';
 	if (isAgentBuilding.value || isAwaitingFirstBuild.value) return 'incomplete';
 	if (
@@ -697,7 +698,8 @@ async function onExecute() {
 			!isAgentBuilding.value &&
 			!hasChanges.value &&
 			!actions.isApplying.value &&
-			actions.pendingApplyCount.value === 0
+			actions.pendingApplyCount.value === 0 &&
+			actions.failedApplyCount.value === 0
 		) {
 			setupDismissed.value = true;
 			panelTelemetry.trackDismissed('execution_finished');

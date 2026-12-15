@@ -18,7 +18,11 @@ import {
 	postOrUpdateComment,
 	removeLabel,
 } from '../github-helpers.mjs';
-import { APPROVAL_LABEL, checkVisualApproval } from '../visual/check-visual-approval.mjs';
+import {
+	APPROVAL_LABEL,
+	PR_WORKFLOW,
+	checkVisualApproval,
+} from '../visual/check-visual-approval.mjs';
 
 /** The label gate job of `test-visual-reusable.yml`, as `ci-pull-requests.yml` names it. */
 const VISUAL_TESTS_CHECK = 'Visual tests / Visual tests';
@@ -33,53 +37,58 @@ const COMMENT_MARKER = '<!-- visual-approval-label -->';
 const wait = async (ms) => await new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Re-runs the latest `Visual tests` check run of the PR head.
+ * Re-runs the `Visual tests` job of the newest CI run of the PR head.
+ *
+ * GitHub re-runs a job only after its whole workflow run has ended, and a re-run
+ * joins the run's `cancel-in-progress` group. So the handler waits for the newest
+ * run to end and re-runs only that run's job: re-running an older run of the same
+ * commit would cancel the newer one.
  *
  * @param {{ octokit: import('../github-helpers.mjs').GitHubInstance, owner: string, repo: string,
  *           prNumber: number, headSha: string, sleep: (ms: number) => Promise<void> }} params
  */
 async function rerunVisualTests({ octokit, owner, repo, prNumber, headSha, sleep }) {
-	const {
-		data: {
-			check_runs: [checkRun],
-		},
-	} = await octokit.rest.checks.listForRef({
-		owner,
-		repo,
-		ref: headSha,
-		check_name: VISUAL_TESTS_CHECK,
-		per_page: 1,
-	});
-	if (!checkRun) {
-		appendStepSummary(`No \`${VISUAL_TESTS_CHECK}\` check run on ${headSha}. Nothing to re-run.`);
-		return;
-	}
-	if (checkRun.status !== 'completed') {
-		// The job reads the label when it runs, so it sees the change.
-		appendStepSummary(
-			`\`${VISUAL_TESTS_CHECK}\` is still running. It reads the label when it runs.`,
-		);
-		return;
-	}
-
-	// GitHub re-runs a job only after its whole workflow run has ended.
-	// An Actions check run has the ID of its job.
-	const {
-		data: { run_id: runId },
-	} = await octokit.rest.actions.getJobForWorkflowRun({ owner, repo, job_id: checkRun.id });
+	let newestRun;
 	for (let poll = 0; ; poll++) {
-		const { data: workflowRun } = await octokit.rest.actions.getWorkflowRun({
+		// Listed again on each poll, because a newer run can start during the wait.
+		const runs = await octokit.paginate(octokit.rest.actions.listWorkflowRuns, {
 			owner,
 			repo,
-			run_id: runId,
+			workflow_id: PR_WORKFLOW,
+			head_sha: headSha,
+			event: 'pull_request',
+			per_page: 100,
 		});
-		if (workflowRun.status === 'completed') break;
+		newestRun = runs.reduce(
+			(newest, run) => (run.id > (newest?.id ?? 0) ? run : newest),
+			undefined,
+		);
+		if (!newestRun) {
+			appendStepSummary(`No \`${PR_WORKFLOW}\` run on ${headSha}. Nothing to re-run.`);
+			return;
+		}
+		if (newestRun.status === 'completed') break;
 		if (poll >= MAX_RUN_POLLS) {
 			throw new Error(
 				`The CI run of ${headSha} did not end in ${RUN_WAIT_LIMIT_MINUTES} minutes. ${MANUAL_RERUN}`,
 			);
 		}
 		await sleep(RUN_POLL_INTERVAL_MS);
+	}
+
+	const jobs = await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+		owner,
+		repo,
+		run_id: newestRun.id,
+		filter: 'latest',
+		per_page: 100,
+	});
+	const gate = jobs.find((job) => job.name === VISUAL_TESTS_CHECK);
+	if (!gate) {
+		appendStepSummary(
+			`CI run ${newestRun.id} has no \`${VISUAL_TESTS_CHECK}\` job, so the visual check did not run on ${headSha}. Nothing to re-run.`,
+		);
+		return;
 	}
 
 	const { data: pr } = await octokit.rest.pulls.get({ owner, repo, pull_number: prNumber });
@@ -92,11 +101,13 @@ async function rerunVisualTests({ octokit, owner, repo, prNumber, headSha, sleep
 
 	// `checks.rerequestRun` refuses Actions jobs ("not rerequestable"), so re-run the job.
 	try {
-		await octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: checkRun.id });
+		await octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: gate.id });
 	} catch (error) {
 		throw new Error(`GitHub did not re-run \`${VISUAL_TESTS_CHECK}\` (${error}). ${MANUAL_RERUN}`);
 	}
-	appendStepSummary(`Re-ran \`${VISUAL_TESTS_CHECK}\` (check run ${checkRun.id}) on ${headSha}.`);
+	appendStepSummary(
+		`Re-ran \`${VISUAL_TESTS_CHECK}\` (job ${gate.id}) of CI run ${newestRun.id} on ${headSha}.`,
+	);
 }
 
 /**
@@ -107,7 +118,7 @@ export async function run({ octokit, owner, repo, event, sleep = wait }) {
 	const { action, pull_request: pr } = event;
 	if (pr.head.repo.full_name !== `${owner}/${repo}`) {
 		appendStepSummary(
-			`This is a fork PR, so this job cannot re-run checks or change labels. A maintainer re-runs the failed \`${VISUAL_TESTS_CHECK}\` job from the Checks tab.`,
+			`This is a fork PR, so this job cannot re-run checks or change labels. \`${VISUAL_TESTS_CHECK}\` still shows the result of the old label. A maintainer re-runs it from the Checks tab after each label change.`,
 		);
 		return;
 	}

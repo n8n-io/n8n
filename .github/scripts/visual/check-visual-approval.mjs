@@ -16,7 +16,7 @@ import {
 
 export const APPROVAL_LABEL = 'visual:approved';
 /** Its runs on a PR branch give the time a commit was pushed there. */
-const PR_WORKFLOW = 'ci-pull-requests.yml';
+export const PR_WORKFLOW = 'ci-pull-requests.yml';
 /** The `permission` field reports `maintain` as `write` and `triage` as `read`. */
 const APPROVER_PERMISSIONS = ['admin', 'write'];
 

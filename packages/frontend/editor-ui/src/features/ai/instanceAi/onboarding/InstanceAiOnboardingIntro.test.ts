@@ -64,7 +64,7 @@ describe('InstanceAiOnboardingIntro', () => {
 	});
 
 	it('renders setup progress and opens the selected checklist step', async () => {
-		const { emitted, getByTestId, getByText } = renderIntro({
+		const { emitted, getByRole, getByTestId, getByText } = renderIntro({
 			props: {
 				incomplete: true,
 				modelValue: 'anthropic/claude-opus-5-5',
@@ -74,7 +74,7 @@ describe('InstanceAiOnboardingIntro', () => {
 		});
 
 		expect(getByTestId('assistant-setup-incomplete')).toBeVisible();
-		expect(getByTestId('settings-row-group')).toBeVisible();
+		expect(getByRole('list')).toBeVisible();
 		expect(getByText('instanceAi.onboarding.incomplete.lede')).toBeVisible();
 		expect(getByText('anthropic/claude-opus-5-5')).toBeVisible();
 		expect(getByText('n8n Sandbox')).toBeVisible();
