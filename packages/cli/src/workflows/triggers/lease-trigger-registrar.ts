@@ -5,6 +5,7 @@ import {
 	WorkflowRepository,
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
+import type { WorkflowTriggerRegistrationRow } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { randomUUID } from 'node:crypto';
@@ -14,7 +15,7 @@ import type { AsyncTriggerRegistrar } from './async-trigger-registrar';
 import { LeasedTriggerPolicy } from './leased-trigger-policy';
 import {
 	WORKFLOW_TRIGGER_LEASE_KIND,
-	workflowTriggerLeaseSpec,
+	workflowTriggerLeaseKey,
 } from './workflow-trigger-lease-kind';
 
 @Service()
@@ -49,8 +50,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 				ctx,
 			);
 		});
-		if (rows.length === 0) return;
-		await this.notifyChanged(rows.map(workflowTriggerLeaseSpec).map((spec) => spec.key));
+		await this.notifyChanged(rows);
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
@@ -58,15 +58,16 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			{},
 			async (ctx) => await this.repository.deleteRegistrations(workflowId, nodeIds, ctx),
 		);
-		if (deleted.length === 0) return;
-		await this.notifyChanged(deleted.map(workflowTriggerLeaseSpec).map((spec) => spec.key));
+		await this.notifyChanged(deleted);
 	}
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {
 		return new Set(await this.repository.findNodeIds(workflowId));
 	}
 
-	private async notifyChanged(keys: string[]): Promise<void> {
+	private async notifyChanged(rows: WorkflowTriggerRegistrationRow[]): Promise<void> {
+		if (rows.length === 0) return;
+		const keys = rows.map(workflowTriggerLeaseKey);
 		try {
 			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 		} catch (error) {
