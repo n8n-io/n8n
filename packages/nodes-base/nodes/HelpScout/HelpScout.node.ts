@@ -21,6 +21,8 @@ import {
 	buildCustomerSearchQuery,
 	helpscoutApiRequest,
 	helpscoutApiRequestAllItems,
+	normalizeModifiedSince,
+	splitList,
 } from './GenericFunctions';
 import { mailboxFields, mailboxOperations } from './MailboxDescription';
 import { threadFields, threadOperations } from './ThreadDescription';
@@ -257,10 +259,7 @@ export class HelpScout implements INodeType {
 						// Per item, so one item's parameters never leak into the next request
 						const params: IDataObject = {};
 						assertNoRemovedV2Options(this.getNode(), 'conversation', options, i);
-						if (options.modifiedSince) {
-							const value = options.modifiedSince;
-							options.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
-						}
+						normalizeModifiedSince(this.getNode(), options, this.getTimezone(), i);
 
 						// The v3 endpoints reject unknown and blank parameters, so only set ones are sent
 						const set = (name: string, value: unknown) => {
@@ -282,7 +281,7 @@ export class HelpScout implements INodeType {
 								i,
 							);
 						} else {
-							set('inboxId', options.mailbox);
+							set('inboxId', splitList(options.mailbox ?? '').join(','));
 							set('assignedId', options.assignTo);
 							set('status', options.status);
 							set('tag', (options.tags as string[] | undefined)?.toString());
@@ -407,10 +406,7 @@ export class HelpScout implements INodeType {
 						// Per item, so one item's parameters never leak into the next request
 						const params: IDataObject = {};
 						assertNoRemovedV2Options(this.getNode(), 'customer', options, i);
-						if (options.modifiedSince) {
-							const value = options.modifiedSince;
-							options.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
-						}
+						normalizeModifiedSince(this.getNode(), options, this.getTimezone(), i);
 
 						let endpoint = requestPath`/v3/customers`;
 						if (options.query) {

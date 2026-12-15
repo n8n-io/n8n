@@ -39,6 +39,7 @@ describe('HelpScout Node', () => {
 			},
 		});
 		vi.clearAllMocks();
+		mockExecuteFunctions.getTimezone.mockReturnValue('UTC');
 	});
 
 	describe('Thread create operation - binary attachments', () => {
@@ -603,9 +604,96 @@ describe('HelpScout Node', () => {
 			});
 
 			it('should not send blank or zero options, which v3 rejects', async () => {
-				await runGetMany('conversation', { embed: '', assignTo: 0, number: 0, sortField: '' });
+				await runGetMany('conversation', {
+					embed: '',
+					assignTo: 0,
+					number: 0,
+					sortField: '',
+					mailbox: '',
+					tags: [],
+					modifiedSince: '',
+				});
 
 				expect(lastCall().qs).toEqual({});
+			});
+
+			it('should add no clauses for blank or zero options in a search', async () => {
+				await runGetMany('conversation', {
+					query: 'tag:vip',
+					status: 'all',
+					mailbox: '',
+					tags: [],
+					modifiedSince: '',
+					assignTo: 0,
+					number: 0,
+				});
+
+				expect(lastCall().path).toBe('/v3/conversations/search');
+				expect(lastCall().qs).toEqual({ query: '(tag:vip)' });
+			});
+
+			it('should send Mailbox ID to List Conversations as a clean comma-separated list', async () => {
+				await runGetMany('conversation', { mailbox: '1, 2,,3 ' });
+
+				expect(lastCall().qs).toEqual({ inboxId: '1,2,3' });
+			});
+
+			it('should read Modified Since in the workflow timezone for List and Search', async () => {
+				mockExecuteFunctions.getTimezone.mockReturnValue('Europe/Madrid');
+
+				await runGetMany('conversation', { modifiedSince: '2024-02-27T10:00:00' });
+				expect(lastCall().qs).toEqual({ modifiedSince: '2024-02-27T09:00:00Z' });
+
+				await runGetMany('conversation', {
+					query: 'tag:vip',
+					status: 'all',
+					modifiedSince: '2024-02-27T10:00:00',
+				});
+				expect(lastCall().qs).toEqual({
+					query: '(tag:vip) AND modifiedAt:[2024-02-27T09:00:00Z TO *]',
+				});
+			});
+
+			it('should send List Conversations a UTC Modified Since without milliseconds', async () => {
+				await runGetMany('conversation', { modifiedSince: '2024-02-27T10:00:00.123+02:00' });
+
+				expect(lastCall().qs).toEqual({ modifiedSince: '2024-02-27T08:00:00Z' });
+			});
+
+			it.each([
+				['a search', { query: 'tag:vip' }],
+				['a list', {}],
+			])(
+				'should reject an invalid Modified Since in %s before calling the API',
+				async (_, extra) => {
+					const error = await runGetMany('conversation', {
+						...extra,
+						modifiedSince: 'not a date',
+					}).catch((e: unknown) => e);
+
+					expect(error).toBeInstanceOf(NodeOperationError);
+					expect((error as Error).message).toContain('"not a date" is not a valid date');
+					expect(mockHelpscoutApiRequestAllItems).not.toHaveBeenCalled();
+				},
+			);
+
+			it('should accept a search query of exactly 500 characters', async () => {
+				// "(" + 498 characters + ")" with no other clauses
+				await runGetMany('conversation', { query: 'a'.repeat(498), status: 'all' });
+
+				expect((lastCall().qs as { query: string }).query).toHaveLength(500);
+			});
+
+			it('should reject a search query over 500 characters and explain the added clauses', async () => {
+				const error = await runGetMany('conversation', { query: 'a'.repeat(490) }).catch(
+					(e: unknown) => e,
+				);
+
+				expect(error).toBeInstanceOf(NodeOperationError);
+				expect((error as Error).message).toContain('limit of 500');
+				expect((error as Error).message).toContain('count toward the limit');
+				expect((error as Error).message).toContain('Status to All');
+				expect(mockHelpscoutApiRequestAllItems).not.toHaveBeenCalled();
 			});
 
 			it('should call Search Conversations with the filters folded into the query', async () => {
@@ -684,6 +772,41 @@ describe('HelpScout Node', () => {
 					query:
 						'(email:(a@acme.com OR b@acme.com)) AND firstName:"Mary Ann" AND lastName:"Smith" AND modifiedAt:[2024-03-01T00:00:00Z TO *]',
 				});
+			});
+
+			it('should send nothing to List Customers for blank options', async () => {
+				await runGetMany('customer', { firstName: '', lastName: '', modifiedSince: '' });
+
+				expect(lastCall().path).toBe('/v3/customers');
+				expect(lastCall().qs).toEqual({});
+			});
+
+			it('should add no clauses for blank options in a search', async () => {
+				await runGetMany('customer', {
+					query: 'email:"a@acme.com"',
+					firstName: '',
+					lastName: '',
+					modifiedSince: '',
+				});
+
+				expect(lastCall().qs).toEqual({ query: '(email:"a@acme.com")' });
+			});
+
+			it('should quote names that are not strings, such as expression results', async () => {
+				await runGetMany('customer', { query: 'email:"a@acme.com"', lastName: 42 });
+
+				expect(lastCall().qs).toEqual({ query: '(email:"a@acme.com") AND lastName:"42"' });
+			});
+
+			it('should reject a search query over 500 characters', async () => {
+				const error = await runGetMany('customer', {
+					query: 'a'.repeat(480),
+					firstName: 'Mary Ann',
+				}).catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(NodeOperationError);
+				expect((error as Error).message).toContain('limit of 500');
+				expect(mockHelpscoutApiRequestAllItems).not.toHaveBeenCalled();
 			});
 		});
 

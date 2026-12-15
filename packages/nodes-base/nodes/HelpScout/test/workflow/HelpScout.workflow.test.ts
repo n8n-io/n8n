@@ -50,6 +50,19 @@ describe('HelpScout > Workflows', () => {
 			.get('/v3/conversations')
 			.query({ cursor: 'def' })
 			.reply(200, { _embedded: { conversations: [{ id: 1003 }] } });
+		// Exact matches: each option must reach v3 under its v3 name, and nothing else may be sent
+		api
+			.get('/v3/conversations')
+			.query({ inboxId: '1', assignedId: '7', tag: 'vip', status: 'closed' })
+			.reply(200, { _embedded: { conversations: [{ id: 2001 }] } });
+		api
+			.get('/v3/conversations/search')
+			.query({ query: '(tag:vip) AND status:active' })
+			.reply(200, { _embedded: { conversations: [{ id: 2002 }] } });
+		api
+			.get('/v3/customers/search')
+			.query({ query: '(email:"a@acme.com") AND firstName:"Ada"' })
+			.reply(200, { _embedded: { customers: [{ id: 502 }] } });
 		api
 			.post('/v2/customers')
 			.reply(

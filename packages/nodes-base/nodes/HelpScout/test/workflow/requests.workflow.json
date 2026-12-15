@@ -286,6 +286,73 @@
 					"name": "Test account"
 				}
 			}
+		},
+		{
+			"parameters": {
+				"resource": "conversation",
+				"operation": "getAll",
+				"returnAll": true,
+				"options": {
+					"mailbox": "1",
+					"assignTo": 7,
+					"tags": ["vip"],
+					"status": "closed"
+				}
+			},
+			"id": "00000000-0000-4000-8000-000000000015",
+			"name": "Conversation Get Many Filtered",
+			"type": "n8n-nodes-base.helpScout",
+			"typeVersion": 1,
+			"position": [220, 1800],
+			"credentials": {
+				"helpScoutOAuth2Api": {
+					"id": "1",
+					"name": "Test account"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"resource": "conversation",
+				"operation": "getAll",
+				"returnAll": true,
+				"options": {
+					"query": "tag:vip"
+				}
+			},
+			"id": "00000000-0000-4000-8000-000000000016",
+			"name": "Conversation Search",
+			"type": "n8n-nodes-base.helpScout",
+			"typeVersion": 1,
+			"position": [220, 1920],
+			"credentials": {
+				"helpScoutOAuth2Api": {
+					"id": "1",
+					"name": "Test account"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"resource": "customer",
+				"operation": "getAll",
+				"returnAll": true,
+				"options": {
+					"query": "email:\"a@acme.com\"",
+					"firstName": "Ada"
+				}
+			},
+			"id": "00000000-0000-4000-8000-000000000017",
+			"name": "Customer Search",
+			"type": "n8n-nodes-base.helpScout",
+			"typeVersion": 1,
+			"position": [220, 2040],
+			"credentials": {
+				"helpScoutOAuth2Api": {
+					"id": "1",
+					"name": "Test account"
+				}
+			}
 		}
 	],
 	"pinData": {
@@ -403,6 +470,27 @@
 					"id": 9001
 				}
 			}
+		],
+		"Conversation Get Many Filtered": [
+			{
+				"json": {
+					"id": 2001
+				}
+			}
+		],
+		"Conversation Search": [
+			{
+				"json": {
+					"id": 2002
+				}
+			}
+		],
+		"Customer Search": [
+			{
+				"json": {
+					"id": 502
+				}
+			}
 		]
 	},
 	"connections": {
@@ -476,6 +564,21 @@
 					},
 					{
 						"node": "Thread Get Many",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Conversation Get Many Filtered",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Conversation Search",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Customer Search",
 						"type": "main",
 						"index": 0
 					}

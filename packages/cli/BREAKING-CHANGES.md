@@ -4,6 +4,23 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## Help Scout node
+
+Conversation > Get Many and Customer > Get Many now use the Help Scout v3 API.
+Help Scout removes the v2 list endpoints on 2027-03-01.
+Conversation > Get Many no longer supports the Folder ID option.
+It also no longer supports the Sort Field values Customer Email, Customer Name, Mailbox ID, Score, Status, and Subject.
+Customer > Get Many no longer supports the Mailbox ID, Sort Field, and Sort Order options.
+A node that sets any of these options fails with an error that names the option.
+Remove these options from your Help Scout nodes.
+A Query written for the v2 API may need changes, because the v3 search syntax differs.
+For example, the v2 fields `mailboxid` and `customerIds` are `inboxId` and `contactId` in v3, and v3 doesn't accept relative dates such as `NOW-1DAY`.
+See Migrating from v2 in Help Scout's [Search Conversations](https://developer.helpscout.com/mailbox-api/endpoints/conversations/search-v3/#migrating-from-v2) and [Search Customers](https://developer.helpscout.com/mailbox-api/endpoints/customers/search-v3/#migrating-from-v2) docs.
+Customer > Get Many now returns only each customer's primary email, and no phone numbers.
+To get all of a customer's emails and phone numbers, add a Customer > Get operation after it.
+The Assign To option of Conversation > Get Many now filters conversations by assignee.
+Before, it had no effect.
+
 ## MongoDB nodes
 
 The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.

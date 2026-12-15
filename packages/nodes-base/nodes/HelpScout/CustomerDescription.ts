@@ -533,6 +533,19 @@ export const customerFields: INodeProperties[] = [
 	/*                                customer:getAll                             */
 	/* -------------------------------------------------------------------------- */
 	{
+		displayName:
+			"Returns each customer's primary email only, and no phone numbers. To get all of a customer's emails and phone numbers, add a Customer → Get operation after this one.",
+		name: 'customerContactsNotice',
+		type: 'notice',
+		displayOptions: {
+			show: {
+				operation: ['getAll'],
+				resource: ['customer'],
+			},
+		},
+		default: '',
+	},
+	{
 		displayName: 'Return All',
 		name: 'returnAll',
 		type: 'boolean',
@@ -590,6 +603,14 @@ export const customerFields: INodeProperties[] = [
 				description: 'Filters customers by last name',
 			},
 			{
+				displayName: 'Mailbox ID (No Longer Supported)',
+				name: 'mailbox',
+				type: 'string',
+				default: '',
+				description:
+					"Help Scout's v3 API has no mailbox filter for customers. The node fails while this option is set, so remove it.",
+			},
+			{
 				displayName: 'Modified Since',
 				name: 'modifiedSince',
 				type: 'dateTime',
@@ -602,7 +623,51 @@ export const customerFields: INodeProperties[] = [
 				type: 'string',
 				default: '',
 				description:
-					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/customers/search-v3/#query-syntax">Syntax</a>. First Name, Last Name and Modified Since are added to the query as clauses.',
+					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/customers/search-v3/#query-syntax">Syntax</a>. First Name, Last Name and Modified Since are added to the query as clauses. Queries written for the v2 API may need changes: see <a href="https://developer.helpscout.com/mailbox-api/endpoints/customers/search-v3/#migrating-from-v2">Migrating from v2</a>.',
+			},
+			{
+				displayName: 'Sort Field (No Longer Supported)',
+				name: 'sortField',
+				type: 'options',
+				options: [
+					{
+						name: 'Score',
+						value: 'score',
+					},
+					{
+						name: 'First Name',
+						value: 'firstName',
+					},
+					{
+						name: 'Last Name',
+						value: 'lastName',
+					},
+					{
+						name: 'Modified At',
+						value: 'modifiedAt',
+					},
+				],
+				default: 'score',
+				description:
+					"Help Scout's v3 API doesn't sort customers. The node fails while this option is set, so remove it.",
+			},
+			{
+				displayName: 'Sort Order (No Longer Supported)',
+				name: 'sortOrder',
+				type: 'options',
+				options: [
+					{
+						name: 'ASC',
+						value: 'asc',
+					},
+					{
+						name: 'DESC',
+						value: 'desc',
+					},
+				],
+				default: 'desc',
+				description:
+					"Help Scout's v3 API doesn't sort customers. The node fails while this option is set, so remove it.",
 			},
 		],
 	},

@@ -431,6 +431,14 @@ export const conversationFields: INodeProperties[] = [
 				description: 'Allows embedding/loading of sub-entities',
 			},
 			{
+				displayName: 'Folder ID (No Longer Supported)',
+				name: 'folder',
+				type: 'string',
+				default: '',
+				description:
+					"Help Scout's v3 API has no folder filter. The node fails while this option is set, so remove it.",
+			},
+			{
 				displayName: 'Mailbox ID',
 				name: 'mailbox',
 				type: 'string',
@@ -461,7 +469,7 @@ export const conversationFields: INodeProperties[] = [
 				type: 'string',
 				default: '',
 				description:
-					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/conversations/search-v3/#query-syntax">Syntax</a>. The other options are added to the query as clauses, and only active conversations are returned unless Status is set.',
+					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/conversations/search-v3/#query-syntax">Syntax</a>. The other options are added to the query as clauses, and only active conversations are returned unless Status is set. Queries written for the v2 API may need changes: see <a href="https://developer.helpscout.com/mailbox-api/endpoints/conversations/search-v3/#migrating-from-v2">Migrating from v2</a>.',
 			},
 			{
 				displayName: 'Sort Field',

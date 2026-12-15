@@ -10,7 +10,7 @@ import type {
 	INode,
 	RequestPath,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, requestUrl } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, requestUrl, tryToParseDateTime } from 'n8n-workflow';
 
 export async function helpscoutApiRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions | IHookFunctions,
@@ -83,8 +83,10 @@ export async function helpscoutApiRequestAllItems(
 }
 
 /**
- * Options the v2 list endpoints accepted that the v3 endpoints don't. A workflow saved before the
- * v3 migration may still set one, so it fails loudly instead of returning different results.
+ * Options the v2 list endpoints accepted that the v3 endpoints don't. They stay declared in the
+ * node, labelled "(No Longer Supported)": n8n drops a saved option the node no longer declares
+ * before `execute()` runs, so removing them would make a workflow that sets one silently return
+ * unfiltered results instead of failing here.
  */
 const REMOVED_V2_OPTIONS: Record<'conversation' | 'customer', Record<string, string>> = {
 	conversation: { folder: 'Folder ID' },
@@ -93,7 +95,10 @@ const REMOVED_V2_OPTIONS: Record<'conversation' | 'customer', Record<string, str
 
 export const CONVERSATION_V3_SORT_FIELDS = ['createdAt', 'modifiedAt', 'waitingSince', 'number'];
 
-const isSet = (value: unknown) => value !== undefined && value !== null && value !== '';
+/** The longest `query` Help Scout's v3 search endpoints accept. */
+export const V3_SEARCH_QUERY_MAX_LENGTH = 500;
+
+export const isSet = (value: unknown) => value !== undefined && value !== null && value !== '';
 
 export function assertNoRemovedV2Options(
 	node: INode,
@@ -121,21 +126,54 @@ export function assertNoRemovedV2Options(
 }
 
 /** Quotes a value for a v3 search query, escaping the characters that would end the quote. */
-export const quoteSearchValue = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`;
+export const quoteSearchValue = (value: unknown) => `"${String(value).replace(/["\\]/g, '\\$&')}"`;
 
-/** A v3 search query takes full UTC timestamps without milliseconds, e.g. 2024-02-27T00:00:00Z. */
-export function toSearchTimestamp(node: INode, value: string, itemIndex: number) {
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		throw new NodeOperationError(node, `"${value}" is not a valid date`, { itemIndex });
+/**
+ * Turns a Modified Since value into the UTC timestamp both v3 endpoints take, without
+ * milliseconds, e.g. 2024-02-27T00:00:00Z. The date picker stores values without an offset, so
+ * they are read in the workflow's timezone, as other n8n nodes do.
+ */
+export function toV3Timestamp(node: INode, value: unknown, timezone: string, itemIndex: number) {
+	try {
+		return tryToParseDateTime(value, timezone).toUTC().toFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");
+	} catch {
+		throw new NodeOperationError(node, `"${String(value)}" is not a valid date`, { itemIndex });
 	}
-	return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * Normalizes Modified Since once, so List and Search send the same timestamp. The date picker can
+ * store the value as a one-element array.
+ */
+export function normalizeModifiedSince(
+	node: INode,
+	options: IDataObject,
+	timezone: string,
+	itemIndex: number,
+) {
+	const value = Array.isArray(options.modifiedSince)
+		? (options.modifiedSince as unknown[])[0]
+		: options.modifiedSince;
+	if (isSet(value)) options.modifiedSince = toV3Timestamp(node, value, timezone, itemIndex);
+	else delete options.modifiedSince;
+}
+
+/** Rejects a search query over the v3 limit, saying how the node made it that long. */
+function assertQueryLength(node: INode, query: string, itemIndex: number, hint = '') {
+	if (query.length > V3_SEARCH_QUERY_MAX_LENGTH) {
+		throw new NodeOperationError(
+			node,
+			`The search query is ${query.length} characters long, over Help Scout's limit of ${V3_SEARCH_QUERY_MAX_LENGTH}. The other options you set are added to the query as clauses and count toward the limit.${hint}`,
+			{ itemIndex },
+		);
+	}
+	return query;
 }
 
 const group = (field: string, values: string[]) =>
 	values.length === 1 ? `${field}:${values[0]}` : `${field}:(${values.join(' OR ')})`;
 
-const splitList = (value: unknown) =>
+export const splitList = (value: unknown) =>
 	String(value)
 		.split(',')
 		.map((v) => v.trim())
@@ -167,10 +205,14 @@ export function buildConversationSearchQuery(
 	if (filters.assignTo) clauses.push(`assignedId:${filters.assignTo as number}`);
 	if (filters.number) clauses.push(`number:${filters.number as number}`);
 	if (isSet(filters.modifiedSince)) {
-		const since = toSearchTimestamp(node, filters.modifiedSince as string, itemIndex);
-		clauses.push(`modifiedAt:[${since} TO *]`);
+		clauses.push(`modifiedAt:[${filters.modifiedSince as string} TO *]`);
 	}
-	return clauses.join(' AND ');
+	return assertQueryLength(
+		node,
+		clauses.join(' AND '),
+		itemIndex,
+		' Setting Status to All removes the status clause.',
+	);
 }
 
 /** Search Customers (v3) takes only `query`, so the name and date filters become clauses. */
@@ -181,13 +223,10 @@ export function buildCustomerSearchQuery(
 	itemIndex: number,
 ) {
 	const clauses = [`(${query})`];
-	if (isSet(filters.firstName))
-		clauses.push(`firstName:${quoteSearchValue(filters.firstName as string)}`);
-	if (isSet(filters.lastName))
-		clauses.push(`lastName:${quoteSearchValue(filters.lastName as string)}`);
+	if (isSet(filters.firstName)) clauses.push(`firstName:${quoteSearchValue(filters.firstName)}`);
+	if (isSet(filters.lastName)) clauses.push(`lastName:${quoteSearchValue(filters.lastName)}`);
 	if (isSet(filters.modifiedSince)) {
-		const since = toSearchTimestamp(node, filters.modifiedSince as string, itemIndex);
-		clauses.push(`modifiedAt:[${since} TO *]`);
+		clauses.push(`modifiedAt:[${filters.modifiedSince as string} TO *]`);
 	}
-	return clauses.join(' AND ');
+	return assertQueryLength(node, clauses.join(' AND '), itemIndex);
 }
