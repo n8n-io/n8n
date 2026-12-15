@@ -8,8 +8,9 @@ vi.mock('openid-client', async () => ({
 import type { OidcConfigDto } from '@n8n/api-types';
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { CacheService } from '@n8n/backend-services';
-import { SettingsRepository } from '@n8n/db';
+import { DbLockService, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
@@ -218,6 +219,21 @@ describe('OIDC settings as a trusted source', () => {
 		);
 		expect(method?.value).toBe('email');
 		expect(getCurrentAuthenticationMethod()).toBe('email');
+	});
+
+	it('saves the settings without a source when the write lock times out', async () => {
+		vi.spyOn(Container.get(DbLockService), 'withLockContext').mockRejectedValueOnce(
+			new OperationalError('Timed out waiting for DbLock 1014 after 10000ms'),
+		);
+
+		await oidcService.updateConfig(settings({ clientId: 'other-client' }));
+
+		expect(await storedSettings()).toMatchObject({
+			value: expect.stringContaining('"clientId":"other-client"'),
+		});
+		expect(oidcService.getRedactedConfig().clientId).toBe('other-client');
+		expect(getCurrentAuthenticationMethod()).toBe('oidc');
+		expect(await store.listBySurface('sso-login')).toEqual([]);
 	});
 
 	it('encrypts the client secret in the source row', async () => {

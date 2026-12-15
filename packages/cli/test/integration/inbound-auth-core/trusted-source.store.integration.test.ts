@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
-import { TransactionRunner } from '@n8n/db';
+import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import {
@@ -34,7 +34,6 @@ import { createOwner } from '../shared/db/users';
 let store: TrustedSourceDbStore;
 let cacheService: CacheService;
 let cipher: Cipher;
-let transactionRunner: TransactionRunner;
 /** Direct table access, so the tests do not depend on the repository under construction. */
 let rows: Repository<TrustedSourceEntity>;
 let bindings: Repository<TrustedSourceIdentityEntity>;
@@ -99,12 +98,13 @@ async function encryptedAdminConfig(
 
 beforeAll(async () => {
 	await testModules.loadModules(['inbound-auth-core']);
+	// The overlapping-write tests need two transactions open at once.
+	Container.get(GlobalConfig).database.postgresdb.poolSize = 2;
 	await testDb.init();
 
 	store = Container.get(TrustedSourceDbStore);
 	cacheService = Container.get(CacheService);
 	cipher = Container.get(Cipher);
-	transactionRunner = Container.get(TransactionRunner);
 	rows = Container.get(DataSource).getRepository(TrustedSourceEntity);
 	bindings = Container.get(DataSource).getRepository(TrustedSourceIdentityEntity);
 	// `reset()` assumes an initialised backend.
@@ -174,7 +174,8 @@ describe('TrustedSourceStore (integration)', () => {
 			expect(await rows.count()).toBe(0);
 		});
 
-		it('keeps the client secret inside the encrypted document', async () => {
+		it('keeps the client secret encrypted in the row and in the shared cache', async () => {
+			const set = vi.spyOn(cacheService, 'set');
 			const source = await store.create({
 				name: 'Acme',
 				issuer: 'https://acme.example.com',
@@ -190,12 +191,18 @@ describe('TrustedSourceStore (integration)', () => {
 			const row = await rows.findOneByOrFail({ id: source.id });
 			expect(row.config).not.toContain('s3cret');
 
-			const fetched = await store.getById(source.id);
-			expect(fetched?.config.authentication.client).toEqual({
-				kind: 'registered',
-				clientId: 'n8n',
-				clientSecret: 's3cret',
-			});
+			// The first read caches the source, the second reads it from the cache.
+			const client = { kind: 'registered', clientId: 'n8n', clientSecret: 's3cret' };
+			expect((await store.getById(source.id))?.config.authentication.client).toEqual(client);
+			expect((await store.getById(source.id))?.config.authentication.client).toEqual(client);
+			expect(
+				(await store.getByIssuer('https://acme.example.com'))?.config.authentication.client,
+			).toEqual(client);
+			expect((await store.listAll())[0]?.config.authentication.client).toEqual(client);
+
+			// The cache can be Redis, which holds plain JSON.
+			expect(set).toHaveBeenCalledTimes(3);
+			expect(JSON.stringify(set.mock.calls)).not.toContain('s3cret');
 		});
 	});
 
@@ -738,31 +745,22 @@ describe('TrustedSourceStore (integration)', () => {
 			surfaces: { 'sso-login': { audiences: ['sso-client'] } },
 			'sso-login': ssoLogin(enabled),
 		});
-		const save = async (overrides: { issuer?: string; enabled?: boolean } = {}) => {
-			const write = await transactionRunner.run(
-				{},
-				async (ctx) =>
-					await store.saveSsoLogin(
-						{
-							name: 'SSO (OIDC)',
-							issuer: overrides.issuer ?? SSO_ISSUER,
-							protocol: 'oidc',
-							config: ssoConfig(overrides.enabled),
-						},
-						ctx,
-					),
-			);
-			await store.invalidateAfterSsoWrite(write);
-			return write;
-		};
+		const save = async (overrides: { issuer?: string; enabled?: boolean } = {}) =>
+			await store.saveSsoLogin({
+				name: 'SSO (OIDC)',
+				issuer: overrides.issuer ?? SSO_ISSUER,
+				protocol: 'oidc',
+				config: ssoConfig(overrides.enabled),
+			});
 		const byIssuer = async (issuer = SSO_ISSUER) => await rows.findOneByOrFail({ issuer });
 
 		it('creates an encrypted admin source when no source has the issuer', async () => {
 			expect(await store.listBySurface('sso-login')).toEqual([]);
 
-			await save();
+			const holder = await save();
 
 			const row = await byIssuer();
+			expect(holder).toEqual({ id: row.id, issuer: SSO_ISSUER });
 			expect(row).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin', status: 'unchecked' });
 			expect(row.config).not.toContain('sso-secret');
 			const source = await loadSource(row.id);
@@ -850,20 +848,6 @@ describe('TrustedSourceStore (integration)', () => {
 			await expect(save()).rejects.toThrow(SsoTrustedSourceConflictError);
 		});
 
-		it('writes nothing when the surrounding transaction rolls back', async () => {
-			await expect(
-				transactionRunner.run({}, async (ctx) => {
-					await store.saveSsoLogin(
-						{ name: 'SSO (OIDC)', issuer: SSO_ISSUER, protocol: 'oidc', config: ssoConfig() },
-						ctx,
-					);
-					throw new Error('later step failed');
-				}),
-			).rejects.toThrow('later step failed');
-
-			expect(await rows.count()).toBe(0);
-		});
-
 		it('keeps the committed source when the cache invalidation fails afterwards', async () => {
 			const warn = vi.spyOn(Container.get(Logger), 'warn');
 			vi.spyOn(cacheService, 'deleteMany').mockRejectedValueOnce(new Error('redis down'));
@@ -921,6 +905,133 @@ describe('TrustedSourceStore (integration)', () => {
 				await store.delete(id);
 
 				expect(await rows.findOneBy({ id })).toBeNull();
+			});
+		});
+
+		describe('overlapping writes', () => {
+			type Pause = () => Promise<void>;
+
+			// A write decrypts the config of a row after it has read the row.
+			const holdAtDecrypt = (pause: Pause) => {
+				const decrypt = cipher.decryptV2.bind(cipher);
+				vi.spyOn(cipher, 'decryptV2').mockImplementationOnce(async (data, key) => {
+					await pause();
+					return await decrypt(data, key);
+				});
+			};
+			// A create encrypts the config just before it inserts the row.
+			const holdAtEncrypt = (pause: Pause) => {
+				const encrypt = cipher.encryptV2.bind(cipher);
+				vi.spyOn(cipher, 'encryptV2').mockImplementationOnce(async (data, key) => {
+					await pause();
+					return await encrypt(data, key);
+				});
+			};
+
+			/**
+			 * Holds `first` at its next cipher call and runs `second` in that gap, then lets `first`
+			 * go on. Without the write lock, `second` commits in the gap and `first` then writes from
+			 * rows that are out of date. With the lock, `second` waits until `first` commits.
+			 */
+			async function writeInGap(
+				hold: (pause: Pause) => void,
+				first: () => Promise<unknown>,
+				second: () => Promise<unknown>,
+			) {
+				let markHeld = () => {};
+				const held = new Promise<void>((resolve) => {
+					markHeld = resolve;
+				});
+				let release = () => {};
+				const released = new Promise<void>((resolve) => {
+					release = resolve;
+				});
+				hold(async () => {
+					markHeld();
+					await released;
+				});
+
+				const firstDone = first();
+				await Promise.race([held, firstDone]);
+				const secondDone = second();
+				// Without the lock `second` ends here; with it, `second` waits and the timer ends the gap.
+				await Promise.race([
+					secondDone.catch(() => {}),
+					new Promise((resolve) => setTimeout(resolve, 250)),
+				]);
+				release();
+				await Promise.all([firstDone, secondDone]);
+			}
+
+			it('keeps the SSO settings that a save writes while an API update is running', async () => {
+				await save();
+				const { id } = await byIssuer();
+
+				await writeInGap(
+					holdAtDecrypt,
+					async () =>
+						await store.update(id, {
+							config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+						}),
+					async () => await save({ enabled: false }),
+				);
+
+				const source = await loadSource(id);
+				expect(source.config.surfaces).toEqual({
+					trigger: {},
+					'sso-login': { audiences: ['sso-client'] },
+				});
+				expect(source.config['sso-login']?.oidc?.enabled).toBe(false);
+			});
+
+			it('keeps a source for the login when an SSO save turns it on during a delete', async () => {
+				await save({ enabled: false });
+				const { id } = await byIssuer();
+
+				await writeInGap(
+					holdAtDecrypt,
+					async () => await store.delete(id),
+					async () => await save({ enabled: true }),
+				);
+
+				const holder = await byIssuer();
+				expect((await loadSource(holder.id)).config['sso-login']?.oidc?.enabled).toBe(true);
+			});
+
+			it('merges an SSO save into the source that an API create inserts meanwhile', async () => {
+				await writeInGap(
+					holdAtEncrypt,
+					async () =>
+						await store.create({
+							name: 'Okta triggers',
+							issuer: SSO_ISSUER,
+							config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+						}),
+					async () => await save(),
+				);
+
+				expect(await rows.count()).toBe(1);
+				const source = await loadSource((await byIssuer()).id);
+				expect(source.name).toBe('Okta triggers');
+				expect(source.config.surfaces).toEqual({
+					trigger: {},
+					'sso-login': { audiences: ['sso-client'] },
+				});
+			});
+
+			// SQLite runs one write transaction at a time, so only Postgres can show this one.
+			it('leaves one holder when SSO saves for two issuers overlap', async () => {
+				await save();
+
+				await writeInGap(
+					holdAtDecrypt,
+					async () => await save({ issuer: 'https://first-sso.example.com' }),
+					async () => await save({ issuer: 'https://second-sso.example.com' }),
+				);
+
+				expect((await store.listBySurface('sso-login')).map((source) => source.issuer)).toEqual([
+					'https://second-sso.example.com',
+				]);
 			});
 		});
 	});
@@ -1043,9 +1154,9 @@ describe('TrustedSourceStore (integration)', () => {
 
 			expect(deleteMany).toHaveBeenCalledWith(
 				expect.arrayContaining([
-					`{trusted-source}:id:${row.id}`,
-					`{trusted-source}:issuer:${row.issuer}`,
-					'{trusted-source}:all',
+					`{trusted-source}:enc:id:${row.id}`,
+					`{trusted-source}:enc:issuer:${row.issuer}`,
+					'{trusted-source}:enc:all',
 				]),
 			);
 		});

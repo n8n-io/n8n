@@ -40,13 +40,13 @@ function droppedKey(
 export const adminTrustedSourceConfigSchema = z.unknown().transform((input, ctx) => {
 	const result = adminConfigSchema.safeParse(input);
 	if (!result.success) {
-		for (const issue of result.error.issues) ctx.addIssue(issue);
+		for (const issue of result.error.issues) ctx.addIssue({ ...issue });
 		return z.NEVER;
 	}
 	const dropped = droppedKey(input, result.data);
 	if (dropped) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.unrecognized_keys,
+			code: 'unrecognized_keys',
 			keys: [dropped.key],
 			path: dropped.path,
 			message: `Unrecognized key in object: '${dropped.key}'`,

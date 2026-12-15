@@ -10,7 +10,7 @@ import {
 	evaluatePolicy,
 	parsePolicyConfig,
 	parseSimplePolicyYaml,
-} from '../actions/ci-filter/ci-filter.mjs';
+} from '@n8n/github-actions/ci-filter';
 
 /**
  * Validates the `.github/workflows` YAML that carries logic we cannot see in a
@@ -491,6 +491,27 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 		assert.equal(res['e2e-performance'], false);
 		assert.equal(res['prepare-docker'], false);
 	});
+
+	it('keeps the ci-filter action SHA pinned in sync with .github/scripts/package.json', () => {
+		const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+		const dep = pkg.devDependencies?.['@n8n/github-actions'] ?? '';
+		const depSha = dep.match(/#([0-9a-f]{40})$/)?.[1];
+		assert.ok(depSha, `@n8n/github-actions must be pinned to a 40-char SHA, got: ${dep}`);
+
+		for (const file of [
+			'ci-pull-requests.yml',
+			'ci-pr-quality.yml',
+			'ci-instance-ai-evals.yml',
+			'util-data-tooling.yml',
+		]) {
+			const raw = readFileSync(new URL(`../workflows/${file}`, import.meta.url), 'utf8');
+			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
+			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
+			for (const [, sha] of matches) {
+				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+			}
+		}
+	});
 });
 
 describe('release SBOM validation in PR CI', () => {
@@ -835,6 +856,69 @@ describe('unpublished package handling', () => {
 					`Job '${name}' uses always() without guarding against workflow_dispatch`,
 				);
 			}
+		}
+	});
+});
+
+describe('release volume jobs', () => {
+	const { jobs } = workflowFile('release-publish.yml');
+	const VOLUME_WORKFLOWS = [
+		'release-build-volume-reusable.yml',
+		'release-build-volumes-reusable.yml',
+		'release-upload-volume-reusable.yml',
+		'release-upload-volumes-reusable.yml',
+	].map((file) => `./.github/workflows/${file}`);
+	const UPLOAD_WORKFLOW = './.github/workflows/release-upload-volume-reusable.yml';
+	const UPLOADS_WORKFLOW = './.github/workflows/release-upload-volumes-reusable.yml';
+
+	it('gives each volume upload its own concurrency group', () => {
+		const upload = workflowFile('release-upload-volume-reusable.yml').jobs.upload;
+		const architectureVolumes = Object.values(
+			workflowFile('release-upload-volumes-reusable.yml').jobs,
+		)
+			.filter((job) => job.uses === UPLOAD_WORKFLOW)
+			.map((job) => job.with.volume);
+		const volumesOf = (job) => {
+			if (job.uses === UPLOAD_WORKFLOW) {
+				return [job.with.volume];
+			}
+			if (job.uses === UPLOADS_WORKFLOW) {
+				return architectureVolumes.map((volume) =>
+					volume.replaceAll('${{ inputs.volume }}', job.with.volume),
+				);
+			}
+			return [];
+		};
+		const volumes = Object.values(jobs).flatMap(volumesOf);
+
+		assert.equal(
+			upload.concurrency.group,
+			'release-volume-upload-${{ inputs.tag }}-${{ inputs.volume }}',
+		);
+		assert.ok(volumes.length > 0, 'release-publish.yml has no volume upload job');
+		assert.deepEqual(
+			volumes.filter((volume, index) => volumes.indexOf(volume) !== index),
+			[],
+			'Two uploads with the same volume share a concurrency group, which cancels a pending upload',
+		);
+	});
+
+	it('reports each failed volume job as a volume failure', () => {
+		const notifyScript = stepNamed({ jobs }, 'notify-on-failure', 'Notify Slack').run;
+		const volumeJobPattern = new RegExp(
+			notifyScript.match(/all\(\.\[\]; \.key \| test\("([^"]+)"\)\)/)[1],
+		);
+		const volumeJobNames = Object.keys(jobs).filter(
+			(name) => VOLUME_WORKFLOWS.includes(jobs[name].uses) || /-volumes?$/.test(name),
+		);
+
+		assert.ok(volumeJobNames.length > 0, 'release-publish.yml has no volume job');
+		for (const name of volumeJobNames) {
+			assert.ok(
+				jobs['notify-on-failure'].needs.includes(name),
+				`notify-on-failure must need ${name}`,
+			);
+			assert.match(name, volumeJobPattern, `the Slack summary must treat ${name} as a volume job`);
 		}
 	});
 });

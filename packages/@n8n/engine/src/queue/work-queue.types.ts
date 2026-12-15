@@ -25,8 +25,19 @@ export interface StepSettledEvent {
 	stepId: string;
 }
 
+/**
+ * A step has written a round and waits on it. Published after the write has
+ * committed. Carries ids only: the consumer reads the round from the
+ * `workflow_step_round` table.
+ */
+export interface RoundRecordedEvent {
+	type: 'round:recorded';
+	executionId: string;
+	stepId: string;
+}
+
 /** Messages consumed by the orchestration worker. */
-export type OrchestrationMessage = ExecutionEnqueuedEvent | StepSettledEvent;
+export type OrchestrationMessage = ExecutionEnqueuedEvent | StepSettledEvent | RoundRecordedEvent;
 
 export interface StepReadyEvent {
 	type: 'step:ready';

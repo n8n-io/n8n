@@ -1,7 +1,7 @@
 import { MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OperationContext, Transaction, User } from '@n8n/db';
-import { NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { QueryFailedError } from '@n8n/typeorm';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,7 @@ import type { KnowledgeFileService } from '../../files/knowledge-file.service';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
+import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
 import type { KnowledgeProjectDeletionRepository } from '../../repositories/knowledge-project-deletion.repository';
 import { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
 import type { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
@@ -74,12 +75,14 @@ function makeService({
 	const knowledgeFileService = mock<KnowledgeFileService>();
 	const config = mock<KnowledgeConfig>({ maxTotalSizeBytes });
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
+	const collectionRepository = mock<KnowledgeCollectionRepository>();
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 
 	projectDeletionRepository.withWritableProject.mockImplementation(
 		async (_projectId, write, ctx) => await write(ctx),
 	);
+	collectionRepository.lockSharedInProject.mockResolvedValue(true);
 
 	fileRepository.findByCollectionId.mockResolvedValue([]);
 	fileRepository.saveUploadedFile.mockImplementation(async (file) => makeFile(file));
@@ -100,9 +103,11 @@ function makeService({
 			knowledgeFileService,
 			config,
 			projectDeletionRepository,
+			collectionRepository,
 			logger,
 		),
 		catalogService,
+		collectionRepository,
 		fileRepository,
 		fileStore,
 		knowledgeFileService,
@@ -186,7 +191,36 @@ describe('KnowledgeCollectionFileService', () => {
 				{},
 			);
 			expect(uploaded).toEqual([
-				expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+				{
+					file: expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+					contentHash: undefined,
+				},
+			]);
+		});
+
+		it('returns the telemetry hash of each file with the stored file', async () => {
+			const { service, knowledgeFileService } = makeService();
+			knowledgeFileService.hashUploadedFileForTelemetry
+				.mockResolvedValueOnce('hash-1')
+				.mockResolvedValueOnce(undefined);
+			const files = [
+				makeMulterFile({ originalname: 'a.txt' }),
+				makeMulterFile({ originalname: 'b.txt' }),
+			];
+
+			const uploaded = await service.uploadFiles({ user, projectId, collectionId, files });
+
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				1,
+				files[0],
+			);
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				2,
+				files[1],
+			);
+			expect(uploaded.map(({ file, contentHash }) => [file.fileName, contentHash])).toEqual([
+				['a.txt', 'hash-1'],
+				['b.txt', undefined],
 			]);
 		});
 
@@ -294,6 +328,40 @@ describe('KnowledgeCollectionFileService', () => {
 			);
 		});
 
+		it('checks the project again under the collection lock, before it saves the row', async () => {
+			const { service, collectionRepository, fileRepository, projectDeletionRepository } =
+				makeService();
+			const projectWriteCtx: OperationContext = { trx: mock<Transaction>() };
+			projectDeletionRepository.withWritableProject.mockImplementationOnce(
+				async (_projectId, write) => await write(projectWriteCtx),
+			);
+
+			await service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] });
+
+			expect(collectionRepository.lockSharedInProject).toHaveBeenCalledWith(
+				collectionId,
+				projectId,
+				projectWriteCtx,
+			);
+			expect(collectionRepository.lockSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				fileRepository.saveUploadedFile.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('answers not found, saves no row and deletes the bytes when a move took the collection out of the project first', async () => {
+			const { service, collectionRepository, fileRepository, fileStore } = makeService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+
+			await expect(
+				service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] }),
+			).rejects.toThrow(NotFoundError);
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
+			const { fileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
+			]);
+		});
+
 		it('deletes the bytes and refuses the upload when the database rejects the name', async () => {
 			const { service, fileRepository, fileStore } = makeService();
 			fileRepository.saveUploadedFile.mockRejectedValue(makeUniqueViolation());
@@ -306,6 +374,28 @@ describe('KnowledgeCollectionFileService', () => {
 			});
 
 			await expect(upload).rejects.toMatchObject({ reason: 'duplicate_name' });
+			const { fileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
+			]);
+		});
+
+		it('refuses a file whose stored name another upload saved after the first check', async () => {
+			const { service, fileRepository, fileStore } = makeService();
+			// The first check sees no file. Under the collection lock, a concurrent `report.txt` is there.
+			fileRepository.findByCollectionId
+				.mockResolvedValueOnce([])
+				.mockResolvedValueOnce([makeFile({ id: 'other-file', name: 'report.txt' })]);
+
+			await expect(
+				service.uploadFiles({
+					user,
+					projectId,
+					collectionId,
+					files: [makeMulterFile({ originalname: 'report.pdf' })],
+				}),
+			).rejects.toMatchObject({ reason: 'duplicate_name' });
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
 			const { fileId } = fileStore.write.mock.calls[0][0];
 			expect(fileStore.delete).toHaveBeenCalledWith([
 				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
@@ -422,6 +512,226 @@ describe('KnowledgeCollectionFileService', () => {
 
 				await expect(access(file.path)).rejects.toThrow();
 			});
+		});
+	});
+
+	describe('replaceFile', () => {
+		const oldFile = makeFile({ id: 'old-file', name: 'report.txt', fileSizeBytes: 6 });
+
+		function makeReplaceService(options?: { maxTotalSizeBytes?: number }) {
+			const setup = makeService(options);
+			// The rows of the collection, so the check in the transaction sees the delete of the old row.
+			let rows = [oldFile, makeFile({ id: 'other-file', name: 'other.txt', fileSizeBytes: 2 })];
+			setup.fileRepository.findByIdAndCollectionId.mockResolvedValue(oldFile);
+			setup.fileRepository.findByCollectionId.mockImplementation(async () => rows);
+			setup.fileRepository.deleteByIdAndCollectionId.mockImplementation(async ({ fileId }) => {
+				rows = rows.filter(({ id }) => id !== fileId);
+			});
+			return setup;
+		}
+
+		it('swaps the row in one transaction, then deletes the old bytes', async () => {
+			const {
+				service,
+				fileRepository,
+				fileStore,
+				knowledgeFileService,
+				projectDeletionRepository,
+			} = makeReplaceService();
+			knowledgeFileService.hashUploadedFileForTelemetry.mockResolvedValue('hash-1');
+			const projectWriteCtx: OperationContext = { trx: mock<Transaction>() };
+			projectDeletionRepository.withWritableProject.mockImplementationOnce(
+				async (_projectId, write) => await write(projectWriteCtx),
+			);
+			// A PDF replaces the text file with the same stored name.
+			const file = makeMulterFile({ originalname: 'report.pdf', mimetype: 'application/pdf' });
+
+			const replaced = await service.replaceFile({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'old-file',
+				file,
+			});
+
+			const { fileId: newFileId } = fileStore.write.mock.calls[0][0];
+			expect(newFileId).not.toBe('old-file');
+			expect(fileRepository.deleteByIdAndCollectionId).toHaveBeenCalledWith(
+				{ fileId: 'old-file', collectionId },
+				projectWriteCtx,
+			);
+			expect(fileRepository.saveUploadedFile).toHaveBeenCalledWith(
+				expect.objectContaining({ id: newFileId, name: 'report.pdf' }),
+				projectWriteCtx,
+			);
+			expect(fileRepository.deleteByIdAndCollectionId.mock.invocationCallOrder[0]).toBeLessThan(
+				fileRepository.saveUploadedFile.mock.invocationCallOrder[0],
+			);
+			expect(fileStore.delete).toHaveBeenCalledTimes(1);
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: oldFile.storageKey },
+			]);
+			expect(replaced).toEqual({
+				file: expect.objectContaining({ id: newFileId, fileName: 'report.pdf' }),
+				contentHash: 'hash-1',
+			});
+		});
+
+		it('answers not found and stores nothing when the collection has no such file', async () => {
+			const { service, fileRepository, fileStore } = makeReplaceService();
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(null);
+
+			const replace = service.replaceFile({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'missing',
+				file: makeMulterFile(),
+			});
+
+			await expect(replace).rejects.toThrow(NotFoundError);
+			await expect(replace).rejects.toThrow('Knowledge file not found');
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('does not count the replaced file against the total size limit', async () => {
+			const { service } = makeReplaceService({ maxTotalSizeBytes: 10 });
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt', size: 8 }),
+				}),
+			).resolves.toMatchObject({ file: { fileName: 'report.txt' } });
+		});
+
+		it('refuses a replace that takes the collection above the total size limit', async () => {
+			const { service, fileStore } = makeReplaceService({ maxTotalSizeBytes: 10 });
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt', size: 9 }),
+				}),
+			).rejects.toMatchObject({ reason: 'total_limit' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['another name', 'budget.md'],
+			['the name of another file of the collection', 'other.txt'],
+			['a name that differs only in case', 'Report.txt'],
+		])('refuses a file with %s and stores nothing', async (_case, originalname) => {
+			const { service, fileRepository, fileStore } = makeReplaceService();
+
+			const replace = service.replaceFile({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'old-file',
+				file: makeMulterFile({ originalname }),
+			});
+
+			await expect(replace).rejects.toThrow(BadRequestError);
+			await expect(replace).rejects.toThrow(
+				`"${originalname}" can't replace "report.txt". A file can replace only a file with the same name.`,
+			);
+			expect(fileStore.write).not.toHaveBeenCalled();
+			expect(fileRepository.deleteByIdAndCollectionId).not.toHaveBeenCalled();
+		});
+
+		it('keeps the old bytes and deletes the new bytes when the row swap fails', async () => {
+			const { service, fileRepository, fileStore } = makeReplaceService();
+			fileRepository.saveUploadedFile.mockRejectedValue(makeUniqueViolation());
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt' }),
+				}),
+			).rejects.toMatchObject({ reason: 'duplicate_name' });
+
+			const { fileId: newFileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledTimes(1);
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${newFileId}` },
+			]);
+		});
+
+		it('keeps the old file when a move took the collection out of the project first', async () => {
+			const { service, collectionRepository, fileRepository, fileStore } = makeReplaceService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt' }),
+				}),
+			).rejects.toThrow(NotFoundError);
+
+			expect(fileRepository.deleteByIdAndCollectionId).not.toHaveBeenCalled();
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
+			const { fileId: newFileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledTimes(1);
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${newFileId}` },
+			]);
+		});
+
+		it('logs a failed delete of the old bytes and still returns the new file', async () => {
+			const { service, fileStore, logger } = makeReplaceService();
+			fileStore.delete.mockRejectedValue(new Error('store down'));
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt' }),
+				}),
+			).resolves.toMatchObject({ file: { fileName: 'report.txt' } });
+			expect(logger.warn).toHaveBeenCalledWith('Failed to delete knowledge collection file blob', {
+				collectionId,
+				fileId: 'old-file',
+				error: 'store down',
+			});
+		});
+
+		it('removes the temp file when the replace is refused', async () => {
+			const tempDir = await mkdtemp(path.join(tmpdir(), 'n8n-collection-replace-'));
+			try {
+				const tempPath = path.join(tempDir, 'upload');
+				await writeFile(tempPath, 'hello');
+				const { service, fileRepository } = makeReplaceService();
+				fileRepository.findByIdAndCollectionId.mockResolvedValue(null);
+
+				await expect(
+					service.replaceFile({
+						user,
+						projectId,
+						collectionId,
+						fileId: 'missing',
+						file: makeMulterFile({ path: tempPath }),
+					}),
+				).rejects.toThrow(NotFoundError);
+
+				await expect(access(tempPath)).rejects.toThrow();
+			} finally {
+				await rm(tempDir, { recursive: true, force: true });
+			}
 		});
 	});
 

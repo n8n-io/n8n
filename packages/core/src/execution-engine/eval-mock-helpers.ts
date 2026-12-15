@@ -48,25 +48,34 @@ const CONFIG_NAME_PATTERNS =
  *
  * Classification order:
  * 1. `typeOptions.password` — explicit secret marker by credential authors
- * 2. Secret name patterns — catches unmarked keys/tokens/passwords
- * 3. Non-string types (boolean, number, options) — always config
+ * 2. Non-string types (boolean, number, options) — always config. Nodes branch on
+ *    these values (`keyType`, `authentication`), so a placeholder sends the node down
+ *    a path that the default never takes. The default comes from the schema, not
+ *    from a user, so keeping it leaks nothing.
+ * 3. Secret name patterns — catches unmarked keys/tokens/passwords
  * 4. Config name patterns — URLs, regions, hosts, etc.
  * 5. Fallback — treat as secret (safe default: never leak to LLM)
  */
 export function isSecretCredentialProperty(prop: INodeProperties): boolean {
 	if (prop.typeOptions?.password === true) return true;
-	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
-
 	if (prop.type === 'boolean' || prop.type === 'number' || prop.type === 'options') return false;
+
+	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
 	if (CONFIG_NAME_PATTERNS.test(prop.name)) return false;
 
 	return true;
 }
 
+// Config fields that hold a full address, where an empty value means "use the node's default".
+const URL_LIKE_NAME_PATTERNS = /url|host|endpoint|server/i;
+
+function toKebab(name: string): string {
+	return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+}
+
 /** Format a property name into a descriptive placeholder, e.g. `secretAccessKey` → `<secret-access-key>`. */
 function toPlaceholder(name: string): string {
-	const kebab = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-	return `<${kebab}>`;
+	return `<${toKebab(name)}>`;
 }
 
 /**
@@ -91,6 +100,14 @@ export function buildEvalMockCredentials(properties: INodeProperties[]): Record<
 				typeof prop.default === 'string' && prop.default.trim() ? prop.default : '{}';
 		} else if (isSecretCredentialProperty(prop)) {
 			mockCredentials[prop.name] = toPlaceholder(prop.name);
+		} else if (
+			prop.type === 'string' &&
+			prop.default === '' &&
+			!URL_LIKE_NAME_PATTERNS.test(prop.name)
+		) {
+			// An empty identifier (an account SID, a subdomain) can go into a URL path or host, where n8n refuses
+			// an empty value before the request reaches the mock. Letters and hyphens only, so it is valid in both.
+			mockCredentials[prop.name] = `mock-${toKebab(prop.name)}`;
 		} else {
 			mockCredentials[prop.name] = prop.default ?? toPlaceholder(prop.name);
 		}

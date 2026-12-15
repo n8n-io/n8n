@@ -269,7 +269,7 @@ export function useWorkflowInitialization(
 		}
 	}
 
-	async function openWorkflow(data: IWorkflowDb) {
+	async function openWorkflow(data: IWorkflowDb, isSaved?: boolean) {
 		const validationResult = safeParseWorkflowStructure({
 			nodes: data.nodes,
 			connections: data.connections,
@@ -296,7 +296,7 @@ export function useWorkflowInitialization(
 		}
 
 		try {
-			const { workflowDocumentStore } = await initializeWorkspace(data);
+			const { workflowDocumentStore } = await initializeWorkspace(data, isSaved);
 			currentWorkflowDocumentStore.value = workflowDocumentStore;
 		} catch (error) {
 			// Using error instead of warn so that unexpected errors are captured by Sentry

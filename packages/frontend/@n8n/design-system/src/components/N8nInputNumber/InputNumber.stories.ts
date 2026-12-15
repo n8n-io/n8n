@@ -440,3 +440,22 @@ export const CustomButtons = {
 		controlsPosition: 'both',
 	},
 } satisfies Story;
+
+export const SuffixAlignEnd = {
+	name: 'Suffix and end alignment',
+	render: (args) => ({
+		components: { InputNumber },
+		setup() {
+			const value = ref(args.modelValue);
+			return { value };
+		},
+		template: `
+		<div style="max-width: 240px;">
+			<InputNumber v-model="value" align="end" :use-grouping="true" :controls="false">
+				<template #suffix>per month</template>
+			</InputNumber>
+		</div>
+		`,
+	}),
+	args: { modelValue: 1433 },
+} satisfies Story;

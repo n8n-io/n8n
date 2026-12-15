@@ -1,6 +1,6 @@
 import { CacheService, EventService, OAuthDiscoveryClient } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
-import { TransactionRunner, type User } from '@n8n/db';
+import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { TrustedSourceConfigInput } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -73,33 +73,24 @@ async function createSource(overrides: Record<string, unknown> = {}): Promise<{ 
 
 /** A source written by the SSO settings save, which the API cannot create. */
 async function createSsoSource(): Promise<{ id: string }> {
-	const write = await Container.get(TransactionRunner).run(
-		{},
-		async (ctx) =>
-			await store.saveSsoLogin(
-				{
-					name: 'SSO (OIDC)',
-					issuer: 'https://sso.example.com',
-					protocol: 'oidc',
-					config: {
-						version: 3,
-						authentication: { type: 'oauth2' },
-						surfaces: { 'sso-login': { audiences: ['sso-client'] } },
-						'sso-login': {
-							oidc: {
-								enabled: true,
-								discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
-								clientId: 'sso-client',
-								clientSecret: 'sso-s3cret',
-							},
-						},
-					},
+	return await store.saveSsoLogin({
+		name: 'SSO (OIDC)',
+		issuer: 'https://sso.example.com',
+		protocol: 'oidc',
+		config: {
+			version: 3,
+			authentication: { type: 'oauth2' },
+			surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+			'sso-login': {
+				oidc: {
+					enabled: true,
+					discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
+					clientId: 'sso-client',
+					clientSecret: 'sso-s3cret',
 				},
-				ctx,
-			),
-	);
-	await store.invalidateAfterSsoWrite(write);
-	return { id: write.rows[0].id };
+			},
+		},
+	});
 }
 
 async function bind(sourceId: string, subject: string) {

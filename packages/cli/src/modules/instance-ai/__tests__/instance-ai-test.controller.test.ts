@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 vi.mock('@n8n/instance-ai', () => ({
 	workflowLoopStateSchema: z.string(),

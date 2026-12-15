@@ -26,7 +26,6 @@ import {
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
-import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, showMessage, track, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -134,13 +133,9 @@ const renderView = createComponentRenderer(ProjectPoliciesOverviewView, {
 	},
 });
 
-function render(
-	scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
-	{ projectPoliciesEnabled = true } = {},
-) {
+function render(scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes as never);
 	return renderView({ pinia });
 }
@@ -364,6 +359,18 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(track).not.toHaveBeenCalled();
 	});
 
+	it('opens a row on a click in its select cell only when the row has no checkbox', async () => {
+		const { container } = await renderLoaded();
+		const selectCell = (rowName: string) =>
+			rowOf(container, rowName).querySelector('td.cell-select') as HTMLElement;
+
+		await fireEvent.click(selectCell('Finance Automation'));
+		expect(push).not.toHaveBeenCalled();
+
+		await fireEvent.click(selectCell('Global instance policy'));
+		expect(push).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
+	});
+
 	it('offers Delete policy as available only for a project that has its own policy', async () => {
 		const { container, findByText } = await renderLoaded();
 
@@ -449,7 +456,7 @@ describe('ProjectPoliciesOverviewView', () => {
 	it('selects every project that has a policy with the checkbox in the header', async () => {
 		const { getByRole, getAllByText } = await renderLoaded();
 
-		await fireEvent.click(getByRole('checkbox', { name: 'Select all projects with a policy' }));
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows' }));
 
 		// The bar and its live region both say it.
 		expect(getAllByText('6 rows selected').length).toBeGreaterThan(0);
@@ -687,15 +694,6 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(await findByTestId('project-policies-table')).toBeInTheDocument();
 	});
 
-	it('sends the admin to the landing page when project policies are off', async () => {
-		const { queryByTestId } = render(undefined, { projectPoliciesEnabled: false });
-		await flushPromises();
-
-		expect(replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
-		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
-		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
-	});
-
 	it('sends a user with one policy scope to the instance page', async () => {
 		api.fetchProjectPolicies.mockResolvedValue({ projects: [], instance: INSTANCE });
 		const { queryByTestId } = render(['nodeTypePolicy:manage']);
@@ -869,7 +867,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(typeAccessCell(view.container, 'Global instance policy')).toHaveTextContent('Allowed');
 		});
 
-		it('shows a delegated type as open to project opt-in on the instance row', async () => {
+		it('shows a delegated type as Projects decide on the instance row', async () => {
 			api.fetchTypeProjectAccess.mockResolvedValue(
 				projectAccess('delegate', () => ({ access: 'deny', source: 'instance' })),
 			);

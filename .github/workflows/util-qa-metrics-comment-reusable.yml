@@ -13,6 +13,8 @@ on:
         type: number
         default: 30
 
+permissions: {}
+
 jobs:
   post-comment:
     name: Post Metrics Comment
