@@ -248,6 +248,7 @@ import type {
 	InstanceContextSurface,
 } from '@n8n/api-types';
 import { UNLIMITED_CREDITS, type InstanceAiHandoffContext } from '@n8n/api-types';
+import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -8062,5 +8063,52 @@ describe('InstanceAiService — attachments of a failed turn', () => {
 				error: new OutputLimitReachedError('limit reached', 32_000),
 			}),
 		).toBe(false);
+	});
+});
+
+describe('InstanceAiService — model call context', () => {
+	it('starts a run in a scope with the thread and the user', () => {
+		const service = createStartRunService();
+		let context: ModelCallContext | undefined;
+		service.executeRun.mockImplementation(async () => {
+			context = getModelCallContext();
+		});
+
+		service.startRun(fakeUser, 'thread-a', 'Hello');
+
+		expect(context).toEqual({ callerType: 'instance-ai', threadId: 'thread-a', userId: 'user-1' });
+	});
+
+	it('gives a resumed run the project of the suspended run', () => {
+		const service = Object.create(InstanceAiService.prototype) as {
+			processResumedStream: Mock;
+			startProcessResumedStream: (...args: unknown[]) => void;
+			trackInFlightExecution: Mock;
+		};
+		let context: ModelCallContext | undefined;
+		service.processResumedStream = vi.fn(async () => {
+			context = getModelCallContext();
+		});
+		service.trackInFlightExecution = vi.fn();
+
+		service.startProcessResumedStream(
+			{},
+			{},
+			{
+				threadId: 'thread-a',
+				runId: 'run-1',
+				user: fakeUser,
+				orchestrationContext: { projectId: 'project-1' },
+			},
+		);
+
+		// The resumed run starts at once, as before: nothing is awaited first.
+		expect(service.processResumedStream).toHaveBeenCalledTimes(1);
+		expect(context).toEqual({
+			callerType: 'instance-ai',
+			threadId: 'thread-a',
+			userId: 'user-1',
+			projectId: 'project-1',
+		});
 	});
 });
