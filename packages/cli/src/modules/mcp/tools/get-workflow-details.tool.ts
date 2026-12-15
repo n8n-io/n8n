@@ -29,7 +29,7 @@ const inputSchema = {
 	workflowId: z.string().describe('The ID of the workflow to retrieve'),
 	detailLevel: z
 		.enum(['full', 'execution'])
-		.default('full')
+		.prefault('full')
 		.describe(
 			"Level of detail to return. 'full' (default) includes the complete workflow payload. 'execution' returns only the workflow metadata and trigger information needed to run it — prefer it when the goal is just to execute the workflow via execute_workflow.",
 		),

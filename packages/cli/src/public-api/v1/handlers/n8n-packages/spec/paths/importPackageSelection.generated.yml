@@ -24,8 +24,8 @@ requestBody:
         properties:
           package:
             type: string
-            description: Gzip-compressed tar package (`.n8np`).
             format: binary
+            description: Gzip-compressed tar package (`.n8np`).
           selectedProjectId:
             type: string
             minLength: 1

@@ -37,8 +37,8 @@ const searchSkillsInput = {
 		.min(1)
 		.optional()
 		.describe('Only the skills this Agent may attach. Do not combine with scope or projectId'),
-	limit: z.number().int().min(1).max(SKILLS_MAX_PAGE_SIZE).optional().default(50),
-	skip: z.number().int().min(0).optional().default(0).describe('Skills to skip, for the next page'),
+	limit: z.number().int().min(1).max(SKILLS_MAX_PAGE_SIZE).prefault(50),
+	skip: z.number().int().min(0).prefault(0).describe('Skills to skip, for the next page'),
 } satisfies z.ZodRawShape;
 
 const skillIdInput = {
@@ -83,7 +83,7 @@ type UpdateSkillInput = z.infer<z.ZodObject<typeof updateSkillInput>>;
 type SkillAvailabilityFlags = { assistantSkillsEnabled: boolean; mcpSkillsEnabled: boolean };
 
 function withAvailabilityInputs<
-	T extends { availableToAssistant: z.ZodTypeAny; availableToMCP: z.ZodTypeAny },
+	T extends { availableToAssistant: z.ZodType; availableToMCP: z.ZodType },
 >(shape: T, { assistantSkillsEnabled, mcpSkillsEnabled }: SkillAvailabilityFlags) {
 	const { availableToAssistant, availableToMCP, ...rest } = shape;
 	return {

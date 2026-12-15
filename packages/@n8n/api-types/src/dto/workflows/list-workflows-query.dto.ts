@@ -14,9 +14,6 @@ export class ListWorkflowsQueryDto extends Z.class({
 	tags: z.string().optional(),
 	name: z.string().optional(),
 	projectId: z.string().optional(),
-	excludePinnedData: booleanFromString.optional().default('false'),
-	includeParentFolder: booleanFromString
-		.optional()
-		.default('false')
-		.openapi(includeParentFolderOpenApi),
+	excludePinnedData: booleanFromString.prefault('false'),
+	includeParentFolder: booleanFromString.prefault('false').openapi(includeParentFolderOpenApi),
 }) {}

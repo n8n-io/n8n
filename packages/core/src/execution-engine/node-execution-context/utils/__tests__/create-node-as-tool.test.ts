@@ -1,7 +1,7 @@
 import type { INodeType, ISupplyDataFunctions, INode } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createNodeAsTool } from '../create-node-as-tool';
 

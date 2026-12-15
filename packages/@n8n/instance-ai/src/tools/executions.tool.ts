@@ -27,6 +27,8 @@ import {
 } from './shared/trigger-input-descriptions';
 import { recordLiveRunVerification } from './orchestration/verification/record-live-run';
 
+type ActionSchema = z.ZodObject<{ action: z.ZodType } & z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const MAX_TIMEOUT_MS = 600_000;
@@ -76,7 +78,7 @@ const runAction = z.object({
 	action: z.literal('run').describe('Execute a workflow and wait for completion'),
 	approvalSummary: approvalSummarySchema,
 	workflowId: z.string().describe('Workflow ID'),
-	inputData: z.record(z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
+	inputData: z.record(z.string(), z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
 	triggerNodeName: z.string().optional().describe(TRIGGER_NODE_NAME_DESCRIPTION),
 	timeout: z
 		.number()
@@ -116,7 +118,7 @@ const runStepAction = z.object({
 				'to the same workflow.',
 		),
 	mockInput: z
-		.array(z.record(z.unknown()))
+		.array(z.record(z.string(), z.unknown()))
 		.optional()
 		.describe(
 			'Items to feed the target node, skipping every node above it. Good for ' +
@@ -128,7 +130,7 @@ const runStepAction = z.object({
 				'real, only its input is invented.',
 		),
 	toolArguments: z
-		.union([z.string(), z.record(z.unknown())])
+		.union([z.string(), z.record(z.string(), z.unknown())])
 		.optional()
 		.describe(
 			'Only for a tool node: the arguments an agent would pass it. Keys are the ' +
@@ -219,7 +221,7 @@ const ACTION_SCHEMAS = {
 	'get-node-output': getNodeOutputAction,
 	'get-resolved-node-parameters': getResolvedNodeParametersAction,
 	stop: stopAction,
-} as const satisfies Record<ExecutionToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
+} as const satisfies Record<ExecutionToolAction, ActionSchema>;
 
 type Input = z.infer<(typeof ACTION_SCHEMAS)[ExecutionToolAction]>;
 
@@ -578,7 +580,7 @@ const neverSuspend = async (): Promise<never> => {
 /** Builds the tool for one execution action. */
 export function createExecutionTool(context: InstanceAiContext, action: ExecutionToolAction) {
 	const name = EXECUTION_TOOL_NAME_BY_ACTION[action];
-	const schema: z.ZodDiscriminatedUnionOption<'action'> = ACTION_SCHEMAS[action];
+	const schema: ActionSchema = ACTION_SCHEMAS[action];
 	const tool = new Tool(name)
 		.description(getActionDescription(action))
 		.input(sanitizeInputSchema(schema.omit({ action: true })));

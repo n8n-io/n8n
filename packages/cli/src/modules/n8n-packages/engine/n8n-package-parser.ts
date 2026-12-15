@@ -17,7 +17,7 @@ import { Logger } from '@n8n/backend-common';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
-import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import { ZodError, type ZodType } from 'zod';
 
 import { BadRequestError, UserError } from '@n8n/errors';
 import { CredentialTypes } from '@/credential-types';
@@ -270,7 +270,7 @@ export class N8nPackageParser {
 		reader: PackageReader,
 		path: string,
 		label: 'Agent' | 'skill',
-		schema: ZodType<T, ZodTypeDef, unknown>,
+		schema: ZodType<T>,
 	): Promise<T> {
 		const wire = await this.readJson(reader, path, label);
 		const result = schema.safeParse(wire);

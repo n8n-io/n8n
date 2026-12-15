@@ -8,7 +8,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { jsonParse } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import { type RawData, WebSocket } from 'ws';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ChatExecutionManager } from './chat-execution-manager';
 import {

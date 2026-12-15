@@ -18,7 +18,7 @@ import type { EvalLlmMockHandler, EvalMockHttpResponse, FixtureSizeHint } from '
 import { buildPdfWithText, synthesizeBinaryFixture } from 'n8n-core';
 import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';

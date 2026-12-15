@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
@@ -194,8 +195,8 @@ const promotionEnvironmentFields = {
 	scope: promotionEnvironmentScopeSchema,
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 };
 
 /**

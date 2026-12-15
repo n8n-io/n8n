@@ -92,7 +92,6 @@ requestBody:
                             - type: number
                             - type: boolean
                             - {}
-                            - {}
                           description: Parameter value. Usually a string; numbers, booleans and null are also accepted.
                           example: Bearer <token>
                       required:
@@ -127,7 +126,6 @@ requestBody:
                             - type: string
                             - type: number
                             - type: boolean
-                            - {}
                             - {}
                           description: Parameter value. Usually a string; numbers, booleans and null are also accepted.
                           example: Bearer <token>
@@ -222,8 +220,8 @@ requestBody:
                 description: Additional HTTP request options.
               id:
                 type: string
-                description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
                 readOnly: true
+                description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
                 example: 88be6560-bfb4-455c-8aa1-06971e9e5522
             required:
               - type
@@ -305,8 +303,8 @@ requestBody:
                 description: PEM-encoded CA certificate used when `protocol` is `tls`.
               id:
                 type: string
-                description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
                 readOnly: true
+                description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
                 example: 88be6560-bfb4-455c-8aa1-06971e9e5522
             required:
               - type
@@ -361,8 +359,8 @@ requestBody:
                 example: https://examplePublicKey@o0.ingest.sentry.io/0
               id:
                 type: string
-                description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
                 readOnly: true
+                description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
                 example: 88be6560-bfb4-455c-8aa1-06971e9e5522
             required:
               - type

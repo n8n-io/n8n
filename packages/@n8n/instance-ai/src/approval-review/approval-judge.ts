@@ -10,7 +10,7 @@ import type {
 import { getLegacyBuilderToolNames } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ASK_USER_TOOL_ID } from '../tools/tool-ids';
 import type { PendingApproval } from './pending-approval';

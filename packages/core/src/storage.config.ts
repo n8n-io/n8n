@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { Config, Env } from '@n8n/config';
 import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InstanceSettings } from '@/instance-settings';
 import { StoragePathError } from '@/storage-path-conflict.error';

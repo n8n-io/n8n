@@ -22,5 +22,5 @@ export class AssistantPreferenceCardEditRequestDto extends Z.class({
 	content: aiPreferenceContentSchema,
 	scope: aiPreferenceScopeSchema.optional(),
 	projectId: z.string().max(36).nullish(),
-	userId: z.string().uuid().nullish(),
+	userId: z.guid().nullish(),
 }) {}

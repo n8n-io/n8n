@@ -424,7 +424,7 @@ export class SelfHealingInvestigationService {
 			throw new BadRequestError('The suggestion has no workflow changes.');
 		}
 
-		const outputFields = selfHealingOutputSchema.innerType().shape;
+		const outputFields = selfHealingOutputSchema.shape;
 		result.output = {
 			...result.output,
 			summary: outputFields.summary.parse(scrubSecretsInText(result.output.summary)),

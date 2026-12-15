@@ -10,7 +10,7 @@ import {
 } from '@n8n/mcp-browser';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	CLOUD_BROWSER_TOOLS,

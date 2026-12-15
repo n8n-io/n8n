@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	credentialTypePolicyRuleSchemas,
@@ -25,7 +26,7 @@ const ruleWarningSchema = z.discriminatedUnion('kind', [
 ]);
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */
-function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
+function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
 	const rules = z.array(rule);
 
 	const effectivePolicy = z.object({
@@ -43,8 +44,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		version: z.number().int().positive(),
 		/** A user id, or the literal `environment` for env-bootstrap writes. */
 		updatedBy: z.string(),
-		createdAt: z.string().datetime(),
-		updatedAt: z.string().datetime(),
+		createdAt: isoDateTime(),
+		updatedAt: isoDateTime(),
 	});
 
 	const attachment = z.object({

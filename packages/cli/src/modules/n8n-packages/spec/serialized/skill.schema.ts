@@ -1,8 +1,7 @@
 import { AgentJsonConfigBaseSchema, agentSkillSchema, skillScopeSchema } from '@n8n/api-types';
 import { z } from 'zod';
 
-export const skillIdSchema = AgentJsonConfigBaseSchema.shape.skills.unwrap().innerType().element
-	.shape.id;
+export const skillIdSchema = AgentJsonConfigBaseSchema.shape.skills.unwrap().element.shape.id;
 
 /**
  * One skill, at its latest saved version: a project skill or an instance skill. Version
@@ -13,7 +12,7 @@ export const serializedSkillSchema = z
 		id: skillIdSchema,
 		scope: skillScopeSchema,
 		skill: agentSkillSchema.omit({ allowedTools: true }),
-		frontmatter: z.record(z.unknown()).nullable(),
+		frontmatter: z.record(z.string(), z.unknown()).nullable(),
 	})
 	.strict();
 

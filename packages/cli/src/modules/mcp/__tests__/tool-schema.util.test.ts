@@ -24,6 +24,21 @@ describe('shapeToStandardSchema', () => {
 		});
 	});
 
+	// zod 4.6 rejects a missing key for `z.custom()` and `z.unknown()` unless it is optional, so
+	// clients must be told the key is required.
+	it('requires a key exactly when validation rejects it missing', () => {
+		const withCustom = shapeToStandardSchema({
+			payload: z.custom<object>(() => true),
+			note: z.unknown().optional(),
+		});
+
+		const json = withCustom['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
+
+		expect(json.required).toEqual(['payload']);
+		expect(withCustom['~standard'].validate({})).toHaveProperty('issues');
+		expect(withCustom['~standard'].validate({ payload: {} })).toEqual({ value: { payload: {} } });
+	});
+
 	it('advertises tuples with the 2020-12 keywords', () => {
 		const withTuple = shapeToStandardSchema({
 			range: z.tuple([z.number(), z.number()]).rest(z.number()),

@@ -33,7 +33,7 @@ export { APPS_TOOL_ID };
 
 const MAX_LOG_CHARS = 4000;
 
-const appIdSchema = z.string().uuid().describe('ID of the app');
+const appIdSchema = z.guid().describe('ID of the app');
 
 const labelSchema = z.string().max(255).describe('Short summary of the change set');
 const appBlueprintProposalSchema = appBlueprintSchema.omit({ additionalInstructions: true });

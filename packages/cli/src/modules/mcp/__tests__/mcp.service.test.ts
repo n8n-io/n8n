@@ -47,7 +47,6 @@ import { InstanceSettings } from 'n8n-core';
 import type { IRun } from 'n8n-workflow';
 import { createEmptyRunExecutionData, ManualExecutionCancelledError } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
-import type z from 'zod';
 
 import { McpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
 
@@ -90,6 +89,7 @@ import type {
 	McpClientInfo,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from '../mcp.types';
 import { McpPreferencesNoteService } from '../mcp-preferences-note.service';
 import { createWorkflow } from './mock.utils';
@@ -1588,7 +1588,7 @@ describe('McpService', () => {
 			});
 
 			it('should pass the operation context to the tools the server registers', async () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1652,7 +1652,7 @@ describe('McpService', () => {
 
 		describe('get_workflow_execution data size limit', () => {
 			const captureTools = () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	promotionResourceDependencySchema,
@@ -72,10 +73,10 @@ export const promotionReviewSummarySchema = z.object({
 	environment: z.object({ id: n8nIdSchema, name: z.string() }).nullable(),
 	createdBy: reviewUserSchema.nullable(),
 	approvedBy: reviewUserSchema.nullable(),
-	createdAt: z.string().datetime(),
-	approvedAt: z.string().datetime().nullable(),
+	createdAt: isoDateTime(),
+	approvedAt: isoDateTime().nullable(),
 	/** Time of the latest state change. NULL until the first change. */
-	lastStateChangeAt: z.string().datetime().nullable(),
+	lastStateChangeAt: isoDateTime().nullable(),
 	remote: promotionReviewRemoteSchema.nullable(),
 });
 export type PromotionReviewSummary = z.infer<typeof promotionReviewSummarySchema>;
@@ -108,7 +109,7 @@ export type PromotionReviewWarning = z.infer<typeof promotionReviewWarningSchema
 /** How a review ended on the host. The actor is the host user, or the n8n approver. */
 export const promotionReviewOutcomeSchema = z.object({
 	state: z.enum(['merged', 'closed']),
-	at: z.string().datetime().nullable(),
+	at: isoDateTime().nullable(),
 	by: z.string().nullable(),
 	webUrl: z.string(),
 });

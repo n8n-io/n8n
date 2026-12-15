@@ -369,7 +369,7 @@ function entityIdOfPath(path: string): string {
  * Reads one side of a resource. `null` when the side has no file, or when its file does not
  * match the package format.
  */
-function parseContent<Schema extends z.ZodTypeAny>(
+function parseContent<Schema extends z.ZodType>(
 	schema: Schema,
 	content: string | null,
 ): z.output<Schema> | null {
@@ -391,7 +391,7 @@ export function toDetail({
 	after: DetailSide;
 	hideVariableValues: boolean;
 }): PromotionResourceDetail {
-	const parseSides = <Schema extends z.ZodTypeAny>(schema: Schema) => ({
+	const parseSides = <Schema extends z.ZodType>(schema: Schema) => ({
 		key,
 		before: parseContent(schema, before.content),
 		after: parseContent(schema, after.content),

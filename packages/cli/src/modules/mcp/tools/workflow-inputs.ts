@@ -11,13 +11,15 @@ export const webhookPayloadSchema = z
 	.object({
 		method: z
 			.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'])
-			.optional()
-			.default('GET')
+			.prefault('GET')
 			.describe('HTTP method (defaults to GET)'),
-		query: z.record(z.string()).optional().describe('Query string parameters'),
-		body: z.record(z.unknown()).optional().describe('Request body data (main webhook payload)'),
+		query: z.record(z.string(), z.string()).optional().describe('Query string parameters'),
+		body: z
+			.record(z.string(), z.unknown())
+			.optional()
+			.describe('Request body data (main webhook payload)'),
 		headers: z
-			.record(z.string())
+			.record(z.string(), z.string())
 			.optional()
 			.describe('HTTP headers (e.g., authorization, content-type)'),
 	})
@@ -34,7 +36,7 @@ export const chatWorkflowInputSchema = z
 
 export const formWorkflowInputSchema = z
 	.object({
-		formData: z.record(z.unknown()).describe('Input data for form-based workflows'),
+		formData: z.record(z.string(), z.unknown()).describe('Input data for form-based workflows'),
 	})
 	.strict();
 

@@ -14,7 +14,7 @@ import {
 import type { McpServerConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { QueuedExecutionStrategy } from '../execution/QueuedExecutionStrategy';
 import { McpServer } from '../McpServer';

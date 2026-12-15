@@ -1,33 +1,36 @@
 import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server';
-import { zodToDraft202012 } from '@n8n/ai-utilities/json-schema';
 import { z } from 'zod';
 
 /**
- * Bridges a classic-zod raw shape to the Standard Schema interface the v2 MCP
- * SDK requires. The SDK only uses `~standard.validate` (argument checking) and
+ * Bridges a zod raw shape to the Standard Schema interface the v2 MCP SDK
+ * requires. The SDK only uses `~standard.validate` (argument checking) and
  * `~standard.jsonSchema` (the shape advertised in tools/list); validation stays
- * on the exact zod object we validate with today, so tool semantics don't
- * change.
+ * on the exact zod object we validate with, so tool semantics don't change.
  */
 export function shapeToStandardSchema<Shape extends z.ZodRawShape>(
 	shape: Shape,
-): StandardSchemaWithJSON<
-	z.objectInputType<Shape, z.ZodTypeAny>,
-	z.objectOutputType<Shape, z.ZodTypeAny>
-> {
+): StandardSchemaWithJSON<z.input<z.ZodObject<Shape>>, z.output<z.ZodObject<Shape>>> {
 	const schema = z.object(shape);
-	// `$refStrategy: 'none'` inlines schema instances that are reused across the
-	// shape. The default strategy dedupes a reused instance into a `$ref` to an
-	// arbitrary `#/properties/...` path, which common client-side validators
-	// (e.g. Zod v4's `fromJSONSchema`) refuse to resolve — they only follow refs
-	// into `$defs`/`definitions`. Inlining also matches Zod v4's `toJSONSchema`
-	// default (`reused: 'inline'`), the migration target for this bridge.
-	const jsonSchema = zodToDraft202012(schema, { $refStrategy: 'none' });
+	// `io: 'input'` describes what a client sends: fields with a default stay
+	// optional, and a transform shows its input type.
+	// The default `reused: 'inline'` inlines a schema instance that is reused across
+	// the shape. Common client-side validators (e.g. Zod v4's `fromJSONSchema`) only
+	// follow refs into `$defs`.
+	const jsonSchema = z.toJSONSchema(schema, {
+		target: 'draft-2020-12',
+		io: 'input',
+		unrepresentable: 'any',
+		override: ({ zodSchema, jsonSchema: json }) => {
+			if (!(zodSchema instanceof z.ZodObject)) return;
+			// The parser drops unknown keys, so tell clients not to send them.
+			if (zodSchema.def.catchall === undefined) json.additionalProperties = false;
+		},
+	});
 
 	return {
 		'~standard': {
 			version: 1,
-			vendor: 'n8n-zod-classic',
+			vendor: 'n8n-zod',
 			validate: (value) => {
 				const result = schema.safeParse(value);
 				return result.success

@@ -52,13 +52,15 @@ const EXPECTED_NPM_DUPLICATES: Record<string, ExpectedNpmDuplicate> = {
 		],
 	},
 	zod: {
-		reason: 'Microsoft Agents pins Zod 3.25.75 and MCP v2 requires Zod 4.',
+		reason:
+			'Microsoft Agents pins Zod 3.25.75 and zod-from-json-schema-v3 requires Zod 3. On 2.x, Zep Cloud and its LangChain 0.1 peer also require Zod 3. Remove each exception when the dependency uses Zod 4 or is removed.',
 		copies: [
 			{ requiredBy: null, range: null, section: null },
 			{ requiredBy: '@microsoft/agents-activity', range: '3.25.75', section: 'dependencies' },
 			{ requiredBy: '@microsoft/agents-hosting', range: '3.25.75', section: 'dependencies' },
-			{ requiredBy: '@modelcontextprotocol/core', range: '^4.2.0', section: 'dependencies' },
-			{ requiredBy: '@modelcontextprotocol/server', range: '^4.2.0', section: 'dependencies' },
+			{ requiredBy: 'zod-from-json-schema-v3', range: '^3.24.2', section: 'dependencies' },
+			{ requiredBy: '@getzep/zep-cloud', range: '^3.23.8', section: 'dependencies' },
+			{ requiredBy: 'langchain', range: '^3.22.4', section: 'dependencies' },
 		],
 	},
 };

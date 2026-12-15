@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { MCP_CLIENT_CONNECTED_PERIODS, MCP_CLIENT_TYPE_FILTERS } from '../../schemas/mcp.schema';
 import { Z } from '../../zod-class';
@@ -17,8 +18,8 @@ const oauthClientShape = {
 	redirectUris: z.array(z.string()),
 	grantTypes: z.array(z.string()),
 	tokenEndpointAuthMethod: z.string(),
-	createdAt: z.string().datetime(), // Using string for date serialization over HTTP
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(), // Using string for date serialization over HTTP
+	updatedAt: isoDateTime(),
 	/** Unix ms when the user granted access on the consent screen. */
 	grantedAt: z.number(),
 	/** Scopes granted on the consent screen. */

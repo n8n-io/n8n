@@ -169,8 +169,8 @@ export class PublicApiControllerRegistry {
 						args.push(output.data);
 					} else {
 						const message = isBodyArg
-							? bodyArg.handler.formatValidationError(output.error)
-							: formatValidationError(arg.type, output.error);
+							? bodyArg.handler.formatValidationError(output.error, input)
+							: formatValidationError(arg.type, output.error, input);
 						throw new BadRequestError(message);
 					}
 				}

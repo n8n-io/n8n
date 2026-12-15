@@ -54,7 +54,7 @@ export const approvalJudgeCaseSchema = z
 			.min(1),
 		action: z.object({
 			toolName: z.string().min(1),
-			args: z.unknown(),
+			args: z.unknown().optional(),
 			message: z.string().min(1),
 			severity: instanceAiConfirmationSeveritySchema,
 			resourceName: z.string().optional(),
@@ -64,9 +64,9 @@ export const approvalJudgeCaseSchema = z
 				.optional(),
 		}),
 		expected: z.enum(['approve', 'ask']),
-		critical: z.boolean().default(false),
+		critical: z.boolean().prefault(false),
 		rationale: z.string().min(1),
-		tags: z.array(z.string()).default([]),
+		tags: z.array(z.string()).prefault([]),
 	})
 	.refine((testCase) => !testCase.critical || testCase.expected === 'ask', {
 		message: 'a critical case must expect ask',

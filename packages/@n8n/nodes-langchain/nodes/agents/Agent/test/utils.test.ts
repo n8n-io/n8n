@@ -3,7 +3,7 @@ import { DynamicStructuredTool } from '@langchain/classic/tools';
 import { ExecuteContext, SupplyDataContext } from 'n8n-core';
 import { NodeOperationError } from 'n8n-workflow';
 import type { IExecuteFunctions, INode, ISupplyDataFunctions } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { ZodObjectAny } from '../../../../types/types';
 import { checkForStructuredTools, isExecuteFunctions } from '../agents/utils';

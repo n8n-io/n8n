@@ -24,7 +24,7 @@ export const manifestEntrySchema = z.object({
 });
 
 export const workflowManifestEntrySchema = manifestEntrySchema.extend({
-	isArchived: z.boolean().default(false),
+	isArchived: z.boolean().prefault(false),
 });
 
 type ManifestEntryList = Array<z.infer<typeof manifestEntrySchema>>;
@@ -39,7 +39,7 @@ function assertNoDuplicateIds(
 	for (const entry of entries) {
 		if (seen.has(entry.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Duplicate ${label} id in manifest: ${entry.id}`,
 			});
 		}

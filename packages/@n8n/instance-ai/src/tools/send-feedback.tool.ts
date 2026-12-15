@@ -3,7 +3,7 @@ import {
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiContext } from '../types';
 import { DOMAIN_TOOL_IDS } from './tool-ids';

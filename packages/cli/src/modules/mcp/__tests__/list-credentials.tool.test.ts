@@ -225,7 +225,7 @@ describe('list-credentials MCP tool', () => {
 				);
 
 				const parsed = z.object(tool.config.outputSchema!).parse(result.structuredContent);
-				expect(parsed.data[0].description).toBe(expected);
+				expect((parsed.data as Array<{ description?: string }>)[0].description).toBe(expected);
 				expect(result.content).toEqual([
 					{ type: 'text', text: JSON.stringify(result.structuredContent) },
 				]);

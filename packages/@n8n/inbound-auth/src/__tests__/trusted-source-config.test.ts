@@ -92,7 +92,8 @@ describe('TrustedSourceConfigSchema shape', () => {
 		{
 			name: 'a surface key that is not a registered surface id',
 			document: { ...fullyDefaultedDocument, surfaces: { 'not-a-real-surface': {} } },
-			path: ['surfaces', 'not-a-real-surface'],
+			// zod 4 reports an unknown record key on the record, with the key in `keys`.
+			path: ['surfaces'],
 		},
 		{
 			name: 'an empty audiences list',

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import isEqual from 'lodash/isEqual';
 import omit from 'lodash/omit';
 import {

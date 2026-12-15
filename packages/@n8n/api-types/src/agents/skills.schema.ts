@@ -27,7 +27,8 @@ const optionalTake = z
 	.refine((value) => value === undefined || (Number.isInteger(value) && value > 0), {
 		message: 'Param `take` must be a positive integer',
 	})
-	.transform((value) => (value === undefined ? undefined : Math.min(value, SKILLS_MAX_PAGE_SIZE)));
+	.transform((value) => (value === undefined ? undefined : Math.min(value, SKILLS_MAX_PAGE_SIZE)))
+	.optional();
 
 /** Who owns a skill: one project, or the instance. */
 export const skillScopeSchema = agentSkillAvailabilitySchema;
@@ -193,7 +194,7 @@ const sourceIdList = z
 	.string()
 	.optional()
 	.transform((value) => (value ? value.split(',') : undefined))
-	.pipe(z.array(z.string().uuid()).optional());
+	.pipe(z.array(z.guid()).optional());
 
 export class ListSkillsQueryDto extends Z.class({
 	skip: paginationSchema.skip,
@@ -207,7 +208,7 @@ export class ListSkillsQueryDto extends Z.class({
 	 */
 	agentId: z.string().max(36).optional(),
 	/** The id of the user who created the skill. User ids are UUIDs. */
-	createdById: z.string().uuid().optional(),
+	createdById: z.guid().optional(),
 	/** Comma-separated ids of connected sources. Match any selected source. */
 	sourceIds: sourceIdList,
 	/**
@@ -228,7 +229,7 @@ export class ListSkillsQueryDto extends Z.class({
 	/** Zero-based page. `take` limits skills; source headers do not count. */
 	page: z.coerce.number().int().nonnegative().optional(),
 	/** Select the page of this visible source, for navigation from the connect dialog. */
-	focusSourceId: z.string().uuid().optional(),
+	focusSourceId: z.guid().optional(),
 	/**
 	 * Comma-separated ids of folded sources. Hide their skills but keep their pagination slots.
 	 * Only with `groupBy: 'source'`.

@@ -11,5 +11,5 @@ export class AiPreferenceRequestDto extends Z.class({
 	content: aiPreferenceContentSchema,
 	scope: aiPreferenceScopeSchema,
 	projectId: z.string().max(36).nullish(),
-	userId: z.string().uuid().nullish(),
+	userId: z.guid().nullish(),
 }) {}

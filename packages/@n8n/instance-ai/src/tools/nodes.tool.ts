@@ -82,10 +82,11 @@ const executeNodeFieldsShape = {
 	config: z
 		.object({
 			parameters: z
-				.record(z.unknown())
+				.record(z.string(), z.unknown())
 				.describe('Node parameters — same shape as workflow-sdk NodeConfig.parameters'),
 			credentials: z
 				.record(
+					z.string(),
 					z.object({
 						id: z.string().nullable(),
 						name: z.string(),
@@ -101,7 +102,7 @@ const executeNodeFieldsShape = {
 		})
 		.describe('Node config — same shape as a workflow-sdk node config'),
 	input: z
-		.array(z.object({ json: z.record(z.unknown()) }))
+		.array(z.object({ json: z.record(z.string(), z.unknown()) }))
 		.optional()
 		.describe('Input items for the node (defaults to one empty item)'),
 	timeoutMs: z
@@ -542,7 +543,7 @@ const searchNodesInputSchema = z.object({
 	scope: z
 		.enum(['all', 'agent_tool'])
 		.optional()
-		.default('all')
+		.prefault('all')
 		.describe(
 			'Filter scope: "all" (default) searches workflow and tool nodes; "agent_tool" restricts to executable *Tool nodes usable by an n8n Agent.',
 		),
@@ -559,7 +560,7 @@ const searchNodesInputSchema = z.object({
 	limit: z
 		.number()
 		.optional()
-		.default(10)
+		.prefault(10)
 		.describe('Maximum number of results to return per query (default: 10)'),
 });
 
@@ -733,16 +734,19 @@ const getNodeParameterOptionsInputSchema = z.object({
 		.describe('Credential type key, e.g. "googleSheetsOAuth2Api" or "slackApi"'),
 	credentialId: z.string().optional().describe('Credential ID from credential lookup or setup'),
 	credentials: z
-		.record(z.object({ id: z.string(), name: z.string() }))
+		.record(z.string(), z.object({ id: z.string(), name: z.string() }))
 		.optional()
 		.describe(
 			'Node credentials map (e.g. built from a credentials setup result), as an alternative to credentialType + credentialId.',
 		),
 	currentNodeParameters: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(CURRENT_NODE_PARAMETERS_DESCRIPTION),
-	nodeParameters: z.record(z.unknown()).optional().describe('Alias for currentNodeParameters'),
+	nodeParameters: z
+		.record(z.string(), z.unknown())
+		.optional()
+		.describe('Alias for currentNodeParameters'),
 	filter: z.string().optional().describe('Search/filter text to narrow results'),
 	paginationToken: z
 		.string()

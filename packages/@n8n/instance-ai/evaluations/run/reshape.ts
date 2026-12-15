@@ -15,7 +15,7 @@ import type {
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Run } from 'langsmith/schemas';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { CHECK_DIMENSIONS, type CheckOutcome } from '../binaryChecks/types';
 import type { WorkflowResponse } from '../clients/n8n-client';

@@ -35,7 +35,16 @@ const InlineSkillIdSchema = z
 		message: 'Reserved skill id',
 	});
 
-const InlineAgentSkillBodiesSchema = z.record(InlineSkillIdSchema, agentSkillSchema);
+// zod 4 `z.record` drops an own `__proto__` key without checking it, so the key schema above never
+// sees it. Reject it on the raw input instead.
+const InlineAgentSkillBodiesSchema = z
+	.custom<unknown>(
+		(value) => !(typeof value === 'object' && value !== null && Object.hasOwn(value, '__proto__')),
+		{
+			message: 'Reserved skill id',
+		},
+	)
+	.pipe(z.record(InlineSkillIdSchema, agentSkillSchema));
 
 /**
  * The subset of AgentJsonConfig an inline agent may define. Strict on purpose:
