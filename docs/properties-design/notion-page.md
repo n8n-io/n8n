@@ -176,7 +176,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |Workflow list filter|`WorkflowRepository.applyFilters` (`packages/@n8n/db/src/repositories/workflow.repository.ts:1764`)|Covers `getManyQuery` (`:1740`), `getManyQueryWithSharingSubquery` (`:1543`), the two UNION builders (`:982`, `:1346`) and the public API (`workflow-finder.service.ts:498-509`)|
 |Agent list filter|`AgentRepository.applyFilters` (`packages/cli/src/modules/agents/repositories/agent.repository.ts:496`)|The tag filter at `:518` is the precedent|
 |Folders|`FolderRepository.getManyQuery` (`packages/@n8n/db/src/repositories/folder.repository.ts:153`)|Folders hold zero values and ignore `properties`. The UI hides folders during a property filter (folder fetch condition at `WorkflowsView.vue:948-951`)|
-|Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`), from `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. The transfer of open decision 3 goes through `deleteAllForUser`|
+|Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`). The caller is `packages/cli/src/services/user.service.ts:814`. The route is `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. The transfer of open decision 3 goes through `deleteAllForUser`|
 |CLI resets|`user-management:reset` (`packages/cli/src/commands/user-management/reset.ts:38`), `ldap:reset` (`packages/cli/src/commands/ldap/reset.ts:126`)|Their rows stay invisible (see Important aspects, data model, deletes)|
 
 ### Idioms to copy
@@ -185,7 +185,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |---|---|---|
 |One transaction for the resource write and the property write|Wrap the two writes in `txRunner.run` in `WorkflowService.update` and in the Agent config update|`packages/cli/src/modules/instance-ai/workflow-suggestions/workflow-suggestion-actions.service.ts:174-184`. Line `:174` opens the transaction through `runInTransaction`, which calls `txRunner.run` (`packages/cli/src/modules/instance-ai/after-commit.ts:10-18`). Line `:182` passes `ctx` to `savePreparedUpdate`|
 |Insert an option, then find it|Insert with `.orIgnore()`, then query by `labelKey`. Throw on zero rows, because SQLite `INSERT OR IGNORE` ignores `NOT NULL` and `CHECK` failures|`packages/@n8n/db/src/repositories/settings.repository.ts:32-43`|
-|Row lock for single-value replace|Postgres locks the resource row (`SELECT ... FOR UPDATE`). SQLite serialises writes with zero lock|`packages/@n8n/db/src/repositories/lease.repository.ts:161-164`|
+|Row lock for single-value replace|Postgres locks the resource row (`SELECT ... FOR UPDATE`) and waits for the lock. SQLite serialises writes with zero lock|Postgres lock that waits: `packages/@n8n/db/src/repositories/settings.repository.ts:67-71` (`pessimistic_write`). SQLite reason: `packages/@n8n/db/src/repositories/lease.repository.ts:161`. Omit the `skip_locked` of `lease.repository.ts:163`, because a replace must wait|
 |Composed repositories|Each repository composes a file-private `BaseRepository`|`packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts:16`, `:65-66`|
 |Lazy import of the module|Import the module after `moduleRegistry.isActive(...)`|`packages/cli/src/permissions.ee/check-access.ts:169-174`|
 
@@ -278,7 +278,7 @@ All paths are under `packages/cli/src/modules/n8n-packages/`.
 |---|---|
 |Workflow file with its values|`entities/workflow/` (`workflow.serializer.ts`, `workflow.exporter.ts`, `workflow-importer.ts`)|
 |Agent file with its values|`entities/agent/` (`agent.serializer.ts`, `agent.exporter.ts`, `agent-importer.ts`)|
-|Definitions and options|New requirements, exporter, extractor and importer. `entities/tag/` shows the four file kinds. The interface is `entities/requirements-extractor.ts:3`|
+|Definitions and options|New requirements, exporter, extractor and importer. `entities/tag/` shows the four file kinds. `RequirementsExtractor` (`entities/requirements-extractor.ts:3`) takes a `WorkflowEntity` only. `AgentRequirementsExtractor` (`entities/agent/agent-requirements.extractor.ts:17`) is a separate class|
 |Resource id|Matched resources keep their id (`entities/import-id-policy.ts`)|
 |Tags differ from properties|`tagIds` replaces the full set (`entities/workflow/workflow-importer.ts:359-400`)|
 
@@ -310,8 +310,8 @@ All paths are under `packages/@n8n/permissions/src/`. The scope table in Part 1 
 |`constants.ee.ts:5`|`RESOURCES` (`tag` is at `:73`)|
 |`constants.ee.ts:138`|`API_KEY_RESOURCES` (`tag` is at `:153`)|
 |`roles/scopes/global-scopes.ee.ts:3`|`GLOBAL_OWNER_SCOPES`; the admin list copies it at `:234`|
-|`roles/scopes/global-scopes.ee.ts:236`|`GLOBAL_MEMBER_SCOPES` (`tag:create` is at `:245`)|
-|`roles/custom-role-scopes.ee.ts:198`|The `tag` group of `GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS`|
+|`roles/scopes/global-scopes.ee.ts:236`|`GLOBAL_MEMBER_SCOPES`|
+|`roles/custom-role-scopes.ee.ts:91`|`GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS`. The `tag` group at `:198` is a precedent only: keep property scopes out of it|
 |`public-api-permissions.ee.ts:9`, `:141`|`OWNER_API_KEY_SCOPES` (the admin list copies it at `:139`) and `MEMBER_API_KEY_SCOPES`|
 
 ### Telemetry registration
