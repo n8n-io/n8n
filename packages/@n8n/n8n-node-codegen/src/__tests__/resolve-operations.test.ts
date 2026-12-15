@@ -304,18 +304,21 @@ describe('resolveOperations', () => {
 		]);
 	});
 
-	it('should report a showWhen entry with a missing field or a condition on a field in Options', () => {
+	it('should report a showWhen entry with a missing field, no condition, a condition on a field in Options or an unknown value', () => {
 		const scope = {
 			name: 'scope',
 			location: 'body' as const,
 			required: true,
 			deprecated: false,
-			schema: {},
+			schema: { type: 'string', enum: ['user', 'project'] },
 		};
 		const userId = { ...scope, name: 'userId', required: false };
 		const dryRun = { ...scope, name: 'dryRun', location: 'query' as const, required: false };
 		const { errors } = resolveOperations(
-			spec(operation('createTag', { parameters: [scope, userId, dryRun] })),
+			spec(
+				operation('createTag', { parameters: [scope, userId, dryRun] }),
+				operation('updateTag', { parameters: [scope, userId] }),
+			),
 			{
 				createTag: {
 					default: true,
@@ -323,6 +326,9 @@ describe('resolveOperations', () => {
 						userId: { scope: ['user'], dryRun: ['true'] },
 						projectId: { scope: ['project'] },
 					},
+				},
+				updateTag: {
+					showWhen: { userId: {}, scope: { scope: ['users'] } },
 				},
 			},
 			N8N_NODE_CONFIG.spec,
@@ -332,6 +338,8 @@ describe('resolveOperations', () => {
 		expect(errors).toEqual([
 			'showWhen: "createTag" shows "userId" by the value of "dryRun", which is not a required field.',
 			'showWhen: "createTag" has no field "projectId".',
+			'showWhen: "updateTag" gives "userId" no condition.',
+			'showWhen: "updateTag" shows "scope" for "scope" "users", which is not a value of "scope".',
 		]);
 	});
 

@@ -130,6 +130,12 @@ function routingOf(
 	return { send: { type: location, property, value } };
 }
 
+// An optional field outside Options always has a value, so an empty one must not reach the API.
+function withoutEmptyValue(routing: INodeProperties['routing']): INodeProperties['routing'] {
+	if (!routing?.send || routing.send.value !== undefined) return routing;
+	return { ...routing, send: { ...routing.send, value: '={{ $value || undefined }}' } };
+}
+
 const pathLocator = ({ operation, fields }: OperationRow) =>
 	operation.parameters.find(
 		({ name, location }) => location === 'path' && fields[name]?.type === 'resourceLocator',
@@ -294,11 +300,21 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 	);
 	const limit = operation.parameters.find(isLimit);
 
-	const properties: INodeProperties[] = ownFields.map((parameter) => ({
-		...build(parameter),
-		required: true,
-		displayOptions: { show: { ...showFor(show, parameter), ...showWhen[parameter.name] } },
-	}));
+	const properties: INodeProperties[] = ownFields.map((parameter) => {
+		const property = build(parameter);
+		const displayOptions = {
+			show: { ...showFor(show, parameter), ...showWhen[parameter.name] },
+		};
+		const isOptional = !parameter.required && fields[parameter.name]?.required === false;
+		if (!isOptional) return { ...property, required: true, displayOptions };
+
+		const { required: _optional, ...optionalProperty } = property;
+		return {
+			...optionalProperty,
+			routing: withoutEmptyValue(property.routing),
+			displayOptions,
+		};
+	});
 	if (operation.paginated || pagination) {
 		properties.push({
 			...returnAllProperty(

@@ -30,6 +30,23 @@ describe('N8nV2 AI preference operations', () => {
 
 	harness.setupTest(
 		testData(
+			'should send no user ID when creating a user preference for yourself',
+			{ resource: 'aiPreference', operation: 'createAiPreference', content: 'Reply in German' },
+			[
+				{
+					method: 'post',
+					path: '/ai-preferences',
+					requestBody: { content: 'Reply in German', scope: 'user' },
+					statusCode: 201,
+					responseBody: preference,
+				},
+			],
+			[preference],
+		),
+	);
+
+	harness.setupTest(
+		testData(
 			'should send no user or project ID for an instance preference',
 			{
 				resource: 'aiPreference',

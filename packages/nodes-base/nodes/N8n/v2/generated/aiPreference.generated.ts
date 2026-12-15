@@ -186,14 +186,14 @@ export const properties: INodeProperties[] = [
 		name: "userId",
 		type: "string",
 		default: "",
-		description: "The ID of the user that owns the preference",
+		description: "The ID of the user that owns the preference. Leave empty to create the preference for yourself.",
 		routing: {
 			send: {
 				type: "body",
-				property: "userId"
+				property: "userId",
+				value: "={{ $value || undefined }}"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				resource: [

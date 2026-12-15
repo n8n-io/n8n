@@ -88,13 +88,29 @@ function showWhenErrors(
 		if (!parameterNamed(field)) {
 			return [`showWhen: "${operationId}" has no field "${field}".`];
 		}
-		// The condition must name a field outside Options, because a field in Options is not set until the user adds it.
-		return Object.keys(conditions)
-			.filter((condition) => !parameterNamed(condition)?.required)
-			.map(
-				(condition) =>
+		// An empty condition shows the field for every value, which is never the intent.
+		if (Object.keys(conditions).length === 0) {
+			return [`showWhen: "${operationId}" gives "${field}" no condition.`];
+		}
+
+		return Object.entries(conditions).flatMap(([condition, values]) => {
+			const conditionField = parameterNamed(condition);
+			// The condition must name a field outside Options, because a field in Options is not set until the user adds it.
+			if (!conditionField?.required) {
+				return [
 					`showWhen: "${operationId}" shows "${field}" by the value of "${condition}", which is not a required field.`,
+				];
+			}
+
+			const allowedValues = conditionField.schema.enum?.map(String);
+			const unknownValues = allowedValues
+				? values.filter((value) => !allowedValues.includes(value))
+				: [];
+			return unknownValues.map(
+				(value) =>
+					`showWhen: "${operationId}" shows "${field}" for "${condition}" "${value}", which is not a value of "${condition}".`,
 			);
+		});
 	});
 }
 

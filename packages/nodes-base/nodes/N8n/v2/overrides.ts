@@ -19,6 +19,15 @@ const aiPreferenceWriteFields: Fields = {
 	projectId: { description: 'The ID of the project that owns the preference' },
 };
 
+const aiPreferenceCreateFields: Fields = {
+	...aiPreferenceWriteFields,
+	userId: {
+		required: false,
+		description:
+			'The ID of the user that owns the preference. Leave empty to create the preference for yourself.',
+	},
+};
+
 const aiPreferenceWriteTargets = {
 	userId: { scope: ['user'] },
 	projectId: { scope: ['project'] },
@@ -70,7 +79,7 @@ export const overrides = {
 	unpublishAgent: { exclude: 'Not reviewed yet' },
 	updateAgent: { exclude: 'Not reviewed yet' },
 
-	createAiPreference: { fields: aiPreferenceWriteFields, showWhen: aiPreferenceWriteTargets },
+	createAiPreference: { fields: aiPreferenceCreateFields, showWhen: aiPreferenceWriteTargets },
 	listAiPreferences: { default: true, fields: { scope: aiPreferenceScopeFilter } },
 	updateAiPreference: { fields: aiPreferenceWriteFields, showWhen: aiPreferenceWriteTargets },
 

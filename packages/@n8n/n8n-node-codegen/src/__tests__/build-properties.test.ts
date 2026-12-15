@@ -138,6 +138,32 @@ describe('buildProperties', () => {
 		]);
 	});
 
+	it('should keep a showWhen field optional with required false, and send no empty value', () => {
+		const properties = build({
+			...row(
+				'createTag',
+				{
+					method: 'POST',
+					parameters: [
+						parameter('scope', { location: 'body', required: true }),
+						parameter('userId', { location: 'body' }),
+					],
+				},
+				{ userId: { required: false } },
+			),
+			showWhen: { userId: { scope: ['user'] } },
+		});
+
+		const userId = named(properties, 'userId');
+		expect(userId).not.toHaveProperty('required');
+		expect(userId).toMatchObject({
+			displayOptions: {
+				show: { resource: ['workflow'], operation: ['createTag'], scope: ['user'] },
+			},
+			routing: { send: { type: 'body', property: 'userId', value: '={{ $value || undefined }}' } },
+		});
+	});
+
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {

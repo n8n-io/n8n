@@ -166,7 +166,7 @@ export const overrides = {
 - `{ type: 'string' }` in an entry gives the field from the spec without the
   `'*'` change.
 - Do not set `name`, `displayOptions`, `required`, or `routing`. The generator
-  sets them.
+  sets them. The one exception is `required: false` for a field in `showWhen`.
 - `options` replaces all the options of a dropdown. Use it to correct a name,
   for example `gRPC` for `grpc`. The generator does not rename or sort these
   options, so keep them in alphabetical order. Keep each value of the enum.
@@ -201,11 +201,15 @@ export const overrides = {
 };
 ```
 
-- The field is not in `Options`. It is a required field, and the node shows it
-  only when each named field has one of the given values.
+- The field is not in `Options`. The node shows it only when each named field
+  has one of the given values.
+- The field is required. To keep it optional, set `required: false` for it in
+  `fields`. The node then does not send an empty value.
 - The node does not send a field that it does not show.
 - Each named field must be a required parameter of the operation. A field in
   `Options` has no value until the user adds it, so it cannot show a field.
+- Each value must be a value of the named field. A field needs at least one
+  condition.
 
 ## Limits
 
