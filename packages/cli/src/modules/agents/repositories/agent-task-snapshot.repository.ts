@@ -2,12 +2,14 @@ import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/d
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
+import { AgentTask } from '../entities/agent-task.entity';
 import { AgentTaskSnapshot } from '../entities/agent-task-snapshot.entity';
 
 type AgentTaskSnapshotData = Pick<
 	AgentTaskSnapshot,
 	'versionId' | 'taskId' | 'enabled' | 'name' | 'objective' | 'cronExpression' | 'timezone'
->;
+> &
+	Partial<Pick<AgentTaskSnapshot, 'runAt'>>;
 
 @Service()
 export class AgentTaskSnapshotRepository extends BaseRepository<AgentTaskSnapshot> {
@@ -33,10 +35,19 @@ export class AgentTaskSnapshotRepository extends BaseRepository<AgentTaskSnapsho
 	}
 
 	async findEnabledByVersionId(versionId: string): Promise<AgentTaskSnapshot[]> {
-		return await this.find({
-			where: { versionId, enabled: true },
-			order: { createdAt: 'ASC' },
-		});
+		// Deleting a one-time task cancels it immediately. Recurring tasks
+		// continue to use the published version until the next publish.
+		return await this.createQueryBuilder('snapshot')
+			.innerJoin('snapshot.version', 'version')
+			.leftJoin(
+				AgentTask,
+				'draft',
+				'draft.id = snapshot.taskId AND draft.agentId = version.agentId',
+			)
+			.where({ versionId, enabled: true })
+			.andWhere('(snapshot.runAt IS NULL OR draft.id IS NOT NULL)')
+			.orderBy('snapshot.createdAt', 'ASC')
+			.getMany();
 	}
 
 	async findByVersionAndTaskId(

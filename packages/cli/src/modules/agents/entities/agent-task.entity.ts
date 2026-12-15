@@ -12,7 +12,7 @@ import {
 
 import { Agent } from './agent.entity';
 
-/** A scheduled, recurring objective an agent runs on its own cron. */
+/** An objective that an agent runs on a schedule. */
 @Entity({ name: 'agent_task_definition' })
 export class AgentTask extends WithTimestamps {
 	@PrimaryColumn({
@@ -46,9 +46,18 @@ export class AgentTask extends WithTimestamps {
 	@Column({
 		type: 'varchar',
 		length: AGENT_TASK_CRON_EXPRESSION_MAX_LENGTH,
+		nullable: true,
 		comment: 'Cron schedule evaluated in the timezone of this task',
 	})
-	cronExpression: string;
+	cronExpression: string | null;
+
+	@Column({
+		type: 'varchar',
+		length: 24,
+		nullable: true,
+		comment: 'One-time schedule in UTC ISO 8601 format',
+	})
+	runAt: string | null;
 
 	// Same shape as `scheduled_job.timezone`.
 	@Column({

@@ -4,13 +4,64 @@ import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 import isEqual from 'lodash/isEqual';
 
+import { AgentTaskClaim } from '../entities/agent-task-claim.entity';
 import { AgentTask } from '../entities/agent-task.entity';
+import { Agent } from '../entities/agent.entity';
 import { getAgentTaskBody } from '../utils/agent-definition';
 
 @Service()
 export class AgentTaskRepository extends BaseRepository<AgentTask> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(AgentTask, dataSource.manager, transactionRunner);
+	}
+
+	/** Check the active version and task ownership in the same statement that claims the run.
+	 * The published schedule can differ from the current draft. */
+	async claimOneTime(
+		agentId: string,
+		taskId: string,
+		runAt: string,
+		versionId: string,
+	): Promise<boolean> {
+		const connection = this.manager.connection;
+		const { driver } = connection;
+		const table = (entity: typeof AgentTaskClaim | typeof AgentTask | typeof Agent) => {
+			const { schema, tableName } = connection.getMetadata(entity);
+			return schema
+				? `${driver.escape(schema)}.${driver.escape(tableName)}`
+				: driver.escape(tableName);
+		};
+		const claims = table(AgentTaskClaim);
+		const tasks = table(AgentTask);
+		const agents = table(Agent);
+		const [query, parameters] = driver.escapeQueryWithParameters(
+			`INSERT INTO ${claims} ("agentId", "taskId", "runAt", "lastRunAt")
+			 SELECT t."agentId", t."id", :runAt, :lastRunAt
+			 FROM ${tasks} t JOIN ${agents} a ON a."id" = t."agentId"
+			 WHERE t."agentId" = :agentId AND t."id" = :taskId AND a."activeVersionId" = :versionId
+			 ON CONFLICT ("agentId", "taskId", "runAt") DO NOTHING`,
+			{ agentId, taskId, runAt, versionId, lastRunAt: new Date().toISOString() },
+			{},
+		);
+		// Both drivers report affected rows, but SQLite discards INSERT RETURNING rows.
+		const runner = connection.createQueryRunner();
+		try {
+			const result = await runner.query(query, parameters, true);
+			return result.affected === 1;
+		} finally {
+			await runner.release();
+		}
+	}
+
+	async findLastRuns(agentId: string): Promise<Map<string, string>> {
+		const rows = await this.manager
+			.createQueryBuilder(AgentTaskClaim, 'claim')
+			.select('claim.taskId', 'taskId')
+			.addSelect('MAX(claim.lastRunAt)', 'lastRunAt')
+			.where('claim.agentId = :agentId', { agentId })
+			.groupBy('claim.taskId')
+			.getRawMany<Pick<AgentTaskClaim, 'taskId' | 'lastRunAt'>>();
+		return new Map(rows.map(({ taskId, lastRunAt }) => [taskId, lastRunAt]));
 	}
 
 	async findByAgentId(agentId: string, ctx: OperationContext = {}): Promise<AgentTask[]> {
@@ -60,7 +111,7 @@ export class AgentTaskRepository extends BaseRepository<AgentTask> {
 		);
 		for (const [id, body] of nextBodies) {
 			if (existingBodies.has(id)) {
-				await repo.update({ id, agentId }, body);
+				await repo.update({ id, agentId }, { runAt: null, ...body });
 			} else {
 				// A task ID owned by another agent must fail, not move to this agent.
 				await repo.insert({ id, agentId, ...body });
