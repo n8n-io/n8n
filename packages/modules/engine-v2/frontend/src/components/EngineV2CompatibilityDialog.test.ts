@@ -235,7 +235,12 @@ const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey?]> = [
 	['LOOP_MULTIPLE_RETURNS', 'temporary', 'engineV2Compatibility.reason.loopMultipleReturns'],
 	['NESTED_LOOP', 'temporary', 'engineV2Compatibility.reason.nestedLoop'],
 	['LOOP_EXITS_MID_BODY', 'temporary', 'engineV2Compatibility.reason.loopExitsMidBody'],
-	['INPUT_SLOT_CONVERGENCE', 'permanent', 'engineV2Compatibility.reason.inputSlotConvergence'],
+	[
+		'INPUT_SLOT_CONVERGENCE',
+		'permanent',
+		'engineV2Compatibility.reason.inputSlotConvergence',
+		'engineV2Compatibility.fix.inputSlotConvergence',
+	],
 ];
 
 describe('EngineV2CompatibilityDialog', () => {
@@ -300,6 +305,22 @@ describe('EngineV2CompatibilityDialog', () => {
 		]);
 
 		expect(reasonTexts(getAllByTestId)).toEqual(['Engine v2 does not support this.']);
+	});
+
+	it('shows the same translated warning once per node even when multiple inputs are affected', async () => {
+		const warnings = ['Merge A', 'Merge B'].flatMap((nodeName) =>
+			[1, 2].map((input) =>
+				reason('INPUT_SLOT_CONVERGENCE', 'permanent', {
+					nodeName,
+					severity: 'warning',
+					message: `Two connections go into input ${input}.`,
+				}),
+			),
+		);
+		const { getAllByTestId } = await renderDialog(warnings);
+
+		expect(groupTitles(getAllByTestId)).toEqual(['Merge A', 'Merge B']);
+		expect(reasonTexts(getAllByTestId)).toHaveLength(2);
 	});
 
 	it('shows a node with two findings once, with both findings', async () => {
