@@ -2484,9 +2484,7 @@ export class WorkflowService {
 		);
 		if (!recorded) {
 			await this.deleteOwnerCacheEntry(workflowId);
-			throw new ConflictError(
-				'The workflow changed during the publish. Reload it and try again.',
-			);
+			throw new ConflictError('The workflow changed during the publish. Reload it and try again.');
 		}
 
 		// Wake the leader now that the record is committed, so it drains without
