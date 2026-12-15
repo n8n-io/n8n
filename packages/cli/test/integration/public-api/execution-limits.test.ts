@@ -228,16 +228,18 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 
 	test('reads the usage when the instance has no limit', async () => {
 		await countToday(7);
+		const now = new Date();
+		const firstDayOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
 		const response = await testServer.publicApiAgentFor(owner).get(USAGE_PATH);
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toEqual({
 			periodUnit: 'month',
-			periodStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+			startsAt: firstDayOfMonth.toISOString(),
 			resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
 			maxExecutions: null,
-			workflowExecutions: 7,
+			executions: 7,
 			remaining: null,
 		});
 	});
@@ -254,7 +256,7 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toMatchObject({
 			maxExecutions: 100,
-			workflowExecutions: 40,
+			executions: 40,
 			remaining: 60,
 		});
 	});
@@ -269,7 +271,7 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 		const response = await testServer.publicApiAgentFor(owner).get(USAGE_PATH);
 
 		expect(response.statusCode).toBe(200);
-		expect(response.body).toMatchObject({ periodUnit: 'day', periodStart: today });
+		expect(response.body).toMatchObject({ periodUnit: 'day', startsAt: `${today}T00:00:00.000Z` });
 	});
 
 	test('rejects unauthenticated requests with 401', async () => {
@@ -380,10 +382,10 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 			expect(response.body).toEqual({
 				projectId: project.id,
 				periodUnit: 'day',
-				periodStart: new Date().toISOString().slice(0, 10),
+				startsAt: `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
 				resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
 				maxExecutions: 50,
-				workflowExecutions: 10,
+				executions: 10,
 				remaining: 40,
 				source: 'policy',
 				policyId,
@@ -414,10 +416,10 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 			expect(response.statusCode).toBe(200);
 			expect(response.body).toEqual({
 				periodUnit: null,
-				periodStart: null,
+				startsAt: null,
 				resetsAt: null,
 				maxExecutions: null,
-				workflowExecutions: null,
+				executions: null,
 				remaining: null,
 				projectId: project.id,
 				source: 'none',
@@ -440,10 +442,10 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 			expect(response.statusCode).toBe(200);
 			expect(response.body).toEqual({
 				periodUnit: null,
-				periodStart: null,
+				startsAt: null,
 				resetsAt: null,
 				maxExecutions: null,
-				workflowExecutions: null,
+				executions: null,
 				remaining: null,
 				projectId: personal.id,
 				source: 'none',
@@ -476,7 +478,7 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 				projectId: personal.id,
 				periodUnit: 'week',
 				maxExecutions: 50,
-				workflowExecutions: 12,
+				executions: 12,
 				remaining: 38,
 				source: 'policy',
 				policyId,
@@ -529,7 +531,7 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 				periodUnit: 'month',
 				maxExecutions: null,
 				remaining: null,
-				workflowExecutions: 0,
+				executions: 0,
 				source: 'policy',
 				policyName: 'Unlimited',
 			});
