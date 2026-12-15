@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 
-import type { AgentSkill } from '../types';
+import type { AgentSkill } from '@/features/agents/types';
 
 /**
  * A project skill that mentions workflows stays in its project: the workflows do not move
