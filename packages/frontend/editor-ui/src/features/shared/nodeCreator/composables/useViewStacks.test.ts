@@ -1,4 +1,3 @@
-import type { AiGatewayConfigDto } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createPinia, setActivePinia } from 'pinia';
 import {
@@ -257,7 +256,7 @@ describe('useViewStacks', () => {
 				nodes: [ACME_MODEL, ZETA_MODEL],
 				credentialTypes: [],
 				providerConfig: {},
-			} as unknown as AiGatewayConfigDto;
+			};
 			mockRestrictedNodeTypes({ [ACME_MODEL]: 'instance' });
 			const viewStacks = useViewStacks();
 

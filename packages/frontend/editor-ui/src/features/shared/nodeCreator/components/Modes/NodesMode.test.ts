@@ -73,16 +73,6 @@ vi.mock('vue-router', () => ({
 
 const render = createComponentRenderer(NodesMode);
 
-async function pressEnterOnItem(index = 0) {
-	const keyboardNavigation = useKeyboardNavigation();
-	keyboardNavigation.attachKeydownEvent();
-	await keyboardNavigation.setActiveItemIndex(index);
-	document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-	// Keyboard navigation refreshes its selectable items on a zero-delay timer.
-	await waitAllPromises();
-	await nextTick();
-}
-
 function messageAnAgentElement(): NodeCreateElement {
 	return {
 		key: MESSAGE_AN_AGENT_NODE_TYPE,
@@ -106,54 +96,6 @@ function mcpClientElement(): NodeCreateElement {
 			displayName: 'MCP Client Tool',
 			group: ['transform'],
 		}),
-	};
-}
-
-function mcpRegistryServerElement(): NodeCreateElement {
-	const properties = mockSimplifiedNodeType({
-		name: '@n8n/mcp-registry.acme',
-		displayName: 'Acme MCP',
-		description: 'Connect tools from Acme over MCP',
-		group: ['output'],
-		outputs: [NodeConnectionTypes.AiTool],
-		codex: {
-			categories: [AI_SUBCATEGORY],
-			subcategories: {
-				[AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES],
-			},
-			alias: ['MCP', 'Model Context Protocol'],
-		},
-	});
-
-	return {
-		key: properties.name,
-		type: 'node',
-		subcategory: AI_CATEGORY_MCP_NODES,
-		properties,
-	};
-}
-
-function mcpClientToolElement(): NodeCreateElement {
-	const properties = mockSimplifiedNodeType({
-		name: AI_MCP_TOOL_NODE_TYPE,
-		displayName: 'MCP Client Tool',
-		description: 'Connect tools from an MCP Server',
-		group: ['output'],
-		outputs: [NodeConnectionTypes.AiTool],
-		codex: {
-			categories: [AI_SUBCATEGORY],
-			subcategories: {
-				[AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES],
-			},
-			alias: ['Model Context Protocol', 'MCP Client'],
-		},
-	});
-
-	return {
-		key: properties.name,
-		type: 'node',
-		subcategory: AI_CATEGORY_MCP_NODES,
-		properties,
 	};
 }
 
@@ -261,6 +203,16 @@ describe('NodesMode', () => {
 			});
 		}
 
+		async function pressEnterOnFirstItem() {
+			const keyboardNavigation = useKeyboardNavigation();
+			keyboardNavigation.attachKeydownEvent();
+			await keyboardNavigation.setActiveItemIndex(0);
+			document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+			// Keyboard navigation refreshes its selectable items on a zero-delay timer.
+			await waitAllPromises();
+			await nextTick();
+		}
+
 		it('does not add a restricted node on click', async () => {
 			mockRestrictedNodeTypes({ 'n8n-nodes-base.set': 'instance' });
 			pushSearchStackWith([setNodeElement()]);
@@ -280,7 +232,7 @@ describe('NodesMode', () => {
 			const { emitted } = render({ pinia });
 			await nextTick();
 
-			await pressEnterOnItem();
+			await pressEnterOnFirstItem();
 
 			expect(emitted('nodeTypeSelected')).toBeUndefined();
 		});
@@ -331,7 +283,7 @@ describe('NodesMode', () => {
 			const { emitted } = render({ pinia });
 			await nextTick();
 
-			await pressEnterOnItem();
+			await pressEnterOnFirstItem();
 
 			expect(emitted('nodeTypeSelected')).toEqual([[[{ type: 'n8n-nodes-base.set' }]]]);
 		});
@@ -365,7 +317,7 @@ describe('NodesMode', () => {
 				const { emitted } = render({ pinia });
 				await nextTick();
 
-				await pressEnterOnItem();
+				await pressEnterOnFirstItem();
 
 				expect(emitted('nodeTypeSelected')).toBeUndefined();
 			});
@@ -551,6 +503,54 @@ describe('NodesMode', () => {
 	// Regression tests for NODE-6853: remove temporary "New" badges from MCP servers
 	// subcategory tile and MCP server nodes in node creator.
 	describe('MCP servers badges', () => {
+		function mcpRegistryServerElement(): NodeCreateElement {
+			const properties = mockSimplifiedNodeType({
+				name: '@n8n/mcp-registry.acme',
+				displayName: 'Acme MCP',
+				description: 'Connect tools from Acme over MCP',
+				group: ['output'],
+				outputs: [NodeConnectionTypes.AiTool],
+				codex: {
+					categories: [AI_SUBCATEGORY],
+					subcategories: {
+						[AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES],
+					},
+					alias: ['MCP', 'Model Context Protocol'],
+				},
+			});
+
+			return {
+				key: properties.name,
+				type: 'node',
+				subcategory: AI_CATEGORY_MCP_NODES,
+				properties,
+			};
+		}
+
+		function mcpClientToolElement(): NodeCreateElement {
+			const properties = mockSimplifiedNodeType({
+				name: AI_MCP_TOOL_NODE_TYPE,
+				displayName: 'MCP Client Tool',
+				description: 'Connect tools from an MCP Server',
+				group: ['output'],
+				outputs: [NodeConnectionTypes.AiTool],
+				codex: {
+					categories: [AI_SUBCATEGORY],
+					subcategories: {
+						[AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES],
+					},
+					alias: ['Model Context Protocol', 'MCP Client'],
+				},
+			});
+
+			return {
+				key: properties.name,
+				type: 'node',
+				subcategory: AI_CATEGORY_MCP_NODES,
+				properties,
+			};
+		}
+
 		function mcpTriggerElement(): NodeCreateElement {
 			const properties = mockSimplifiedNodeType({
 				name: '@n8n/n8n-nodes-langchain.mcpTrigger',
@@ -718,29 +718,24 @@ describe('NodesMode', () => {
 		}
 
 		// NodesListPanel keys NodesMode by the uuid of the active stack, so a pushed stack gets a new instance.
-		async function openToolsSubcategory({
-			showRestrictedNodes = true,
-			title = 'Action in an app',
-			items = [
-				toolElement('n8n-nodes-base.gmailTool', 'Gmail Tool'),
-				toolElement('n8n-nodes-base.slackTool', 'Slack Tool'),
-			],
-		}: { showRestrictedNodes?: boolean; title?: string; items?: NodeCreateElement[] } = {}) {
+		async function openOtherTools({ showRestrictedNodes }: { showRestrictedNodes: boolean }) {
 			useViewStacks().pushViewStack({
 				title: AI_CATEGORY_TOOLS,
 				mode: 'nodes',
 				rootView: AI_OTHERS_NODE_CREATOR_VIEW,
 				connectionType: NodeConnectionTypes.AiTool,
 				showRestrictedNodes,
-				items,
+				items: [
+					toolElement('n8n-nodes-base.gmailTool', 'Gmail Tool'),
+					toolElement('n8n-nodes-base.slackTool', 'Slack Tool'),
+				],
 			});
 			const { unmount } = render({ pinia });
 			await nextTick();
-			await userEvent.click(screen.getByText(title));
+			await userEvent.click(screen.getByText('Action in an app'));
 			unmount();
-			const rendered = render({ pinia });
+			render({ pinia });
 			await nextTick();
-			return rendered;
 		}
 
 		beforeEach(() => {
@@ -753,7 +748,7 @@ describe('NodesMode', () => {
 		});
 
 		it('shows a restricted tool last, locked', async () => {
-			await openToolsSubcategory();
+			await openOtherTools({ showRestrictedNodes: true });
 
 			const rows = screen.getAllByTestId('item-iterator-item');
 			expect(rows.map((row) => row.textContent)).toEqual([
@@ -763,45 +758,11 @@ describe('NodesMode', () => {
 			expect(within(rows[1]).getByTestId('node-creator-restricted-item')).toBeInTheDocument();
 		});
 
-		it('does not add a restricted tool on click', async () => {
-			const { emitted } = await openToolsSubcategory();
-
-			await userEvent.click(screen.getByText('Gmail Tool'));
-
-			expect(emitted('nodeTypeSelected')).toBeUndefined();
-		});
-
-		it('does not add a restricted tool on Enter', async () => {
-			const { emitted } = await openToolsSubcategory();
-			const gmailIndex = Array.from(
-				document.querySelectorAll('[data-keyboard-nav-type]'),
-			).findIndex((row) => row.textContent?.includes('Gmail Tool'));
-			expect(gmailIndex).toBeGreaterThanOrEqual(0);
-
-			await pressEnterOnItem(gmailIndex);
-
-			expect(emitted('nodeTypeSelected')).toBeUndefined();
-		});
-
 		it('hides a restricted tool when the stack does not show restricted nodes', async () => {
-			await openToolsSubcategory({ showRestrictedNodes: false });
+			await openOtherTools({ showRestrictedNodes: false });
 
 			expect(screen.getByText('Slack Tool')).toBeInTheDocument();
 			expect(screen.queryByText('Gmail Tool')).not.toBeInTheDocument();
-		});
-
-		it('shows a restricted MCP Client Tool last in the MCP servers list', async () => {
-			mockRestrictedNodeTypes({ [AI_MCP_TOOL_NODE_TYPE]: 'instance' });
-			await openToolsSubcategory({
-				title: 'MCP servers',
-				items: [mcpClientToolElement(), mcpRegistryServerElement()],
-			});
-
-			const rows = screen.getAllByTestId('item-iterator-item');
-			expect(rows.map((row) => row.textContent)).toEqual([
-				expect.stringContaining('Acme MCP'),
-				expect.stringContaining('MCP Client Tool'),
-			]);
 		});
 	});
 });

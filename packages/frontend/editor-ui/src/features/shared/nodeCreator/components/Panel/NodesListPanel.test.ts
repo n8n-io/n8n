@@ -1012,6 +1012,24 @@ describe('NodesListPanel', () => {
 			expect(screen.queryByText('Trigger Node 3')).not.toBeInTheDocument();
 		});
 
+		it('hides a restricted type in a root view opened on top of a sub-node slot list', async () => {
+			renderTriggerView();
+			mockRestrictedNodeTypes({ 'Trigger Node 3': 'instance' });
+			await nextTick();
+			useViewStacks().pushViewStack({ title: 'Tools', mode: 'nodes', showRestrictedNodes: true });
+			const { setSelectedView } = useNodeCreatorStore();
+			setSelectedView(REGULAR_NODE_CREATOR_VIEW);
+			await nextTick();
+			setSelectedView(TRIGGER_NODE_CREATOR_VIEW);
+			await nextTick();
+
+			screen.getByText('On app event').click();
+			await nextTick();
+
+			expect(screen.queryAllByTestId('item-iterator-item')).toHaveLength(8);
+			expect(screen.queryByText('Trigger Node 3')).not.toBeInTheDocument();
+		});
+
 		it('shows a restricted type last when searched for', async () => {
 			vi.useFakeTimers();
 			try {

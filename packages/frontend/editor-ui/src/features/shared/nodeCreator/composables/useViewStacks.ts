@@ -184,7 +184,9 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		}
 
 		// baselineItems stays unfiltered: it is also the search base, where restricted types stay findable.
-		const browseItems = browsableItems(stack, stack.baselineItems);
+		const browseItems = stack.showRestrictedNodes
+			? stack.baselineItems
+			: withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
 
 		// Surface n8n Connect-powered nodes in a dedicated section at the top,
 		// extracted before grouping so they don't also land in the AI sections
@@ -673,36 +675,32 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 	/** A stack's items before mapping and sorting, without entries that open an empty list. */
 	function collectStackItems(stack: ViewStack): INodeCreateElement[] {
 		return listedStackItems(stack).flatMap((item): INodeCreateElement[] => {
-			if (item.type !== 'section') return opensNodes(item, stack) ? [item] : [];
-			const children = item.children.filter((child) => opensNodes(child, stack));
+			if (item.type !== 'section') return opensNodes(item, stack.rootView) ? [item] : [];
+			const children = item.children.filter((child) => opensNodes(child, stack.rootView));
 			return children.length > 0 ? [{ ...item, children }] : [];
 		});
 	}
 
-	function opensNodes(item: INodeCreateElement, parent: ViewStack): boolean {
-		const { showRestrictedNodes } = parent;
-		if (item.type === 'subcategory') {
-			return hasBrowsableNodes({ ...subcategoryStack(item, parent.rootView), showRestrictedNodes });
-		}
+	function opensNodes(item: INodeCreateElement, rootView?: NodeFilterType): boolean {
+		if (item.type === 'subcategory') return hasBrowsableNodes(subcategoryStack(item, rootView));
 		if (item.type === 'view') {
 			const stack = viewStackByKey(item.key);
-			return stack !== undefined && hasBrowsableNodes({ ...stack, showRestrictedNodes });
+			return stack !== undefined && hasBrowsableNodes(stack);
 		}
 		return true;
-	}
-
-	function browsableItems(stack: ViewStack, items: INodeCreateElement[]): INodeCreateElement[] {
-		return stack.showRestrictedNodes ? items : withoutRestrictedNodes(items, isNodeItemRestricted);
 	}
 
 	// Links and callouts are not content. Direct nodes are checked first so that
 	// nested lists are resolved only when the stack has no node of its own.
 	function hasBrowsableNodes(stack: ViewStack): boolean {
-		const items = flattenCreateElements(browsableItems(stack, listedStackItems(stack)));
+		const items = flattenCreateElements(
+			withoutRestrictedNodes(listedStackItems(stack), isNodeItemRestricted),
+		);
 		return (
 			items.some((item) => item.type === 'node') ||
 			items.some(
-				(item) => (item.type === 'subcategory' || item.type === 'view') && opensNodes(item, stack),
+				(item) =>
+					(item.type === 'subcategory' || item.type === 'view') && opensNodes(item, stack.rootView),
 			)
 		);
 	}
@@ -723,13 +721,11 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		stack: ViewStack,
 		options: { resetStacks?: boolean; transitionDirection?: 'in' | 'out' | 'none' } = {},
 	) {
-		// A sub-node slot shows restricted nodes in every list opened from it.
-		const inherited = options.resetStacks
-			? undefined
-			: viewStacks.value.at(-1)?.showRestrictedNodes;
 		if (options.resetStacks) {
 			resetViewStacks();
 		}
+		// A sub-node slot shows restricted nodes in every list opened from it.
+		const inherited = getLastActiveStack()?.showRestrictedNodes;
 
 		if (activeViewStack.value.uuid) {
 			updateCurrentViewStack({ activeIndex: getActiveItemIndex() });

@@ -313,7 +313,7 @@ export function keepsFullTriggerName(nodeTypeName: string): boolean {
 
 type IsRestricted = (nodeTypeName: string) => boolean;
 
-/** Browse lists: drop restricted nodes and any section that ends up empty. */
+/** Drop restricted nodes and any section that ends up empty. */
 export function withoutRestrictedNodes(
 	items: INodeCreateElement[],
 	isRestricted: IsRestricted,
@@ -329,8 +329,8 @@ export function withoutRestrictedNodes(
 }
 
 /**
- * Search lists: keep restricted nodes findable, but after every usable match. Both partitions
- * keep their rank order. Sections stay in place and sink their own children.
+ * Keep restricted nodes, but after every usable item. Both partitions keep their rank order.
+ * Sections stay in place and sink their own children.
  */
 export function sinkRestrictedNodesLast(
 	items: INodeCreateElement[],
