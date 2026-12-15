@@ -115,6 +115,25 @@ describe('Custom MCP server versions, with preview and publish off', () => {
 		expect(copy.id).not.toBe(tool.id);
 	});
 
+	it('writes no version for a save that sends only the current values', async () => {
+		const created = await createServer();
+		await ownerAgent
+			.patch(`${serversPath()}/${created.id}`)
+			.send({ name: 'Revenue tools', description: 'For the revenue team.' })
+			.expect(200);
+
+		for (const change of [
+			{ name: 'Revenue tools' },
+			{ description: 'For the revenue team.' },
+			{ name: 'Revenue tools', description: 'For the revenue team.', slug: 'sales-tools' },
+		]) {
+			await ownerAgent.patch(`${serversPath()}/${created.id}`).send(change).expect(200);
+		}
+
+		expect(await findMcpServerVersions(created.id)).toHaveLength(2);
+		expect(await findMcpServerPublishEvents(created.id)).toHaveLength(2);
+	});
+
 	it('answers with the stable key as the tool ID, and removes a tool by that key', async () => {
 		const created = await createServer();
 		const kept = await addTool(created.id, 'run_report', 0);

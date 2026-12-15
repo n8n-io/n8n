@@ -130,17 +130,20 @@ export class McpServersService {
 			}
 			if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
-			const { slug, expectedSlug, draftVersionId, ...rest } = dto;
+			const { slug, expectedSlug, draftVersionId, name, description } = dto;
 			const current = await this.find(projectId, serverId);
 			if (expectedSlug !== undefined && expectedSlug !== current.slug) {
 				throw new ConflictError(
 					'The URL of this MCP server changed at the same time. Reload and try again.',
 				);
 			}
+			// A field with its current value is no change, so a save with only such fields writes nothing.
 			const slugChanged = slug !== undefined && slug !== current.slug;
+			const nameChanged = name !== undefined && name !== current.name;
+			const descriptionChanged = description !== undefined && description !== current.description;
 			const updatedFields: McpServerUpdatedField[] = [
-				...(rest.name !== undefined ? (['name'] as const) : []),
-				...(rest.description !== undefined ? (['description'] as const) : []),
+				...(nameChanged ? (['name'] as const) : []),
+				...(descriptionChanged ? (['description'] as const) : []),
 			];
 			if (!slugChanged && updatedFields.length === 0) return current;
 
@@ -152,7 +155,11 @@ export class McpServersService {
 				{
 					seenDraftVersionId: draftVersionId,
 					userId: actor.userId,
-					changes: { ...rest, ...(slugChanged && { slug }) },
+					changes: {
+						...(nameChanged && { name }),
+						...(descriptionChanged && { description }),
+						...(slugChanged && { slug }),
+					},
 				},
 				async ({ ctx }) => {
 					if (!endsConnections) return 0;
