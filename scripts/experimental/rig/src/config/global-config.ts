@@ -126,7 +126,10 @@ export function saveGlobalConfig(config: GlobalConfig): void {
 	}
 	const file = globalConfigFile();
 	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, stringify(config));
+	// Older rig checkouts reject unknown keys. Omit `shared` while it holds no value.
+	const { shared, ...rest } = config;
+	const unset = shared.postgresPort === undefined && shared.redisPort === undefined;
+	writeFileSync(file, stringify(unset ? rest : config));
 }
 
 export function getGlobalConfigValue(

@@ -310,6 +310,12 @@ describe('shared env vars', () => {
 		);
 	});
 
+	it('should leave the shared ports out of the saved global config while they are unset', () => {
+		saveGlobalConfig(setGlobalConfigValue(loadGlobalConfig(), 'browser', 'chrome'));
+
+		expect(parse(readFileSync(globalConfigFile(), 'utf8'))).not.toHaveProperty('shared');
+	});
+
 	it('should refuse the same port for the shared Postgres and Redis', () => {
 		const config = setGlobalConfigValue(loadGlobalConfig(), 'shared.postgresPort', '6378');
 		expect(() => saveGlobalConfig(config)).toThrow(
