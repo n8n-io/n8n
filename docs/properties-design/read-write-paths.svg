@@ -41,19 +41,19 @@
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="120">Editor</tspan><tspan x="130" y="140">property picker</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="120">PATCH /rest/workflows/:id</tspan><tspan x="380" y="140">(cli controller)</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="110">WorkflowService.update</tspan><tspan x="650" y="130">(cli)</tspan><tspan x="650" y="150">needs a new txRunner.run</tspan></text>
-<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="90">AssetPropertyValueService</tspan><tspan x="930" y="110">.setValues (module)</tspan><tspan x="930" y="130">locks the workflow row</tspan><tspan x="930" y="150">findOrCreate option</tspan><tspan x="930" y="170">access adapter check</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="100">AssetPropertyValueService</tspan><tspan x="930" y="120">.setValues (module)</tspan><tspan x="930" y="140">locks the workflow row</tspan><tspan x="930" y="160">findOrCreate option</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1200" y="120">Value and option</tspan><tspan x="1200" y="140">repositories (module)</tspan></text>
-<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="120">property_option</tspan><tspan x="1440" y="140">property_value</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="120">property_option</tspan><tspan x="1440" y="140">workflow_property_value</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="325">Editor</tspan><tspan x="130" y="345">workflow page</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="325">GET /rest/workflows/:id</tspan><tspan x="380" y="345">(cli controller)</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="325">workflow GET handler</tspan><tspan x="650" y="345">(cli)</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="325">AssetPropertyValueService</tspan><tspan x="930" y="345">.findValuesForResources</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1200" y="325">Value repository</tspan><tspan x="1200" y="345">(module)</tspan></text>
-<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="325">property_value</tspan><tspan x="1440" y="345">property_option</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="325">workflow_property_value</tspan><tspan x="1440" y="345">property_option</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="505">Filter bar chip</tspan><tspan x="130" y="525">Department: Finance</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="505">GET /rest/workflows</tspan><tspan x="380" y="525">(cli controller)</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="505">WorkflowRepository</tspan><tspan x="650" y="525">.applyFilters (@n8n/db)</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="505">buildPropertyValueSubquery</tspan><tspan x="930" y="525">(@n8n/db)</tspan></text>
-<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1320" y="505">workflow.id IN (SELECT resourceId</tspan><tspan x="1320" y="525">FROM property_value WHERE ...)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1320" y="505">workflow.id IN (SELECT workflowId</tspan><tspan x="1320" y="525">FROM workflow_property_value WHERE ...)</tspan></text>
 <text font-size="14" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e"><tspan x="20" y="614">Blue: editor-ui. Yellow: packages/cli. Green: the properties module. Purple: @n8n/db and its tables.</tspan></text>
 </svg>
