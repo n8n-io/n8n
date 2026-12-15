@@ -1,0 +1,14 @@
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/mcp-issues.test.ts
+  h_8a472ace01776f 97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "afa070610eeb316f973ed205ab2f02191e59828e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
