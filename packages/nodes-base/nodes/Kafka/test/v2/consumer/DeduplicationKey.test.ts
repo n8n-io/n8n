@@ -24,25 +24,27 @@ describe('buildDeduplicationKey', () => {
 		);
 	});
 
-	it('encodes separators and reserved characters in each part', () => {
-		const key = buildDeduplicationKey(
+	it.each([
+		[
+			'group and topic',
 			{ ...scope, groupId: 'g:1' },
 			{ ...message, topic: 'a/b c%' },
-		);
-
-		expect(key).toBe('t1:wf1:node-1:kafka:g%3A1:a%2Fb%20c%25:3:42:1700000000000');
-	});
-
-	it('encodes reserved characters in the workflow and node ids', () => {
-		expect(buildDeduplicationKey({ ...scope, workflowId: 'w:1/x', nodeId: 'n:2/y' }, message)).toBe(
+			't1:wf1:node-1:kafka:g%3A1:a%2Fb%20c%25:3:42:1700000000000',
+		],
+		[
+			'workflow and node ids',
+			{ ...scope, workflowId: 'w:1/x', nodeId: 'n:2/y' },
+			message,
 			't1:w%3A1%2Fx:n%3A2%2Fy:kafka:orders-group:orders:3:42:1700000000000',
-		);
-	});
-
-	it('encodes non-ascii characters', () => {
-		expect(buildDeduplicationKey(scope, { ...message, topic: 'tö' })).toBe(
+		],
+		[
+			'non-ascii characters',
+			scope,
+			{ ...message, topic: 'tö' },
 			't1:wf1:node-1:kafka:orders-group:t%C3%B6:3:42:1700000000000',
-		);
+		],
+	])('encodes reserved characters in the %s', (_label, keyScope, keyMessage, expected) => {
+		expect(buildDeduplicationKey(keyScope, keyMessage)).toBe(expected);
 	});
 
 	it('keeps partition 0 and offset "0"', () => {
@@ -57,6 +59,5 @@ describe('buildDeduplicationKey', () => {
 		const key = buildDeduplicationKey(scope, { ...message, topic });
 
 		expect(key).toBe(`t1:wf1:node-1:kafka:orders-group:${topic}:3:42:1700000000000`);
-		expect(key.length).toBeGreaterThan(300);
 	});
 });

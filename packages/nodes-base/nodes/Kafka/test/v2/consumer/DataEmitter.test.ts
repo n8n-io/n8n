@@ -274,92 +274,68 @@ describe('createDataEmitter', () => {
 			return { pending, deferred };
 		};
 
-		describe('without a scope', () => {
-			it('emits with one argument on immediately', async () => {
-				await build({ resolveOffsetMode: 'immediately' })(ITEMS, COORDINATES);
-
-				expect(emitSpy.mock.calls[0]).toHaveLength(1);
-			});
-
-			it('emits with three arguments when awaiting', async () => {
-				const { pending, deferred } = await emitWithKey({ resolveOffsetMode: 'onSuccess' });
-				deferred.resolve(run('success'));
+		it.each([
+			['without a scope', { resolveOffsetMode: 'onSuccess' }, COORDINATES, 3],
+			['without a scope on immediately', { resolveOffsetMode: 'immediately' }, COORDINATES, 1],
+			['with a scope but no coordinates', deduplicating(), undefined, 3],
+			[
+				'with a scope but no coordinates on immediately',
+				deduplicating({ resolveOffsetMode: 'immediately' }),
+				undefined,
+				1,
+			],
+		] satisfies [string, DataEmitterOptions, KafkaMessageCoordinates | undefined, number][])(
+			'emits without a deduplication argument %s',
+			async (_label, options, coordinates, argumentCount) => {
+				const pending = build(options)(ITEMS, coordinates);
+				if (argumentCount === 3) {
+					await vi.waitFor(() => expect(emitSpy).toHaveBeenCalled());
+					(emitSpy.mock.calls[0][2] as { resolve: (value: IRun) => void }).resolve(run('success'));
+				}
 				await pending;
 
-				expect(emitSpy.mock.calls[0]).toHaveLength(3);
+				expect(emitSpy.mock.calls[0]).toHaveLength(argumentCount);
+			},
+		);
+
+		it('emits the key, default window and success status on onSuccess', async () => {
+			const { pending, deferred } = await emitWithKey(deduplicating());
+			deferred.resolve(run('success'));
+			await pending;
+
+			expect(emitSpy).toHaveBeenCalledWith([ITEMS], undefined, expect.anything(), {
+				key: KEY,
+				windowSeconds: 3600,
+				acceptedStatuses: ['success'],
 			});
 		});
 
-		describe('with a scope but no coordinates', () => {
-			it('emits without a deduplication argument when awaiting', async () => {
-				const pending = build(deduplicating())(ITEMS);
-				await vi.waitFor(() => expect(emitSpy).toHaveBeenCalled());
-				(emitSpy.mock.calls[0][2] as { resolve: (value: IRun) => void }).resolve(run('success'));
-				await pending;
-
-				expect(emitSpy.mock.calls[0]).toHaveLength(3);
-			});
-
-			it('emits without a deduplication argument on immediately', async () => {
-				await build(deduplicating({ resolveOffsetMode: 'immediately' }))(ITEMS);
-
-				expect(emitSpy.mock.calls[0]).toHaveLength(1);
-			});
-		});
-
-		describe('accepted statuses', () => {
-			it('is success only on onSuccess', async () => {
-				const { pending, deferred } = await emitWithKey(deduplicating());
+		it.each([
+			[
+				'the selected statuses on onStatus',
+				{ resolveOffsetMode: 'onStatus', allowedStatuses: ['success', 'canceled'] },
+				['success', 'canceled'],
+			],
+			[
+				'the selected statuses that are execution statuses on onStatus',
+				{ resolveOffsetMode: 'onStatus', allowedStatuses: ['success', 'bogus', 'canceled', ''] },
+				['success', 'canceled'],
+			],
+			[
+				'every terminal status on onCompletion',
+				{ resolveOffsetMode: 'onCompletion' },
+				TERMINAL_STATUSES,
+			],
+		] satisfies [string, Partial<DataEmitterOptions>, string[]][])(
+			'accepts %s',
+			async (_label, options, acceptedStatuses) => {
+				const { pending, deferred } = await emitWithKey(deduplicating(options));
 				deferred.resolve(run('success'));
 				await pending;
 
-				expect(emitSpy).toHaveBeenCalledWith([ITEMS], undefined, expect.anything(), {
-					key: KEY,
-					windowSeconds: 3600,
-					acceptedStatuses: ['success'],
-				});
-			});
-
-			it('is the selected statuses on onStatus', async () => {
-				const { pending, deferred } = await emitWithKey(
-					deduplicating({
-						resolveOffsetMode: 'onStatus',
-						allowedStatuses: ['success', 'canceled'],
-					}),
-				);
-				deferred.resolve(run('success'));
-				await pending;
-
-				expect(emitSpy.mock.calls[0][3]).toMatchObject({
-					acceptedStatuses: ['success', 'canceled'],
-				});
-			});
-
-			it('drops selected statuses that are not execution statuses on onStatus', async () => {
-				const { pending, deferred } = await emitWithKey(
-					deduplicating({
-						resolveOffsetMode: 'onStatus',
-						allowedStatuses: ['success', 'bogus', 'canceled', ''],
-					}),
-				);
-				deferred.resolve(run('success'));
-				await pending;
-
-				expect(emitSpy.mock.calls[0][3]).toMatchObject({
-					acceptedStatuses: ['success', 'canceled'],
-				});
-			});
-
-			it('is every terminal status on onCompletion', async () => {
-				const { pending, deferred } = await emitWithKey(
-					deduplicating({ resolveOffsetMode: 'onCompletion' }),
-				);
-				deferred.resolve(run('success'));
-				await pending;
-
-				expect(emitSpy.mock.calls[0][3]).toMatchObject({ acceptedStatuses: TERMINAL_STATUSES });
-			});
-		});
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({ acceptedStatuses });
+			},
+		);
 
 		describe('window', () => {
 			it.each([

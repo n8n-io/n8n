@@ -1200,49 +1200,30 @@ describe('KafkaTriggerV2 Node', () => {
 			(emit.mock.calls[callIndex][2] as { resolve: (value: unknown) => void }).resolve(value);
 		};
 
-		it('emits the key on version 2.1', async () => {
-			const { emit } = await startDeduplicating();
-			const consumer = await lastFakeConsumer();
+		it.each([
+			['resolve on success', {}, ['success']],
+			[
+				'resolve on status',
+				{ resolveOffset: 'onStatus', allowedStatuses: ['success', 'canceled'] },
+				['success', 'canceled'],
+			],
+		])(
+			'emits the key, default window and accepted statuses on %s',
+			async (_label, parameters, acceptedStatuses) => {
+				const { emit } = await startDeduplicating(parameters);
+				const consumer = await lastFakeConsumer();
 
-			const delivered = deliver(consumer);
-			await settle(emit, 0, mock<IRun>({ status: 'success' }));
-			await delivered;
+				const delivered = deliver(consumer);
+				await settle(emit, 0, mock<IRun>({ status: 'success' }));
+				await delivered;
 
-			expect(emit.mock.calls[0][3]).toMatchObject({ key: dedupKey });
-		});
-
-		it('emits the default window and success status on resolve on success', async () => {
-			const { emit } = await startDeduplicating();
-			const consumer = await lastFakeConsumer();
-
-			const delivered = deliver(consumer);
-			await settle(emit, 0, mock<IRun>({ status: 'success' }));
-			await delivered;
-
-			expect(emit.mock.calls[0][3]).toStrictEqual({
-				key: dedupKey,
-				windowSeconds: DEFAULT_EXECUTION_TIMEOUT_SECONDS,
-				acceptedStatuses: ['success'],
-			});
-		});
-
-		it('emits the selected statuses on resolve on status', async () => {
-			const { emit } = await startDeduplicating({
-				resolveOffset: 'onStatus',
-				allowedStatuses: ['success', 'canceled'],
-			});
-			const consumer = await lastFakeConsumer();
-
-			const delivered = deliver(consumer);
-			await settle(emit, 0, mock<IRun>({ status: 'success' }));
-			await delivered;
-
-			expect(emit.mock.calls[0][3]).toStrictEqual({
-				key: dedupKey,
-				windowSeconds: DEFAULT_EXECUTION_TIMEOUT_SECONDS,
-				acceptedStatuses: ['success', 'canceled'],
-			});
-		});
+				expect(emit.mock.calls[0][3]).toStrictEqual({
+					key: dedupKey,
+					windowSeconds: DEFAULT_EXECUTION_TIMEOUT_SECONDS,
+					acceptedStatuses,
+				});
+			},
+		);
 
 		it('emits no deduplication argument on version 2', async () => {
 			const { emit } = await startDeduplicating({}, 2);
@@ -1298,40 +1279,28 @@ describe('KafkaTriggerV2 Node', () => {
 			expect(emit.mock.calls[0]).toHaveLength(3);
 		});
 
-		it('retries a failed run under the same key and resolves the offset on success', async () => {
-			const { emit } = await startDeduplicating();
-			const consumer = await lastFakeConsumer();
+		it.each([
+			['a failed run', mock<IRun>({ status: 'error' })],
+			['a run in progress', { kind: 'duplicate', outcome: 'in-progress' }],
+		])(
+			'holds back %s and resolves the offset on a later success under the same key',
+			async (_label, firstResult) => {
+				const { emit } = await startDeduplicating();
+				const consumer = await lastFakeConsumer();
 
-			const first = deliver(consumer);
-			await settle(emit, 0, mock<IRun>({ status: 'error' }));
-			await first;
+				const first = deliver(consumer);
+				await settle(emit, 0, firstResult);
+				await first;
 
-			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+				expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
 
-			const second = deliver(consumer);
-			await settle(emit, 1, mock<IRun>({ status: 'success' }));
-			await second;
+				const second = deliver(consumer);
+				await settle(emit, 1, mock<IRun>({ status: 'success' }));
+				await second;
 
-			expect(emit.mock.calls[1][3]).toMatchObject({ key: dedupKey });
-			expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
-		});
-
-		it('holds back a run in progress and resolves the offset once it succeeds', async () => {
-			const { emit } = await startDeduplicating();
-			const consumer = await lastFakeConsumer();
-
-			const first = deliver(consumer);
-			await settle(emit, 0, { kind: 'duplicate', outcome: 'in-progress' });
-			await first;
-
-			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
-
-			const second = deliver(consumer);
-			await settle(emit, 1, mock<IRun>({ status: 'success' }));
-			await second;
-
-			expect(emit.mock.calls[1][3]).toMatchObject({ key: dedupKey });
-			expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
-		});
+				expect(emit.mock.calls[1][3]).toMatchObject({ key: dedupKey });
+				expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
+			},
+		);
 	});
 });
