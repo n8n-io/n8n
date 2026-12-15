@@ -172,14 +172,9 @@ export const overrides = {
 	replaceNodeTypePolicyAttachments: { exclude: 'Not reviewed yet' },
 	updateNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
 
-	addUsersToProject: { default: true, flatten: 'relations', fields: { role: projectRoleField } },
-	changeUserRoleInProject: { exclude: 'Not reviewed yet' },
-	createProject: { exclude: 'Not reviewed yet' },
-	deleteProject: { exclude: 'Not reviewed yet' },
-	deleteUserFromProject: { exclude: 'Not reviewed yet' },
-	getProjectUsers: { exclude: 'Not reviewed yet' },
-	getProjects: { exclude: 'Not reviewed yet' },
-	updateProject: { exclude: 'Not reviewed yet' },
+	addUsersToProject: { flatten: 'relations', fields: { role: projectRoleField } },
+	changeUserRoleInProject: { fields: { role: projectRoleField } },
+	getProjects: { default: true },
 
 	addProjectToPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	applyPackage: { exclude: 'Not reviewed yet' },
