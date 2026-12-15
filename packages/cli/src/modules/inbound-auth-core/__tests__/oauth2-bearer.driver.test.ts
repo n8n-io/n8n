@@ -201,12 +201,97 @@ describe('Oauth2BearerDriver', () => {
 			});
 
 			it.each([
-				['typ JWT', { ...HEADER, typ: 'JWT' }],
-				['no typ', { alg: 'ES256', kid: 'k1' }],
-			])('rejects a token with %s as not an access token', async (_name, header) => {
+				['typ JWT', { ...HEADER, typ: 'JWT' }, 'typ is not allowed'],
+				['no typ', { alg: 'ES256', kid: 'k1' }, 'token has no typ header'],
+			])('rejects a token with %s as not an access token', async (_name, header, detail) => {
 				const token = await sign({}, header);
 
-				expect(await verify(token)).toMatchObject({ ok: false, reason: 'not-an-access-token' });
+				expect(await verify(token)).toEqual({ ok: false, reason: 'not-an-access-token', detail });
+			});
+
+			it('accepts an allowed typ other than at+jwt when the token carries nonce', async () => {
+				const src = source({ authentication: { allowedTokenTypes: ['JWT'] } });
+				const token = await sign({ nonce: 'n-1' }, { ...HEADER, typ: 'JWT' });
+
+				expect(await verify(token, src)).toMatchObject({ ok: true });
+			});
+
+			it('rejects a token with no typ when the source snapshot has no missingTokenType', async () => {
+				const src = source();
+				const { missingTokenType: _missingTokenType, ...authentication } =
+					src.config.authentication;
+				const snapshot = { ...src, config: { ...src.config, authentication } } as TrustedSource;
+				const token = await sign({}, { alg: 'ES256', kid: 'k1' });
+
+				expect(await verify(token, snapshot)).toEqual({
+					ok: false,
+					reason: 'not-an-access-token',
+					detail: 'token has no typ header',
+				});
+			});
+
+			describe('when the source accepts a missing typ', () => {
+				const NO_TYP: JWTHeaderParameters = { alg: 'ES256', kid: 'k1' };
+				const optedIn = (authentication: Record<string, unknown> = {}) =>
+					source({
+						authentication: { missingTokenType: 'accept-unless-id-token', ...authentication },
+					});
+
+				it('accepts a token with no typ', async () => {
+					const token = await sign({}, NO_TYP);
+
+					expect(await verify(token, optedIn())).toMatchObject({ ok: true });
+				});
+
+				it.each([
+					['typ JWT', { ...HEADER, typ: 'JWT' }],
+					['an empty typ', { ...HEADER, typ: '' }],
+					['a null typ', { ...HEADER, typ: null as never }],
+				])('rejects a token with %s as not an access token', async (_name, header) => {
+					const token = await sign({}, header);
+
+					expect(await verify(token, optedIn())).toEqual({
+						ok: false,
+						reason: 'not-an-access-token',
+						detail: 'typ is not allowed',
+					});
+				});
+
+				it.each([
+					['nonce', 'token carries the nonce claim'],
+					['at_hash', 'token carries the at_hash claim'],
+					['c_hash', 'token carries the c_hash claim'],
+					['s_hash', 'token carries the s_hash claim'],
+					['events', 'token carries the events claim'],
+				])('rejects a token with no typ that carries the %s claim', async (claim, detail) => {
+					const token = await sign({ [claim]: 'value' }, NO_TYP);
+
+					expect(await verify(token, optedIn())).toEqual({
+						ok: false,
+						reason: 'not-an-access-token',
+						detail,
+					});
+				});
+
+				it('rejects a token with no typ that carries a claim with a null value', async () => {
+					const token = await sign({ nonce: null }, NO_TYP);
+
+					expect(await verify(token, optedIn())).toEqual({
+						ok: false,
+						reason: 'not-an-access-token',
+						detail: 'token carries the nonce claim',
+					});
+				});
+
+				it.each([
+					['at+jwt', {}],
+					['application/at+jwt', {}],
+					['JWT', { allowedTokenTypes: ['JWT'] }],
+				])('accepts a token typed %s that carries nonce', async (typ, authentication) => {
+					const token = await sign({ nonce: 'n-1' }, { ...HEADER, typ });
+
+					expect(await verify(token, optedIn(authentication))).toMatchObject({ ok: true });
+				});
 			});
 		});
 

@@ -79,8 +79,6 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	type AppResponse,
 } from '@n8n/api-types';
@@ -2019,6 +2017,7 @@ import {
 	AiPreferenceScopeFullError,
 	type AiPreferenceService,
 	ExecutionRedactionServiceProxy,
+	RestrictedNodeTypesProviderProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -2107,9 +2106,11 @@ function createNodeAdapterServiceForTests(
 	const loadNodesAndCredentials = options?.loadNodesAndCredentials ?? {};
 
 	const service = new InstanceAiAdapterService(
-		{ error: vi.fn(), scoped: vi.fn().mockReturnThis() } as unknown as ConstructorParameters<
-			typeof InstanceAiAdapterService
-		>[0],
+		{
+			error: vi.fn(),
+			warn: vi.fn(),
+			scoped: vi.fn().mockReturnThis(),
+		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[0],
 		globalConfigStub(),
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[2],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[3],
@@ -2234,6 +2235,16 @@ describe('createContext node version changes gate', () => {
 		const context = service.createContext(mockUser, { nodeVersionChangesEnabled: false });
 
 		expect(context).not.toHaveProperty('nodeVersionChangesEnabled');
+	});
+
+	it('puts on the context that the chat shows the list, and leaves it off otherwise', () => {
+		const { service, mockUser } = createNodeAdapterServiceForTests([]);
+
+		expect(
+			service.createContext(mockUser, { nodeVersionChangesShownInChat: true })
+				.nodeVersionChangesShownInChat,
+		).toBe(true);
+		expect(service.createContext(mockUser, {})).not.toHaveProperty('nodeVersionChangesShownInChat');
 	});
 });
 
@@ -2547,6 +2558,75 @@ describe('createNodeAdapter', () => {
 		afterEach(() => {
 			Container.get(ModuleRegistry).settings.delete('agents');
 			vi.restoreAllMocks();
+		});
+
+		it('keeps project restrictions out of the shared node catalog', async () => {
+			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
+			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
+			const open = service.createContext(mockUser, { projectId: 'open' }).nodeService;
+			activeModules = ['agents'];
+			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockImplementation(async (projectId, names) =>
+				projectId === 'restricted' && names.includes('n8n-nodes-base.set')
+					? new Map([['n8n-nodes-base.set', reason]])
+					: new Map(),
+			);
+
+			expect((await restricted.listSearchable()).map((n) => n.name)).toEqual([
+				'n8n-nodes-base.messageAnAgent',
+			]);
+			expect((await restricted.listAvailable()).map((n) => n.name)).toEqual([
+				'n8n-nodes-base.messageAnAgent',
+			]);
+			expect((await restricted.getDescription('n8n-nodes-base.set')).unavailable).toBe(reason);
+			expect((await restricted.getNodeTypeDefinition?.('n8n-nodes-base.set'))?.unavailable).toBe(
+				reason,
+			);
+			expect((await open.listSearchable()).map((n) => n.name)).toContain('n8n-nodes-base.set');
+		});
+
+		it('reports each policy restriction once and omits nodes from disabled modules', async () => {
+			const { nodeService } = createNodeAdapterServiceForTests([
+				...gatedNodes,
+				{ ...gatedNodes[1], version: 2 },
+			]);
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockResolvedValue(
+				new Map([
+					['n8n-nodes-base.set', 'Blocked by a project policy'],
+					['n8n-nodes-base.messageAnAgent', 'Blocked by an instance policy'],
+				]),
+			);
+
+			expect(await nodeService.listRestrictedNodes?.()).toEqual([
+				{
+					name: 'n8n-nodes-base.set',
+					displayName: 'Edit Fields',
+					reason: 'Blocked by a project policy',
+				},
+			]);
+		});
+
+		it('keeps node search working when the policy read fails, and reads again next time', async () => {
+			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
+			const nodeService = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
+			activeModules = ['agents'];
+			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			vi.spyOn(Container.get(RestrictedNodeTypesProviderProxy), 'getNodeTypeRestrictions')
+				.mockRejectedValueOnce(new Error('policy read failed'))
+				.mockResolvedValue(new Map([['n8n-nodes-base.set', reason]]));
+
+			expect((await nodeService.listSearchable()).map((n) => n.name)).toContain(
+				'n8n-nodes-base.set',
+			);
+			expect((await nodeService.listSearchable()).map((n) => n.name)).not.toContain(
+				'n8n-nodes-base.set',
+			);
 		});
 
 		it('offers Message an Agent while agents are enabled', async () => {
@@ -9511,7 +9591,6 @@ describe('resolveExperimentGates', () => {
 		[CONFIG_EVALUATIONS_FLAG]: CONFIG_EVALUATIONS_ENABLED_VARIANT,
 		[INSTANCE_AI_CONVERSATION_HISTORY_FLAG]: INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
 		[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG]: INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
-		[INSTANCE_AI_CONCISE_STYLE_FLAG]: INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 		[INSTANCE_AI_SETUP_PANEL_FLAG]: INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 		[INSTANCE_AI_NODE_USAGE_FLAG]: true,
 		[NODE_VERSION_PICKER_FLAG]: true,
@@ -9524,7 +9603,6 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: true,
 			conversationHistoryEnabled: true,
 			draftWorkflowPreviewEnabled: true,
-			conciseStyleEnabled: true,
 			setupPanelEnabled: true,
 			setupPanelVariant: 'variant',
 			nodeUsageEnabled: true,
@@ -9608,7 +9686,6 @@ describe('resolveExperimentGates', () => {
 			[CONFIG_EVALUATIONS_FLAG]: 'control',
 			[INSTANCE_AI_CONVERSATION_HISTORY_FLAG]: 'control',
 			[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG]: 'control',
-			[INSTANCE_AI_CONCISE_STYLE_FLAG]: 'control',
 			[INSTANCE_AI_SETUP_PANEL_FLAG]: 'control',
 			[INSTANCE_AI_NODE_USAGE_FLAG]: false,
 		});
@@ -9617,7 +9694,6 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
-			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			setupPanelVariant: 'control',
 			nodeUsageEnabled: false,
@@ -9639,17 +9715,6 @@ describe('resolveExperimentGates', () => {
 			expect(gates).not.toHaveProperty('setupPanelVariant');
 		},
 	);
-
-	// Regression guard for the shipped bug: the flag is multivariate, so a
-	// boolean `true` is not a value PostHog can return for it. Reading it as one
-	// left the gate shut at every rollout percentage.
-	it('does not open the concise style gate on a boolean true', async () => {
-		stubContainer({ ...allEnabled, [INSTANCE_AI_CONCISE_STYLE_FLAG]: true });
-
-		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
-			conciseStyleEnabled: false,
-		});
-	});
 
 	it.each([
 		[true, true],
@@ -9690,7 +9755,6 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
-			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
@@ -9708,7 +9772,6 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
-			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,

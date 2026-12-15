@@ -821,20 +821,23 @@ describe('CollectionView', () => {
 	});
 
 	describe('file viewer', () => {
-		it('deletes the viewed file after the viewer confirmation and closes the viewer', async () => {
+		it('deletes the viewed file with the same confirmation as the menu and closes the viewer', async () => {
 			await setup({ files: [file('f1', 'Refund policy.pdf')] });
 			collectionsStore.getCollectionFileContent.mockResolvedValue({
 				content: 'Refunds within 30 days',
 				truncated: false,
 			});
 			collectionsStore.deleteCollectionFile.mockResolvedValue();
-			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await userEvent.click(screen.getByRole('row', { name: /Refund policy\.pdf/ }));
 			await screen.findByText('Refunds within 30 days');
+			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledWith('p1', 'c1', 'f1');
 
 			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
-			await userEvent.click(await screen.findByRole('button', { name: 'Yes, delete' }));
 
-			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
+			expect(openAgentConfirmationModal).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Delete Refund policy.pdf?' }),
+			);
 			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
 			await waitFor(() =>
 				expect(screen.queryByText('Refunds within 30 days')).not.toBeInTheDocument(),

@@ -231,19 +231,14 @@ describe('AgentFilesPanel', () => {
 			wrapper.unmount();
 		});
 
-		it('deletes the viewed file after the viewer confirmation, and closes when the file leaves the list', async () => {
+		it('asks the host to delete the viewed file, and closes when the file leaves the list', async () => {
 			const wrapper = mountPanel({ files: [file] });
 			await wrapper.get('[data-testid="agent-files-list-row"]').trigger('click');
 			await flushPromises();
 
 			await wrapper.get('[data-testid="agent-knowledge-file-delete"]').trigger('click');
-			await userEvent.click(
-				await screen.findByRole('button', {
-					name: 'agents.builder.files.viewer.deleteConfirm.button',
-				}),
-			);
 
-			expect(wrapper.emitted('delete-file')).toEqual([[file, { confirmed: true }]]);
+			expect(wrapper.emitted('delete-file')).toEqual([[file]]);
 			expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
 
 			await wrapper.setProps({ files: [] });

@@ -73,6 +73,7 @@ describe('launcher source', () => {
 			container: {},
 			secrets: {},
 			license: {},
+			shared: {},
 		};
 		expect(launcherSource(config, checkout)).toEqual({ kind: 'checkout', path: '/launcher' });
 	});
@@ -84,7 +85,7 @@ describe('launcher source', () => {
 
 		expect(
 			launcherSource(
-				{ launcher: { version: '1.4.0' }, container: {}, secrets: {}, license: {} },
+				{ launcher: { version: '1.4.0' }, container: {}, secrets: {}, license: {}, shared: {} },
 				checkout,
 			),
 		).toMatchObject({
@@ -92,13 +93,19 @@ describe('launcher source', () => {
 			versionFrom: 'global config',
 		});
 		expect(
-			launcherSource({ launcher: {}, container: {}, secrets: {}, license: {} }, checkout),
+			launcherSource(
+				{ launcher: {}, container: {}, secrets: {}, license: {}, shared: {} },
+				checkout,
+			),
 		).toMatchObject({
 			version: '1.5.1',
 			versionFrom: 'runners image',
 		});
 		expect(
-			launcherSource({ launcher: {}, container: {}, secrets: {}, license: {} }, undefined),
+			launcherSource(
+				{ launcher: {}, container: {}, secrets: {}, license: {}, shared: {} },
+				undefined,
+			),
 		).toMatchObject({
 			version: DEFAULT_LAUNCHER_VERSION,
 			versionFrom: 'default',
