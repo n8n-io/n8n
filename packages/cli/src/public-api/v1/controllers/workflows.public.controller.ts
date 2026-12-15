@@ -31,11 +31,8 @@ import {
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-<<<<<<< HEAD
 import { GlobalConfig } from '@n8n/config';
-=======
 import { LICENSE_FEATURES } from '@n8n/constants';
->>>>>>> 6f0b37d7c (feat(API): Restrict the public workflow run endpoint to licensed instances (no-changelog) (#47558))
 import type {
 	AuthenticatedRequest,
 	Folder,

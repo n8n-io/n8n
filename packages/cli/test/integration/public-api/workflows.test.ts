@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/api-types';
-=======
-import { LICENSE_FEATURES, N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
->>>>>>> 6f0b37d7c (feat(API): Restrict the public workflow run endpoint to licensed instances (no-changelog) (#47558))
+import { LICENSE_FEATURES } from '@n8n/constants';
 import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	createTeamProject,
