@@ -774,7 +774,7 @@ describe('WorkflowExecutionService', () => {
 		});
 
 		test('rejects and inserts nothing when the execution context cannot be established', async () => {
-			const contextError = new Error('context failed');
+			const contextError = new Error('context failed') as ExecutionError;
 			workflowRunner.establishContextForPersistence.mockResolvedValue(contextError);
 
 			await expect(runFencedWorkflow()).rejects.toBe(contextError);
