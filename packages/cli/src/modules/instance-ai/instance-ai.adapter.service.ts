@@ -22,8 +22,6 @@ import {
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
@@ -468,8 +466,6 @@ export interface InstanceAiFeatureFlags {
 	conversationHistoryEnabled: boolean;
 	/** Canvas drafts parsed from the builder's source before the save. */
 	draftWorkflowPreviewEnabled: boolean;
-	/** Concise reply style. Applies only when the default build mode is selected. */
-	conciseStyleEnabled: boolean;
 	setupPanelEnabled: boolean;
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
@@ -961,8 +957,6 @@ export class InstanceAiAdapterService {
 			draftWorkflowPreviewEnabled:
 				flags[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG] ===
 				INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
-			conciseStyleEnabled:
-				flags[INSTANCE_AI_CONCISE_STYLE_FLAG] === INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 			setupPanelEnabled: setupPanelVariant === INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 			...(setupPanelVariant === 'control' || setupPanelVariant === 'variant'
 				? { setupPanelVariant }
