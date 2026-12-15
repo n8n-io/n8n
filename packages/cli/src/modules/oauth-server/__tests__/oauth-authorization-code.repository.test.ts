@@ -79,7 +79,6 @@ describe('AuthorizationCodeRepository', () => {
 				code: 'code-123',
 				clientId: 'client-123',
 			});
-			entityManager.remove.mockResolvedValueOnce(authCode);
 
 			await repository.removeCode(authCode, ROOT);
 
