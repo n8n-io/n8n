@@ -119,6 +119,49 @@ function toTransferableRevisionBuffer(data: Buffer): ArrayBuffer {
 	return copy.buffer;
 }
 
+// Run at most one revision worker at a time across all trigger nodes so
+// concurrent polls on different sheets cannot stack unpacked SheetJS heaps
+// and trigger a container OOM kill.
+let revisionWorkerBusy = false;
+const revisionWorkerWaiters: Array<() => void> = [];
+
+function releaseRevisionWorkerSlot(): void {
+	const next = revisionWorkerWaiters.shift();
+	if (next) {
+		next();
+	} else {
+		revisionWorkerBusy = false;
+	}
+}
+
+async function acquireRevisionWorkerSlot(node: INode, deadline: number): Promise<void> {
+	if (!revisionWorkerBusy) {
+		revisionWorkerBusy = true;
+		return;
+	}
+
+	const remainingMs = deadline - Date.now();
+	if (remainingMs <= 0) {
+		throw revisionTimeoutError(node);
+	}
+
+	await new Promise<void>((resolve, reject) => {
+		const wake = () => {
+			clearTimeout(waitTimer);
+			resolve();
+		};
+		const waitTimer = setTimeout(() => {
+			const idx = revisionWorkerWaiters.indexOf(wake);
+			if (idx !== -1) {
+				revisionWorkerWaiters.splice(idx, 1);
+			}
+			reject(revisionTimeoutError(node));
+		}, remainingMs);
+
+		revisionWorkerWaiters.push(wake);
+	});
+}
+
 export async function sheetBinaryToArrayOfArraysInWorker(
 	node: INode,
 	data: Buffer,
@@ -135,20 +178,31 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		throw revisionTimeoutError(node);
 	}
 
-	const revisionBuffer = toTransferableRevisionBuffer(data);
+	const deadline = Date.now() + budgetMs;
+	await acquireRevisionWorkerSlot(node, deadline);
 
-	const worker = new Worker(resolveRevisionWorkerPath(), {
-		workerData: {
-			data: revisionBuffer,
-			sheetName,
-			range,
-		} satisfies RevisionWorkerData,
-		transferList: [revisionBuffer],
-	});
+	let worker: Worker | undefined;
 	let timer: NodeJS.Timeout | undefined;
 	let settled = false;
 
 	try {
+		const remainingBudgetMs = deadline - Date.now();
+		if (remainingBudgetMs <= 0) {
+			throw revisionTimeoutError(node);
+		}
+
+		const revisionBuffer = toTransferableRevisionBuffer(data);
+
+		const activeWorker = new Worker(resolveRevisionWorkerPath(), {
+			workerData: {
+				data: revisionBuffer,
+				sheetName,
+				range,
+			} satisfies RevisionWorkerData,
+			transferList: [revisionBuffer],
+		});
+		worker = activeWorker;
+
 		return await new Promise<string[][] | undefined>((resolve, reject) => {
 			const finishResolve = (rows: string[][] | undefined) => {
 				if (settled) return;
@@ -161,9 +215,9 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 				reject(error);
 			};
 
-			timer = setTimeout(() => finishReject(revisionTimeoutError(node)), budgetMs);
+			timer = setTimeout(() => finishReject(revisionTimeoutError(node)), remainingBudgetMs);
 
-			worker.once('message', (response: RevisionWorkerResponse) => {
+			activeWorker.once('message', (response: RevisionWorkerResponse) => {
 				if (response.ok) {
 					finishResolve(response.rows);
 					return;
@@ -175,10 +229,10 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 					),
 				);
 			});
-			worker.once('error', (error) => {
+			activeWorker.once('error', (error) => {
 				finishReject(new NodeOperationError(node, error));
 			});
-			worker.once('exit', (code) => {
+			activeWorker.once('exit', (code) => {
 				if (!settled) {
 					finishReject(
 						new NodeOperationError(
@@ -191,9 +245,15 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		});
 	} finally {
 		if (timer) clearTimeout(timer);
-		// Fire-and-forget: tear the thread down without blocking the result or
-		// letting a terminate rejection mask the real outcome.
-		void worker.terminate().catch(() => {});
+		if (worker) {
+			// Wait for the worker isolate to finish shutting down before waking the
+			// next queued poll so two unpacked heaps never overlap, without blocking
+			// this caller's return or letting a terminate error mask the real outcome.
+			const terminated = worker.terminate().catch(() => {});
+			void terminated.finally(releaseRevisionWorkerSlot);
+		} else {
+			releaseRevisionWorkerSlot();
+		}
 	}
 }
 

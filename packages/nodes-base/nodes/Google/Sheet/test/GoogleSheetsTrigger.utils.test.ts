@@ -230,13 +230,18 @@ describe('GoogleSheetsTrigger.utils', () => {
 			return realXlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 		};
 
+		const toStandaloneBuffer = (raw: Buffer) => {
+			const standalone = Buffer.alloc(raw.byteLength);
+			raw.copy(standalone);
+			return standalone;
+		};
+
 		it('should transfer a standalone revision buffer to the worker without cloning', async () => {
 			const raw = await buildWorkbookBuffer([
 				['Name', 'Age'],
 				['Ada', 36],
 			]);
-			const standalone = Buffer.alloc(raw.byteLength);
-			raw.copy(standalone);
+			const standalone = toStandaloneBuffer(raw);
 
 			const rows = await sheetBinaryToArrayOfArraysInWorker(
 				node,
@@ -342,6 +347,111 @@ describe('GoogleSheetsTrigger.utils', () => {
 			await expect(result).rejects.toBeInstanceOf(NodeOperationError);
 			await expect(result).rejects.toThrow('Failed to parse previous spreadsheet revision:');
 		});
+
+		it('should serialize concurrent revision parses so only one worker runs at a time', async () => {
+			const firstRows: Array<Array<string | number>> = [['Name', 'Value']];
+			for (let i = 1; i <= 10_000; i++) {
+				firstRows.push([`row_${i}`, i]);
+			}
+			const firstRaw = await buildWorkbookBuffer(firstRows);
+			const secondRaw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Grace', 42],
+			]);
+			const firstBuffer = toStandaloneBuffer(firstRaw);
+			const secondBuffer = toStandaloneBuffer(secondRaw);
+			const completionOrder: string[] = [];
+
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				firstBuffer,
+				'Sheet1',
+				undefined,
+				15_000,
+			).then((rows) => {
+				completionOrder.push('first');
+				return rows;
+			});
+			const secondParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				secondBuffer,
+				'Sheet1',
+				undefined,
+				15_000,
+			).then((rows) => {
+				completionOrder.push('second');
+				return rows;
+			});
+
+			await Promise.resolve();
+			expect(firstBuffer.byteLength).toBe(0);
+			expect(secondBuffer.byteLength).toBe(secondRaw.byteLength);
+
+			const [parsedFirst, parsedSecond] = await Promise.all([firstParse, secondParse]);
+
+			expect(completionOrder).toEqual(['first', 'second']);
+			expect(parsedFirst).toHaveLength(10_001);
+			expect(parsedFirst?.[1]).toEqual(['row_1', 1]);
+			expect(parsedSecond).toEqual([
+				['Name', 'Age'],
+				['Grace', 42],
+			]);
+			expect(secondBuffer.byteLength).toBe(0);
+		}, 15_000);
+
+		it('should time out a queued parse without spawning a worker or blocking later parses', async () => {
+			const firstRows: Array<Array<string | number>> = [['Name', 'Value']];
+			for (let i = 1; i <= 15_000; i++) {
+				firstRows.push([`row_${i}`, i]);
+			}
+			const firstBuffer = toStandaloneBuffer(await buildWorkbookBuffer(firstRows));
+			const timedOutRaw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			const timedOutBuffer = toStandaloneBuffer(timedOutRaw);
+			const thirdBuffer = toStandaloneBuffer(
+				await buildWorkbookBuffer([
+					['Name', 'Age'],
+					['Linus', 55],
+				]),
+			);
+
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				firstBuffer,
+				'Sheet1',
+				undefined,
+				15_000,
+			);
+			const timedOutParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				timedOutBuffer,
+				'Sheet1',
+				undefined,
+				15,
+			);
+			const thirdParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				thirdBuffer,
+				'Sheet1',
+				undefined,
+				15_000,
+			);
+
+			await expect(timedOutParse).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(timedOutParse).rejects.toMatchObject({
+				message: 'Timed out while processing previous spreadsheet revision',
+			});
+			expect(timedOutBuffer.byteLength).toBe(timedOutRaw.byteLength);
+
+			const [parsedFirst, parsedThird] = await Promise.all([firstParse, thirdParse]);
+			expect(parsedFirst).toHaveLength(15_001);
+			expect(parsedThird).toEqual([
+				['Name', 'Age'],
+				['Linus', 55],
+			]);
+		}, 15_000);
 	});
 
 	describe('arrayOfArraysToJson', () => {
