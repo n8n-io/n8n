@@ -4,6 +4,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { onBeforeUnmount, onMounted, ref, watch, type MaybeRefOrGetter, toValue } from 'vue';
 import { useRouter } from 'vue-router';
+import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { getAgentWorkflowCallers } from './useAgentApi';
 
 export interface UseAgentWorkflowCallersOptions {
@@ -22,6 +23,7 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 	const i18n = useI18n();
 	const rootStore = useRootStore();
 	const router = useRouter();
+	const { onDocumentVisible } = useDocumentVisibility();
 
 	const workflowCallers = ref<AgentCallerWorkflow[]>([]);
 	/** Callers the user cannot read. Only the count is known. */
@@ -72,6 +74,8 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 	}
 
 	onMounted(reloadWorkflowCallers);
+	/** The user can change a calling workflow in another tab, so load again on return. **/
+	onDocumentVisible(reloadWorkflowCallers);
 
 	watch(
 		[

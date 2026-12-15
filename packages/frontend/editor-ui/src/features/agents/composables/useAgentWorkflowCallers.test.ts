@@ -71,6 +71,21 @@ describe('useAgentWorkflowCallers', () => {
 		expect(workflowCallers.value).toEqual(callers);
 	});
 
+	it('loads the callers again when the browser tab becomes visible', async () => {
+		getAgentWorkflowCallersMock.mockResolvedValue(response([callers[0]]));
+		const { workflowCallers } = mountComposable({ projectId: 'p1', agentId: 'a1' });
+		await flushPromises();
+
+		getAgentWorkflowCallersMock.mockResolvedValue(response(callers));
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await flushPromises();
+
+		expect(getAgentWorkflowCallersMock).toHaveBeenCalledTimes(2);
+		expect(workflowCallers.value).toEqual(callers);
+		hidden.mockRestore();
+	});
+
 	it('keeps the count of callers the user cannot access', async () => {
 		getAgentWorkflowCallersMock.mockResolvedValue(response([callers[0]], 4));
 
