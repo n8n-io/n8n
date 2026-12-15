@@ -5,6 +5,7 @@ import type {
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
+	WorkflowPublishHistoryRepository,
 	WorkflowHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -55,6 +56,7 @@ describe('WorkflowPublicationApplier', () => {
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowPublisherService = mock<WorkflowPublisherService>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
+	const publishHistoryRepository = mock<WorkflowPublishHistoryRepository>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -73,6 +75,7 @@ describe('WorkflowPublicationApplier', () => {
 		credentialsPermissionChecker,
 		workflowPublisherService,
 		triggerStatusRepository,
+		publishHistoryRepository,
 	);
 
 	function makeRecord(
@@ -196,6 +199,7 @@ describe('WorkflowPublicationApplier', () => {
 				triggerNode('a'),
 				triggerNode('b'),
 			]);
+			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 7, userId: 'user-1' });
 
 			const result = await applier.apply(makeRecord(), abort);
 
@@ -204,7 +208,17 @@ describe('WorkflowPublicationApplier', () => {
 				type: 'unpublished',
 				workflow: expect.objectContaining({ id: 'wf-1', activeVersionId: null }),
 				deactivatedVersion: oldVersion,
+				unpublishedBy: 'user-1',
 			});
+			expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledWith(
+				'wf-1',
+				oldVersion.versionId,
+				'deactivated',
+			);
+			// Once the mapping is gone, a delete can remove the publish history.
+			expect(publishHistoryRepository.findLatestEvent.mock.invocationCallOrder[0]).toBeLessThan(
+				workflowPublishedVersionRepository.removePublishedVersion.mock.invocationCallOrder[0],
+			);
 			expect(durableJobProvisioner.deprovisionOwner).toHaveBeenCalledWith({
 				ownerType: 'workflow',
 				ownerId: 'wf-1',

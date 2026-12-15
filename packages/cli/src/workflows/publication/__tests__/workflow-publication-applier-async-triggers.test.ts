@@ -10,6 +10,7 @@ import type {
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
+	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import { WorkflowPublicationReason } from '@n8n/db';
@@ -123,6 +124,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		credentialsPermissionChecker,
 		workflowPublisherService,
 		triggerStatusRepository,
+		mock<WorkflowPublishHistoryRepository>(),
 	);
 
 	const abort = { signal: new AbortController().signal, onDetached: vi.fn() };

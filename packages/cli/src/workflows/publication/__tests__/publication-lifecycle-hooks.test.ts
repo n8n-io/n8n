@@ -305,14 +305,24 @@ describe('PublicationLifecycleHooks', () => {
 				hooks.prepareAfterDeactivate(makeRecord(), {
 					workflow: { ...unpublishedWorkflow, isArchived: true },
 					deactivatedVersion,
+					unpublishedBy: 'user-1',
 				}),
 			);
 
+			// The delete also removed the publish history, so the user comes from the applier.
 			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterDeactivate', [
 				expect.objectContaining({ id: 'wf-1', versionId: 'v-2', nodes: versionNodes }),
 				workflowContext,
-				undefined,
+				expect.objectContaining({ id: 'user-1' }),
 			]);
+		});
+
+		test('prefers the publish history over what the applier loaded', async () => {
+			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 11, userId: null });
+
+			await fire(hooks.prepareAfterDeactivate(makeRecord(), { unpublishedBy: 'user-1' }));
+
+			expect(userRepository.findOne).not.toHaveBeenCalled();
 		});
 
 		// An archive unpublishes the workflow, and this hook is the signal that its triggers stopped.

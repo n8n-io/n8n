@@ -70,15 +70,17 @@ export type PublicationResult =
 	 * version were torn down and the `workflow_published_version` mapping removed.
 	 * The record is completed and a deactivation status is pushed to the UI.
 	 * `teardownFailures` carries abandoned external webhook deregistrations,
-	 * as on `completed`. `workflow` and `deactivatedVersion` are what the applier
-	 * loaded, so the lifecycle hook still has them when the workflow is deleted
-	 * before the reporter runs.
+	 * as on `completed`. `workflow`, `deactivatedVersion` and `unpublishedBy` (the
+	 * user of the unpublish, null for the system) are what the applier loaded, so
+	 * the lifecycle hook still has them when the workflow is deleted before the
+	 * reporter runs.
 	 */
 	| {
 			type: 'unpublished';
 			teardownFailures?: TriggerTeardownFailure[];
 			workflow?: WorkflowEntity;
 			deactivatedVersion?: WorkflowHistory | null;
+			unpublishedBy?: string | null;
 	  }
 	/** No trigger work was required; the record is completed without changes. */
 	| { type: 'skipped'; reason: PublicationSkipReason }

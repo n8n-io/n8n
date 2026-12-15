@@ -140,7 +140,11 @@ export class PublicationLifecycleHooks {
 	 */
 	async prepareAfterDeactivate(
 		record: WorkflowPublicationOutbox,
-		applied: { workflow?: WorkflowEntity; deactivatedVersion?: WorkflowHistory | null } = {},
+		applied: {
+			workflow?: WorkflowEntity;
+			deactivatedVersion?: WorkflowHistory | null;
+			unpublishedBy?: string | null;
+		} = {},
 	): Promise<LifecycleHookCall | undefined> {
 		return await this.prepareSafely('workflow.afterDeactivate', record, async () => {
 			let deactivatedVersionId: string | null = record.publishedVersionId;
@@ -181,7 +185,10 @@ export class PublicationLifecycleHooks {
 				nodes: version?.nodes ?? workflow.nodes,
 				connections: version?.connections ?? workflow.connections,
 			});
-			const actor = await this.findActor(unpublish?.userId ?? null);
+			// Deleting the workflow also deletes its publish history.
+			const actor = await this.findActor(
+				unpublish ? unpublish.userId : (applied.unpublishedBy ?? null),
+			);
 
 			return async () =>
 				await this.externalHooks.run('workflow.afterDeactivate', [
