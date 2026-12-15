@@ -7,7 +7,7 @@ import type { LeaseSource, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
 import { workflowTriggerLeaseSpec } from './workflow-trigger-lease-kind';
 
 const encodeCursor = (position: WorkflowTriggerRegistrationPosition) =>
-	Buffer.from(JSON.stringify([position.workflowId, position.nodeId])).toString('base64url');
+	JSON.stringify([position.workflowId, position.nodeId]);
 
 const isPosition = (value: unknown): value is [string, string] =>
 	Array.isArray(value) &&
@@ -16,7 +16,7 @@ const isPosition = (value: unknown): value is [string, string] =>
 	typeof value[1] === 'string';
 
 const decodeCursor = (cursor: string): WorkflowTriggerRegistrationPosition => {
-	const decoded: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+	const decoded: unknown = JSON.parse(cursor);
 	if (!isPosition(decoded)) throw new UnexpectedError('Malformed workflow trigger lease cursor');
 	const [workflowId, nodeId] = decoded;
 	return { workflowId, nodeId };
