@@ -1,4 +1,9 @@
-import { createUsageReader, parseProviderUsage, type UsageReaderOptions } from '../provider-usage';
+import {
+	createUsageReader,
+	parseProviderUsage,
+	type TokenCounter,
+	type UsageReaderOptions,
+} from '../provider-usage';
 
 const sse = (...events: object[]) =>
 	events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
@@ -59,7 +64,12 @@ function eventStreamFrame(eventType: string, payload: object) {
 const invokeModelFrame = (event: object) =>
 	eventStreamFrame('chunk', { bytes: Buffer.from(JSON.stringify(event)).toString('base64') });
 
-const noCache = { cacheWriteTokens: 0, cacheWriteLongTtlTokens: 0 };
+/** What a reported usage without cache writes has besides its counts. */
+const reportedWithoutCacheWrites = {
+	cacheWriteTokens: 0,
+	cacheWriteLongTtlTokens: 0,
+	estimated: false,
+};
 
 describe('parseProviderUsage', () => {
 	it('reads an OpenAI chat completion, with cached and reasoning tokens', () => {
@@ -82,7 +92,7 @@ describe('parseProviderUsage', () => {
 			outputTokens: 7,
 			reasoningTokens: 5,
 			cacheReadTokens: 3,
-			...noCache,
+			...reportedWithoutCacheWrites,
 		});
 	});
 
@@ -107,7 +117,7 @@ describe('parseProviderUsage', () => {
 			outputTokens: 5,
 			reasoningTokens: 2,
 			cacheReadTokens: 4,
-			...noCache,
+			...reportedWithoutCacheWrites,
 		});
 	});
 
@@ -135,6 +145,7 @@ describe('parseProviderUsage', () => {
 			cacheReadTokens: 100,
 			cacheWriteTokens: 20,
 			cacheWriteLongTtlTokens: 5,
+			estimated: false,
 		});
 	});
 
@@ -159,7 +170,7 @@ describe('parseProviderUsage', () => {
 			outputTokens: 10,
 			reasoningTokens: 3,
 			cacheReadTokens: 6,
-			...noCache,
+			...reportedWithoutCacheWrites,
 		});
 	});
 
@@ -431,6 +442,86 @@ describe('createUsageReader', () => {
 		});
 
 		expect(parseProviderUsage(body, { lineDelimitedJson: true })).toMatchObject({ inputTokens: 3 });
+	});
+
+	describe('OpenAI streams that report no usage', () => {
+		const request = {
+			model: 'gpt-4o',
+			messages: [
+				{ role: 'system', content: 'Be brief' },
+				{ role: 'user', content: [{ type: 'text', text: 'Hello there' }, { type: 'image_url' }] },
+			],
+			stream: true,
+		};
+		const chunk = (delta: object) => ({
+			id: 'chatcmpl-1',
+			object: 'chat.completion.chunk',
+			model: 'gpt-4o-2024-08-06',
+			choices: [{ index: 0, delta }],
+		});
+		const body = sse(
+			chunk({ role: 'assistant', content: '' }),
+			chunk({ content: 'Hi ' }),
+			chunk({ content: 'you' }),
+			chunk({ tool_calls: [{ function: { name: 'lookup', arguments: '{"q":"x"}' } }] }),
+		);
+		const words: TokenCounter = (text) => text.split(/\s+/).filter(Boolean).length;
+
+		it('estimates the usage from the request and the streamed text', () => {
+			const usage = readInChunks(body, 1_000_000, { requestBody: request, countTokens: words });
+
+			expect(usage).toEqual({
+				provider: 'openai',
+				model: 'gpt-4o-2024-08-06',
+				providerResponseId: 'chatcmpl-1',
+				// Two messages of 2 words, 3 tokens each to frame them, 3 to start the answer.
+				inputTokens: 2 + 2 + 3 + 3 + 3,
+				// "Hi ", "you" and the tool call, counted one piece at a time.
+				outputTokens: 1 + 1 + 1,
+				reasoningTokens: 0,
+				cacheReadTokens: 0,
+				...reportedWithoutCacheWrites,
+				estimated: true,
+			});
+			for (const seed of [1, 2, 3]) {
+				expect(
+					readInRandomChunks(body, seed, { requestBody: request, countTokens: words }),
+				).toEqual(usage);
+			}
+		});
+
+		it('counts one token for each 4 characters without a token counter', () => {
+			const usage = readInChunks(body, 1_000_000, { requestBody: request });
+
+			// "Hi " and "you" are 3 characters each; the tool call `lookup{"q":"x"}` is 15.
+			expect(usage).toMatchObject({ outputTokens: 1 + 1 + 4, estimated: true });
+		});
+
+		it('takes the reported usage over an estimate', () => {
+			const reported =
+				body.replace('data: [DONE]\n\n', '') +
+				sse({
+					id: 'chatcmpl-1',
+					object: 'chat.completion.chunk',
+					choices: [],
+					usage: { prompt_tokens: 11, completion_tokens: 7 },
+				});
+
+			expect(readInChunks(reported, 1_000_000, { requestBody: request })).toMatchObject({
+				inputTokens: 11,
+				outputTokens: 7,
+				estimated: false,
+			});
+		});
+
+		it('does not estimate without the request body, or for a stream of another format', () => {
+			expect(readInChunks(body, 1_000_000)).toBeUndefined();
+			expect(
+				readInChunks(sse({ type: 'content_block_delta', delta: { text: 'Hi' } }), 1_000_000, {
+					requestBody: request,
+				}),
+			).toBeUndefined();
+		});
 	});
 
 	describe('AWS Bedrock event streams', () => {
