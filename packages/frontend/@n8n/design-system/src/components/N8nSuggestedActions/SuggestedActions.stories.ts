@@ -26,7 +26,7 @@ export default {
 
 const Template: StoryFn = (args, { argTypes }) => ({
 	setup() {
-		const isOpen = ref(false);
+		const isOpen = ref(args.open === true);
 
 		const onActionClick = (actionId: string) => {
 			console.log('Action clicked:', actionId);
@@ -308,3 +308,4 @@ WithNotice.args = {
 	notice: 'Read-only environment. Update these items in development and push changes.',
 	open: true,
 } satisfies SuggestedActionsProps;
+WithNotice.parameters = { visual: { target: 'viewport' } };

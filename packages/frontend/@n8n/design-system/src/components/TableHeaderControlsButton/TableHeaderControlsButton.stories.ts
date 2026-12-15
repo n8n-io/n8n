@@ -72,7 +72,7 @@ Default.args = {
  * Open state for the visual tests. The popover teleports to `body`, so the
  * screenshot is of the full viewport.
  */
-const openPopover = async ({ canvasElement }: StoryContext) => {
+const openPopover = async ({ canvasElement }: StoryContext<StoryArgs>) => {
 	await userEvent.click(within(canvasElement).getByRole('button'));
 	await waitFor(async () => await expect(within(document.body).getByRole('dialog')).toBeVisible());
 };
