@@ -192,10 +192,11 @@ describe('Manual execution credential context (integration)', () => {
 			const ctx = await getExecutionContext(executionId);
 
 			// Simulate the user logging out between execution start and resolver invocation.
-			await invalidAuthTokenRepository.insert({
-				token: cookie,
-				expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-			});
+			await invalidAuthTokenRepository.insertToken(
+				cookie,
+				new Date(Date.now() + 60 * 60 * 1000),
+				{},
+			);
 
 			const credentialContext = toCredentialContext(await cipher.decryptV2(ctx.credentials!));
 
