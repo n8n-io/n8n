@@ -1,0 +1,14 @@
+packages/cli/scripts/ai-gym-scale-push.mjs
+  h_8a472ace01776f 1-1389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d4b315eccfa9b7f95b528686699964060754d80",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

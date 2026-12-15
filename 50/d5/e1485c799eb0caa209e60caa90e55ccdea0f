@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/app/composables/useWorkflowPublicationStatusSync.test.ts
+  s_fcc1e84c24c1b9::t_9fa025d0bd8d5d 19,42-44,50-51,158,373-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50d5e1485c799eb0caa209e60caa90e55ccdea0f",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

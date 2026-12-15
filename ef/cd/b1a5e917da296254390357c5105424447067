@@ -1,0 +1,14 @@
+packages/cli/test/integration/agents/test-chat-world-across-mains.test.ts
+  h_8a472ace01776f 30,51,154-161,257-272,391,405,415-421,423-424,426-428,430-438,440-441,443-445,447-453,455,457-461
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "efcdb1a5e917da296254390357c5105424447067",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

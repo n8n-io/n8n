@@ -1,0 +1,33 @@
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  ai_agent 395,403
+  s_417d88152478c3::t_853369b97257d6 2,24,108,116-121,552-743
+packages/cli/src/modules/n8n-packages/__tests__/utils/test-builders.ts
+  s_417d88152478c3::t_853369b97257d6 288-289,297-302
+packages/cli/src/modules/promotions.ee/constants.ts
+  s_417d88152478c3::t_853369b97257d6 3-4,20-22,50-53
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  ai_agent 256
+  s_417d88152478c3::t_853369b97257d6 3-5,44-46,164-187,201,224,235,246,259,375-442,445-458,470-472,476-540
+packages/cli/src/modules/promotions.ee/git-commit-package-reader.ts
+  s_417d88152478c3::t_853369b97257d6 12-13,16-19,32
+packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
+  s_417d88152478c3::t_853369b97257d6 142-143
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_417d88152478c3::t_853369b97257d6 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d7aacc448a1a858b6c9dea1a595fd7e0c076a68e",
+  "prompts": {},
+  "sessions": {
+    "s_417d88152478c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e14d8f29-5eee-4a05-b612-3d12fc976c93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

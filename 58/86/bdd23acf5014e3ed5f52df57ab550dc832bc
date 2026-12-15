@@ -1,0 +1,23 @@
+packages/core/src/execution-engine/__tests__/active-workflow-triggers.test.ts
+  s_2832b2a6f3e91c::t_a0fdbaf46bf179 1114-1166
+packages/core/src/execution-engine/active-workflow-triggers.ts
+  s_2832b2a6f3e91c::t_703ccebd85f689 119-128,237,244,270
+packages/core/src/execution-engine/workflow-active-triggers-state.ts
+  s_2832b2a6f3e91c::t_f3d5dc20e9a69f 8,36-41,48-49,53-54,57-63,69-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5886bdd23acf5014e3ed5f52df57ab550dc832bc",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

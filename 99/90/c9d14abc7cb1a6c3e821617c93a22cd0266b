@@ -1,0 +1,23 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment-project.repository.integration.test.ts
+  ai_agent 38
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_76f9972e6c8960::t_64ec77903a1689 9,29,39,41,181,222-231,253-262,265-267,280,291,311,313-329,337,342,355,447-453,517
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_76f9972e6c8960::t_64ec77903a1689 2636-2642
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9990c9d14abc7cb1a6c3e821617c93a22cd0266b",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

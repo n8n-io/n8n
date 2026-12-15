@@ -1,0 +1,40 @@
+packages/modules/code-sandbox/backend/src/task-result.ts
+  s_5be75c1bfcd94e::t_ffaf8ba9e9309f 55,106
+  s_9310a9389401a6::t_6d8f508526b323 10,14-15,20-21,60
+  s_9310a9389401a6::t_02a08eb43b11cb 94
+  s_5be75c1bfcd94e::t_9078375f91ddcb 9,26-53,57,61,70-88,95-96,107-108
+  s_9310a9389401a6::t_317d8480c07fcd 1-8,11-13,16-19,22-25,54,56,58-59,62-69,89-93,97-105,109-111
+packages/modules/code-sandbox/backend/src/__tests__/task-result.test.ts
+  s_9310a9389401a6::t_5321d97c8dd812 1-7,10-15,17-26,28-30,32-34,37-38,73,75-77,83-91,95-104,109,111,115-126,128-140,142-149,151-152,180
+  s_5be75c1bfcd94e::t_ffaf8ba9e9309f 8,39-57,68-72,105-108,110,112-114,127,141,162-178
+  s_9310a9389401a6::t_66ec8d80090512 58-66
+  s_5be75c1bfcd94e::t_9078375f91ddcb 92-94
+  s_9310a9389401a6::t_9ab0f31e270e2f 150
+  s_9310a9389401a6::t_2606d3f82e9845 16,27,31,35-36,67,74,78-82
+  s_9310a9389401a6::t_6c515ec349d69d 9
+  s_9310a9389401a6::t_bb73e4b8c8e233 153-161,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ba29c80e1bcca482179b7b4776f3508a9d25703f",
+  "prompts": {},
+  "sessions": {
+    "s_5be75c1bfcd94e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2325a-ae1b-7e13-bc4b-4f854709936b",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_9310a9389401a6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc1aea9-2012-4de2-b174-e1d04cd486a1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

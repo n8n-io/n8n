@@ -1,0 +1,16 @@
+.github/scripts/release-merge-tag-to-branch.test.mjs
+  h_52a137d26d774c 1-106
+.github/workflows/release-merge-tag-to-branch.yml
+  h_52a137d26d774c 54-55,61,67-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ade986088fb91329dd9ff26d26159aa3a7b99f95",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

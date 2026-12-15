@@ -1,0 +1,33 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_2102adeaac2a4d::t_afd067fb0627fc 3439-3470
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_51a7eceeda9e43::t_f4a8afa70961b2 121-122,2210-2212,2231,2267,2288-2344,2346,2348-2350,2352,2354-2402
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/canvasElementTypes.ts
+  s_2102adeaac2a4d::t_4c1c66396d0a93 1-59
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/CanvasElementSlots.vue
+  s_51a7eceeda9e43::t_3d337b46906276 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74416f25782baca5b19d9ed22fbc472fcc85eb80",
+  "prompts": {},
+  "sessions": {
+    "s_2102adeaac2a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f00699a8-d26a-442d-8d66-e2d3a621d20e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

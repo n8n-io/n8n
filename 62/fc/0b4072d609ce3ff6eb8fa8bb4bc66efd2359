@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/testSimulationBackend.test.ts
+  h_8a472ace01776f 1-18
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentTestScenarios.test.ts
+  h_8a472ace01776f 1-271
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestRunEmptyState.vue
+  h_8a472ace01776f 134
+packages/frontend/editor-ui/src/features/agents/components/chatMode/testSimulationBackend.ts
+  h_8a472ace01776f 22-23
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTestScenarios.ts
+  h_8a472ace01776f 9,27-34,37-44,46-47,50-57,74,76-77,80,84-86,95,98,102-108,110,112-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62fc0b4072d609ce3ff6eb8fa8bb4bc66efd2359",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

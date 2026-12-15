@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_e2382b62ce0213::t_a442ccbbce811d 708,975,1108
+packages/cli/src/modules/promotions.ee/promotion-open-reviews-hold-project.error.ts
+  s_e2382b62ce0213::t_b568ed6b422dd7 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f71a77b5d9a3cf9e1eeadb8da7ba6e2f469ffbf7",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

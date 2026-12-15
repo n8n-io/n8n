@@ -1,0 +1,26 @@
+.github/scripts/docker/base-image-alerts.mjs
+  h_52a137d26d774c 75,85
+.github/scripts/docker/base-image-alerts.test.mjs
+  h_52a137d26d774c 252,264,269
+.github/scripts/docker/base-image-chain-pr.mjs
+  h_52a137d26d774c 53-56
+.github/scripts/docker/base-image-chain-pr.test.mjs
+  h_52a137d26d774c 71,85-91,180,187,203
+docker/AGENTS.md
+  h_52a137d26d774c 36,41-43,52,84-88
+docker/docker-bake.hcl
+  h_52a137d26d774c 45-47,152
+docker/images/n8n/Dockerfile.debian
+  h_52a137d26d774c 11-12,15,61,74-82,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67f570ad391963974def78d2d675d972409c8ef3",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

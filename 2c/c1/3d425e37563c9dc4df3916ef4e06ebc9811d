@@ -1,0 +1,34 @@
+packages/modules/code-sandbox/backend/src/__tests__/scope-key.test.ts
+  s_0f471c5cbc0f1e::t_29603b40255656 1,3-6,12-13,18-29,32
+  s_0f471c5cbc0f1e::t_03b8db86435e52 7-8
+packages/modules/code-sandbox/backend/src/execution-runs.ts
+  s_0f471c5cbc0f1e::t_49eee37d87dcee 1-18,21-43,47,53-55,57-95
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 19-20,44-46,48-52,56
+packages/modules/code-sandbox/backend/src/__tests__/execution-runs.test.ts
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 6-8,18,24,28-30,34,38,41,46,50,56,66,72,74,77-97,108,111
+  s_0f471c5cbc0f1e::t_29603b40255656 1-5,9-17,19-23,25-27,31-33,35-37,39-40,42-45,47-49,51-55,57-65,67-71,73,75-76,98-107,109-110,112-113
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  s_0f471c5cbc0f1e::t_03b8db86435e52 73
+  s_0f471c5cbc0f1e::t_29603b40255656 14,57,79-84
+packages/modules/code-sandbox/backend/src/scope-key.ts
+  s_0f471c5cbc0f1e::t_49eee37d87dcee 15-17,19,21-22,24-26
+packages/modules/code-sandbox/backend/src/code-sandbox-backend.ts
+  s_0f471c5cbc0f1e::t_49eee37d87dcee 11,33-36
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 62-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2cc13d425e37563c9dc4df3916ef4e06ebc9811d",
+  "prompts": {},
+  "sessions": {
+    "s_0f471c5cbc0f1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1796a934-03c3-4240-b6a2-8d57242d22a6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

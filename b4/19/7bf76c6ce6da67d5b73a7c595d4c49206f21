@@ -1,0 +1,33 @@
+packages/modules/promotions/frontend/src/promotions.module.ts
+  s_7b180ea0db8da1::t_b2f55c14288e4c 1,14-16,24-25,33-37,149-173
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  s_7b180ea0db8da1::t_b2f55c14288e4c 38,44,63
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsRow.vue
+  s_7b180ea0db8da1::t_35ba8dbbc27eee 5,15,47-53
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_7b180ea0db8da1::t_7dffba54149110 3,15-18,64,67,483-523
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_7b180ea0db8da1::t_b2f55c14288e4c 5685-5687
+packages/modules/promotions/frontend/src/promotionProjectEnvironments.ts
+  s_7b180ea0db8da1::t_b2f55c14288e4c 1-20
+packages/modules/promotions/frontend/src/promotions.module.test.ts
+  s_7b180ea0db8da1::t_f3e204df55239b 147-150,177-183,185-187
+  s_7b180ea0db8da1::t_5671e58e4bcc26 12,21-23,28-30,144-146,151-176,184,188-199,201-210
+  s_7b180ea0db8da1::t_cda5bc0bfce252 200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b4197bf76c6ce6da67d5b73a7c595d4c49206f21",
+  "prompts": {},
+  "sessions": {
+    "s_7b180ea0db8da1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b49083-8d5c-494f-9a90-2f2915fc9bdb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

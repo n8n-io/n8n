@@ -1,0 +1,13 @@
+packages/quality/efficiency/microbenchmarks/package.json
+  ai_agent 17
+pnpm-lock.yaml
+  ai_agent 10680-10682
+packages/quality/efficiency/microbenchmarks/benchmarks/expression-engine/fixtures/data.ts
+  ai_agent 1,165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "40ef3200b5bcf7675390e2066834442829425ac9",
+  "prompts": {}
+}

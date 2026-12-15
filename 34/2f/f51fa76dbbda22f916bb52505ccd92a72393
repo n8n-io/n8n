@@ -1,0 +1,26 @@
+packages/cli/test/integration/chat-trigger-test-webhook-auth.api.test.ts
+  s_b290bd733bc096::t_82e6c40ab6d983 239,249-252
+  s_b290bd733bc096::t_0fafce403fa779 28
+  s_b290bd733bc096::t_6cc0e10356e1a1 119-120,253,264-283
+  s_b290bd733bc096::t_95782a4daed47b 284-285
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/__test__/GenericFunctions.test.ts
+  s_b290bd733bc096::t_d0f6f3996cd4c0 323-334,336-340,348
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/GenericFunctions.ts
+  s_b290bd733bc096::t_6cc0e10356e1a1 101-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "342ff51fa76dbbda22f916bb52505ccd92a72393",
+  "prompts": {},
+  "sessions": {
+    "s_b290bd733bc096": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9afadac-a2d8-46bc-8630-360e56d54ce0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_8a472ace01776f 8277,8282-8289,8308-8310,8314,8316,8326,8337-8339,8341-8344
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_8a472ace01776f 90-91,160,166
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  h_8a472ace01776f 369-370
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 3791,3795,3961,3965
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8ad63fd33c01818d12d98c187b4a65e15631ebb",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,50 @@
+packages/cli/test/integration/workflows/workflow-publication-owner-mismatch.test.ts
+  s_59c80e1e92410b::t_da7eaf422c5c4f 36-38
+  s_59c80e1e92410b::t_31b067ae49b5d1 15
+  s_59c80e1e92410b::t_0205c2ed92bc1a 6
+  s_59c80e1e92410b::t_5dba6d269ce3aa 671,673-678,684-701,704-718,720-805
+  s_59c80e1e92410b::t_fa798250718ad9 679-683
+  s_59c80e1e92410b::t_af8de813f7f29b 702-703
+  s_59c80e1e92410b::t_c2dfee67436b8c 50-51,53-54
+  s_59c80e1e92410b::t_56848146feaeff 719
+  s_59c80e1e92410b::t_a73745ed4e03f6 63
+  s_59c80e1e92410b::t_70013d2f2649ba 1
+  s_59c80e1e92410b::t_cc5a94e61f6495 658
+  s_59c80e1e92410b::t_ba78cca981baf5 670,672
+packages/cli/src/workflows/publication/__tests__/workflow-publication-reconciler.service.test.ts
+  s_59c80e1e92410b::t_e3a21423c05c41 69
+packages/cli/test/integration/workflows/workflow-publication-reconciler.test.ts
+  s_59c80e1e92410b::t_52a4de80bc7318 3
+  s_59c80e1e92410b::t_c2740fa8dd82eb 785
+  s_59c80e1e92410b::t_948db6639b370a 786,788-794,796,805
+  s_59c80e1e92410b::t_af949c1873a6f1 719-784,797-798,802,804
+  s_59c80e1e92410b::t_d864f07605dcfb 787,795
+  s_59c80e1e92410b::t_c87a40caf10005 12,14,799-801,803
+packages/cli/src/workflows/publication/workflow-publication-reconciler.service.ts
+  s_59c80e1e92410b::t_331cdd8b69e270 169
+  s_59c80e1e92410b::t_77e70a78681bba 170,172-173
+  s_59c80e1e92410b::t_2da26d1f5b9731 171
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_59c80e1e92410b::t_c3aeb39950da17 338-342,344-349
+  s_59c80e1e92410b::t_2b14051c72376e 335-337,343
+  s_59c80e1e92410b::t_a2b154194db372 323,325-333,350-354
+  s_59c80e1e92410b::t_85d9620be43be7 324
+  s_59c80e1e92410b::t_61b7e582f9a75e 334
+  s_59c80e1e92410b::t_9daae91e47aa87 322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a272f6cc466f9320e6aa166c142ab7aa2ac6f98",
+  "prompts": {},
+  "sessions": {
+    "s_59c80e1e92410b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6baa6f2f-7797-49f4-a75a-7f1842d8cb2c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

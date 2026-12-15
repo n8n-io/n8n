@@ -1,0 +1,44 @@
+packages/cli/src/events/maps/relay.event-map.ts
+  s_2b4105044356ff::t_0c82f23e531df7 117-127
+  s_2b4105044356ff::t_6546783cdc54a3 1430-1455
+  s_2b4105044356ff::t_4591da217a4094 116
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_2b4105044356ff::t_bd768b72462b72 1457-1491
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_2b4105044356ff::t_adf417ba8f775c 155-156
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_2b4105044356ff::t_bd768b72462b72 586-708
+packages/cli/src/modules/oauth-server/__tests__/oauth-token-rate-limit.integration.test.ts
+  s_2b4105044356ff::t_bd768b72462b72 1-145
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_2b4105044356ff::t_9596c065dab95d 87
+  s_2b4105044356ff::t_8e418e3b94fe79 50-55
+  s_2b4105044356ff::t_e2fe4bc975113b 6,12-13,29,47,61-67,73-86,101-103,107-108,112-115,122-125,128-133,136,138-139,150,154,157-169
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_2b4105044356ff::t_f7afef57c2fc89 2012-2014,2018-2029
+  s_2b4105044356ff::t_683b7d1fc79bf6 250-251
+  s_2b4105044356ff::t_891012d7a9f986 2015-2017
+packages/cli/src/modules/oauth-server/oauth-token.service.ts
+  s_2b4105044356ff::t_283089d4c4bd60 85
+  s_2b4105044356ff::t_7db595e9c230ba 125-136,141,151
+packages/cli/src/modules/oauth-server/oauth.controller.ts
+  s_2b4105044356ff::t_8e418e3b94fe79 11,26,202-239,276,299,366-367
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_2b4105044356ff::t_607ccd297d3a9b 1338-1343
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "428a91f027ba6cddd9411164662b18ee344e35d1",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "unknown"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

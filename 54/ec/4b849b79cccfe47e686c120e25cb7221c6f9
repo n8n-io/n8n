@@ -1,0 +1,22 @@
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_db46c628b45151::t_d4d363ee4692e6 375,378,381-382,384
+  s_db46c628b45151::t_d8b70b017653f7 1-245,247-336,338-340,342-344,350-351,353-358,360-374,376-377,379-380,383,385-442,446-494
+  s_db46c628b45151::t_0c0254a469e939 246,359,443-445
+  s_db46c628b45151::t_0d7fc52206ec7c 337,341,345-349,352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "54ec4b849b79cccfe47e686c120e25cb7221c6f9",
+  "prompts": {},
+  "sessions": {
+    "s_db46c628b45151": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0dac0961-2739-4360-9efc-6d09ccd808b8",
+        "model": "grok-4.6"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

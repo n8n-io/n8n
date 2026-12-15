@@ -1,0 +1,26 @@
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  h_8a472ace01776f 206-240
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 11003-11009
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHoldReplay.test.ts
+  h_8a472ace01776f 17-19,23-26,164-220,278-279,298-360,428,430,492-493,543-544,590-649
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentHeldActionsTray.vue
+  h_8a472ace01776f 22,81-90,113-114,120-128,167-170,172-178,187,195,199,219,222,240,265-303,305-317,345,433-443,451-452
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentRunHeldActionsModal.vue
+  h_8a472ace01776f 8,72-78
+packages/frontend/editor-ui/src/features/agents/components/chatMode/heldActions.ts
+  h_8a472ace01776f 45-46,50-53,57-73,236-238,241-243,268-397
+packages/frontend/editor-ui/src/features/agents/components/chatMode/useAgentHeldActions.ts
+  h_8a472ace01776f 18-35,134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a3f9972a311eccc795ea43137abc335829838480",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

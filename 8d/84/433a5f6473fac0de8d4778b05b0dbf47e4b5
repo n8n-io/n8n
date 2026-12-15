@@ -1,0 +1,351 @@
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2203,2282
+packages/@n8n/agents/src/runtime/guardrails/guardrail-stop-error.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-19
+packages/@n8n/agents/src/runtime/guardrails/__tests__/budget-guardrail.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2-3,6-9,134-204
+  s_dfe3f914c8bb46::t_c78b3de5aa4234 205
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApprovalDestinationsEnabled.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-8
+packages/frontend/editor-ui/src/features/agents/constants.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 34
+packages/@n8n/agents/src/types/sdk/agent.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 564-568
+packages/cli/src/modules/agents/builder/skills/index.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 6,30
+packages/cli/src/modules/agents/guardrail-approval.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-218
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentRegistryMcpConfigForm.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1,14-15,18-21,96,102,104,110,125-127,129,145-148,153-154,206-224,236-252,273-274,277
+packages/cli/src/modules/agents/tools/workflow-guardrail-check.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2-8,11,63-111,122,134-135,139-142
+packages/frontend/editor-ui/src/features/agents/utils/agentValidationIssueMessages.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 19,42,57-58
+packages/frontend/editor-ui/src/features/agents/utils/validationIssues.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 53,58-64
+packages/@n8n/ai-utilities/src/guardrails/mask.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-51
+packages/frontend/editor-ui/src/features/agents/components/AgentHitlToolsSelect.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-120
+packages/frontend/editor-ui/src/features/agents/composables/useAgentRegistryMcpConfig.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 170-206
+packages/frontend/editor-ui/src/features/agents/components/WorkflowToolConfigContent.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 188-196,450,459,479,584-590,595-597,603-608,617-618
+packages/cli/src/modules/agents/__tests__/agent-workflow-execution.service.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 12,57,970-1040
+  s_dfe3f914c8bb46::t_c8b0b35e78083e 1041
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBudgetPanel.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 51,117-155
+  s_dfe3f914c8bb46::t_d9aa98e506c48d 156
+packages/frontend/editor-ui/src/features/agents/utils/guardrail-stop.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-48
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolsConnectionModalWrapper.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 36-37,195,212,234-241,432-433,438-446,1649-1791
+  s_dfe3f914c8bb46::t_583de3def54512 1792
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailsSection.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-352
+packages/cli/src/modules/agents/__tests__/budget-guardrail.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 9,62-78
+  s_dfe3f914c8bb46::t_176f33c115485e 79-80
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelModal.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 396-406
+packages/cli/src/modules/agents/builder/prompts/config-mutation.prompt.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 38-40
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetPanel.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 16,25-26,28,112-117,126-140,144-149,294,297-308
+packages/frontend/editor-ui/src/features/agents/composables/useAgentRegistryMcpConfig.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1,3,45,55,254,276
+packages/frontend/editor-ui/src/features/agents/utils/approvalDestination.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-10
+packages/frontend/editor-ui/src/features/agents/components/AgentTagInput.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-117
+packages/frontend/editor-ui/src/features/agents/__tests__/WorkflowToolConfigContent.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 10,16,97-101,108-123,162-198,464-470,490-493,553,661-664,702-705
+packages/frontend/editor-ui/src/features/agents/components/AgentToolsConnectionModalWrapper.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 98-99,113,131-132,142-150,154,265-266,316,322,327-379,438-440,482,486,512,531,727-731,733,736-737,741,743-744,750-754,781,804,1019,1383
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHitlToolsSelect.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-102
+packages/frontend/editor-ui/src/features/agents/utils/hitlConfiguration.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-122
+packages/@n8n/agents/src/__tests__/integration/guardrails.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 17,30,64
+packages/cli/src/modules/agents/__tests__/tool-guardrails.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1,3,7-8,13,18-25,60-64,70,75-81,263,278-282,288-307,322-326,332-464,493-497,506,509,512-513,686-752,792,799,813,821,829,837,845,864
+packages/cli/src/modules/agents/builder/skills/node-tools.skill.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 120-121
+packages/cli/src/modules/agents/integrations/channel-hitl.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 116-117,122,125-130,140-143,145-153,159
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 558-563,571-614,624,630,637,643,652-658,664,670,825-827,835-851,861-898,907,915
+packages/@n8n/agents/src/runtime/guardrails/guardrail-runner.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 6,65-67,75-76,79-84,86
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHitlConfigurationModal.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-440
+packages/frontend/editor-ui/src/features/agents/channels/teams/AgentChannelTeamsAvailability.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 8,65-71
+  s_dfe3f914c8bb46::t_4d683632f7540c 72
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentCapabilitiesActions.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1,9-14,19,28-29,84,119,121,125,154-213,247-649
+packages/@n8n/agents/src/__tests__/integration/cassettes/guardrails/blocks-one-tool-call-and-lets-the-model-continue.json
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 128
+packages/@n8n/ai-utilities/src/guardrails/__tests__/mask.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-70
+packages/frontend/editor-ui/src/features/agents/components/AgentChipButton.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 67-69,83,136
+packages/frontend/editor-ui/src/features/agents/components/AgentChatGuardrailStopCallout.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-46
+packages/@n8n/agents/src/runtime/guardrails/__tests__/guardrail-runner.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 15,177,190-244
+packages/frontend/editor-ui/src/features/agents/components/AgentWorkflowPicker.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-243
+packages/frontend/editor-ui/src/features/shared/toolsConnection/__tests__/McpToolPermissionsEditor.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-34
+packages/frontend/editor-ui/src/features/agents/components/AgentHitlConfigurationModal.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-229
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStep/AiActivityStep.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 30-31,41,83,121
+packages/frontend/editor-ui/src/features/agents/modals.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 7,50-60
+  s_dfe3f914c8bb46::t_bf27785fee7d4b 61-63
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigModal.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 11-12,93-127,167
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolConfigModal.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 4,16-18,74,93-99,113,129-130,147,190,200,239,256,519-545,548-556,620,627-629,689-732
+  s_dfe3f914c8bb46::t_00669b3dce538f 733-734
+packages/frontend/editor-ui/src/features/agents/components/modals/AgentModal.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 40,284,290,397,555
+packages/frontend/editor-ui/src/features/agents/__tests__/validationIssues.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-44
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolGuardrailsSection.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-276
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1263-1292
+packages/@n8n/api-types/src/agents/sanitize-agent-json-config.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 233-234,238-278
+  s_dfe3f914c8bb46::t_e14c31ae195fa1 279-280
+packages/@n8n/agents/src/types/index.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 246-247,249
+packages/@n8n/ai-utilities/src/guardrails/llm.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 94-95
+packages/@n8n/api-types/src/agents/__tests__/sanitize-agent-json-config.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 725-852
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 310-331,395-409,676-680,691-733
+  s_dfe3f914c8bb46::t_8cbfec92fcb1ab 734
+packages/frontend/editor-ui/src/features/agents/components/AgentChipRow.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 26,46-47
+packages/frontend/editor-ui/src/features/shared/toolsConnection/McpToolPermissionsEditor.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 36,50,158-171,188,234-235,238,244,275,307-322
+  s_dfe3f914c8bb46::t_75e248b36dec78 323
+packages/frontend/editor-ui/src/features/ai/shared/components/ToolApprovalCard.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 68-96,131,134,141
+packages/frontend/editor-ui/src/features/agents/components/AgentRegistryMcpConfigForm.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2,5,8-9,42-43,127,188-206
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentGuardrailsSection.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-516
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigWorkflowContent.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 67
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionHitlItem.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2,10,16,35-43,153-163
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigForm.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2-4,22,35,42-43,49-52,64,68-75,87,93,103-104,129-131,136-148,155-164,174-175,189,194,218-246,250,333-336,344-346,356,369-380,382,384,394-405,437,441,463-468,470,479,488,493-524,526,528-559,568,575-576,579-580,584
+packages/frontend/editor-ui/src/features/agents/utils/guardrails.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-122
+packages/frontend/editor-ui/src/features/shared/toolConfig/__tests__/NodeToolSettingsContent.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 273-288
+packages/cli/src/modules/agents/agent-runtime-cache.service.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 368,370,381,383
+packages/frontend/editor-ui/src/features/agents/types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 178
+packages/frontend/editor-ui/src/features/agents/components/AgentPanel.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 45-46
+packages/frontend/editor-ui/src/features/agents/components/AgentPillField.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-246
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentGuardrailModal.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-681
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2-64,10509-10510,10698,10782,10810-10904,10958
+packages/@n8n/api-types/src/agents/__tests__/workflow-tool-incompatibility.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 7,136-185
+  s_dfe3f914c8bb46::t_87d679224b1808 186
+packages/cli/src/modules/agents/tools/__tests__/workflow-guardrail-check.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 32-47,227-313
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentApprovalRouteSelect.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-101
+packages/cli/src/modules/agents/__tests__/guardrail-approval.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-254
+packages/frontend/editor-ui/src/features/agents/session-timeline.types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 92-94
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentValidationTooltip.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 490-506
+packages/@n8n/agents/src/runtime/tools/tool-call-runner.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 27,162-167,184,187-192,199,203-210,217,254-258,263,515-516,518-523,536-537,558-561
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolConfigForm.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 4,63-69,77-79,150-190,214-285
+packages/frontend/editor-ui/src/features/agents/components/agent-hitl.types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-11
+packages/cli/src/modules/agents/agent-validation.service.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 12,795-796
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigContent.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 12,25,64,92
+packages/@n8n/api-types/src/agents/__tests__/agent-json-config.schema.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 3,8,957-959,1061-1229,1257,1278-1280,1298
+packages/frontend/editor-ui/src/features/agents/__tests__/session-timeline.utils.spec.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 856-900,960-1018,1020
+  s_dfe3f914c8bb46::t_1e85a21b93133e 1019,1021
+packages/frontend/editor-ui/src/features/agents/session-timeline.utils.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 514-518,602-603,706-707,956-965,968,983-984,997-998,1006
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatActivity.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 30-38,60,86,155-158,164-167,181-183,185-188,264-371
+  s_dfe3f914c8bb46::t_2bf37dcc0bc3b6 372
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentGuardrailModalHost.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-124
+packages/@n8n/agents/src/index.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 12-13,16,193-197
+packages/@n8n/instance-ai/skills/agent-builder/SKILL.md
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 40-41,212-237
+  s_dfe3f914c8bb46::t_a98390a3fb4f61 238
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 48-50,166-170,736
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 83
+packages/frontend/editor-ui/src/features/agents/composables/useAgentCapabilitiesActions.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 8,12,32-34,37,127-132,159,168,174-276,282-283,289-294,298-299,303,305,310-312,319-321,340,352,357-358,365,369-372,375,403,442
+packages/frontend/editor-ui/src/features/agents/components/AgentHitlPanel.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-148
+packages/@n8n/nodes-langchain/nodes/Guardrails/helpers/preflight.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-2,5,10-12
+packages/@n8n/agents/src/types/runtime/tool-execution.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 52-64,152-153
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailModalHost.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-85
+packages/@n8n/api-types/src/agents/types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 8,27-37,86-107,114
+packages/frontend/editor-ui/src/features/agents/composables/useCreateApprovalWorkflow.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-87
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStep/AiActivityStep.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 134-157
+packages/@n8n/agents/src/runtime/guardrails/budget-guardrail.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-3,32-35,57,62,77,81-143
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 15,142,181-182,188-192,447-465,912,927-929,931,1010,1042-1044,1052,1064-1070
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-tool-filtering.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 380
+packages/frontend/editor-ui/src/features/agents/components/AgentApprovalRouteSelect.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-225
+packages/frontend/editor-ui/src/features/agents/components/AgentValidationTooltip.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 230
+packages/frontend/editor-ui/src/features/agents/components/AgentFormSettingRow.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 5-7,14,16-20,24-27,41-50,58-65
+  s_dfe3f914c8bb46::t_5f4df870d8a4c5 66
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentWorkflowPicker.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-210
+packages/frontend/editor-ui/src/features/agents/composables/useAgentActivityItems.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 5,25-29,138-155,244-251,260-262,311-312,360-361
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentApi.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 16-17,772-801
+  s_dfe3f914c8bb46::t_9c909cae0a2172 802
+packages/@n8n/ai-utilities/src/guardrails/__tests__/llm.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 4,10-18
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailAddMenu.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-74
+packages/cli/src/modules/agents/__tests__/agent-runtime-cache.service.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 23,146,152,170-190
+  s_dfe3f914c8bb46::t_dcff0299435456 191-192
+packages/@n8n/agents/src/runtime/__tests__/tool-call-runner.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 317-365
+packages/@n8n/agents/src/types/sdk/guardrail.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 15-25,49-53,56,65-70,82-83
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailModal.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-1006
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 106
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-hitl.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1,8,13,50-68,70,85-128,132,135
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 76-77,407-443,445-451
+packages/@n8n/ai-utilities/src/guardrails/types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 21-44,47-49,51-54
+  s_dfe3f914c8bb46::t_1221a475912cef 20
+packages/cli/src/modules/agents/builder/skills/human-review.skill.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-113
+packages/cli/src/modules/agents/integrations/platforms/discord/discord-hitl.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 9,45-46,69,73-75,78,80,84-99,115-124,126-127
+packages/frontend/editor-ui/src/features/agents/components/AgentToolGuardrailsSection.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-221
+packages/frontend/editor-ui/src/features/agents/components/AgentChatActivity.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 14-15,30,35,119-124,198-203
+  s_dfe3f914c8bb46::t_ff1fd9989b722a 204
+packages/frontend/editor-ui/src/features/agents/components/AgentPanelDisclosure.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-76
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/types.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 46-47
+packages/frontend/editor-ui/src/features/agents/__tests__/InteractiveCard.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 59-84
+packages/frontend/editor-ui/src/features/shared/toolConfig/NodeToolSettingsContent.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 58-59,75-76,126-127,514,520-521,524,532,568
+packages/cli/src/modules/agents/tool-guardrails.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 12,15,18-34,39-40,48-58,64-69,71-74,77-86,90-101,124-152,184-186,188-190,192,194,198-215,224-331,336,338-341,344-346,351,364-373,379-405,409-414,419-421,433-436,439-440,457-463,471,473-474
+packages/@n8n/agents/src/runtime/tools/tool-call-executor.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 249-256,258,275-305,309,314-316,325,332-339,449,459,464-473,599-600
+packages/frontend/editor-ui/src/features/agents/__tests__/hitlConfiguration.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-158
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 77,79,317-318,321-322,1067,1069,1157,1159,1310,1312,1375,1377,1780-1788,1807,1813-1814,1816,2217,2219,2287-2295,2346,2352-2353,2355,2495,2497
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 3-5,1342-1365
+  s_dfe3f914c8bb46::t_39461d9ea85bd6 1366
+packages/cli/src/modules/agents/builder/skills/external-services.skill.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 265-268
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionHitlItem.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-2,7-10,45,61,67,72-93,97,103
+packages/@n8n/ai-utilities/src/guardrails/index.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 3,5,26
+packages/cli/src/modules/agents/__tests__/agent-validation.service.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1462-1506
+packages/cli/src/modules/agents/agent-workflow-execution.service.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 8-13,25,48-51,64,66-68,127-136,318-323,355-360,393-398,421-426,539-544,562-571,600,602-619,866-871,883-888,1020-1025,1109-1114,1171-1176,1281-1286
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/messageMappers.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 154-157
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 28,1914-1917,2224-2469
+  s_dfe3f914c8bb46::t_6d1c6de03a3fdf 2470
+packages/cli/src/modules/agents/approval/__tests__/channel-hitl-options.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 5,7-58,75-78,93-95,97-98,100-103,105-109,117,120-128,136,194,196,201,210-211,217,220,263-302
+  s_dfe3f914c8bb46::t_8625150cbb2f29 303
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 3,158-166,176-192,241-242,251-253,273,301,614-636,662,669,695-744,749-750,766-773,775,779-781,850-880
+packages/frontend/editor-ui/src/features/ai/shared/components/ToolApprovalCard.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 67,97-104,111,125,128,131-135
+  s_dfe3f914c8bb46::t_da35323883ce66 136
+packages/cli/src/modules/agents/budget-guardrail.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 3,283-298,310,314
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHitlPanel.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-130
+packages/frontend/editor-ui/src/features/agents/channels/teams/AgentChannelTeamsSetup.test.ts
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 952-959
+  s_dfe3f914c8bb46::t_a4dae537aadf3d 951
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 21-23,27,39,99-106,108,159-181,416-446
+  s_dfe3f914c8bb46::t_70eadc6cf97e07 447-448
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigNodeContent.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 2,11-13,29,39,60,76
+packages/frontend/editor-ui/src/features/agents/components/AgentApprovalDestinationMenu.vue
+  s_dfe3f914c8bb46::t_e78561cd25e5ae 1-559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d84433a5f6473fac0de8d4778b05b0dbf47e4b5",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

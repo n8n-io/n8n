@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/__tests__/agent-execution.service.test.ts
+  h_f8b427917eda26 2169-2211
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_f8b427917eda26 985-990,1068,1076-1078
+packages/frontend/editor-ui/src/features/agents/__tests__/agentSessions.store.spec.ts
+  h_f8b427917eda26 229-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83abfcce6b09f8180728ed79c09d1467827e79bb",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
