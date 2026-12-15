@@ -39,9 +39,10 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
 | [agent_publish_history](agent_publish_history.md) | 8 |  | table |
 | [agent_skill_dependency](agent_skill_dependency.md) | 4 |  | table |
-| [agent_task_definition](agent_task_definition.md) | 8 |  | table |
+| [agent_task_claim](agent_task_claim.md) | 4 |  | table |
+| [agent_task_definition](agent_task_definition.md) | 9 |  | table |
 | [agent_task_run_lock](agent_task_run_lock.md) | 6 |  | table |
-| [agent_task_snapshot](agent_task_snapshot.md) | 9 |  | table |
+| [agent_task_snapshot](agent_task_snapshot.md) | 10 |  | table |
 | [agent_thread_grants](agent_thread_grants.md) | 4 |  | table |
 | [agent_version_skill_dependency](agent_version_skill_dependency.md) | 4 |  | table |
 | [agent_workflow_dependency](agent_workflow_dependency.md) | 3 |  | table |
@@ -278,6 +279,7 @@ erDiagram
 "agent_skill_dependency" }o--o| "skill_version" : "FOREIGN KEY (skillVersionId) REFERENCES skill_version (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 "agent_skill_dependency" |o--|| "skill" : "FOREIGN KEY (skillId) REFERENCES skill (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_skill_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_task_claim" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_task_definition" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_task_run_lock" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_task_snapshot" |o--|| "agent_history" : "FOREIGN KEY (versionId) REFERENCES agent_history (versionId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -943,6 +945,12 @@ erDiagram
   varchar_36_ skillId PK
   varchar skillVersionId FK
 }
+"agent_task_claim" {
+  varchar_36_ agentId PK
+  varchar_24_ lastRunAt
+  varchar_24_ runAt PK
+  varchar_32_ taskId PK
+}
 "agent_task_definition" {
   varchar_36_ agentId FK
   datetime_3_ createdAt
@@ -950,6 +958,7 @@ erDiagram
   varchar_32_ id PK
   varchar_128_ name
   TEXT objective
+  varchar_24_ runAt
   varchar_64_ timezone
   datetime_3_ updatedAt
 }
@@ -967,6 +976,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   TEXT objective
+  varchar_24_ runAt
   varchar_32_ taskId PK
   varchar_64_ timezone
   datetime_3_ updatedAt

@@ -6,10 +6,11 @@
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [public.agents](public.agents.md) | Owning agent; task definitions are deleted when the agent is deleted |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| cronExpression | varchar(128) |  | false |  |  | Cron schedule evaluated using the instance timezone |
+| cronExpression | varchar(128) |  | true |  |  | Cron schedule evaluated using the instance timezone |
 | id | varchar(32) |  | false |  |  | Application-generated task ID referenced from agent JSON config |
 | name | varchar(128) |  | false |  |  |  |
 | objective | text |  | false |  |  | User-authored instruction sent to the agent when this task runs |
+| runAt | varchar(24) |  | true |  |  | One-time schedule in UTC ISO 8601 format |
 | timezone | varchar(64) |  | true |  |  | IANA timezone the cron is evaluated in; null falls back to the instance timezone |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
@@ -21,7 +22,6 @@
 | PK_1756c11c637903e97629a7a784a | PRIMARY KEY | PRIMARY KEY (id) |
 | agent_task_definition_agentId_not_null | n | NOT NULL "agentId" |
 | agent_task_definition_createdAt_not_null | n | NOT NULL "createdAt" |
-| agent_task_definition_cronExpression_not_null | n | NOT NULL "cronExpression" |
 | agent_task_definition_id_not_null | n | NOT NULL id |
 | agent_task_definition_name_not_null | n | NOT NULL name |
 | agent_task_definition_objective_not_null | n | NOT NULL objective |
@@ -48,6 +48,7 @@ erDiagram
   varchar_32_ id
   varchar_128_ name
   text objective
+  varchar_24_ runAt
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt
 }

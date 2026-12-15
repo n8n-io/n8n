@@ -5,10 +5,11 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| cronExpression | varchar(128) |  | false |  |  | Cron schedule evaluated using the instance timezone |
+| cronExpression | varchar(128) |  | true |  |  | Cron schedule evaluated using the instance timezone |
 | enabled | boolean |  | false |  |  | Published enabled state for this task at publish time |
 | name | varchar(128) |  | false |  |  |  |
 | objective | text |  | false |  |  | User-authored instruction sent to the agent when this task runs |
+| runAt | varchar(24) |  | true |  |  | One-time schedule in UTC ISO 8601 format |
 | taskId | varchar(32) |  | false |  |  | Stable task ID referenced from the published agent JSON config |
 | timezone | varchar(64) |  | true |  |  | IANA timezone the cron is evaluated in; null falls back to the instance timezone |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -21,7 +22,6 @@
 | FK_1acedce6690392ef1611cca8b88 | FOREIGN KEY | FOREIGN KEY ("versionId") REFERENCES agent_history("versionId") ON DELETE CASCADE |
 | PK_2142a8bcda2360c3c5e34f82640 | PRIMARY KEY | PRIMARY KEY ("versionId", "taskId") |
 | agent_task_snapshot_createdAt_not_null | n | NOT NULL "createdAt" |
-| agent_task_snapshot_cronExpression_not_null | n | NOT NULL "cronExpression" |
 | agent_task_snapshot_enabled_not_null | n | NOT NULL enabled |
 | agent_task_snapshot_name_not_null | n | NOT NULL name |
 | agent_task_snapshot_objective_not_null | n | NOT NULL objective |
@@ -48,6 +48,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   text objective
+  varchar_24_ runAt
   varchar_32_ taskId
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt

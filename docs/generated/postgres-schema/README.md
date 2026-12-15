@@ -40,9 +40,10 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_plan_history](public.agent_plan_history.md) | 6 |  | BASE TABLE |
 | [public.agent_publish_history](public.agent_publish_history.md) | 8 |  | BASE TABLE |
 | [public.agent_skill_dependency](public.agent_skill_dependency.md) | 4 |  | BASE TABLE |
-| [public.agent_task_definition](public.agent_task_definition.md) | 8 |  | BASE TABLE |
+| [public.agent_task_claim](public.agent_task_claim.md) | 4 |  | BASE TABLE |
+| [public.agent_task_definition](public.agent_task_definition.md) | 9 |  | BASE TABLE |
 | [public.agent_task_run_lock](public.agent_task_run_lock.md) | 6 |  | BASE TABLE |
-| [public.agent_task_snapshot](public.agent_task_snapshot.md) | 9 |  | BASE TABLE |
+| [public.agent_task_snapshot](public.agent_task_snapshot.md) | 10 |  | BASE TABLE |
 | [public.agent_thread_grants](public.agent_thread_grants.md) | 4 |  | BASE TABLE |
 | [public.agent_version_skill_dependency](public.agent_version_skill_dependency.md) | 4 |  | BASE TABLE |
 | [public.agent_workflow_dependency](public.agent_workflow_dependency.md) | 3 |  | BASE TABLE |
@@ -297,6 +298,7 @@ erDiagram
 "public.agent_skill_dependency" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_skill_dependency" }o--|| "public.skill" : "FOREIGN KEY (#quot;skillId#quot;) REFERENCES skill(id) ON DELETE CASCADE"
 "public.agent_skill_dependency" }o--o| "public.skill_version" : "FOREIGN KEY (#quot;skillVersionId#quot;) REFERENCES skill_version(id)"
+"public.agent_task_claim" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_task_definition" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_task_run_lock" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_task_snapshot" }o--|| "public.agent_history" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES agent_history(#quot;versionId#quot;) ON DELETE CASCADE"
@@ -962,6 +964,12 @@ erDiagram
   varchar_36_ skillId FK
   uuid skillVersionId FK
 }
+"public.agent_task_claim" {
+  varchar_36_ agentId FK
+  varchar_24_ lastRunAt
+  varchar_24_ runAt
+  varchar_32_ taskId
+}
 "public.agent_task_definition" {
   varchar_36_ agentId FK
   timestamp_3__with_time_zone createdAt
@@ -969,6 +977,7 @@ erDiagram
   varchar_32_ id
   varchar_128_ name
   text objective
+  varchar_24_ runAt
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt
 }
@@ -986,6 +995,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   text objective
+  varchar_24_ runAt
   varchar_32_ taskId
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt
