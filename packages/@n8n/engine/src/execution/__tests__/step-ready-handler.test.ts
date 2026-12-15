@@ -2265,6 +2265,7 @@ describe('StepReadyHandler spawned steps', () => {
 		);
 	});
 
+	// TODO: CET-1304. A nested tool gets the outer agent's item, without the arguments of the outer tool call.
 	it('resolves the reference through the action of a declaring step that is a spawned step', async () => {
 		const nested = {
 			...stepRow('b', 'running'),
