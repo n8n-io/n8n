@@ -49,16 +49,49 @@ describe('AgentTaskTaskHandler', () => {
 	});
 
 	it.each([
+		['an invalid runAt', { agentId: AGENT_ID, taskId: TASK_ID, runAt: 'invalid' }],
 		['a missing taskId', { agentId: AGENT_ID }],
 		['an empty agentId', { agentId: '', taskId: TASK_ID }],
 	])('throws on a payload with %s without reporting a dispatch', async (_, payload) => {
 		const task = buildTask({ payload });
 
-		await expect(handler.execute(task, report)).rejects.toThrow(
-			'Agent-task payload is missing agentId or taskId',
-		);
+		await expect(handler.execute(task, report)).rejects.toThrow('Invalid agent-task payload');
 		expect(onDispatch).not.toHaveBeenCalled();
 		expect(agentTaskService.startScheduledRun).not.toHaveBeenCalled();
+	});
+
+	describe('one-time occurrences', () => {
+		const runAt = '2026-08-04T09:00:00.000Z';
+		const task = buildTask({ payload: { agentId: AGENT_ID, taskId: TASK_ID, runAt } });
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('passes the scheduled instant to the run even if dispatch is slightly late', async () => {
+			vi.setSystemTime('2026-08-04T08:59:59.000Z');
+			const main = new AgentTaskTaskHandler(logger, agentTaskService, registrar);
+			vi.setSystemTime('2026-08-04T09:00:01.000Z');
+
+			const decision = await main.execute(task, report);
+
+			expect(agentTaskService.startScheduledRun).toHaveBeenCalledWith(AGENT_ID, TASK_ID, runAt);
+			expect(decision).toBe(report.dispatched());
+		});
+
+		it('drops a missed occurrence claimed before startup reconciliation completes', async () => {
+			vi.setSystemTime('2026-08-04T09:00:01.000Z');
+			const main = new AgentTaskTaskHandler(logger, agentTaskService, registrar);
+
+			const decision = await main.execute(task, report);
+
+			expect(agentTaskService.startScheduledRun).not.toHaveBeenCalled();
+			expect(decision).toBe(report.notDispatched());
+		});
 	});
 
 	describe('stale occurrences', () => {

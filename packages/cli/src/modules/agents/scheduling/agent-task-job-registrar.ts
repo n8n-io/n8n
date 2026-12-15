@@ -85,6 +85,7 @@ export class AgentTaskJobRegistrar {
 		for (const snapshot of snapshots) {
 			const desired = this.desiredJobFor(agentId, snapshot);
 			const payload: AgentTaskJobPayload = { agentId, taskId: snapshot.taskId };
+			if (snapshot.runAt !== null) payload.runAt = snapshot.runAt;
 			await this.provisioner.provision({
 				owner: this.owner.member(agentId, snapshot.taskId),
 				taskType: AGENT_TASK_TASK_TYPE,
@@ -181,7 +182,16 @@ export class AgentTaskJobRegistrar {
 	 * the agent does not fail, the same as in the in-memory registration path.
 	 */
 	private desiredJobFor(agentId: string, snapshot: AgentTaskSnapshot): DesiredJob | null {
-		const { taskId, cronExpression } = snapshot;
+		const { taskId, cronExpression, runAt } = snapshot;
+		if (runAt !== null) {
+			const fireAt = new Date(runAt);
+			if (!Number.isFinite(fireAt.getTime()) || fireAt.getTime() <= Date.now()) return null;
+			return {
+				name: agentTaskJobName(agentId, taskId),
+				schedule: { kind: 'one_off', fireAt },
+				firstRunAt: fireAt,
+			};
+		}
 
 		// Also the type guard that narrows the stored string to a `CronExpression`.
 		if (!isValidCronExpression(cronExpression)) {

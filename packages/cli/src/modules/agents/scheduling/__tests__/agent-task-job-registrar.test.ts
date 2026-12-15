@@ -56,6 +56,7 @@ describe('AgentTaskJobRegistrar', () => {
 			taskId: 'task-1',
 			enabled: true,
 			cronExpression: '0 9 * * *',
+			runAt: null,
 			timezone: null,
 			...overrides,
 		});
@@ -76,6 +77,56 @@ describe('AgentTaskJobRegistrar', () => {
 		});
 		provisioner.deprovisionOwnerMember.mockResolvedValue({ removed: 0 });
 		provisioner.deprovisionOwnerTaskType.mockResolvedValue({ removed: 0 });
+	});
+
+	describe('one-time schedules', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+			vi.setSystemTime('2026-08-04T09:00:00.000Z');
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('schedules a future instant once and includes its identity in the payload', async () => {
+			const runAt = '2026-08-04T09:00:01.000Z';
+			taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([
+				snapshot({ cronExpression: null, runAt }),
+			]);
+
+			await makeRegistrar().reconcile(AGENT_ID);
+
+			expect(provisioner.provision).toHaveBeenCalledWith({
+				owner: owner('task-1'),
+				taskType: AGENT_TASK_TASK_TYPE,
+				payload: { agentId: AGENT_ID, taskId: 'task-1', runAt },
+				misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+				desired: [
+					{
+						name: `agent-task:${AGENT_ID}:task-1`,
+						schedule: { kind: 'one_off', fireAt: new Date(runAt) },
+						firstRunAt: new Date(runAt),
+					},
+				],
+			});
+		});
+
+		it.each(['2026-08-04T08:59:59.000Z', '2026-08-04T09:00:00.000Z', 'invalid'])(
+			'removes a job at startup if its instant is not in the future: %s',
+			async (runAt) => {
+				taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([
+					snapshot({ cronExpression: null, runAt }),
+				]);
+
+				await makeRegistrar().reconcileAll();
+
+				expect(provisioner.provision.mock.calls[0][0]).toMatchObject({
+					owner: owner('task-1'),
+					desired: [],
+				});
+			},
+		);
 	});
 
 	describe('reconcile', () => {
