@@ -342,19 +342,21 @@ describe('AgentTriggersList', () => {
 			);
 		});
 
-		it('opens the workflow in a new tab on click', async () => {
+		it('links each workflow to a new tab', async () => {
 			getAgentWorkflowCallersSpy.mockResolvedValue({
 				workflows: [{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true }],
 				inaccessibleCount: 0,
 			});
-			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountList();
 			await flushPromises();
 
-			await wrapper.find('[data-testid="agent-triggers-workflow"]').trigger('click');
-
-			expect(openSpy).toHaveBeenCalledWith('/workflow/wf-1', '_blank', 'noopener');
-			openSpy.mockRestore();
+			const link = wrapper.get('[data-testid="agent-triggers-workflow"]');
+			expect(link.element.tagName).toBe('A');
+			expect(link.attributes()).toMatchObject({
+				href: '/workflow/wf-1',
+				target: '_blank',
+				rel: 'noopener',
+			});
 		});
 
 		it('shows how many workflows the user cannot access', async () => {
@@ -426,7 +428,6 @@ describe('AgentTriggersList', () => {
 				workflows: makeCallers(4),
 				inaccessibleCount: 0,
 			});
-			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountList();
 			await flushPromises();
 
@@ -441,11 +442,10 @@ describe('AgentTriggersList', () => {
 				'Workflow 3',
 				'Workflow 4',
 			]);
+			expect(rows[2].attributes('href')).toBe('/workflow/wf-3');
 			await rows[2].trigger('click');
 
-			expect(openSpy).toHaveBeenCalledWith('/workflow/wf-3', '_blank', 'noopener');
 			expect(stack.attributes('aria-expanded')).toBe('false');
-			openSpy.mockRestore();
 		});
 
 		it('shows the load error', async () => {

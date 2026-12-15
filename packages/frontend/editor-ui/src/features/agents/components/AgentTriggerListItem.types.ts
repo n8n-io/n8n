@@ -12,7 +12,7 @@ export type AgentTriggerListItemProps = {
 	title?: string;
 	source?: string;
 	/** The element for the main part of the row. Use 'div' when the row has its own controls inside */
-	as?: 'button' | 'div';
+	as?: 'button' | 'a' | 'div';
 	alert?: AgentTriggerListItemAlert;
 	/** Only applies when `as` is 'button' */
 	disabled?: boolean;

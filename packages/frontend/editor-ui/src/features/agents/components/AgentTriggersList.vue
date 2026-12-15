@@ -95,7 +95,7 @@ const {
 	workflowCallers,
 	inaccessibleWorkflowCallersCount,
 	workflowCallersErrorMessage,
-	openWorkflowCaller,
+	workflowCallerHref,
 } = useAgentWorkflowCallers({
 	projectId: () => props.projectId,
 	agentId: () => props.agentId,
@@ -359,11 +359,12 @@ defineExpose({ reloadTasks });
 											:title="workflowCaller.workflowName"
 											:class="{ [$style.deactivated]: !workflowCaller.published }"
 											:aria-description="workflowCallerDescription(workflowCaller)"
+											as="a"
+											:href="workflowCallerHref(workflowCaller)"
+											target="_blank"
+											rel="noopener"
 											data-testid="agent-triggers-workflow"
-											@click="
-												openWorkflowCaller(workflowCaller);
-												close();
-											"
+											@click="close()"
 										>
 											<template #end>
 												<N8nIcon
@@ -398,8 +399,11 @@ defineExpose({ reloadTasks });
 						:source="i18n.baseText('agents.builder.triggers.workflow.source')"
 						:class="{ [$style.deactivated]: !workflowCaller.published }"
 						:aria-description="workflowCallerDescription(workflowCaller)"
+						as="a"
+						:href="workflowCallerHref(workflowCaller)"
+						target="_blank"
+						rel="noopener"
 						data-testid="agent-triggers-workflow"
-						@click="openWorkflowCaller(workflowCaller)"
 					>
 						<template #end>
 							<N8nIcon

@@ -102,7 +102,8 @@ const elementAttrs = computed(() =>
 	);
 }
 
-button.main {
+button.main,
+a.main {
 	border: none;
 	background: transparent;
 	cursor: pointer;
@@ -119,6 +120,11 @@ button.main {
 		cursor: not-allowed;
 		opacity: 0.6;
 	}
+}
+
+a.main {
+	color: inherit;
+	text-decoration: none;
 }
 
 /** Sits over the end of the row, so a switch is not inside the button. */

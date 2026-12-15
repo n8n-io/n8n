@@ -152,14 +152,11 @@ describe('useAgentWorkflowCallers', () => {
 		expect(workflowCallers.value).toEqual([]);
 	});
 
-	it('opens the workflow in a new tab', async () => {
+	it('gives the link to the workflow', async () => {
 		getAgentWorkflowCallersMock.mockResolvedValue(response([]));
-		const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 
-		const { openWorkflowCaller } = mountComposable({ projectId: 'p1', agentId: 'a1' });
-		openWorkflowCaller(callers[0]);
+		const { workflowCallerHref } = mountComposable({ projectId: 'p1', agentId: 'a1' });
 
-		expect(openSpy).toHaveBeenCalledWith('/workflow/wf-1', '_blank', 'noopener');
-		openSpy.mockRestore();
+		expect(workflowCallerHref(callers[0])).toBe('/workflow/wf-1');
 	});
 });

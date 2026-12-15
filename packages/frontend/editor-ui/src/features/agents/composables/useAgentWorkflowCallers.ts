@@ -63,13 +63,12 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 		}
 	}
 
-	/** Opens the workflow in a new tab, so the builder keeps its state. */
-	function openWorkflowCaller(caller: AgentCallerWorkflow) {
-		const { href } = router.resolve({
+	/** The rows open the workflow in a new tab, so the builder keeps its state. */
+	function workflowCallerHref(caller: AgentCallerWorkflow) {
+		return router.resolve({
 			name: VIEWS.WORKFLOW,
 			params: { workflowId: caller.workflowId },
-		});
-		window.open(href, '_blank', 'noopener');
+		}).href;
 	}
 
 	onMounted(reloadWorkflowCallers);
@@ -89,6 +88,6 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 		inaccessibleWorkflowCallersCount,
 		workflowCallersErrorMessage,
 		reloadWorkflowCallers,
-		openWorkflowCaller,
+		workflowCallerHref,
 	};
 }
