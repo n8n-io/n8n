@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SharedSecretIdentityVerifier } from '../../auth';
 import type {
 	CancelExecutionService,
+	ExecutionMetadataStore,
 	ExecutionQueryService,
 	StartExecutionService,
 } from '../../execution';
@@ -19,6 +20,7 @@ describe('engine HTTP server (e2e)', () => {
 			startExecution: {} as StartExecutionService,
 			cancelExecution: {} as CancelExecutionService,
 			executionQuery: {} as ExecutionQueryService,
+			executionMetadata: {} as ExecutionMetadataStore,
 			identityVerifier: new SharedSecretIdentityVerifier('a'.repeat(32)),
 		}));
 	});

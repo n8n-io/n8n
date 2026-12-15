@@ -115,6 +115,17 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				qb.andWhere(`${alias}.workflow_id = ANY(:workflowIds)`, { workflowIds: query.workflowIds });
 			}
 		}
+		query.metadata?.forEach(({ scope, key, value }, index) => {
+			// One EXISTS for each condition, so an execution must match all of them.
+			// Served by the index on `(scope, key, value, execution_id)`.
+			const m = `${alias}_metadata_${index}`;
+			qb.andWhere(
+				`EXISTS (SELECT 1 FROM workflow_execution_metadata ${m}
+					WHERE ${m}.execution_id = ${alias}.id AND ${m}.scope = :${m}_scope
+						AND ${m}.key = :${m}_key AND ${m}.value = :${m}_value)`,
+				{ [`${m}_scope`]: scope, [`${m}_key`]: key, [`${m}_value`]: value },
+			);
+		});
 		if (query.status) qb.andWhere(`${alias}.status = ANY(:statuses)`, { statuses: query.status });
 		if (query.hostMode) {
 			qb.andWhere(`${hostMode(alias)} = :hostMode`, { hostMode: query.hostMode });

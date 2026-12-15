@@ -7,6 +7,7 @@ import type {
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
+	MetadataCondition,
 	SearchExecutionsRequest,
 } from '@n8n/engine';
 import type {
@@ -38,8 +39,8 @@ type WorkflowAccess = string[] | ((workflowId: string) => Promise<boolean>);
 export interface EngineV2SearchQuery {
 	/** A v1 status filter; resolved internally to the v2 statuses that map onto it. */
 	status?: ExecutionStatusV1[];
-	/** Optional subset of v2 execution IDs (e.g. from CP annotation pre-filtering). */
-	executionIds?: readonly string[];
+	/** Each condition must match the metadata of the execution. */
+	metadata?: MetadataCondition[];
 	mode?: WorkflowExecuteMode;
 	startedAfter?: string;
 	startedBefore?: string;
@@ -55,7 +56,7 @@ export interface EngineV2SearchQuery {
 /** A latest-execution read takes the search filter, but no paging: it names one execution. */
 export type EngineV2LatestQuery = Pick<
 	EngineV2SearchQuery,
-	'status' | 'mode' | 'startedAfter' | 'startedBefore'
+	'status' | 'metadata' | 'mode' | 'startedAfter' | 'startedBefore'
 >;
 
 /**
@@ -156,14 +157,14 @@ export class EngineV2ExecutionReader {
 	}
 
 	private buildFilter(
-		query: EngineV2LatestQuery & Pick<EngineV2SearchQuery, 'executionIds'>,
+		query: EngineV2LatestQuery,
 		scope: V2Scope,
 		status: ExecutionStatus[] | undefined,
 	): FindLatestExecutionRequest {
 		return {
 			workflowIds: scope,
-			...(query.executionIds ? { executionIds: query.executionIds } : {}),
 			status,
+			...(query.metadata ? { metadata: query.metadata } : {}),
 			...toModeFilter(query.mode),
 			createdAfter: query.startedAfter ? new Date(query.startedAfter).toISOString() : undefined,
 			createdBefore: query.startedBefore ? new Date(query.startedBefore).toISOString() : undefined,

@@ -5358,7 +5358,10 @@ describe('POST /workflows/:workflowId/run', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
-				setExecutionRetention: vi.fn(),
+				replaceHostMetadata: vi.fn(),
+				findHostMetadata: vi.fn().mockResolvedValue([]),
+				deleteHostMetadataValue: vi.fn(),
+				countHostMetadataValues: vi.fn().mockResolvedValue([]),
 			});
 		});
 
@@ -5598,7 +5601,10 @@ describe('POST /workflows/:workflowId/run', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
-				setExecutionRetention: vi.fn(),
+				replaceHostMetadata: vi.fn(),
+				findHostMetadata: vi.fn().mockResolvedValue([]),
+				deleteHostMetadataValue: vi.fn(),
+				countHostMetadataValues: vi.fn().mockResolvedValue([]),
 			});
 		});
 

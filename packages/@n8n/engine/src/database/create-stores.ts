@@ -1,9 +1,11 @@
 import type { DataSource } from '@n8n/typeorm';
 
-import { WorkflowExecution, WorkflowStepExecution } from './entities';
+import { WorkflowExecution, WorkflowExecutionMetadata, WorkflowStepExecution } from './entities';
+import { TypeOrmExecutionMetadataStore } from './typeorm-execution-metadata-store';
 import { TypeOrmExecutionStore } from './typeorm-execution-store';
 import { TypeOrmExecutionViewStore } from './typeorm-execution-view-store';
 import { TypeOrmStepStore } from './typeorm-step-store';
+import type { ExecutionMetadataStore } from '../execution/execution-metadata-store';
 import type { ExecutionStore } from '../execution/execution-store';
 import type { ExecutionViewStore } from '../execution/execution-view-store';
 import type { StalenessThresholds } from '../execution/staleness';
@@ -28,4 +30,9 @@ export function createStores(
 		stepStore: new TypeOrmStepStore(steps, staleness),
 		executionViewStore: new TypeOrmExecutionViewStore(executions, steps),
 	};
+}
+
+/** The metadata of executions. Only the API reads and writes it. */
+export function createMetadataStore(dataSource: DataSource): ExecutionMetadataStore {
+	return new TypeOrmExecutionMetadataStore(dataSource.getRepository(WorkflowExecutionMetadata));
 }

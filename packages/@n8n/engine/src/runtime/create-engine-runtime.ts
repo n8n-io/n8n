@@ -5,7 +5,7 @@ import type { AdmittanceService } from '../admittance';
 import { MIN_SECRET_LENGTH } from '../auth';
 import type { IdentityVerifier } from '../auth/identity.types';
 import { UnexpectedError } from '../common';
-import { createStores } from '../database';
+import { createMetadataStore, createStores } from '../database';
 import type { EngineStores } from '../database';
 import type { ExternalDependencies } from '../dependencies';
 import {
@@ -312,6 +312,7 @@ export function createEngineRuntime({
 			startExecution,
 			cancelExecution,
 			executionQuery: new ExecutionQueryService(executionViewStore),
+			executionMetadata: createMetadataStore(dataSource),
 			resumeRequests:
 				resumeSecret === undefined
 					? undefined

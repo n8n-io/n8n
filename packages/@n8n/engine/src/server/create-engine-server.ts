@@ -4,6 +4,7 @@ import { createAuthenticationMiddleware } from '../auth/authenticate';
 import type { IdentityVerifier } from '../auth/identity.types';
 import type {
 	CancelExecutionService,
+	ExecutionMetadataStore,
 	ExecutionQueryService,
 	ResumeRequestService,
 } from '../execution';
@@ -24,6 +25,7 @@ export interface EngineServerDeps {
 	startExecution: StartExecutionService;
 	cancelExecution: CancelExecutionService;
 	executionQuery: ExecutionQueryService;
+	executionMetadata: ExecutionMetadataStore;
 	/**
 	 * Absent when the host gives no resume secret. Every resume route then
 	 * answers 501. Optional until a later decision says where the secret comes

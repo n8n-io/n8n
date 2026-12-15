@@ -9,6 +9,7 @@ import { mintIdentityToken, SharedSecretIdentityVerifier } from '../../auth';
 import { UnexpectedError } from '../../common';
 import {
 	createDataSource,
+	createMetadataStore,
 	createStores,
 	WorkflowExecution,
 	WorkflowSeededStep,
@@ -333,6 +334,7 @@ beforeEach(async () => {
 			stepQueue,
 		),
 		executionQuery: new ExecutionQueryService(executionViewStore),
+		executionMetadata: createMetadataStore(dataSource),
 		identityVerifier: new SharedSecretIdentityVerifier(secret),
 	}));
 });
@@ -1300,5 +1302,157 @@ describe('POST /api/workflow-executions/:id/cancel (integration)', () => {
 			details: { status: 'completed' },
 		});
 		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+	});
+});
+
+describe('execution metadata routes (integration)', () => {
+	const replace = (id: string, body: object) =>
+		request(url).put(`/api/workflow-executions/${id}/metadata/host`).set(authHeader()).send(body);
+	const post = (path: string, body: object) =>
+		request(url).post(`/api/workflow-executions/metadata/${path}`).set(authHeader()).send(body);
+	async function start(workflowId = 'wf-1') {
+		const body = startBody({ workflowId });
+		await request(url).post('/api/workflow-executions').set(authHeader()).send(body).expect(201);
+		return body.executionId;
+	}
+	const excludeFromPruning = async (id: string) =>
+		(await dataSource.getRepository(WorkflowExecution).findOneOrFail({ where: { id } }))
+			.excludeFromPruning;
+
+	it('requires authentication', async () => {
+		await request(url)
+			.put(`/api/workflow-executions/${generateId()}/metadata/host`)
+			.send({ values: {} })
+			.expect(401);
+	});
+
+	it.each([
+		{},
+		{ values: { vote: 'up' } },
+		{ values: { '': ['a'] } },
+		{ values: { vote: [''] } },
+		{ values: { vote: ['x'.repeat(256)] } },
+		{ values: { ['k'.repeat(65)]: ['a'] } },
+		{ values: {}, scope: 'runtime' },
+	])('rejects an invalid write body %#', async (body) => {
+		await replace(generateId(), body).expect(400);
+	});
+
+	it('answers 404 for an unknown execution', async () => {
+		const response = await replace(generateId(), { values: { vote: ['up'] } }).expect(404);
+		expect(response.body).toEqual({ error: 'not_found' });
+	});
+
+	it('writes host metadata, keeps the execution, and reads it back', async () => {
+		const id = await start();
+
+		const response = await replace(id, {
+			values: { vote: ['up'], tag: ['t2', 't1', 't1'] },
+		}).expect(200);
+
+		expect(response.body).toEqual({
+			executionId: id,
+			metadata: [
+				{ executionId: id, key: 'tag', value: 't1' },
+				{ executionId: id, key: 'tag', value: 't2' },
+				{ executionId: id, key: 'vote', value: 'up' },
+			],
+		});
+		expect(await excludeFromPruning(id)).toBe(true);
+
+		const read = await post('search', { executionIds: [id], scope: 'host' }).expect(200);
+		expect(read.body.items).toEqual(response.body.metadata);
+		const runtime = await post('search', { executionIds: [id], scope: 'runtime' }).expect(200);
+		expect(runtime.body.items).toEqual([]);
+	});
+
+	it('replaces only the named keys, and releases the execution when none are left', async () => {
+		const id = await start();
+		await replace(id, { values: { vote: ['up'], tag: ['t1'] } }).expect(200);
+
+		const afterVote = await replace(id, { values: { vote: [] } }).expect(200);
+		expect(afterVote.body.metadata).toEqual([{ executionId: id, key: 'tag', value: 't1' }]);
+		expect(await excludeFromPruning(id)).toBe(true);
+
+		const afterTags = await replace(id, { values: { tag: [] } }).expect(200);
+		expect(afterTags.body.metadata).toEqual([]);
+		expect(await excludeFromPruning(id)).toBe(false);
+	});
+
+	it('filters a search by metadata, and every condition must match', async () => {
+		const workflowId = generateId();
+		const both = await start(workflowId);
+		const oneTag = await start(workflowId);
+		await start(workflowId);
+		await replace(both, { values: { tag: ['t1', 't2'], vote: ['up'] } }).expect(200);
+		await replace(oneTag, { values: { tag: ['t1'] } }).expect(200);
+		const search = async (metadata: object[]) =>
+			(
+				(
+					await request(url)
+						.post('/api/workflow-executions/search')
+						.set(authHeader())
+						.send({ workflowIds: [workflowId], metadata, includeTotal: true })
+						.expect(200)
+				).body as SearchExecutionsResponse
+			).items.map((item) => item.id);
+
+		expect(await search([{ scope: 'host', key: 'tag', value: 't1' }])).toEqual([oneTag, both]);
+		expect(
+			await search([
+				{ scope: 'host', key: 'tag', value: 't1' },
+				{ scope: 'host', key: 'tag', value: 't2' },
+			]),
+		).toEqual([both]);
+		expect(await search([{ scope: 'host', key: 'vote', value: 'down' }])).toEqual([]);
+		// The workflow never writes `host`, so a runtime condition does not see host rows.
+		expect(await search([{ scope: 'runtime', key: 'tag', value: 't1' }])).toEqual([]);
+	});
+
+	it('deletes one value everywhere, and releases the executions with nothing left', async () => {
+		const tagOnly = await start();
+		const tagAndVote = await start();
+		await replace(tagOnly, { values: { tag: ['gone', 'kept'] } }).expect(200);
+		await replace(tagAndVote, { values: { tag: ['gone'], vote: ['up'] } }).expect(200);
+		const onlyGone = await start();
+		await replace(onlyGone, { values: { tag: ['gone'] } }).expect(200);
+
+		const response = await post('delete-value', {
+			scope: 'host',
+			key: 'tag',
+			value: 'gone',
+		}).expect(200);
+
+		expect(response.body).toEqual({ executions: 3 });
+		expect(await excludeFromPruning(tagOnly)).toBe(true);
+		expect(await excludeFromPruning(tagAndVote)).toBe(true);
+		expect(await excludeFromPruning(onlyGone)).toBe(false);
+		const read = await post('search', {
+			executionIds: [tagOnly, tagAndVote, onlyGone],
+			scope: 'host',
+		}).expect(200);
+		expect(read.body.items).not.toContainEqual(expect.objectContaining({ value: 'gone' }));
+	});
+
+	it('counts the executions of each value of a host key', async () => {
+		const key = `tag-${generateId()}`;
+		const first = await start();
+		const second = await start();
+		await replace(first, { values: { [key]: ['a', 'b'] } }).expect(200);
+		await replace(second, { values: { [key]: ['a'] } }).expect(200);
+
+		const response = await post('count-values', { scope: 'host', key }).expect(200);
+
+		expect(response.body).toEqual({
+			counts: [
+				{ value: 'a', count: 2 },
+				{ value: 'b', count: 1 },
+			],
+		});
+	});
+
+	it('refuses to delete or count runtime values', async () => {
+		await post('delete-value', { scope: 'runtime', key: 'k', value: 'v' }).expect(400);
+		await post('count-values', { scope: 'runtime', key: 'k' }).expect(400);
 	});
 });

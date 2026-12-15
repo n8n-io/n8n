@@ -329,6 +329,75 @@ describe('EngineDataPlaneClient', () => {
 		});
 	});
 
+	describe('host metadata', () => {
+		const entry = { executionId: EXECUTION_ID, key: 'vote', value: 'up' };
+
+		it('replaces host metadata and returns the metadata after the write', async () => {
+			respondWith(200, { executionId: EXECUTION_ID, metadata: [entry] });
+
+			await expect(client.replaceHostMetadata(EXECUTION_ID, { vote: ['up'] })).resolves.toEqual([
+				entry,
+			]);
+
+			expect(http.request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: `/api/workflow-executions/${EXECUTION_ID}/metadata/host`,
+					method: 'PUT',
+					body: { values: { vote: ['up'] } },
+					disableFollowRedirect: true,
+				}),
+			);
+		});
+
+		it('returns undefined when the engine does not have the execution', async () => {
+			respondWith(404, { error: 'not_found' });
+
+			await expect(client.replaceHostMetadata(EXECUTION_ID, {})).resolves.toBeUndefined();
+		});
+
+		it('reads only the host scope', async () => {
+			respondWith(200, { items: [entry] });
+
+			await expect(client.findHostMetadata([EXECUTION_ID])).resolves.toEqual([entry]);
+
+			expect(http.request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: '/api/workflow-executions/metadata/search',
+					method: 'POST',
+					body: { executionIds: [EXECUTION_ID], scope: 'host' },
+				}),
+			);
+		});
+
+		it('deletes one host value and counts host values', async () => {
+			respondWith(200, { executions: 2 });
+			await expect(client.deleteHostMetadataValue('tag', 't1')).resolves.toBe(2);
+			expect(http.request).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					url: '/api/workflow-executions/metadata/delete-value',
+					body: { scope: 'host', key: 'tag', value: 't1' },
+				}),
+			);
+
+			respondWith(200, { counts: [{ value: 't1', count: 3 }] });
+			await expect(client.countHostMetadataValues('tag')).resolves.toEqual([
+				{ value: 't1', count: 3 },
+			]);
+			expect(http.request).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					url: '/api/workflow-executions/metadata/count-values',
+					body: { scope: 'host', key: 'tag' },
+				}),
+			);
+		});
+
+		it('throws on an engine error', async () => {
+			respondWith(500, { error: 'internal' });
+
+			await expect(client.findHostMetadata([EXECUTION_ID])).rejects.toThrow(OperationalError);
+		});
+	});
+
 	describe('cancelExecution', () => {
 		it('reports a cancelled execution', async () => {
 			respondWith(200, {

@@ -1,7 +1,10 @@
 import type {
 	ErrorSourceLink,
+	ExecutionMetadataEntry,
 	ExecutionMode,
 	ExecutionStatus,
+	MetadataScope,
+	MetadataValueCount,
 	ParentLink,
 	StepError,
 	StepSlots,
@@ -30,6 +33,49 @@ export interface CancelExecutionResponse {
 	status: 'cancelled';
 	/** When the execution ended, ISO-8601. The same time on a repeated cancel. */
 	finishedAt: string;
+}
+
+/** `PUT /:id/metadata/host` body. Each named key gets exactly these values. */
+export interface ReplaceHostMetadataRequest {
+	values: Record<string, string[]>;
+}
+
+/** All host metadata of the execution after the write. */
+export interface ReplaceHostMetadataResponse {
+	executionId: string;
+	metadata: ExecutionMetadataEntry[];
+}
+
+/** `POST /metadata/search` body. */
+export interface SearchMetadataRequest {
+	executionIds: string[];
+	scope: MetadataScope;
+}
+
+export interface SearchMetadataResponse {
+	items: ExecutionMetadataEntry[];
+}
+
+/** `POST /metadata/delete-value` body. Only host values: the host owns them. */
+export interface DeleteMetadataValueRequest {
+	scope: 'host';
+	key: string;
+	value: string;
+}
+
+export interface DeleteMetadataValueResponse {
+	/** The number of executions that had the value. */
+	executions: number;
+}
+
+/** `POST /metadata/count-values` body. */
+export interface CountMetadataValuesRequest {
+	scope: 'host';
+	key: string;
+}
+
+export interface CountMetadataValuesResponse {
+	counts: MetadataValueCount[];
 }
 
 /** `T` without its `K` fields. */

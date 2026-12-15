@@ -2,6 +2,7 @@ import type { AnnotationTagEntity } from '@n8n/db';
 import { AnnotationTagRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
+import { EngineV2AnnotationService } from '@/executions/engine-v2-annotation.service';
 import { validateEntity } from '@/generic-helpers';
 
 type IAnnotationTagDb = Pick<AnnotationTagEntity, 'id' | 'name' | 'createdAt' | 'updatedAt'>;
@@ -14,7 +15,10 @@ type GetAllResult<T> = T extends { withUsageCount: true }
 
 @Service()
 export class AnnotationTagService {
-	constructor(private tagRepository: AnnotationTagRepository) {}
+	constructor(
+		private tagRepository: AnnotationTagRepository,
+		private engineV2Annotations: EngineV2AnnotationService,
+	) {}
 
 	toEntity(attrs: { name: string; id?: string }) {
 		attrs.name = attrs.name.trim();
@@ -29,20 +33,27 @@ export class AnnotationTagService {
 	}
 
 	async delete(id: string) {
-		return await this.tagRepository.delete(id);
+		const result = await this.tagRepository.delete(id);
+		// The engine v2 data plane has no foreign key to the tag. Remove its uses
+		// there too, so that executions with no other annotation can be pruned.
+		await this.engineV2Annotations.removeTag(id);
+		return result;
 	}
 
 	async getAll<T extends { withUsageCount: boolean }>(options?: T): Promise<GetAllResult<T>> {
 		if (options?.withUsageCount) {
-			const allTags = await this.tagRepository.find({
-				select: ['id', 'name', 'createdAt', 'updatedAt'],
-				relations: ['annotationMappings', 'annotationMappingsV2'],
-			});
+			const [allTags, v2UsageCounts] = await Promise.all([
+				this.tagRepository.find({
+					select: ['id', 'name', 'createdAt', 'updatedAt'],
+					relations: ['annotationMappings'],
+				}),
+				this.engineV2Annotations.countTagUsage(),
+			]);
 
-			return allTags.map(({ annotationMappings, annotationMappingsV2, ...rest }) => {
+			return allTags.map(({ annotationMappings, ...rest }) => {
 				return {
 					...rest,
-					usageCount: annotationMappings.length + (annotationMappingsV2?.length ?? 0),
+					usageCount: annotationMappings.length + (v2UsageCounts.get(rest.id) ?? 0),
 				};
 			});
 		}

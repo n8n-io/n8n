@@ -1,10 +1,6 @@
 import { compareExecutionListItems } from '@n8n/api-types';
 import type { ExecutionSummaries } from '@n8n/db';
-import {
-	ExecutionAnnotationV2Repository,
-	ExecutionListRepository,
-	ExecutionRepository,
-} from '@n8n/db';
+import { ExecutionListRepository, ExecutionRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -12,6 +8,7 @@ import assert from 'node:assert';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 
+import { EngineV2AnnotationService } from './engine-v2-annotation.service';
 import {
 	EngineV2ExecutionReader,
 	type EngineV2SearchQuery,
@@ -26,9 +23,6 @@ import {
 } from './execution-list-v1.service';
 import { mergeExecutionPages } from './merge-execution-pages';
 
-/** Matches the Data Plane's `executionIds` cap per `searchExecutions` call. */
-const MAX_V2_ANNOTATION_FILTER_IDS = 10_000;
-
 class ExecutionListCtx {
 	constructor(
 		readonly query: Readonly<ExecutionSummaries.RangeQuery>,
@@ -38,13 +32,6 @@ class ExecutionListCtx {
 		/** `false` keeps the control plane out of this request. */
 		readonly includesV1: boolean,
 		readonly cursor?: Readonly<ExecutionCursor>,
-		/**
-		 * Optional v2 execution IDs pre-filtered from CP annotations.
-		 * `undefined` means no annotation filter is active; `[]` means 0 matches (skip DP).
-		 */
-		readonly v2ExecutionIds?: readonly string[],
-		/** True when more than `MAX_V2_ANNOTATION_FILTER_IDS` CP annotations matched. */
-		readonly v2AnnotationFilterTruncated = false,
 	) {}
 }
 
@@ -55,9 +42,9 @@ export class ExecutionListV2Service {
 		private readonly executionListV1Service: ExecutionListV1Service,
 		private readonly executionRepository: ExecutionRepository,
 		private readonly executionListRepository: ExecutionListRepository,
-		private readonly executionAnnotationV2Repository: ExecutionAnnotationV2Repository,
 		private readonly reader: EngineV2ExecutionReader,
 		private readonly dataPlane: EngineDataPlaneProxyService,
+		private readonly annotations: EngineV2AnnotationService,
 	) {}
 
 	async findPageWithCount(
@@ -130,7 +117,7 @@ export class ExecutionListV2Service {
 			nextCursor: merged.nextCursor,
 			// `-1` means the control plane could not count at all, so no total exists.
 			count: v1Page.count === -1 ? -1 : v1Page.count + v2Page.total,
-			estimated: v1Page.estimated || ctx.v2AnnotationFilterTruncated,
+			estimated: v1Page.estimated,
 		};
 	}
 
@@ -138,10 +125,10 @@ export class ExecutionListV2Service {
 	 * Which workflows the data plane may be searched for, or `null` to keep it out
 	 * of this request.
 	 *
-	 * The data plane search has no equivalent for a metadata or workflow-version
-	 * filter, so a query using one is answered from the control plane alone.
-	 * Annotation tag and vote filters are resolved via a CP-first lookup on
-	 * `execution_annotations_v2` and passed to the DP as `executionIds`.
+	 * The data plane search has no equivalent for a custom data or
+	 * workflow-version filter, so a query using one is answered from the control
+	 * plane alone. That silently drops every engine v2 execution from the result.
+	 * The data plane filters annotation tags and votes itself.
 	 */
 	async resolveV2Scope(query: ExecutionSummaries.RangeQuery): Promise<V2Scope | null> {
 		if (query.metadata?.length || query.workflowVersionId !== undefined) return null;
@@ -188,77 +175,21 @@ export class ExecutionListV2Service {
 
 	private async v2Page(ctx: ExecutionListCtx) {
 		if (!ctx.v2Scopes) return { items: [], total: 0, hasMore: false };
-		if (ctx.v2ExecutionIds && ctx.v2ExecutionIds.length === 0) {
-			return { items: [], total: 0, hasMore: false };
-		}
 
-		// Standard path: no annotation filter, or all matching CP annotation IDs fit in one DP call.
-		if (!ctx.v2AnnotationFilterTruncated || !ctx.v2ExecutionIds) {
-			return await ctx.v2Reader.findMany(
-				this.toV2Query(ctx.query, ctx.cursor?.v2, ctx.v2ExecutionIds),
-				ctx.v2Scopes,
-				{
-					includeTotal: true,
-				},
-			);
-		}
-
-		// Overflow path (> 10,000 matching CP annotations): scan CP ID chunks in UUIDv7 DESC order
-		// until we collect `limit` DP rows matching secondary filters (e.g. status/dates) or exhaust CP.
-		const collected: ExecutionSummary[] = [];
-		let batchIds: readonly string[] = ctx.v2ExecutionIds;
-		let hasMoreBatches = true;
-		let total = 0;
-		let lastPageHasMore = false;
-
-		while (batchIds.length > 0 && collected.length < ctx.query.range.limit) {
-			const remaining = ctx.query.range.limit - collected.length;
-			const page = await ctx.v2Reader.findMany(
-				{
-					...this.toV2Query(ctx.query, ctx.cursor?.v2, batchIds),
-					limit: remaining,
-				},
-				ctx.v2Scopes,
-				{ includeTotal: true },
-			);
-
-			collected.push(...page.items);
-			total += page.total;
-			lastPageHasMore = page.hasMore;
-
-			if (collected.length >= ctx.query.range.limit || !hasMoreBatches) {
-				break;
-			}
-
-			const lastScannedId = batchIds.at(-1);
-			const nextBatch = await this.executionAnnotationV2Repository.findExecutionIdsByFilter({
-				workflowIds: ctx.v2Scopes,
-				annotationTags: ctx.query.annotationTags,
-				vote: ctx.query.vote,
-				beforeExecutionId: lastScannedId,
-				limit: MAX_V2_ANNOTATION_FILTER_IDS + 1,
-			});
-
-			hasMoreBatches = nextBatch.length > MAX_V2_ANNOTATION_FILTER_IDS;
-			batchIds = hasMoreBatches ? nextBatch.slice(0, MAX_V2_ANNOTATION_FILTER_IDS) : nextBatch;
-		}
-
-		return {
-			items: collected,
-			total,
-			hasMore: lastPageHasMore || hasMoreBatches,
-		};
+		// The page reports a total, so `count` can add both stores together.
+		return await ctx.v2Reader.findMany(this.toV2Query(ctx.query, ctx.cursor?.v2), ctx.v2Scopes, {
+			includeTotal: true,
+		});
 	}
 
 	/** Narrows a control-plane range query down to what the data plane search understands. */
 	private toV2Query(
 		query: ExecutionSummaries.RangeQuery,
 		before?: ExecutionPosition,
-		executionIds?: readonly string[],
 	): EngineV2SearchQuery {
 		return {
 			status: query.status,
-			...(executionIds ? { executionIds } : {}),
+			metadata: this.annotations.toMetadataConditions(query),
 			mode: query.mode,
 			startedAfter: query.startedAfter,
 			startedBefore: query.startedBefore,
@@ -282,19 +213,19 @@ export class ExecutionListV2Service {
 		for (const item of v2Results) item.workflowName = namesById.get(item.workflowId);
 	}
 
-	/** Hydrates CP `execution_annotations_v2` onto every v2 result, in place. */
+	/** Assigns `annotation` on every v2 result that has one, in place. */
 	private async resolveAnnotations(results: ExecutionSummary[]): Promise<void> {
-		const v2Results = results.filter((item) => isExecutionIdV2(item.id));
-		if (!v2Results.length) return;
+		const v2Ids = results.map((item) => item.id).filter(isExecutionIdV2);
+		if (!v2Ids.length) return;
 
-		const annotationsById = await this.executionAnnotationV2Repository.findByExecutionIds(
-			v2Results.map((item) => item.id),
-		);
-
-		for (const item of v2Results) {
+		const annotationsById = await this.annotations.findMany(v2Ids);
+		for (const item of results) {
 			const annotation = annotationsById.get(item.id);
 			if (annotation) {
-				item.annotation = annotation;
+				item.annotation = {
+					vote: annotation.vote,
+					tags: annotation.tags.map(({ id, name }) => ({ id, name })),
+				};
 			}
 		}
 	}
@@ -307,12 +238,11 @@ export class ExecutionListV2Service {
 
 	private async findCurrentExecutionsV2(ctx: ExecutionListCtx) {
 		if (!ctx.v2Scopes) return [];
-		if (ctx.v2ExecutionIds && ctx.v2ExecutionIds.length === 0) return [];
 
 		// No total: the current block is never paged, and `count` excludes it.
 		const currentExecutions = await ctx.v2Reader.findMany(
 			{
-				...this.toV2Query(ctx.query, ctx.cursor?.v2, ctx.v2ExecutionIds),
+				...this.toV2Query(ctx.query, ctx.cursor?.v2),
 				status: CURRENT_STATUSES,
 				order: { top: 'running' }, // ensure limit cannot exclude running
 			},
@@ -331,34 +261,6 @@ export class ExecutionListV2Service {
 		const v2Scopes = query.engine === 'v1' ? null : await this.resolveV2Scope(query);
 		const includesV1 = query.engine !== 'v2';
 
-		let v2ExecutionIds: readonly string[] | undefined;
-		let v2AnnotationFilterTruncated = false;
-
-		if (v2Scopes && (query.annotationTags?.length || query.vote)) {
-			const matchedIds = await this.executionAnnotationV2Repository.findExecutionIdsByFilter({
-				workflowIds: v2Scopes,
-				annotationTags: query.annotationTags,
-				vote: query.vote,
-				beforeExecutionId: cursor?.v2?.id,
-				limit: MAX_V2_ANNOTATION_FILTER_IDS + 1,
-			});
-
-			if (matchedIds.length > MAX_V2_ANNOTATION_FILTER_IDS) {
-				v2ExecutionIds = matchedIds.slice(0, MAX_V2_ANNOTATION_FILTER_IDS);
-				v2AnnotationFilterTruncated = true;
-			} else {
-				v2ExecutionIds = matchedIds;
-			}
-		}
-
-		return new ExecutionListCtx(
-			query,
-			this.reader,
-			v2Scopes,
-			includesV1,
-			cursor,
-			v2ExecutionIds,
-			v2AnnotationFilterTruncated,
-		);
+		return new ExecutionListCtx(query, this.reader, v2Scopes, includesV1, cursor);
 	}
 }

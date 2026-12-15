@@ -10,7 +10,6 @@ import { GlobalConfig } from '@n8n/config';
 import type {
 	AnnotationTagMappingRepository,
 	ExecutionAnnotationRepository,
-	ExecutionAnnotationV2Repository,
 	IExecutionBase,
 	IExecutionDb,
 	IExecutionResponse,
@@ -45,6 +44,7 @@ import { ScalingService } from '@/scaling/scaling.service';
 import type { Job } from '@/scaling/scaling.types';
 import type { OwnershipService } from '@/services/ownership.service';
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import type { EngineV2AnnotationService } from '@/executions/engine-v2-annotation.service';
 import type { WaitTracker } from '@/wait-tracker';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { WorkflowRunner } from '@/workflow-runner';
@@ -59,7 +59,6 @@ describe('ExecutionService', () => {
 	const scalingService = mockInstance(ScalingService);
 	const activeExecutions = mock<ActiveExecutions>();
 	const executionAnnotationRepository = mock<ExecutionAnnotationRepository>();
-	const executionAnnotationV2Repository = mock<ExecutionAnnotationV2Repository>();
 	const annotationTagMappingRepository = mock<AnnotationTagMappingRepository>();
 	const executionRepository = mock<ExecutionRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
@@ -78,12 +77,13 @@ describe('ExecutionService', () => {
 	const eligibleModules: ModuleName[] = [];
 	const moduleRegistry = mock<ModuleRegistry>({ eligibleModules });
 
+	const engineV2Annotations = mock<EngineV2AnnotationService>();
+
 	const executionService = new ExecutionService(
 		globalConfig,
 		mock(),
 		activeExecutions,
 		executionAnnotationRepository,
-		executionAnnotationV2Repository,
 		annotationTagMappingRepository,
 		executionRepository,
 		executionPersistence,
@@ -103,6 +103,7 @@ describe('ExecutionService', () => {
 		new WorkflowVersionedSettingsService(moduleRegistry),
 		executionCancelService,
 		mock(),
+		engineV2Annotations,
 	);
 
 	beforeEach(() => {
@@ -288,6 +289,70 @@ describe('ExecutionService', () => {
 		});
 	});
 
+	describe('engine v2 annotations', () => {
+		const tagDate = new Date('2026-01-01T00:00:00.000Z');
+		const tag = { id: 'tag-1', name: 'reviewed', createdAt: tagDate, updatedAt: tagDate };
+
+		it('adds the data plane annotation to a v2 execution read', async () => {
+			const execution = { id: V2_EXECUTION_ID, annotation: { tags: [] } };
+			engineV2ExecutionReader.findOne.mockResolvedValue(execution as unknown as IExecutionResponse);
+			engineV2Annotations.findOne.mockResolvedValue({ vote: 'up', tags: [tag] });
+
+			const result = await executionService.findOneAcrossEngines(V2_EXECUTION_ID, ['wf-1'], {
+				includeData: true,
+			});
+
+			expect(result).toMatchObject({
+				annotation: { vote: 'up', tags: [{ id: 'tag-1', name: 'reviewed' }] },
+			});
+		});
+
+		it('annotates a v2 execution in the data plane, not in the control plane', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(mock<IExecutionBase>());
+			engineV2Annotations.update.mockResolvedValue({ vote: 'down', tags: [] });
+
+			await executionService.annotate(V2_EXECUTION_ID, { vote: 'down' }, ['wf-1']);
+
+			expect(engineV2Annotations.update).toHaveBeenCalledWith(V2_EXECUTION_ID, {
+				vote: 'down',
+				tags: undefined,
+			});
+			expect(executionAnnotationRepository.upsert).not.toHaveBeenCalled();
+		});
+
+		it('does not annotate a v2 execution the user cannot read', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(undefined);
+
+			await expect(
+				executionService.annotate(V2_EXECUTION_ID, { vote: 'up' }, ['wf-1']),
+			).rejects.toThrow(NotFoundError);
+			expect(engineV2Annotations.update).not.toHaveBeenCalled();
+		});
+
+		it('reports a v2 execution that the data plane pruned before the write as not found', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(mock<IExecutionBase>());
+			engineV2Annotations.update.mockResolvedValue(undefined);
+
+			await expect(
+				executionService.annotate(V2_EXECUTION_ID, { vote: 'up' }, ['wf-1']),
+			).rejects.toThrow(NotFoundError);
+		});
+
+		it('reads and replaces the tags of a v2 execution', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(mock<IExecutionBase>());
+			engineV2Annotations.findOne.mockResolvedValue({ vote: null, tags: [tag] });
+			engineV2Annotations.update.mockResolvedValue({ vote: null, tags: [tag] });
+
+			expect(await executionService.getExecutionTags(V2_EXECUTION_ID, ['wf-1'])).toEqual([tag]);
+			expect(
+				await executionService.updateExecutionTags(V2_EXECUTION_ID, ['tag-1'], ['wf-1']),
+			).toEqual([tag]);
+			expect(engineV2Annotations.update).toHaveBeenCalledWith(V2_EXECUTION_ID, {
+				tags: ['tag-1'],
+			});
+		});
+	});
+
 	describe('retry', () => {
 		it('should error on retrying a execution that was aborted before starting', async () => {
 			/**
@@ -323,7 +388,6 @@ describe('ExecutionService', () => {
 				activeExecutions,
 				mock(),
 				mock(),
-				mock(),
 				executionRepository,
 				executionPersistence,
 				mock(),
@@ -341,6 +405,7 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
+				mock(),
 				mock(),
 			);
 
@@ -411,7 +476,6 @@ describe('ExecutionService', () => {
 				activeExecutions,
 				mock(),
 				mock(),
-				mock(),
 				executionRepository,
 				executionPersistence,
 				mock(),
@@ -430,6 +494,7 @@ describe('ExecutionService', () => {
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
 				binaryDataAccessService,
+				mock(),
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');
@@ -2127,141 +2192,6 @@ describe('ExecutionService', () => {
 			await expect(executionService.updateExecutionTags('1', ['tag-1'], ['wf-1'])).rejects.toThrow(
 				dbError,
 			);
-		});
-
-		it('should annotate a v2 execution, pin retention in DP before saving, and return hydrated tags', async () => {
-			engineV2ExecutionReader.findOne.mockResolvedValue(
-				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
-			);
-			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: false });
-			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
-
-			await executionService.annotate(V2_EXECUTION_ID, { vote: 'up', tags: ['tag-1'] }, ['wf-1']);
-
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenCalledWith(V2_EXECUTION_ID, true);
-			expect(executionAnnotationV2Repository.upsertWithTags).toHaveBeenCalledWith(
-				V2_EXECUTION_ID,
-				'wf-1',
-				{ vote: 'up', tags: ['tag-1'] },
-			);
-		});
-
-		it('should reject annotating a v2 execution if DP retention returns false', async () => {
-			engineV2ExecutionReader.findOne.mockResolvedValue(
-				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
-			);
-			engineDataPlane.setExecutionRetention.mockResolvedValue(false);
-
-			await expect(
-				executionService.annotate(V2_EXECUTION_ID, { vote: 'up' }, ['wf-1']),
-			).rejects.toThrow(NotFoundError);
-			expect(executionAnnotationV2Repository.upsertWithTags).not.toHaveBeenCalled();
-		});
-
-		it('should un-retain a v2 execution when clearing all annotation fields', async () => {
-			engineV2ExecutionReader.findOne.mockResolvedValue(
-				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
-			);
-			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
-			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: true });
-			executionAnnotationV2Repository.findWithTags.mockResolvedValue(null);
-
-			await executionService.annotate(V2_EXECUTION_ID, { vote: null, tags: [] }, ['wf-1']);
-
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
-				1,
-				V2_EXECUTION_ID,
-				true,
-			);
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
-				2,
-				V2_EXECUTION_ID,
-				false,
-			);
-		});
-
-		it('should re-assert retention if a concurrent annotation is committed during unretain', async () => {
-			engineV2ExecutionReader.findOne.mockResolvedValue(
-				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
-			);
-			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
-			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: true });
-			executionAnnotationV2Repository.findWithTags
-				.mockResolvedValueOnce(null)
-				.mockResolvedValueOnce({
-					executionId: V2_EXECUTION_ID,
-					workflowId: 'wf-1',
-					vote: 'up',
-					note: null,
-					tags: [],
-				} as never);
-
-			await executionService.annotate(V2_EXECUTION_ID, { vote: null, tags: [] }, ['wf-1']);
-
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
-				1,
-				V2_EXECUTION_ID,
-				true,
-			);
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
-				2,
-				V2_EXECUTION_ID,
-				false,
-			);
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
-				3,
-				V2_EXECUTION_ID,
-				true,
-			);
-		});
-
-		it('should map v2 foreign-key violations on missing tags to NotFoundError', async () => {
-			engineV2ExecutionReader.findOne.mockResolvedValue(
-				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
-			);
-			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
-			executionAnnotationV2Repository.upsertWithTags.mockRejectedValue(
-				new QueryFailedError(
-					'INSERT',
-					[],
-					Object.assign(new Error('FOREIGN KEY constraint failed'), {
-						code: 'SQLITE_CONSTRAINT_FOREIGNKEY',
-					}),
-				),
-			);
-
-			await expect(
-				executionService.updateExecutionTags(V2_EXECUTION_ID, ['missing'], ['wf-1']),
-			).rejects.toThrow('Some tags not found');
-		});
-
-		it('should get and update tags for a v2 execution', async () => {
-			const tagDate = new Date('2026-01-01');
-			engineV2ExecutionReader.findOne.mockResolvedValue(
-				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
-			);
-			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: false });
-			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
-			executionAnnotationV2Repository.findWithTags.mockResolvedValue({
-				executionId: V2_EXECUTION_ID,
-				workflowId: 'wf-1',
-				vote: null,
-				note: null,
-				tags: [{ id: 'tag-1', name: 'v2-tag', createdAt: tagDate, updatedAt: tagDate }],
-			} as never);
-
-			const updated = await executionService.updateExecutionTags(
-				V2_EXECUTION_ID,
-				['tag-1'],
-				['wf-1'],
-			);
-			expect(updated).toEqual([
-				{ id: 'tag-1', name: 'v2-tag', createdAt: tagDate, updatedAt: tagDate },
-			]);
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenCalledWith(V2_EXECUTION_ID, true);
-
-			const fetched = await executionService.getExecutionTags(V2_EXECUTION_ID, ['wf-1']);
-			expect(fetched).toEqual(updated);
 		});
 	});
 });

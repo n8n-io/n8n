@@ -38,6 +38,14 @@ export type {
 	SubExecutionDetail,
 } from './server';
 export type {
+	CountMetadataValuesRequest,
+	CountMetadataValuesResponse,
+	DeleteMetadataValueRequest,
+	DeleteMetadataValueResponse,
+	ReplaceHostMetadataRequest,
+	ReplaceHostMetadataResponse,
+	SearchMetadataRequest,
+	SearchMetadataResponse,
 	FindLatestExecutionRequest,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
@@ -169,6 +177,11 @@ export {
 } from './execution';
 export type {
 	CallerContext,
+	ExecutionMetadataEntry,
+	ExecutionMetadataStore,
+	MetadataCondition,
+	MetadataScope,
+	MetadataValueCount,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
