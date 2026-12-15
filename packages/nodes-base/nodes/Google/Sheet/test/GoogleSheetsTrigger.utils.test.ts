@@ -1,8 +1,6 @@
 import * as XLSX from '@e965/xlsx';
 import type { INode, IPollFunctions } from 'n8n-workflow';
 import { NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
-import type { EventEmitter } from 'node:events';
-import type { WorkerOptions } from 'node:worker_threads';
 import { mock } from 'vitest-mock-extended';
 
 import type { Mock } from 'vitest';
@@ -15,32 +13,6 @@ import {
 	sheetBinaryToArrayOfArraysInWorker,
 } from '../GoogleSheetsTrigger.utils';
 import { apiRequest } from '../v2/transport';
-
-const workerHook = vi.hoisted(() => ({
-	behave: undefined as ((worker: EventEmitter) => void) | undefined,
-	lastOptions: undefined as WorkerOptions | undefined,
-}));
-
-vi.mock('node:worker_threads', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('node:worker_threads')>();
-	const { EventEmitter: Emitter } = await import('node:events');
-	function Worker(...args: ConstructorParameters<typeof actual.Worker>) {
-		const options = args[1];
-		workerHook.lastOptions = options;
-		const behave = workerHook.behave;
-		if (!behave) return new actual.Worker(...args);
-		const transfer = options?.transferList?.filter(
-			(item): item is ArrayBuffer => item instanceof ArrayBuffer,
-		);
-		if (transfer?.length) {
-			structuredClone(options?.workerData, { transfer });
-		}
-		const worker = Object.assign(new Emitter(), { terminate: async () => 0 });
-		setImmediate(() => behave(worker));
-		return worker;
-	}
-	return { ...actual, Worker };
-});
 
 vi.mock('../v2/transport', () => ({
 	apiRequest: {
@@ -57,8 +29,6 @@ vi.mock('@e965/xlsx', () => ({
 
 describe('GoogleSheetsTrigger.utils', () => {
 	afterEach(() => {
-		workerHook.behave = undefined;
-		workerHook.lastOptions = undefined;
 		vi.clearAllMocks();
 	});
 
@@ -356,29 +326,6 @@ describe('GoogleSheetsTrigger.utils', () => {
 			).rejects.toMatchObject({
 				message: 'Timed out while processing previous spreadsheet revision',
 			});
-		});
-
-		it('should pass worker heap limits and map out-of-memory errors to the revision-too-large error with reset guidance', async () => {
-			const revision = Buffer.alloc(2 * 1024 * 1024);
-			workerHook.behave = (worker) => {
-				const oomError = Object.assign(
-					new Error('Worker terminated due to reaching memory limit: JS heap out of memory'),
-					{ code: 'ERR_WORKER_OUT_OF_MEMORY' },
-				);
-				worker.emit('error', oomError);
-				worker.emit('exit', 1);
-			};
-
-			const result = sheetBinaryToArrayOfArraysInWorker(node, revision, 'Sheet1', undefined, 5_000);
-
-			await expect(result).rejects.toBeInstanceOf(NodeOperationError);
-			await expect(result).rejects.toMatchObject({
-				message: 'Previous spreadsheet revision is too large to process',
-				description:
-					'The previous revision export (2 MB) exceeded the memory limit while unpacking. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size, switch to a different sheet for one poll, and switch back to reset the saved revision.',
-			});
-			expect(workerHook.lastOptions?.resourceLimits).toEqual({ maxOldGenerationSizeMb: 512 });
-			expect(revision.byteLength).toBe(0);
 		});
 
 		it('should surface a NodeOperationError when the worker fails to parse corrupt revision data', async () => {

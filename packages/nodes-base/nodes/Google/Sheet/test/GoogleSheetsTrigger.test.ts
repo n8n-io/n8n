@@ -611,9 +611,9 @@ describe('GoogleSheetsTrigger', () => {
 			expect(foreignScope.isDone()).toBe(false);
 		});
 
-		// NODE-6905: Parsing a large previous XLSX revision must not block the main event loop.
+		// Parsing a large previous XLSX revision must not block the main event loop.
 		it('should not block the event loop while diffing a large XLSX revision', async () => {
-			const rowCount = 25_000;
+			const rowCount = 50_000;
 			const columnCount = 20;
 			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
 			const previousRows: Array<Array<string | number>> = [header];
@@ -697,7 +697,7 @@ describe('GoogleSheetsTrigger', () => {
 
 			const maxEventLoopDelayMs = eventLoopDelay.max / 1e6;
 			expect(maxEventLoopDelayMs).toBeLessThan(1000);
-		}, 15_000);
+		}, 20_000);
 
 		it('should reject an oversized revision and preserve the saved revision', async () => {
 			const sheetsScope = nock(baseUrl)

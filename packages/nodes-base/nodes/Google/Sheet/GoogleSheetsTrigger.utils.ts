@@ -4,7 +4,7 @@ import type { IDataObject, INode, IPollFunctions } from 'n8n-workflow';
 import { NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { Worker, type ResourceLimits } from 'node:worker_threads';
+import { Worker } from 'node:worker_threads';
 
 import type { RevisionWorkerData, RevisionWorkerResponse } from './GoogleSheetsTrigger.worker';
 import type { SheetDataRow, SheetRangeData } from './v2/helpers/GoogleSheets.types';
@@ -13,11 +13,10 @@ import { apiRequest } from './v2/transport';
 export { sheetBinaryToArrayOfArrays } from './GoogleSheetsTrigger.xlsx';
 
 export const BINARY_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-export const MAX_REVISION_FILE_SIZE_BYTES = 50 * 1024 * 1024;
-export const DEFAULT_REVISION_PARSE_TIMEOUT_MS = 30_000;
-export const REVISION_WORKER_RESOURCE_LIMITS: ResourceLimits = {
-	maxOldGenerationSizeMb: 512,
-};
+// SheetJS expands compressed XLSX roughly 30-35x in V8 heap; 25 MB keeps
+// parsing safely within a 1 GB default worker heap (2 GB container) while
+// still covering ~100k x 30 sheets (~20-22 MB compressed).
+export const MAX_REVISION_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 
 type DiffData = Array<{
 	rowIndex: number;
@@ -89,29 +88,10 @@ function formatByteSize(bytes: number): string {
 	return `${bytes} bytes`;
 }
 
-const REVISION_TOO_LARGE_MESSAGE = 'Previous spreadsheet revision is too large to process';
-const REVISION_TOO_LARGE_GUIDANCE =
-	'Switch "Trigger On" to "Row Added", or reduce the spreadsheet size, switch to a different sheet for one poll, and switch back to reset the saved revision.';
-
 function revisionTooLargeError(node: INode, byteLength: number, maxFileSizeBytes: number) {
-	return new NodeOperationError(node, REVISION_TOO_LARGE_MESSAGE, {
-		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. ${REVISION_TOO_LARGE_GUIDANCE}`,
+	return new NodeOperationError(node, 'Previous spreadsheet revision is too large to process', {
+		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size, switch to a different sheet for one poll, and switch back to reset the saved revision.`,
 	});
-}
-
-function revisionMemoryLimitError(node: INode, byteLength: number) {
-	return new NodeOperationError(node, REVISION_TOO_LARGE_MESSAGE, {
-		description: `The previous revision export (${formatByteSize(byteLength)}) exceeded the memory limit while unpacking. ${REVISION_TOO_LARGE_GUIDANCE}`,
-	});
-}
-
-function isWorkerOutOfMemoryError(error: unknown): boolean {
-	return (
-		typeof error === 'object' &&
-		error !== null &&
-		'code' in error &&
-		error.code === 'ERR_WORKER_OUT_OF_MEMORY'
-	);
 }
 
 function revisionTimeoutError(node: INode) {
@@ -144,12 +124,11 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	data: Buffer,
 	sheetName: string,
 	range: string | undefined,
-	budgetMs: number = DEFAULT_REVISION_PARSE_TIMEOUT_MS,
+	budgetMs: number,
 	maxFileSizeBytes: number = MAX_REVISION_FILE_SIZE_BYTES,
 ): Promise<string[][] | undefined> {
-	const revisionByteLength = data.byteLength;
-	if (revisionByteLength > maxFileSizeBytes) {
-		throw revisionTooLargeError(node, revisionByteLength, maxFileSizeBytes);
+	if (data.byteLength > maxFileSizeBytes) {
+		throw revisionTooLargeError(node, data.byteLength, maxFileSizeBytes);
 	}
 
 	if (budgetMs <= 0) {
@@ -165,7 +144,6 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 			range,
 		} satisfies RevisionWorkerData,
 		transferList: [revisionBuffer],
-		resourceLimits: REVISION_WORKER_RESOURCE_LIMITS,
 	});
 	let timer: NodeJS.Timeout | undefined;
 	let settled = false;
@@ -198,10 +176,6 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 				);
 			});
 			worker.once('error', (error) => {
-				if (isWorkerOutOfMemoryError(error)) {
-					finishReject(revisionMemoryLimitError(node, revisionByteLength));
-					return;
-				}
 				finishReject(new NodeOperationError(node, error));
 			});
 			worker.once('exit', (code) => {

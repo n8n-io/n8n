@@ -23,7 +23,7 @@ import { sheetsSearch, spreadSheetsSearch } from './v2/methods/listSearch';
 import { getSheetHeaderRowAndSkipEmpty } from './v2/methods/loadOptions';
 import { apiRequest } from './v2/transport';
 
-// Guard against overlapping legacy cron polls for the same trigger node while
+// Guard against overlapping polls for the same trigger node while
 // an earlier tick is still downloading or parsing a revision.
 const inFlightPolls = new Set<string>();
 
@@ -444,7 +444,7 @@ export class GoogleSheetsTrigger implements INodeType {
 				mode: ResourceLocator;
 			};
 
-			// Claim before any async work or cursor read so overlapping legacy ticks
+			// Claim before any async work or cursor read so overlapping polls
 			// cannot read the same saved revision and emit duplicate changes.
 			if (this.getMode() !== 'manual' && event !== 'rowAdded') {
 				const pollKey = getInFlightPollKey(this, documentId, sheetWithinDocument);
