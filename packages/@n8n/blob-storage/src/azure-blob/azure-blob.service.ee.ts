@@ -155,7 +155,9 @@ export class AzureBlobService {
 						abortSignal,
 						onProgress,
 					});
-					return await streamToBuffer(this.toReadable(response.readableStreamBody));
+					// The stall guard bounds idle time here, so turn off the body read timeout.
+					// A shorter body read timeout would fail the read without the retry.
+					return await streamToBuffer(this.toReadable(response.readableStreamBody), 0);
 				},
 			);
 		} catch (e) {

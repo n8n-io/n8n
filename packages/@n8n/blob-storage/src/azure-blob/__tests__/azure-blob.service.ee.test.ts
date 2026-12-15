@@ -1,4 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
+import { HttpRequestConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { Readable } from 'node:stream';
 import { mock } from 'vitest-mock-extended';
 
@@ -332,6 +334,38 @@ describe('AzureBlobService', () => {
 				await vi.advanceTimersByTimeAsync(1);
 				expect((await result).toString()).toBe('hello');
 				expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(2);
+			});
+
+			it('should retry a stalled body when the HTTP body read timeout is shorter', async () => {
+				Container.set(
+					HttpRequestConfig,
+					Object.assign(new HttpRequestConfig(), { responseBodyReadTimeout: 5_000 }),
+				);
+				try {
+					mockBlockBlobClient.download
+						.mockImplementationOnce(
+							async (_offset: number, _count: undefined, { abortSignal }: Options) => {
+								const body = new Readable({ read() {} });
+								abortSignal.addEventListener('abort', () =>
+									body.destroy(new Error('The operation was aborted.')),
+								);
+								return { readableStreamBody: body };
+							},
+						)
+						.mockResolvedValueOnce(downloadResponse('hello'));
+
+					const result = service.get('blob-name', { mode: 'buffer' });
+					const settled = result.then(
+						(value) => value.toString(),
+						(error: Error) => error,
+					);
+					await vi.advanceTimersByTimeAsync(10_000);
+
+					expect(await settled).toBe('hello');
+					expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(2);
+				} finally {
+					Container.set(HttpRequestConfig, new HttpRequestConfig());
+				}
 			});
 		});
 	});
