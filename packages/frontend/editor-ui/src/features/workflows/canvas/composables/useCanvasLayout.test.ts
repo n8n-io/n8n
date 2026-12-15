@@ -1,4 +1,4 @@
-import { useVueFlow, useVueFlowStore, type InternalNode } from '@xyflow/vue';
+import { Position, useVueFlow, useVueFlowStore, type InternalNode } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { computed, shallowRef } from 'vue';
 import {
@@ -267,6 +267,37 @@ describe('useCanvasLayout', () => {
 		const result = layout('all');
 		expect(result).toMatchSnapshot();
 		expect(matchesGrid(result)).toBe(true);
+	});
+
+	test('should order branches by the position of their target handle, not of their target node', () => {
+		const targetHandle = (nodeId: string, y: number) => ({
+			id: 'inputs/main/0',
+			nodeId,
+			type: 'target' as const,
+			position: Position.Left,
+			x: 0,
+			y,
+			width: 16,
+			height: 16,
+		});
+		const low = createCanvasGraphNode({ id: 'low', position: { x: 400, y: 0 } });
+		const high = createCanvasGraphNode({ id: 'high', position: { x: 400, y: 16 } });
+		// The node `low` is above the node `high`, but its handle is below the handle of `high`
+		low.internals.handleBounds = { source: null, target: [targetHandle('low', 200)] };
+		high.internals.handleBounds = { source: null, target: [targetHandle('high', 0)] };
+		const nodes = [createCanvasGraphNode({ id: 'source', position: { x: 0, y: 0 } }), low, high];
+
+		const { layout } = createTestSetup(nodes, [
+			['source', 'low'],
+			['source', 'high'],
+		]);
+		const result = layout('all');
+
+		const lowNode = result.nodes.find(({ id }) => id === 'low');
+		const highNode = result.nodes.find(({ id }) => id === 'high');
+		assert(lowNode);
+		assert(highNode);
+		expect(highNode.y).toBeLessThan(lowNode.y);
 	});
 
 	test.each([

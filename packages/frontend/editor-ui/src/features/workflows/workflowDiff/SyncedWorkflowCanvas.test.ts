@@ -132,6 +132,34 @@ describe('SyncedWorkflowCanvas', () => {
 		});
 	});
 
+	it('should fit a measured selected node with the space that the padding ratio of Vue Flow 1 gave', async () => {
+		vueFlowMocks.getNode.mockReturnValue({ id: 'node-1' });
+		vueFlowMocks.getInternalNode.mockReturnValue({
+			id: 'node-1',
+			measured: { width: 200, height: 100 },
+		});
+		render(SyncedWorkflowCanvas, {
+			props: {
+				id: 'test-canvas',
+				nodes: [],
+				connections: [],
+				renderData: createEmptyCanvasRenderData(),
+			},
+		});
+
+		vueFlowMocks.selectedDetailId!.value = 'node-1';
+		await nextTick();
+
+		// The ratio is 5 times the height divided by the longer side: 500 / 200. Vue Flow 2 reads a
+		// number as pixels, so the padding is the percentage of the pane that the ratio gave.
+		const ratio = 2.5;
+		expect(vueFlowMocks.fitView).toHaveBeenCalledWith({
+			nodes: [{ id: 'node-1' }],
+			padding: `${(ratio / (2 * (1 + ratio))) * 100}%`,
+			duration: 500,
+		});
+	});
+
 	describe('applyLayout prop', () => {
 		it('should trigger tidyUp event after nodes are initialized when applyLayout is true', () => {
 			render(SyncedWorkflowCanvas, {
@@ -229,6 +257,29 @@ describe('SyncedWorkflowCanvas', () => {
 			expect(updateNodeSpy).toHaveBeenCalledTimes(2);
 			expect(updateNodeSpy).toHaveBeenCalledWith('node-1', { position: { x: 0, y: 0 } });
 			expect(updateNodeSpy).toHaveBeenCalledWith('node-2', { position: { x: 200, y: 100 } });
+		});
+
+		it('should fit the view after tidy-up with the space that the padding ratio 1 of Vue Flow 1 gave', () => {
+			vi.useFakeTimers();
+			render(SyncedWorkflowCanvas, {
+				props: {
+					id: 'test-canvas',
+					nodes: [],
+					connections: [],
+					applyLayout: true,
+					renderData: createEmptyCanvasRenderData(),
+				},
+			});
+
+			capturedTidyUpHandler?.({
+				result: { boundingBox: { x: 0, y: 0, width: 0, height: 0 }, nodes: [] },
+				source: 'import-workflow-data',
+				target: 'all',
+			});
+			vi.runAllTimers();
+			vi.useRealTimers();
+
+			expect(vueFlowMocks.fitView).toHaveBeenCalledWith({ padding: '25%' });
 		});
 	});
 });

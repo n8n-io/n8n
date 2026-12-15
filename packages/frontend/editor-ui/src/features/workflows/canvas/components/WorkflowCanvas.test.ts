@@ -140,6 +140,7 @@ describe('WorkflowCanvas', () => {
 		expect(
 			container.querySelector('[data-id="[1/outputs/main/0][2/inputs/main/0]"]'),
 		).toBeInTheDocument();
+		expect(container.querySelector('[data-test-id="edge"]')).toBeInTheDocument();
 	});
 
 	it('should render workflow node groups from the workflow document store collapsed by default', async () => {
