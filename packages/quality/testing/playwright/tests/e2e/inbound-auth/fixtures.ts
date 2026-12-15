@@ -273,7 +273,7 @@ function expectSourceNotAccepted(response: APIResponse): void {
 }
 
 /** A 403 for a resolved user who cannot execute the workflow. */
-function expectInsufficientScope(response: APIResponse): void {
+export function expectInsufficientScope(response: APIResponse): void {
 	expect(response.status()).toBe(403);
 	expect(response.headers()['www-authenticate']).toContain('error="insufficient_scope"');
 }
@@ -315,30 +315,34 @@ async function publish(
 export async function publishWebhookTrigger(
 	api: ApiHelpers,
 	sourceId: string,
+	projectId?: string,
 ): Promise<PublishedTrigger> {
-	const workflow = await api.workflows.createWorkflowFromDefinition({
-		name: 'Inbound auth webhook',
-		nodes: [
-			{
-				id: nanoid(),
-				name: 'Webhook',
-				type: 'n8n-nodes-base.webhook',
-				// 2.1 is the last version whose n8nOAuth2 mode takes only a bearer token.
-				typeVersion: 2.1,
-				position: [0, 0],
-				parameters: {
-					httpMethod: 'POST',
-					// Replaced with a unique path by createWorkflowFromDefinition
-					path: 'inbound-auth',
-					authentication: 'n8nOAuth2',
-					requireExecuteAccess: true,
-					trustedSource: sourceId,
-					options: {},
+	const workflow = await api.workflows.createWorkflowFromDefinition(
+		{
+			name: 'Inbound auth webhook',
+			nodes: [
+				{
+					id: nanoid(),
+					name: 'Webhook',
+					type: 'n8n-nodes-base.webhook',
+					// 2.1 is the last version whose n8nOAuth2 mode takes only a bearer token.
+					typeVersion: 2.1,
+					position: [0, 0],
+					parameters: {
+						httpMethod: 'POST',
+						// Replaced with a unique path by createWorkflowFromDefinition
+						path: 'inbound-auth',
+						authentication: 'n8nOAuth2',
+						requireExecuteAccess: true,
+						trustedSource: sourceId,
+						options: {},
+					},
 				},
-			},
-		],
-		connections: {},
-	});
+			],
+			connections: {},
+		},
+		{ projectId },
+	);
 	return await publish(api, workflow, `/webhook/${workflow.webhookPath}`, '?method=POST');
 }
 
@@ -346,10 +350,12 @@ export async function publishWebhookTrigger(
 export async function publishMcpTrigger(
 	api: ApiHelpers,
 	sourceId: string,
+	projectId?: string,
 ): Promise<PublishedTrigger> {
 	const workflow = await api.workflows.importWorkflowFromFile(
 		'mcp-trigger/mcp-trigger-basic.json',
 		{
+			projectId,
 			transform: (definition) => {
 				const trigger = definition.nodes?.find((node) => node.name === 'MCP Server Trigger');
 				Object.assign(trigger!.parameters, {
