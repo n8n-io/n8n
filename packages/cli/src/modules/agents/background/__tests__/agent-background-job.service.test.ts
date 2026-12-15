@@ -1229,7 +1229,11 @@ describe('open suspension', () => {
 	/** A job of a system agent, or of a project agent, whose run waits on one call with this payload. */
 	function waitFor(
 		suspendPayload: unknown,
-		{ systemAgent = true, toolName = 'browser_click' } = {},
+		{
+			systemAgent = true,
+			toolName = 'browser_click',
+			input = {},
+		}: { systemAgent?: boolean; toolName?: string; input?: unknown } = {},
 	) {
 		const context = setup();
 		context.systemAgents.has.calledWith('agent-1').mockReturnValue(systemAgent);
@@ -1245,6 +1249,7 @@ describe('open suspension', () => {
 						runId: 'child-run',
 						toolCallId: 'call',
 						toolName,
+						input,
 						suspendPayload,
 					},
 				},
@@ -1362,8 +1367,25 @@ describe('open suspension', () => {
 			'browser_click',
 			false,
 		],
-	] as const)('%s', async (_, status, payload, toolName, fails) => {
-		const { service, jobRepository } = waitFor(payload, { toolName });
+		// A tool from the tool catalog suspends under `call_tool`, with its own name in the input.
+		[
+			'fails a job that waits for a user action of an ended tool from the tool catalog',
+			'suspended',
+			userActionPayload,
+			'call_tool',
+			true,
+			{ tool: 'browser_request_user_action', arguments: { reason: 'Sign in' } },
+		],
+		[
+			'keeps a job that waits for a user action of another tool from the tool catalog',
+			'suspended',
+			userActionPayload,
+			'call_tool',
+			false,
+			{ tool: 'send_email', arguments: {} },
+		],
+	] as const)('%s', async (_, status, payload, toolName, fails, input: unknown = {}) => {
+		const { service, jobRepository } = waitFor(payload, { toolName, input });
 		const job = makeJob({ status, timeoutAt: new Date(1000) });
 		jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
 		jobRepository.findById.mockResolvedValue(job);
