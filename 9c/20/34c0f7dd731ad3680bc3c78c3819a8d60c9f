@@ -1,0 +1,25 @@
+packages/nodes-base/nodes/Microsoft/Outlook/v2/actions/event/update.operation.ts
+  s_52196ed69fe970::t_3075c29ec37f70 220,250-256
+  s_52196ed69fe970::t_f343b0695dfaf1 2,7,56-57,228-229,238-240,242-248,259
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/node/event/allDay.test.ts
+  s_52196ed69fe970::t_d425ee3d3bd0fe 20,142-151
+  s_52196ed69fe970::t_60ee9441d1daee 1-19,21-141,152
+packages/nodes-base/nodes/Microsoft/Outlook/v2/actions/event/create.operation.ts
+  s_52196ed69fe970::t_f343b0695dfaf1 9,34-35,245-246,261-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c2034c0f7dd731ad3680bc3c78c3819a8d60c9f",
+  "prompts": {},
+  "sessions": {
+    "s_52196ed69fe970": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed318e88-11b9-422f-a500-b894b28b36eb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

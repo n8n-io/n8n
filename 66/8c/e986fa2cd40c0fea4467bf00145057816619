@@ -1,0 +1,60 @@
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_29efda91605374::t_5d2c03a25054a7 6413-6415,6418-6427
+packages/@n8n/instance-ai/src/tools/orchestration/verification/analyze-result.ts
+  s_29efda91605374::t_1bb3526a165c61 35-39,43-45,49,51-53
+  s_31a86019c1f08b::t_9ba74b8cbf0d1a 57-60,660
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_29efda91605374::t_1bb3526a165c61 2997-2998,3003,3015
+packages/@n8n/instance-ai/src/types.ts
+  s_29efda91605374::t_1bb3526a165c61 238-241
+  s_29efda91605374::t_8de917561d6148 237,2700-2703,2708
+packages/@n8n/instance-ai/src/tools/__tests__/workflows.tool.test.ts
+  s_29efda91605374::t_31119987c2f9db 2287
+packages/@n8n/instance-ai/src/tools/orchestration/verification/__tests__/record-live-run.test.ts
+  s_29efda91605374::t_eb602389c4631e 72-77,81-91,143-144,189,196-199,204,210-211,215-294,296
+  s_29efda91605374::t_5e85a8b3557c9d 295
+  s_31a86019c1f08b::t_fa52d274deb697 3-6
+packages/@n8n/instance-ai/src/tools/orchestration/verification/record-live-run.ts
+  s_29efda91605374::t_bb2f44e84238a6 25-26,44,69-70
+  s_29efda91605374::t_8de917561d6148 15-18,65-66,71-74,76-90,92-95,101,123
+packages/@n8n/instance-ai/src/tools/orchestration/verification/__tests__/claim.test.ts
+  s_29efda91605374::t_31119987c2f9db 1-5,58-70
+  s_29efda91605374::t_3e1c8e5de36e08 71-73
+  s_31a86019c1f08b::t_2cb35353515c64 74-75,77-80
+packages/@n8n/instance-ai/src/tools/orchestration/verification/scripted-gate-run.ts
+  s_29efda91605374::t_1bb3526a165c61 190
+packages/@n8n/instance-ai/src/tools/orchestration/verification/__tests__/analyze-result.test.ts
+  s_29efda91605374::t_31119987c2f9db 6,348-351,353,360
+packages/@n8n/instance-ai/src/tools/orchestration/verification/claim.ts
+  s_29efda91605374::t_1bb3526a165c61 9,54-55,58,81
+packages/@n8n/instance-ai/src/workflow-loop/__tests__/workflow-task-service.test.ts
+  s_29efda91605374::t_31119987c2f9db 115-131
+packages/@n8n/instance-ai/src/workflow-loop/workflow-task-service.ts
+  s_29efda91605374::t_8de917561d6148 166,170
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-environment.factory.ts
+  s_29efda91605374::t_8de917561d6148 757,762
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "668ce986fa2cd40c0fea4467bf00145057816619",
+  "prompts": {},
+  "sessions": {
+    "s_29efda91605374": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d3f63deb-2445-49b2-a29e-861db5c1ff95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    },
+    "s_31a86019c1f08b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bb41ae0b-07ef-4349-aeac-eb559fea6b94",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
