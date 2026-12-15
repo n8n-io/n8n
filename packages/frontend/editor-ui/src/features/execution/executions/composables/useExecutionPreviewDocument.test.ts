@@ -335,6 +335,7 @@ describe('useExecutionPreviewDocument', () => {
 
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
+				preview.showExecutionErrorToast();
 
 				expect(showMessage).toHaveBeenCalledTimes(1);
 				expect(isNudgeShownAfterDelay()).toBe(false);
@@ -343,6 +344,7 @@ describe('useExecutionPreviewDocument', () => {
 			it('is withdrawn when the self-healing result loads after the toast', async () => {
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
+				preview.showExecutionErrorToast();
 				expect(isNudgeShownAfterDelay()).toBe(true);
 
 				await loadFixReadyStatus(EXECUTION_ID);
@@ -354,6 +356,7 @@ describe('useExecutionPreviewDocument', () => {
 				await loadFixReadyStatus(EXECUTION_ID);
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
+				preview.showExecutionErrorToast();
 
 				useWorkflowErrorNudge().triggerOnWorkflowError('execution-2', WORKFLOW_ID);
 				expect(isNudgeShownAfterDelay()).toBe(true);

@@ -77,6 +77,11 @@ const fixStatus = computed(() =>
 	props.execution ? getExecutionStatus(props.execution.id) : undefined,
 );
 
+async function onFixWithAssistant() {
+	if (!props.execution) return;
+	await fixWithAssistant(props.execution);
+}
+
 async function onViewFix() {
 	if (!props.execution) return;
 	await openInboxFix({
@@ -212,7 +217,7 @@ async function onVote(vote: AnnotationVote | null) {
 					icon="n8n-assistant"
 					data-test-id="execution-preview-fix-with-assistant-button"
 					data-attr="execution-preview-fix-with-assistant-button"
-					@click="fixWithAssistant(execution)"
+					@click="onFixWithAssistant"
 				>
 					{{ locale.baseText('executionsList.fixWithAssistant') }}
 				</N8nButton>
