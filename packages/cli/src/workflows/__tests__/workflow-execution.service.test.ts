@@ -762,24 +762,27 @@ describe('WorkflowExecutionService', () => {
 			);
 		});
 
-		test('rejects with the cause and inserts nothing when admission is blocked', async () => {
-			const cause = new Error('over the limit');
-			workflowRunner.prepareNewExecution.mockRejectedValue(new PreExecuteBlockedError(cause));
+		test.each([
+			{
+				case: 'admission is blocked',
+				failure: new Error('over the limit'),
+				arrange: (failure: Error) =>
+					workflowRunner.prepareNewExecution.mockRejectedValue(new PreExecuteBlockedError(failure)),
+			},
+			{
+				case: 'the execution context cannot be established',
+				failure: new Error('context failed') as ExecutionError,
+				arrange: (failure: Error) =>
+					workflowRunner.establishContextForPersistence.mockResolvedValue(
+						failure as ExecutionError,
+					),
+			},
+		])('rejects with the cause and inserts nothing when $case', async ({ failure, arrange }) => {
+			arrange(failure);
 
-			await expect(runFencedWorkflow()).rejects.toBe(cause);
+			await expect(runFencedWorkflow()).rejects.toBe(failure);
 
-			expect(responsePromise.reject).toHaveBeenCalledWith(cause);
-			expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
-			expect(workflowRunner.run).not.toHaveBeenCalled();
-		});
-
-		test('rejects and inserts nothing when the execution context cannot be established', async () => {
-			const contextError = new Error('context failed') as ExecutionError;
-			workflowRunner.establishContextForPersistence.mockResolvedValue(contextError);
-
-			await expect(runFencedWorkflow()).rejects.toBe(contextError);
-
-			expect(responsePromise.reject).toHaveBeenCalledWith(contextError);
+			expect(responsePromise.reject).toHaveBeenCalledWith(failure);
 			expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
 			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
