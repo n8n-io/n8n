@@ -334,6 +334,7 @@ export class WorkflowExecutionService {
 	/**
 	 * Starts an execution for a leased trigger, committing its row in the same transaction
 	 * that checks the lease. A trigger that no longer holds its lease starts nothing and is refused.
+	 * Engine v2 starts skip the lease check.
 	 */
 	async runFencedWorkflow(
 		fence: LeaseFence<OperationContext>,
