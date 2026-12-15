@@ -1211,6 +1211,39 @@ describe('KafkaTriggerV2 Node', () => {
 			expect(emit.mock.calls[0][3]).toMatchObject({ key: dedupKey });
 		});
 
+		it('emits the default window and success status on resolve on success', async () => {
+			const { emit } = await startDeduplicating();
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliver(consumer);
+			await settle(emit, 0, mock<IRun>({ status: 'success' }));
+			await delivered;
+
+			expect(emit.mock.calls[0][3]).toStrictEqual({
+				key: dedupKey,
+				windowSeconds: DEFAULT_EXECUTION_TIMEOUT_SECONDS,
+				acceptedStatuses: ['success'],
+			});
+		});
+
+		it('emits the selected statuses on resolve on status', async () => {
+			const { emit } = await startDeduplicating({
+				resolveOffset: 'onStatus',
+				allowedStatuses: ['success', 'canceled'],
+			});
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliver(consumer);
+			await settle(emit, 0, mock<IRun>({ status: 'success' }));
+			await delivered;
+
+			expect(emit.mock.calls[0][3]).toStrictEqual({
+				key: dedupKey,
+				windowSeconds: DEFAULT_EXECUTION_TIMEOUT_SECONDS,
+				acceptedStatuses: ['success', 'canceled'],
+			});
+		});
+
 		it('emits no deduplication argument on version 2', async () => {
 			const { emit } = await startDeduplicating({}, 2);
 			const consumer = await lastFakeConsumer();

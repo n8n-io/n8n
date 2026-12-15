@@ -411,11 +411,12 @@ describe('createDataEmitter', () => {
 
 		describe('a duplicate of a run in progress', () => {
 			it('holds back after the retry delay and logs at debug only', async () => {
-				const { pending, deferred } = await emitWithKey(deduplicating());
+				const controller = new AbortController();
+				const { pending, deferred } = await emitWithKey(deduplicating(), controller.signal);
 				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
 
 				expect(await pending).toStrictEqual({ mayAdvance: false });
-				expect(mockedSleep).toHaveBeenCalledWith(10_000, expect.any(AbortSignal));
+				expect(mockedSleep).toHaveBeenCalledWith(10_000, controller.signal);
 				expect(logger.debug).toHaveBeenCalled();
 				expect(logger.error).not.toHaveBeenCalled();
 				expect(logger.warn).not.toHaveBeenCalled();
@@ -430,6 +431,7 @@ describe('createDataEmitter', () => {
 				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
 
 				expect(await pending).toStrictEqual({ mayAdvance: false });
+				expect(mockedSleep).toHaveBeenCalledWith(10_000, controller.signal);
 			});
 		});
 	});

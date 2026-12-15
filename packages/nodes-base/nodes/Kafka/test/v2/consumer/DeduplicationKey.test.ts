@@ -33,6 +33,12 @@ describe('buildDeduplicationKey', () => {
 		expect(key).toBe('t1:wf1:node-1:kafka:g%3A1:a%2Fb%20c%25:3:42:1700000000000');
 	});
 
+	it('encodes reserved characters in the workflow and node ids', () => {
+		expect(buildDeduplicationKey({ ...scope, workflowId: 'w:1/x', nodeId: 'n:2/y' }, message)).toBe(
+			't1:w%3A1%2Fx:n%3A2%2Fy:kafka:orders-group:orders:3:42:1700000000000',
+		);
+	});
+
 	it('encodes non-ascii characters', () => {
 		expect(buildDeduplicationKey(scope, { ...message, topic: 'tö' })).toBe(
 			't1:wf1:node-1:kafka:orders-group:t%C3%B6:3:42:1700000000000',
