@@ -1,15 +1,17 @@
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import { ExecutionRepository, WorkflowPublishHistoryRepository } from '@n8n/db';
+import { WorkflowPublishHistoryRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { In } from '@n8n/typeorm';
+
+import {
+	ModelUsageRepository,
+	type WorkflowVersion,
+} from './database/repositories/model-usage.repository';
 
 /** How long a loaded answer is used before it is loaded again. */
 const CACHE_TTL_MS = 10 * Time.minutes.toMilliseconds;
 
 type Cached<T> = { value: T; expiresAt: number };
-
-type WorkflowVersion = { workflowId: string; versionId: string };
 
 function dropExpired(cache: Map<string, Cached<unknown>>, now: number) {
 	for (const [key, entry] of cache) {
@@ -31,11 +33,14 @@ export class ExecutionPublishers {
 	/** The version that each execution runs, `undefined` when the execution has none. */
 	private readonly versions = new Map<string, Cached<WorkflowVersion | undefined>>();
 
-	/** The publisher of each version, keyed by `workflowId:versionId`. */
-	private readonly publishers = new Map<string, Cached<string | undefined>>();
+	/**
+	 * The publisher of each version, keyed by `workflowId:versionId`. A version without an
+	 * activation is not kept: its activation can be written after its first runs start.
+	 */
+	private readonly publishers = new Map<string, Cached<string>>();
 
 	constructor(
-		private readonly executionRepository: ExecutionRepository,
+		private readonly repository: ModelUsageRepository,
 		private readonly publishHistoryRepository: WorkflowPublishHistoryRepository,
 		private readonly logger: Logger,
 	) {
@@ -71,23 +76,12 @@ export class ExecutionPublishers {
 		const missing = [...executionIds].filter((id) => !this.versions.has(id));
 		if (missing.length === 0) return;
 
-		// Execution IDs are numbers in the database: another value would fail the whole query.
-		const numericIds = missing.filter((id) => /^\d+$/.test(id));
-		const executions =
-			numericIds.length > 0
-				? await this.executionRepository.find({
-						select: ['id', 'workflowId', 'workflowVersionId'],
-						where: { id: In(numericIds) },
-					})
-				: [];
-		const found = new Map(executions.map((execution) => [execution.id, execution]));
-
+		const found = await this.repository.findWorkflowVersions(missing, {});
 		for (const executionId of missing) {
-			const execution = found.get(executionId);
-			const version = execution?.workflowVersionId
-				? { workflowId: execution.workflowId, versionId: execution.workflowVersionId }
-				: undefined;
-			this.versions.set(executionId, { value: version, expiresAt: now + CACHE_TTL_MS });
+			this.versions.set(executionId, {
+				value: found.get(executionId),
+				expiresAt: now + CACHE_TTL_MS,
+			});
 		}
 	}
 
@@ -102,10 +96,12 @@ export class ExecutionPublishers {
 				version.versionId,
 				'activated',
 			);
-			this.publishers.set(keyOf(version), {
-				value: activation?.userId ?? undefined,
-				expiresAt: now + CACHE_TTL_MS,
-			});
+			if (activation?.userId) {
+				this.publishers.set(keyOf(version), {
+					value: activation.userId,
+					expiresAt: now + CACHE_TTL_MS,
+				});
+			}
 		}
 	}
 }

@@ -3,9 +3,9 @@ import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import { OnLifecycleEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { QueryFailedError } from '@n8n/typeorm';
 
 import {
+	isRefusedRow,
 	ModelUsageRepository,
 	type NewModelUsageRow,
 } from './database/repositories/model-usage.repository';
@@ -77,22 +77,6 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		// Pricing is a later step: until then, every call is stored without a price.
 		estimatedCostUsd: null,
 	};
-}
-
-/**
- * Whether the database refuses a row for good, such as a value too long for its column. Writing
- * it again fails again, so the row is dropped instead.
- */
-function isRefusedRow(error: unknown) {
-	if (!(error instanceof QueryFailedError)) return false;
-	const driverError: unknown = error.driverError;
-	if (typeof driverError !== 'object' || driverError === null || !('code' in driverError)) {
-		return false;
-	}
-	const { code } = driverError;
-	if (typeof code !== 'string') return false;
-	// Postgres: data exceptions (class 22) and constraint violations (class 23). SQLite: constraints.
-	return code.startsWith('22') || code.startsWith('23') || code.startsWith('SQLITE_CONSTRAINT');
 }
 
 /**

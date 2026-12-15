@@ -1,4 +1,5 @@
-import { testDb, testModules } from '@n8n/backend-test-utils';
+import { createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
+import { ExecutionRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -145,5 +146,47 @@ describe('ModelUsageRepository', () => {
 		await repository.insertIgnoringDuplicates([], {});
 
 		expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(0);
+	});
+
+	describe('findWorkflowVersions', () => {
+		const createExecution = async (workflowId: string, workflowVersionId: string | null) =>
+			await Container.get(ExecutionRepository).save({
+				finished: true,
+				mode: 'trigger',
+				status: 'success',
+				createdAt: new Date(),
+				startedAt: new Date(),
+				workflowId,
+				workflowVersionId,
+			});
+
+		it('gives the version of each execution, also of a deleted one', async () => {
+			const workflow = await createWorkflow();
+			const kept = await createExecution(workflow.id, 'version-1');
+			const deleted = await createExecution(workflow.id, 'version-2');
+			const withoutVersion = await createExecution(workflow.id, null);
+			await Container.get(ExecutionRepository).softDelete(deleted.id);
+
+			const versions = await repository.findWorkflowVersions(
+				[kept.id, deleted.id, withoutVersion.id, '999999'],
+				{},
+			);
+
+			expect(versions).toEqual(
+				new Map([
+					[kept.id, { workflowId: workflow.id, versionId: 'version-1' }],
+					[deleted.id, { workflowId: workflow.id, versionId: 'version-2' }],
+				]),
+			);
+		});
+
+		it('leaves out an execution ID that is not a number, without failing the query', async () => {
+			const workflow = await createWorkflow();
+			const execution = await createExecution(workflow.id, 'version-1');
+
+			const versions = await repository.findWorkflowVersions([execution.id, 'exec-1'], {});
+
+			expect([...versions.keys()]).toEqual([execution.id]);
+		});
 	});
 });

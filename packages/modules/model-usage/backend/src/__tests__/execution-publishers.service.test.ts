@@ -1,7 +1,8 @@
 import type { Logger } from '@n8n/backend-common';
-import type { ExecutionRepository, WorkflowPublishHistoryRepository } from '@n8n/db';
+import type { WorkflowPublishHistoryRepository } from '@n8n/db';
 import type { Mock } from 'vitest';
 
+import type { ModelUsageRepository } from '../database/repositories/model-usage.repository';
 import { ExecutionPublishers } from '../execution-publishers.service';
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
@@ -15,10 +16,10 @@ const executions = [
 ];
 
 /** The activations: version `v2` of `wf-1` has none. */
-const publishers: Record<string, string> = { 'wf-1:v1': 'publisher-of-v1' };
+let publishers: Record<string, string>;
 
 describe('ExecutionPublishers', () => {
-	let executionRepository: { find: Mock };
+	let repository: { findWorkflowVersions: Mock };
 	let publishHistoryRepository: { findLatestEvent: Mock };
 	let executionPublishers: ExecutionPublishers;
 	const logger = { warn: vi.fn(), scoped: vi.fn() };
@@ -27,9 +28,18 @@ describe('ExecutionPublishers', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		logger.warn.mockClear();
-		executionRepository = {
-			find: vi.fn(async ({ where }: { where: { id: { value: string[] } } }) =>
-				executions.filter((execution) => where.id.value.includes(execution.id)),
+		publishers = { 'wf-1:v1': 'publisher-of-v1' };
+		repository = {
+			findWorkflowVersions: vi.fn(
+				async (executionIds: string[]) =>
+					new Map(
+						executions
+							.filter(({ id, workflowVersionId }) => executionIds.includes(id) && workflowVersionId)
+							.map(({ id, workflowId, workflowVersionId }) => [
+								id,
+								{ workflowId, versionId: workflowVersionId },
+							]),
+					),
 			),
 		};
 		publishHistoryRepository = {
@@ -39,7 +49,7 @@ describe('ExecutionPublishers', () => {
 			}),
 		};
 		executionPublishers = new ExecutionPublishers(
-			executionRepository as unknown as ExecutionRepository,
+			repository as unknown as ModelUsageRepository,
 			publishHistoryRepository as unknown as WorkflowPublishHistoryRepository,
 			logger as unknown as Logger,
 		);
@@ -69,35 +79,37 @@ describe('ExecutionPublishers', () => {
 	it('loads the executions in one query and each version once', async () => {
 		await executionPublishers.publishersOf(new Set(['1', '2', '3']));
 
-		expect(executionRepository.find).toHaveBeenCalledTimes(1);
+		expect(repository.findWorkflowVersions).toHaveBeenCalledTimes(1);
 		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(2);
 	});
 
-	it('does not query the database for an execution ID that is not a number', async () => {
-		const result = await executionPublishers.publishersOf(new Set(['exec-1']));
-
-		expect(result).toEqual(new Map());
-		expect(executionRepository.find).not.toHaveBeenCalled();
-	});
-
-	it('loads each execution and version once in ten minutes, also when it has no publisher', async () => {
-		await executionPublishers.publishersOf(new Set(['1', '3']));
+	it('loads each execution and each found publisher once in ten minutes', async () => {
+		await executionPublishers.publishersOf(new Set(['1', '4']));
 		vi.advanceTimersByTime(TEN_MINUTES_MS - 1);
-		await executionPublishers.publishersOf(new Set(['1', '3']));
+		await executionPublishers.publishersOf(new Set(['1', '4']));
 
-		expect(executionRepository.find).toHaveBeenCalledTimes(1);
-		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(2);
+		expect(repository.findWorkflowVersions).toHaveBeenCalledTimes(1);
+		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(1);
 
 		vi.advanceTimersByTime(1);
 		await executionPublishers.publishersOf(new Set(['1']));
 
-		expect(executionRepository.find).toHaveBeenCalledTimes(2);
-		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(3);
+		expect(repository.findWorkflowVersions).toHaveBeenCalledTimes(2);
+		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(2);
+	});
+
+	it('looks again for the activation of a version that has none yet', async () => {
+		await executionPublishers.publishersOf(new Set(['3']));
+		publishers['wf-1:v2'] = 'publisher-of-v2';
+
+		await expect(executionPublishers.publishersOf(new Set(['3']))).resolves.toEqual(
+			new Map([['3', 'publisher-of-v2']]),
+		);
 	});
 
 	it('leaves out what it cannot load, never throws, and loads it on the next call', async () => {
 		await executionPublishers.publishersOf(new Set(['1']));
-		executionRepository.find.mockRejectedValueOnce(new Error('database down'));
+		repository.findWorkflowVersions.mockRejectedValueOnce(new Error('database down'));
 
 		const result = await executionPublishers.publishersOf(new Set(['1', '2']));
 
