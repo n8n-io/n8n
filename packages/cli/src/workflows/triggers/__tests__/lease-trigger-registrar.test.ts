@@ -8,7 +8,7 @@ import { mock } from 'vitest-mock-extended';
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 
-import { node, row } from './trigger-test-utils';
+import { createRegistrationRow, node } from './trigger-test-utils';
 
 describe('LeaseTriggerRegistrar', () => {
 	const ctx: OperationContext = { trx: mock<Transaction>() };
@@ -43,7 +43,10 @@ describe('LeaseTriggerRegistrar', () => {
 	describe('register', () => {
 		it('stores the active version and a distinct registration id per node', async () => {
 			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-			repository.upsertRegistrations.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
+			repository.upsertRegistrations.mockResolvedValue([
+				createRegistrationRow('wf', 'a'),
+				createRegistrationRow('wf', 'b'),
+			]);
 
 			await registrar.register('wf', [node('a', 't'), node('b', 't'), node('a', 't')]);
 
@@ -73,7 +76,7 @@ describe('LeaseTriggerRegistrar', () => {
 
 		it('logs and resolves when the announcement rejects', async () => {
 			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-			repository.upsertRegistrations.mockResolvedValue([row('wf', 'a')]);
+			repository.upsertRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
 			leaseService.changed.mockRejectedValue(new Error('lease down'));
 
 			await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
@@ -104,7 +107,7 @@ describe('LeaseTriggerRegistrar', () => {
 		});
 
 		it('rejects with an error that is not a user error when the announcement rejects', async () => {
-			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
+			repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
 			leaseService.changed.mockRejectedValue(new Error('lease down'));
 
 			const error = await registrar.deregister('wf', ['a']).catch((e: unknown) => e);
@@ -121,7 +124,10 @@ describe('LeaseTriggerRegistrar', () => {
 			keys: ['2:wf:a', '2:wf:b'],
 			run: async () => {
 				workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-				repository.upsertRegistrations.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
+				repository.upsertRegistrations.mockResolvedValue([
+					createRegistrationRow('wf', 'a'),
+					createRegistrationRow('wf', 'b'),
+				]);
 				await registrar.register('wf', [node('a', 't'), node('b', 't')]);
 			},
 		},
@@ -129,7 +135,7 @@ describe('LeaseTriggerRegistrar', () => {
 			operation: 'deregister',
 			keys: ['2:wf:a'],
 			run: async () => {
-				repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
+				repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
 				await registrar.deregister('wf', ['a']);
 			},
 		},
