@@ -261,11 +261,6 @@ export class PublicationLifecycleHooks {
 	}
 
 	/**
-	 * The target of a failed user request that is still unresolved. The
-	 * retry note survives the outbox cleanup, and a successful apply deletes it,
-	 * so a later pass does not fire again.
-	 */
-	/**
 	 * The version that an unpublish record deactivates. A retry record carries the
 	 * unpublish sentinel, so the retry note gives the version of the failed user
 	 * unpublish. `null` when the record is no user unpublish.
@@ -275,6 +270,11 @@ export class PublicationLifecycleHooks {
 		return await this.findUserRequestRetryTarget(record);
 	}
 
+	/**
+	 * The target of a failed user request that is still unresolved. The
+	 * retry note survives the outbox cleanup, and a successful apply deletes it,
+	 * so a later pass does not fire again.
+	 */
 	private async findUserRequestRetryTarget(record: WorkflowPublicationOutbox) {
 		return await this.retryStateRepository.findUserRequestRetryTarget(record.workflowId);
 	}
