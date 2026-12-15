@@ -6058,6 +6058,7 @@ describe('LogStreamingEventRelay', () => {
 			'promotion-environment-updated': {},
 			'promotion-environment-deleted': {},
 			'promotion-environment-project-linked': {},
+			'promotion-environment-project-unlinked': {},
 			'mcp-tool-called': {},
 			'node-type-policy-scope-updated': {},
 			'node-type-policy-document-created': { after: { rules: [], version: 2 } },

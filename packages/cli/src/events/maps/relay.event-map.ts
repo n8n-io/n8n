@@ -2177,6 +2177,8 @@ export type RelayEventMap = ModuleEventMap & {
 		direction: PromotionDirection;
 		projectId: string;
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'promotion-environment-connected': {

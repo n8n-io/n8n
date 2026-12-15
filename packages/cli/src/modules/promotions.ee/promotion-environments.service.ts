@@ -352,7 +352,7 @@ export class PromotionEnvironmentsService {
 					environmentName: name,
 					direction,
 					projectId,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				});
 			}
 		}
@@ -478,7 +478,7 @@ export class PromotionEnvironmentsService {
 				environmentName: environment.name,
 				direction,
 				projectId,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 			return;
 		}
