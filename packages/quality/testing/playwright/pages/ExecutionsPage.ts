@@ -37,6 +37,14 @@ export class ExecutionsPage extends BasePage {
 		return this.page.getByTestId('execution-debug-button');
 	}
 
+	getRetryButton(): Locator {
+		return this.getFailedExecutionItems().getByTestId('retry-execution-button');
+	}
+
+	getPreviewRetryButton(): Locator {
+		return this.page.getByTestId('execution-preview-retry-button');
+	}
+
 	async hoverDebugButton(): Promise<void> {
 		await this.getDebugButton().hover();
 	}
