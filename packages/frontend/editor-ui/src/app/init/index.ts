@@ -379,7 +379,6 @@ function registerAuthenticationHooks() {
 	});
 
 	usersStore.registerLogoutHook(async () => {
-		await applyLocale();
 		// Before telemetry.reset(), so the last shadow report keeps its user.
 		stopQuickJsExpressionShadow();
 		bannersStore.clearBannerStack();
@@ -392,5 +391,6 @@ function registerAuthenticationHooks() {
 		clearSelfHealingStatusCache();
 		// So a soft-redirect re-login (no page reload) re-fetches per-user data.
 		authenticatedFeaturesInitialized = false;
+		await applyLocale();
 	});
 }

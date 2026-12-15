@@ -266,9 +266,8 @@ describe('Init', () => {
 					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
 					{ code: 'fr', uiCatalogUrl: 'locales/fr.0e5bd3f1d1a8c2b4.json' },
 				];
-				// Earlier tests leave an implementation that runs the hooks at once.
-				usersStore.registerLoginHook.mockImplementation(() => {});
-				usersStore.registerLogoutHook.mockImplementation(() => {});
+				usersStore.registerLoginHook.mockReset();
+				usersStore.registerLogoutHook.mockReset();
 				usersStore.currentUser = null;
 			});
 
