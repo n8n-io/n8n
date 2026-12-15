@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createRuntimeSkillSource } from '../../skills/registry';
 import type { AgentRuntimeConfig } from '../../types/runtime/agent-runtime';

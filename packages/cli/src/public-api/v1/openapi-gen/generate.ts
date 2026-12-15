@@ -1,5 +1,5 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
-import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
+import type { Method } from '@n8n/decorators';
 import { UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import fs from 'node:fs';
@@ -91,7 +91,7 @@ function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => s
 interface OperationTarget {
 	outputPath: string;
 	pathKey: string;
-	method: RouteConfig['method'];
+	method: Method;
 }
 
 function assertUnionDiscriminators(document: GeneratedDocument): void {
@@ -154,9 +154,9 @@ export function buildArtifactsFromRegistry(
  */
 export function registerSharedSchemas(
 	registry: OpenAPIRegistry,
-	sharedResponseSchemas: Map<NamedResponseDto, z.ZodTypeAny>,
-): Map<NamedResponseDto, z.ZodTypeAny> {
-	const sharedZodSchemas = new Map<NamedResponseDto, z.ZodTypeAny>();
+	sharedResponseSchemas: Map<NamedResponseDto, z.ZodType>,
+): Map<NamedResponseDto, z.ZodType> {
+	const sharedZodSchemas = new Map<NamedResponseDto, z.ZodType>();
 	const dtoByComponentName = new Map<string, NamedResponseDto>();
 
 	sharedResponseSchemas.forEach((schema, dto) => {
