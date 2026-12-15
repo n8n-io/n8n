@@ -1,0 +1,56 @@
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_d017d02b8dac1d::t_b2ffb0a772c62c 479-484
+  s_d017d02b8dac1d::t_28652c5d71f79a 70,76-80,90,92,106-111,116,297,571-572,574-575,582,590,600,603,618-621,638-641,695
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_d017d02b8dac1d::t_b5fee7a85ea143 5506-5515
+packages/cli/src/modules/promotions.ee/__tests__/branch-index.test.ts
+  s_d017d02b8dac1d::t_278eba07e6857a 61-83
+  s_d017d02b8dac1d::t_c0d195b2283555 1,112-118
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_d017d02b8dac1d::t_278eba07e6857a 272-273,2151,2153,2161
+  s_d017d02b8dac1d::t_0dfa45c4406e9e 2179-2219,2314-2323,2325-2332,2336-2338
+  s_d017d02b8dac1d::t_28652c5d71f79a 2324,2333-2335
+packages/cli/src/modules/promotions.ee/base-branch-files.ts
+  s_d017d02b8dac1d::t_7b635499822ba1 42-43,48,52-55,57
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_d017d02b8dac1d::t_5ae6bb434cd81b 83-84,87
+packages/cli/src/modules/promotions.ee/project-slice-folder.ts
+  s_d017d02b8dac1d::t_02772bb38b50df 1-36
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_d017d02b8dac1d::t_405f0509b4964f 519-537
+  s_d017d02b8dac1d::t_794d1e07318e5c 748-750,770-788,790,1374-1378,1384-1387
+  s_d017d02b8dac1d::t_02772bb38b50df 75,1419-1422
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_d017d02b8dac1d::t_0883274c54c86b 544-569
+  s_d017d02b8dac1d::t_b2ffb0a772c62c 833,836
+packages/cli/src/modules/promotions.ee/__tests__/project-slice-folder.test.ts
+  s_d017d02b8dac1d::t_00b73b0fb0c2c0 42-44
+  s_d017d02b8dac1d::t_d2e85ed53eda6c 1-41,45-80
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_d017d02b8dac1d::t_405f0509b4964f 739-747,752-753
+  s_d017d02b8dac1d::t_02772bb38b50df 771-772
+  s_d017d02b8dac1d::t_278eba07e6857a 1662-1664,1671,1678
+  s_d017d02b8dac1d::t_76d216d15ab8d6 98-99
+  s_d017d02b8dac1d::t_00b73b0fb0c2c0 775-779
+  s_d017d02b8dac1d::t_28652c5d71f79a 773-774,780-781
+  s_d017d02b8dac1d::t_5ae6bb434cd81b 1684-1687,1816-1817
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_d017d02b8dac1d::t_f961e65156a538 1598-1619
+  s_d017d02b8dac1d::t_6faa06d16bb574 36,1293,1295-1299,1301,1303,1312,1314-1326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bc261b0c7404e346b82b9273cbb20a1bcee274f2",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
