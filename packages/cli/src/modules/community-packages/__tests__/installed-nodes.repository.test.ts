@@ -8,12 +8,14 @@ import { InstalledNodesRepository } from '../installed-nodes.repository';
 const ROOT: OperationContext = {};
 
 describe('InstalledNodesRepository', () => {
+	let create = vi.fn();
 	let entityManager: ReturnType<typeof mock<EntityManager>>;
 	let repository: InstalledNodesRepository;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		entityManager = mock<EntityManager>();
+		create = vi.fn();
+		entityManager = mock<EntityManager>({ create });
 		const dataSource = mock<DataSource>({ manager: entityManager });
 		repository = new InstalledNodesRepository(dataSource, mock<TransactionRunner>());
 	});
@@ -26,7 +28,7 @@ describe('InstalledNodesRepository', () => {
 				type: 'n8n-nodes-test.testNode',
 				latestVersion: 2,
 			});
-			entityManager.create.mockReturnValueOnce(createdNode as never);
+			create.mockReturnValueOnce(createdNode);
 			entityManager.save.mockResolvedValueOnce(savedNode);
 
 			const result = await repository.saveForPackage(

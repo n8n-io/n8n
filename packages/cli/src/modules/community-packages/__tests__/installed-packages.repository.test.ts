@@ -19,6 +19,8 @@ const makePackage = (overrides: Partial<InstalledPackages> = {}): InstalledPacka
 	});
 
 describe('InstalledPackagesRepository', () => {
+	let create = vi.fn();
+	let remove = vi.fn();
 	let entityManager: ReturnType<typeof mock<EntityManager>>;
 	let transactionRunner: ReturnType<typeof mock<TransactionRunner>>;
 	let installedNodesRepository: ReturnType<typeof mock<InstalledNodesRepository>>;
@@ -26,7 +28,9 @@ describe('InstalledPackagesRepository', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		entityManager = mock<EntityManager>();
+		create = vi.fn();
+		remove = vi.fn();
+		entityManager = mock<EntityManager>({ create, remove });
 		const dataSource = mock<DataSource>({ manager: entityManager });
 		transactionRunner = mock<TransactionRunner>();
 		installedNodesRepository = mock<InstalledNodesRepository>();
@@ -69,7 +73,7 @@ describe('InstalledPackagesRepository', () => {
 	describe('removePackage', () => {
 		it('removes the installed package entity and returns it', async () => {
 			const installedPackage = makePackage();
-			entityManager.remove.mockResolvedValueOnce(installedPackage as never);
+			remove.mockResolvedValueOnce(installedPackage);
 
 			const result = await repository.removePackage(installedPackage, ROOT);
 
@@ -91,7 +95,7 @@ describe('InstalledPackagesRepository', () => {
 				latestVersion: 2,
 			});
 
-			entityManager.create.mockReturnValueOnce(createdPackage as never);
+			create.mockReturnValueOnce(createdPackage);
 			entityManager.save.mockResolvedValueOnce(savedPackage);
 			installedNodesRepository.saveForPackage.mockResolvedValueOnce(savedNode);
 
