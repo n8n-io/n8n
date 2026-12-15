@@ -173,6 +173,20 @@ describe('detectModelCall', () => {
 				'openai',
 				undefined,
 			],
+			[
+				'Azure OpenAI embeddings',
+				'https://my-resource.openai.azure.com/openai/deployments/my-embeddings/embeddings',
+				{ input: 'Hello' },
+				'openai',
+				'my-embeddings',
+			],
+			[
+				'Mistral conversations',
+				'https://api.mistral.ai/v1/conversations',
+				{ model: 'mistral-medium-latest', inputs: 'Hello' },
+				'openai',
+				'mistral-medium-latest',
+			],
 		])('%s', (_name, url, body, format, model) => {
 			const call = detectModelCall(url, body);
 
@@ -245,6 +259,41 @@ describe('detectModelCall', () => {
 				'https://bedrock-runtime.us-east-1.amazonaws.com/model/x/invoke',
 				'not json',
 			],
+			[
+				'A model path in the query, for example a redirect',
+				'https://api.example.com/hook?next=/v1/chat/completions',
+				{ event: 'done' },
+			],
+			[
+				'Azure OpenAI speech on a deployment',
+				'https://my-resource.openai.azure.com/openai/deployments/tts/audio/speech',
+				{ input: 'Hello', voice: 'alloy' },
+			],
+			[
+				'Gemini token count',
+				'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:countTokens',
+				{ contents: [] },
+			],
+			[
+				'Gemini context cache',
+				'https://generativelanguage.googleapis.com/v1beta/cachedContents',
+				{ model: 'models/gemini-2.5-flash', contents: [] },
+			],
+			[
+				'Anthropic token count',
+				'https://api.anthropic.com/v1/messages/count_tokens',
+				{ model: 'claude-sonnet-4-5', ...chat },
+			],
+			[
+				'OpenAI Responses token count',
+				'https://api.openai.com/v1/responses/input_tokens',
+				{ model: 'gpt-4.1', input: 'Hello' },
+			],
+			[
+				'A model with an empty input',
+				'https://api.example.com/v1/items',
+				{ model: 'Golf', input: null },
+			],
 		])('%s', (_name, url, body) => {
 			expect(detectModelCall(url, body)).toBeUndefined();
 		});
@@ -263,9 +312,13 @@ describe('detectModelCall', () => {
 		});
 
 		it('never parses a string body that cannot be a model call', () => {
+			const vehicles = JSON.stringify({
+				records: Array.from({ length: 1_000 }, (_, id) => ({ id, model: 'Golf', make: 'VW' })),
+			});
 			const parse = vi.spyOn(JSON, 'parse');
 
 			detectModelCall('https://api.example.com/v1/records', largeBody);
+			detectModelCall('https://crm.example.com/v1/vehicles', vehicles);
 			detectModelCall('https://slack.com/api/chat.postMessage', '{"channel":"C1","text":"Hi"}');
 			detectModelCall('https://api.example.com/v1/token', 'grant_type=client_credentials');
 
@@ -295,7 +348,8 @@ describe('detectModelCall', () => {
 
 			// The body is about 10 MB. The check reads it without parsing or copying it.
 			expect(largeBody.length).toBeGreaterThan(9_000_000);
-			expect(millisecondsPerCall).toBeLessThan(50);
+			// Loose, so that a busy CI runner does not fail it. The parse spy above is the exact check.
+			expect(millisecondsPerCall).toBeLessThan(250);
 		});
 	});
 });

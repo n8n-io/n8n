@@ -1,10 +1,13 @@
 /**
  * Decides which HTTP requests of a node are model calls. It runs on every request that a node
  * sends while model usage is recorded, so it rejects most requests with cheap checks: a few
- * patterns on the URL, then a look at the body text before any parse.
+ * patterns on the path, then a look at the body text before any parse.
  */
 
-/** The API format of a model call, so that the usage parser knows what to expect. */
+/**
+ * The API format of a model call. It is a hint for the usage parser, which also reads the shape
+ * of the response: a call on a path that no rule knows gets `openai`, the format of most gateways.
+ */
 export type ModelApiFormat =
 	| 'openai'
 	| 'anthropic'
@@ -22,58 +25,52 @@ export interface DetectedModelCall {
 	format: ModelApiFormat;
 }
 
-/** A URL that is always a model call. `model` is the name of the group that holds the model. */
-interface ModelCallUrl {
+interface ModelCallPath {
 	name: string;
+	/** Matches the path. A `model` group holds the model. */
 	pattern: RegExp;
 	format: ModelApiFormat | ((match: RegExpExecArray) => ModelApiFormat);
 }
 
-/** The end of the path: the query and the fragment are not part of it. */
-const END = '(?=$|[?#])';
-
 /**
- * URLs that are model calls whatever the body has. They match the path only, because a
- * credential can change the host (a region, a proxy or a self-hosted server). Most of them have
- * the model in the URL, because the body does not name it. Add a provider here when its body
- * alone does not show a model call.
+ * Paths that are model calls whatever the body has. They match the path only, because a
+ * credential can change the host (a region, a proxy or a self-hosted server). Most of them hold
+ * the model, because the body does not name it. Add a provider here when its body alone does not
+ * show a model call.
  */
-const MODEL_CALL_URLS: ModelCallUrl[] = [
+const MODEL_CALL_PATHS: ModelCallPath[] = [
 	{
 		name: 'AWS Bedrock: invoke, converse and their streams',
-		pattern: new RegExp(
-			`/model/(?<model>[^/]+)/(?<action>invoke|converse)(?:-with-response-stream|-stream)?/?${END}`,
-		),
+		pattern:
+			/\/model\/(?<model>[^/]+)\/(?<action>invoke|converse)(?:-with-response-stream|-stream)?\/?$/,
 		format: (match) =>
 			match.groups?.action === 'converse' ? 'bedrock-converse' : 'bedrock-invoke',
 	},
 	{
 		name: 'Vertex AI: Anthropic models',
-		pattern: new RegExp(
-			`/publishers/anthropic/models/(?<model>[^/:]+):(?:streamRawPredict|rawPredict)${END}`,
-		),
+		pattern: /\/publishers\/anthropic\/models\/(?<model>[^/:]+):(?:streamRawPredict|rawPredict)$/,
 		format: 'anthropic',
 	},
 	{
 		name: 'Gemini and Vertex AI: generateContent and its stream',
-		pattern: new RegExp(
-			`/(?:models|tunedModels)/(?<model>[^/:]+):(?:streamGenerateContent|generateContent)${END}`,
-		),
+		pattern:
+			/\/(?:models|tunedModels)\/(?<model>[^/:]+):(?:streamGenerateContent|generateContent)$/,
 		format: 'gemini',
 	},
 	{
 		name: 'Azure OpenAI: the deployment names the model',
-		pattern: /\/openai\/deployments\/(?<model>[^/?#]+)\//,
+		pattern:
+			/\/openai\/deployments\/(?<model>[^/]+)\/(?:chat\/completions|completions|responses|embeddings)$/,
 		format: 'openai',
 	},
 	{
 		name: 'Databricks: the serving endpoint names the model',
-		pattern: new RegExp(`/serving-endpoints/(?<model>[^/]+)/invocations${END}`),
+		pattern: /\/serving-endpoints\/(?<model>[^/]+)\/invocations$/,
 		format: 'openai',
 	},
 	{
 		name: 'OpenAI chat completions, also without a model in the body (Jina Deep Research)',
-		pattern: new RegExp(`/chat/completions${END}`),
+		pattern: /\/chat\/completions$/,
 		format: 'openai',
 	},
 ];
@@ -83,35 +80,48 @@ const MODEL_CALL_URLS: ModelCallUrl[] = [
  * alone are no model calls: `/messages` is also an endpoint of many chat apps.
  */
 const FORMAT_BY_PATH: Array<{ name: string; pattern: RegExp; format: ModelApiFormat }> = [
-	{
-		name: 'Alibaba Cloud DashScope',
-		pattern: /\/services\/aigc\//,
-		format: 'dashscope',
-	},
-	{ name: 'Ollama', pattern: new RegExp(`/api/(?:chat|generate)${END}`), format: 'ollama' },
-	{ name: 'Anthropic Messages', pattern: new RegExp(`/messages${END}`), format: 'anthropic' },
+	{ name: 'Alibaba Cloud DashScope', pattern: /\/services\/aigc\//, format: 'dashscope' },
+	{ name: 'Ollama', pattern: /\/api\/(?:chat|generate)$/, format: 'ollama' },
+	{ name: 'Anthropic Messages', pattern: /\/messages$/, format: 'anthropic' },
 ];
 
 /**
- * Whether the body shows a model call on any URL, so that gateways and self-hosted servers work
- * too: a Gemini `contents` array, or a `model` with `messages`, `input` or `prompt`. A completion
- * prompt is a string, a list of strings or a list of token IDs.
+ * Paths that take a model call body but generate nothing: they count tokens or store a cache.
+ * Some of them answer with token counts, which the usage parser would record as a call.
+ */
+const NOT_MODEL_CALL_PATHS = /(?::countTokens|\/count_tokens|\/input_tokens|\/cachedContents)$/;
+
+const isSet = (value: unknown) => value !== undefined && value !== null;
+
+/**
+ * Whether the body shows a model call on any path, so that gateways and self-hosted servers work
+ * too: a Gemini `contents` array, or a `model` with `messages`, `input`, `inputs` (Mistral
+ * conversations) or `prompt`. A completion prompt is a string, a list of strings or token IDs.
  */
 const isModelCallBody = (body: Record<string, unknown>) =>
 	Array.isArray(body.contents) ||
 	(typeof body.model === 'string' &&
 		(Array.isArray(body.messages) ||
-			body.input !== undefined ||
-			(body.prompt !== undefined && body.prompt !== null)));
+			isSet(body.input) ||
+			isSet(body.inputs) ||
+			isSet(body.prompt)));
 
 /**
- * Whether a string body can be a model call, without parsing it: a JSON object that names a
- * `model` or has `contents`. Most bodies fail here. It reads no more than needed and copies nothing.
+ * Whether a string body can pass `isModelCallBody`, without parsing it: a JSON object that has the
+ * keys that the body rule reads. Most bodies fail here. It copies nothing.
  */
 function mayBeModelCallText(body: string) {
 	let start = 0;
 	while (start < body.length && /\s/.test(body[start])) start++;
-	return body[start] === '{' && (body.includes('"model"') || body.includes('"contents"'));
+	if (body[start] !== '{') return false;
+	if (body.includes('"contents"')) return true;
+	return (
+		body.includes('"model"') &&
+		(body.includes('"messages"') ||
+			body.includes('"input"') ||
+			body.includes('"inputs"') ||
+			body.includes('"prompt"'))
+	);
 }
 
 /** A plain object. A Buffer, a form or a stream body is no JSON body. */
@@ -134,11 +144,11 @@ function parseObject(body: string): Record<string, unknown> | undefined {
 const bodyObject = (body: unknown) =>
 	typeof body === 'string' ? parseObject(body) : isPlainObject(body) ? body : undefined;
 
-function modelInUrl(match: RegExpExecArray) {
+function modelInPath(match: RegExpExecArray) {
 	const model = match.groups?.model;
 	if (!model) return undefined;
 	try {
-		// Bedrock model IDs have a `:` that the URL holds as `%3A`.
+		// Bedrock model IDs have a `:` that the path holds as `%3A`.
 		return decodeURIComponent(model);
 	} catch {
 		return model;
@@ -148,38 +158,45 @@ function modelInUrl(match: RegExpExecArray) {
 const modelInBody = (body: Record<string, unknown>) =>
 	typeof body.model === 'string' ? body.model : undefined;
 
-function matchModelCallUrl(url: string) {
-	for (const rule of MODEL_CALL_URLS) {
-		const match = rule.pattern.exec(url);
+/** The URL without its query and fragment. A query can hold any path, for example a redirect. */
+function pathOf(url: string) {
+	const end = url.search(/[?#]/);
+	return end === -1 ? url : url.slice(0, end);
+}
+
+function matchModelCallPath(path: string) {
+	for (const rule of MODEL_CALL_PATHS) {
+		const match = rule.pattern.exec(path);
 		if (match) return { rule, match };
 	}
 	return undefined;
 }
 
-function fromBody(url: string, body: unknown): DetectedModelCall | undefined {
+function fromBody(path: string, body: unknown): DetectedModelCall | undefined {
 	if (typeof body === 'string' && !mayBeModelCallText(body)) return undefined;
 	const parsed = bodyObject(body);
-	if (!parsed || !isModelCallBody(parsed)) return undefined;
+	if (!parsed || !isModelCallBody(parsed) || NOT_MODEL_CALL_PATHS.test(path)) return undefined;
 	const format = Array.isArray(parsed.contents)
 		? 'gemini'
-		: (FORMAT_BY_PATH.find((rule) => rule.pattern.test(url))?.format ?? 'openai');
+		: (FORMAT_BY_PATH.find((rule) => rule.pattern.test(path))?.format ?? 'openai');
 	return { body: parsed, model: modelInBody(parsed), format };
 }
 
 /**
- * Returns the model call that a request makes, or `undefined` for any other request. The URL
- * rules only add calls whose body does not show one, and never rule a request out.
+ * Returns the model call that a request makes, or `undefined` for any other request. A path rule
+ * adds calls whose body does not show one. Only the paths that generate nothing rule a call out.
  */
 export function detectModelCall(url: string, body: unknown): DetectedModelCall | undefined {
-	const urlMatch = matchModelCallUrl(url);
-	if (!urlMatch) return fromBody(url, body);
-	// The URL decides. The body is parsed once, without the look at its text first.
+	const path = pathOf(url);
+	const pathMatch = matchModelCallPath(path);
+	if (!pathMatch) return fromBody(path, body);
+	// The path decides. The body is parsed once, without the look at its text first.
 	const parsed = bodyObject(body);
 	if (!parsed) return undefined;
-	const { rule, match } = urlMatch;
+	const { rule, match } = pathMatch;
 	return {
 		body: parsed,
-		model: modelInUrl(match) ?? modelInBody(parsed),
+		model: modelInPath(match) ?? modelInBody(parsed),
 		format: typeof rule.format === 'function' ? rule.format(match) : rule.format,
 	};
 }
