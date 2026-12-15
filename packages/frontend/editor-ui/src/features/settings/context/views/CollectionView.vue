@@ -572,6 +572,7 @@ watch(files, (current) => {
 							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
 							max-width="100%"
 							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
+							:class="$style.titleEdit"
 							data-test-id="collection-name-inline-edit"
 							@update:model-value="onRename"
 							@focusin="renameError = ''"
@@ -767,6 +768,11 @@ watch(files, (current) => {
 
 .projectBadge {
 	flex-shrink: 0;
+}
+
+// Keep the line height of the heading around the inline edit.
+.titleEdit {
+	--n8n-inline-text-edit--line-height: var(--line-height--xl);
 }
 
 .filePill {
