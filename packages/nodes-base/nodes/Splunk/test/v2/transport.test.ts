@@ -89,6 +89,48 @@ describe('Splunk v2 transport', () => {
 		expect(String(jsonRequest.url)).toBe('https://splunk.example.com/services/search/jobs/12345');
 	});
 
+	test('returns inline results for search:create when exec_mode is oneshot', async () => {
+		// NODE-5950: Splunk returns inline results with no sid when exec_mode is oneshot.
+		const xmlResults =
+			'<results preview="0"><result offset="0"><field k="host"><value><text>web-01</text></value></field><field k="count"><value><text>3</text></value></field></result></results>';
+		const jsonResults = {
+			preview: false,
+			init_offset: 0,
+			fields: [{ name: 'host' }, { name: 'count' }],
+			results: [{ host: 'web-01', count: '3' }],
+		};
+
+		context.getNodeParameter
+			.calledWith('search', 0)
+			.mockReturnValue('search index=_internal | head 3');
+		context.getNodeParameter
+			.calledWith('additionalFields', 0)
+			.mockReturnValue({ exec_mode: 'oneshot' });
+		requestWithAuthentication.mockImplementation(async (_credentials, options) =>
+			options.qs?.output_mode === 'json'
+				? options.json
+					? jsonResults
+					: JSON.stringify(jsonResults)
+				: xmlResults,
+		);
+		httpRequestWithAuthentication.mockImplementation(async (_credentials, options) => {
+			if (options.method === 'POST') return jsonResults;
+			throw new Error(`Unexpected ${options.method} request to ${String(options.url)}`);
+		});
+
+		const responseData = await execute.call(context, 0);
+
+		const rows = Array.isArray(responseData) ? responseData : responseData?.results;
+		expect(rows).toEqual([{ host: 'web-01', count: '3' }]);
+
+		const requests = [
+			...requestWithAuthentication.mock.calls.map(([, options]) => options),
+			...httpRequestWithAuthentication.mock.calls.map(([, options]) => options),
+		];
+		expect(requests).toHaveLength(1);
+		expect(requests[0].method).toBe('POST');
+	});
+
 	test('removes output_mode from the form without changing caller fields', async () => {
 		const body = { output_mode: 'json', roles: ['user', 'admin'] };
 		const qs = { output_mode: 'json', count: 1 };
