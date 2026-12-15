@@ -1,31 +1,23 @@
-Status: draft for review. This addendum accompanies the product RFC (option E), which owns scope and UI behaviour.
-
 <callout icon="📁" color="gray_bg">
 Source of truth: `docs/properties-design.md` on branch `ship/custom-fields-lead-72802cd8`. The diagrams and an HTML version are in `docs/properties-design/`.
 </callout>
 
+## Part 1: Important aspects
+
+Status: draft for review. This addendum accompanies the product RFC (option E), which owns scope and UI behaviour.
+
 **Terms:** a **resource** is a workflow or an Agent. A **definition** is a property record, an **option** is a select choice, and a **value** is an entry. **Promotion** uses `.n8np` packages. A **natural key** is a key, label, or email.
 
-## 1. Architecture and module placement
+### Module placement (open decision 2)
 
 <callout icon="🖼️" color="gray_bg">
 **Diagram: Where it sits.** See `docs/properties-design/where-it-sits.svg` (`.excalidraw` source) in the repo.
 </callout>
 
-The `.excalidraw` files are the diagram sources; update each `.svg` after any edit.
+- **Option B — workspace module (recommended):** `packages/modules/custom-properties/{backend,frontend}` follows the module guide like `data-table`, imports zero `packages/cli` code, and adds one build.
+- **Option A — `cli` module:** `packages/cli/src/modules/custom-properties` and `editor-ui` need zero setup, break the module guide, and add extraction cost.
 
-`@n8n/db` holds entities, migrations and `buildPropertyValueSubquery()` for `WorkflowRepository` and `AgentRepository` (`packages/cli/src/modules/agents`).
-
-- **Option B — workspace module (recommended, open decision 2):** `packages/modules/asset-properties/{backend,frontend}` follows the module guide like `data-table`, imports zero `packages/cli` code, and adds one build. Lazy-import it after `moduleRegistry.isActive(...)`.
-- **Option A — `cli` module:** `packages/cli/src/modules/asset-properties` and `editor-ui` need zero setup, break the module guide, and add extraction cost.
-
-Under Option B, `cli` calls the module for workflows, Agents, `.n8np` packages, the public API and telemetry. The module uses `@n8n/permissions` scopes and registers in `OwnershipTransferHandlerRegistry` (`@n8n/backend-services`). Descriptors mount settings, and `editor-ui` imports picker and filter components.
-
-**Transactions:** `WorkflowService.update` (`workflow.service.ts:616-626`) and Agent config updates (`agents-config.controller.ts:91-130`) run outside a transaction; both wrap writes in `txRunner.run`.
-
-## 2. Data model and queries
-
-Internal symbols use `assetProperty` (separate from `INodeProperties`). Routes and payloads use `properties`. Each repository composes a file-private `BaseRepository`.
+### Data model
 
 ```mermaid
 erDiagram
@@ -63,41 +55,145 @@ erDiagram
   }
 ```
 
-- **Tables and `value` column:** `workflow_property_value` and `agent_property_value` mirror `workflows_tags` and `agents_tags`. One `varchar` column (`value`) holds an option id (renames update one row) or a user id, set by `type`. Number and date types need a typed column after v1 because string ranges compare text.
-- **Keys and cardinality:** `property_definition.key` is lowercase, unique and immutable. An archived key blocks reuse until an admin unarchives it. `property_option.labelKey` enforces case-insensitive uniqueness. Each row holds one value; v1 limits `user` to one member in the service so multi-user needs zero migration.
-- **Deletes:** `definitionId` uses `ON DELETE RESTRICT`. `workflowId` and `agentId` reference `workflow_entity(id)` and `agents(id)` with `ON DELETE CASCADE` (`AgentPropertyValue` keeps `agentId` plain in `@n8n/db`, like `AgentTagMapping`). `value` has no foreign key. Options archive safely; hard delete (open decision 3) clears values first. `deleteAllForUser` clears values on member deletion (open decision 3 proposes a transfer). Reads join `user`, so missing users drop out and `user-management:reset` (`reset.ts:38`) and `ldap:reset` (`ldap/reset.ts:126`) rows stay invisible.
-- **Single-value replace:** no index limits single-value rows. Postgres locks the resource row (`SELECT ... FOR UPDATE`), deletes the old row and inserts the new row in one transaction. SQLite serialises writes with zero lock (`lease.repository.ts:161`).
+- **Storage:** workflows and Agents each have a value table with one `varchar` column, `value`. The column holds an option id or a user id, set by `type`. An option rename updates one row.
+- **Keys:** `property_definition.key` is lowercase, unique and immutable. An archived key blocks reuse until an admin unarchives it. `property_option.labelKey` enforces case-insensitive uniqueness.
+- **Cardinality:** each row holds one value. v1 limits `user` to one member in the service, so multi-user needs zero migration.
+- **Deletes:** the resource id uses `ON DELETE CASCADE`. `definitionId` uses `ON DELETE RESTRICT`. Options archive safely, and member deletion clears user values (see open decision 3). Reads join `user`, so the value of a missing user stays invisible.
+- **Single-value replace:** no index limits single-value rows. The service deletes the old row and inserts the new row in one transaction. Part 2 gives the lock.
 
-**Indexes (two on each value table):**
+### API and permissions
 
-|Table|Index|Purpose|
-|---|---|---|
-|Value tables|PK `(definitionId, value, <resourceId>)`|Filter and duplicates|
-|Value tables|`(<resourceId>)`|Resource load|
-|`property_option`|Unique `(definitionId, labelKey)`|Unique labels|
+`/rest/properties` and `/api/v1/properties` share routes. API key scopes apply to `/api/v1` only.
 
-### Read, write and list filter
+|Route or action|Scope|Owner, admin|Member|API key (admin, member)|
+|---|---|---|---|---|
+|`GET /properties`|`property:read`|yes|yes|yes, yes|
+|`POST /properties`|`property:create`|yes|no|yes, no|
+|`PATCH /properties/:id` (edit, unarchive)|`property:update`|yes|no|yes, no|
+|`DELETE /properties/:id` (archive)|`property:delete`|yes|no|yes, no|
+|Write values or create option|`workflow:update` or `agent:update`|resource|resource|resource|
+
+- **Option creation:** one entry point, `PropertyOptionService.findOrCreate`, creates each inline option, so a future option-create permission gets one place. Admins edit options through `PATCH /properties/:id`.
+- **Archived match:** a matched archived option stays archived. Resource writes return HTTP 400 with an unarchive hint. Imports follow the identity rules.
+- **Required rule:** the API rejects empty required properties when a request includes `properties` (open decision 7). Requests without `properties` skip required checks. Resources with empty required properties show "missing required".
+
+### Package import
+
+Packages carry workflows and Agents, with the values inside each file. Definitions and options travel as package requirements. User values travel as emails, and their export is opt-in and off by default.
+
+**Import rules (both identity options):**
+1. Apply definitions and options before resources, for applied (non-skipped) resources only.
+2. Imports only add options, so target options stay active.
+3. Missing definitions need `property:create`. A member import drops values for missing definitions and lists them.
+4. When an email matches zero users, the import drops that user value and lists it. A dropped value never clears a target value. When the import drops every value of a key, that key stays intact (open decision 8). Every import skips required checks and finishes.
+5. An update of an existing resource replaces each key present in `properties`. Omitted keys stay intact. A replace for each key keeps the values of a definition that exists only on the target.
+
+### Identity across instances (open decision 1)
 
 <callout icon="🖼️" color="gray_bg">
-**Diagram: Read and write paths.** See `docs/properties-design/read-write-paths.svg` (`.excalidraw` source) in the repo.
+**Diagram: Promotion: ids travel or natural keys.** See `docs/properties-design/promotion-identity.svg` (`.excalidraw` source) in the repo.
 </callout>
 
-**List read:** a list page loads resource values with one batched query.
+- **Option B — natural keys (recommended):** match definitions by `key`, options by case-insensitive label and users by email; ids stay local. On a type clash (same `key`, different type), the import drops and lists those values, and the target keeps its label and required flag. On an archived definition or option, the import keeps it archived, drops those values and lists them.
+- **Option A — ids travel:** copy the tag importer (`skip`, `fail`, `rename`).
 
-**List filter:** `buildPropertyValueSubquery()` takes the value table for an `IN (subquery)`, joined by `AND` across keys. Multi-select `all` adds `GROUP BY pv.<resourceId> HAVING COUNT(DISTINCT pv.value) = :valueCount`.
+|Dimension|Option A: ids travel|Option B: natural keys|
+|---|---|---|
+|Shared options|Ids diverge; shared labels clash and re-key|Same label matches|
+|Shared key|Clashes once, then re-keys|Matches, or type-clash rule|
+|Option rename|Reaches target|New option; old stays|
+|Conflict rules|Three policies (definitions, options)|Type clash, archived match|
+|Requirement key|Definition id|Definition key|
 
-```sql
-workflow.id IN (
-  SELECT pv.workflowId FROM workflow_property_value pv
-  WHERE pv.definitionId = :definitionId AND pv.value IN (:...values)
-)
-```
+Inline option creation makes ids diverge on each instance, so Option A causes clashes and value rewrites on shared labels while renames stay rare.
 
-`WorkflowRepository.applyFilters` covers workflow lists and the public API; `agent.repository.ts` covers Agents. Folders hold zero values and ignore `properties`. The UI hides folders during a property filter.
+### Relationship to tags
 
-## 3. Type registry
+Tags stay in `tag_entity`, `workflows_tags` and `agents_tags` (`#43324`) in v1. v1 copies zero tag rows and leaves tag endpoints, filters and telemetry unchanged.
 
-One registry drives validation, filter operators and autocomplete. The frontend imports metadata from `@n8n/api-types`.
+**Departures from tag behaviour:**
+- Option creation on import needs resource and import scopes only; tag creation needs instance-level `tag:create`.
+- Property usage counts include readable resources only; tag counts are instance-wide.
+- Members hold zero `property:create`, `property:update` or `property:delete` scopes, unlike `tag:create`.
+
+### Open decisions
+
+The product lead decides each item.
+
+|#|Decision|Position|
+|---|---|---|
+|1|Identity across instances|Option B (natural keys) is recommended|
+|2|Module location|Option B (workspace module) is recommended|
+|3|Proposed simplifications|Each one is deferred until confirmed|
+|3a|Option-list lock|Omit it in v1. A later option-create permission covers it|
+|3b|Tags in the properties API|Keep Tags outside it, to avoid a second write path|
+|3c|Hard delete|Hard-delete definitions and options instead of archive. Archive stands until confirmed. Hard delete clears values first|
+|3d|`appliesTo`|Drop it, so every definition applies to workflows and Agents|
+|3e|User values on member deletion|Move them to a personal transfer owner. Clear them on team transfer|
+|4|Tag-family conversion (`tier:1` tags)|Leave out of v1. A public API script can run it|
+|5|Tag filters and property limit|Keep name-based tag filters in the public API and the 50-property limit|
+|6|MCP and Instance AI tag case behaviour|Address separately with the `PATCH` partial map and case-insensitive match|
+|7|Required check on partial `PATCH`|A partial `PATCH` that sets one key fails when another required key is empty. Reject only writes that clear a required key (recommended)|
+|8|Dropped value on a matched resource|The import keeps the target value (recommended). The alternative clears it|
+
+## Part 2: Useful for AI implementation
+
+This part is a reference for the coding agent that builds the feature. It gives the location of each piece and the idiom to copy. Part 1 holds each rule. Each `file:line` citation was read on this branch.
+
+### Where the code goes
+
+|Piece|Location|
+|---|---|
+|Module (Option B)|`packages/modules/custom-properties/backend` and `/frontend`. Guides: `docs/backend/how-to/build-a-backend-module.md`, `packages/@n8n/module-cli/frontend-module-guide.md`|
+|Names|Internal symbols use the `customProperty` prefix (for example `CustomPropertyDefinition`), because a bare `properties` name clashes with `INodeProperties`. Routes and payloads use `properties`|
+|Module load|Add a thunk to `packagedModules` (`packages/cli/src/modules/modules.manifest.ts:8`; `data-table` is at `:9`)|
+|Entities, migrations, `buildPropertyValueSubquery()`|`@n8n/db`. `AgentPropertyValue` keeps `agentId` as a plain column, like `AgentTagMapping` (`packages/@n8n/db/src/entities/agent-tag-mapping.ts:6`)|
+|Value tables|`workflow_property_value` and `agent_property_value` mirror `workflows_tags` and `agents_tags`. `workflowId` references `workflow_entity(id)`. `agentId` references `agents(id)`. `value` has no foreign key|
+|Type registry metadata|`@n8n/api-types`; the frontend imports it from there|
+|Scopes|`@n8n/permissions` (see Scope registration)|
+|Telemetry events|`@n8n/telemetry` (see Telemetry registration)|
+
+### Integration points under Option B
+
+|Touch point|Path|Precedent|
+|---|---|---|
+|Workflow `GET` and `PATCH`, Agent `GET` and `PUT`|`cli` calls the module|`packages/cli/src/permissions.ee/check-access.ts:168-174` loads `DataTableRepository` from the module package|
+|`.n8np` packages|`cli` calls the module|`n8n-packages/entities/data-table/data-table-importer.ts:6-11`|
+|Public API|`cli` controller calls the module|`packages/cli/src/public-api/v1/controllers/data-tables.public.controller.ts:61`|
+|Telemetry|`cli` imports the event map type of the module|`packages/cli/src/events/maps/relay.event-map.ts:2`|
+|Member deletion|The module registers a handler in `OwnershipTransferHandlerRegistry` (`@n8n/backend-services`)|`packages/modules/data-table/backend/src/data-table.module.ts:19-24` registers `transferAll`. `packages/cli/src/modules/agents/register-user-deletion-handler.ts:20-29` registers `deleteAllForUser`|
+|Admin settings page|The module descriptor mounts it (`settingsPages`)|`packages/modules/mcp-servers/frontend/src/mcp-servers.module.ts:119`|
+|Picker and filter components|`editor-ui` imports the module components|`packages/frontend/editor-ui/src/app/views/WorkflowsView.vue:61` imports `InsightsSummary`|
+
+### Hook points
+
+|Hook|Citation|Note|
+|---|---|---|
+|Workflow write|`WorkflowService.update` (`packages/cli/src/workflows/workflow.service.ts:616-626`)|Runs outside a transaction today: `:624` calls `savePreparedUpdate` without a transaction context|
+|Agent write|`putConfig` (`packages/cli/src/modules/agents/agents-config.controller.ts:91-130`)|Runs outside a transaction today|
+|Public workflow write|`PUT /workflows/:workflowId` (`packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts:482`)| |
+|Route scope checks|`@ProjectScope('workflow:update')` (`workflows.controller.ts:246`), `@ProjectScope('agent:update')` (`agents-config.controller.ts:92`)|Both run through `userHasScopes` (`packages/cli/src/controller.registry.ts:323`)|
+|Workflow list filter|`WorkflowRepository.applyFilters` (`packages/@n8n/db/src/repositories/workflow.repository.ts:1764`)|Covers `getManyQuery` (`:1740`), `getManyQueryWithSharingSubquery` (`:1543`), the two UNION builders (`:982`, `:1346`) and the public API (`workflow-finder.service.ts:498-509`)|
+|Agent list filter|`AgentRepository.applyFilters` (`packages/cli/src/modules/agents/repositories/agent.repository.ts:496`)|The tag filter at `:518` is the precedent|
+|Folders|`FolderRepository.getManyQuery` (`packages/@n8n/db/src/repositories/folder.repository.ts:153`)|Folders hold zero values and ignore `properties`. The UI hides folders during a property filter (folder fetch condition at `WorkflowsView.vue:948-951`)|
+|Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`), from `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. The transfer of open decision 3 goes through `deleteAllForUser`|
+|CLI resets|`user-management:reset` (`packages/cli/src/commands/user-management/reset.ts:38`), `ldap:reset` (`packages/cli/src/commands/ldap/reset.ts:126`)|Their rows stay invisible (see Important aspects, data model, deletes)|
+
+### Idioms to copy
+
+|Idiom|How|Copy from|
+|---|---|---|
+|One transaction for the resource write and the property write|Wrap the two writes in `txRunner.run` in `WorkflowService.update` and in the Agent config update|`packages/cli/src/modules/instance-ai/workflow-suggestions/workflow-suggestion-actions.service.ts:174-184`. Line `:174` opens the transaction through `runInTransaction`, which calls `txRunner.run` (`packages/cli/src/modules/instance-ai/after-commit.ts:10-18`). Line `:182` passes `ctx` to `savePreparedUpdate`|
+|Insert an option, then find it|Insert with `.orIgnore()`, then query by `labelKey`. Throw on zero rows, because SQLite `INSERT OR IGNORE` ignores `NOT NULL` and `CHECK` failures|`packages/@n8n/db/src/repositories/settings.repository.ts:32-43`|
+|Row lock for single-value replace|Postgres locks the resource row (`SELECT ... FOR UPDATE`). SQLite serialises writes with zero lock|`packages/@n8n/db/src/repositories/lease.repository.ts:161-164`|
+|Composed repositories|Each repository composes a file-private `BaseRepository`|`packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts:16`, `:65-66`|
+|Lazy import of the module|Import the module after `moduleRegistry.isActive(...)`|`packages/cli/src/permissions.ee/check-access.ts:169-174`|
+
+`PropertyOptionService.findOrCreate(definitionId, label)` has four callers: workflow `PATCH`, Agent `PUT`, public `PUT` and `.n8np` import. It runs zero scope check, because its callers are authorised. See the Route scope checks row and the Import scopes table.
+
+### Type registry
+
+One registry drives validation, filter operators and autocomplete.
 
 ```ts
 type PropertyTypeSpec = {
@@ -115,83 +211,122 @@ type PropertyTypeSpec = {
 |`multi-select`|`optionId`|yes|Unique active ids or labels|`in`, `all`|Definition options|
 |`user`|`userId`|no (v1)|Active member|`eq`, `in`|`GET /rest/users`|
 
-`owner` is a standard `user` property (`?properties[owner]=<userId>`). Usage counts include readable resources only. After v1, free text reuses `value` (length cap, access-scoped values). Number and date add a typed column, index, registry entry and picker.
+- `owner` is a standard `user` property (`?properties[owner]=<userId>`).
+- After v1, free text reuses `value` (length cap, access-scoped values).
+- After v1, number and date add a typed column, an index, a registry entry and a picker. They need a typed column because string ranges compare text.
 
-## 4. API, option creation and permissions
+### Indexes
 
-`/rest/properties` and `/api/v1/properties` share routes; API key scopes apply to `/api/v1` only. Register scopes in `@n8n/permissions` and public API maps.
+Each value table has two indexes.
 
-|Route or action|Scope|Owner, admin|Member|API key (admin, member)|
-|---|---|---|---|---|
-|`GET /properties`|`property:read`|yes|yes|yes, yes|
-|`POST /properties`|`property:create`|yes|no|yes, no|
-|`PATCH /properties/:id` (edit, unarchive)|`property:update`|yes|no|yes, no|
-|`DELETE /properties/:id` (archive)|`property:delete`|yes|no|yes, no|
-|Write values or create option|`workflow:update` or `agent:update`|resource|resource|resource|
+|Table|Index|Purpose|
+|---|---|---|
+|Value tables|PK `(definitionId, value, <resourceId>)`|Filter and duplicates|
+|Value tables|`(<resourceId>)`|Resource load|
+|`property_option`|Unique `(definitionId, labelKey)`|Unique labels|
 
-- **Payloads:** `GET` adds `properties` (`key` to `{ type, value }`: `{ id, label }` or `{ id, name, email }`). Workflow `PATCH` and Agent `PUT /:agentId/config` take a partial map (`null` clears; select takes an id or `{ "label": "..." }`). Public `PUT /workflows/:workflowId` keeps omitted properties and applies present ones. Filters (`?properties[department]=finance`) take an id or case-insensitive label.
-- **Versions and telemetry:** `WorkflowService.update` bumps `versionId` only on `nodes`, `connections`, `nodeGroups` or versioned settings (`workflow.service.ts:750-773`). A properties-only `PATCH` keeps `versionId`, updates `updatedAt`, and stays outside the checksum (`workflow-checksum.ts:29-40`). Verify whether the frontend sends `expectedChecksum` on a properties-only save. Publish and rollback leave values intact. Custom properties emit `@n8n/telemetry` events.
-- **Validation (HTTP 400):** the API rejects unknown, archived or wrong-`appliesTo` keys, unknown or archived option ids, and non-member or multi-member users. It rejects empty required properties when a request includes `properties` (open decision 7). Requests without `properties` and imports skip required checks. Resources with empty required properties show "missing required".
-- **Option creation (`PropertyOptionService.findOrCreate(definitionId, label)`):** this entry point creates inline options for workflow `PATCH`, Agent `PUT`, public `PUT` and `.n8np` import. Admins edit options through `PATCH /properties/:id`.
-  1. **Authorisation:** `findOrCreate` runs zero scope check because callers are authorised. Routes enforce `@ProjectScope('workflow:update')` (`workflows.controller.ts:246`) and `@ProjectScope('agent:update')` (`agents-config.controller.ts:92`) through `userHasScopes` (`controller.registry.ts:323`). Imports enforce their scopes (section 5). One entry point gives a future option-create permission one place.
-  2. **Insert:** insert with `.orIgnore()`, then query by `labelKey`. Throw on zero rows because SQLite `INSERT OR IGNORE` ignores `NOT NULL` and `CHECK` failures.
-  3. **Archived match:** keep the option archived. Resource writes return HTTP 400 with an unarchive hint; imports follow section 5.
-
-## 5. Environment promotion
-
-Packages carry workflows (`entities/workflow`) and Agents (`entities/agent`), with values inside each file. Definitions and options travel through requirements, exporter, extractor and importer under `n8n-packages/`.
-
-Non-test `n8n-packages` code holds zero email references today, so user values are its first user reference. User values travel as emails; export is opt-in and off by default under planned `includeUserReferences`.
-
-**Import rules (both identity options):**
-1. Apply definitions and options before resources, for applied (non-skipped) resources only.
-2. Imports only add options, so target options stay active.
-3. Missing definitions need `property:create`. A member import drops values for missing definitions and lists them. The import creates options under the resource and import scopes (`workflow:create`, `workflow:update`, `agent:create`, `agent:update`, `workflow:import`, `agent:import`).
-4. When an email matches zero users, the import drops that user value and lists it. A dropped value never clears a target value. When the import drops every value of a key, that key stays intact (open decision 8). Every import skips required checks and finishes.
-5. Matched resources keep their id (`import-id-policy.ts`). `conflictPolicy` (`import-conflict-policy.ts`) governs existing resources: `fail` blocks, `skip` leaves them unchanged, and `new-version` replaces each key present in `properties`. Export emits `[]` for cleared keys so `new-version` clears them. Omitted keys (such as `user` keys when `includeUserReferences` is off) stay intact. `tagIds` replaces the full set (`workflow-importer.ts:359-400`). A replace for each key keeps the values of a definition that exists only on the target.
-
-### Identity across instances (open decision 1)
+### Read, write and list filter
 
 <callout icon="🖼️" color="gray_bg">
-**Diagram: Promotion: ids travel or natural keys.** See `docs/properties-design/promotion-identity.svg` (`.excalidraw` source) in the repo.
+**Diagram: Read and write paths.** See `docs/properties-design/read-write-paths.svg` (`.excalidraw` source) in the repo.
 </callout>
 
-- **Option B — natural keys (recommended):** match definitions by `key`, options by case-insensitive label and users by email; ids stay local. Files store `{ "department": ["Finance"], "owner": ["ada@acme.com"] }`. On a type clash (same `key`, different type), the import drops and lists those values, and the target keeps its label and required flag. On an archived definition or option, the import keeps it archived, drops those values and lists them.
-- **Option A — ids travel:** copy the tag importer (`skip`, `fail`, `rename`); files store UUIDs.
+- **List read:** a list page loads resource values with one batched query.
+- **List filter:** `WorkflowRepository` and `AgentRepository` call `buildPropertyValueSubquery()`. It takes the value table for an `IN (subquery)`, joined by `AND` across keys.
+- **Multi-select `all`:** add `GROUP BY pv.<resourceId> HAVING COUNT(DISTINCT pv.value) = :valueCount`.
 
-|Dimension|Option A: ids travel|Option B: natural keys|
-|---|---|---|
-|Shared options|Ids diverge; shared labels clash and re-key|Same label matches|
-|Shared key|Clashes once, then re-keys|Matches, or type-clash rule|
-|Option rename|Reaches target|New option; old stays|
-|Conflict rules|Three policies (definitions, options)|Type clash, archived match|
-|Requirement key|Definition id|Definition key|
+```sql
+workflow.id IN (
+  SELECT pv.workflowId FROM workflow_property_value pv
+  WHERE pv.definitionId = :definitionId AND pv.value IN (:...values)
+)
+```
 
-Inline option creation makes ids diverge on each instance, so Option A causes clashes and value rewrites on shared labels while renames stay rare.
+### Payload shapes
 
-## 6. Relationship to tags
+|Request|Shape|
+|---|---|
+|Workflow or Agent `GET`|Adds `properties`: `key` to `{ type, value }`. The value is `{ id, label }` or `{ id, name, email }`|
+|Workflow `PATCH`, Agent `PUT /:agentId/config`|A partial map. `null` clears a key. A select takes an id or `{ "label": "..." }`|
+|Public `PUT /workflows/:workflowId`|Keeps omitted properties and applies present ones|
+|List filter|`?properties[department]=finance` takes an id or a case-insensitive label|
+|Package file, identity Option B|`{ "department": ["Finance"], "owner": ["ada@acme.com"] }`|
+|Package file, identity Option A|UUIDs|
+|Package file, cleared key|Export emits `[]`, so a `new-version` import clears the key|
+|Package file, omitted key|The key stays intact on the target. Example: `user` keys when `includeUserReferences` is off|
 
-Tags stay in `tag_entity`, `workflows_tags` and `agents_tags` (`#43324`) in v1. v1 copies zero tag rows and leaves tag endpoints, filters and telemetry unchanged.
+### Validation (HTTP 400)
 
-**Departures from tag behaviour:**
-- Option creation on import needs no instance-level scope like `tag:create` (`tag-importer.ts:77`).
-- Property counts are access-scoped; tag counts are instance-wide.
-- Members hold zero `property:create`, `property:update` or `property:delete` scopes, unlike `tag:create`.
+The API rejects these values. The required rule is in Important aspects, API and permissions.
 
-## 7. Open decisions
+- An unknown key, an archived key, or a key with the wrong `appliesTo`.
+- An unknown or archived option id.
+- A user who is a non-member, or more than one member.
 
-The product lead decides each item:
+### Workflow versions
 
-1. **Identity across instances:** Option B (natural keys) is recommended.
-2. **Module location:** Option B (workspace module) is recommended.
-3. **Proposed simplifications (deferred until confirmed):**
-   - Omit an option-list lock in v1 (a later option-create permission covers it).
-   - Keep Tags outside the properties API to avoid a second write path.
-   - Hard-delete definitions and options instead of archive (archive stands until confirmed; hard delete clears values first).
-   - Drop `appliesTo` so every definition applies to workflows and Agents.
-   - Move user values on member deletion to a personal transfer owner through `deleteAllForUser` (`ownership-transfer.service.ts:131`, `users.controller.ts:197`); clear them on team transfer.
-4. **Tag-family conversion** (`tier:1` tags): leave out of v1; a public API script can run it.
-5. **Tag filters and property limit:** keep name-based tag filters in the public API and the 50-property limit.
-6. **MCP and Instance AI tag case behaviour:** address separately with the `PATCH` partial map and case-insensitive match.
-7. **Required check on partial `PATCH`:** a partial `PATCH` that sets one key fails when another required key is empty. Reject only writes that clear a required key (recommended).
-8. **Dropped value on a matched resource:** the import keeps the target value (recommended). The alternative clears it.
+- `WorkflowService.update` bumps `versionId` only on `nodes`, `connections`, `nodeGroups` or versioned settings (`workflow.service.ts:750-773`).
+- A properties-only `PATCH` keeps `versionId` and updates `updatedAt` (`workflow.service.ts:818-819`).
+- A properties-only `PATCH` stays outside the checksum (`packages/workflow/src/workflow-checksum.ts:29-40`).
+- Publish and rollback leave values intact.
+
+### Import mechanics
+
+All paths are under `packages/cli/src/modules/n8n-packages/`.
+
+|Piece|Files|
+|---|---|
+|Workflow file with its values|`entities/workflow/` (`workflow.serializer.ts`, `workflow.exporter.ts`, `workflow-importer.ts`)|
+|Agent file with its values|`entities/agent/` (`agent.serializer.ts`, `agent.exporter.ts`, `agent-importer.ts`)|
+|Definitions and options|New requirements, exporter, extractor and importer. `entities/tag/` shows the four file kinds. The interface is `entities/requirements-extractor.ts:3`|
+|Resource id|Matched resources keep their id (`entities/import-id-policy.ts`)|
+|Tags differ from properties|`tagIds` replaces the full set (`entities/workflow/workflow-importer.ts:359-400`)|
+
+`conflictPolicy` (`entities/import-conflict-policy.ts`) governs existing resources:
+
+|Policy|Result|
+|---|---|
+|`fail`|Blocks the import|
+|`skip`|Leaves the resource unchanged|
+|`new-version`|Updates the resource (see Important aspects, import rule 5)|
+
+Import scopes:
+
+|Scope|Checked at|
+|---|---|
+|`workflow:import`, `agent:import`|`engine/import-gates.ts:51-53`|
+|`workflow:create`, `workflow:update`|`entities/workflow/workflow-importer.ts:204-213`|
+|`agent:create`, `agent:update`|`requiredAgentScopes` (`entities/agent/agent-import.types.ts:81-85`)|
+|`property:create` for a missing definition|New check. The tag importer has the two places: the API key (`engine/import-gates.ts:205`) and the user (`entities/tag/tag-importer.ts:77`)|
+
+Copy only the place of the two tag checks. The tag importer blocks the import. Option creation skips this instance-level check (see Important aspects, relationship to tags).
+
+### Scope registration
+
+All paths are under `packages/@n8n/permissions/src/`. The scope table in Part 1 gives the roles.
+
+|File|Place|
+|---|---|
+|`constants.ee.ts:5`|`RESOURCES` (`tag` is at `:73`)|
+|`constants.ee.ts:138`|`API_KEY_RESOURCES` (`tag` is at `:153`)|
+|`roles/scopes/global-scopes.ee.ts:3`|`GLOBAL_OWNER_SCOPES`; the admin list copies it at `:234`|
+|`roles/scopes/global-scopes.ee.ts:236`|`GLOBAL_MEMBER_SCOPES` (`tag:create` is at `:245`)|
+|`roles/custom-role-scopes.ee.ts:198`|The `tag` group of `GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS`|
+|`public-api-permissions.ee.ts:9`, `:141`|`OWNER_API_KEY_SCOPES` (the admin list copies it at `:139`) and `MEMBER_API_KEY_SCOPES`|
+
+### Telemetry registration
+
+Custom properties emit `@n8n/telemetry` events.
+
+1. Define the events in a domain file under `packages/@n8n/telemetry/src/events/`.
+2. Add the domain to `packages/@n8n/telemetry/src/telemetry-events.ts`.
+3. Import the event map type of the module in `packages/cli/src/events/maps/relay.event-map.ts` (`DataTableEventMap` at `:2` is the precedent).
+
+### Verify before you build
+
+1. **`expectedChecksum`:** verify whether the frontend sends `expectedChecksum` on a properties-only save. Start in `packages/frontend/editor-ui/src/app/composables/useWorkflowSaving.ts`.
+2. **`includeUserReferences`:** this export option is planned and absent from the code. Non-test `n8n-packages` code holds zero email references today, so user values are its first user reference.
+
+### Diagram sources
+
+The `.excalidraw` files in `docs/properties-design/` are the diagram sources. Update each `.svg` after any edit.
