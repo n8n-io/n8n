@@ -27,7 +27,6 @@ erDiagram
     string type
     boolean required
     string appliesTo
-    datetime archivedAt
     datetime createdAt
     datetime updatedAt
   }
@@ -37,7 +36,6 @@ erDiagram
     string label
     string labelKey
     int position
-    datetime archivedAt
   }
   workflow_property_value {
     string id PK
@@ -56,9 +54,9 @@ erDiagram
 ```
 
 - **Storage:** workflows and Agents each have a value table with one typed column for each value kind: `optionId` and `userId`. The definition `type` selects the column, and a check constraint permits exactly one filled column in each row. Each typed column has a real foreign key. An option rename updates one row.
-- **Keys:** `property_definition.key` is lowercase, unique and immutable. An archived key blocks reuse until an admin unarchives it. `property_option.labelKey` enforces case-insensitive uniqueness.
+- **Keys:** `property_definition.key` is lowercase, unique and immutable. A deleted key is free for reuse. `property_option.labelKey` enforces case-insensitive uniqueness.
 - **Cardinality:** each row holds one value. v1 limits `user` to one member in the service, so multi-user needs zero migration.
-- **Deletes:** the resource id and `userId` use `ON DELETE CASCADE`. `definitionId` and `optionId` use `ON DELETE RESTRICT`. Options archive safely. Each user deletion clears the values of that user through the foreign key (open decision 3).
+- **Deletes:** each foreign key uses `ON DELETE CASCADE`. A definition delete removes its options and its values. An option delete removes its values. Each user deletion clears the values of that user (open decision 3).
 - **Single-value replace:** no index limits single-value rows. The service deletes the old row and inserts the new row in one transaction. Part 2 gives the lock.
 - **Folders:** folders hold zero values, and the UI hides them during a property filter.
 
@@ -70,13 +68,13 @@ erDiagram
 |---|---|---|---|---|
 |`GET /properties`|`property:read`|yes|yes|yes, yes|
 |`POST /properties`|`property:create`|yes|no|yes, no|
-|`PATCH /properties/:id` (edit, unarchive)|`property:update`|yes|no|yes, no|
-|`DELETE /properties/:id` (archive)|`property:delete`|yes|no|yes, no|
+|`PATCH /properties/:id` (edit)|`property:update`|yes|no|yes, no|
+|`DELETE /properties/:id` (hard delete)|`property:delete`|yes|no|yes, no|
 |Write values or create option|`workflow:update` or `agent:update`|resource|resource|resource|
 
-- **Option creation:** one service method creates each inline option, so a future option-create permission gets one place. Admins edit options through `PATCH /properties/:id`.
-- **Archived match:** a matched archived option stays archived. Resource writes return HTTP 400 with an unarchive hint. Imports follow the identity rules.
-- **Validation:** a write to an archived key, or to a key with the wrong `appliesTo`, returns HTTP 400. Part 2 has the list.
+- **Option creation:** one service method creates each inline option, so a future option-create permission gets one place. Admins edit and delete options through `PATCH /properties/:id`.
+- **Hard delete:** a delete of a definition or an option is permanent, and no restore exists. Any editor can create a deleted option again with the same label. A deleted option can leave a required property empty, and the resource then shows "missing required".
+- **Validation:** a write to an unknown key, or to a key with the wrong `appliesTo`, returns HTTP 400. Part 2 has the list.
 - **Required rule:** the API rejects empty required properties when a request includes `properties` (open decision 7). Requests without `properties` skip required checks. Resources with empty required properties show "missing required".
 - **Versions:** values sit outside workflow versions. A properties-only write keeps `versionId` and stays outside the optimistic-lock checksum, and publish and rollback leave values intact.
 
@@ -86,7 +84,7 @@ Packages carry workflows and Agents, with the values inside each file. Definitio
 
 **Import rules (both identity options):**
 1. Apply definitions and options before resources, for applied (non-skipped) resources only.
-2. Imports only add options, so target options stay active.
+2. Imports only add options and never delete a target option. Thus an import can restore a definition or an option that an admin deleted.
 3. Missing definitions need `property:create`. A member import drops values for missing definitions and lists them.
 4. When an email matches zero users, the import drops that user value and lists it. A dropped value never clears a target value. When the import drops every value of a key, that key stays intact (open decision 8). Every import skips required checks and finishes.
 5. An update of an existing resource replaces each key present in `properties`. Omitted keys stay intact. A replace for each key keeps the values of a target-only definition.
@@ -95,7 +93,7 @@ Packages carry workflows and Agents, with the values inside each file. Definitio
 
 [![Promotion: ids travel or natural keys](properties-design/promotion-identity.svg)](properties-design/promotion-identity.excalidraw)
 
-- **Option B — natural keys (recommended):** match definitions by `key`, options by case-insensitive label and users by email; ids stay local. On a type clash (same `key`, different type), the import drops and lists those values, and the target keeps its label and required flag. On an archived definition or option, the import keeps it archived, drops those values and lists them.
+- **Option B — natural keys (recommended):** match definitions by `key`, options by case-insensitive label and users by email; ids stay local. On a type clash (same `key`, different type), the import drops and lists those values, and the target keeps its label and required flag.
 - **Option A — ids travel:** copy the tag importer (`skip`, `fail`, `rename`).
 
 |Dimension|Option A: ids travel|Option B: natural keys|
@@ -103,7 +101,7 @@ Packages carry workflows and Agents, with the values inside each file. Definitio
 |Shared options|Ids diverge; shared labels clash and re-key|Same label matches|
 |Shared key|Clashes once, then re-keys|Matches, or type-clash rule|
 |Option rename|Reaches target|New option; old stays|
-|Conflict rules|Three policies (definitions, options)|Type clash, archived match|
+|Conflict rules|Three policies (definitions, options)|Type clash|
 |Requirement key|Definition id|Definition key|
 
 Inline option creation makes ids diverge on each instance, so Option A causes clashes and value rewrites on shared labels while renames stay rare.
@@ -128,7 +126,7 @@ The product lead decides each item.
 |3|Proposed simplifications|Each one is deferred until confirmed|
 |3a|Option-list lock|Omit it in v1. A later option-create permission covers it|
 |3b|Tags in the properties API|Keep Tags outside it, to avoid a second write path|
-|3c|Hard delete|Hard-delete definitions and options instead of archive. Archive stands until confirmed. Hard delete clears values first|
+|3c|Hard delete|Decided: definitions and options use hard delete, and `archivedAt` is removed|
 |3d|`appliesTo`|Drop it, so every definition applies to workflows and Agents|
 |3e|User values on member deletion|Move them to a personal transfer owner. Clear them on team transfer|
 |4|Tag-family conversion (`tier:1` tags)|Leave out of v1. A public API script can run it|
@@ -213,8 +211,8 @@ type PropertyTypeSpec = {
 
 |Type|Kind|Multi|Validation|Filter ops|Autocomplete|
 |---|---|---|---|---|---|
-|`single-select`|`optionId`|no|Active id or label|`in`|Definition options|
-|`multi-select`|`optionId`|yes|Unique active ids or labels|`in`, `all`|Definition options|
+|`single-select`|`optionId`|no|Id or label|`in`|Definition options|
+|`multi-select`|`optionId`|yes|Unique ids or labels|`in`, `all`|Definition options|
 |`user`|`userId`|no (v1)|Active member|`eq`, `in`|`GET /rest/users`|
 
 - `owner` is a standard `user` property (`?properties[owner]=<userId>`).
@@ -233,7 +231,7 @@ Each value table has a surrogate primary key and three indexes.
 |Value tables|`(<resourceId>)`|Resource load|
 |`property_option`|Unique `(definitionId, labelKey)`|Unique labels|
 
-Postgres and SQLite treat `NULL` values as distinct in a unique index. Thus a user row never collides in the option index. The `userId` cascade scans the value table, because `userId` is the second column of its index. Add a `(userId)` index if user deletion becomes slow.
+Postgres and SQLite treat `NULL` values as distinct in a unique index. Thus a user row never collides in the option index. The `userId` cascade scans the value table, because `userId` is the second column of its index. Add a `(userId)` index if user deletion becomes slow. An option delete has the same limit, because `optionId` is the second column of its index. The service deletes the value rows by `definitionId` and `optionId` first, and that query uses the unique index.
 
 ### Read, write and list filter
 
@@ -267,8 +265,8 @@ workflow.id IN (
 
 The API rejects these values. The required rule is in Important aspects, API and permissions.
 
-- An unknown key, an archived key, or a key with the wrong `appliesTo`.
-- An unknown or archived option id.
+- An unknown key, or a key with the wrong `appliesTo`.
+- An unknown option id.
 - A user who is a non-member, or more than one member.
 
 ### Workflow versions
