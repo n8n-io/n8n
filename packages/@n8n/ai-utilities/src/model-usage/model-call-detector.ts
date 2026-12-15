@@ -50,7 +50,7 @@ const MODEL_CALL_URLS: ModelCallUrl[] = [
 	{
 		name: 'Vertex AI: Anthropic models',
 		pattern: new RegExp(
-			`/publishers/anthropic/models/(?<model>[^/:]+):(?:stream)?rawPredict${END}`,
+			`/publishers/anthropic/models/(?<model>[^/:]+):(?:streamRawPredict|rawPredict)${END}`,
 		),
 		format: 'anthropic',
 	},
