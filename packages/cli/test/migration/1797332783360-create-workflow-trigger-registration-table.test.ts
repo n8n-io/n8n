@@ -3,6 +3,7 @@ import {
 	initDbUpToMigration,
 	runSingleMigration,
 	type TestMigrationContext,
+	undoLastSingleMigration,
 } from '@n8n/backend-test-utils';
 import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -122,6 +123,20 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 			await expect(
 				insertRegistration(context, workflowId, 'node-2', registrationId),
 			).rejects.toThrow();
+		});
+	});
+
+	it('drops the table on rollback and creates it again', async () => {
+		await undoLastSingleMigration();
+		await withContext(async (context) => {
+			expect(await context.queryRunner.hasTable(`${context.tablePrefix}${TABLE}`)).toBe(false);
+		});
+
+		await runSingleMigration(MIGRATION_NAME);
+		await withContext(async (context) => {
+			expect(await context.queryRunner.hasTable(`${context.tablePrefix}${TABLE}`)).toBe(true);
+			const workflowId = await insertWorkflow(context);
+			await insertRegistration(context, workflowId, 'node-1');
 		});
 	});
 });
