@@ -6,9 +6,15 @@ export class CreateWorkflowTriggerRegistrationTable1797332783360 implements Reve
 			.withColumns(
 				column('workflowId').varchar(36).primary,
 				column('nodeId').varchar(64).primary,
-				column('registrationId').uuid.notNull,
+				column('registrationId').uuid.notNull.comment(
+					'Random UUID made at each registration; the lease data carries it to match a lease to this row',
+				),
 				column('versionId').varchar(36).notNull,
-				column('replicaCount').int.notNull.default(1),
+				column('replicaCount')
+					.int.notNull.default(1)
+					.comment(
+						'Number of leases the trigger runs as; 1 gives one lease keyed workflowId:nodeId',
+					),
 			)
 			.withTimestamps.withForeignKey('workflowId', {
 				tableName: 'workflow_entity',
