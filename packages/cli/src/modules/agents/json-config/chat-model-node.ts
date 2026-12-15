@@ -7,6 +7,7 @@ import { CUSTOM_NODES_PACKAGE_NAME } from 'n8n-core';
 import {
 	NodeHelpers,
 	isCommunityPackageName,
+	isINodePropertyOptions,
 	type INodeCredentialDescription,
 	type INodeParameters,
 	type INodeProperties,
@@ -121,10 +122,6 @@ export function listChatModelNodes(): AgentChatModelNode[] {
 	return [...nodes.values()];
 }
 
-function isPropertyOption(option: object): option is INodePropertyOptions {
-	return 'value' in option && 'name' in option;
-}
-
 function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
 	return options.map(({ name, value }) => ({ name, value: String(value) }));
 }
@@ -156,7 +153,7 @@ function modelListSource(property: INodeProperties | undefined): ModelListSource
 		case hasLoadOptionsRouting:
 			return { kind: 'loadOptionsRouting', path };
 		case property.type === 'options':
-			return { kind: 'fixed', options: (property.options ?? []).filter(isPropertyOption) };
+			return { kind: 'fixed', options: (property.options ?? []).filter(isINodePropertyOptions) };
 		default:
 			return { kind: 'none' };
 	}
@@ -190,7 +187,11 @@ export async function listChatModelNodeModels({
 		import('@/workflow-execute-additional-data.js'),
 	]);
 	const service = Container.get(DynamicNodeParametersService);
-	const additionalData = await getBase({ userId, projectId });
+	const additionalData = await getBase({
+		userId,
+		projectId,
+		currentNodeParameters: found.defaults,
+	});
 	const node = { name: found.name, version: found.version };
 	const credentials = { [credential.type]: { id: credential.id, name: credential.name } };
 	switch (source.kind) {

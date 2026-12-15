@@ -23,8 +23,13 @@ import {
 	listChatModelNodes,
 } from '../chat-model-node';
 
-// The model list reads the variables of the agent's project, as the agent does when it runs.
-const additionalData = { userId: 'user-1', projectId: 'project-1' };
+/**
+ * The model list reads the variables of the agent's project and the default parameters of the
+ * node, as the node editor does when it fills the dropdown.
+ */
+function additionalDataWith(currentNodeParameters: object) {
+	return { userId: 'user-1', projectId: 'project-1', currentNodeParameters };
+}
 vi.mock('@/workflow-execute-additional-data', () => ({
 	getBase: vi.fn(async (options: object) => options),
 }));
@@ -418,7 +423,7 @@ describe('listChatModelNodeModels', () => {
 		expect(service.getResourceLocatorResults).toHaveBeenCalledWith(
 			'searchModels',
 			'parameters.modelName',
-			additionalData,
+			additionalDataWith(expect.objectContaining({ region: 'eu' })),
 			{ name: NODE_WITH_SEARCHABLE_MODELS, version: 1.1 },
 			expect.objectContaining({ region: 'eu' }),
 			vendorCredentials,
@@ -440,7 +445,7 @@ describe('listChatModelNodeModels', () => {
 		expect(service.getOptionsViaMethodName).toHaveBeenCalledWith(
 			'listModels',
 			'parameters.model',
-			additionalData,
+			additionalDataWith({ model: '' }),
 			{ name: NODE_WITH_LOADED_MODELS, version: 1.1 },
 			{ model: '' },
 			vendorCredentials,
@@ -463,7 +468,7 @@ describe('listChatModelNodeModels', () => {
 		expect(models).toEqual([{ name: 'mistral-small-4', value: 'mistral-small-4' }]);
 		expect(service.getOptionsViaLoadOptionsByPath).toHaveBeenCalledWith(
 			'parameters.model',
-			additionalData,
+			additionalDataWith({ model: '' }),
 			{ name: NODE_WITH_ROUTED_MODELS, version: 1.1 },
 			{ model: '' },
 			vendorCredentials,
