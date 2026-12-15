@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { parseTopology, requiredServices } from '../src/config/env-yaml';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	loadTopology,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+} from '../src/config/env-yaml';
 import { EnvPaths } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
@@ -42,6 +50,40 @@ describe('parseTopology', () => {
 
 	it('should reject unknown keys', () => {
 		expect(() => parseTopology({ name: 'x', extra: true })).toThrow(RigError);
+	});
+});
+
+describe('loadTopology', () => {
+	const envYaml = (text: string) => {
+		const file = join(mkdtempSync(join(tmpdir(), 'rig-env-yaml-')), 'env.yaml');
+		writeFileSync(file, text);
+		return file;
+	};
+
+	it('should load a file with unknown keys, warn once, and keep the keys on save', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const file = envYaml('name: x\nqueue: true\nowner: true\nservices:\n  mode: shared\n');
+
+		const topology = loadTopology(file);
+		loadTopology(file);
+
+		expect(topology.queue).toBe(true);
+		expect(topology).not.toHaveProperty('owner');
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toContain('does not know: services.mode, owner');
+
+		saveTopology(file, { ...topology, workers: 2 });
+		const saved = readFileSync(file, 'utf8');
+		expect(saved).toContain('owner: true');
+		expect(saved).toContain('mode: shared');
+		expect(saved).toContain('workers: 2');
+		warn.mockRestore();
+	});
+
+	it('should still reject an invalid value next to an unknown key', () => {
+		const file = envYaml('name: x\nmains: 0\nowner: true\n');
+
+		expect(() => loadTopology(file)).toThrow('Invalid');
 	});
 });
 

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import pc from 'picocolors';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod/v3';
 
@@ -163,6 +164,37 @@ export function parseTopology(input: unknown, file = 'env.yaml'): Topology {
 	throw new RigError(`Invalid ${file} at "${path}": ${issue.message}`);
 }
 
+interface UnknownKey {
+	path: Array<string | number>;
+	value: unknown;
+}
+
+/** Keys that a newer rig wrote and this checkout does not know, by env.yaml file. */
+const unknownKeysByFile = new Map<string, UnknownKey[]>();
+
+function valueAt(raw: unknown, path: Array<string | number>): unknown {
+	let value = raw;
+	for (const key of path) {
+		if (value === null || typeof value !== 'object') return undefined;
+		value = (value as Record<string | number, unknown>)[key];
+	}
+	return value;
+}
+
+/** Takes the unknown keys out of `raw`, or returns undefined when an issue is not an unknown key. */
+function takeUnknownKeys(raw: unknown, error: z.ZodError): UnknownKey[] | undefined {
+	const found: UnknownKey[] = [];
+	for (const issue of error.issues) {
+		if (issue.code !== z.ZodIssueCode.unrecognized_keys) return undefined;
+		const parent = valueAt(raw, issue.path) as Record<string, unknown>;
+		for (const key of issue.keys) {
+			found.push({ path: [...issue.path, key], value: parent[key] });
+			delete parent[key];
+		}
+	}
+	return found;
+}
+
 export function loadTopology(file: string): Topology {
 	if (!existsSync(file)) throw new RigError(`Missing ${file}`);
 	let raw: unknown;
@@ -173,14 +205,38 @@ export function loadTopology(file: string): Topology {
 			`Cannot parse ${file}: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
+	const result = topologySchema.safeParse(raw);
+	const unknown = result.success ? [] : takeUnknownKeys(raw, result.error);
+	if (!unknown) return parseTopology(raw, file);
+	if (unknown.length > 0 && !unknownKeysByFile.has(file)) {
+		const keys = unknown.map(({ path }) => path.join('.')).join(', ');
+		console.error(
+			`${pc.yellow('!')} ${file} has keys that this rig checkout does not know: ${keys}. A newer rig wrote them. They have no effect here, and rig keeps them when it saves the file.`,
+		);
+	}
+	unknownKeysByFile.set(file, unknown);
 	return parseTopology(raw, file);
+}
+
+/** Puts the unknown keys of the file back, where their parent object still exists. */
+function withUnknownKeys(file: string, topology: Topology): unknown {
+	const unknown = unknownKeysByFile.get(file) ?? [];
+	if (unknown.length === 0) return topology;
+	const copy = structuredClone(topology) as Record<string, unknown>;
+	for (const { path, value } of unknown) {
+		const parent = valueAt(copy, path.slice(0, -1));
+		if (parent !== null && typeof parent === 'object' && !Array.isArray(parent)) {
+			(parent as Record<string | number, unknown>)[path[path.length - 1]] = value;
+		}
+	}
+	return copy;
 }
 
 export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	writeFileSync(file, header + stringify(topology));
+	writeFileSync(file, header + stringify(withUnknownKeys(file, topology)));
 }
 
 export type ServiceName =
