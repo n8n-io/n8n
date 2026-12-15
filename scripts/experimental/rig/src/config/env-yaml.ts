@@ -208,8 +208,9 @@ export function loadTopology(file: string): Topology {
 	const result = topologySchema.safeParse(raw);
 	const unknown = result.success ? [] : takeUnknownKeys(raw, result.error);
 	if (!unknown) return parseTopology(raw, file);
-	if (unknown.length > 0 && !unknownKeysByFile.has(file)) {
-		const keys = unknown.map(({ path }) => path.join('.')).join(', ');
+	const keys = unknown.map(({ path }) => path.join('.')).join(', ');
+	const warned = (unknownKeysByFile.get(file) ?? []).map(({ path }) => path.join('.')).join(', ');
+	if (unknown.length > 0 && keys !== warned) {
 		console.error(
 			`${pc.yellow('!')} ${file} has keys that this rig checkout does not know: ${keys}. A newer rig wrote them. They have no effect here, and rig keeps them when it saves the file.`,
 		);

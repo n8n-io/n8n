@@ -80,6 +80,19 @@ describe('loadTopology', () => {
 		warn.mockRestore();
 	});
 
+	it('should warn when a reload finds unknown keys that the first load did not', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const file = envYaml('name: x\n');
+		loadTopology(file);
+
+		writeFileSync(file, 'name: x\nowner: true\n');
+		loadTopology(file);
+
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toContain('does not know: owner');
+		warn.mockRestore();
+	});
+
 	it('should still reject an invalid value next to an unknown key', () => {
 		const file = envYaml('name: x\nmains: 0\nowner: true\n');
 
