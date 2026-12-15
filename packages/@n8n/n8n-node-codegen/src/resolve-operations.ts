@@ -78,24 +78,47 @@ function paginationErrors(
 		.map((name) => `pagination: "${operationId}" has no query parameter "${name}".`);
 }
 
+function showWhenErrors(
+	{ operationId, parameters }: SpecOperation,
+	showWhen: NonNullable<OverridesEntry['showWhen']>,
+): string[] {
+	const parameterNamed = (name: string) => parameters.find((parameter) => parameter.name === name);
+
+	return Object.entries(showWhen).flatMap(([field, conditions]) => {
+		if (!parameterNamed(field)) {
+			return [`showWhen: "${operationId}" has no field "${field}".`];
+		}
+		// The condition must name a field outside Options, because a field in Options is not set until the user adds it.
+		return Object.keys(conditions)
+			.filter((condition) => !parameterNamed(condition)?.required)
+			.map(
+				(condition) =>
+					`showWhen: "${operationId}" shows "${field}" by the value of "${condition}", which is not a required field.`,
+			);
+	});
+}
+
 function entryErrors(
 	rows: OperationRow[],
 	entries: Record<string, OverridesEntry>,
 	options: SpecOptions,
 ): string[] {
-	return Object.entries(entries).flatMap(([operationId, { exclude, flatten, pagination }]) => {
-		const row = rows.find((candidate) => candidate.operation.operationId === operationId);
-		if (!row) {
+	return Object.entries(entries).flatMap(
+		([operationId, { exclude, flatten, pagination, showWhen }]) => {
+			const row = rows.find((candidate) => candidate.operation.operationId === operationId);
+			if (!row) {
+				return [
+					`overrides: "${operationId}" is not an operation in the spec. The spec does not contain this operation any more, or the ID is not correct.`,
+				];
+			}
 			return [
-				`overrides: "${operationId}" is not an operation in the spec. The spec does not contain this operation any more, or the ID is not correct.`,
+				...(exclude?.trim() === '' ? [`exclude: "${operationId}" has no reason.`] : []),
+				...(flatten === undefined ? [] : flattenErrors(row.operation, flatten)),
+				...(pagination === undefined ? [] : paginationErrors(row.operation, options)),
+				...(showWhen === undefined ? [] : showWhenErrors(row.operation, showWhen)),
 			];
-		}
-		return [
-			...(exclude?.trim() === '' ? [`exclude: "${operationId}" has no reason.`] : []),
-			...(flatten === undefined ? [] : flattenErrors(row.operation, flatten)),
-			...(pagination === undefined ? [] : paginationErrors(row.operation, options)),
-		];
-	});
+		},
+	);
 }
 
 function duplicates(
@@ -182,6 +205,7 @@ export function resolveOperations(
 			eslintDisable,
 			fields,
 			default: isDefault,
+			showWhen,
 		} = entries[operation.operationId] ?? {};
 		return {
 			operation: flattened(operation, flatten),
@@ -191,6 +215,7 @@ export function resolveOperations(
 			pagination,
 			eslintDisable,
 			fields: { ...shared?.fields, ...fields },
+			showWhen: showWhen ?? {},
 		};
 	});
 

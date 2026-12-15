@@ -16,6 +16,7 @@ export const row = (
 ): OperationRow => ({
 	resource: { id: 'workflow', displayName: 'Workflow' },
 	isDefault: false,
+	showWhen: {},
 	fields,
 	operation: {
 		operationId,

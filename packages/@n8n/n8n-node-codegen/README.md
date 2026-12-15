@@ -49,6 +49,8 @@ flowchart LR
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
   - `default: true`: the operation is the default operation of its resource.
+  - `showWhen`: optional fields that the node shows only for some values of
+    another field. See [Show a field for a value](#show-a-field-for-a-value).
 
   The entry `'*'` has only `fields`. These fields apply to all operations.
   The file also exports `defaultResource`, the default resource of the node.
@@ -185,6 +187,25 @@ generator puts `/* eslint-disable … */` at the top of the file of the resource
 The comment has the rules of all operations of the resource, one time each. The
 generator never turns off a rule without an entry. Add an entry only when you
 cannot correct the text in the spec or with `fields`.
+
+### Show a field for a value
+
+`showWhen` maps a parameter name to the values of other fields that show it.
+Use it for a field that the API needs only for some values of another field.
+
+```ts
+export const overrides = {
+	createAiPreference: {
+		showWhen: { userId: { scope: ['user'] }, projectId: { scope: ['project'] } },
+	},
+};
+```
+
+- The field is not in `Options`. It is a required field, and the node shows it
+  only when each named field has one of the given values.
+- The node does not send a field that it does not show.
+- Each named field must be a required parameter of the operation. A field in
+  `Options` has no value until the user adds it, so it cannot show a field.
 
 ## Limits
 

@@ -94,4 +94,5 @@ export interface OperationRow {
 	pagination?: 'offset';
 	eslintDisable?: string[];
 	fields: Record<string, Partial<INodeProperties>>;
+	showWhen: Record<string, Record<string, string[]>>;
 }

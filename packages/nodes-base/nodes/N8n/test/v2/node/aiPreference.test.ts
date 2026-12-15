@@ -8,18 +8,72 @@ describe('N8nV2 AI preference operations', () => {
 
 	harness.setupTest(
 		testData(
-			'should send the user scope by default when creating a preference',
-			{ resource: 'aiPreference', operation: 'createAiPreference', content: 'Reply in German' },
+			'should send the user scope by default, with the user ID, when creating a preference',
+			{
+				resource: 'aiPreference',
+				operation: 'createAiPreference',
+				content: 'Reply in German',
+				userId: 'user1',
+			},
 			[
 				{
 					method: 'post',
 					path: '/ai-preferences',
-					requestBody: { content: 'Reply in German', scope: 'user' },
+					requestBody: { content: 'Reply in German', scope: 'user', userId: 'user1' },
 					statusCode: 201,
 					responseBody: preference,
 				},
 			],
 			[preference],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send no user or project ID for an instance preference',
+			{
+				resource: 'aiPreference',
+				operation: 'createAiPreference',
+				content: 'Reply in German',
+				scope: 'instance',
+				userId: 'user1',
+				projectId: 'project1',
+			},
+			[
+				{
+					method: 'post',
+					path: '/ai-preferences',
+					requestBody: { content: 'Reply in German', scope: 'instance' },
+					statusCode: 201,
+					responseBody: { ...preference, scope: 'instance' },
+				},
+			],
+			[{ ...preference, scope: 'instance' }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send only the project ID for a project preference when updating a preference',
+			{
+				resource: 'aiPreference',
+				operation: 'updateAiPreference',
+				aiPreferenceId: preferenceId,
+				content: 'Reply in German',
+				scope: 'project',
+				userId: 'user1',
+				projectId: 'project1',
+			},
+			[
+				{
+					method: 'put',
+					path: `/ai-preferences/${preferenceId}`,
+					requestBody: { content: 'Reply in German', scope: 'project', projectId: 'project1' },
+					statusCode: 200,
+					responseBody: { ...preference, scope: 'project' },
+				},
+			],
+			[{ ...preference, scope: 'project' }],
 		),
 	);
 

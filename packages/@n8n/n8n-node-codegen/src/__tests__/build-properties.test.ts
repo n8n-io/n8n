@@ -113,6 +113,31 @@ describe('buildProperties', () => {
 		]);
 	});
 
+	it('should show a showWhen field outside Options, as required, only for the given values', () => {
+		const properties = build({
+			...row('createTag', {
+				method: 'POST',
+				parameters: [
+					parameter('scope', { location: 'body', required: true }),
+					parameter('userId', { location: 'body' }),
+					parameter('dryRun'),
+				],
+			}),
+			showWhen: { userId: { scope: ['user'] } },
+		});
+
+		expect(named(properties, 'userId')).toMatchObject({
+			required: true,
+			displayOptions: {
+				show: { resource: ['workflow'], operation: ['createTag'], scope: ['user'] },
+			},
+			routing: { send: { type: 'body', property: 'userId' } },
+		});
+		expect(named(properties, 'options')?.options).toEqual([
+			expect.objectContaining({ name: 'dryRun' }),
+		]);
+	});
+
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {

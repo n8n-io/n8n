@@ -270,7 +270,7 @@ function optionGroups(operation: SpecOperation, optional: ApiParameter[], show: 
 }
 
 function operationProperties(row: OperationRow, options: SpecOptions): INodeProperties[] {
-	const { operation, resource, pagination, fields } = row;
+	const { operation, resource, pagination, fields, showWhen } = row;
 	const show: Show = { resource: [resource.id], operation: [operation.operationId] };
 	const locator = pathLocator(row);
 	const build = (parameter: ApiParameter, standard: Partial<INodeProperties> = {}) =>
@@ -284,18 +284,20 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 		(operation.paginated || pagination !== undefined) && parameter.name === limitName;
 	const isField = (parameter: ApiParameter) =>
 		!isLimit(parameter) && !(pagination && parameter.name === options.skipParameter);
-	const required = operation.parameters.filter(
-		(parameter) => parameter.required && isField(parameter),
+	const isConditional = (parameter: ApiParameter) => showWhen[parameter.name] !== undefined;
+	const isOwnField = (parameter: ApiParameter) => parameter.required || isConditional(parameter);
+	const ownFields = operation.parameters.filter(
+		(parameter) => isOwnField(parameter) && isField(parameter),
 	);
 	const optional = operation.parameters.filter(
-		(parameter) => !parameter.required && isField(parameter),
+		(parameter) => !isOwnField(parameter) && isField(parameter),
 	);
 	const limit = operation.parameters.find(isLimit);
 
-	const properties: INodeProperties[] = required.map((parameter) => ({
+	const properties: INodeProperties[] = ownFields.map((parameter) => ({
 		...build(parameter),
 		required: true,
-		displayOptions: { show: showFor(show, parameter) },
+		displayOptions: { show: { ...showFor(show, parameter), ...showWhen[parameter.name] } },
 	}));
 	if (operation.paginated || pagination) {
 		properties.push({

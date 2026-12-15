@@ -304,6 +304,37 @@ describe('resolveOperations', () => {
 		]);
 	});
 
+	it('should report a showWhen entry with a missing field or a condition on a field in Options', () => {
+		const scope = {
+			name: 'scope',
+			location: 'body' as const,
+			required: true,
+			deprecated: false,
+			schema: {},
+		};
+		const userId = { ...scope, name: 'userId', required: false };
+		const dryRun = { ...scope, name: 'dryRun', location: 'query' as const, required: false };
+		const { errors } = resolveOperations(
+			spec(operation('createTag', { parameters: [scope, userId, dryRun] })),
+			{
+				createTag: {
+					default: true,
+					showWhen: {
+						userId: { scope: ['user'], dryRun: ['true'] },
+						projectId: { scope: ['project'] },
+					},
+				},
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([
+			'showWhen: "createTag" shows "userId" by the value of "dryRun", which is not a required field.',
+			'showWhen: "createTag" has no field "projectId".',
+		]);
+	});
+
 	it('should report two operations in the node with the same summary in one tag', () => {
 		const { errors } = resolveOperations(
 			spec(

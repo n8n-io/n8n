@@ -155,6 +155,60 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
+		displayName: "Project ID",
+		name: "projectId",
+		type: "string",
+		default: "",
+		description: "The ID of the project that owns the preference",
+		routing: {
+			send: {
+				type: "body",
+				property: "projectId"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"aiPreference"
+				],
+				operation: [
+					"createAiPreference"
+				],
+				scope: [
+					"project"
+				]
+			}
+		}
+	},
+	{
+		displayName: "User ID",
+		name: "userId",
+		type: "string",
+		default: "",
+		description: "The ID of the user that owns the preference",
+		routing: {
+			send: {
+				type: "body",
+				property: "userId"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"aiPreference"
+				],
+				operation: [
+					"createAiPreference"
+				],
+				scope: [
+					"user"
+				]
+			}
+		}
+	},
+	{
 		displayName: "Options",
 		name: "options",
 		type: "collection",
@@ -183,32 +237,6 @@ export const properties: INodeProperties[] = [
 						headers: {
 							"Idempotency-Key": "={{ $value || undefined }}"
 						}
-					}
-				}
-			},
-			{
-				displayName: "Project ID",
-				name: "projectId",
-				type: "string",
-				default: "",
-				description: "The ID of the project of the preference. The `project` scope needs it. Other scopes do not accept it.",
-				routing: {
-					send: {
-						type: "body",
-						property: "projectId"
-					}
-				}
-			},
-			{
-				displayName: "User ID",
-				name: "userId",
-				type: "string",
-				default: "",
-				description: "The ID of the user of the preference. Use it only with the `user` scope. A create without it makes the preference for you. An update with the `user` scope needs it.",
-				routing: {
-					send: {
-						type: "body",
-						property: "userId"
 					}
 				}
 			}
@@ -458,11 +486,18 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Options",
-		name: "options",
-		type: "collection",
-		placeholder: "Add Option",
-		default: {},
+		displayName: "Project ID",
+		name: "projectId",
+		type: "string",
+		default: "",
+		description: "The ID of the project that owns the preference",
+		routing: {
+			send: {
+				type: "body",
+				property: "projectId"
+			}
+		},
+		required: true,
 		displayOptions: {
 			show: {
 				resource: [
@@ -470,36 +505,38 @@ export const properties: INodeProperties[] = [
 				],
 				operation: [
 					"updateAiPreference"
+				],
+				scope: [
+					"project"
 				]
 			}
-		},
-		options: [
-			{
-				displayName: "Project ID",
-				name: "projectId",
-				type: "string",
-				default: "",
-				description: "The ID of the project of the preference. The `project` scope needs it. Other scopes do not accept it.",
-				routing: {
-					send: {
-						type: "body",
-						property: "projectId"
-					}
-				}
-			},
-			{
-				displayName: "User ID",
-				name: "userId",
-				type: "string",
-				default: "",
-				description: "The ID of the user of the preference. Use it only with the `user` scope. A create without it makes the preference for you. An update with the `user` scope needs it.",
-				routing: {
-					send: {
-						type: "body",
-						property: "userId"
-					}
-				}
+		}
+	},
+	{
+		displayName: "User ID",
+		name: "userId",
+		type: "string",
+		default: "",
+		description: "The ID of the user that owns the preference",
+		routing: {
+			send: {
+				type: "body",
+				property: "userId"
 			}
-		]
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"aiPreference"
+				],
+				operation: [
+					"updateAiPreference"
+				],
+				scope: [
+					"user"
+				]
+			}
+		}
 	}
 ];

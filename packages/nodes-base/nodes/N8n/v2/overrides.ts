@@ -13,7 +13,16 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
-const aiPreferenceScopeField: Partial<INodeProperties> = { default: 'user' };
+const aiPreferenceWriteFields: Fields = {
+	scope: { default: 'user' },
+	userId: { description: 'The ID of the user that owns the preference' },
+	projectId: { description: 'The ID of the project that owns the preference' },
+};
+
+const aiPreferenceWriteTargets = {
+	userId: { scope: ['user'] },
+	projectId: { scope: ['project'] },
+};
 
 // The API accepts the Project ID filter only with no scope or with the project scope.
 const aiPreferenceScopeFilter: Partial<INodeProperties> = { default: 'project' };
@@ -28,6 +37,7 @@ interface Overrides {
 				eslintDisable?: string[];
 				fields?: Fields;
 				default?: true;
+				showWhen?: Record<string, Record<string, string[]>>;
 		  }
 		| undefined;
 }
@@ -60,9 +70,9 @@ export const overrides = {
 	unpublishAgent: { exclude: 'Not reviewed yet' },
 	updateAgent: { exclude: 'Not reviewed yet' },
 
-	createAiPreference: { fields: { scope: aiPreferenceScopeField } },
+	createAiPreference: { fields: aiPreferenceWriteFields, showWhen: aiPreferenceWriteTargets },
 	listAiPreferences: { default: true, fields: { scope: aiPreferenceScopeFilter } },
-	updateAiPreference: { fields: { scope: aiPreferenceScopeField } },
+	updateAiPreference: { fields: aiPreferenceWriteFields, showWhen: aiPreferenceWriteTargets },
 
 	generateAudit: {
 		default: true,
