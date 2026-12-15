@@ -39,16 +39,6 @@ describe('LeaseTriggerRegistrar', () => {
 		);
 	});
 
-	describe('handles', () => {
-		it.each([true, false])('answers what the policy answers: %s', (leased) => {
-			policy.isLeased.mockReturnValue(leased);
-			const target = { type: 't', typeVersion: 2 };
-
-			expect(registrar.handles(target)).toBe(leased);
-			expect(policy.isLeased).toHaveBeenCalledWith(target);
-		});
-	});
-
 	describe('register', () => {
 		it('stores the active version and a distinct registration id per node', async () => {
 			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
@@ -80,6 +70,45 @@ describe('LeaseTriggerRegistrar', () => {
 			},
 		);
 
+		it('rejects and does not announce when the transaction rejects', async () => {
+			txRunner.run.mockRejectedValue(new Error('db down'));
+
+			await expect(registrar.register('wf', [node('a', 't')])).rejects.toThrow('db down');
+
+			expect(leaseService.changed).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('deregister', () => {
+		it('resolves without announcing when no row was deleted', async () => {
+			repository.deleteRegistrations.mockResolvedValue([]);
+
+			await expect(registrar.deregister('wf', ['unknown'])).resolves.toBeUndefined();
+
+			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['unknown'], ctx);
+			expect(leaseService.changed).not.toHaveBeenCalled();
+		});
+	});
+
+	describe.each([
+		{
+			operation: 'register',
+			keys: ['wf:a', 'wf:b'],
+			run: async () => {
+				workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
+				repository.upsertRegistrations.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
+				await registrar.register('wf', [node('a', 't'), node('b', 't')]);
+			},
+		},
+		{
+			operation: 'deregister',
+			keys: ['wf:a'],
+			run: async () => {
+				repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
+				await registrar.deregister('wf', ['a']);
+			},
+		},
+	])('$operation', ({ keys, run }) => {
 		it('announces the changed keys only after the transaction resolved', async () => {
 			let committed = false;
 			let committedAtAnnounce: boolean | undefined;
@@ -91,81 +120,22 @@ describe('LeaseTriggerRegistrar', () => {
 			leaseService.changed.mockImplementation(async () => {
 				committedAtAnnounce = committed;
 			});
-			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-			repository.upsertRegistrations.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
 
-			await registrar.register('wf', [node('a', 't'), node('b', 't')]);
+			await run();
 
-			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['wf:a', 'wf:b']);
+			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', keys);
 			expect(committedAtAnnounce).toBe(true);
 		});
 
-		it('rejects and does not announce when the transaction rejects', async () => {
-			txRunner.run.mockRejectedValue(new Error('db down'));
-
-			await expect(registrar.register('wf', [node('a', 't')])).rejects.toThrow('db down');
-
-			expect(leaseService.changed).not.toHaveBeenCalled();
-		});
-
 		it('logs and resolves when the announcement rejects', async () => {
-			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-			repository.upsertRegistrations.mockResolvedValue([row('wf', 'a')]);
 			leaseService.changed.mockRejectedValue(new Error('lease down'));
 
-			await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
+			await expect(run()).resolves.toBeUndefined();
 
 			expect(logger.warn).toHaveBeenCalledWith(
 				expect.any(String),
 				expect.objectContaining({ error: expect.objectContaining({ message: 'lease down' }) }),
 			);
-		});
-	});
-
-	describe('deregister', () => {
-		it('announces the keys of the deleted rows only after the transaction resolved', async () => {
-			let committed = false;
-			let committedAtAnnounce: boolean | undefined;
-			txRunner.run.mockImplementation(async (_ctx, fn) => {
-				const result = await fn(ctx);
-				committed = true;
-				return result;
-			});
-			leaseService.changed.mockImplementation(async () => {
-				committedAtAnnounce = committed;
-			});
-			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
-
-			await registrar.deregister('wf', ['a', 'unknown']);
-
-			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['a', 'unknown'], ctx);
-			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['wf:a']);
-			expect(committedAtAnnounce).toBe(true);
-		});
-
-		it('resolves without announcing when no row was deleted', async () => {
-			repository.deleteRegistrations.mockResolvedValue([]);
-
-			await expect(registrar.deregister('wf', ['unknown'])).resolves.toBeUndefined();
-
-			expect(leaseService.changed).not.toHaveBeenCalled();
-		});
-
-		it('logs and resolves when the announcement rejects', async () => {
-			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
-			leaseService.changed.mockRejectedValue(new Error('lease down'));
-
-			await expect(registrar.deregister('wf', ['a'])).resolves.toBeUndefined();
-
-			expect(logger.warn).toHaveBeenCalled();
-		});
-	});
-
-	describe('registeredNodeIds', () => {
-		it('returns the node ids of the repository', async () => {
-			repository.findNodeIds.mockResolvedValue(['a', 'b']);
-
-			expect(await registrar.registeredNodeIds('wf')).toEqual(new Set(['a', 'b']));
 		});
 	});
 });

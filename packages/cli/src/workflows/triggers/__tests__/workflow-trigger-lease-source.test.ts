@@ -25,7 +25,7 @@ describe('WorkflowTriggerLeaseSource', () => {
 		it('returns only the requested keys with the registration id as data', async () => {
 			repository.findByWorkflowIds.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
 
-			const specs = await source.listDesired(['wf:a']);
+			const specs = await source.listDesired(['wf:a', 'wf:gone']);
 
 			expect(specs).toEqual([{ key: 'wf:a', data: { registrationId: 'reg-wf-a' } }]);
 			expect(repository.findByWorkflowIds).toHaveBeenCalledWith(['wf']);
@@ -41,39 +41,35 @@ describe('WorkflowTriggerLeaseSource', () => {
 				expect.arrayContaining(['w', 'w:f']),
 			);
 		});
-
-		it('leaves out keys without a registration', async () => {
-			repository.findByWorkflowIds.mockResolvedValue([]);
-
-			expect(await source.listDesired(['wf:gone'])).toEqual([]);
-		});
 	});
 
 	describe('pageDesired', () => {
-		it('starts from the beginning without a cursor and reports more pages', async () => {
-			repository.pageAfter.mockResolvedValue([row('a', '1'), row('a', '2'), row('b', '1')]);
+		it.each([
+			[
+				'more rows than the limit',
+				[row('a', '1'), row('a', '2'), row('b', '1')],
+				encode(['a', '2']),
+			],
+			['exactly the limit', [row('a', '1'), row('a', '2')], undefined],
+			['fewer rows than the limit', [row('a', '1')], undefined],
+		])('reports the next cursor for %s', async (_, rows, nextCursor) => {
+			repository.pageAfter.mockResolvedValue(rows);
 
 			const page = await source.pageDesired(undefined, 2);
 
 			expect(repository.pageAfter).toHaveBeenCalledWith(undefined, 3);
-			expect(page.specs.map((spec) => spec.key)).toEqual(['a:1', 'a:2']);
-			expect(page.nextCursor).toBe(encode(['a', '2']));
+			expect(page.specs.map((spec) => spec.key)).toEqual(
+				rows.slice(0, 2).map((r) => `${r.workflowId}:${r.nodeId}`),
+			);
+			expect(page.nextCursor).toBe(nextCursor);
 		});
 
-		it('decodes the cursor into the position to continue after', async () => {
+		it('continues after the position in the cursor', async () => {
 			repository.pageAfter.mockResolvedValue([row('b', '1')]);
 
-			const page = await source.pageDesired(encode(['a', '2']), 2);
+			await source.pageDesired(encode(['a', '2']), 2);
 
 			expect(repository.pageAfter).toHaveBeenCalledWith({ workflowId: 'a', nodeId: '2' }, 3);
-			expect(page.specs.map((spec) => spec.key)).toEqual(['b:1']);
-			expect(page.nextCursor).toBeUndefined();
-		});
-
-		it('has no next cursor when the rows fit the limit exactly', async () => {
-			repository.pageAfter.mockResolvedValue([row('a', '1'), row('a', '2')]);
-
-			expect((await source.pageDesired(undefined, 2)).nextCursor).toBeUndefined();
 		});
 	});
 });
