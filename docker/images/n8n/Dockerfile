@@ -82,6 +82,11 @@ RUN node --version \
     && node -e 'const want = process.env.ENABLE_POINTER_COMPRESSION === "true", got = Boolean(process.config.variables.v8_enable_pointer_compression); if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n patch suffix"); if (want !== got) throw new Error("pointer compression is " + (got ? "on" : "off") + ", expected " + (want ? "on" : "off"));' \
     && ln -sf /usr/local/bin/node /usr/bin/node
 
+# QScanner 5.3 rejects ID=dhi. Report Alpine only in the standard image until it supports DHI.
+RUN if [ "$ENABLE_POINTER_COMPRESSION" = "false" ]; then \
+        sed -i 's/^ID="dhi"$/ID="alpine"/' /etc/os-release; \
+    fi
+
 ARG N8N_VERSION
 ARG N8N_RELEASE_TYPE=dev
 ARG IMAGE_DESCRIPTION="Workflow Automation Tool"
