@@ -1,6 +1,10 @@
 import type { SerializableAgentState } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
-import type { AgentBackgroundJobDto, AgentBuilderOpenSuspension } from '@n8n/api-types';
+import {
+	TOOL_CATALOG_CALL_TOOL_NAME,
+	type AgentBackgroundJobDto,
+	type AgentBuilderOpenSuspension,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
@@ -438,7 +442,7 @@ export class AgentBackgroundJobService {
 			if (job.status !== 'suspended' && job.status !== 'paused') continue;
 			try {
 				const open = await this.getOpenSuspension(job);
-				if (open?.kind !== 'userAction' || !isEndedTool(open.pending.toolName)) continue;
+				if (open?.kind !== 'userAction' || !isEndedTool(calledToolName(open.pending))) continue;
 				await this.settle(
 					job.id,
 					{ status: 'failed', error },
@@ -1836,4 +1840,13 @@ export class AgentBackgroundJobService {
 			return false;
 		}
 	}
+}
+
+/**
+ * The name of the tool that a call runs. A call through the tool catalog is stored as
+ * `call_tool`, with the name of the tool it runs in its input.
+ */
+function calledToolName({ toolName, input }: { toolName: string; input: unknown }): string {
+	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return toolName;
+	return isRecord(input) && typeof input.tool === 'string' ? input.tool : toolName;
 }
