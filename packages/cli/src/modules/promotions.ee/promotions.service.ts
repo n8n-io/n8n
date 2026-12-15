@@ -292,7 +292,7 @@ export class PromotionsService {
 
 		const branchName = checkoutBranchName(input.config);
 		const credentials = await this.credentialsFor(input);
-		const target = await this.prepareTargetBranch(input, branchName, credentials, actor);
+		const target = await this.prepareTargetBranch(input, branchName, credentials, actor, signal);
 		const targetBranchName = target?.targetBranchName;
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
@@ -664,8 +664,9 @@ export class PromotionsService {
 		const credentials = await this.credentialsFor(input);
 		// A branched environment resets the checkout to the latest base here, so the
 		// selection applies on top of it and pushes to a fresh promotion branch.
-		const targetBranchName = (await this.prepareTargetBranch(input, branchName, credentials, actor))
-			?.targetBranchName;
+		const targetBranchName = (
+			await this.prepareTargetBranch(input, branchName, credentials, actor, signal)
+		)?.targetBranchName;
 
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
@@ -1877,6 +1878,7 @@ export class PromotionsService {
 		branchName: string,
 		credentials: PromotionGitCredentials,
 		actor: User,
+		signal: AbortSignal,
 	): Promise<{ targetBranchName?: string; baseCommitSha: string } | undefined> {
 		if (input.config.direction !== 'promote') return undefined;
 		const checkout = {
@@ -1899,7 +1901,10 @@ export class PromotionsService {
 		const targetBranchName = buildPromotionBranchName(new Date());
 		await this.gitService.validateBranchName(targetBranchName);
 		const { commitSha } = await this.gitService.prepareCheckoutForPromotion(checkout, {
-			createBaseOnEmptyRemote: { author: this.commitAuthor(actor) },
+			createBaseOnEmptyRemote: {
+				author: this.commitAuthor(actor),
+				beforePush: () => throwIfLockLost(signal),
+			},
 		});
 		return { targetBranchName, baseCommitSha: commitSha };
 	}

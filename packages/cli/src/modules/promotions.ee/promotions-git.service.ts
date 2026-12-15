@@ -453,7 +453,13 @@ export class PromotionsGitService {
 		operation: GitOperation,
 		{
 			createBaseOnEmptyRemote,
-		}: { createBaseOnEmptyRemote?: { author: { name: string; email: string } } } = {},
+		}: {
+			createBaseOnEmptyRemote?: {
+				author: { name: string; email: string };
+				/** Runs just before the push of the base branch. A throw stops the push. */
+				beforePush: () => void;
+			};
+		} = {},
 	): Promise<{ commitSha: string }> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
@@ -494,6 +500,7 @@ export class PromotionsGitService {
 									'Create the base branch for n8n promotions',
 								])
 							).trim();
+							createBaseOnEmptyRemote.beforePush();
 							// Without force, so a base branch that appeared meanwhile is never overwritten.
 							await git.push('origin', `${commit}:refs/heads/${branchName}`);
 						}
