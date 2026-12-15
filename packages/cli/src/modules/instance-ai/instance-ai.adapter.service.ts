@@ -2994,11 +2994,13 @@ export class InstanceAiAdapterService {
 					const workflowPinnedNodeNames = Object.keys(workflow.pinData ?? {});
 					// The trigger did not fire when the assistant supplied its output, or when
 					// the engine passed the run's empty start item through a webhook trigger.
+					const injectedTriggerIsWebhook =
+						!!triggerNode && isPassThroughWebhookNode(nodeTypes, triggerNode);
 					const injectedTriggerNodeName =
 						triggerNode &&
 						(pinDataPlan.mockDataSources.includes('trigger_input') ||
 							Object.hasOwn(pinDataPlan.verificationPinData, triggerNode.name) ||
-							isPassThroughWebhookNode(nodeTypes, triggerNode))
+							injectedTriggerIsWebhook)
 							? triggerNode.name
 							: undefined;
 					// Report only the waits this run reached; the rest never executed.
@@ -3010,6 +3012,7 @@ export class InstanceAiAdapterService {
 						...result,
 						...(workflowPinnedNodeNames.length > 0 ? { workflowPinnedNodeNames } : {}),
 						...(injectedTriggerNodeName ? { injectedTriggerNodeName } : {}),
+						...(injectedTriggerIsWebhook ? { injectedTriggerIsWebhook } : {}),
 						...(skippedWaitNodeNames.length > 0 ? { skippedWaitNodeNames } : {}),
 					};
 				} catch (error) {

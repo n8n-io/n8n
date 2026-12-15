@@ -235,6 +235,11 @@ export interface ExecutionResult {
 	 */
 	injectedTriggerNodeName?: string;
 	/**
+	 * Set with `injectedTriggerNodeName` when that trigger is a webhook. Every run
+	 * gives it test input, so only a real request proves it.
+	 */
+	injectedTriggerIsWebhook?: boolean;
+	/**
 	 * Set when n8n redacted this execution's data for the current user, the same
 	 * way the executions list in the editor does. Output items are then empty and
 	 * errors carry only their type. `reason` is n8n's redaction reason, e.g.
@@ -2692,10 +2697,15 @@ export interface WorkflowTaskService {
 		workItemId: string,
 		triggerNodeName?: string,
 	): Promise<WorkflowTriggerVerificationProgress | undefined>;
+	/**
+	 * `shouldRecord` reads the stored outcome in the same update. When it returns
+	 * false, nothing is written and the result is undefined.
+	 */
 	recordVerification(
 		workItemId: string,
 		verification: WorkflowVerificationEvidence & { claim: VerificationClaim },
 		previousProgress?: WorkflowTriggerVerificationProgress,
+		shouldRecord?: (current: WorkflowBuildOutcome) => boolean,
 	): Promise<VerificationClaim | undefined>;
 }
 

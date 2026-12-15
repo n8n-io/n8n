@@ -6410,13 +6410,21 @@ describe('createExecutionAdapter run()', () => {
 			verificationPinData: { Webhook: [{ body: { name: 'Ada' } }] },
 		});
 		const noInput = await webhook.run('wf-1');
-		const manual = await runWith('Manual Trigger', 'n8n-nodes-base.manualTrigger').run('wf-1');
+		const manualTrigger = runWith('Manual Trigger', 'n8n-nodes-base.manualTrigger');
+		const manual = await manualTrigger.run('wf-1');
+		const manualInjected = await manualTrigger.run('wf-1', { name: 'Ada' });
 		const declarative = await runWith('Hook', 'n8n-nodes-base.declarativeTrigger').run('wf-1');
 
-		expect(injected.injectedTriggerNodeName).toBe('Webhook');
-		expect(pinned.injectedTriggerNodeName).toBe('Webhook');
-		// No request reached the Webhook: the run started it with an empty item.
-		expect(noInput.injectedTriggerNodeName).toBe('Webhook');
+		// A live run gives the Webhook test input again, so only a real request proves it.
+		for (const result of [injected, pinned, noInput]) {
+			expect(result).toMatchObject({
+				injectedTriggerNodeName: 'Webhook',
+				injectedTriggerIsWebhook: true,
+			});
+		}
+		// A live run without input data fires the Manual Trigger for real.
+		expect(manualInjected.injectedTriggerNodeName).toBe('Manual Trigger');
+		expect(manualInjected).not.toHaveProperty('injectedTriggerIsWebhook');
 		expect(manual).not.toHaveProperty('injectedTriggerNodeName');
 		expect(declarative).not.toHaveProperty('injectedTriggerNodeName');
 	});

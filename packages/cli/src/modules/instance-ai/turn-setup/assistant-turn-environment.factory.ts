@@ -754,11 +754,12 @@ export class AssistantTurnEnvironmentFactory {
 				await sync();
 				return previousProgress;
 			},
-			recordVerification: async (workItemId, verification, previousProgress) => {
+			recordVerification: async (workItemId, verification, previousProgress, shouldRecord) => {
 				const claim = await workflowTasks.recordVerification(
 					workItemId,
 					verification,
 					previousProgress,
+					shouldRecord,
 				);
 				await sync();
 				return claim;

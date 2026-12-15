@@ -2284,6 +2284,7 @@ describe('workflows tool', () => {
 		it('does not offer another live test when only the injected trigger input is unproven', async () => {
 			const context = contextWithClaim({
 				...partialClaim,
+				reachedNodeCount: partialClaim.plannedNodeCount,
 				nodesNotReached: [],
 				simulatedNodes: [{ nodeName: 'Webhook', reason: 'Trigger output was injected test input' }],
 				liveTestRecommended: false,

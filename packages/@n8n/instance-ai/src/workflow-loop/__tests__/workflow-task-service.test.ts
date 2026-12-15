@@ -112,6 +112,23 @@ describe('WorkflowTaskCoordinator', () => {
 		});
 	});
 
+	it('does not record when the stored outcome fails the caller check in the same update', async () => {
+		const { storage } = createStorage();
+		const coordinator = new WorkflowTaskCoordinator('thread-1', storage);
+		await coordinator.reportBuildOutcome(createBuildOutcome());
+		await coordinator.recordVerification('wi_1', successfulVerification('A'));
+
+		const claim = await coordinator.recordVerification(
+			'wi_1',
+			{ ...successfulVerification('A'), executionId: 'exec-live' },
+			undefined,
+			(current) => current.verification?.claim?.level !== 'verified',
+		);
+
+		expect(claim).toBeUndefined();
+		expect((await coordinator.getBuildOutcome('wi_1'))?.verification?.executionId).toBe('exec-A');
+	});
+
 	function setupBlockedOutcome(overrides: Partial<WorkflowBuildOutcome> = {}) {
 		return createBuildOutcome({
 			runId: 'run-1',

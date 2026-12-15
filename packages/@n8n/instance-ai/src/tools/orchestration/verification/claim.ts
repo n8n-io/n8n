@@ -6,7 +6,7 @@
  * the user is computed from run evidence instead of asked for in a prompt.
  */
 
-import { INJECTED_TRIGGER_SIMULATION_REASON, type VerificationAnalysis } from './analyze-result';
+import { WEBHOOK_TRIGGER_SIMULATION_REASON, type VerificationAnalysis } from './analyze-result';
 import type {
 	VerificationClaim,
 	VerificationClaimLevel,
@@ -51,11 +51,11 @@ export function deriveVerificationClaim(args: DeriveVerificationClaimArgs): Veri
 	const unprovenTargets = [...new Set(fixTargetNodeNames.filter((name) => unproven.has(name)))];
 
 	// A live run gives a webhook trigger test input again, so it cannot close a gap
-	// that is only injected trigger input.
-	const onlyInjectedTriggerGap =
+	// that is only webhook test input.
+	const onlyWebhookInputGap =
 		nodesNotReached.length === 0 &&
 		(args.pendingTriggers?.length ?? 0) === 0 &&
-		simulatedNodes.every((node) => node.reason === INJECTED_TRIGGER_SIMULATION_REASON);
+		simulatedNodes.every((node) => node.reason === WEBHOOK_TRIGGER_SIMULATION_REASON);
 
 	const level = resolveLevel({
 		success: analysis.success,
@@ -78,7 +78,7 @@ export function deriveVerificationClaim(args: DeriveVerificationClaimArgs): Veri
 		unprovenTargets,
 		...(args.pendingTriggers ? { pendingTriggers: args.pendingTriggers } : {}),
 		publishReady: level === 'verified',
-		liveTestRecommended: (level === 'partial' || level === 'unproven') && !onlyInjectedTriggerGap,
+		liveTestRecommended: (level === 'partial' || level === 'unproven') && !onlyWebhookInputGap,
 		...(publishState
 			? {
 					liveState: resolveLiveState(publishState),

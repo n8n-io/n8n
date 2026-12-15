@@ -163,9 +163,11 @@ export class WorkflowTaskCoordinator implements WorkflowTaskService {
 		workItemId: string,
 		verification: WorkflowVerificationEvidence & { claim: VerificationClaim },
 		previousProgress?: WorkflowTriggerVerificationProgress,
+		shouldRecord?: (current: WorkflowBuildOutcome) => boolean,
 	): Promise<VerificationClaim | undefined> {
 		let claim: VerificationClaim | undefined;
 		await this.storage.updateBuildOutcome(this.threadId, workItemId, (outcome) => {
+			if (shouldRecord && !shouldRecord(outcome)) return outcome;
 			const trigger = verification.evidence?.triggerNodeName;
 			const nodes = verification.evidence?.nodesExecuted ?? [];
 			const progress = outcome.verificationProgress && { ...outcome.verificationProgress };
