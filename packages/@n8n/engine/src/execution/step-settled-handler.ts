@@ -105,9 +105,6 @@ export class StepSettledHandler {
 		// move on, so only an ended one stops here.
 		if (!isLiveExecutionStatus(execution.status)) return;
 
-		// A failure elsewhere whose settled event is still queued does not stop
-		// this step's successors. The execution row is the only record of a
-		// failure, and the failure's own handler writes it.
 		let queued = 0;
 		if (step.kind === 'spawned') {
 			const declaringStep = await this.stepStore.loadStep(step.declaringStepId);
@@ -245,9 +242,8 @@ export class StepSettledHandler {
 	 * and never leave those statuses, so the count comparison cannot pass early:
 	 * in-flight events and unplanned successors both leave steps outstanding.
 	 *
-	 * A failed step never counts, so an execution with a failure cannot complete
-	 * here. Only the handler of the failed step ends it, so settled events of one
-	 * execution can run concurrently.
+	 * This method does not end failed executions. That is handled by
+	 * `failExecution`.
 	 */
 	private async finishExecutionIfDone(
 		execution: ExecutionRecord,

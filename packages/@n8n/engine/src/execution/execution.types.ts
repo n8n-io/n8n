@@ -126,9 +126,9 @@ export function isSettledStatus(status: StepStatus): status is SettledStepStatus
 }
 
 /**
- * The statuses that count towards the end of an execution: each step that the
- * graph expects ends in one of them. A `failed` step does not count, so an
- * execution with an unhandled failure cannot complete.
+ * The statuses that count towards completing an execution. For an execution to
+ * complete, all steps must eventually end up in one of these states. Failed
+ * steps either retry and end in one of these states, or fail the execution.
  */
 export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
 
