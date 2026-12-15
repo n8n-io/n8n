@@ -372,9 +372,13 @@ export async function createCloudBrowserTools({
 		const { credentialsKey, type, name, data, resolveData } = request.data;
 
 		const allowed = credentials.allowed(threadId);
-		if (!allowed?.credentials.some((listed) => listed.type === type && listed.name === name)) {
-			return { stop: errorResult(notListedMessage(allowed)) };
-		}
+		const listed = allowed?.credentials.find(
+			(credential) => credential.type === type && credential.name === name,
+		);
+		if (!allowed || !listed) return { stop: errorResult(notListedMessage(allowed)) };
+		// The card shows `data`, so a secret must come from a captured field.
+		const secretInData = listed.secretFields.find((field) => data?.[field] !== undefined);
+		if (secretInData) return { stop: errorResult(secretInDataMessage(secretInData)) };
 		const captured = sessions.secretsBuffer(threadId)?.getFields(credentialsKey);
 		if (!captured) {
 			return {
@@ -797,6 +801,10 @@ function credentialCardDescription(name: string, type: string, sourceHostnames: 
 	return sourceHostnames.length > 0
 		? `${credential}, with a secret from ${sourceHostnames.join(', ')}`
 		: credential;
+}
+
+function secretInDataMessage(field: string): string {
+	return `data.${field} is a secret field, so it cannot have a value that you wrote. Capture its value with browser_capture_secret, and put the captured field in resolveData.${field}.`;
 }
 
 function notListedMessage(allowed: CloudBrowserAllowedCredentials | undefined): string {

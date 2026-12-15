@@ -762,7 +762,7 @@ describe('SystemAgentExecutionService', () => {
 
 		const allowedCredentials = {
 			projectId: 'project-1',
-			credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 		};
 
 		it('lets the cloud browser of the job create the credentials of the request', async () => {

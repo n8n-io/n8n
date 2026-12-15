@@ -141,7 +141,7 @@ describe('createCloudBrowserTools', () => {
 		credentialPolicy = 'require_approval';
 		allowedCredentials = {
 			projectId: 'team-project-1',
-			credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 		};
 		credentials.create.mockResolvedValue({ credentialId: 'cred-1' });
 		windows = ['page-1'];
@@ -596,6 +596,21 @@ describe('createCloudBrowserTools', () => {
 				),
 			);
 			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('refuses a value that the model wrote for a secret field, without asking', async () => {
+			const output = await callTool('browser_create_credential', {
+				...createInput,
+				data: { url: 'https://api.openai.com/v1', apiKey: 'sk-typed-by-the-model' },
+			});
+
+			expect(output).toEqual(
+				failedWith(
+					'data.apiKey is a secret field, so it cannot have a value that you wrote. Capture its value with browser_capture_secret, and put the captured field in resolveData.apiKey.',
+				),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+			expect(credentials.create).not.toHaveBeenCalled();
 		});
 
 		it('refuses every credential in a run that lists none', async () => {

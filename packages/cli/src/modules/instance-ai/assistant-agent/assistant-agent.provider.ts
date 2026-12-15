@@ -52,6 +52,7 @@ import { nanoid } from 'nanoid';
 import type {
 	SystemAgentAfterThreadDeletion,
 	SystemAgentCloudBrowserAttribution,
+	SystemAgentCloudBrowserAllowedCredentials,
 	SystemAgentCloudBrowserCredentialPolicy,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
@@ -164,6 +165,8 @@ const MAX_CREDENTIAL_NAME_LENGTH = 128;
 
 type CredentialToCreate = NonNullable<CloudBrowserTaskInput['credentialsToCreate']>[number];
 
+type AllowedCredential = SystemAgentCloudBrowserAllowedCredentials['credentials'][number];
+
 type FormattedTurnError = NonNullable<
 	Awaited<ReturnType<NonNullable<SystemAgentTurnHandle['formatError']>>>
 >;
@@ -208,6 +211,7 @@ type CredentialFields = Array<{
 	type: string;
 	required?: boolean;
 	description?: string;
+	password?: boolean;
 }>;
 
 /**
@@ -1175,7 +1179,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			getCredentialFields,
 		);
 		if (credentialCheckResult.status === 'rejected') return credentialCheckResult;
-		const credentialLines = credentialCheckResult.lines;
+		const { lines: credentialLines, credentials: allowedCredentials } = credentialCheckResult;
 		const context = [
 			input.userRequest &&
 				`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
@@ -1190,10 +1194,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			title: scrubSecretsInText(input.title),
 			goal: scrubSecretsInText(input.goal),
 			...(context ? { context } : {}),
-			...(credentials.length > 0 && {
+			...(allowedCredentials.length > 0 && {
 				cloudBrowserAllowedCredentials: {
 					projectId: turn.thread.projectId,
-					credentials: credentials.map(({ type, name }) => ({ type, name })),
+					credentials: allowedCredentials,
 				},
 			}),
 		});
@@ -1207,16 +1211,16 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		return { status: 'started', taskId: receipt.jobId };
 	}
 
-	/**
-	 * Checks the credentials that a browser task creates, before the job starts, and describes
-	 * them for the browser agent. A task without credentials passes with no lines.
-	 */
+	/** Checks the credentials of a browser task before the job starts. */
 	private async checkCredentialsToCreate(
 		turn: SystemAgentTurn<AssistantSandboxLease>,
 		credentials: CredentialToCreate[],
 		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
-	): Promise<{ status: 'rejected'; message: string } | { status: 'accepted'; lines: string[] }> {
-		if (credentials.length === 0) return { status: 'accepted', lines: [] };
+	): Promise<
+		| { status: 'rejected'; message: string }
+		| { status: 'accepted'; lines: string[]; credentials: AllowedCredential[] }
+	> {
+		if (credentials.length === 0) return { status: 'accepted', lines: [], credentials: [] };
 		// The task would capture the secrets for nothing.
 		if (this.cloudBrowserCredentialPolicy() === 'blocked') {
 			return { status: 'rejected', message: 'Credential creation blocked by admin.' };
@@ -1236,6 +1240,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			};
 		}
 		const credentialLines: string[] = [];
+		const allowedCredentials: AllowedCredential[] = [];
 		for (const { type, name } of credentials) {
 			// The credentials API refuses a longer name, but only at the save.
 			if (name.length > MAX_CREDENTIAL_NAME_LENGTH) {
@@ -1265,17 +1270,24 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					message: `The browser cannot create a credential of type "${type}", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
 				};
 			}
+			const secretFields = fields.filter((field) => field.password).map((field) => field.name);
+			allowedCredentials.push({ type, name, secretFields });
 			credentialLines.push(`- Name: ${JSON.stringify(name)}, type: ${type}`, '  Fields:');
 			// A notice field shows text in the form and holds no value.
 			for (const field of fields.filter(({ type: fieldType }) => fieldType !== 'notice')) {
-				const traits = [field.displayName, field.type, ...(field.required ? ['required'] : [])];
+				const traits = [
+					field.displayName,
+					field.type,
+					...(field.required ? ['required'] : []),
+					...(field.password ? ['secret'] : []),
+				];
 				const description = field.description?.replace(/\s+/g, ' ').trim();
 				credentialLines.push(
 					`  - ${field.name} (${traits.join(', ')})${description ? `: ${description}` : ''}`,
 				);
 			}
 		}
-		return { status: 'accepted', lines: credentialLines };
+		return { status: 'accepted', lines: credentialLines, credentials: allowedCredentials };
 	}
 
 	/** The turn overrides supply the prompt version. The client request supplies only the Browser Use report. */

@@ -902,6 +902,7 @@ describe('AssistantAgentProvider', () => {
 						type: 'string',
 						required: true,
 						description: 'The secret key,\n  from the API keys page.',
+						password: true,
 					},
 					{
 						name: 'organizationId',
@@ -918,7 +919,7 @@ describe('AssistantAgentProvider', () => {
 				],
 			) => mock<CloudBrowserRunOptions>({ getCredentialFields });
 
-			it('lists the credentials and their fields for the job, and lets the job create them in the project of the thread', async () => {
+			it('lists the credentials and their fields for the job, marks the secret fields, and lets the job create them in the project of the thread', async () => {
 				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
 				const { cloudBrowser } = await setupCloudBrowser(turn);
 
@@ -932,7 +933,7 @@ describe('AssistantAgentProvider', () => {
 						'Credentials to create:',
 						'- Name: "OpenAI", type: openAiApi',
 						'  Fields:',
-						'  - apiKey (API Key, string, required): The secret key, from the API keys page.',
+						'  - apiKey (API Key, string, required, secret): The secret key, from the API keys page.',
 						'  - organizationId (Organization ID, string)',
 					].join('\n'),
 				);
@@ -940,7 +941,7 @@ describe('AssistantAgentProvider', () => {
 					vi.mocked(turn.startBackgroundJob).mock.calls[0][0].cloudBrowserAllowedCredentials,
 				).toEqual({
 					projectId: 'project-1',
-					credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+					credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 				});
 			});
 
