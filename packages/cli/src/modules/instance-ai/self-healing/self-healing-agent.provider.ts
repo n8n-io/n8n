@@ -72,26 +72,31 @@ export class SelfHealingAgentProvider implements SystemAgentProvider<AssistantSa
 	}
 
 	async prepareTurn(turn: SystemAgentTurn<AssistantSandboxLease>): Promise<SystemAgentTurnHandle> {
-		const { thread, user, abortSignal } = turn;
-		if (
-			turn.type !== 'start' ||
-			!turn.executionId ||
-			turn.attachments.length > 0 ||
-			typeof turn.options.investigationId !== 'string' ||
-			!turn.options.investigationId ||
-			thread.agentId !== this.agentId ||
-			thread.ownerId !== user.id ||
-			thread.accessScope !== 'user' ||
-			user.disabled
-		) {
+		if (turn.type !== 'start' || !turn.executionId || turn.attachments.length > 0) {
 			throw new ForbiddenError('Self-healing requires an internal investigation.');
 		}
+
+		const { thread, user, abortSignal } = turn;
+		const { investigationId } = turn.options;
+
+		const hasInvestigationId = typeof investigationId === 'string' && investigationId.length > 0;
+
+		const ownsThread =
+			thread.agentId === this.agentId &&
+			thread.accessScope === 'user' &&
+			thread.ownerId === user.id;
+
+		if (!hasInvestigationId || !ownsThread || user.disabled) {
+			throw new ForbiddenError('Self-healing requires an internal investigation.');
+		}
+
 		const { input, lifecycle } = await this.investigations.loadClaim({
-			investigationId: turn.options.investigationId,
+			investigationId,
 			threadId: thread.id,
 			projectId: thread.projectId,
 			userId: user.id,
 		});
+
 		return await this.agent.prepareHostedTurn(
 			input,
 			{
