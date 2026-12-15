@@ -62,7 +62,7 @@ export const isNodesApiVersionError = (
 	return e?.httpStatusCode === 400 && 'requiredNodesApiVersion' in (e.meta ?? {});
 };
 
-/** The install toast message, or `undefined` when no policy blocks a node from the package. */
+/** The install toast message, or `undefined` when no policy blocks a type from the package. */
 export function describeInstallPolicyNote(
 	restrictions: PackagePolicyRestrictions | undefined,
 	totalNodes: number,
@@ -88,6 +88,35 @@ export function describeInstallPolicyNote(
 			i18n.baseText('settings.communityNodes.messages.install.policyNote.projects', {
 				adjustToNumber: inProjects.length,
 				interpolate: { count: String(inProjects.length) },
+			}),
+		);
+	}
+
+	const blockedCredentials = restrictions?.credentialTypes ?? [];
+	const credentialsOnInstance = blockedCredentials.filter(
+		(credential) => credential.blockedOn === 'instance',
+	);
+	const credentialsInProjects = blockedCredentials.filter(
+		(credential) => credential.blockedOn === 'projects',
+	);
+	if (credentialsOnInstance.length > 0) {
+		sentences.push(
+			i18n.baseText('settings.communityNodes.messages.install.policyNote.credentials.instance', {
+				adjustToNumber: credentialsOnInstance.length,
+				interpolate: { count: String(credentialsOnInstance.length) },
+			}),
+		);
+		if (credentialsOnInstance.some((credential) => credential.optInAvailable)) {
+			sentences.push(
+				i18n.baseText('settings.communityNodes.messages.install.policyNote.credentials.optIn'),
+			);
+		}
+	}
+	if (credentialsInProjects.length > 0) {
+		sentences.push(
+			i18n.baseText('settings.communityNodes.messages.install.policyNote.credentials.projects', {
+				adjustToNumber: credentialsInProjects.length,
+				interpolate: { count: String(credentialsInProjects.length) },
 			}),
 		);
 	}

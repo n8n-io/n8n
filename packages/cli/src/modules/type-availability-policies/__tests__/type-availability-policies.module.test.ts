@@ -140,6 +140,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 			nodeTypes: [
 				{ type: 'n8n-nodes-example.alpha', blockedOn: 'instance' as const, optInAvailable: false },
 			],
+			credentialTypes: [],
 		};
 		installedTypesProvider.describeRestrictions.mockResolvedValue(restrictions);
 		const module = new TypeAvailabilityPoliciesModule();
@@ -149,6 +150,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 		await expect(
 			Container.get(InstalledTypeRestrictionsProxy).describeRestrictions({
 				nodeTypes: ['n8n-nodes-example.alpha'],
+				credentialTypes: [],
 			}),
 		).resolves.toEqual(restrictions);
 	}, 30_000);

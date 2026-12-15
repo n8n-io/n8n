@@ -11,6 +11,8 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AuthenticatedRequest } from '@n8n/db';
 
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+
 import type { CommunityNodeTypesService } from '../community-node-types.service';
 import type { CommunityPackagesConfig } from '../community-packages.config';
 import { CommunityPackagesController } from '../community-packages.controller';
@@ -32,6 +34,7 @@ describe('CommunityPackagesController', () => {
 	});
 
 	const installedTypeRestrictions = mock<InstalledTypeRestrictionsProxy>();
+	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
 
 	const lifecycle = new CommunityPackagesLifecycleService(
 		logger,
@@ -43,6 +46,7 @@ describe('CommunityPackagesController', () => {
 		communityPackagesConfig,
 		instanceSettingsLoaderConfig,
 		installedTypeRestrictions,
+		loadNodesAndCredentials,
 	);
 
 	const controller = new CommunityPackagesController(lifecycle);
@@ -143,6 +147,9 @@ describe('CommunityPackagesController', () => {
 			const policyRestrictions = {
 				nodeTypes: [
 					{ type: 'n8n-nodes-test.alpha', blockedOn: 'instance' as const, optInAvailable: false },
+				],
+				credentialTypes: [
+					{ type: 'testApi', blockedOn: 'instance' as const, optInAvailable: false },
 				],
 			};
 			installedTypeRestrictions.describeRestrictions.mockResolvedValue(policyRestrictions);

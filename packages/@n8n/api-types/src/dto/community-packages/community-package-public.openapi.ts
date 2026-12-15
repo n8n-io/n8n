@@ -14,7 +14,7 @@ export const installCommunityPackageFieldDocs = {
 export const installCommunityPackageResponseFieldDocs = {
 	policyRestrictions: {
 		description:
-			'Node types from this package that a node type policy blocks. The install does not fail because of a policy. Absent when no policy was evaluated, for example when node type policies are not licensed. An empty nodeTypes list means that no policy blocks a node type from this package.',
+			'Node types and credential types from this package that a policy blocks. The install does not fail because of a policy. Absent when no policy was evaluated, for example when policies are not licensed. An empty list means that no policy blocks a type of that kind from this package.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
@@ -23,8 +23,13 @@ export const packagePolicyRestrictionsFieldDocs = {
 		description:
 			'Blocked node types from this package. Lists only the node types that are blocked.',
 	},
+	credentialTypes: {
+		description:
+			'Blocked credential types from this package. Lists only the credential types that are blocked.',
+	},
 	type: {
-		description: 'Full node type name, such as n8n-nodes-example.exampleNode.',
+		description:
+			'Full type name: a node type such as n8n-nodes-example.exampleNode, or a credential type such as exampleApi.',
 	},
 	blockedOn: {
 		description:
@@ -32,7 +37,7 @@ export const packagePolicyRestrictionsFieldDocs = {
 	},
 	optInAvailable: {
 		description:
-			'Whether a project can allow this node type. True when an instance policy blocks the node type unless a project allows it.',
+			'Whether a project can allow this type. True when an instance policy blocks the type unless a project allows it.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 

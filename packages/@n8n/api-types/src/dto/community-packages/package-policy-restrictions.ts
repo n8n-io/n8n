@@ -14,6 +14,9 @@ export const packagePolicyRestrictionsSchema = z.object({
 	nodeTypes: z
 		.array(restrictedPackageTypeSchema)
 		.openapi(packagePolicyRestrictionsFieldDocs.nodeTypes),
+	credentialTypes: z
+		.array(restrictedPackageTypeSchema)
+		.openapi(packagePolicyRestrictionsFieldDocs.credentialTypes),
 });
 
 export type RestrictedPackageType = z.infer<typeof restrictedPackageTypeSchema>;
