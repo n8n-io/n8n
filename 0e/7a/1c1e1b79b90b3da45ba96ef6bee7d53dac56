@@ -1,0 +1,25 @@
+packages/frontend/@n8n/design-system/src/components/N8nApprovalCard/ApprovalCard.test.ts
+  s_6eb8479cfc7178::t_37994ad08a3dfe 174-177,185,192-193
+  s_6eb8479cfc7178::t_640053451ee945 178-184,187-190
+packages/frontend/@n8n/design-system/src/components/N8nApprovalCard/ApprovalCard.vue
+  s_6eb8479cfc7178::t_ebe9fa37093832 163-167
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  s_6eb8479cfc7178::t_b73c5a3a5fbcc9 4322-4348
+  s_6eb8479cfc7178::t_d8b50442b463fc 257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e7a1c1e1b79b90b3da45ba96ef6bee7d53dac56",
+  "prompts": {},
+  "sessions": {
+    "s_6eb8479cfc7178": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae35a302-f9e7-437d-bb26-eaadfd20dd49",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

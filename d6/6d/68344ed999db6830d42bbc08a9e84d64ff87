@@ -1,0 +1,60 @@
+docs/generated/postgres-schema/README.md
+  h_23d60aac2fe72e 48,307,1014
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_23d60aac2fe72e 75,199
+docs/generated/postgres-schema/public.agent_wakeup_timer.md
+  h_23d60aac2fe72e 13,20,47,56,65
+docs/generated/sqlite-schema/README.md
+  h_23d60aac2fe72e 47,288,995
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_23d60aac2fe72e 74,198
+docs/generated/sqlite-schema/agent_wakeup_timer.md
+  h_23d60aac2fe72e 9,24,31,49,58,67
+packages/@n8n/api-types/src/agents/dto.ts
+  h_23d60aac2fe72e 1339-1371
+packages/@n8n/api-types/src/agents/types.ts
+  h_23d60aac2fe72e 860,864-866,870-873
+packages/@n8n/db/src/migrations/common/1797343200000-CreateAgentWakeupTimerTable.ts
+  h_23d60aac2fe72e 18-20,44-46,51
+packages/cli/eslint.config.mjs
+  h_23d60aac2fe72e 385
+packages/cli/oxlint.config.mts
+  h_23d60aac2fe72e 379
+packages/cli/src/modules/agents/__tests__/agent-wakeups.controller.test.ts
+  h_23d60aac2fe72e 1-146
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_23d60aac2fe72e 310-311,1533-1534,1537
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 1183
+packages/cli/src/modules/agents/agent-wakeups.controller.ts
+  h_23d60aac2fe72e 1-181
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 75
+packages/cli/src/modules/agents/entities/agent-wakeup-timer.entity.ts
+  h_23d60aac2fe72e 1,18,23,28-34,36,38,91-96
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 5-9,19,28-44,71,83-124,142-148,163,195,200-229,249-272,282-283
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 7,49,66,107-108,131,448-547
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-job.ts
+  h_23d60aac2fe72e 10,21
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 1-7,11,14,18-21,33-37,58,60,68,77-81,86-102,106-157,181-182,202,208-211,214-215,218-228,231-232,234,248-249,259-261,265-270,279-318,327-358,392-402,404-405,408,431-432,442-451,460-462,467-469,479,487,506,508,511-516,521-524,536,539,542,549,552,555,576,587-597,605,647,770-772
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_23d60aac2fe72e 45-50,104,163,171
+packages/cli/src/scheduling/agent-session-scheduled-job-owner.ts
+  h_23d60aac2fe72e 8-13,15-16,18,28-30,33-35,45-75
+packages/core/src/execution-engine/__tests__/scheduled-task-manager.test.ts
+  h_23d60aac2fe72e 283,286,292,295-300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d66d68344ed999db6830d42bbc08a9e84d64ff87",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

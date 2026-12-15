@@ -1,0 +1,25 @@
+docs/properties-design/notion-page.md
+  s_b857d6579b33a4::t_53d1c64f1134ce 61,63,75-76,79-81,91,102,110,135,220-221,240,276-277
+docs/properties-design/promotion-identity.excalidraw
+  s_b857d6579b33a4::t_53d1c64f1134ce 730-731
+docs/properties-design/promotion-identity.svg
+  s_b857d6579b33a4::t_53d1c64f1134ce 29
+docs/properties-design.md
+  s_b857d6579b33a4::t_53d1c64f1134ce 57,59,71-72,75-77,87,96,104,129,214-215,234,268-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "059c781dd286b6ec0d52d3ef294c0e938725249e",
+  "prompts": {},
+  "sessions": {
+    "s_b857d6579b33a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a38324b0-1767-4de6-bc3b-cba47a3ebc76",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

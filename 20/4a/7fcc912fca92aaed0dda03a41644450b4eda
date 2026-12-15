@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  h_23d60aac2fe72e 17
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderHeader.vue
+  h_23d60aac2fe72e 288-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "204a7fcc912fca92aaed0dda03a41644450b4eda",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

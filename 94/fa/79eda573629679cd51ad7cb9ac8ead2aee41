@@ -1,0 +1,20 @@
+packages/@n8n/api-types/src/agents/dto.ts
+  h_23d60aac2fe72e 1341-1344,1347,1355,1364-1365
+packages/cli/src/modules/agents/__tests__/agent-wakeups.controller.test.ts
+  h_23d60aac2fe72e 6-7,59
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  h_23d60aac2fe72e 87-94,133,140,160
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 883
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94fa79eda573629679cd51ad7cb9ac8ead2aee41",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

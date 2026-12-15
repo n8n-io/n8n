@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscovery.store.test.ts
+  h_23d60aac2fe72e 6
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  h_23d60aac2fe72e 659,663-667
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_23d60aac2fe72e 644,972,5166,5171,5198,5603,5610,5677,5680,5952,5955,5964,5966,7870,8249,8255,8268,8292-8295,8300-8302,8305,8376,8390-8393,8395-8399,8403
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  h_23d60aac2fe72e 349,354
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  h_23d60aac2fe72e 131,311
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_23d60aac2fe72e 18,417,425,434,476-477,500,642-650,652-654,657-661,663-665,669,675,677-681,686,693,3725-3726,3754,3765-3766,3799,3964,4010
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa840111e4ad5d3a97a76640781da037ce1bc26a",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
