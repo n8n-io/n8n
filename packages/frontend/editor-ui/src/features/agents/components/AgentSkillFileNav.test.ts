@@ -613,6 +613,37 @@ describe('AgentSkillFileNav', () => {
 			expect(title('openapi')).toBe('openapi');
 		});
 
+		it('uses the folder name for a folder that has the name of an object property', () => {
+			const view = renderComponent({
+				props: {
+					skill: { ...MENTIONING_SKILL, references: [{ path: 'constructor/a.md', content: '' }] },
+					selectedPath: 'SKILL.md',
+				},
+			});
+
+			expect(
+				byTestId(view.container, 'agent-skill-folder-toggle-constructor')?.textContent?.trim(),
+			).toBe('constructor');
+		});
+
+		it('keeps the workflows open when the user closes a folder with the name ":workflows"', async () => {
+			flag.enabled = true;
+			const view = renderComponent({
+				props: {
+					skill: {
+						...MENTIONING_SKILL,
+						references: [...MENTIONING_SKILL.references, { path: ':workflows/a.md', content: '' }],
+					},
+					selectedPath: 'SKILL.md',
+				},
+			});
+
+			await fireEvent.click(byTestId(view.container, 'agent-skill-folder-toggle-:workflows')!);
+
+			expect(view.queryByRole('option', { name: ':workflows/a.md' })).toBeNull();
+			expect(byTestId(view.container, 'agent-skill-workflow-item')).not.toBeNull();
+		});
+
 		it('lists References first, then the other folders in alphabetical order', () => {
 			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
 

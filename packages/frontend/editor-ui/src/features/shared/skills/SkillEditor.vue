@@ -225,7 +225,7 @@ defineExpose({ focusName });
 						label-size="small"
 						:maxlength="128"
 						:placeholder="i18n.baseText('agents.builder.skills.name.placeholder')"
-						:disabled="disabled"
+						:disabled="disabled || readOnly"
 						data-testid="agent-skill-name-input"
 						@update:model-value="onSkillUpdate({ name: String($event ?? '') })"
 					/>

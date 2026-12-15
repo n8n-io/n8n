@@ -106,6 +106,23 @@ describe('SkillEditor', () => {
 		expect(lastSkill(emitted()).instructions).toBe('Run it.\n\n[Report](n8n://workflow/wf1)');
 	});
 
+	it('adds a workflow to the end of SKILL.md when a binary file is open', async () => {
+		const skill: AgentSkill = {
+			...SKILL,
+			references: [{ path: 'references/notes.md', content: 'AP8=', isBinary: true }],
+		};
+		const { container, emitted } = renderComponent({
+			props: { skill, selectedPath: 'references/notes.md' },
+		});
+
+		await fireEvent.click(byTestId(container, 'add-workflow')!);
+
+		const next = lastSkill(emitted());
+		expect(next.instructions).toBe('Run it.\n\n[Report](n8n://workflow/wf1)');
+		expect(next.references?.[0].content).toBe('AP8=');
+		expect(emitted()['update:selectedPath']).toEqual([['SKILL.md']]);
+	});
+
 	it('sends the whole skill when the viewer changes a field', async () => {
 		const { container, emitted } = renderComponent({
 			props: { skill: SKILL, selectedPath: 'SKILL.md' },
@@ -126,6 +143,28 @@ describe('SkillEditor', () => {
 
 		expect(emitted()['update:skill']).toBeUndefined();
 		expect(byTestId(container, 'nav')).toHaveAttribute('data-read-only', 'true');
+	});
+
+	it('locks the files and the name while the editor is disabled', async () => {
+		const { container, emitted } = renderComponent({
+			props: { skill: SKILL, selectedPath: 'references/a.md', disabled: true },
+		});
+
+		await fireEvent.click(byTestId(container, 'add-reference')!);
+		await fireEvent.click(byTestId(container, 'remove-reference')!);
+
+		expect(emitted()['update:skill']).toBeUndefined();
+		expect(emitted()['update:selectedPath']).toBeUndefined();
+		expect(byTestId(container, 'nav')).toHaveAttribute('data-read-only', 'true');
+		expect(byTestId(container, 'agent-skill-name-input')?.querySelector('input')).toBeDisabled();
+	});
+
+	it('disables the name of a skill that cannot change, such as an older version', () => {
+		const { container } = renderComponent({
+			props: { skill: SKILL, selectedPath: 'SKILL.md', readOnly: true },
+		});
+
+		expect(byTestId(container, 'agent-skill-name-input')?.querySelector('input')).toBeDisabled();
 	});
 
 	it('shows the name field in edit mode only', () => {

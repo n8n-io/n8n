@@ -18,7 +18,8 @@ export class SettingsSkillsPage extends BasePage {
 	}
 
 	async selectSkillFile(name: string) {
-		// A file is an option of the file list. Its name is the full path of the file.
+		// A file is an option of the file list. Its name is the full path of the file. Compare mode
+		// and a file that blocks a save add a status to the name, so this does not find them.
 		await this.getSkillDialog().getByRole('option', { name, exact: true }).click();
 	}
 

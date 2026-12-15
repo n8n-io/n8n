@@ -130,7 +130,7 @@ const fileSections = computed<FileSection[]>(() => {
 		byFolder.set(folder, rows);
 	}
 	const titleOf = (folder: string) =>
-		folder in FOLDER_TITLES ? i18n.baseText(FOLDER_TITLES[folder]) : folder;
+		Object.hasOwn(FOLDER_TITLES, folder) ? i18n.baseText(FOLDER_TITLES[folder]) : folder;
 	const otherFolders = [...byFolder.keys()]
 		.filter((folder) => folder !== REFERENCES_FOLDER)
 		.sort((left, right) => left.localeCompare(right));
@@ -220,11 +220,11 @@ function stopSectionKeys(event: KeyboardEvent) {
 }
 
 /** The section of the workflows. A folder section has the name of its folder as its key. */
-const WORKFLOWS_SECTION = ':workflows';
+const WORKFLOWS_SECTION = '/workflows';
 
 /**
  * The sections that the user closed with a click on the title. All sections start open. The
- * workflows key starts with a colon, so it is not the name of a folder.
+ * workflows key has a slash, so it is not the name of a top-level folder.
  */
 const closedSections = ref<string[]>([]);
 const sectionsId = useId();
@@ -535,6 +535,8 @@ function testIdForPath(path: string) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
+
 .sidebar {
 	flex-shrink: 0;
 }
@@ -603,7 +605,7 @@ function testIdForPath(path: string) {
 	}
 
 	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--outline-color);
+		@include focus.focus-ring;
 		outline-offset: calc(var(--focus--border-width) * -1);
 	}
 }
