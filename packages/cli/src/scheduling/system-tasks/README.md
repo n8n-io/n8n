@@ -101,8 +101,8 @@ Load the class with `await import()` so a disabled feature costs nothing.
 Call `SystemTaskRunner.enqueueOneOff(name)` to queue one immediate run of a
 cluster-scoped task without changing its recurring schedule. With the durable
 scheduler active, any main can serve the request and the cluster runs the
-occurrence once. If a due occurrence is already pending, the call coalesces
-instead of queueing a duplicate.
+occurrence once. If a due one-off occurrence is already pending, the call
+coalesces instead of queueing a duplicate.
 
 ## Test it
 

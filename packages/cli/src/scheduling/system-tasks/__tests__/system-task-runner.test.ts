@@ -1416,7 +1416,38 @@ describe('SystemTaskRunner', () => {
 			expect(dummy.runCount).toBe(0);
 		});
 
-		it('runs a cluster task immediately on the leader timer without shifting its cadence', async () => {
+		it('runs a cluster task immediately on the leader timer, queues one follow-up while running, and keeps the cadence', async () => {
+			const { runner, metadata } = setup({ isLeader: true, schedulerActive: false });
+			type Release = () => void;
+			const resolvers: Release[] = [];
+			dummy.onRun = async () =>
+				await new Promise<void>((resolve) => {
+					resolvers.push(resolve);
+				});
+			metadata.register(DummySystemTask);
+			await initRunner(runner);
+
+			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS / 2);
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
+			expect(dummy.runCount).toBe(1);
+
+			// A trigger while a run is in flight queues one follow-up; another coalesces.
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
+			expect(await runner.enqueueOneOff('dummy')).toBe('already_queued');
+			expect(dummy.runCount).toBe(1);
+
+			// Finishing the first run starts the queued follow-up immediately.
+			resolvers.shift()?.();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(dummy.runCount).toBe(2);
+
+			// Finishing the follow-up lets the recurring timer fire on its original 60s mark.
+			resolvers.shift()?.();
+			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS / 2);
+			expect(dummy.runCount).toBe(3);
+		});
+
+		it('drops a queued follow-up on leader stepdown', async () => {
 			const { runner, metadata } = setup({ isLeader: true, schedulerActive: false });
 			let releaseRun = () => {};
 			dummy.onRun = async () =>
@@ -1426,20 +1457,14 @@ describe('SystemTaskRunner', () => {
 			metadata.register(DummySystemTask);
 			await initRunner(runner);
 
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS / 2);
 			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
-			expect(dummy.runCount).toBe(1);
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
 
-			// A second trigger while the run is still in flight coalesces.
-			expect(await runner.enqueueOneOff('dummy')).toBe('already_queued');
-			expect(dummy.runCount).toBe(1);
-
+			const stopping = runner.stopLeaderTimers();
 			releaseRun();
-			await Promise.resolve();
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS / 2);
+			await stopping;
 
-			// The recurring timer still fired on its original 60s mark.
-			expect(dummy.runCount).toBe(2);
+			expect(dummy.runCount).toBe(1);
 		});
 
 		it('returns unavailable on a follower when the durable scheduler is inactive', async () => {

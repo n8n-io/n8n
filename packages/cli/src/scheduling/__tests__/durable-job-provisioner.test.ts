@@ -1202,39 +1202,32 @@ describe('DurableJobProvisioner', () => {
 				...over,
 			});
 
-		it('inserts one immediate occurrence with no deadline without modifying the recurring job', async () => {
+		it('inserts one immediate one-off occurrence without modifying the recurring job', async () => {
 			jobs.findByOwnerAndNameForUpdate.mockResolvedValue(runnableJob());
-			tasks.hasDuePendingForJob.mockResolvedValue(false);
-			tasks.readDbTime.mockResolvedValue(CLOCK);
-			tasks.insertIgnoringDuplicates.mockResolvedValue({ recorded: 1, created: [] });
+			tasks.hasDuePendingOneOffForJob.mockResolvedValue(false);
 
 			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
 
 			expect(result).toBe('enqueued');
-			expect(tasks.insertIgnoringDuplicates).toHaveBeenCalledExactlyOnceWith(manager, [
-				{
-					jobId: 42,
-					taskType: JOB_NAME,
-					payload: { n8nVersion: '1.0.0' },
-					scheduledFor: CLOCK,
-					runAt: CLOCK,
-					maxAttempts: 3,
-					timeoutSeconds: 300,
-					missedAfter: null,
-				},
-			]);
+			expect(tasks.insertOneOff).toHaveBeenCalledExactlyOnceWith(manager, {
+				jobId: 42,
+				taskType: JOB_NAME,
+				payload: { n8nVersion: '1.0.0' },
+				maxAttempts: 3,
+				timeoutSeconds: 300,
+			});
 			expect(jobs.advanceMany).not.toHaveBeenCalled();
 			expect(jobs.updateDefinition).not.toHaveBeenCalled();
 		});
 
-		it('coalesces when a claimable due pending occurrence is already waiting', async () => {
+		it('coalesces when a due pending one-off occurrence is already waiting', async () => {
 			jobs.findByOwnerAndNameForUpdate.mockResolvedValue(runnableJob());
-			tasks.hasDuePendingForJob.mockResolvedValue(true);
+			tasks.hasDuePendingOneOffForJob.mockResolvedValue(true);
 
 			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
 
 			expect(result).toBe('already_queued');
-			expect(tasks.insertIgnoringDuplicates).not.toHaveBeenCalled();
+			expect(tasks.insertOneOff).not.toHaveBeenCalled();
 		});
 
 		it.each([
@@ -1247,27 +1240,8 @@ describe('DurableJobProvisioner', () => {
 			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
 
 			expect(result).toBe('not_found');
-			expect(tasks.hasDuePendingForJob).not.toHaveBeenCalled();
-			expect(tasks.insertIgnoringDuplicates).not.toHaveBeenCalled();
-		});
-
-		it('steps scheduledFor forward by 1ms when another occurrence already occupies now', async () => {
-			jobs.findByOwnerAndNameForUpdate.mockResolvedValue(runnableJob());
-			tasks.hasDuePendingForJob.mockResolvedValue(false);
-			tasks.readDbTime.mockResolvedValue(CLOCK);
-			tasks.insertIgnoringDuplicates
-				.mockResolvedValueOnce({ recorded: 0, created: [] })
-				.mockResolvedValueOnce({ recorded: 1, created: [] });
-
-			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
-
-			expect(result).toBe('enqueued');
-			expect(tasks.insertIgnoringDuplicates).toHaveBeenNthCalledWith(2, manager, [
-				expect.objectContaining({
-					scheduledFor: new Date(CLOCK.getTime() + 1),
-					runAt: CLOCK,
-				}),
-			]);
+			expect(tasks.hasDuePendingOneOffForJob).not.toHaveBeenCalled();
+			expect(tasks.insertOneOff).not.toHaveBeenCalled();
 		});
 	});
 });

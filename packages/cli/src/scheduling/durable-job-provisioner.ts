@@ -27,7 +27,7 @@ import type {
 	RunInDeprovisionTransaction,
 	RunInProvisionTransaction,
 } from '@n8n/scheduler';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { UserError } from '@n8n/errors';
 
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { rowSchedule, scheduleColumns } from './schedule-columns';
@@ -234,9 +234,10 @@ export class DurableJobProvisioner {
 
 	/**
 	 * Enqueue one immediate occurrence of an existing durable job without changing
-	 * its recurring schedule. Coalesces when a claimable pending occurrence is
-	 * already due for the job, so repeated calls before the executor claims it do
-	 * not pile up duplicate runs.
+	 * its recurring schedule. Coalesces when a due pending one-off occurrence (no
+	 * `missedAfter` deadline) is already waiting for the job, so repeated calls
+	 * before the executor claims it do not pile up duplicate runs while a recurring
+	 * occurrence with a deadline cannot hide an on-demand request.
 	 *
 	 * Returns `'not_found'` when no runnable (enabled, non-quarantined) job exists
 	 * for `owner` and `jobName`.
@@ -248,36 +249,18 @@ export class DurableJobProvisioner {
 				return 'not_found';
 			}
 
-			if (await this.tasks.hasDuePendingForJob(manager, job.id)) {
+			if (await this.tasks.hasDuePendingOneOffForJob(manager, job.id)) {
 				return 'already_queued';
 			}
 
-			const now = await this.tasks.readDbTime(manager);
-			// The unique key is `(jobId, scheduledFor)`. If a completed or running row
-			// already occupies `now` (possible within the same millisecond on SQLite),
-			// step `scheduledFor` forward by 1ms while keeping `runAt` at `now`.
-			for (let offsetMs = 0; offsetMs < 10; offsetMs++) {
-				const scheduledFor = offsetMs === 0 ? now : new Date(now.getTime() + offsetMs);
-				const { recorded } = await this.tasks.insertIgnoringDuplicates(manager, [
-					{
-						jobId: job.id,
-						taskType: job.taskType,
-						payload: job.payload,
-						scheduledFor,
-						runAt: now,
-						maxAttempts: job.maxAttempts,
-						timeoutSeconds: job.timeoutSeconds,
-						missedAfter: null,
-					},
-				]);
-				if (recorded > 0) {
-					return 'enqueued';
-				}
-			}
-
-			throw new UnexpectedError('Could not enqueue a one-off occurrence for a scheduled job', {
-				extra: { ...owner, jobName },
+			await this.tasks.insertOneOff(manager, {
+				jobId: job.id,
+				taskType: job.taskType,
+				payload: job.payload,
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
 			});
+			return 'enqueued';
 		});
 	}
 

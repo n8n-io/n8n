@@ -161,7 +161,7 @@ export class SystemTaskRunner {
 		switch (this.leaderTaskRunner.trigger(taskName)) {
 			case 'triggered':
 				return 'enqueued';
-			case 'already_running':
+			case 'already_queued':
 				return 'already_queued';
 			case 'not_started':
 				return 'unavailable';
