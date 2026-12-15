@@ -2,8 +2,6 @@
 import { TOOL_GUARDRAIL_PII_ENTITIES } from '@n8n/api-types';
 import type {
 	AgentHitlConfiguration,
-	AgentModelGuardrailConfig,
-	AgentToolGuardrailConfig,
 	AgentToolGuardrailKind,
 	AgentToolGuardrailToolRef,
 	ToolGuardrailPiiEntity,
@@ -34,18 +32,14 @@ import {
 	guardrailDefaultResponse,
 	guardrailCreateEvents,
 	guardrailDefaultToolEvents,
-	guardrailEventsForEntry,
 	guardrailKindLabelKey,
 	guardrailResponseLabelKey,
-	guardrailToolEventsAreExclusive,
+	hasToolEvents,
 	piiEntityLabelKey,
 	slugifyGuardrailId,
-	stageForCheckedEvents,
 	TOOL_GUARDRAIL_KINDS,
 	type GuardrailRunEvent,
-	type GuardrailSavePayload,
-	type GuardrailStage,
-	type GuardrailTarget,
+	type UnifiedGuardrail,
 } from '../utils/guardrails';
 import type { AgentHitlContext } from './agent-hitl.types';
 import type { ApprovalDestination } from '../utils/approvalDestination';
@@ -58,13 +52,8 @@ import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
-		/**
-		 * The side of the entry being edited. Create mode ignores this and starts
-		 * on both model events and the kind's default tool events.
-		 */
-		target?: GuardrailTarget;
 		/** The saved entry in edit mode. Absent in create mode. */
-		guardrail?: AgentToolGuardrailConfig | null;
+		guardrail?: UnifiedGuardrail | null;
 		/** Preselected kind in create mode. */
 		kind?: AgentToolGuardrailKind;
 		/** The agent's configured tools, for the "Which tools" picker. */
@@ -82,7 +71,6 @@ const props = withDefaults(
 		disabled?: boolean;
 	}>(),
 	{
-		target: 'tool',
 		guardrail: null,
 		kind: 'keywords',
 		tools: () => [],
@@ -96,7 +84,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	save: [payload: GuardrailSavePayload];
+	save: [guardrail: UnifiedGuardrail];
 	remove: [];
 }>();
 
@@ -199,9 +187,7 @@ watch(
 		responseStored.value = guardrail?.response !== undefined;
 		// An edit checks the opened entry's events. The other side starts clear.
 		// Create mode checks both model events and the kind's default tool events.
-		events.value = guardrail
-			? guardrailEventsForEntry(selectedKind.value, props.target, guardrail.stage)
-			: guardrailCreateEvents(selectedKind.value);
+		events.value = guardrail ? [...guardrail.events] : guardrailCreateEvents(selectedKind.value);
 		approvalConfigurationId.value = guardrail?.approvalConfigurationId ?? '';
 		toolScope.value = guardrail?.tools ? 'selected' : 'all';
 		selectedToolKeys.value = (guardrail?.tools ?? []).map(toolRefKey);
@@ -302,21 +288,9 @@ function setEvent(id: GuardrailRunEvent, checked: boolean) {
 	if (!checked) {
 		next.delete(id);
 	} else {
-		const event = GUARDRAIL_RUN_EVENTS.find((entry) => entry.id === id);
-		// A single-stage tool kind stores one tool event. Workflow stores the pair.
-		if (event?.target === 'tool' && guardrailToolEventsAreExclusive(selectedKind.value)) {
-			next.delete('beforeTool');
-			next.delete('afterTool');
-		}
 		next.add(id);
 	}
 	events.value = [...next];
-}
-
-function checkedStages(target: GuardrailTarget): GuardrailStage[] {
-	return GUARDRAIL_RUN_EVENTS.filter(
-		(event) => event.target === target && events.value.includes(event.id),
-	).map((event) => event.stage);
 }
 
 /** An older or hand-edited config can carry a response that the kind does not allow. */
@@ -446,26 +420,21 @@ function responseField<K extends AgentToolGuardrailKind>(kind: K) {
 	return { response: response.value as (typeof allowed)[number] };
 }
 
-function buildEntry(target: 'tool', id: string): AgentToolGuardrailConfig;
-function buildEntry(target: 'model', id: string): AgentModelGuardrailConfig;
-function buildEntry(
-	target: GuardrailTarget,
-	id: string,
-): AgentToolGuardrailConfig | AgentModelGuardrailConfig {
-	// The checked stages that equal the kind's default scope write no `stage`,
-	// so a later change of that preset still reaches this guardrail. One
-	// checked stage writes that stage. Both stages write `both` when that
-	// is not the default.
-	const stage = stageForCheckedEvents(selectedKind.value, target, checkedStages(target));
+function buildGuardrail(): UnifiedGuardrail {
+	const id =
+		props.guardrail?.id ??
+		slugifyGuardrailId(name.value, selectedKind.value, [...(props.existingIds ?? [])]);
 	const shared = {
 		id,
-		...(stage ? { stage } : {}),
+		events: [...events.value],
 		...(name.value.trim() ? { name: name.value.trim() } : {}),
 		...(response.value === 'approval' && approvalConfigurationId.value
 			? { approvalConfigurationId: approvalConfigurationId.value }
 			: {}),
-		// Tool selection belongs on the tool entry only.
-		...(target === 'tool' && toolScope.value === 'selected' ? { tools: selectedTools.value } : {}),
+		// Tool selection only applies when a tool event is selected.
+		...(hasToolEvents(events.value) && toolScope.value === 'selected'
+			? { tools: selectedTools.value }
+			: {}),
 	};
 
 	switch (selectedKind.value) {
@@ -526,26 +495,7 @@ function onSave() {
 		focusFirstInvalid();
 		return;
 	}
-	const reserved = [...(props.existingIds ?? [])];
-	const originalId = props.guardrail?.id;
-	const originalTarget = props.guardrail ? props.target : undefined;
-	const payload: GuardrailSavePayload = {};
-	if (checkedStages('tool').length > 0) {
-		const id =
-			originalTarget === 'tool' && originalId
-				? originalId
-				: slugifyGuardrailId(name.value, selectedKind.value, reserved);
-		payload.tool = buildEntry('tool', id);
-		reserved.push(id);
-	}
-	if (checkedStages('model').length > 0) {
-		const id =
-			originalTarget === 'model' && originalId
-				? originalId
-				: slugifyGuardrailId(name.value, selectedKind.value, reserved);
-		payload.model = buildEntry('model', id);
-	}
-	emit('save', payload);
+	emit('save', buildGuardrail());
 	emit('update:open', false);
 }
 

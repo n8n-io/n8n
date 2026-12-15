@@ -128,17 +128,6 @@ export function guardrailCreateEvents(kind: AgentToolGuardrailKind): GuardrailRu
 }
 
 /**
- * A tool kind whose default scope is one stage cannot store both tool stages,
- * except workflow, which stores the pair as `stage: 'both'`.
- * Checking one of those boxes clears the other.
- */
-export function guardrailToolEventsAreExclusive(kind: AgentToolGuardrailKind): boolean {
-	if (kind === 'workflow') return false;
-	const defaults = guardrailDefaultStages(kind, 'tool');
-	return !(defaults.includes('before') && defaults.includes('after'));
-}
-
-/**
  * The `stage` to write for one side. The kind's default scope writes nothing,
  * so a later change of that preset still reaches this guardrail. One checked
  * stage writes that stage. Both stages write `both` when that is not the default.
@@ -157,21 +146,18 @@ export function stageForCheckedEvents(
 	return undefined;
 }
 
-/** What one modal save writes. A missing side leaves that list unchanged, except an edit that cleared its own side. */
-export type GuardrailSavePayload = {
-	tool?: AgentToolGuardrailConfig;
-	model?: AgentModelGuardrailConfig;
-};
-
 /**
- * The stages a kind may be saved at. Wider than the default scope: a kind
- * whose preset is one stage can still be saved at the other stage.
+ * The stages a kind may be saved at. The scope is uniform: every kind runs
+ * before and after, on tools and on the model, so this mirrors the backend
+ * scope constants rather than special-casing any kind.
  */
 export function guardrailAllowedStages(
-	_kind: AgentToolGuardrailKind,
-	_target: GuardrailTarget = 'tool',
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget = 'tool',
 ): GuardrailStage[] {
-	return ['before', 'after'];
+	const scope =
+		target === 'model' ? MODEL_GUARDRAIL_STAGE_SCOPE[kind] : TOOL_GUARDRAIL_STAGE_SCOPE[kind];
+	return [...scope];
 }
 
 /** The stages a kind runs at when `stage` is absent. */
@@ -210,7 +196,7 @@ export function guardrailStageOptions(
 	return options;
 }
 export function guardrailDisplayName(
-	{ id, name, kind }: AgentToolGuardrailConfig,
+	{ id, name, kind }: { id: string; name?: string; kind: AgentToolGuardrailKind },
 	i18n: { baseText: (key: BaseTextKey) => string },
 ): string {
 	const customName = name?.trim();
@@ -309,4 +295,226 @@ export function guardrailNamesTool(
 	tool: AgentJsonToolRef,
 ): boolean {
 	return (guardrail.tools ?? []).some((ref) => guardrailRefMatchesTool(ref, tool));
+}
+
+/**
+ * One logical guardrail covering any combination of run events. The
+ * discriminated-union shape of `AgentToolGuardrailConfig` (per kind) without
+ * `stage`, plus the `events` the builder selected. Paired `guardrails.tools`
+ * and `guardrails.main` entries that share `id` + `kind` collapse into one
+ * `UnifiedGuardrail`; unpaired entries stay separate.
+ */
+export type UnifiedGuardrail = {
+	[K in AgentToolGuardrailKind]: Omit<Extract<AgentToolGuardrailConfig, { kind: K }>, 'stage'> & {
+		events: GuardrailRunEvent[];
+	};
+}[AgentToolGuardrailKind];
+
+/** Whether the events include any tool-call stage. */
+export function hasToolEvents(events: readonly GuardrailRunEvent[]): boolean {
+	return events.includes('beforeTool') || events.includes('afterTool');
+}
+
+/** Whether the events include any model-call stage. */
+export function hasModelEvents(events: readonly GuardrailRunEvent[]): boolean {
+	return events.includes('before') || events.includes('after');
+}
+
+/** The events a persisted entry checks, derived from its (optional) `stage`. */
+function eventsForEntry(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget,
+	stage: StoredGuardrailStage | undefined,
+): GuardrailRunEvent[] {
+	return guardrailEventsForEntry(kind, target, stage);
+}
+
+/** Build a `UnifiedGuardrail` from a persisted entry (or pair), attaching its events. */
+function unifyToolEntry(tool: AgentToolGuardrailConfig): UnifiedGuardrail {
+	const { stage, ...rest } = tool;
+	return { ...rest, events: eventsForEntry(tool.kind, 'tool', stage) } as UnifiedGuardrail;
+}
+
+function unifyModelEntry(model: AgentModelGuardrailConfig): UnifiedGuardrail {
+	const { stage, ...rest } = model;
+	return { ...rest, events: eventsForEntry(model.kind, 'model', stage) } as UnifiedGuardrail;
+}
+
+/**
+ * Pair `guardrails.tools` and `guardrails.main` entries that share `id` +
+ * `kind` into one `UnifiedGuardrail`; unpaired entries (including a degenerate
+ * same-`id`/different-`kind` legacy pair) stay separate. Tool entries render
+ * first (in `guardrails.tools` order), then leftover model entries.
+ */
+export function configuredGuardrails(config: AgentJsonConfig | null): UnifiedGuardrail[] {
+	const tools = configuredToolGuardrails(config);
+	const main = configuredModelGuardrails(config);
+
+	const modelById = new Map<string, AgentModelGuardrailConfig>();
+	for (const entry of main) {
+		modelById.set(`${entry.id}:${entry.kind}`, entry);
+	}
+
+	const result: UnifiedGuardrail[] = [];
+	for (const tool of tools) {
+		const key = `${tool.id}:${tool.kind}`;
+		const model = modelById.get(key);
+		if (model) {
+			modelById.delete(key);
+			const { stage: toolStage, ...toolRest } = tool;
+			const { stage: modelStage, ...modelRest } = model;
+			result.push({
+				...toolRest,
+				...modelRest,
+				events: [
+					...eventsForEntry(tool.kind, 'tool', toolStage),
+					...eventsForEntry(model.kind, 'model', modelStage),
+				],
+			} as UnifiedGuardrail);
+		} else {
+			result.push(unifyToolEntry(tool));
+		}
+	}
+	for (const model of modelById.values()) {
+		result.push(unifyModelEntry(model));
+	}
+	return result;
+}
+
+/** The `stage` (or absent -> `both`) to persist for one side of a `UnifiedGuardrail`. */
+function stageForSide(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget,
+	events: readonly GuardrailRunEvent[],
+): StoredGuardrailStage | undefined {
+	const stages = GUARDRAIL_RUN_EVENTS.filter(
+		(event) => event.target === target && events.includes(event.id),
+	).map((event) => event.stage);
+	return stageForCheckedEvents(kind, target, stages);
+}
+
+/** Split a `UnifiedGuardrail` back into the persisted tool and/or model entries. */
+export function toPersistedEntries(guardrail: UnifiedGuardrail): {
+	tool?: AgentToolGuardrailConfig;
+	model?: AgentModelGuardrailConfig;
+} {
+	const { events, ...rest } = guardrail;
+	const toolStage = stageForSide(guardrail.kind, 'tool', events);
+	const modelStage = stageForSide(guardrail.kind, 'model', events);
+
+	const tool: AgentToolGuardrailConfig | undefined = hasToolEvents(events)
+		? ({ ...rest, ...(toolStage ? { stage: toolStage } : {}) } as AgentToolGuardrailConfig)
+		: undefined;
+	// The model schema is `.strict()` and has no `tools` field; strip it from the
+	// tool-derived shape before casting to a model entry.
+	const modelRest = { ...rest } as Partial<Record<string, unknown>>;
+	delete modelRest.tools;
+	const model: AgentModelGuardrailConfig | undefined = hasModelEvents(events)
+		? ({
+				...modelRest,
+				...(modelStage ? { stage: modelStage } : {}),
+			} as AgentModelGuardrailConfig)
+		: undefined;
+	return { tool, model };
+}
+
+/** Build one update payload carrying both `guardrails.tools` and `guardrails.main`. */
+export function withGuardrails(
+	config: AgentJsonConfig | null,
+	guardrails: { tools?: AgentToolGuardrailConfig[]; main?: AgentModelGuardrailConfig[] },
+): Partial<AgentJsonConfig> {
+	return {
+		config: {
+			...config?.config,
+			guardrails: {
+				...config?.config?.guardrails,
+				tools: guardrails.tools,
+				main: guardrails.main,
+			},
+		},
+	};
+}
+
+export function upsertGuardrail(
+	config: AgentJsonConfig | null,
+	next: UnifiedGuardrail,
+): Partial<AgentJsonConfig> {
+	return withGuardrails(
+		config,
+		applyGuardrailToLists(
+			configuredToolGuardrails(config),
+			configuredModelGuardrails(config),
+			next,
+		),
+	);
+}
+
+export function removeGuardrail(
+	config: AgentJsonConfig | null,
+	target: UnifiedGuardrail,
+): Partial<AgentJsonConfig> {
+	return withGuardrails(
+		config,
+		removeGuardrailFromLists(
+			configuredToolGuardrails(config),
+			configuredModelGuardrails(config),
+			target,
+		),
+	);
+}
+
+/** Merge a paired tool and/or model entry into one `UnifiedGuardrail`. */
+export function unifyGuardrailPair(
+	tool: AgentToolGuardrailConfig | undefined,
+	model: AgentModelGuardrailConfig | undefined,
+): UnifiedGuardrail | null {
+	if (!tool && !model) return null;
+	const events: GuardrailRunEvent[] = [];
+	if (tool) events.push(...eventsForEntry(tool.kind, 'tool', tool.stage));
+	if (model) events.push(...eventsForEntry(model.kind, 'model', model.stage));
+	const { stage: _toolStage, ...toolRest } = tool ?? { kind: model!.kind, id: model!.id };
+	const { stage: _modelStage, ...modelRest } = model ?? ({} as Partial<AgentModelGuardrailConfig>);
+	return { ...toolRest, ...modelRest, events } as UnifiedGuardrail;
+}
+
+export function applyGuardrailToLists(
+	tools: AgentToolGuardrailConfig[],
+	main: AgentModelGuardrailConfig[],
+	next: UnifiedGuardrail,
+): { tools: AgentToolGuardrailConfig[]; main: AgentModelGuardrailConfig[] } {
+	const { tool: nextTool, model: nextModel } = toPersistedEntries(next);
+	return {
+		tools: upsertList(tools, nextTool, next.id, next.kind),
+		main: upsertList(main, nextModel, next.id, next.kind),
+	};
+}
+
+/** Drop the tool and/or model entry matching `target.id` + `target.kind`. */
+export function removeGuardrailFromLists(
+	tools: AgentToolGuardrailConfig[],
+	main: AgentModelGuardrailConfig[],
+	target: UnifiedGuardrail,
+): { tools: AgentToolGuardrailConfig[]; main: AgentModelGuardrailConfig[] } {
+	return {
+		tools: tools.filter((entry) => entry.id !== target.id || entry.kind !== target.kind),
+		main: main.filter((entry) => entry.id !== target.id || entry.kind !== target.kind),
+	};
+}
+
+function upsertList<T extends AgentToolGuardrailConfig | AgentModelGuardrailConfig>(
+	list: T[],
+	entry: T | undefined,
+	id: string,
+	kind: AgentToolGuardrailKind,
+): T[] {
+	if (entry) {
+		const idx = list.findIndex((existing) => existing.id === id && existing.kind === kind);
+		if (idx >= 0) {
+			const next = [...list];
+			next[idx] = entry;
+			return next;
+		}
+		return [...list, entry];
+	}
+	return list.filter((existing) => existing.id !== id || existing.kind !== kind);
 }
