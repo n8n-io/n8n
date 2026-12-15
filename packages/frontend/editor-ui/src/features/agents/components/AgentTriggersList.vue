@@ -387,7 +387,7 @@ defineExpose({ reloadTasks });
 				<N8nText size="small" :class="$style.error">{{ taskErrorMessage }}</N8nText>
 			</li>
 
-			<li v-if="stackWorkflowCallers">
+			<li v-if="stackWorkflowCallers" :class="$style.stackRow">
 				<AgentTriggerListItem
 					as="div"
 					icon="workflow"
@@ -639,10 +639,19 @@ defineExpose({ reloadTasks });
 	flex-shrink: 0;
 }
 
+/**
+ * The row text clips overflow to truncate long titles, which also clips the focus ring.
+ * The stacked title is short, so it can overflow while the count has focus.
+ */
+.stackRow :has(> .stackTrigger:focus-visible) {
+	overflow: visible;
+}
+
 .stackTrigger {
 	flex-shrink: 0;
 	padding: 0;
 	border: none;
+	border-radius: var(--radius);
 	background: transparent;
 	cursor: pointer;
 	text-decoration: underline dotted;
