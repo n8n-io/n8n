@@ -1,23 +1,10 @@
-import { isRecord } from '@n8n/utils/is-record';
 import { StringDecoder } from 'node:string_decoder';
 
 import { usageOfBody, usageOfJson } from './formats';
+import { parseJson, parseRecord } from './json';
+import { createLargeJson, type LargeJson } from './large-json';
 import type { StreamUsage } from './stream-events';
 import { MAX_BUFFERED_SIZE, type BodyReader, type ParsedUsage } from './types';
-
-/** Parses JSON text. A byte order mark at the start, which `JSON.parse` rejects, is skipped. */
-function parseJson(text: string): unknown {
-	try {
-		return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-	} catch {
-		return undefined;
-	}
-}
-
-export const parseRecord = (text: string) => {
-	const value = parseJson(text);
-	return isRecord(value) ? value : undefined;
-};
 
 /** A reader of decoded text. */
 interface TextReader {
@@ -41,89 +28,64 @@ function decoding(reader: TextReader): BodyReader {
 	};
 }
 
-/** How much of the end of a JSON body over `MAX_BUFFERED_SIZE` is kept, in characters. */
-const JSON_TAIL_SIZE = 64 * 1024;
-
-/** The keys of a top-level usage object, which providers send after the content. */
-const TOP_LEVEL_USAGE_KEYS = ['"usageMetadata"', '"usage"'];
-
-/**
- * The usage at the end of a JSON body, from its last characters: the top-level usage object and
- * the keys after it, read as an object of their own. A usage object that is not top-level makes
- * this text invalid, so it gives `undefined`.
- */
-function usageOfTail(tail: string) {
-	for (const key of TOP_LEVEL_USAGE_KEYS) {
-		const at = tail.lastIndexOf(key);
-		if (at === -1) continue;
-		const usage = usageOfJson(parseJson(`{${tail.slice(at)}`));
-		if (usage) return usage;
-	}
-	return undefined;
-}
-
 /**
  * Collects a JSON body and parses it once. A body over `MAX_BUFFERED_SIZE` characters, such as a
- * generated image in base64, keeps only its last `JSON_TAIL_SIZE` characters, where the usage is.
+ * response with a generated image, keeps only its start and its end, which hold the usage.
  */
 export function createJsonReader(): BodyReader {
 	let text = '';
-	let tooLarge = false;
-	// The end of a body that is too large, in parts. They are joined only when they hold twice the
-	// tail, so that each character is copied a few times at most.
-	let tailParts: string[] = [];
-	let tailLength = 0;
-
-	const keepTail = (chunk: string) => {
-		tailParts.push(chunk);
-		tailLength += chunk.length;
-		if (tailLength <= 2 * JSON_TAIL_SIZE) return;
-		const tail = tailParts.join('').slice(-JSON_TAIL_SIZE);
-		tailParts = [tail];
-		tailLength = tail.length;
-	};
-
+	let large: LargeJson | undefined;
 	return decoding({
 		push(chunk) {
-			if (tooLarge) return keepTail(chunk);
+			if (large) return large.push(chunk);
 			text += chunk;
 			if (text.length <= MAX_BUFFERED_SIZE) return;
-			tooLarge = true;
-			keepTail(text.slice(-JSON_TAIL_SIZE));
+			large = createLargeJson();
+			large.push(text);
 			text = '';
 		},
 		done: false,
-		result: () =>
-			tooLarge
-				? usageOfTail(tailParts.join('').slice(-JSON_TAIL_SIZE))
-				: usageOfJson(parseJson(text)),
+		result() {
+			if (!large) return usageOfJson(parseJson(text));
+			const body = large.body();
+			return body && usageOfBody(body);
+		},
 	});
+}
+
+interface LineHandlers {
+	readLine(line: string): void;
+	/** A line over `MAX_BUFFERED_SIZE`, such as an event with a generated image. */
+	readLargeLine(line: LargeJson): void;
+	result(): ParsedUsage | undefined;
 }
 
 /**
  * Reads text line by line. It keeps only the line that is not complete yet, and looks for line
  * ends only in the new text, so a long line that arrives in many chunks costs no more than its
- * length. One line over `MAX_BUFFERED_SIZE`, such as a base64 image, is dropped, and the lines
- * after it are still read, because they carry the usage.
+ * length. A line over `MAX_BUFFERED_SIZE` keeps only its start and its end.
  */
-function createLineReader(
-	readLine: (line: string) => void,
-	result: () => ParsedUsage | undefined,
-): BodyReader {
+function createLineReader({ readLine, readLargeLine, result }: LineHandlers): BodyReader {
 	let partialLine = '';
-	let skippingLongLine = false;
+	let largeLine: LargeJson | undefined;
 
 	const endLine = (rest: string) => {
-		if (skippingLongLine) skippingLongLine = false;
-		else readLine(partialLine + rest);
-		partialLine = '';
+		if (largeLine) {
+			largeLine.push(rest);
+			readLargeLine(largeLine);
+			largeLine = undefined;
+		} else {
+			readLine(partialLine + rest);
+			partialLine = '';
+		}
 	};
 
 	const keepPartial = (text: string) => {
-		if (skippingLongLine) return;
+		if (largeLine) return largeLine.push(text);
 		partialLine += text;
 		if (partialLine.length <= MAX_BUFFERED_SIZE) return;
-		skippingLongLine = true;
+		largeLine = createLargeJson();
+		largeLine.push(partialLine);
 		partialLine = '';
 	};
 
@@ -144,26 +106,61 @@ function createLineReader(
 	});
 }
 
-/** Server-sent events: each `data:` line holds one JSON event. */
+/**
+ * Server-sent events: `data:` lines hold JSON events. Servers send one event on one line, which is
+ * read at once. An event can also span several `data:` lines until a blank line, so lines that do
+ * not parse alone are joined, up to `MAX_BUFFERED_SIZE` characters.
+ */
 export function createSseReader(stream: StreamUsage): BodyReader {
-	return createLineReader((line) => {
-		const trimmed = line.trim();
-		if (!trimmed.startsWith('data:')) return;
-		const data = trimmed.slice('data:'.length).trim();
-		if (!data || data === '[DONE]') return;
-		const event = parseRecord(data);
+	let eventLines: string[] = [];
+	let eventLength = 0;
+
+	const readEvent = () => {
+		if (eventLines.length === 0) return;
+		const event = parseRecord(eventLines.join('\n'));
+		eventLines = [];
+		eventLength = 0;
 		if (event) stream.add(event);
-	}, stream.result);
+	};
+
+	const readData = (data: string) => {
+		if (!data || data === '[DONE]') return;
+		const event = eventLines.length === 0 ? parseRecord(data) : undefined;
+		if (event) return stream.add(event);
+		eventLines.push(data);
+		eventLength += data.length;
+		if (eventLength > MAX_BUFFERED_SIZE) {
+			eventLines = [];
+			eventLength = 0;
+		}
+	};
+
+	return createLineReader({
+		readLine(line) {
+			const trimmed = line.trim();
+			if (!trimmed) return readEvent();
+			if (trimmed.startsWith('data:')) readData(trimmed.slice('data:'.length).trim());
+		},
+		readLargeLine(line) {
+			const body = line.body();
+			if (body) stream.addBody(body);
+		},
+		result() {
+			readEvent();
+			return stream.result();
+		},
+	});
 }
 
 /** Newline-delimited JSON (Ollama streams): the last line with usage holds the totals. */
 export function createNdjsonReader(): BodyReader {
 	let usage: ParsedUsage | undefined;
-	return createLineReader(
-		(line) => {
-			const body = line.trim() ? parseRecord(line.trim()) : undefined;
-			if (body) usage = usageOfBody(body) ?? usage;
-		},
-		() => usage,
-	);
+	const add = (body: Record<string, unknown> | undefined) => {
+		if (body) usage = usageOfBody(body) ?? usage;
+	};
+	return createLineReader({
+		readLine: (line) => add(line.trim() ? parseRecord(line.trim()) : undefined),
+		readLargeLine: (line) => add(line.body()),
+		result: () => usage,
+	});
 }

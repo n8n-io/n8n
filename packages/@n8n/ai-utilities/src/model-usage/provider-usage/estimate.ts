@@ -54,8 +54,18 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 /** The text that one chunk of an OpenAI-format stream adds to the answer. */
 function streamedText(choice: unknown): string {
 	const { delta, text } = asRecord(choice);
-	const { content, refusal, reasoning_content: reasoning, tool_calls: toolCalls } = asRecord(delta);
-	const parts = [content, refusal, reasoning, text].map((part) => asString(part) ?? '');
+	// Compatible servers name streamed reasoning `reasoning_content` (DeepSeek) or `reasoning`
+	// (OpenRouter, vLLM, Ollama).
+	const {
+		content,
+		refusal,
+		reasoning_content: reasoningContent,
+		reasoning,
+		tool_calls: toolCalls,
+	} = asRecord(delta);
+	const parts = [content, refusal, reasoningContent, reasoning, text].map(
+		(part) => asString(part) ?? '',
+	);
 	return parts.join('') + textOfToolCalls(toolCalls);
 }
 
@@ -70,18 +80,30 @@ export interface StreamEstimate {
  * (`stream_options.include_usage`). It counts each piece of streamed text as it arrives, and keeps
  * only the counts.
  */
-export function createStreamEstimate(
+/**
+ * The estimate for a stream of this request, or none when the request asks the stream to report
+ * its usage: tokenizing that stream would be wasted.
+ */
+export function estimateFor(
+	request: Record<string, unknown> | undefined,
+	countTokens: TokenCounter,
+): StreamEstimate | undefined {
+	if (!request || asRecord(request.stream_options).include_usage === true) return undefined;
+	return createStreamEstimate(request, countTokens);
+}
+
+function createStreamEstimate(
 	request: Record<string, unknown>,
 	tokenCounter: TokenCounter,
 ): StreamEstimate {
-	// The counter comes from the caller. If it fails on a text, the text counts by its length, so
-	// that the reader never throws.
+	// The counter comes from the caller. If it fails on a text or gives no valid count, the text
+	// counts by its length, so that the reader never throws and every count is a whole number.
 	const countTokens: TokenCounter = (text) => {
 		try {
-			return tokenCounter(text);
-		} catch {
-			return countByLength(text);
-		}
+			const tokens = tokenCounter(text);
+			if (Number.isFinite(tokens) && tokens >= 0) return Math.round(tokens);
+		} catch {}
+		return countByLength(text);
 	};
 	let outputTokens = 0;
 	let model: string | undefined;

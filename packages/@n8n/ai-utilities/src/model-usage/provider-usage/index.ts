@@ -1,6 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
 
-import { countByLength, createStreamEstimate } from './estimate';
+import { countByLength, estimateFor } from './estimate';
 import { createEventStreamReader } from './event-stream-reader';
 import { usageOfJson } from './formats';
 import { createStreamUsage } from './stream-events';
@@ -24,6 +24,12 @@ const MAX_SSE_FIELD_START = 6;
 /** A whole body is read in slices, so that a reader stops at its limit before it decodes the rest. */
 const READ_SLICE_SIZE = 64 * 1024;
 
+/** A chunk as a Buffer or a string. A `Uint8Array` (from fetch or a web stream) is wrapped, not copied. */
+const asChunk = (chunk: Uint8Array | string): Buffer | string =>
+	typeof chunk === 'string' || Buffer.isBuffer(chunk)
+		? chunk
+		: Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+
 const firstByte = (chunks: Array<Buffer | string>) => {
 	const first = chunks.find((chunk) => chunk.length > 0);
 	return Buffer.isBuffer(first) ? first[0] : undefined;
@@ -45,8 +51,7 @@ function readerFor(
 	if (start.startsWith('{') || start.startsWith('[')) return createJsonReader();
 	if (SSE_START.test(start)) {
 		const { requestBody, countTokens = countByLength } = options;
-		const estimate = requestBody && createStreamEstimate(requestBody, countTokens);
-		return createSseReader(createStreamUsage(estimate));
+		return createSseReader(createStreamUsage(estimateFor(requestBody, countTokens)));
 	}
 	const tooLongToTell = text.length > MAX_BUFFERED_SIZE;
 	if (start.length > MAX_SSE_FIELD_START || start.includes('\n') || tooLongToTell) return null;
@@ -70,8 +75,9 @@ export function createUsageReader(options: UsageReaderOptions = {}): UsageReader
 
 	return {
 		isDone,
-		push(chunk) {
+		push(pushed) {
 			if (isDone()) return;
+			const chunk = asChunk(pushed);
 			if (reader) {
 				reader.push(chunk);
 				return;
@@ -91,16 +97,20 @@ export function createUsageReader(options: UsageReaderOptions = {}): UsageReader
 	};
 }
 
-/** Reads usage from a whole response body: a parsed object, a JSON or SSE string, or a Buffer. */
+/**
+ * Reads usage from a whole response body: a parsed object, a JSON or SSE string, or bytes (a
+ * Buffer, a `Uint8Array` or an `ArrayBuffer`).
+ */
 export function parseProviderUsage(
 	body: unknown,
 	options: UsageReaderOptions = {},
 ): ParsedUsage | undefined {
-	if (typeof body !== 'string' && !Buffer.isBuffer(body)) return usageOfJson(body);
+	const text = body instanceof ArrayBuffer ? Buffer.from(body) : body;
+	if (typeof text !== 'string' && !(text instanceof Uint8Array)) return usageOfJson(text);
 	const reader = createUsageReader(options);
-	for (let at = 0; at < body.length && !reader.isDone(); at += READ_SLICE_SIZE) {
+	for (let at = 0; at < text.length && !reader.isDone(); at += READ_SLICE_SIZE) {
 		const end = at + READ_SLICE_SIZE;
-		reader.push(typeof body === 'string' ? body.slice(at, end) : body.subarray(at, end));
+		reader.push(typeof text === 'string' ? text.slice(at, end) : text.subarray(at, end));
 	}
 	return reader.result();
 }

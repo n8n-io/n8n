@@ -328,6 +328,98 @@ describe('parseProviderUsage', () => {
 		expect(readInChunks(body, 1000)).toMatchObject({ outputTokens: 1290 });
 	});
 
+	describe('bodies over 1 MB, such as generated images', () => {
+		const image = 'A'.repeat(1_100_000);
+
+		it.each([
+			[
+				'an Anthropic message, named at its start',
+				{
+					id: 'msg_big',
+					type: 'message',
+					model: 'claude-sonnet-4-5',
+					content: [{ type: 'text', text: image }],
+					usage: { input_tokens: 10, output_tokens: 20 },
+				},
+				{
+					provider: 'anthropic',
+					providerResponseId: 'msg_big',
+					model: 'claude-sonnet-4-5',
+					outputTokens: 20,
+				},
+			],
+			[
+				'an OpenAI Responses result with a generated image',
+				{
+					id: 'resp_big',
+					object: 'response',
+					model: 'gpt-5',
+					output: [{ type: 'image_generation_call', result: image }],
+					usage: { input_tokens: 10, output_tokens: 1300 },
+				},
+				{ provider: 'openai', providerResponseId: 'resp_big', model: 'gpt-5', outputTokens: 1300 },
+			],
+			[
+				'a Gemini stream returned as one JSON array',
+				[
+					{ candidates: [{ content: { parts: [{ inlineData: { data: image } }] } }] },
+					{
+						usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 1290 },
+						modelVersion: 'gemini-x',
+					},
+				],
+				{ provider: 'google', model: 'gemini-x', outputTokens: 1290 },
+			],
+			[
+				'a body with the word usage after the usage object',
+				{
+					id: 'chatcmpl-big',
+					model: 'gpt-4o',
+					choices: [{ message: { content: image } }],
+					usage: { prompt_tokens: 5, completion_tokens: 7 },
+					metadata: { kind: 'usage' },
+				},
+				{ provider: 'openai', providerResponseId: 'chatcmpl-big', inputTokens: 5, outputTokens: 7 },
+			],
+		])('reads %s from its start and its end', (_name, body, expected) => {
+			const text = JSON.stringify(body);
+
+			expect(parseProviderUsage(text)).toMatchObject(expected);
+			expect(readInChunks(text, 4096)).toMatchObject(expected);
+		});
+
+		it('reads the usage of an OpenAI Responses stream whose completed event is over 1 MB', () => {
+			const body = sse(
+				{ type: 'response.created', response: { id: 'resp_big', object: 'response', usage: null } },
+				{
+					type: 'response.completed',
+					response: {
+						id: 'resp_big',
+						object: 'response',
+						model: 'gpt-5',
+						output: [{ type: 'image_generation_call', result: image }],
+						usage: { input_tokens: 10, output_tokens: 1300 },
+					},
+				},
+			);
+
+			expect(readInChunks(body, 4096)).toMatchObject({
+				provider: 'openai',
+				providerResponseId: 'resp_big',
+				outputTokens: 1300,
+			});
+		});
+	});
+
+	it('reads bytes given as a Uint8Array or an ArrayBuffer', () => {
+		const bytes = new TextEncoder().encode(
+			JSON.stringify({ usage: { prompt_tokens: 5, completion_tokens: 1 } }),
+		);
+
+		expect(parseProviderUsage(bytes)).toMatchObject({ inputTokens: 5 });
+		expect(parseProviderUsage(bytes.buffer)).toMatchObject({ inputTokens: 5 });
+	});
+
 	it('reads a JSON body that starts with a byte order mark', () => {
 		const body = `\uFEFF${JSON.stringify({ usage: { prompt_tokens: 5, completion_tokens: 1 } })}`;
 
@@ -589,6 +681,40 @@ describe('createUsageReader', () => {
 			).toMatchObject({ inputTokens });
 		});
 
+		it.each([
+			['no number', Number.NaN],
+			['a negative number', -1],
+		])('counts by length when the token counter gives %s', (_name, value) => {
+			expect(
+				readInChunks(body, 1_000_000, { requestBody: request, countTokens: () => value }),
+			).toMatchObject({ outputTokens: 1 + 1 + 4 });
+		});
+
+		it('rounds a count that is not a whole number', () => {
+			expect(
+				readInChunks(body, 1_000_000, { requestBody: request, countTokens: () => 1.4 }),
+			).toMatchObject({ outputTokens: 1 + 1 + 1 });
+		});
+
+		it('counts reasoning that compatible servers stream as reasoning', () => {
+			const reasoning = sse(chunk({ reasoning: 'think hard' }), chunk({ content: 'Hi' }));
+
+			expect(
+				readInChunks(reasoning, 1_000_000, { requestBody: request, countTokens: words }),
+			).toMatchObject({ outputTokens: 2 + 1 });
+		});
+
+		it('does not count tokens when the request asks the stream to report its usage', () => {
+			const countTokens = vi.fn(words);
+
+			readInChunks(body, 1_000_000, {
+				requestBody: { ...request, stream_options: { include_usage: true } },
+				countTokens,
+			});
+
+			expect(countTokens).not.toHaveBeenCalled();
+		});
+
 		it('takes the reported usage over an estimate', () => {
 			const reported =
 				body.replace('data: [DONE]\n\n', '') +
@@ -785,6 +911,27 @@ describe('createUsageReader', () => {
 
 		expect(reader.result()).toEqual(first);
 		expect(reader.isDone()).toBe(true);
+	});
+
+	it('reads an event that spans several data lines, and events without blank lines between them', () => {
+		const multiLine =
+			'data: {\ndata: "id": "c-1",\ndata: "usage": {"prompt_tokens": 4, "completion_tokens": 2}\ndata: }\n\n';
+		const noBlankLines =
+			'data: {"id":"c-2","choices":[{"delta":{"content":"Hi"}}]}\ndata: {"id":"c-2","usage":{"prompt_tokens":6,"completion_tokens":3}}\n';
+
+		expect(readInChunks(multiLine, 5)).toMatchObject({ providerResponseId: 'c-1', inputTokens: 4 });
+		expect(readInChunks(noBlankLines, 5)).toMatchObject({
+			providerResponseId: 'c-2',
+			inputTokens: 6,
+		});
+	});
+
+	it('reads an AWS event stream given as Uint8Array chunks', () => {
+		const frame = eventStreamFrame('metadata', { usage: { inputTokens: 3, outputTokens: 1 } });
+		const reader = createUsageReader();
+		for (let i = 0; i < frame.length; i += 7) reader.push(new Uint8Array(frame.subarray(i, i + 7)));
+
+		expect(reader.result()).toMatchObject({ provider: 'aws-bedrock', inputTokens: 3 });
 	});
 
 	it('reads Anthropic SSE when a running total also raises input and cache counts', () => {

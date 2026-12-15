@@ -1,5 +1,5 @@
 import type { StreamUsage } from './stream-events';
-import { parseRecord } from './text-readers';
+import { parseRecord } from './json';
 import { MAX_BUFFERED_SIZE, type BodyReader } from './types';
 
 /** An AWS event stream frame starts with 12 bytes: its length, its header length and a checksum. */

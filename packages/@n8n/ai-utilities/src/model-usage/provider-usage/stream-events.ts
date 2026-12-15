@@ -6,6 +6,8 @@ import type { ParsedUsage } from './types';
 
 export interface StreamUsage {
 	add(event: Record<string, unknown>): void;
+	/** Adds a response body that was read from an event too large to parse. */
+	addBody(body: Record<string, unknown>): void;
 	/** The reported usage, else an estimate of it. */
 	result(): ParsedUsage | undefined;
 }
@@ -64,6 +66,7 @@ export function createStreamUsage(estimate?: StreamEstimate): StreamUsage {
 				keep(usageOfBody(event));
 			}
 		},
+		addBody: (body) => keep(usageOfBody(body)),
 		result: () => usage ?? estimate?.result(),
 	};
 }

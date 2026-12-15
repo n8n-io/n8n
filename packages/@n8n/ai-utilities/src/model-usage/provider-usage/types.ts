@@ -45,7 +45,8 @@ export interface BodyReader {
 }
 
 export interface UsageReader {
-	push(chunk: Buffer | string): void;
+	/** A chunk as bytes (a Buffer or a `Uint8Array`) or as text. */
+	push(chunk: Uint8Array | string): void;
 	/** True when the rest of the body cannot change the result. */
 	isDone(): boolean;
 	result(): ParsedUsage | undefined;
