@@ -267,7 +267,6 @@ describe('Init', () => {
 					{ code: 'fr', uiCatalogUrl: 'locales/fr.0e5bd3f1d1a8c2b4.json' },
 				];
 				usersStore.registerLoginHook.mockReset();
-				usersStore.registerLogoutHook.mockReset();
 				usersStore.currentUser = null;
 			});
 
@@ -314,19 +313,16 @@ describe('Init', () => {
 				expect(i18n.locale).toBe('en');
 			});
 
-			it('should show the language of the user after sign-in, and the default after sign-out', async () => {
+			it('should show the language of the user after sign-in', async () => {
 				rootStore.defaultLocale = 'en';
 				await initializeCore();
 				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
-				const [logoutHook] = usersStore.registerLogoutHook.mock.calls[0];
 
 				const settings = { locale: 'de' };
 				usersStore.currentUser = mock<IUser>({ id: 'userId', settings });
 				await loginHook(mock<CurrentUserResponse>({ id: 'userId', settings }));
-				expect(i18n.locale).toBe('de');
 
-				await logoutHook();
-				expect(i18n.locale).toBe('en');
+				expect(i18n.locale).toBe('de');
 			});
 		});
 

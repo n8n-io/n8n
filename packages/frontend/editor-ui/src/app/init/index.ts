@@ -133,7 +133,8 @@ export async function initializeCore() {
 		await usersStore.initialize();
 	}
 
-	// Awaited, so that the first page, also the sign-in page, does not show English text first.
+	// Awaited, so the first page does not show English text first. Without a signed-in user,
+	// this is the default locale. Only canvas-only instances with a locales folder send a request.
 	await applyLocale(usersStore.currentUser?.settings?.locale);
 
 	// Expressions evaluate as soon as workflow data is displayed, so the engine must
@@ -378,7 +379,7 @@ function registerAuthenticationHooks() {
 		void bannersStore.loadDynamicBanners();
 	});
 
-	usersStore.registerLogoutHook(async () => {
+	usersStore.registerLogoutHook(() => {
 		// Before telemetry.reset(), so the last shadow report keeps its user.
 		stopQuickJsExpressionShadow();
 		bannersStore.clearBannerStack();
@@ -391,6 +392,5 @@ function registerAuthenticationHooks() {
 		clearSelfHealingStatusCache();
 		// So a soft-redirect re-login (no page reload) re-fetches per-user data.
 		authenticatedFeaturesInitialized = false;
-		await applyLocale();
 	});
 }
