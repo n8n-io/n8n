@@ -2411,6 +2411,7 @@ describe('AgentRuntime — guardrails', () => {
 			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'Hel' }),
 			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'lo' }),
 		]);
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([]);
 	});
 
 	it('holds streamed text until a hook that checks output allows it', async () => {
@@ -2438,6 +2439,24 @@ describe('AgentRuntime — guardrails', () => {
 				id: 'guardrail-model-output',
 				delta: 'Hello',
 			}),
+		]);
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([
+			expect.objectContaining({ type: 'model-output-check-start' }),
+			expect.objectContaining({ type: 'model-output-check-end' }),
+		]);
+	});
+
+	it('signals a before-model content check', async () => {
+		streamText.mockReturnValue(makeStreamSuccess('Done'));
+		const { runtime } = createRuntime();
+		const hook = makeGuardrail({ checksInput: true });
+
+		const { stream } = await runtime.stream('hi', { guardrails: guardrailsOption(hook) });
+		const chunks = await collectChunks(stream);
+
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([
+			expect.objectContaining({ type: 'model-input-check-start' }),
+			expect.objectContaining({ type: 'model-input-check-end' }),
 		]);
 	});
 
