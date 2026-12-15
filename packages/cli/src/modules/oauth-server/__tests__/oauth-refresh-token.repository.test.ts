@@ -43,6 +43,19 @@ describe('RefreshTokenRepository', () => {
 		});
 	});
 
+	describe('deleteByClientAndUser', () => {
+		it('deletes refresh tokens scoped to clientId and userId', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
+
+			await repository.deleteByClientAndUser('client-123', 'user-123', ROOT);
+
+			expect(entityManager.delete).toHaveBeenCalledWith(RefreshToken, {
+				clientId: 'client-123',
+				userId: 'user-123',
+			});
+		});
+	});
+
 	describe('deleteByTokenAndClient', () => {
 		it('deletes the refresh token scoped to token and clientId and returns true when a row is deleted', async () => {
 			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
@@ -70,6 +83,57 @@ describe('RefreshTokenRepository', () => {
 			);
 
 			expect(result).toBe(false);
+		});
+	});
+
+	describe('deleteByUserAndResource', () => {
+		it('deletes refresh tokens scoped to userId and resource and returns the affected row count', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 2 });
+
+			const result = await repository.deleteByUserAndResource(
+				'user-123',
+				'https://n8n.example/mcp',
+				ROOT,
+			);
+
+			expect(result).toBe(2);
+			expect(entityManager.delete).toHaveBeenCalledWith(RefreshToken, {
+				userId: 'user-123',
+				resource: 'https://n8n.example/mcp',
+			});
+		});
+
+		it('returns 0 when delete does not report an affected count', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: undefined });
+
+			const result = await repository.deleteByUserAndResource(
+				'user-123',
+				'https://n8n.example/mcp',
+				ROOT,
+			);
+
+			expect(result).toBe(0);
+		});
+	});
+
+	describe('deleteByResource', () => {
+		it('deletes refresh tokens scoped to resource and returns the affected row count', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 3 });
+
+			const result = await repository.deleteByResource('https://n8n.example/mcp', ROOT);
+
+			expect(result).toBe(3);
+			expect(entityManager.delete).toHaveBeenCalledWith(RefreshToken, {
+				resource: 'https://n8n.example/mcp',
+			});
+		});
+
+		it('returns 0 when delete does not report an affected count', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: undefined });
+
+			const result = await repository.deleteByResource('https://n8n.example/mcp', ROOT);
+
+			expect(result).toBe(0);
 		});
 	});
 });

@@ -40,6 +40,27 @@ describe('AccessTokenRepository', () => {
 		});
 	});
 
+	describe('deleteByResource', () => {
+		it('deletes access tokens scoped to resource and returns the affected row count', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 2 });
+
+			const result = await repository.deleteByResource('https://n8n.example/mcp', ROOT);
+
+			expect(result).toBe(2);
+			expect(entityManager.delete).toHaveBeenCalledWith(AccessToken, {
+				resource: 'https://n8n.example/mcp',
+			});
+		});
+
+		it('returns 0 when delete does not report an affected count', async () => {
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: undefined });
+
+			const result = await repository.deleteByResource('https://n8n.example/mcp', ROOT);
+
+			expect(result).toBe(0);
+		});
+	});
+
 	describe('deleteByClientAndUser', () => {
 		it('deletes access tokens scoped to clientId and userId', async () => {
 			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
@@ -78,6 +99,27 @@ describe('AccessTokenRepository', () => {
 				'client-123',
 				ROOT,
 			);
+
+			expect(result).toBe(false);
+		});
+	});
+
+	describe('isActive', () => {
+		it('checks whether an access token row exists scoped to token', async () => {
+			entityManager.existsBy.mockResolvedValueOnce(true);
+
+			const result = await repository.isActive('access-token-123', ROOT);
+
+			expect(result).toBe(true);
+			expect(entityManager.existsBy).toHaveBeenCalledWith(AccessToken, {
+				token: 'access-token-123',
+			});
+		});
+
+		it('returns false when no active access token exists', async () => {
+			entityManager.existsBy.mockResolvedValueOnce(false);
+
+			const result = await repository.isActive('access-token-123', ROOT);
 
 			expect(result).toBe(false);
 		});
