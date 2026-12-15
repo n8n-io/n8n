@@ -92,6 +92,7 @@ describe('BuilderModelLiveLookupService', () => {
 			});
 			expect(listChatModelNodeModels).toHaveBeenCalledWith({
 				userId: 'user-1',
+				projectId: 'project-1',
 				credential: { id: 'cred-1', name: 'My Credential', type: 'gatewayApi' },
 			});
 		});

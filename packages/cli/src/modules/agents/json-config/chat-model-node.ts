@@ -28,6 +28,10 @@ const MODEL_PARAMETER_NAMES = ['model', 'modelName'];
 /**
  * Only nodes that the user installed: community packages and custom extensions. Built-in chat
  * model nodes supply LangChain models only, and the built-in providers already cover them.
+ *
+ * @param nodeName The node type name, `<package>.<node>`. For example:
+ *   `n8n-nodes-acme.acmeChatModel` and `@acme/n8n-nodes-ai.acmeChatModel` (community packages),
+ *   `CUSTOM.acmeChatModel` (custom extension). Not `@n8n/n8n-nodes-langchain.lmChatOpenAi`.
  */
 function isInstalledByUser(nodeName: string) {
 	const packageName = nodeName.slice(0, nodeName.lastIndexOf('.'));
@@ -131,9 +135,11 @@ function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
  */
 export async function listChatModelNodeModels({
 	userId,
+	projectId,
 	credential,
 }: {
 	userId: string;
+	projectId: string;
 	credential: { id: string; name: string; type: string };
 }): Promise<ModelChoice[]> {
 	const found = findChatModelNode(credential.type);
@@ -164,7 +170,7 @@ export async function listChatModelNodeModels({
 	]);
 	const service = Container.get(DynamicNodeParametersService);
 	const path = `parameters.${property.name}`;
-	const additionalData = await getBase({ userId });
+	const additionalData = await getBase({ userId, projectId });
 	const node = { name: found.name, version: found.version };
 	const credentials = { [credential.type]: { id: credential.id, name: credential.name } };
 	if (searchListMethod !== undefined) {
