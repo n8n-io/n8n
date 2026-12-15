@@ -1,14 +1,10 @@
 import { nanoid } from 'nanoid';
 
+import { expect, expectAudienceMismatch, expectProjectRoleGate, test } from './fixtures';
+import type { ApiHelpers } from '../../../services/api-helper';
+import type { McpSession } from '../../../services/mcp-api-helper';
 import {
 	INTERNAL_SOURCE_ID,
-	expect,
-	expectAudienceMismatch,
-	expectProjectRoleGate,
-	test,
-} from './fixtures';
-import type { ApiHelpers } from '../../../services/api-helper';
-import {
 	publishMcpTrigger,
 	publishWebhookTrigger,
 	waitForResourceMetadata,
@@ -30,13 +26,24 @@ function webhookCalls(caller: ApiHelpers, trigger: PublishedTrigger) {
 	};
 }
 
-/** The calls of an MCP Server Trigger, as `expectProjectRoleGate` takes them. */
+/**
+ * The calls of an MCP Server Trigger, as `expectProjectRoleGate` takes them.
+ * Before `run`, `send` opens a session. After `run`, `send` calls the tool again
+ * in the session that `run` opened.
+ */
 function mcpCalls(caller: ApiHelpers, trigger: PublishedTrigger) {
+	let session: McpSession | undefined;
+	const echo = caller.mcp.createMessage('tools/call', {
+		name: 'echo',
+		arguments: { message: 'hi' },
+	});
 	return {
 		send: async (headers: AuthHeaders) =>
-			await caller.mcp.streamableHttpInitializeRaw(trigger.path, { headers }),
+			session
+				? await caller.mcp.streamableHttpSendMessage(session, trigger.path, echo, { headers })
+				: await caller.mcp.streamableHttpInitializeRaw(trigger.path, { headers }),
 		run: async (headers: AuthHeaders) => {
-			const session = await caller.mcp.streamableHttpInitialize(trigger.path, { headers });
+			session = await caller.mcp.streamableHttpInitialize(trigger.path, { headers });
 			const result = await caller.mcp.callTool(
 				session,
 				trigger.path,
@@ -67,10 +74,8 @@ test.describe(
 		}) => {
 			const runId = nanoid();
 			const empty = { nodes: [], connections: {} };
-			const privateWorkflow = await api.workflows.createWorkflow({
-				name: `Private ${runId}`,
-				...empty,
-			});
+			// A workflow in the personal project of the owner. The account must not see it.
+			await api.workflows.createWorkflow({ name: `Private ${runId}`, ...empty });
 			const projectWorkflow = await api.workflows.createWorkflow(
 				{ name: `Project ${runId}`, ...empty },
 				teamProject.id,
@@ -85,8 +90,8 @@ test.describe(
 			expect(response.status()).toBe(200);
 			const { data } = (await response.json()) as { data: Array<{ id: string }> };
 			const ids = data.map(({ id }) => id);
-			expect(ids).toContain(projectWorkflow.id);
-			expect(ids).not.toContain(privateWorkflow.id);
+			// The account has no other project, so the list holds this workflow and no other.
+			expect(ids).toEqual([projectWorkflow.id]);
 		});
 
 		test('should update a workflow on the Public API only as a project editor', async ({
@@ -96,7 +101,8 @@ test.describe(
 			teamProject,
 		}) => {
 			const runId = nanoid();
-			// The workflow stays unpublished: a save of a published one also publishes.
+			// The workflow is not published. An update of a published workflow also publishes
+			// it, and that needs more permissions.
 			const workflow = await api.workflows.createWorkflow(
 				{ name: `Project ${runId}`, nodes: [], connections: {} },
 				teamProject.id,
@@ -241,7 +247,7 @@ test.describe(
 			});
 		});
 
-		test('@mode:multi-main should apply a project role change on every main', async ({
+		test('@mode:multi-main should apply a project role change on a main that did not receive it', async ({
 			api,
 			callerForMain,
 			mainUrls,
@@ -249,7 +255,7 @@ test.describe(
 			teamProject,
 		}) => {
 			test.skip(mainUrls.length < 2, 'Requires at least 2 mains');
-			// The role changes go through the load balancer, the trigger calls go to the second main.
+			// The role changes go through the load balancer. The trigger calls go to the second main.
 			const secondMain = await callerForMain(1);
 
 			await withTrigger(

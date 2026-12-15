@@ -23,7 +23,7 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 // The fixed id of the built-in source (`SYSTEM_TRUSTED_SOURCE_ID` in the cli package).
 // A kind is only a label: the Keycloak source gets a generated id.
-const INTERNAL_SOURCE_ID = 'n8n-internal';
+export const INTERNAL_SOURCE_ID = 'n8n-internal';
 
 /** One trusted source as a spec sees it. Specs never branch on `kind`. */
 export interface SourceUnderTest {

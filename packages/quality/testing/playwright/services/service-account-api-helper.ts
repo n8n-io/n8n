@@ -11,9 +11,10 @@ import { TestError } from '../Types';
 export class ServiceAccountApiHelper {
 	constructor(private readonly api: ApiHelpers) {}
 
-	async create(input: { name: string; role?: string }): Promise<ServiceAccountResponse> {
+	/** Creates an account with the member role. */
+	async create(name: string): Promise<ServiceAccountResponse> {
 		const response = await this.api.request.post('/rest/service-accounts', {
-			data: { role: 'global:member', ...input },
+			data: { name, role: 'global:member' },
 		});
 		return await this.dataOrFail<ServiceAccountResponse>(response, 'create a service account');
 	}

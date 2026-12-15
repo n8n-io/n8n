@@ -4,17 +4,19 @@ import { nanoid } from 'nanoid';
 
 import { test as base, expect } from '../../../fixtures/base';
 import { ApiHelpers } from '../../../services/api-helper';
-import { expectInsufficientScope, type PublishedTrigger } from '../inbound-auth/fixtures';
+import { TestError } from '../../../Types';
+import {
+	INTERNAL_SOURCE_ID,
+	expectInsufficientScope,
+	type PublishedTrigger,
+} from '../inbound-auth/fixtures';
 
 /**
  * Shared setup for the service account suite. A service account logs in at
  * n8n's own OAuth server, so every token comes from the built-in trusted source.
  */
 
-// The fixed id of the built-in source (`SYSTEM_TRUSTED_SOURCE_ID` in the cli package).
-export const INTERNAL_SOURCE_ID = 'n8n-internal';
-
-// Both are read once at boot, so a test cannot switch them on.
+// n8n registers the routes of both flags at boot, so a test cannot switch them on.
 const REQUIRED_FLAGS = [
 	'N8N_ENV_FEAT_SERVICE_ACCOUNTS',
 	'N8N_ENV_FEAT_TRUSTED_SOURCES_API_ENABLED',
@@ -79,7 +81,7 @@ export const test = base.extend<ServiceAccountFixtures, ServiceAccountWorkerFixt
 		async ({ suiteSetup }, use, testInfo) => {
 			testInfo.skip(
 				!suiteSetup.enabled,
-				`This instance started without ${REQUIRED_FLAGS.join(' and ')}`,
+				`This instance does not have ${REQUIRED_FLAGS.join(' and ')} set`,
 			);
 			await use(undefined);
 		},
@@ -95,24 +97,31 @@ export const test = base.extend<ServiceAccountFixtures, ServiceAccountWorkerFixt
 	callerForMain: async ({ api, mainUrls }, use) => {
 		await using contexts = new AsyncDisposableStack();
 		await use(async (mainIndex) => {
-			const context = contexts.use(await request.newContext({ baseURL: mainUrls[mainIndex] }));
+			const url = mainUrls[mainIndex];
+			if (!url) {
+				throw new TestError(`No main ${mainIndex}. This stack has ${mainUrls.length} mains.`);
+			}
+			const context = contexts.use(await request.newContext({ baseURL: url }));
 			return new ApiHelpers(context, api.options);
 		});
 	},
 
 	serviceAccount: async ({ api, caller }, use) => {
-		const account = await api.serviceAccounts.create({ name: `Service account ${nanoid()}` });
-		const { clientId, clientSecret } = await api.serviceAccounts.createCredential(
-			account.id,
-			'e2e',
-		);
-		await use({
-			id: account.id,
-			tokenFor: async (resource, scope) =>
-				await caller.serviceAccounts.requestToken({ clientId, clientSecret, resource, scope }),
-		});
-		// The secret does not expire and a trace records it, so the account ends with the test.
-		await api.serviceAccounts.delete(account.id);
+		const account = await api.serviceAccounts.create(`Service account ${nanoid()}`);
+		try {
+			const { clientId, clientSecret } = await api.serviceAccounts.createCredential(
+				account.id,
+				'e2e',
+			);
+			await use({
+				id: account.id,
+				tokenFor: async (resource, scope) =>
+					await caller.serviceAccounts.requestToken({ clientId, clientSecret, resource, scope }),
+			});
+		} finally {
+			// A trace records the secret, and the secret does not expire. The delete makes it invalid.
+			await api.serviceAccounts.delete(account.id);
+		}
 	},
 
 	teamProject: async ({ api }, use) => {
@@ -134,10 +143,12 @@ export function expectAudienceMismatch(response: APIResponse): void {
 }
 
 /**
- * Checks that the project role of the account decides if a trigger runs, with
- * one token for all steps. The trigger refuses the account with no access and
- * as a viewer, runs the workflow for an editor, and refuses the account again
- * after it leaves the project.
+ * Checks that the project role of the account decides if a trigger runs.
+ * All steps use one token.
+ * 1. With no access, the trigger refuses the account.
+ * 2. As a viewer, the trigger refuses the account.
+ * 3. As an editor, the account runs the workflow.
+ * 4. After the removal from the project, the trigger refuses the account again.
  */
 export async function expectProjectRoleGate(
 	api: ApiHelpers,
@@ -147,7 +158,7 @@ export async function expectProjectRoleGate(
 	calls: {
 		/** Calls the trigger so that the workflow runs, and checks the answer. */
 		run: (headers: Record<string, string>) => Promise<void>;
-		/** Sends the first request of a call and returns the answer. */
+		/** Sends one request that the trigger must refuse, and returns the answer. */
 		send: (headers: Record<string, string>) => Promise<APIResponse>;
 	},
 ): Promise<void> {
@@ -163,7 +174,7 @@ export async function expectProjectRoleGate(
 
 	await api.projects.changeUserRoleInProject(projectId, account.id, 'project:editor');
 	await calls.run(headers);
-	// The worker checks the access again when it runs, so the run must end before the removal.
+	// Wait for the end of the run. The last step expects this one execution and no other.
 	await expect.poll(executionStatuses, { timeout: 20_000 }).toEqual(['success']);
 
 	await api.projects.removeUserFromProject(projectId, account.id);
