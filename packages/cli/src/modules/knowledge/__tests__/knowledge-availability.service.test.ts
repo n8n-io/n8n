@@ -55,6 +55,46 @@ describe('KnowledgeAvailabilityService', () => {
 			},
 		);
 
+		it.each([
+			{
+				isAgentsEnabled: false,
+				isAgentsActive: true,
+				collectionsOverride: false,
+				case: 'Agents off, flag on',
+			},
+			{
+				isAgentsEnabled: false,
+				isAgentsActive: true,
+				collectionsOverride: true,
+				case: 'Agents off, override on',
+			},
+			{
+				isAgentsEnabled: true,
+				isAgentsActive: false,
+				collectionsOverride: true,
+				case: 'the agents module off',
+			},
+		])('is off with $case', async ({ isAgentsEnabled, isAgentsActive, collectionsOverride }) => {
+			const availability = makeKnowledgeAvailabilityService({
+				isAgentsEnabled,
+				isAgentsActive,
+				collectionsOverride,
+			});
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
+		});
+
+		it('does not read the Agents switch from the database while the flag and the override are off', async () => {
+			const isAgentsEnabled = vi.fn(async () => true);
+			const availability = makeKnowledgeAvailabilityService({
+				collectionsFlag: false,
+				isAgentsEnabled,
+			});
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
+			expect(isAgentsEnabled).not.toHaveBeenCalled();
+		});
+
 		it('does not need the sandbox', async () => {
 			const availability = makeKnowledgeAvailabilityService({ isSandboxEnabled: false });
 

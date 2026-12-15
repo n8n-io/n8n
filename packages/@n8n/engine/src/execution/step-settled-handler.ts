@@ -29,6 +29,7 @@ import {
 } from './execution.types';
 import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
+import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
 import { refreshLiveStatusAndAnnounceWait } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
@@ -44,9 +45,11 @@ import { validateStepContext } from './validate-step-context';
  * settled step's direct successors — queued when a live edge feeds them,
  * skipped when every input is settled dead (see the rules in `settlement.ts`)
  * — and records the execution's outcome once every step the execution owes has
- * settled. Skips are settlements too: each one is announced back onto the
- * orchestration queue, and handling it here decides the next hop, so a dead
- * region cascades through the event loop one settlement at a time.
+ * settled. A settled spawned step instead wakes its declaring step when every
+ * action of its round has settled, see `resumeAfterSettledRound`. Skips are
+ * settlements too: each one is announced back onto the orchestration queue, and
+ * handling it here decides the next hop, so a dead region cascades through the
+ * event loop one settlement at a time.
  *
  * An event whose step and execution disagree is rejected before anything is
  * planned, leaving both executions untouched.
@@ -103,8 +106,9 @@ export class StepSettledHandler {
 
 		let queued = 0;
 		if (step.kind === 'spawned') {
-			// TODO(CET-1294): wake the declaring step once every action of its round
-			// has settled.
+			const declaringStep = await this.stepStore.loadStep(step.declaringStepId);
+			const { stepStore, stepQueue } = this;
+			await resumeAfterSettledRound({ stepStore, stepQueue }, execution, declaringStep, step.round);
 		} else if (step.status === 'completed' || step.status === 'skipped') {
 			// a failure elsewhere may still have its settled event queued behind
 			// this one, so it must end the execution here, before planning

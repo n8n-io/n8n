@@ -1,5 +1,5 @@
 # Declarative job-eligibility policy for .github/workflows/ci-pull-requests.yml.
-# Evaluated by .github/actions/ci-filter before downstream jobs start.
+# Evaluated by n8n-io/github-actions/ci-filter before downstream jobs start.
 #
 # Precedence per filter: on > repo > forks > force_label > drafts > any_of > paths
 #   - `force_label` overrides `drafts: false` and `paths`, never `on`, `repo`, or `forks`.
