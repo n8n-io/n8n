@@ -194,9 +194,12 @@ describe('useCanvasTraversal', () => {
 			const actual = await vi.importActual<typeof import('@xyflow/vue')>('@xyflow/vue');
 			mockGetIncomers.mockImplementation(actual.getIncomers);
 			mockGetOutgoers.mockImplementation(actual.getOutgoers);
-			const node = (id: string) => ({ id, position: { x: 0, y: 0 } }) as CanvasNode;
-			const edge = (source: string, target: string) =>
-				({ id: `${source}-${target}`, source, target }) as CanvasConnection;
+			const node = (id: string) => ({ id, position: { x: 0, y: 0 } });
+			const edge = (source: string, target: string) => ({
+				id: `${source}-${target}`,
+				source,
+				target,
+			});
 			const traversal = useCanvasTraversal(
 				mock<VueFlowInstance<CanvasNodeOrGroup, CanvasConnection>>({
 					getNodes: { value: [node('a'), node('b'), node('c')] },
