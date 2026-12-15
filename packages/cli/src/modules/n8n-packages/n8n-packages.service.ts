@@ -1,5 +1,5 @@
 import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { Container, Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -196,7 +196,7 @@ export class N8nPackagesService {
 			},
 			credentialExportPolicy: result.credentialExportPolicy,
 			includeArchived: result.includeArchived,
-			loginId: loginIdOf(request.ctx),
+			...loginOf(request.ctx),
 		});
 
 		return { stream, counts: result.counts };

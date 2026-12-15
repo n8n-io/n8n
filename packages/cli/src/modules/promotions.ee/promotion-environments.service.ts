@@ -13,7 +13,7 @@ import type {
 } from '@n8n/api-types';
 import { isPromotionGitHostType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import {
 	ProjectRepository,
 	TransactionRunner,
@@ -172,7 +172,7 @@ export class PromotionEnvironmentsService {
 			...('createBranchOnPromotion' in settings && {
 				createBranchOnPromotion: settings.createBranchOnPromotion,
 			}),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return await this.toPublic(Object.assign(environment, { provider }));
@@ -284,7 +284,7 @@ export class PromotionEnvironmentsService {
 				direction: current.direction,
 				environmentScope: current.scope,
 				changedFields,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 		return await this.findOne(id);
@@ -343,7 +343,7 @@ export class PromotionEnvironmentsService {
 				repository: repositoryForEvents(remote),
 				direction,
 				environmentScope: scope,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 			for (const projectId of projectIds) {
 				this.eventService.emit('promotion-environment-project-unlinked', {
@@ -400,7 +400,7 @@ export class PromotionEnvironmentsService {
 					instanceEnvironmentId: removal.instanceEnvironmentId,
 					commitSha: removal.commitSha,
 				}),
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
