@@ -4,7 +4,7 @@ import type {
 	SetProjectTypeAccessDto,
 } from '@n8n/api-types';
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
-import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -399,6 +399,7 @@ describe('ProjectPolicyView', () => {
 			await waitFor(() =>
 				expect(mocks.showError).toHaveBeenCalledWith(error, 'Could not load the policy'),
 			);
+			expect(mocks.showError).toHaveBeenCalledTimes(1);
 			expect(await openDeleteItem(view)).toHaveAttribute('data-disabled');
 		});
 
@@ -630,127 +631,142 @@ describe('ProjectPolicyView', () => {
 			expect(await openDeleteItem(view)).not.toHaveAttribute('data-disabled');
 		});
 
-		it("counts the rules and sends the versions that the admin's own save returned", async () => {
-			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
-			savesAs(NODE_SAVED);
-			const view = renderWithScopes();
-			await restrictSlack(view);
-			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
-
-			await confirmDelete(view);
-
-			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
-			expect(mocks.confirm).toHaveBeenCalledWith(
-				"Security Engineering follows the instance policy again: its 4 rules are removed. This can't be undone.",
-				expect.any(String),
-				expect.any(Object),
-			);
-			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
-				nodeTypesVersion: 2,
-				credentialTypesVersion: 1,
+		describe("after the admin's own save", () => {
+			beforeEach(() => {
+				servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
+				savesAs(NODE_SAVED);
 			});
-		});
 
-		it('sends the saved version, and reads the policy again when another admin changed it after the save', async () => {
-			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
-			savesAs(NODE_SAVED);
-			mocks.deleteProjectPolicy.mockImplementationOnce(async () => {
-				servePolicies(policiesWith({ nodeTypesVersion: 5, credentialTypesVersion: 1 }, 2, 3));
-				throw new ResponseError('changed', { httpStatusCode: 409 });
-			});
-			const view = renderWithScopes();
-			await restrictSlack(view);
-			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
+			/** Renders the page, restricts Slack and waits until the save ends. */
+			async function renderAfterOwnSave() {
+				const view = renderWithScopes();
+				await restrictSlack(view);
+				await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
+				return view;
+			}
 
-			await confirmDelete(view);
+			it("counts the rules and sends the versions that the admin's own save returned", async () => {
+				const view = await renderAfterOwnSave();
 
-			await waitFor(() =>
-				expect(mocks.showMessage).toHaveBeenCalledWith(
-					expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
-				),
-			);
-			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
-				nodeTypesVersion: 2,
-				credentialTypesVersion: 1,
-			});
-			expect(mocks.push).not.toHaveBeenCalled();
+				await confirmDelete(view);
 
-			await confirmDelete(view);
-
-			await waitFor(() =>
-				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(expect.anything(), 'security', {
-					nodeTypesVersion: 5,
-					credentialTypesVersion: 1,
-				}),
-			);
-		});
-
-		it('counts the rules of a policy added again after the delete when the page opens again', async () => {
-			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
-			savesAs(NODE_SAVED);
-			const view = renderWithScopes();
-			await restrictSlack(view);
-			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
-			await confirmDelete(view);
-			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
-			view.unmount();
-			servePolicies(
-				addedAgain(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 0)),
-			);
-
-			await confirmDelete(renderView({ pinia: getActivePinia() }));
-
-			expect(mocks.confirm).toHaveBeenLastCalledWith(
-				"Security Engineering follows the instance policy again. This can't be undone.",
-				expect.any(String),
-				expect.any(Object),
-			);
-			await waitFor(() =>
-				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(expect.anything(), 'security', {
-					nodeTypesVersion: 1,
-					credentialTypesVersion: 1,
-				}),
-			);
-		});
-
-		it('deletes on the second try when another admin deleted the policy and added it again while the page was open', async () => {
-			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
-			savesAs(NODE_SAVED);
-			mocks.deleteProjectPolicy.mockImplementationOnce(async () => {
-				servePolicies(
-					addedAgain(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 2)),
+				await waitFor(() =>
+					expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }),
 				);
-				throw new ResponseError('changed', { httpStatusCode: 409 });
-			});
-			const view = renderWithScopes();
-			await restrictSlack(view);
-			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
-
-			await confirmDelete(view);
-
-			await waitFor(() =>
-				expect(mocks.showMessage).toHaveBeenCalledWith(
-					expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
-				),
-			);
-			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
-				nodeTypesVersion: 2,
-				credentialTypesVersion: 1,
-			});
-
-			await confirmDelete(view);
-
-			expect(mocks.confirm).toHaveBeenLastCalledWith(
-				"Security Engineering follows the instance policy again: its 2 rules are removed. This can't be undone.",
-				expect.any(String),
-				expect.any(Object),
-			);
-			await waitFor(() =>
-				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(expect.anything(), 'security', {
-					nodeTypesVersion: 1,
+				expect(mocks.confirm).toHaveBeenCalledWith(
+					"Security Engineering follows the instance policy again: its 4 rules are removed. This can't be undone.",
+					expect.any(String),
+					expect.any(Object),
+				);
+				expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
+					nodeTypesVersion: 2,
 					credentialTypesVersion: 1,
-				}),
-			);
+				});
+			});
+
+			it('sends the saved version, and reads the policy again when another admin changed it after the save', async () => {
+				mocks.deleteProjectPolicy.mockImplementationOnce(async () => {
+					servePolicies(policiesWith({ nodeTypesVersion: 5, credentialTypesVersion: 1 }, 2, 3));
+					throw new ResponseError('changed', { httpStatusCode: 409 });
+				});
+				const view = await renderAfterOwnSave();
+
+				await confirmDelete(view);
+
+				await waitFor(() =>
+					expect(mocks.showMessage).toHaveBeenCalledWith(
+						expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
+					),
+				);
+				expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
+					nodeTypesVersion: 2,
+					credentialTypesVersion: 1,
+				});
+				expect(mocks.push).not.toHaveBeenCalled();
+
+				await confirmDelete(view);
+
+				await waitFor(() =>
+					expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(
+						expect.anything(),
+						'security',
+						{
+							nodeTypesVersion: 5,
+							credentialTypesVersion: 1,
+						},
+					),
+				);
+			});
+
+			it('counts the rules of a policy added again after the delete when the page opens again', async () => {
+				const view = await renderAfterOwnSave();
+				await confirmDelete(view);
+				await waitFor(() =>
+					expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }),
+				);
+				view.unmount();
+				servePolicies(
+					addedAgain(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 0)),
+				);
+
+				await confirmDelete(renderView({ pinia: getActivePinia() }));
+
+				expect(mocks.confirm).toHaveBeenLastCalledWith(
+					"Security Engineering follows the instance policy again. This can't be undone.",
+					expect.any(String),
+					expect.any(Object),
+				);
+				await waitFor(() =>
+					expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(
+						expect.anything(),
+						'security',
+						{
+							nodeTypesVersion: 1,
+							credentialTypesVersion: 1,
+						},
+					),
+				);
+			});
+
+			it('deletes on the second try when another admin deleted the policy and added it again while the page was open', async () => {
+				mocks.deleteProjectPolicy.mockImplementationOnce(async () => {
+					servePolicies(
+						addedAgain(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 2)),
+					);
+					throw new ResponseError('changed', { httpStatusCode: 409 });
+				});
+				const view = await renderAfterOwnSave();
+
+				await confirmDelete(view);
+
+				await waitFor(() =>
+					expect(mocks.showMessage).toHaveBeenCalledWith(
+						expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
+					),
+				);
+				expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
+					nodeTypesVersion: 2,
+					credentialTypesVersion: 1,
+				});
+
+				await confirmDelete(view);
+
+				expect(mocks.confirm).toHaveBeenLastCalledWith(
+					"Security Engineering follows the instance policy again: its 2 rules are removed. This can't be undone.",
+					expect.any(String),
+					expect.any(Object),
+				);
+				await waitFor(() =>
+					expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(
+						expect.anything(),
+						'security',
+						{
+							nodeTypesVersion: 1,
+							credentialTypesVersion: 1,
+						},
+					),
+				);
+			});
 		});
 
 		it('keeps the action off while a save runs', async () => {
@@ -806,7 +822,11 @@ describe('ProjectPolicyView', () => {
 			});
 		});
 
-		it('waits for a save that still runs when the admin confirms, and then asks again', async () => {
+		/**
+		 * Opens the confirmation, restricts Slack while it is open, and confirms while the save
+		 * still runs. The save ends when the test resolves `save`.
+		 */
+		async function confirmWhileSaveRuns() {
 			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
 			const save = createDeferredPromise<ReturnType<typeof written>>();
 			mocks.setProjectTypeAccess.mockReturnValueOnce(save.promise);
@@ -820,9 +840,13 @@ describe('ProjectPolicyView', () => {
 			await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
 			await restrictSlack(view);
 			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalled());
-
 			firstAnswer.resolve('confirm');
-			await new Promise((resolve) => setTimeout(resolve, 0));
+			await waitAllPromises();
+			return { view, save };
+		}
+
+		it('waits for a save that still runs when the admin confirms, and then asks again', async () => {
+			const { save } = await confirmWhileSaveRuns();
 
 			expect(mocks.deleteProjectPolicy).not.toHaveBeenCalled();
 			expect(mocks.confirm).toHaveBeenCalledTimes(1);
@@ -841,6 +865,19 @@ describe('ProjectPolicyView', () => {
 				nodeTypesVersion: 2,
 				credentialTypesVersion: 1,
 			});
+		});
+
+		it('does not ask again or delete when the admin leaves the page while the delete waits for the save', async () => {
+			const { view, save } = await confirmWhileSaveRuns();
+
+			view.unmount();
+			// The landing page has no project in its URL.
+			route.params.teamProjectId = '';
+			save.resolve(written(NODE_SAVED, applied(NODE_TYPES, [{ type: SLACK, access: 'deny' }])));
+			await waitAllPromises();
+
+			expect(mocks.confirm).toHaveBeenCalledTimes(1);
+			expect(mocks.deleteProjectPolicy).not.toHaveBeenCalled();
 		});
 	});
 

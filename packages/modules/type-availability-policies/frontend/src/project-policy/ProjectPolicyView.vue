@@ -159,10 +159,10 @@ function isStillOn(requestProjectId: string) {
 /**
  * Asks the admin to confirm the delete of the policy that the page holds. A save can start or end
  * while the question is open. After the admin confirms, the delete waits for the save, and the
- * admin confirms again with the saved rule count. Returns `null`
- * when the admin cancels or the policy is not loaded any more.
+ * admin confirms again when the save changed a version. Returns `null` when the admin cancels,
+ * leaves the page during the wait, or the policy is not loaded any more.
  */
-async function confirmDeleteOf(projectName: string) {
+async function confirmDeleteOf(requestProjectId: string, projectName: string) {
 	let read = loadedPolicy.value;
 	while (read) {
 		const answer = await message.confirm(
@@ -182,6 +182,7 @@ async function confirmDeleteOf(projectName: string) {
 		if (answer !== 'confirm') return null;
 
 		await until(() => store.saving).toBe(false);
+		if (!isStillOn(requestProjectId)) return null;
 		const latest = loadedPolicy.value;
 		const unchanged =
 			latest?.node.version === read.node.version &&
@@ -196,7 +197,7 @@ async function onDeletePolicy() {
 	const current = project.value;
 	if (!current) return;
 
-	const read = await confirmDeleteOf(current.name);
+	const read = await confirmDeleteOf(current.projectId, current.name);
 	if (!read) return;
 
 	deleting.value = true;
