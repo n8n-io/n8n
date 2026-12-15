@@ -217,8 +217,16 @@ to an absolute path.
 #### Visual tests in CI
 
 The `Visual tests` check runs on a PR that changes the design system, the storybook package,
-the shared frontend sources they use, or the lockfile. It renders the base branch and your
-branch in the same job, and compares them. It is not a required check yet.
+the shared frontend sources they use, or the lockfile. It compares the screenshots of your branch
+with the base branch. It is not a required check yet.
+
+The first line of the job summary tells where the base screenshots come from:
+
+- "Baseline: `master` run <link>": the job downloaded the screenshots that a `master` run of
+  `Test: Visual baseline` stored for the same visual inputs as your base. This saves the time of
+  a second render.
+- "Baseline: rendered in this run": no complete stored baseline matched, so the job rendered the
+  base branch itself, before your branch. The result is the same. Only the job takes longer.
 
 To read the result:
 

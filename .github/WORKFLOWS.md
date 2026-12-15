@@ -558,10 +558,12 @@ compares the screenshots of the design-system stories with the base branch tip.
 The `visual` filter in `.github/ci-filters/pull-requests.yml` decides when it
 runs. It is not in `Required Checks` yet.
 
-1. The `Render screenshots` job renders the base in a Git worktree, with the
-   base's own install, then renders the head (`compare-visual.mjs`). A base
-   render failure never fails the job: what the base cannot render shows as
-   new.
+1. The `Render screenshots` job gets the base screenshots, then renders the
+   head (`compare-visual.mjs`). It downloads the stored `master` baseline for
+   the base's visual inputs when one exists (see **Stored baseline** below).
+   Otherwise it renders the base in a Git worktree, with the base's own
+   install. A base render failure never fails the job: what the base cannot
+   render shows as new.
 2. It sorts each screenshot into changed, new or error, and writes the list to
    the job summary. The `visual-test-diffs` artifact has `base.png`,
    `head.png` and `diff.png` for each screenshot (14 days). An error fails the
@@ -615,6 +617,28 @@ i18n plugin, and the design system reads its own locale. The filter includes
 `ci-pull-requests.yml`, which calls the check. `visual/visual-imports.test.mjs` fails when a
 design-system file starts to import one of them. The `Render screenshots` job
 runs it, so it runs on each PR that changes the design system.
+
+**Stored baseline:** `test-visual-baseline.yml` stores the `master` screenshots
+as the `visual-baseline-v1-<hash>` artifact (14 days), so a PR job does not
+have to render its base.
+
+- The hash covers the Git object IDs of the visual inputs
+  (`visual/visual-inputs-hash.mjs`). Commits with the same inputs share one
+  baseline. The input list, the workflow's `paths:` and the package paths of
+  the `visual` filter must be equal. `visual/visual-inputs-hash.test.mjs` fails
+  when they differ.
+- It runs on a push to `master` that changes an input, every Monday (to replace
+  a baseline that expired) and by hand. It skips the render when a baseline for
+  the same hash exists.
+- It uploads a baseline only when every story rendered. Otherwise it uploads
+  nothing and warns, and PR jobs render their base.
+- A PR job accepts only an artifact from a `push`, `schedule` or
+  `workflow_dispatch` run of this workflow on `master` of `n8n-io/n8n`
+  (`visual/find-visual-baseline.mjs`). A PR or a fork cannot supply one.
+- A missing, incomplete or unreadable baseline, or an error in the lookup or
+  the download, only costs time: the job warns and renders the base. The job
+  summary says which base it used: "Baseline: `master` run <link>" or
+  "Baseline: rendered in this run".
 
 ### Other Manual Workflows
 
@@ -889,6 +913,7 @@ Push to master
 | Weekdays 09:00            | `util-close-stale-draft-prs.yml`  | Close stale internal draft PRs |
 | Monday 00:00              | `util-update-node-popularity.yml` | Node usage stats         |
 | Monday 02:00              | `test-e2e-coverage-weekly.yml`    | Weekly E2E coverage      |
+| Monday 05:00              | `test-visual-baseline.yml`        | Store the `master` visual baseline again before it expires |
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
 | Wednesday 04:00           | `util-update-get-n8n-versions.yml` | get-n8n stable versions |
 | Saturday 22:00            | `test-evals-ai.yml`               | AI workflow evals        |
@@ -1092,7 +1117,10 @@ Scripts in `.github/scripts/`:
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
-| `visual/compare-visual.mjs` | Render base and head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/compare-visual.mjs` | Use the stored baseline or render the base, render the head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/visual-inputs-hash.mjs` | Key of the stored visual baseline: a hash of the visual inputs of a commit | `visual/find-visual-baseline.mjs` |
+| `visual/find-visual-baseline.mjs` | Find the newest valid stored `master` visual baseline for a commit | `test-visual-reusable.yml`, `test-visual-baseline.yml` |
+| `visual/render-visual-baseline.mjs` | Render the `master` visual baseline, and say whether every story rendered | `test-visual-baseline.yml` |
 | `visual/check-visual-approval.mjs` | Check the `visual:approved` label of the head commit | `test-visual-reusable.yml`, `quality/handle-visual-approval-label.mjs` |
 | `quality/handle-visual-approval-label.mjs` | Re-run `Visual tests`, or remove an invalid or outdated `visual:approved` label | `ci-pr-quality.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
