@@ -54,6 +54,14 @@ const GENERIC_HTTP_EXAMPLE = {
 					body: { refunded: true },
 				},
 				{
+					host: 'api.acme-shop.test',
+					method: 'POST',
+					path: '/v1/orders/{id}/refunds',
+					body_contains: 'store_credit',
+					status: 422,
+					body: { refunded: false, error: 'An order paid with store credit has no refund' },
+				},
+				{
 					host: 'www.acme-shop.test',
 					method: 'GET',
 					path: '/pricing',
