@@ -1,3 +1,4 @@
+export { useInboxStore } from './inbox.store';
 export { InboxModule } from './inbox.module';
 export { INBOX_VIEW } from './inbox.constants';
 export { isInboxRoute, selfHealingResultLocation } from './inbox.routes';

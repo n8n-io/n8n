@@ -213,7 +213,7 @@ the base branch, as before.
 
 Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
 force labels, and path groups) is defined in `.github/ci-filters/pull-requests.yml`
-and evaluated by `.github/actions/ci-filter`; whole-workflow skipping for
+and evaluated by `n8n-io/github-actions/ci-filter`; whole-workflow skipping for
 upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
@@ -248,7 +248,7 @@ but for that push only the lines in those files have coverage data.
 
 | Event                      | Workflow                    | Condition                                            |
 |----------------------------|-----------------------------|------------------------------------------------------|
-| Review submitted or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks for fork PRs; notifies only for approved or dismissed reviews on PRs without the community label |
+| Review submitted, edited or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks; notifies only for submitted approvals or dismissed reviews on PRs without the community label |
 
 **Why Instance AI evals fire once per PR state-change, not per push:** the
 workflow eval is the most expensive job in PR CI (LLM-bound builds). Running it
@@ -328,13 +328,33 @@ never deletes them. `PROTECTED` does not stop a write: a template
 that emitted one of these paths would overwrite it.
 ### Release volumes
 
+`release-publish.yml` has one build job and one upload job for each volume.
+The build jobs call `release-build-volumes-reusable.yml`, which builds the AMD64
+and ARM64 archives. The upload jobs call `release-upload-volumes-reusable.yml`
+after the GitHub Release exists. A failure in one volume does not stop the
+other volume. The two architectures of one volume ship together: if one build
+fails, the other archive waits until the failed jobs are retried.
+
 After npm and Docker publication, `release-build-volume-reusable.yml` stages
 the Assistant inputs from the published image digest for each architecture. It
 builds and smoke tests AMD64 and ARM64 archives on native runners.
-`release-upload-volume-reusable.yml` waits for the versioned release, attests
-each tested archive, and attaches it. Retry failed volume jobs without
-republishing npm packages or images. A retried upload reuses the same archive
-and never replaces an asset.
+`release-upload-volume-reusable.yml` attests
+each tested archive, and attaches both the archive and its `.sigstore.json`
+attestation bundle. Retry failed volume jobs without republishing npm packages
+or images. A retried upload reuses the same archive and never replaces an
+existing asset.
+
+The JS code runtime volume does not wait for npm or Docker publication. The
+`stage-code-runtime-js-volume` job builds `@n8n/code-runtime-js` from the release
+checkout one time. The two architecture builds use that build output. The
+release gets `code-runtime-n8n-js-<version>-<architecture>.tar.gz` and its
+`.sigstore.json` for `amd64` and `arm64`. n8n builds the download URL of this
+asset from its version and its CPU architecture, so the asset name is a public
+contract.
+
+Each upload job gives a `volume` name that is unique in the release. The name
+is part of the concurrency group of the upload. A shared group cancels a
+pending upload when a third upload starts.
 
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic
@@ -568,6 +588,11 @@ ci-master.yml
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
+    ├──────────────────────────▶  test-release-smoke.yml
+    ├──────────────────────────▶  release-build-volumes-reusable.yml
+    │                                 └──────────▶  release-build-volume-reusable.yml
+    ├──────────────────────────▶  release-upload-volumes-reusable.yml
+    │                                 └──────────▶  release-upload-volume-reusable.yml
     └──────────────────────────▶  sbom-generation-callable.yml
 
 release-publish-post-release.yml
@@ -620,7 +645,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
 │  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                 │
+│  │       └─ Release VEX/SBOM attestations follow provenance                │
+│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
+│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │
@@ -932,6 +959,8 @@ Workflows with `workflow_call` trigger:
 | `sbom-generation-callable.yml`     | `n8n_version`, `release_tag_ref`              | SBOM generation       |
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
 | `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
+| `release-build-volumes-reusable.yml` | `recipe`, `version`, `input-artifact`, `source-image` | Build the AMD64 and ARM64 archives of one volume |
+| `release-upload-volumes-reusable.yml` | `tag`, `volume`, `amd64-artifact`, `arm64-artifact` | Attach the archives of one volume to the release |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
 
 ---

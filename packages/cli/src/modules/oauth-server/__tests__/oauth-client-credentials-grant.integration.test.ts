@@ -22,6 +22,7 @@ import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
+import { OAuthTokenService } from '../oauth-token.service';
 
 /**
  * The client-credentials grant, from the token request to the use of the token. Nothing is mocked
@@ -616,6 +617,180 @@ describe('with the feature flag on', () => {
 			expect(response.statusCode).toBe(400);
 			expect(response.body.error).toBe('invalid_scope');
 			expect(await accessTokens.count()).toBe(0);
+		});
+	});
+
+	describe('a token that is already issued', () => {
+		const tokenOf = async (secret: string): Promise<string> =>
+			(await login(client.id, secret)).body.access_token;
+
+		test('stops when its credential is revoked, and the token of another credential keeps working', async () => {
+			const [first] = await credentials.findBy({ clientId: client.id });
+			await createCredential(OTHER_SECRET);
+			const ofFirst = await tokenOf(SECRET);
+			const ofSecond = await tokenOf(OTHER_SECRET);
+			expect((await probePublicApi(ofFirst)).statusCode).toBe(200);
+			expect((await probePublicApi(ofSecond)).statusCode).toBe(200);
+
+			await credentials.update({ id: first.id }, { revokedAt: new Date() });
+
+			expect((await probePublicApi(ofFirst)).statusCode).toBe(401);
+			expect((await probePublicApi(ofSecond)).statusCode).toBe(200);
+		});
+
+		// Dynamic credentials verify a token without the pipeline of the surfaces.
+		test('stops for the verifier of dynamic credentials when its credential is revoked', async () => {
+			const token = await tokenOf(SECRET);
+			const verify = async () =>
+				await Container.get(OAuthTokenService).verifyOAuthAccessToken(
+					token,
+					publicApi.getResourceUrl(),
+				);
+			expect((await verify()).user?.id).toBe(account.id);
+
+			await credentials.update({ clientId: client.id }, { revokedAt: new Date() });
+
+			expect((await verify()).context?.reason).toBe('token_not_found_in_db');
+		});
+
+		test('stops when its account is disabled', async () => {
+			const token = await tokenOf(SECRET);
+			expect((await probePublicApi(token)).statusCode).toBe(200);
+
+			await Container.get(UserRepository).update({ id: account.id }, { disabled: true });
+
+			expect((await probePublicApi(token)).statusCode).toBe(401);
+		});
+	});
+
+	describe('the audit events', () => {
+		const SUCCEEDED = 'service-account-login-succeeded';
+		const FAILED = 'service-account-login-failed';
+
+		const eventService = () => Container.get(EventService);
+
+		/** The payloads of one event. The name is a plain string: an unknown event must not match. */
+		const emitted = (name: string) =>
+			vi
+				.mocked(eventService().emit)
+				.mock.calls.filter(([event]) => (event as string) === name)
+				.map(([, payload]) => payload);
+
+		beforeEach(() => {
+			vi.spyOn(eventService(), 'emit');
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		test('record a successful login with the client, the credential, the login id and the resource', async () => {
+			const [credential] = await credentials.findBy({ clientId: client.id });
+
+			const { body } = await login(client.id, SECRET);
+
+			expect(emitted(SUCCEEDED)).toEqual([
+				expect.objectContaining({
+					serviceAccountId: account.id,
+					clientId: client.id,
+					credentialId: credential.id,
+					loginId: claimsOf(body.access_token).jti,
+					resource: publicApi.getResourceUrl(),
+					surface: 'public-api',
+					clientIp: expect.any(String),
+				}),
+			]);
+			expect(emitted(FAILED)).toEqual([]);
+		});
+
+		test.each<[reason: string, attempt: () => Promise<unknown>]>([
+			['wrong-secret', async () => await login(client.id, 'not-the-secret')],
+			[
+				'credential-revoked',
+				async () => {
+					await credentials.update({ clientId: client.id }, { revokedAt: new Date() });
+					return await login(client.id, SECRET);
+				},
+			],
+			[
+				'credential-expired',
+				async () => {
+					await credentials.update(
+						{ clientId: client.id },
+						{ expiresAt: new Date(Date.now() - 1000) },
+					);
+					return await login(client.id, SECRET);
+				},
+			],
+			[
+				'account-disabled',
+				async () => {
+					await Container.get(UserRepository).update({ id: account.id }, { disabled: true });
+					return await login(client.id, SECRET);
+				},
+			],
+			[
+				'invalid-target',
+				async () => await login(client.id, SECRET, { resource: 'https://unknown.example/api/v1' }),
+			],
+			[
+				'invalid-scope',
+				async () =>
+					await login(client.id, SECRET, { resource: mcp.getResourceUrl(), scope: 'not:a-scope' }),
+			],
+			[
+				'grant-not-allowed',
+				async () => {
+					await clients.update({ id: client.id }, { grantTypes: ['authorization_code'] });
+					return await login(client.id, SECRET);
+				},
+			],
+		])('record a failed login with the client and the reason %s', async (reason, attempt) => {
+			await attempt();
+
+			expect(emitted(FAILED)).toEqual([
+				expect.objectContaining({
+					serviceAccountId: account.id,
+					clientId: client.id,
+					reason,
+					clientIp: expect.any(String),
+				}),
+			]);
+			expect(emitted(SUCCEEDED)).toEqual([]);
+		});
+
+		test('record nothing for a client id that no service account owns', async () => {
+			const registered = await clients.save(
+				clients.create({
+					id: uuidv7(),
+					name: 'Registered client',
+					redirectUris: ['https://example.com/callback'],
+					grantTypes: ['client_credentials'],
+					tokenEndpointAuthMethod: 'client_secret_basic',
+					clientSecret: SECRET,
+					clientSecretExpiresAt: null,
+					isFirstParty: false,
+					serviceAccountId: null,
+				}),
+			);
+
+			await login('no-such-client', SECRET);
+			await login(registered.id, SECRET);
+
+			expect(emitted(FAILED)).toEqual([]);
+			expect(emitted(SUCCEEDED)).toEqual([]);
+		});
+
+		test('hold no secret and no token', async () => {
+			const { body } = await login(client.id, SECRET);
+			await login(client.id, 'not-the-secret');
+
+			const payloads = [...emitted(SUCCEEDED), ...emitted(FAILED)];
+			expect(payloads).toHaveLength(2);
+			const text = JSON.stringify(payloads);
+			expect(text).not.toContain(SECRET);
+			expect(text).not.toContain('not-the-secret');
+			expect(text).not.toContain(body.access_token);
 		});
 	});
 

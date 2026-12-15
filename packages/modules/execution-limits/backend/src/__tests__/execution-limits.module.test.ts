@@ -17,6 +17,7 @@ import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionLimitsModule } from '../execution-limits.module';
 import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
+import { ExecutionLimitProjectHooks } from '../execution-limit-project-hooks';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 
 const registeredCheckNames = () =>
@@ -34,6 +35,7 @@ describe('ExecutionLimitsModule', () => {
 		usageCache = mockInstance(ExecutionUsageCache);
 		hooks = mockInstance(ProjectMutationHooksProxy);
 		mockInstance(ExecutionLimitsSnapshot);
+		mockInstance(ExecutionLimitAssignmentService);
 		mockInstance(InstanceSettings, { instanceType: 'main' });
 	});
 
@@ -70,11 +72,6 @@ describe('ExecutionLimitsModule', () => {
 		expect(usageCache.start).toHaveBeenCalledTimes(1);
 	});
 
-	const registeredProvider = () => {
-		expect(hooks.registerProvider).toHaveBeenCalledTimes(1);
-		return hooks.registerProvider.mock.calls[0][0];
-	};
-
 	it.each([false, true])(
 		'registers the project hooks at boot when licensed is %s',
 		async (licensed) => {
@@ -82,52 +79,9 @@ describe('ExecutionLimitsModule', () => {
 
 			await new ExecutionLimitsModule().init();
 
-			expect(Object.keys(registeredProvider())).toEqual([
-				'beforeProjectDeleted',
-				'afterTeamProjectCreated',
-			]);
-		},
-	);
-
-	it('removes the policy of a deleted project also when unlicensed', async () => {
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
-		const service = mockInstance(ExecutionLimitAssignmentService);
-		const announce = async () => {};
-		service.removePolicyOfDeletedProject.mockResolvedValue(announce);
-		await new ExecutionLimitsModule().init();
-		const ctx = {};
-
-		const result = await registeredProvider().beforeProjectDeleted?.(
-			{ projectId: 'project-1', userId: 'user-1', loginId: 'login-1' },
-			ctx,
-		);
-
-		expect(service.removePolicyOfDeletedProject).toHaveBeenCalledExactlyOnceWith(
-			'project-1',
-			'user-1',
-			'login-1',
-			ctx,
-		);
-		expect(result).toBe(announce);
-	});
-
-	it.each([
-		[false, false, 0],
-		[true, false, 0],
-		[false, true, 1],
-		[true, true, 1],
-	])(
-		'when licensed at boot is %s and at the call is %s, assigns the newProjects policy %i times',
-		async (bootLicensed, callLicensed, calls) => {
-			const service = mockInstance(ExecutionLimitAssignmentService);
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(bootLicensed);
-			await new ExecutionLimitsModule().init();
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(callLicensed);
-
-			await registeredProvider().afterTeamProjectCreated?.('project-1');
-
-			expect(service.assignPolicyToNewProject).toHaveBeenCalledTimes(calls);
-			if (calls) expect(service.assignPolicyToNewProject).toHaveBeenCalledWith('project-1');
+			expect(hooks.registerProvider).toHaveBeenCalledExactlyOnceWith(
+				expect.any(ExecutionLimitProjectHooks),
+			);
 		},
 	);
 

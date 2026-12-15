@@ -484,6 +484,7 @@ Both endpoints return an empty object when self-healing is unavailable and omit 
 `configurationId` is null unless the current user can configure that workflow's project.
 Open fix counts and execution links apply the Inbox reviewer rules.
 An open fix counts for the workflow that triggered it and for each workflow that its pending suggestions change.
+`latestOpenFix` identifies the newest open result that the reviewer can open (`updatedAt` descending, then `id` ascending) and follows the same reviewer rules.
 Execution links also require `execution:read`, like the execution reference in the result detail.
 Open and Closed derive from `reviewState`.
 Could not fix results are Closed. Inbox reads do not change either state.

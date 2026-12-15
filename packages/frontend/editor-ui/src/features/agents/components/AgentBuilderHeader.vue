@@ -254,12 +254,6 @@ function onMenuSelect(id: string) {
 						: i18n.baseText('agents.builder.header.saved')
 				}}
 			</span>
-			<AgentSetupTasks
-				v-if="tasks && tasks.length > 0 && !agent?.isArchived"
-				:agent-id="agentId"
-				:tasks="tasks"
-				@action="emit('setup-task-action', $event)"
-			/>
 			<N8nHoverCard side="bottom" align="end">
 				<template #trigger>
 					<N8nButton
@@ -291,6 +285,12 @@ function onMenuSelect(id: string) {
 					</a>
 				</template>
 			</N8nHoverCard>
+			<AgentSetupTasks
+				v-if="tasks && tasks.length > 0 && !agent?.isArchived"
+				:agent-id="agentId"
+				:tasks="tasks"
+				@action="emit('setup-task-action', $event)"
+			/>
 			<N8nBadge
 				v-if="agent?.isArchived"
 				variant="outline"

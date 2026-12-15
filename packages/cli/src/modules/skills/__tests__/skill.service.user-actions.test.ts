@@ -147,7 +147,7 @@ describe('SkillService user actions', () => {
 		it.each([false, true])('returns write flags for protected mode=%s', async (protectedMode) => {
 			instanceWriteAccess.setReadOnly(protectedMode);
 			visible = [skill('skill_a'), skill('skill_b', { projectId: 'project-1' })];
-			skillSyncGate.isEnabled.mockResolvedValue(true);
+			Object.assign(skillSyncGate, { isEnabled: true });
 			links.findSyncStates.mockResolvedValue(
 				new Map([['skill_b', { state: 'up_to_date', sourceId: 'source-1' }]]),
 			);
@@ -463,7 +463,7 @@ describe('SkillService user actions', () => {
 			},
 		])('offers Stop syncing only for $case', async ({ on, linked, update, can }) => {
 			visible = [skill('skill_a', { projectId: 'project-1' })];
-			skillSyncGate.isEnabled.mockResolvedValue(on);
+			Object.assign(skillSyncGate, { isEnabled: on });
 			links.findSyncStates.mockResolvedValue(
 				new Map(
 					linked ? [['skill_a', { state: 'up_to_date' as const, sourceId: 'source-1' }]] : [],

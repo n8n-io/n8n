@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
@@ -92,20 +93,16 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 			(total, file) => total + file.fileSizeBytes,
 			0,
 		);
-		const { accepted, wrongType, tooLarge, rejection } = checkUpload(files, existingSizeBytes, {
+		const check = checkUpload(files, existingSizeBytes, {
 			title: 'agents.builder.files.uploadTotalTooLarge.title',
 			message: 'agents.builder.files.uploadTotalTooLarge.message',
 		});
-		// A rejected selection reports only its own reason, not the files dropped before it.
+		const { accepted, rejection } = check;
+		for (const { reason, fileCount } of uploadRejectionReports(check)) {
+			deps.telemetry.trackRejectedFileUpload(reason, fileCount);
+		}
 		if (rejection) {
-			deps.telemetry.trackRejectedFileUpload(rejection, accepted.length);
 			return;
-		}
-		if (wrongType.length > 0) {
-			deps.telemetry.trackRejectedFileUpload('file_type', wrongType.length);
-		}
-		if (tooLarge.length > 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', tooLarge.length);
 		}
 		if (accepted.length === 0) {
 			return;
@@ -143,23 +140,29 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		}
 	}
 
-	async function deleteFile(file: AgentFileDto) {
+	/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
+	async function deleteFile(
+		file: AgentFileDto,
+		{ confirmed = false }: { confirmed?: boolean } = {},
+	) {
 		if (deletingAgentFileId.value !== null) return;
 
 		// The confirmation stays open when the route changes, so delete from the agent that the user saw.
 		const targetProjectId = deps.projectId.value;
 		const targetAgentId = deps.agentId.value;
-		const confirmed = await openAgentConfirmationModal({
-			title: locale.baseText('agents.builder.files.deleteModal.title', {
-				interpolate: { name: file.fileName },
-			}),
-			description: locale.baseText('agents.builder.files.deleteModal.description', {
-				interpolate: { name: file.fileName },
-			}),
-			confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
-			cancelButtonText: locale.baseText('generic.cancel'),
-		});
-		if (confirmed !== MODAL_CONFIRM) return;
+		const confirmation = confirmed
+			? MODAL_CONFIRM
+			: await openAgentConfirmationModal({
+					title: locale.baseText('agents.builder.files.deleteModal.title', {
+						interpolate: { name: file.fileName },
+					}),
+					description: locale.baseText('agents.builder.files.deleteModal.description', {
+						interpolate: { name: file.fileName },
+					}),
+					confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
+					cancelButtonText: locale.baseText('generic.cancel'),
+				});
+		if (confirmation !== MODAL_CONFIRM) return;
 
 		deletingAgentFileId.value = file.id;
 		try {

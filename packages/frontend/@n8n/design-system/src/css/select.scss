@@ -170,6 +170,8 @@
 	&--large {
 		.el-input__inner {
 			height: 42px;
+			// Match `height` so Element Plus `resetInputHeight()` does not shrink the input to the 40px base `min-height`.
+			min-height: 42px;
 		}
 	}
 	&--default {

@@ -179,6 +179,7 @@ describe('WorkflowCreationService', () => {
 				[],
 				user,
 				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
 			);
 			expect(context.allowedCredentialIds).toEqual(new Set(['target-credential']));
 			expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).not.toHaveBeenCalled();
@@ -242,7 +243,7 @@ describe('WorkflowCreationService', () => {
 				['credential-1'],
 				user,
 				['credential:read'],
-				{ ignoreGlobalOverride: true },
+				{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 			);
 		});
 
@@ -562,12 +563,13 @@ describe('WorkflowCreationService', () => {
 					['credential-1'],
 					user,
 					['credential:read'],
+					{ excludeSeeOnlyRoles: true },
 				);
 			});
 
 			it.each([
-				['team', [{ ignoreGlobalOverride: true }]],
-				['personal', []],
+				['team', [{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true }]],
+				['personal', [{ excludeSeeOnlyRoles: true }]],
 			] as const)(
 				'should check the credentials of a new %s project workflow the same way a run does',
 				async (type, extraArgs) => {
@@ -791,7 +793,9 @@ describe('WorkflowCreationService', () => {
 
 				expect(
 					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
-				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read'], {
+					excludeSeeOnlyRoles: true,
+				});
 				// The reference resolves as every other reference does: no allowance and no cached value.
 				expect(WorkflowHelpers.replaceInvalidCredentials).toHaveBeenCalledWith(
 					newWorkflow,
@@ -817,7 +821,9 @@ describe('WorkflowCreationService', () => {
 
 				expect(
 					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
-				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read'], {
+					excludeSeeOnlyRoles: true,
+				});
 				expect(batchContext.missingCredentialIds).toEqual(new Set());
 				expect(batchContext.allowedCredentialIds).toEqual(new Set(['absent-credential']));
 				expect(workflowRepositoryMock.createContent).toHaveBeenCalled();
@@ -843,7 +849,9 @@ describe('WorkflowCreationService', () => {
 				expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenCalledTimes(2);
 				expect(
 					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
-				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read'], {
+					excludeSeeOnlyRoles: true,
+				});
 				expect(workflowRepositoryMock.createContent).not.toHaveBeenCalled();
 			});
 

@@ -156,6 +156,25 @@ describe('Webhook', () => {
 			);
 		});
 
+		it('should initialize the event bus after the modules initialize', async () => {
+			const webhook = createWebhook();
+
+			await webhook.init();
+
+			// @ts-expect-error - Accessing protected property for testing
+			const initModulesMock = webhook.moduleRegistry.initModules as Mock;
+			const busInitMock = Container.get(MessageEventBus).initialize as Mock;
+			const relayInitMock = Container.get(LogStreamingEventRelay).init as Mock;
+
+			expect(busInitMock).toHaveBeenCalledTimes(1);
+			expect(initModulesMock.mock.invocationCallOrder[0]).toBeLessThan(
+				relayInitMock.mock.invocationCallOrder[0],
+			);
+			expect(relayInitMock.mock.invocationCallOrder[0]).toBeLessThan(
+				busInitMock.mock.invocationCallOrder[0],
+			);
+		});
+
 		it('should register pubsub event handlers again after the modules initialize', async () => {
 			const webhook = createWebhook();
 

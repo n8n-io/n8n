@@ -24,7 +24,7 @@ export class AppPublicationService {
 
 	async assertCanPublish(projectId: string, appId: string, versionId: string) {
 		this.assertValidIds(appId, versionId);
-		const app = await this.apps.findInProject(projectId, appId);
+		const app = await this.apps.findInProject(projectId, appId, {});
 		if (!app) throw new NotFoundError('App not found.');
 		await this.assertPublishable(app, versionId);
 	}
@@ -79,7 +79,7 @@ export class AppPublicationService {
 		}
 	}
 
-	private async assertPublishable(app: App, versionId: string, ctx?: OperationContext) {
+	private async assertPublishable(app: App, versionId: string, ctx: OperationContext = {}) {
 		if (!this.hosts.origin(app.namespace)) {
 			throw new BadRequestError('Use a valid app namespace before publishing this app.');
 		}

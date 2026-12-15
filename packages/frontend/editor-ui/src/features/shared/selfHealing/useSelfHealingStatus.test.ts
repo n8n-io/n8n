@@ -21,6 +21,7 @@ const coveredWorkflows = (ids: string[]): Record<string, WorkflowSelfHealingStat
 				covered: true,
 				configurationId: index + 1,
 				openFixCount: 1,
+				latestOpenFix: { resultId: `res-${id}`, projectId: 'proj-1', workflowId: id },
 			},
 		]),
 	);
@@ -91,6 +92,11 @@ describe('useSelfHealingStatus', () => {
 			expect(status.isWorkflowCovered('wf-0')).toBe(true);
 			expect(status.getWorkflowConfigurationId('wf-0')).toBe(1);
 			expect(status.getOpenFixCount('wf-0')).toBe(1);
+			expect(status.getWorkflowStatus('wf-0')?.latestOpenFix).toEqual({
+				resultId: 'res-wf-0',
+				projectId: 'proj-1',
+				workflowId: 'wf-0',
+			});
 			expect(status.isWorkflowCovered('wf-249')).toBe(true);
 			expect(status.getWorkflowConfigurationId('wf-249')).toBe(50);
 		});
@@ -109,6 +115,7 @@ describe('useSelfHealingStatus', () => {
 				covered: false,
 				configurationId: null,
 				openFixCount: 0,
+				latestOpenFix: null,
 			});
 			expect(status.isWorkflowCovered('wf-1')).toBe(false);
 			expect(status.getWorkflowConfigurationId('wf-1')).toBeNull();
@@ -117,8 +124,9 @@ describe('useSelfHealingStatus', () => {
 
 		it('ignores an out-of-order older response', async () => {
 			const first = Promise.withResolvers<Record<string, WorkflowSelfHealingStatus>>();
+			const latestOpenFix = { resultId: 'res-wf-1', projectId: 'proj-1', workflowId: 'wf-1' };
 			getWorkflowStatusesMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
-				'wf-1': { covered: true, configurationId: 7, openFixCount: 2 },
+				'wf-1': { covered: true, configurationId: 7, openFixCount: 2, latestOpenFix },
 			});
 
 			const status = useSelfHealingStatus();
@@ -128,6 +136,7 @@ describe('useSelfHealingStatus', () => {
 				covered: true,
 				configurationId: 7,
 				openFixCount: 2,
+				latestOpenFix,
 			});
 
 			first.resolve({});
@@ -137,6 +146,7 @@ describe('useSelfHealingStatus', () => {
 				covered: true,
 				configurationId: 7,
 				openFixCount: 2,
+				latestOpenFix,
 			});
 		});
 
