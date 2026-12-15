@@ -2,14 +2,18 @@ import CanvasNode from './CanvasNode.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createPinia, setActivePinia } from 'pinia';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { computed, type ComputedRef } from 'vue';
+import { computed, defineComponent, type ComputedRef } from 'vue';
 import { fireEvent } from '@testing-library/vue';
 import {
 	createCanvasNodeData,
 	createCanvasNodeProps,
 	createCanvasProvide,
 } from '@/features/workflows/canvas/__tests__/utils';
-import { CanvasNodeRenderType, type CanvasConnectionPort } from '../../../canvas.types';
+import {
+	CanvasConnectionMode,
+	CanvasNodeRenderType,
+	type CanvasConnectionPort,
+} from '../../../canvas.types';
 
 // Instantiates a store that derives the workflow id from the route. These tests run
 // without a router, so resolve the id directly.
@@ -159,6 +163,64 @@ describe('CanvasNode', () => {
 			expect(inputHandles[1]).toHaveStyle('left: 40px');
 			expect(inputHandles[2]).toHaveStyle('left: 136px');
 			expect(inputHandles[3]).toHaveStyle('left: 184px');
+		});
+	});
+
+	describe('connections without a port', () => {
+		const Handle = defineComponent({
+			props: { id: String, type: String, position: String, isConnectable: Boolean },
+			template:
+				'<div data-test-id="handle" :data-id="id" :data-type="type" :data-position="position" :data-connectable="isConnectable" />',
+		});
+		const connection = { node: 'Other', type: NodeConnectionTypes.Main, index: 0 };
+		const connections = {
+			[CanvasConnectionMode.Input]: { [NodeConnectionTypes.Main]: [[connection]] },
+			[CanvasConnectionMode.Output]: { [NodeConnectionTypes.Main]: [[], [connection]] },
+		};
+
+		function renderHandles() {
+			const { queryAllByTestId } = renderComponent({
+				props: { ...createCanvasNodeProps({ data: { connections } }) },
+				global: { stubs: { Handle, CanvasHandleRenderer: true } },
+			});
+
+			return queryAllByTestId('handle').map(({ dataset }) => ({ ...dataset }));
+		}
+
+		// For example a node of an unknown type: it has no ports, but its connections stay
+		it('should render a handle that cannot connect for each connection that ends on a missing port', () => {
+			expect(renderHandles()).toEqual([
+				{
+					testId: 'handle',
+					id: 'inputs/main/0',
+					type: 'target',
+					position: 'top',
+					connectable: 'false',
+				},
+				{
+					testId: 'handle',
+					id: 'outputs/main/1',
+					type: 'source',
+					position: 'bottom',
+					connectable: 'false',
+				},
+			]);
+		});
+
+		it('should render no such handle for a connection that ends on a port of the node', () => {
+			renderNodeInputsMap.set(
+				'node',
+				computed(() => [{ type: NodeConnectionTypes.Main, index: 0 }]),
+			);
+			renderNodeOutputsMap.set(
+				'node',
+				computed(() => [
+					{ type: NodeConnectionTypes.Main, index: 0 },
+					{ type: NodeConnectionTypes.Main, index: 1 },
+				]),
+			);
+
+			expect(renderHandles()).toEqual([]);
 		});
 	});
 
