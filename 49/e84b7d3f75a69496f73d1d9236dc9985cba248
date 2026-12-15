@@ -131,6 +131,7 @@ packages/cli/src/utils/write-json-array-file.ts
   s_53fec5bcb5440e::t_61ffe930ffc59e 1-27
 packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
   s_53fec5bcb5440e::t_f556e443e514b1 15
+  s_05d720b71ec4e8::t_413c606a5fb51c 437
 packages/frontend/editor-ui/src/features/credentials/credentials.api.ts
   s_53fec5bcb5440e::t_2a1e71255f480f 39-48
 packages/cli/src/auth/auth.service.ts
@@ -163,6 +164,14 @@ packages/frontend/editor-ui/src/app/utils/typeFilesLocale.ts
     }
   },
   "sessions": {
+    "s_05d720b71ec4e8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9cca12fc-cafc-4ce9-8abf-8f7fb7b0b195",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    },
     "s_46823123c1d472": {
       "agent_id": {
         "tool": "claude",
