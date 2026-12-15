@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { LockedError } from '@n8n/errors';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflow-dependency-query.service';
 import type { FolderService } from '@/services/folder.service';
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
@@ -70,6 +71,7 @@ function makeController({
 			agentDefaultModelResolverService,
 			agentWriteLockService,
 			agentConfigService,
+			mock<WorkflowDependencyQueryService>(),
 		),
 		agentsService,
 		agentPublishService,
