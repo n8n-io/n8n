@@ -1,0 +1,143 @@
+{
+	"name": "Sort null and numbers by node version test",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "e21a3c98-8c5d-5082-a434-608d86029c12",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1,
+						"value": 3
+					},
+					{
+						"id": 2,
+						"value": null
+					},
+					{
+						"id": 3,
+						"value": -1
+					}
+				]
+			},
+			"id": "7b5432b0-f733-5eb8-97e7-560f621f02ea",
+			"name": "Numbers With Null",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [220, 0]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "ascending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "1ca848b8-cb4e-586e-ba73-ef8275ba4f67",
+			"name": "Sort Version 1",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1,
+			"position": [440, 0]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "ascending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "91c81c6e-8c2d-5910-8542-44247ffc1220",
+			"name": "Sort Version 1.1",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1.1,
+			"position": [440, 150]
+		}
+	],
+	"pinData": {
+		"Sort Version 1": [
+			{
+				"json": {
+					"id": 3,
+					"value": -1
+				}
+			},
+			{
+				"json": {
+					"id": 2,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 1,
+					"value": 3
+				}
+			}
+		],
+		"Sort Version 1.1": [
+			{
+				"json": {
+					"id": 3,
+					"value": -1
+				}
+			},
+			{
+				"json": {
+					"id": 1,
+					"value": 3
+				}
+			},
+			{
+				"json": {
+					"id": 2,
+					"value": null
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [
+				[
+					{
+						"node": "Numbers With Null",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Numbers With Null": {
+			"main": [
+				[
+					{
+						"node": "Sort Version 1",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Sort Version 1.1",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	}
+}
