@@ -1,7 +1,7 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import type { LeaseMetrics } from '@n8n/leases';
+import type { LeaseErrorOp, LeaseMetrics } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
 import promClient from 'prom-client';
 
@@ -24,6 +24,10 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	private syncRowsRemoved!: promClient.Counter<'kind'>;
 	private claimToReady!: promClient.Histogram<'kind'>;
 	private handover!: promClient.Histogram<'kind'>;
+	private parked!: promClient.Counter<'kind'>;
+	private renewal!: promClient.Histogram<'kind'>;
+	private renewalFailures!: promClient.Counter<'kind'>;
+	private errors!: promClient.Counter<'kind' | 'op'>;
 
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
@@ -120,6 +124,31 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 			buckets: DURATION_BUCKETS_SECONDS,
 		});
 
+		this.parked = new promClient.Counter({
+			name: `${prefix}lease_parked_total`,
+			help: 'Total number of leases of a kind that left the claim set on this instance, because a start failure used the last start attempt of the kind.',
+			labelNames: ['kind'],
+		});
+
+		this.renewal = new promClient.Histogram({
+			name: `${prefix}lease_renewal_seconds`,
+			help: 'Duration of each lease session renewal call of a kind on this instance, failed calls included.',
+			labelNames: ['kind'],
+			buckets: DURATION_BUCKETS_SECONDS,
+		});
+
+		this.renewalFailures = new promClient.Counter({
+			name: `${prefix}lease_renewal_failures_total`,
+			help: 'Total number of lease session renewal calls of a kind on this instance that threw.',
+			labelNames: ['kind'],
+		});
+
+		this.errors = new promClient.Counter({
+			name: `${prefix}lease_errors_total`,
+			help: 'Total number of failed lease engine operations of a kind on this instance by operation: claim-round, held-check, held-check-timeout, fail-safe, holder or release.',
+			labelNames: ['kind', 'op'],
+		});
+
 		this.initialized = true;
 	}
 
@@ -178,5 +207,21 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	recordHandover(kind: string, seconds: number): void {
 		if (!this.initialized) return;
 		this.handover.observe({ kind }, seconds);
+	}
+
+	recordParked(kind: string): void {
+		if (!this.initialized) return;
+		this.parked.inc({ kind });
+	}
+
+	recordRenewal(kind: string, seconds: number, failed: boolean): void {
+		if (!this.initialized) return;
+		this.renewal.observe({ kind }, seconds);
+		if (failed) this.renewalFailures.inc({ kind });
+	}
+
+	recordError(kind: string, op: LeaseErrorOp): void {
+		if (!this.initialized) return;
+		this.errors.inc({ kind, op });
 	}
 }
