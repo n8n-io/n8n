@@ -57,6 +57,7 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 	id: 'cmp-1',
 	agentId: 'a-1',
 	status: 'completed',
+	trigger: 'manual',
 	baselineModelKey: 'openai/gpt-4o-mini@c1',
 	repeats: 2,
 	totalRuns: 4,
