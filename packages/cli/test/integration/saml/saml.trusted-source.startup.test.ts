@@ -14,6 +14,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { RSA_TEST_CERTIFICATE } from '@/modules/sso-saml/__tests__/saml-signing-test-fixtures';
 import { SAML_PREFERENCES_DB_KEY } from '@/modules/sso-saml/constants';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
+import { SamlTrustedSourceSyncService } from '@/modules/sso-saml/saml-trusted-source-sync.service';
 import { SamlValidator } from '@/modules/sso-saml/saml-validator';
 import { setCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
@@ -282,6 +283,49 @@ describe('SAML settings in environment variables', () => {
 		await start();
 
 		expect(await rows.count()).toBe(0);
+	});
+});
+
+describe('a save on another main instance during the start', () => {
+	/** Runs `save` when the start-up step begins. */
+	const saveDuringTheStep = (save: () => Promise<void>) => {
+		const sync = Container.get(SamlTrustedSourceSyncService);
+		const syncOnStartup = sync.syncOnStartup.bind(sync);
+		vi.spyOn(sync, 'syncOnStartup').mockImplementationOnce(async (input) => {
+			await save();
+			return await syncOnStartup(input);
+		});
+	};
+
+	/** Writes what a save of the SAML settings writes: the settings row, then the source. */
+	const saveOnAnotherMain = async (settings: SamlPreferences) => {
+		await storeSettings(settings);
+		await Container.get(SamlTrustedSourceSyncService).store({ settings, entityIdOf: () => ISSUER });
+	};
+
+	it('leaves the settings of that save in the source', async () => {
+		const logInfo = vi.spyOn(Container.get(Logger), 'info');
+		await storeSettings();
+		saveDuringTheStep(
+			async () => await saveOnAnotherMain(savedSettings({ loginLabel: 'Sign in with Acme' })),
+		);
+
+		await start();
+
+		expect(await rows.count()).toBe(1);
+		expect((await samlSource()).config['sso-login']?.saml?.loginLabel).toBe('Sign in with Acme');
+		expect(logInfo).toHaveBeenCalledWith(
+			'The SAML settings changed during the start, so the startup step leaves the trusted source to that save',
+		);
+	});
+
+	it('leaves the SAML login that the first save stored', async () => {
+		saveDuringTheStep(async () => await saveOnAnotherMain(savedSettings()));
+
+		await start();
+
+		expect(await rows.count()).toBe(1);
+		expect((await samlSource()).issuer).toBe(ISSUER);
 	});
 });
 

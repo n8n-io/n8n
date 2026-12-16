@@ -25,6 +25,15 @@ export type SamlSettingsForSource = {
 	entityIdOf: (metadata: string) => string | Promise<string>;
 };
 
+export type SamlStartupSyncInput = SamlSettingsForSource & {
+	/**
+	 * Whether the settings row still holds the value that this start loaded. A save on another
+	 * main instance can commit newer settings during the start. That save writes the source
+	 * itself, so the step must not write the settings that it loaded before.
+	 */
+	settingsUnchanged: () => Promise<boolean>;
+};
+
 /** Why the start-up step left the trusted sources as they were. */
 export type SamlStartupSyncFailure =
 	| 'invalid_metadata'
@@ -35,9 +44,10 @@ export type SamlStartupSyncFailure =
 /**
  * What the start-up step did. `created`: no single source held the SAML login before. `removed`:
  * the settings name no identity provider. `skipped`: the trusted source module is not active.
+ * `superseded`: a save changed the settings row during the start, and that save writes the source.
  */
 export type SamlStartupSyncOutcome =
-	| { status: 'created' | 'updated' | 'unchanged' | 'removed' | 'skipped' }
+	| { status: 'created' | 'updated' | 'unchanged' | 'removed' | 'skipped' | 'superseded' }
 	| { status: 'failed'; reason: SamlStartupSyncFailure };
 
 /** A config as the database holds it: without the keys that are set to `undefined`. */
@@ -105,9 +115,11 @@ export class SamlTrustedSourceSyncService {
 	 * Brings the trusted sources in line with the settings that this instance loaded at startup.
 	 * Settings that an older version saved, or that the start wrote from environment variables,
 	 * get their source without a save. The step writes only when a save of the same settings
-	 * changes a source, so a restart and a second main instance write nothing. It never rejects.
+	 * changes a source, so a restart and a second main instance write nothing. Before it writes, it
+	 * reads the settings row again: when a save changed the row, it leaves the source to that save.
+	 * It never rejects.
 	 */
-	async syncOnStartup(input: SamlSettingsForSource): Promise<SamlStartupSyncOutcome> {
+	async syncOnStartup(input: SamlStartupSyncInput): Promise<SamlStartupSyncOutcome> {
 		try {
 			if (!this.moduleRegistry.isActive('inbound-auth-core')) {
 				this.logger.debug(
@@ -123,10 +135,10 @@ export class SamlTrustedSourceSyncService {
 
 	private async bringInLine(
 		store: TrustedSourceDbStore,
-		{ settings, entityIdOf }: SamlSettingsForSource,
+		{ settings, entityIdOf, settingsUnchanged }: SamlStartupSyncInput,
 	): Promise<SamlStartupSyncOutcome> {
 		const { metadata } = settings;
-		if (!metadata) return await this.removeAtStartup(store);
+		if (!metadata) return await this.removeAtStartup(store, settingsUnchanged);
 
 		const withMetadata = { ...settings, metadata };
 		// Stryker disable next-line StringLiteral: every value but 'system' gets the rules of an admin source
@@ -152,6 +164,7 @@ export class SamlTrustedSourceSyncService {
 		}
 		if (!issuer) return this.failed('invalid_metadata', 'the metadata names no entity ID');
 
+		if (!(await settingsUnchanged())) return this.superseded();
 		try {
 			await this.saveLogin(store, issuer, withMetadata);
 		} catch (error) {
@@ -170,7 +183,11 @@ export class SamlTrustedSourceSyncService {
 	}
 
 	/** The settings name no identity provider, as after a save that cleared the metadata. */
-	private async removeAtStartup(store: TrustedSourceDbStore): Promise<SamlStartupSyncOutcome> {
+	private async removeAtStartup(
+		store: TrustedSourceDbStore,
+		settingsUnchanged: () => Promise<boolean>,
+	): Promise<SamlStartupSyncOutcome> {
+		if (!(await settingsUnchanged())) return this.superseded();
 		let removed: number;
 		try {
 			removed = (await store.removeSsoLogin('saml')).length;
@@ -182,6 +199,13 @@ export class SamlTrustedSourceSyncService {
 			'Removed the SAML login from the trusted sources at startup: the SAML settings name no identity provider',
 		);
 		return { status: 'removed' };
+	}
+
+	private superseded(): SamlStartupSyncOutcome {
+		this.logger.info(
+			'The SAML settings changed during the start, so the startup step leaves the trusted source to that save',
+		);
+		return { status: 'superseded' };
 	}
 
 	private failed(reason: SamlStartupSyncFailure, cause: unknown): SamlStartupSyncOutcome {

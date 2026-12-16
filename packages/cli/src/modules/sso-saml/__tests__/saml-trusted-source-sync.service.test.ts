@@ -125,6 +125,7 @@ describe('SamlTrustedSourceSyncService', () => {
 	const logger = mockLogger();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const entityIdOf = vi.fn<(metadata: string) => Promise<string>>();
+	const settingsUnchanged = vi.fn<() => Promise<boolean>>();
 	let store: Mocked<TrustedSourceDbStore>;
 	let sync: SamlTrustedSourceSyncService;
 
@@ -136,6 +137,7 @@ describe('SamlTrustedSourceSyncService', () => {
 		store.saveSsoLogin.mockResolvedValue({ id: 'source-1', issuer: ISSUER });
 		store.removeSsoLogin.mockResolvedValue([]);
 		entityIdOf.mockResolvedValue(ISSUER);
+		settingsUnchanged.mockResolvedValue(true);
 		sync = new SamlTrustedSourceSyncService(logger, moduleRegistry);
 	});
 
@@ -236,7 +238,11 @@ describe('SamlTrustedSourceSyncService', () => {
 
 	describe('syncOnStartup', () => {
 		it('stores the settings when no source holds the SAML login', async () => {
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'created' });
 			expect(store.findSsoLoginSource).toHaveBeenCalledWith('saml');
@@ -251,7 +257,11 @@ describe('SamlTrustedSourceSyncService', () => {
 		it('writes nothing when the source holds the same settings', async () => {
 			store.findSsoLoginSource.mockResolvedValue(holder());
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'unchanged' });
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
@@ -264,7 +274,11 @@ describe('SamlTrustedSourceSyncService', () => {
 				holder({ config: storedConfig({ loginLabel: 'Old label' }) }),
 			);
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'updated' });
 			expect(store.saveSsoLogin).toHaveBeenCalledWith(SAVED_LOGIN);
@@ -284,7 +298,11 @@ describe('SamlTrustedSourceSyncService', () => {
 				}),
 			);
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'updated' });
 			expect(entityIdOf).toHaveBeenCalledWith(METADATA);
@@ -306,7 +324,11 @@ describe('SamlTrustedSourceSyncService', () => {
 				}),
 			);
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'unchanged' });
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
@@ -318,6 +340,7 @@ describe('SamlTrustedSourceSyncService', () => {
 			const outcome = await sync.syncOnStartup({
 				settings: settings({ metadata: '', loginEnabled: false }),
 				entityIdOf,
+				settingsUnchanged,
 			});
 
 			expect(outcome).toEqual({ status: 'removed' });
@@ -332,6 +355,7 @@ describe('SamlTrustedSourceSyncService', () => {
 			const outcome = await sync.syncOnStartup({
 				settings: settings({ metadata: '', loginEnabled: false }),
 				entityIdOf,
+				settingsUnchanged,
 			});
 
 			expect(outcome).toEqual({ status: 'unchanged' });
@@ -342,7 +366,11 @@ describe('SamlTrustedSourceSyncService', () => {
 			const error = new Error('Invalid SAML metadata');
 			entityIdOf.mockRejectedValue(error);
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'failed', reason: 'invalid_metadata' });
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
@@ -355,7 +383,11 @@ describe('SamlTrustedSourceSyncService', () => {
 		it('writes nothing when the metadata names no entity ID', async () => {
 			entityIdOf.mockResolvedValue('');
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'failed', reason: 'invalid_metadata' });
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
@@ -372,6 +404,7 @@ describe('SamlTrustedSourceSyncService', () => {
 					ignoreSSL: 'yes' as unknown as boolean,
 				}),
 				entityIdOf,
+				settingsUnchanged,
 			});
 
 			const issues =
@@ -388,7 +421,11 @@ describe('SamlTrustedSourceSyncService', () => {
 			const error = new Error('the issuer belongs to a built-in n8n trusted source');
 			store.saveSsoLogin.mockRejectedValue(error);
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'failed', reason: 'write_failed' });
 			expect(logger.error).toHaveBeenCalledWith(
@@ -401,11 +438,70 @@ describe('SamlTrustedSourceSyncService', () => {
 			store.findSsoLoginSource.mockResolvedValueOnce(undefined).mockResolvedValueOnce(holder());
 			store.saveSsoLogin.mockRejectedValue(new Error('another trusted source has this issuer'));
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'unchanged' });
 			expect(store.findSsoLoginSource).toHaveBeenNthCalledWith(2, 'saml');
 			expect(logger.error).not.toHaveBeenCalled();
+		});
+
+		it('leaves the source to a save that changed the settings during the start', async () => {
+			store.findSsoLoginSource.mockResolvedValue(
+				holder({ config: storedConfig({ loginLabel: 'Old label' }) }),
+			);
+			settingsUnchanged.mockResolvedValue(false);
+
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
+
+			expect(outcome).toEqual({ status: 'superseded' });
+			expect(store.saveSsoLogin).not.toHaveBeenCalled();
+			expect(logger.info).toHaveBeenCalledWith(
+				'The SAML settings changed during the start, so the startup step leaves the trusted source to that save',
+			);
+			expect(logger.error).not.toHaveBeenCalled();
+		});
+
+		it('keeps the SAML login that a save stored during the start', async () => {
+			settingsUnchanged.mockResolvedValue(false);
+
+			const outcome = await sync.syncOnStartup({
+				settings: settings({ metadata: '', loginEnabled: false }),
+				entityIdOf,
+				settingsUnchanged,
+			});
+
+			expect(outcome).toEqual({ status: 'superseded' });
+			expect(store.removeSsoLogin).not.toHaveBeenCalled();
+		});
+
+		it('does not read the settings row again when the source holds the same settings', async () => {
+			store.findSsoLoginSource.mockResolvedValue(holder());
+
+			await sync.syncOnStartup({ settings: settings(), entityIdOf, settingsUnchanged });
+
+			expect(settingsUnchanged).not.toHaveBeenCalled();
+		});
+
+		it('writes nothing when the settings row cannot be read again', async () => {
+			const error = new Error('connection terminated');
+			settingsUnchanged.mockRejectedValue(error);
+
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
+
+			expect(outcome).toEqual({ status: 'failed', reason: 'unexpected_error' });
+			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		});
 
 		it('names the reason when the removal fails', async () => {
@@ -415,6 +511,7 @@ describe('SamlTrustedSourceSyncService', () => {
 			const outcome = await sync.syncOnStartup({
 				settings: settings({ metadata: '', loginEnabled: false }),
 				entityIdOf,
+				settingsUnchanged,
 			});
 
 			expect(outcome).toEqual({ status: 'failed', reason: 'write_failed' });
@@ -428,7 +525,9 @@ describe('SamlTrustedSourceSyncService', () => {
 			const error = new Error('connection terminated');
 			store.findSsoLoginSource.mockRejectedValue(error);
 
-			await expect(sync.syncOnStartup({ settings: settings(), entityIdOf })).resolves.toEqual({
+			await expect(
+				sync.syncOnStartup({ settings: settings(), entityIdOf, settingsUnchanged }),
+			).resolves.toEqual({
 				status: 'failed',
 				reason: 'unexpected_error',
 			});
@@ -443,7 +542,7 @@ describe('SamlTrustedSourceSyncService', () => {
 				new Error(`insert failed\n\tfor row ${'a'.repeat(500)}`),
 			);
 
-			await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			await sync.syncOnStartup({ settings: settings(), entityIdOf, settingsUnchanged });
 
 			expect(logger.error).toHaveBeenCalledWith(
 				failureLog('write_failed', `insert failed for row ${'a'.repeat(278)}...`),
@@ -454,7 +553,11 @@ describe('SamlTrustedSourceSyncService', () => {
 		it('checks nothing when the inbound-auth-core module is not active', async () => {
 			moduleRegistry.isActive.mockReturnValue(false);
 
-			const outcome = await sync.syncOnStartup({ settings: settings(), entityIdOf });
+			const outcome = await sync.syncOnStartup({
+				settings: settings(),
+				entityIdOf,
+				settingsUnchanged,
+			});
 
 			expect(outcome).toEqual({ status: 'skipped' });
 			expect(store.findSsoLoginSource).not.toHaveBeenCalled();

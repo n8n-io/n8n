@@ -78,6 +78,9 @@ export class SamlService {
 	 */
 	private trustedSourceOutOfLine = false;
 
+	/** The settings row as the last load read it, or `undefined` when there was no row. */
+	private loadedSettingsRow: string | undefined;
+
 	// eslint-disable-next-line @typescript-eslint/consistent-type-imports
 	private samlify: typeof import('samlify') | undefined;
 
@@ -275,10 +278,16 @@ export class SamlService {
 		// Settings that an older version saved, or that this start wrote from environment
 		// variables, have no trusted source yet. Awaited: the step makes no network call, so the
 		// source is in line before this instance takes a login. It logs its own failures.
+		// A copy, because a reload during the step reads the row again.
+		const loadedRow = this.loadedSettingsRow;
 		const outcome = await this.trustedSourceSync.syncOnStartup({
 			settings: this.samlPreferences,
 			entityIdOf: async (metadata) =>
 				(await this.createIdentityProviderFromMetadata(metadata)).entityMeta.getEntityID(),
+			// The row, not the loaded settings: these can hold a document from the metadata URL.
+			settingsUnchanged: async () =>
+				(await this.settingsRepository.findOne({ where: { key: SAML_PREFERENCES_DB_KEY } }))
+					?.value === loadedRow,
 		});
 		if (outcome.status === 'failed') {
 			this.trustedSourceOutOfLine = true;
@@ -823,6 +832,7 @@ export class SamlService {
 		const samlPreferences = await this.settingsRepository.findOne({
 			where: { key: SAML_PREFERENCES_DB_KEY },
 		});
+		this.loadedSettingsRow = samlPreferences?.value;
 		if (samlPreferences) {
 			const prefs = jsonParse<SamlPreferences>(samlPreferences.value);
 

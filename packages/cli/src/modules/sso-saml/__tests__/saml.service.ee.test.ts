@@ -395,6 +395,15 @@ describe('SamlService', () => {
 				});
 			});
 
+			it('reads the source after a start that left it to a save on another main instance', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'superseded' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toMatchObject({
+					loginEnabled: true,
+				});
+			});
+
 			it('gives the settings of the source that holds the SAML login', async () => {
 				arrangeSource(sourceSettings);
 
@@ -755,6 +764,40 @@ describe('SamlService', () => {
 			await expect(entityIdOf(mockSamlConfig.metadata)).resolves.toBe(
 				'https://saml.example.com/entityid',
 			);
+		});
+
+		test('gives the step a check that the settings row still holds what the start loaded', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(mockConfigFromDB);
+			await samlService.init();
+			const [{ settingsUnchanged }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+			const savedOnAnotherMain = {
+				...mockConfigFromDB,
+				value: JSON.stringify({ ...mockSamlConfig, loginLabel: 'Saved on another main' }),
+			};
+
+			// ACT & ASSERT
+			await expect(settingsUnchanged()).resolves.toBe(true);
+			expect(settingsRepository.findOne).toHaveBeenLastCalledWith({
+				where: { key: SAML_PREFERENCES_DB_KEY },
+			});
+			vi.mocked(settingsRepository.findOne).mockResolvedValue(savedOnAnotherMain);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+			// A reload reads the new row. The check still compares with the row that the start read.
+			await samlService.loadFromDbAndApplySamlPreferences(false);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+		});
+
+		test('gives the step a check that sees settings saved after a start without settings', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(null);
+			await samlService.init();
+			const [{ settingsUnchanged }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+
+			// ACT & ASSERT
+			await expect(settingsUnchanged()).resolves.toBe(true);
+			vi.mocked(settingsRepository.findOne).mockResolvedValue(mockConfigFromDB);
+			await expect(settingsUnchanged()).resolves.toBe(false);
 		});
 
 		test('does not check the trusted source after a reset', async () => {
