@@ -15,7 +15,8 @@ import {
 	createWorkflow,
 	linkUserToProject,
 } from '@n8n/backend-test-utils';
-import type { AssignableProjectRole, Project, User } from '@n8n/db';
+import type { Project, User } from '@n8n/db';
+import type { AssignableProjectRole } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 import { v7 as uuidv7 } from 'uuid';
