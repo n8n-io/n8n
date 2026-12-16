@@ -237,9 +237,23 @@ describe('POST /service-accounts/:id/credentials', () => {
 				serviceAccountName: 'Deploy bot',
 				credentialId: credential.id,
 				credentialName: 'CI pipeline',
+				hasExpiry: false,
 			}),
 		);
 		expect(JSON.stringify(emit.mock.calls)).not.toContain(clientSecret);
+	});
+
+	test('the audit event tells that a credential has an expiry', async () => {
+		const account = await createAccount();
+		emit.mockClear();
+		const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+
+		await createCredential(account.id, { name: 'Temporary', expiresAt });
+
+		expect(emit).toHaveBeenCalledWith(
+			'service-account-credential-created',
+			expect.objectContaining({ hasExpiry: true }),
+		);
 	});
 });
 
