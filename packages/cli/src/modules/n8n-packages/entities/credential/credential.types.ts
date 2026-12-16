@@ -43,18 +43,15 @@ export type CredentialResolutionFailureKind =
 
 /**
  * Why the user cannot use a credential that a reference names by id, for `not_found`.
- * The matcher sets the first three reasons only for a user who can read all credentials.
+ * Set only for a user who can read all credentials.
  * - `not-on-instance`: no credential has the id.
  * - `access-required`: the credential exists, but it is not shared with the target project.
  * - `incompatible-usage-scope`: the credential exists, but it is not a project credential.
- * - `share-forbidden`: an earlier project of the package creates the credential. The import
- *   cannot share it with this project. Set for each user.
  */
 export type CredentialNotFoundReason =
 	| 'not-on-instance'
 	| 'access-required'
-	| 'incompatible-usage-scope'
-	| 'share-forbidden';
+	| 'incompatible-usage-scope';
 
 export type CredentialResolutionFailure = {
 	kind: CredentialResolutionFailureKind;
@@ -118,11 +115,6 @@ export interface SelectedCredentialPlan {
 export interface CredentialImportPlan extends CredentialResolution {
 	selected: SelectedCredentialPlan;
 	stubIds: ImportBindingMap;
-	/**
-	 * Source ids in `stubIds` that an earlier project scope of the same package creates. This
-	 * scope shares that credential with its project instead of creating another one.
-	 */
-	sharedStubIds?: ReadonlySet<string>;
 	/** Matched credentials the conflict policy can update. Empty under `keep-existing`. */
 	candidates: CredentialUpdateCandidate[];
 	/** The candidates that `overwrite` would change. */

@@ -108,7 +108,7 @@ export default class PackageImport extends BaseCommand {
 		})(),
 		credentialMissingMode: Flags.option({
 			description:
-				'What to do when a referenced credential cannot be resolved (default on the instance: create-stub). create-stub and create-with-values need credential:create when the import creates a credential. A credential that several projects use is created once and shared, which needs credential:move',
+				'What to do when a referenced credential cannot be resolved (default on the instance: create-stub). create-stub and create-with-values need credential:create when the import creates a credential',
 			options: ['must-preexist', 'create-stub', 'create-with-values'] as const,
 			aliases: ['credential-missing-mode'],
 		})(),

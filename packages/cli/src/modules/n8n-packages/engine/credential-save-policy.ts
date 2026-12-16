@@ -8,7 +8,6 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { credentialsToStub } from '../entities/credential/credential-missing-mode';
 import type {
 	CredentialBindingRequest,
-	CredentialImportPlan,
 	CredentialResolution,
 	CredentialUpdateCandidate,
 } from '../entities/credential/credential.types';
@@ -31,7 +30,7 @@ export class CredentialSavePolicyGate {
 	 */
 	async refusedStubs(
 		request: CredentialBindingRequest,
-		resolution: CredentialResolution & Pick<CredentialImportPlan, 'sharedStubIds'>,
+		resolution: CredentialResolution,
 		projectId: string,
 		actor: PolicyActor,
 		mode: ImportPlanMode,
@@ -46,8 +45,6 @@ export class CredentialSavePolicyGate {
 			// Apply rejects a stub without a type before it reaches the policy, so there is no
 			// verdict to ask for.
 			if (type === undefined) continue;
-			// Another scope creates it. This scope only shares it.
-			if (resolution.sharedStubIds?.has(sourceId)) continue;
 
 			const context = { credential: { id: null, type }, storedCredential: null, projectId };
 			// The clearance is discarded: the stub insert mints its own when it writes.

@@ -1,5 +1,4 @@
 import type { SerializedCredential } from '@n8n/api-types';
-import type { LicenseState } from '@n8n/backend-common';
 import type { CredentialsFinderService, EventService } from '@n8n/backend-services';
 import { GLOBAL_OWNER_ROLE } from '@n8n/db';
 import type {
@@ -18,9 +17,7 @@ import { ForbiddenError, NotFoundError, UnprocessableRequestError } from '@n8n/e
 import { CredentialDataError, Credentials } from 'n8n-core';
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
-import type { EnterpriseCredentialsService } from '@/credentials/credentials.service.ee';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
-import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { ImportContext } from '../../../n8n-packages.types';
 import { CredentialImporter } from '../credential-importer';
@@ -40,11 +37,6 @@ type UsableCredential = Awaited<
 >[number];
 type CredentialRequirement = NonNullable<CredentialBindingRequest['requirements']>[number];
 
-vi.mock('@/permissions.ee/check-access', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@/permissions.ee/check-access')>()),
-	userHasScopes: vi.fn(),
-}));
-
 const usable = (id: string, type = 'githubApi'): UsableCredential =>
 	({ id, type }) as UsableCredential;
 
@@ -60,8 +52,6 @@ describe('CredentialImporter', () => {
 	const eventService = mock<EventService>();
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const credentialTypes = mock<CredentialTypes>();
-	const enterpriseCredentialsService = mock<EnterpriseCredentialsService>();
-	const licenseState = mock<LicenseState>();
 	const targetProject = mock<Project>({ id: 'project-target' });
 	const user = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
 
@@ -146,8 +136,6 @@ describe('CredentialImporter', () => {
 			eventService,
 			credentialsOverwrites,
 			credentialTypes,
-			enterpriseCredentialsService,
-			licenseState,
 		);
 	});
 
@@ -580,16 +568,10 @@ describe('CredentialImporter', () => {
 			).rejects.toBeInstanceOf(ForbiddenError);
 		});
 	});
-	describe('missing credential that several project scopes use', () => {
+	describe('missing credential under id-only', () => {
 		const missing = packageCredential({ id: 'missing-cred', name: 'Missing GitHub' });
-		const sharedPlan = (): CredentialImportPlan => ({
-			...emptyPlan(),
-			stubIds: new Map([['missing-cred', 'missing-cred']]),
-			failures: [notFoundFailure(missing)],
-			sharedStubIds: new Set(['missing-cred']),
-		});
 
-		it('blocks under id-only when another credential on the instance has the source id', async () => {
+		it('blocks when another credential on the instance has the source id', async () => {
 			const member = mock<User>({ id: 'member-1', role: { slug: 'global:member', scopes: [] } });
 			credentialsService.findUsageScopes.mockResolvedValue(new Map([['missing-cred', 'project']]));
 			const request = bindingRequest([missing], { missingMode: 'create-stub' });
@@ -612,108 +594,6 @@ describe('CredentialImporter', () => {
 			const plan = await importer.plan(context, request);
 
 			expect(plan.failures).toEqual([expect.not.objectContaining({ existsOnInstance: true })]);
-		});
-
-		it('apply shares the credential instead of creating it, and emits the share event', async () => {
-			enterpriseCredentialsService.shareWithProjects.mockResolvedValue([mock<SharedCredentials>()]);
-			const request = bindingRequest([missing], { missingMode: 'create-stub' });
-
-			const result = await importer.apply(context, request, sharedPlan());
-
-			expect(credentialsService.createStubCredential).not.toHaveBeenCalled();
-			expect(enterpriseCredentialsService.shareWithProjects).toHaveBeenCalledWith(
-				user,
-				'missing-cred',
-				['project-target'],
-			);
-			expect(eventService.emit).toHaveBeenCalledWith('credentials-shared', {
-				user,
-				credentialType: 'githubApi',
-				credentialId: 'missing-cred',
-				userIdSharer: 'user-1',
-				userIdsShareesAdded: ['project-target'],
-				shareesRemoved: null,
-			});
-			expect(result.bindings).toEqual(new Map([['missing-cred', 'missing-cred']]));
-			expect(result.stubbed).toEqual(['missing-cred']);
-		});
-
-		it('apply throws when the share writes no row', async () => {
-			enterpriseCredentialsService.shareWithProjects.mockResolvedValue([]);
-			const request = bindingRequest([missing], { missingMode: 'create-stub' });
-
-			await expect(importer.apply(context, request, sharedPlan())).rejects.toThrow(
-				'Cannot share credential "missing-cred"',
-			);
-			expect(eventService.emit).not.toHaveBeenCalledWith('credentials-shared', expect.anything());
-		});
-
-		describe('unshareableStubs', () => {
-			const receiver = { projectId: 'project-target', pendingCreation: false };
-			const stub = (sourceId: string, ownerProjectId: string, ownerPendingCreation = false) => ({
-				sourceId,
-				ownerProjectId,
-				ownerPendingCreation,
-			});
-
-			beforeEach(() => {
-				licenseState.isSharingLicensed.mockReturnValue(true);
-				vi.mocked(userHasScopes).mockResolvedValue(true);
-			});
-
-			it('returns every stub without the sharing licence', async () => {
-				licenseState.isSharingLicensed.mockReturnValue(false);
-
-				expect(
-					await importer.unshareableStubs(user, receiver, [stub('a', 'p1'), stub('b', 'p1')]),
-				).toEqual(['a', 'b']);
-			});
-
-			it('returns every stub when the user cannot list the receiving project', async () => {
-				vi.mocked(userHasScopes).mockImplementation(
-					async (_user, scopes) => !scopes.includes('project:list'),
-				);
-
-				expect(await importer.unshareableStubs(user, receiver, [stub('a', 'p1')])).toEqual(['a']);
-				expect(userHasScopes).toHaveBeenCalledWith(user, ['project:list'], false, {
-					projectId: 'project-target',
-				});
-			});
-
-			it('skips the receiving project check when the import creates that project', async () => {
-				vi.mocked(userHasScopes).mockImplementation(
-					async (_user, scopes) => !scopes.includes('project:list'),
-				);
-
-				expect(
-					await importer.unshareableStubs(user, { ...receiver, pendingCreation: true }, [
-						stub('a', 'p1'),
-					]),
-				).toEqual([]);
-			});
-
-			it('returns the stubs of an owner project without credential:share, and checks each project once', async () => {
-				vi.mocked(userHasScopes).mockImplementation(
-					async (_user, scopes, _global, { projectId } = {}) =>
-						!(scopes.includes('credential:share') && projectId === 'p1'),
-				);
-
-				expect(
-					await importer.unshareableStubs(user, receiver, [
-						stub('a', 'p1'),
-						stub('b', 'p1'),
-						stub('c', 'p2'),
-						stub('d', 'p3', true),
-					]),
-				).toEqual(['a', 'b']);
-				const shareChecks = vi
-					.mocked(userHasScopes)
-					.mock.calls.filter(([, scopes]) => scopes.includes('credential:share'));
-				expect(shareChecks.map(([, , , options]) => options)).toEqual([
-					{ projectId: 'p1' },
-					{ projectId: 'p2' },
-				]);
-			});
 		});
 	});
 

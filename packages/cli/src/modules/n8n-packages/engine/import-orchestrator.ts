@@ -1,4 +1,5 @@
 import { LicenseState } from '@n8n/backend-common';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { Container, Service } from '@n8n/di';
 
 import { extractAgentCredentialIds } from '@/modules/agents/utils/extract-agent-credential-ids';
@@ -183,11 +184,6 @@ export interface ImportPlan {
 	folderRemovalPlan: FolderRemovalPlan;
 	missingNodeTypes: MissingNodeTypeRequirement[];
 	blockingIssues: BlockingIssue[];
-	/**
-	 * True when this scope shares a credential that a later scope creates.
-	 * Apply this scope after the scope that creates the credential.
-	 */
-	appliesAfterCreator?: boolean;
 }
 
 /** Coordinates entity planning and import across destination projects. */
@@ -264,10 +260,6 @@ export class ImportOrchestrator {
 		);
 		if (plans.some(({ credentialPlan }) => credentialPlan.stubIds.size > 0)) {
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, ['credential:create']);
-		}
-		// API keys have no share scope. A share gives a project access, as a move does.
-		if (plans.some(({ credentialPlan }) => (credentialPlan.sharedStubIds?.size ?? 0) > 0)) {
-			assertPackageImportApiKeyScopes(options.apiKeyScopes, ['credential:move']);
 		}
 		if (plans.length > 0) {
 			assertCredentialUpdatesAllowed(
@@ -430,19 +422,7 @@ export class ImportOrchestrator {
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
 		for (const input of inputs) plans.push(await this.planScope(input, mode));
-		await this.reconcileCredentialStubs(plans);
-		// After the reconcile: a scope that shares a credential creates nothing, so policy skips it.
-		for (const plan of plans) {
-			plan.blockingIssues.push(
-				...(await this.credentialSavePolicyGate.refusedStubs(
-					plan.input.credentialRequest,
-					plan.credentialPlan,
-					plan.input.context.projectId,
-					{ kind: 'user', user: plan.input.context.user },
-					mode,
-				)),
-			);
-		}
+		this.reconcileCredentialStubs(plans);
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
 		this.reconcileSkillWrites(plans);
 
@@ -457,104 +437,26 @@ export class ImportOrchestrator {
 	}
 
 	/**
-	 * A missing credential that several project scopes use is created once. The creator is the
-	 * first scope that plans it and from which the user can share. Each other scope binds to the
-	 * same id and shares the credential with its project. A share that the import cannot do blocks
-	 * the other scope before any write.
+	 * Under `id-only`, a created credential gets the source id, and an id exists once on the
+	 * instance. Each project scope owns its credential, so the first scope that creates a missing
+	 * credential keeps the source id. Each other scope gets a new id.
 	 */
-	private async reconcileCredentialStubs(plans: ImportPlan[]): Promise<void> {
-		const creators = await this.pickCredentialCreators(plans);
-		for (const plan of plans) {
-			const { credentialPlan, input } = plan;
-			const shared: Array<{
-				sourceId: string;
-				ownerProjectId: string;
-				ownerPendingCreation: boolean;
-			}> = [];
+	private reconcileCredentialStubs(plans: ImportPlan[]): void {
+		const taken = new Set<string>();
+		for (const { credentialPlan, input } of plans) {
+			if (input.credentialRequest.matchingMode !== 'id-only') continue;
 			for (const [sourceId] of credentialPlan.stubIds) {
-				const creator = creators.get(sourceId);
-				if (creator === undefined || creator === plan) continue;
-				const targetId = creator.credentialPlan.stubIds.get(sourceId);
-				if (targetId === undefined) continue;
-				credentialPlan.stubIds.set(sourceId, targetId);
-				if (plans.indexOf(creator) > plans.indexOf(plan)) plan.appliesAfterCreator = true;
-				shared.push({
-					sourceId,
-					ownerProjectId: creator.input.context.projectId,
-					ownerPendingCreation: creator.input.projectPendingCreation ?? false,
-				});
-			}
-			if (shared.length === 0) continue;
-
-			credentialPlan.sharedStubIds = new Set(shared.map(({ sourceId }) => sourceId));
-			const unshareable = await this.credentialImporter.unshareableStubs(
-				input.context.user,
-				{
-					projectId: input.context.projectId,
-					pendingCreation: input.projectPendingCreation ?? false,
-				},
-				shared,
-			);
-			plan.blockingIssues.push(
-				...unshareable.map((sourceId) =>
-					toCredentialBlockingIssue(
-						{ kind: 'not_found', reason: 'share-forbidden', sourceId },
-						input.credentialRequest,
-					),
-				),
-			);
-		}
-	}
-
-	/**
-	 * Picks the scope that creates each missing credential. A scope that the user cannot share
-	 * from does not create a credential that another scope uses. If no scope qualifies, the first
-	 * scope creates it, and the share check reports the block.
-	 */
-	private async pickCredentialCreators(plans: ImportPlan[]): Promise<Map<string, ImportPlan>> {
-		const planners = new Map<string, ImportPlan[]>();
-		for (const plan of plans) {
-			for (const [sourceId] of plan.credentialPlan.stubIds) {
-				planners.set(sourceId, [...(planners.get(sourceId) ?? []), plan]);
+				if (taken.has(sourceId)) credentialPlan.stubIds.set(sourceId, generateNanoId());
+				else taken.add(sourceId);
 			}
 		}
-
-		const canShareFrom = new Map<ImportPlan, boolean>();
-		const creators = new Map<string, ImportPlan>();
-		for (const [sourceId, candidates] of planners) {
-			let creator = candidates[0];
-			if (candidates.length > 1) {
-				for (const candidate of candidates) {
-					if (!canShareFrom.has(candidate)) {
-						canShareFrom.set(
-							candidate,
-							await this.credentialImporter.canShareFrom(candidate.input.context.user, {
-								projectId: candidate.input.context.projectId,
-								pendingCreation: candidate.input.projectPendingCreation ?? false,
-							}),
-						);
-					}
-					if (canShareFrom.get(candidate) === true) {
-						creator = candidate;
-						break;
-					}
-				}
-			}
-			creators.set(sourceId, creator);
-		}
-		return creators;
 	}
 
 	/** Applies the skill checks that span the project scopes of one package. */
 	private reconcileSkillWrites(plans: ImportPlan[]): void {
-		// The scope that is applied first writes a shared skill, so list the scopes in apply order.
-		const scopes = [...plans]
-			.sort(
-				(a, b) => Number(a.appliesAfterCreator === true) - Number(b.appliesAfterCreator === true),
-			)
-			.flatMap(({ agentPlan }) =>
-				agentPlan?.skills ? [{ agentPlan, skills: agentPlan.skills }] : [],
-			);
+		const scopes = plans.flatMap(({ agentPlan }) =>
+			agentPlan?.skills ? [{ agentPlan, skills: agentPlan.skills }] : [],
+		);
 		const skillPlans = scopes.map(({ skills }) => skills);
 		const issues = reconcileSharedWrites(skillPlans);
 		for (const [index, { agentPlan }] of scopes.entries()) agentPlan.issues.push(...issues[index]);
@@ -673,6 +575,14 @@ export class ImportOrchestrator {
 			mode,
 		);
 
+		const refusedStubs = await this.credentialSavePolicyGate.refusedStubs(
+			credentialRequest,
+			credentialPlan,
+			context.projectId,
+			actor,
+			mode,
+		);
+
 		const plan = {
 			input,
 			agentPlan,
@@ -689,7 +599,7 @@ export class ImportOrchestrator {
 		};
 		return {
 			...plan,
-			blockingIssues: [...this.collectBlockingIssues(plan), ...refusedByPolicy],
+			blockingIssues: [...this.collectBlockingIssues(plan), ...refusedByPolicy, ...refusedStubs],
 		};
 	}
 

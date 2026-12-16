@@ -1409,10 +1409,8 @@ describe('missing credential that workflows in two projects use', () => {
 	}
 
 	it.each(['id-only', 'name-and-type'] as const)(
-		'creates the credential once and shares it with the second project under %s',
+		'creates a credential that each project owns under %s',
 		async (credentialMatchingMode) => {
-			licenseMocker.enable('feat:sharing');
-
 			const result = await importPackage({
 				user: owner,
 				packageBuffer: await sharedCredentialPackage(),
@@ -1423,59 +1421,32 @@ describe('missing credential that workflows in two projects use', () => {
 			const created = await Container.get(CredentialsRepository).find({
 				where: { name: 'GitHub' },
 			});
-			expect(created).toHaveLength(1);
-			const [credential] = created;
-			if (credentialMatchingMode === 'id-only') expect(credential.id).toBe(MISSING_ID);
+			expect(created).toHaveLength(2);
+			if (credentialMatchingMode === 'id-only') {
+				expect(created.map(({ id }) => id)).toContain(MISSING_ID);
+			}
 
-			const sharing = await Container.get(SharedCredentialsRepository).find({
-				where: { credentialsId: credential.id },
-			});
+			const sharing = await Container.get(SharedCredentialsRepository).find();
 			expect(sharing.map(({ projectId, role }) => [projectId, role]).sort()).toEqual([
 				['P1', 'credential:owner'],
-				['P2', 'credential:user'],
+				['P2', 'credential:owner'],
 			]);
-			expect(await boundCredentialId('wf-P1')).toBe(credential.id);
-			expect(await boundCredentialId('wf-P2')).toBe(credential.id);
+			const boundIds = [await boundCredentialId('wf-P1'), await boundCredentialId('wf-P2')];
+			expect(new Set(boundIds).size).toBe(2);
+			expect(created.map(({ id }) => id).sort()).toEqual([...boundIds].sort());
 			expect(result.credentials.stubbed).toEqual([MISSING_ID]);
 		},
 	);
 
-	it('blocks before any write when the instance cannot share credentials', async () => {
-		const issues = await blockingIssuesOf(
-			importPackage({
-				user: owner,
-				packageBuffer: await sharedCredentialPackage(),
-				credentialMissingMode: 'create-stub',
-			}),
-			UnprocessableRequestError,
-		);
+	it('keeps the source id for the first project under id-only', async () => {
+		await importPackage({
+			user: owner,
+			packageBuffer: await sharedCredentialPackage(),
+			credentialMissingMode: 'create-stub',
+		});
 
-		expect(issues).toEqual([
-			expect.objectContaining({
-				type: 'credential-unresolved',
-				kind: 'not_found',
-				reason: 'share-forbidden',
-				sourceId: MISSING_ID,
-				usedBy: [{ kind: 'workflow', id: 'wf-P2' }],
-			}),
-		]);
-		expect(await Container.get(CredentialsRepository).count()).toBe(0);
-		expect(await Container.get(WorkflowRepository).count()).toBe(0);
-	});
-
-	it('requires the credential:move API key scope for the share, and writes nothing', async () => {
-		licenseMocker.enable('feat:sharing');
-
-		await expect(
-			importPackage({
-				user: owner,
-				packageBuffer: await sharedCredentialPackage(),
-				credentialMissingMode: 'create-stub',
-				apiKeyScopes: ['workflow:import', 'project:create', 'credential:create'],
-			}),
-		).rejects.toBeInstanceOf(ForbiddenError);
-		expect(await Container.get(CredentialsRepository).count()).toBe(0);
-		expect(await Container.get(WorkflowRepository).count()).toBe(0);
+		expect(await boundCredentialId('wf-P1')).toBe(MISSING_ID);
+		expect(await boundCredentialId('wf-P2')).not.toBe(MISSING_ID);
 	});
 
 	it('blocks before any write when id-only names a credential that exists but the project cannot use', async () => {

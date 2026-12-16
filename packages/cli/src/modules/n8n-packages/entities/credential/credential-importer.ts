@@ -1,5 +1,4 @@
 import type { SerializedCredential } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
 import { CredentialsFinderService, EventService, loginIdOf } from '@n8n/backend-services';
 import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -10,11 +9,9 @@ import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import { EnterpriseCredentialsService } from '@/credentials/credentials.service.ee';
 import { CredentialTypes } from '@/credential-types';
 import { getExternalSecretExpressionPaths } from '@/credentials/external-secrets.utils';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
-import { userHasScopes } from '@/permissions.ee/check-access';
 
 import {
 	credentialDiffers,
@@ -56,8 +53,6 @@ export class CredentialImporter {
 		private readonly eventService: EventService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly credentialTypes: CredentialTypes,
-		private readonly enterpriseCredentialsService: EnterpriseCredentialsService,
-		private readonly licenseState: LicenseState,
 	) {}
 
 	/**
@@ -405,12 +400,10 @@ export class CredentialImporter {
 	async assertCanCreate(
 		context: ImportContext,
 		request: CredentialBindingRequest,
-		resolution: CredentialResolution & Pick<CredentialImportPlan, 'sharedStubIds'>,
+		resolution: CredentialResolution,
 		projectPendingCreation: boolean,
 	): Promise<void> {
-		const toCreate = credentialsToStub(request.missingMode, resolution).filter(
-			({ sourceId }) => !resolution.sharedStubIds?.has(sourceId),
-		);
+		const toCreate = credentialsToStub(request.missingMode, resolution);
 		if (toCreate.length === 0) return;
 
 		// The import creates this project and makes the user its admin, so it has no scopes to look up yet.
@@ -431,54 +424,6 @@ export class CredentialImporter {
 				);
 			}
 		}
-	}
-
-	/**
-	 * Tells if the user can share a credential that the import creates in the owner project.
-	 * The import makes the user admin of each project that it creates, so such a project needs no
-	 * scope check.
-	 */
-	async canShareFrom(
-		user: User,
-		owner: { projectId: string; pendingCreation: boolean },
-	): Promise<boolean> {
-		if (!this.licenseState.isSharingLicensed()) return false;
-		if (owner.pendingCreation) return true;
-		return await userHasScopes(user, ['credential:share'], false, { projectId: owner.projectId });
-	}
-
-	/**
-	 * Returns the source ids of the shared stubs that the import cannot share. A share needs the
-	 * sharing licence. The user must have `credential:share` in the project that creates the stub.
-	 * The user must also see the project that gets the share. The import makes the user admin of
-	 * each project that it creates, so such a project needs no check.
-	 */
-	async unshareableStubs(
-		user: User,
-		receiver: { projectId: string; pendingCreation: boolean },
-		stubs: Array<{ sourceId: string; ownerProjectId: string; ownerPendingCreation: boolean }>,
-	): Promise<string[]> {
-		if (!this.licenseState.isSharingLicensed()) return stubs.map(({ sourceId }) => sourceId);
-
-		// `shareWithProjects` skips a project that the user cannot list, so the share would do nothing.
-		const canReceive =
-			receiver.pendingCreation ||
-			(await userHasScopes(user, ['project:list'], false, { projectId: receiver.projectId }));
-		if (!canReceive) return stubs.map(({ sourceId }) => sourceId);
-
-		const canShareIn = new Map<string, boolean>();
-		const unshareable: string[] = [];
-		for (const { sourceId, ownerProjectId, ownerPendingCreation } of stubs) {
-			if (ownerPendingCreation) continue;
-			if (!canShareIn.has(ownerProjectId)) {
-				canShareIn.set(
-					ownerProjectId,
-					await userHasScopes(user, ['credential:share'], false, { projectId: ownerProjectId }),
-				);
-			}
-			if (canShareIn.get(ownerProjectId) !== true) unshareable.push(sourceId);
-		}
-		return unshareable;
 	}
 
 	/**
@@ -527,45 +472,21 @@ export class CredentialImporter {
 			}
 
 			const data = packageData.get(sourceId);
-			let boundId = targetId;
-			if (resolution.sharedStubIds?.has(sourceId)) {
-				// An earlier project scope of this package created it.
-				const shares = await this.enterpriseCredentialsService.shareWithProjects(
-					context.user,
-					targetId,
-					[context.projectId],
-				);
-				if (shares.length === 0) {
-					throw new UnexpectedError(
-						`Cannot share credential "${sourceId}" with project "${context.projectId}"`,
-					);
-				}
-				this.eventService.emit('credentials-shared', {
-					user: context.user,
-					credentialType: type,
-					credentialId: targetId,
-					userIdSharer: context.user.id,
-					userIdsShareesAdded: [context.projectId],
-					shareesRemoved: null,
-				});
-			} else {
-				const stubCredential = await this.credentialsService.createStubCredential(
-					{
-						id: targetId,
-						name: name ?? sourceId,
-						type,
-						projectId: context.projectId,
-						...(data !== undefined ? { data } : {}),
-						...(packageDescriptions.has(sourceId)
-							? { description: packageDescriptions.get(sourceId) }
-							: {}),
-					},
-					context.user,
-				);
-				boundId = stubCredential.id;
-			}
+			const stubCredential = await this.credentialsService.createStubCredential(
+				{
+					id: targetId,
+					name: name ?? sourceId,
+					type,
+					projectId: context.projectId,
+					...(data !== undefined ? { data } : {}),
+					...(packageDescriptions.has(sourceId)
+						? { description: packageDescriptions.get(sourceId) }
+						: {}),
+				},
+				context.user,
+			);
 
-			bindings.set(sourceId, boundId);
+			bindings.set(sourceId, stubCredential.id);
 			if (data === undefined) {
 				stubbed.push(sourceId);
 			} else {
