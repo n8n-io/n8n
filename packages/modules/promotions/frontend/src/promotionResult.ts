@@ -52,15 +52,21 @@ function notIncludedNote(
 		: '';
 }
 
+export type PromotionToastTarget = {
+	environmentName: string;
+	baseBranchName: string;
+};
+
 /**
  * Toast options for a promoted result. Warnings keep the toast open. A merge request link uses
- * the standard duration.
+ * the standard duration. A direct push names the destination environment; a new review branch
+ * names the pushed branch.
  */
 export function promoteSuccessToast(
 	i18n: I18nClass,
 	result: PromotedResult,
 	title: string,
-	environmentName?: string,
+	target?: PromotionToastTarget,
 ): {
 	title: string;
 	type: 'success' | 'warning';
@@ -69,11 +75,14 @@ export function promoteSuccessToast(
 } {
 	const warnings = result.warnings ?? [];
 	const type = warnings.length > 0 ? 'warning' : 'success';
-	const pushed = environmentName
-		? i18n.baseText('promotions.result.pushed', {
-				interpolate: { environment: environmentName },
-			})
-		: '';
+	const pushed =
+		target?.environmentName && result.git.branchName === target.baseBranchName
+			? i18n.baseText('promotions.result.promoted', {
+					interpolate: { environment: target.environmentName },
+				})
+			: i18n.baseText('promotions.result.pushed', {
+					interpolate: { branch: result.git.branchName },
+				});
 	const notIncluded = notIncludedNote(i18n, result);
 	const mergeRequestUrl = httpUrl(result.review?.webUrl);
 	if (!mergeRequestUrl && warnings.length === 0) {

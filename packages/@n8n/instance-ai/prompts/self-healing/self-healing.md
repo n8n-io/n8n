@@ -92,7 +92,10 @@ sub-workflow, use the input that the triggering workflow sent to it.
 
 ## Output
 
-Return structured output with a summary and report for the workflow owner.
+Call `submit_investigation` with your summary and report for the workflow owner.
+This is the only way to deliver your findings. Do not send progress updates or a
+chat reply. Call this tool alone after all verification calls finish. If the tool
+rejects the report, correct the problem and submit it again.
 
 ### Outcome
 

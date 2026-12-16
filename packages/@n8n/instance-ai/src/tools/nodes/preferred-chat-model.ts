@@ -56,14 +56,15 @@ export function isChatModelNode(nodeType: string | undefined): boolean {
 /**
  * Pick the chat model node for the provider the user already has a credential
  * for, following the recommendation precedence. Returns undefined when none of
- * the available credential types map to a supported chat model.
+ * the available credential types map to a chat model that the project allows.
  */
 export function pickPreferredChatModelNode(
 	availableCredentialTypes: Iterable<string>,
+	allowedNodeTypes: ReadonlySet<string>,
 ): string | undefined {
 	const available = new Set(availableCredentialTypes);
 	for (const { credentialType, nodeType } of CHAT_MODEL_BY_CREDENTIAL_TYPE) {
-		if (available.has(credentialType)) return nodeType;
+		if (available.has(credentialType) && allowedNodeTypes.has(nodeType)) return nodeType;
 	}
 	return undefined;
 }

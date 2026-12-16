@@ -10,7 +10,9 @@ describe('Yourls > Workflows', () => {
 	};
 
 	beforeAll(() => {
-		const api = nock('https://sho.rt');
+		const api = nock('https://sho.rt', {
+			badheaders: ['content-type', 'content-length'],
+		});
 		api
 			.get('/yourls-api.php')
 			.query({

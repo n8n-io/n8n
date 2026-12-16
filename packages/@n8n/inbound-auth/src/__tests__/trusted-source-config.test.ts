@@ -1,6 +1,7 @@
 import { UnexpectedError } from '@n8n/errors';
 
 import {
+	apiTrustedSourceConfigSchema,
 	JwtAlgorithmSchema,
 	migrateToLatest,
 	TrustedSourceConfigSchema,
@@ -8,6 +9,7 @@ import {
 	type TrustedSourceConfig,
 	type TrustedSourceConfigV1,
 } from '../trusted-source-config';
+import type { StoredBeforeSubIdentity } from './fixtures/stored-document';
 import { trustedSourceConfigV1Fixture } from './fixtures/trusted-source-config.v1';
 import { trustedSourceConfigV2Fixture } from './fixtures/trusted-source-config.v2';
 import { trustedSourceConfigV3Fixture } from './fixtures/trusted-source-config.v3';
@@ -27,6 +29,7 @@ const fullyDefaultedDocument = {
 		verification: { mode: 'jwt' },
 		algorithms: [...JwtAlgorithmSchema.options],
 		allowedTokenTypes: ['at+jwt', 'application/at+jwt'],
+		missingTokenType: 'reject',
 		maxTokenLifetimeSeconds: 86400,
 		clockSkewSeconds: 60,
 	},
@@ -40,10 +43,12 @@ const fullyDefaultedDocument = {
 			displayName: 'name',
 			clientId: 'client_id',
 			scopes: 'scope',
+			subIdentity: 'jti',
 		},
 		linkByEmail: 'verified-only',
 		provision: { person: 'off' },
 		roleMapping: { mode: 'off', instanceRoleRules: [], projectRoleRules: [] },
+		missingSubIdentity: 'accept',
 	},
 };
 
@@ -75,6 +80,14 @@ describe('TrustedSourceConfigSchema defaults', () => {
 	test('a minimal document with only version, authentication type and surfaces gets every default applied', () => {
 		expect(TrustedSourceConfigSchema.parse(minimalDocument)).toEqual(fullyDefaultedDocument);
 	});
+
+	// A row that was stored before the fields existed has neither of them.
+	test('a stored document without the sub-identity settings reads the token id and accepts a token without one', () => {
+		const { identity } = TrustedSourceConfigSchema.parse(trustedSourceConfigV3Fixture);
+
+		expect(identity.claimMapping).toMatchObject({ subIdentity: 'jti' });
+		expect(identity).toMatchObject({ missingSubIdentity: 'accept' });
+	});
 });
 
 describe('TrustedSourceConfigSchema shape', () => {
@@ -87,7 +100,7 @@ describe('TrustedSourceConfigSchema shape', () => {
 		},
 		{
 			name: 'an unknown authentication type',
-			document: { ...minimalDocument, authentication: { type: 'saml' } },
+			document: { ...minimalDocument, authentication: { type: 'ldap' } },
 			path: ['authentication', 'type'],
 		},
 		{
@@ -121,6 +134,11 @@ describe('TrustedSourceConfigSchema shape', () => {
 			document: withAuthentication({ clockSkewSeconds: 301 }),
 			path: ['authentication', 'clockSkewSeconds'],
 		},
+		{
+			name: 'an unknown missingTokenType',
+			document: withAuthentication({ missingTokenType: 'accept' }),
+			path: ['authentication', 'missingTokenType'],
+		},
 	])('rejects $name', ({ document, path }) => {
 		const result = TrustedSourceConfigSchema.safeParse(document);
 
@@ -135,10 +153,20 @@ describe('TrustedSourceConfigSchema shape', () => {
 
 		const parsed = TrustedSourceConfigSchema.parse(document);
 
-		expect(parsed.authentication.client).toEqual({
-			kind: 'registered',
-			clientId: 'n8n',
-			clientSecret: 's3cret',
+		expect(parsed.authentication).toMatchObject({
+			type: 'oauth2',
+			client: { kind: 'registered', clientId: 'n8n', clientSecret: 's3cret' },
+		});
+	});
+
+	test('keeps the missingTokenType that the document sets', () => {
+		const parsed = TrustedSourceConfigSchema.parse(
+			withAuthentication({ missingTokenType: 'accept-unless-id-token' }),
+		);
+
+		expect(parsed.authentication).toMatchObject({
+			type: 'oauth2',
+			missingTokenType: 'accept-unless-id-token',
 		});
 	});
 });
@@ -285,6 +313,148 @@ describe('managedBy-gated fields', () => {
 	});
 });
 
+describe('SSO login fields', () => {
+	const loginBlock = {
+		oidc: {
+			enabled: true,
+			discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+		},
+	};
+	const ssoDocument = {
+		...fullyDefaultedDocument,
+		version: 3,
+		surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+		'sso-login': loginBlock,
+	};
+
+	test('a stored admin row keeps the sso-login block with its defaults', () => {
+		const parsed = trustedSourceConfigSchemaFor('admin').parse(ssoDocument);
+
+		expect(parsed.version === 3 && parsed['sso-login']).toEqual({
+			oidc: {
+				...loginBlock.oidc,
+				prompt: 'select_account',
+				acrValues: [],
+				additionalScopes: '',
+				rpInitiatedLogoutEnabled: false,
+			},
+		});
+	});
+
+	test.each([
+		{
+			field: 'the sso-login surface',
+			document: { ...fullyDefaultedDocument, surfaces: { 'sso-login': {} } },
+			path: ['surfaces', 'sso-login'],
+		},
+		{
+			field: 'the sso-login block',
+			document: { ...fullyDefaultedDocument, version: 3, 'sso-login': loginBlock },
+			path: ['sso-login'],
+		},
+	])('the API schema refuses $field', ({ document, path }) => {
+		const result = apiTrustedSourceConfigSchema.safeParse(document);
+
+		expect(result.success).toBe(false);
+		expect(result.success ? [] : result.error.issues).toContainEqual(
+			expect.objectContaining({
+				path,
+				message: expect.stringContaining('not the trusted-sources API'),
+			}),
+		);
+	});
+});
+
+describe('SAML login', () => {
+	const samlDocument = {
+		version: 3,
+		authentication: { type: 'saml' },
+		surfaces: { 'sso-login': {} },
+		'sso-login': { saml: { enabled: true, metadata: '<md:EntityDescriptor/>' } },
+	};
+
+	test('a stored admin row keeps the SAML login with its defaults', () => {
+		const parsed = trustedSourceConfigSchemaFor('admin').parse(samlDocument);
+
+		expect(parsed.authentication).toEqual({ type: 'saml' });
+		expect(parsed.version === 3 && parsed['sso-login']).toEqual({
+			saml: {
+				enabled: true,
+				loginLabel: 'SAML',
+				relayState: '',
+				metadata: '<md:EntityDescriptor/>',
+				ignoreSSL: false,
+				loginBinding: 'redirect',
+				acsBinding: 'post',
+				authnRequestsSigned: false,
+				wantAssertionsSigned: true,
+				wantMessageSigned: true,
+				signatureConfig: {
+					prefix: 'ds',
+					location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+				},
+			},
+		});
+	});
+
+	test('the SAML login needs the identity provider metadata', () => {
+		const result = TrustedSourceConfigSchema.safeParse({
+			...samlDocument,
+			'sso-login': { saml: { enabled: true } },
+		});
+
+		expect(issuesOf(result)).toEqual([
+			expect.objectContaining({ path: ['sso-login', 'saml', 'metadata'] }),
+		]);
+	});
+
+	test('an OAuth2 source holds the SAML login next to a token surface', () => {
+		const parsed = trustedSourceConfigSchemaFor('admin').parse({
+			...samlDocument,
+			authentication: { type: 'oauth2' },
+			surfaces: { 'sso-login': { audiences: ['sso-client'] }, trigger: {} },
+		});
+
+		expect(parsed.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] }, trigger: {} });
+		expect(parsed.version === 3 && parsed['sso-login']?.saml?.metadata).toBe(
+			'<md:EntityDescriptor/>',
+		);
+	});
+
+	test('a source of the SAML type cannot serve a surface other than the SSO login', () => {
+		const result = TrustedSourceConfigSchema.safeParse({
+			...samlDocument,
+			surfaces: { 'sso-login': {}, trigger: {} },
+		});
+
+		expect(result.success).toBe(false);
+		expect(issuesOf(result)).toEqual([
+			expect.objectContaining({
+				path: ['surfaces', 'trigger'],
+				message: 'a SAML source serves only the SSO login',
+			}),
+		]);
+	});
+
+	test('the API schema refuses the SAML type', () => {
+		const result = apiTrustedSourceConfigSchema.safeParse({
+			...samlDocument,
+			surfaces: {},
+			'sso-login': undefined,
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.success ? [] : result.error.issues).toEqual([
+			expect.objectContaining({
+				path: ['authentication', 'type'],
+				message: 'a SAML source is set from the SAML settings, not the trusted-sources API',
+			}),
+		]);
+	});
+});
+
 describe('claim mapping sources', () => {
 	test('accepts an expression for a derived attribute', () => {
 		const document = withIdentity({
@@ -310,6 +480,22 @@ describe('claim mapping sources', () => {
 		expect(result.success).toBe(false);
 		expect(issuesOf(result)).toContainEqual(
 			expect.objectContaining({ path: ['identity', 'claimMapping', 'subject'] }),
+		);
+	});
+
+	test('refuses an expression for the sub-identity', () => {
+		const document = withIdentity({
+			claimMapping: {
+				...fullyDefaultedDocument.identity.claimMapping,
+				subIdentity: '={{ $claims.jti }}',
+			},
+		});
+
+		const result = TrustedSourceConfigSchema.safeParse(document);
+
+		expect(result.success).toBe(false);
+		expect(issuesOf(result)).toContainEqual(
+			expect.objectContaining({ path: ['identity', 'claimMapping', 'subIdentity'] }),
 		);
 	});
 });
@@ -427,7 +613,9 @@ describe('migrateToLatest', () => {
 	test.each(['off', 'jit'] as const)(
 		'migrates v1 provisioning %s without changing other settings',
 		(mode) => {
-			const document: TrustedSourceConfigV1 = structuredClone(trustedSourceConfigV1Fixture);
+			const document: StoredBeforeSubIdentity<TrustedSourceConfigV1> = structuredClone(
+				trustedSourceConfigV1Fixture,
+			);
 			document.identity.provision.human = mode;
 			document.identity.roleMapping = {
 				mode: 'on-provision',
@@ -443,7 +631,12 @@ describe('migrateToLatest', () => {
 			expect(migrated).toEqual({
 				...document,
 				version: 3,
-				identity: { ...document.identity, provision: { person: mode } },
+				identity: {
+					...document.identity,
+					claimMapping: { ...document.identity.claimMapping, subIdentity: 'jti' },
+					provision: { person: mode },
+					missingSubIdentity: 'accept',
+				},
 			});
 			expect(migrated.identity.provision).not.toHaveProperty('human');
 			expect(parsed).toEqual(original);

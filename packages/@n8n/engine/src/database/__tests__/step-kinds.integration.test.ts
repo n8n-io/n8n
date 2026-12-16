@@ -470,7 +470,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				});
 			}
 
-			expect(await stepStore().countSettledGraphSteps(executionId)).toBe(1);
+			expect(await stepStore().countFinishedGraphSteps(executionId)).toBe(1);
 		});
 
 		it('does not fail the execution when it failed', async () => {
@@ -482,7 +482,6 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				status: 'failed',
 			});
 
-			expect(await stepStore().hasFailedGraphSteps(executionId)).toBe(false);
 			expect(await stepStore().loadFailedGraphSteps(executionId)).toEqual([]);
 		});
 

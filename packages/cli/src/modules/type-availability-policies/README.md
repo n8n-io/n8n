@@ -40,6 +40,11 @@ The check reads the license again per decision. A license that lapses while the 
 stops enforcement, which matches the routes that author the policy: an admin who can no longer
 edit the policy must not stay blocked by it.
 
+`UNPOLICED_NODE_TYPES` (today the sticky note) gets no verdict at any of these points and is left
+out of `available-types`, because a type that never runs must not block a workflow under a
+`deny` default. The admin pages still list and decide it, so an admin sees the same rows as
+before.
+
 A context with no project is evaluated against the instance scope alone. An instance `deny`
 still denies there. An instance `delegate` denies too, because delegation needs a project to
 opt in and there is no project.
@@ -337,8 +342,9 @@ write between them can return newer rules under the older `version`. A write tha
 `version` back then fails with a conflict, so no change is lost.
 
 The credential route lists the type names of `available-credential-types`. The node route lists
-the type names of `available-types`, and it decides which node types the admin pages list. It
-leaves out two kinds of type:
+the type names of `available-types` plus the types that are never policed
+(`UNPOLICED_NODE_TYPES`), which `available-types` leaves out. It decides which node types the
+admin pages list. It leaves out two kinds of type:
 
 - A generated tool variant that the same rule, or the default action, decides as its base type.
   Such a variant has the access of its base. When a different rule decides the variant, for
