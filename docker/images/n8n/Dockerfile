@@ -1,7 +1,4 @@
-<<<<<<< HEAD
-=======
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 # check=skip=InvalidDefaultArgInFrom
 
 # docker/docker-bake.hcl sets these. Build with `pnpm build:docker` or
@@ -67,6 +64,18 @@ RUN --network=none node /tmp/npm-compat/sync-deps.mjs && sh /tmp/npm-compat/chec
 # when you change its pin in docker/docker-bake.hcl.
 FROM ${RUNTIME_IMAGE}
 
+# Edit Image v1 and v1.1 still need GraphicsMagick on 2.x. Do not ship apk.
+RUN --mount=type=bind,from=node-source,target=/tools set -eu; \
+    LD_LIBRARY_PATH=/tools/usr/lib /tools/sbin/apk add --no-cache graphicsmagick; \
+    for coder in msl mvg pcd svg url; do \
+        rm -f \
+            /usr/lib/GraphicsMagick-*/modules-*/coders/$coder.la \
+            /usr/lib/GraphicsMagick-*/modules-*/coders/$coder.so; \
+    done; \
+    test -z "$(find /usr/lib/GraphicsMagick-* -path '*/coders/*' \
+        \( -name 'msl.*' -o -name 'mvg.*' -o -name 'pcd.*' -o -name 'svg.*' -o -name 'url.*' \) \
+        -print -quit)"
+
 # Remove this step with the new runtime pin. The current pin includes Node and
 # npm, and QScanner needs the Alpine ID in the standard image.
 ARG ENABLE_POINTER_COMPRESSION
@@ -90,26 +99,10 @@ RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set
         cp -r "/bindings/$pkg-linux-$arch-musl" "$dest/"; \
     done
 
-<<<<<<< HEAD
-ARG N8N_VERSION
-ARG N8N_RELEASE_TYPE=dev
-ARG IMAGE_DESCRIPTION="Workflow Automation Tool"
-ENV NODE_ENV=production
-ENV N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE}
-ENV SHELL=/bin/sh
-# Restrict GraphicsMagick to its commonly used coder set.
-ENV MAGICK_CODER_STABILITY=PRIMARY
-
-WORKDIR /home/node
-=======
 # A linked copy makes BuildKit merge the full tree before the next layer.
 # Copy once, before release metadata and CLI files can invalidate the layer.
 COPY --exclude=@napi-rs/*-linux-* --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
     ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
-
-COPY --link ./compiled /usr/local/lib/node_modules/n8n
-COPY --link docker/images/n8n/docker-entrypoint.sh /
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
 # resolves the destination against an empty root. It replaces the symlink with
@@ -132,8 +125,6 @@ RUN set -e; \
     chown -R node:node /home/node; \
     rm -rf /root/.npm /tmp/*
 
-<<<<<<< HEAD
-=======
 COPY --exclude=node_modules --exclude=kafka-deps ./compiled /usr/local/lib/node_modules/n8n
 COPY docker/images/n8n/docker-entrypoint.sh /
 
@@ -143,7 +134,6 @@ ARG IMAGE_DESCRIPTION="Workflow Automation Tool"
 ENV NODE_ENV=production N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} SHELL=/bin/sh
 ENV MAGICK_CODER_STABILITY=PRIMARY
 WORKDIR /home/node
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 EXPOSE 5678/tcp
 USER node
 ENTRYPOINT ["tini", "--", "/docker-entrypoint.sh"]

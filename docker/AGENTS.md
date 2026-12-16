@@ -38,15 +38,6 @@ and release branches. On a branch without a bake file, the pin PR edits the
 | `RUNTIME_IMAGE` (`1.x` Dockerfile) | `n8nio/base:<Node 24 version>-<commit>` |
 | `BUILDER_IMAGE` (`1.x` Dockerfile) | `n8nio/node-patched:<Node 24 version>-<commit>-dev` |
 
-<<<<<<< HEAD
-The `n8n` and `n8n-pc` Dockerfiles build on `RUNTIME_IMAGE` (`n8nio/base`) and
-copy the compiled Node binaries from their `*-dev` builder image. OS base
-refreshes therefore pin `RUNTIME_IMAGE` only and do not recompile Node.
-
-The Debian n8n image copies Node from `N8N_DEBIAN_BUILDER_IMAGE` onto
-`DEBIAN_RUNTIME_IMAGE`. Use the Debian builder that master publishes. The
-runner images keep their existing Node sources.
-=======
 The `n8n`, `n8n-pc`, and `n8n-debian` images build on `n8nio/base` and copy
 the compiled Node binaries from their `*-dev` builder image. The Debian runner
 takes Node from `DEBIAN_BUILDER_IMAGE`. Both Debian targets
@@ -56,7 +47,6 @@ use the tested npm tree from the `npm-runtime` stage of the Alpine build.
 sets `DOCKER_BUILD_BASE_IMAGE=true` to build and consume the checked-out bases.
 To test all six images after `pnpm build:n8n`, run
 `DOCKER_BUILD_BASE_IMAGE=true docker buildx bake -f docker/docker-bake.hcl --load release`.
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 
 | Image | Inputs (PR 1) | Pins (PR 2) |
 |---|---|---|

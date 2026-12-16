@@ -29734,13 +29734,8 @@ snapshots:
       gensync: 1.0.0-beta.2
       import-meta-resolve: 4.2.0
       json5: 2.2.3
-<<<<<<< HEAD
       obug: 3.0.0
       verkit: 0.5.0
-=======
-      obug: 2.1.3
-      semver: 7.8.6
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 
   '@babel/generator@7.29.1':
     dependencies:
@@ -29783,15 +29778,9 @@ snapshots:
     dependencies:
       '@babel/compat-data': 8.0.5
       '@babel/helper-validator-option': 8.0.0
-<<<<<<< HEAD
       browserslist: 4.28.7
       flru: 1.0.2
       verkit: 0.5.0
-=======
-      browserslist: 4.28.1
-      lru-cache: 11.5.1
-      semver: 7.8.6
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 
   '@babel/helper-create-class-features-plugin@8.0.1(@babel/core@8.0.7)':
     dependencies:
@@ -29801,13 +29790,8 @@ snapshots:
       '@babel/helper-optimise-call-expression': 8.0.0
       '@babel/helper-replace-supers': 8.0.1(@babel/core@8.0.7)
       '@babel/helper-skip-transparent-expression-wrappers': 8.0.0
-<<<<<<< HEAD
       '@babel/traverse': 8.0.7
-      semver: 7.7.3
-=======
-      '@babel/traverse': 8.0.4
       semver: 7.8.6
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 
   '@babel/helper-globals@7.28.0': {}
 
@@ -30521,29 +30505,12 @@ snapshots:
 
   '@currents/commit-info@1.0.1-beta.0(supports-color@8.1.1)':
     dependencies:
-<<<<<<< HEAD
       bluebird: 3.5.5
       check-more-types: 2.24.0
       debug: 4.3.4(supports-color@8.1.1)
       execa: 1.0.0
       lazy-ass: 1.6.0
       ramda: 0.26.1
-=======
-      '@commander-js/extra-typings': 14.0.0(commander@14.0.3)
-      '@currents/commit-info': 3.0.0(supports-color@8.1.1)
-      '@currents/rules': 0.1.0
-      commander: 14.0.3
-      debug: 4.4.3(supports-color@8.1.1)
-      dotenv: 17.4.2
-      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      proxy-from-env: 2.1.0
-      semver: 7.8.6
-      tinyglobby: 0.2.17
-      undici: 7.30.5
-      xml2js: 0.6.2(patch_hash=3efbf117e53f23a62e3e3faa4d02fef8e73d5359bfd50a24e94d32d6f1257bf3)
-      yauzl: 3.4.0
-      yazl: 3.3.1
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
     transitivePeerDependencies:
       - supports-color
 
@@ -36112,13 +36079,8 @@ snapshots:
       fast-glob: 3.3.3
       is-glob: 4.0.3
       minimatch: 11.0.12
-<<<<<<< HEAD
-      semver: 7.7.3
-      ts-api-utils: 2.5.0(typescript@5.9.3)
-=======
       semver: 7.8.6
-      ts-api-utils: 2.1.0(typescript@5.9.3)
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
+      ts-api-utils: 2.5.0(typescript@5.9.3)
       typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
@@ -38382,7 +38344,7 @@ snapshots:
     dependencies:
       nice-try: 1.0.5
       path-key: 2.0.1
-      semver: 7.7.3
+      semver: 7.8.6
       shebang-command: 1.2.0
       which: 1.3.1
 
@@ -39710,13 +39672,8 @@ snapshots:
       eslint: 9.29.0(jiti@2.6.1)(supports-color@8.1.1)
       natural-compare: 1.4.0
       nth-check: 2.1.1
-<<<<<<< HEAD
       postcss-selector-parser: 6.1.4
-      semver: 7.7.3
-=======
-      postcss-selector-parser: 6.1.2
       semver: 7.8.6
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
       vue-eslint-parser: 10.1.3(eslint@9.29.0(jiti@2.6.1)(supports-color@8.1.1))(supports-color@8.1.1)
       xml-name-validator: 4.0.0
 
@@ -47063,13 +47020,8 @@ snapshots:
       obug: 2.1.3
       rolldown: 1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
       rolldown-plugin-dts: 0.17.8(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2))
-<<<<<<< HEAD
-      semver: 7.7.3
-      tinyexec: 1.2.4
-=======
       semver: 7.8.6
-      tinyexec: 1.5.1
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
+      tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tree-kill: 1.2.2
       unconfig-core: 7.5.0
@@ -47096,13 +47048,8 @@ snapshots:
       obug: 2.1.3
       rolldown: 1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
       rolldown-plugin-dts: 0.17.8(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
-<<<<<<< HEAD
-      semver: 7.7.3
-      tinyexec: 1.2.4
-=======
       semver: 7.8.6
-      tinyexec: 1.5.1
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
+      tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tree-kill: 1.2.2
       unconfig-core: 7.5.0
@@ -47130,13 +47077,8 @@ snapshots:
       picomatch: 4.0.4
       rolldown: 1.1.5
       rolldown-plugin-dts: 0.27.9(oxc-resolver@11.21.2)(rolldown@1.1.5)(typescript@7.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2))
-<<<<<<< HEAD
-      semver: 7.7.3
-      tinyexec: 1.2.4
-=======
       semver: 7.8.6
-      tinyexec: 1.5.1
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
+      tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tree-kill: 1.2.2
       unconfig-core: 7.5.0

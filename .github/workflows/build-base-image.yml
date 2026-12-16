@@ -24,10 +24,21 @@ on:
         required: false
         default: false
         type: boolean
+      targets:
+        description: 'Bake targets to build, comma-separated. Empty builds all'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     env:
       PLATFORMS: linux/amd64,linux/arm64
     strategy:
@@ -53,14 +64,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           TARGET: ${{ matrix.bake_target }}
-<<<<<<< HEAD
-          PR_PATHS: .github/workflows/build-base-image.yml${{ matrix.smoke_check && format(',{0}', matrix.smoke_check) || '' }}
-=======
           PR_PATHS: .github/workflows/build-base-image.yml,.github/scripts/docker/base-smoke-check.sh
           # A dispatch can build some targets only, so the other tags stay on their digests.
           ONLY: ${{ inputs.targets }}
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
         run: |
+          ONLY=${ONLY// /}
+          if [ -n "$ONLY" ] && [[ ",$ONLY," != *",$TARGET,"* ]]; then
+            echo "The dispatch builds $ONLY only."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           node .github/scripts/docker/bake-inputs-changed.mjs --event "$EVENT" --base "$BASE_COMMIT" \
             --targets "$TARGET" --pr-paths "$PR_PATHS"
 
@@ -79,13 +92,6 @@ jobs:
           TARGET: ${{ matrix.bake_target }}
         run: |
           set -euo pipefail
-<<<<<<< HEAD
-          target=$(docker buildx bake -f docker/docker-bake.hcl --print "$TARGET" | jq -c --arg t "$TARGET" '.target[$t]')
-          dockerfile=$(jq -r '.dockerfile' <<<"$target")
-          tag=$(jq -r '.tags[0] | sub("^n8nio/base:"; "")' <<<"$target")
-          build_args=$(jq -r '.args | to_entries[] | "\(.key)=\(.value)"' <<<"$target")
-          grep -qE '^DHI_REF=.+@sha256:' <<<"$build_args" || { echo "::error::No pinned DHI_REF"; exit 1; }
-=======
           target_json=$(docker buildx bake -f docker/docker-bake.hcl --print "$TARGET" | jq -c --arg t "$TARGET" '.target[$t]')
           dockerfile=$(jq -er '.dockerfile' <<<"$target_json")
           stage=$(jq -er '.target' <<<"$target_json")
@@ -101,7 +107,6 @@ jobs:
               echo "::error::No pinned $image for $TARGET"; exit 1;
             }
           done
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
           {
             echo "dockerfile=$dockerfile"
             echo "stage=$stage"

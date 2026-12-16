@@ -7,22 +7,6 @@ ARG ALPINE_IMAGE
 ARG RUNTIME_IMAGE
 ARG DISTROLESS_BASE_IMAGE
 
-<<<<<<< HEAD
-# ==============================================================================
-# STAGE 1: JavaScript runner (@n8n/task-runner) artifact from CI
-# ==============================================================================
-FROM ${NODE_IMAGE} AS javascript-runner-builder
-COPY ./dist/task-runner-javascript /app/task-runner-javascript
-
-WORKDIR /app/task-runner-javascript
-
-# Pin pnpm to the repo's packageManager version. `pnpm deploy` drops the
-# packageManager field from the deployed package.json, so nothing else here pins it.
-ARG PNPM_VERSION
-RUN npm i -g "pnpm@${PNPM_VERSION}"
-
-# Remove `catalog` and `workspace` references from package.json to allow `pnpm add` in extended images
-=======
 FROM ${NODE_IMAGE} AS node-source
 FROM node-source AS pnpm-builder
 # pnpm deploy drops the packageManager field. Match the root package.json.
@@ -34,7 +18,6 @@ COPY ./dist/task-runner-javascript /app/task-runner-javascript
 WORKDIR /app/task-runner-javascript
 
 # Remove workspace references so derived images can use pnpm add.
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 RUN node -e "const pkg = require('./package.json'); \
     for (const [name, version] of Object.entries(pkg.dependencies)) { \
         if (version.startsWith('catalog:') || version.startsWith('workspace:')) delete pkg.dependencies[name]; \
@@ -98,38 +81,8 @@ RUN set -eu; \
     mkdir /launcher-bin; \
     tar -xzf "$archive" -C /launcher-bin
 
-<<<<<<< HEAD
-# ==============================================================================
-# STAGE 4: Node alpine base for JS task runner
-# ==============================================================================
-FROM ${NODE_IMAGE} AS node-alpine
-ARG PNPM_VERSION
-RUN npm i -g "pnpm@${PNPM_VERSION}"
-
-# ==============================================================================
-# STAGE 5: Runtime
-# ==============================================================================
-FROM ${PYTHON_IMAGE} AS runtime
-ARG N8N_VERSION=snapshot
-ARG N8N_RELEASE_TYPE=dev
-
-ENV NODE_ENV=production \
-    N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} \
-    SHELL=/bin/sh
-
-# Bring `uv` over from python-runner-builder, to make the image easier to extend
-COPY --from=python-runner-builder /usr/local/bin/uv /usr/local/bin/uv
-
-# Bring node over from node-alpine
-COPY --from=node-alpine /usr/local/bin/node /usr/local/bin/node
-
-# libstdc++ and libatomic are required by Node
-# libc6-compat is required by task-runner-launcher
-# uv installs extra Python packages, so the runtime does not need pip.
-=======
 # Alpine: keep the Python image and the tools to extend both runners.
 FROM ${PYTHON_IMAGE} AS alpine
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 RUN apk add --no-cache ca-certificates tini libstdc++ libatomic libc6-compat && \
     python -m pip uninstall --yes pip && apk del apk-tools && \
     addgroup -g 1000 -S runner && adduser -u 1000 -S -G runner -h /home/runner -D runner

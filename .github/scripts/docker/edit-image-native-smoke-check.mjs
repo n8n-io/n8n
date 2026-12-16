@@ -3,9 +3,13 @@
 // Verify Edit Image v2 can load and use both native image libraries, and that
 // its text operation can draw with a system font that the base image ships.
 
+import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+
+// Edit Image v1 and v1.1 use GraphicsMagick on 2.x.
+execFileSync('gm', ['convert', '-size', '1x1', 'xc:white', 'png:-']);
 
 const n8nInstallDir = process.env.N8N_INSTALL_DIR || '/usr/local/lib/node_modules/n8n';
 const nodesBasePackageJson =

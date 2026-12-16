@@ -8,26 +8,7 @@ FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS fonts
 RUN apk add --no-cache msttcorefonts-installer && \
     update-ms-fonts && \
     find /usr/share/fonts/truetype/msttcorefonts/ -type l -exec unlink {} \; && \
-<<<<<<< HEAD
-    # Install OS dependencies. No blanket `apk upgrade` — it floats the whole
-    # world off the Alpine repos at build time and defeats the pinned base;
-    # patched bytes come from bumping the pinned DHI digest instead. git and
-    # openssl omitted: the base already provides git and the libssl3/libcrypto3
-    # libs Node uses (the openssl CLI binary isn't needed at runtime).
-    apk add --no-cache \
-        openssh \
-        graphicsmagick \
-        tini \
-        tzdata \
-        ca-certificates \
-        libc6-compat \
-        librdkafka && \
-    # Cleanup
-    rm -rf /tmp/* /root/.npm /root/.cache/node /opt/yarn* && \
-    apk del apk-tools
-=======
     test -s /usr/share/fonts/truetype/msttcorefonts/Arial.ttf
->>>>>>> 0f4aa78cb (build: Use n8n runtime bases for Alpine and Debian (#47816))
 
 # Keep the existing Alpine CLIs without installing a second Node.
 FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS alpine-tools
