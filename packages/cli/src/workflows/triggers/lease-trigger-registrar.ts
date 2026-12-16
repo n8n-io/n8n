@@ -5,7 +5,6 @@ import {
 	WorkflowRepository,
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
-import type { WorkflowTriggerRegistrationRow } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
