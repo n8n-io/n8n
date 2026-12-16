@@ -2623,8 +2623,12 @@ describe('StepReadyHandler lifecycle events', () => {
 			{
 				loadAction: vi.fn().mockResolvedValue({
 					nodeId: 'b',
-					inputs: { kind: 'raw', value: [[{ json: {} }]] },
-					metadata: null,
+					inputs: { kind: 'inputItem', itemIndex: 0 },
+					context: null,
+				}),
+				loadStep: vi.fn().mockResolvedValue(stepRow('a', 'running')),
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [[{ json: {} }]]),
 				}),
 			},
 		);
@@ -2638,6 +2642,11 @@ describe('StepReadyHandler lifecycle events', () => {
 
 		await handler.handle({ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' });
 
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-s',
+			expect.anything(),
+			expect.objectContaining({ message: 'boom' }),
+		);
 		expect(publisher.publish).not.toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'step:failed' }),
 		);
