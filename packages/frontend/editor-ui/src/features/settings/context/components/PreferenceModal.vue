@@ -363,7 +363,6 @@ watch(
 				<N8nCombobox2
 					:model-value="form.scope"
 					:items="scopeItems"
-					size="large"
 					:teleported="false"
 					data-test-id="preference-modal-scope-select"
 					@update:model-value="onScopeSelect"
