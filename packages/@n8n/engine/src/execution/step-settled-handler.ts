@@ -88,16 +88,19 @@ export class StepSettledHandler {
 
 	/**
 	 * Announces the failure of a step. A failed graph step ends the whole
-	 * execution, not just its branch (v1 parity).
+	 * execution, not just its branch (v1 parity). Returns whether the execution
+	 * has ended.
 	 */
 	private async handleFailedStep(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		node: GraphNode,
-	): Promise<void> {
+	): Promise<boolean> {
 		this.announceFailure(execution, step, node);
 		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
-		if (step.kind === 'graph') await this.failExecution(execution, step, node);
+		if (step.kind !== 'graph') return false;
+		await this.failExecution(execution, step, node);
+		return true;
 	}
 
 	/** Applies the consequences of the settled step to its execution. */
@@ -107,9 +110,9 @@ export class StepSettledHandler {
 		node: GraphNode,
 	): Promise<void> {
 		if (step.status === 'failed') {
-			await this.handleFailedStep(execution, step, node);
-			// A failed spawned step goes to its declaring step, below.
-			if (step.kind === 'graph') return;
+			const executionEnded = await this.handleFailedStep(execution, step, node);
+			// Nothing else to do. A failed spawned step goes to its declaring step, below.
+			if (executionEnded) return;
 		}
 
 		// A `waiting` execution is live, and this settlement may be what lets it
