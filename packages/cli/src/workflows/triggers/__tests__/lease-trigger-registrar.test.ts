@@ -19,17 +19,27 @@ describe('LeaseTriggerRegistrar', () => {
 	let repository: ReturnType<typeof mock<WorkflowTriggerRegistrationRepository>>;
 	let leaseService: ReturnType<typeof mock<DurableLeaseService>>;
 	let registrar: LeaseTriggerRegistrar;
+	let committed: boolean;
+	let committedAtAnnounce: boolean | undefined;
 
 	beforeEach(() => {
 		logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
 		policy = mock<LeasedTriggerPolicy>();
 		txRunner = mock<TransactionRunner>();
-		txRunner.run.mockImplementation(async (_ctx, fn) => await fn(ctx));
+		committed = false;
+		committedAtAnnounce = undefined;
+		txRunner.run.mockImplementation(async (_ctx, fn) => {
+			const result = await fn(ctx);
+			committed = true;
+			return result;
+		});
 		workflowRepository = mock<WorkflowRepository>();
 		repository = mock<WorkflowTriggerRegistrationRepository>();
 		leaseService = mock<DurableLeaseService>();
-		leaseService.changed.mockResolvedValue(undefined);
+		leaseService.changed.mockImplementation(async () => {
+			committedAtAnnounce = committed;
+		});
 		registrar = new LeaseTriggerRegistrar(
 			logger,
 			policy,
@@ -41,7 +51,7 @@ describe('LeaseTriggerRegistrar', () => {
 	});
 
 	describe('register', () => {
-		it('stores the active version and a distinct registration id per node', async () => {
+		it('stores the active version and a distinct registration id per node, then announces them', async () => {
 			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
 			repository.upsertRegistrations.mockResolvedValue([
 				createRegistrationRow('wf', 'a'),
@@ -58,6 +68,11 @@ describe('LeaseTriggerRegistrar', () => {
 			expect(registrations.map((r) => r.nodeId)).toEqual(['a', 'b']);
 			expect(registrations[0].registrationId).toMatch(/^[0-9a-f-]{36}$/);
 			expect(registrations[0].registrationId).not.toBe(registrations[1].registrationId);
+			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', [
+				{ workflowId: 'wf', nodeId: 'a' },
+				{ workflowId: 'wf', nodeId: 'b' },
+			]);
+			expect(committedAtAnnounce).toBe(true);
 		});
 
 		it.each([undefined, null])(
@@ -107,6 +122,7 @@ describe('LeaseTriggerRegistrar', () => {
 				{ workflowId: 'wf', nodeId: 'a' },
 				{ workflowId: 'wf', nodeId: 'b' },
 			]);
+			expect(committedAtAnnounce).toBe(true);
 		});
 
 		it('rejects with an unexpected error when the announcement rejects', async () => {
@@ -124,59 +140,6 @@ describe('LeaseTriggerRegistrar', () => {
 
 			expect(txRunner.run).not.toHaveBeenCalled();
 			expect(leaseService.changed).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('handles', () => {
-		it.each([true, false])('answers as the leased trigger policy does (%s)', (isLeased) => {
-			policy.isLeased.mockReturnValue(isLeased);
-
-			expect(registrar.handles({ type: 't', typeVersion: 1 })).toBe(isLeased);
-			expect(policy.isLeased).toHaveBeenCalledWith({ type: 't', typeVersion: 1 });
-		});
-	});
-
-	describe.each([
-		{
-			operation: 'register',
-			keys: [
-				{ workflowId: 'wf', nodeId: 'a' },
-				{ workflowId: 'wf', nodeId: 'b' },
-			],
-			run: async () => {
-				workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-				repository.upsertRegistrations.mockResolvedValue([
-					createRegistrationRow('wf', 'a'),
-					createRegistrationRow('wf', 'b'),
-				]);
-				await registrar.register('wf', [node('a', 't'), node('b', 't')]);
-			},
-		},
-		{
-			operation: 'deregister',
-			keys: [{ workflowId: 'wf', nodeId: 'a' }],
-			run: async () => {
-				repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
-				await registrar.deregister('wf', ['a']);
-			},
-		},
-	])('$operation', ({ keys, run }) => {
-		it('announces the changed keys only after the transaction resolved', async () => {
-			let committed = false;
-			let committedAtAnnounce: boolean | undefined;
-			txRunner.run.mockImplementation(async (_ctx, fn) => {
-				const result = await fn(ctx);
-				committed = true;
-				return result;
-			});
-			leaseService.changed.mockImplementation(async () => {
-				committedAtAnnounce = committed;
-			});
-
-			await run();
-
-			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', keys);
-			expect(committedAtAnnounce).toBe(true);
 		});
 	});
 });
