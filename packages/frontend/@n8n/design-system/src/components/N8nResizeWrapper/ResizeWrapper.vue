@@ -45,6 +45,8 @@ interface ResizeProps {
 	allowCollapse?: boolean;
 	/** Allow the panel to expand to full width. */
 	allowFullWidth?: boolean;
+	/** Show the "Resize" tooltip on the handles. */
+	showTooltip?: boolean;
 }
 
 const props = withDefaults(defineProps<ResizeProps>(), {
@@ -60,6 +62,7 @@ const props = withDefaults(defineProps<ResizeProps>(), {
 	window: undefined,
 	allowCollapse: false,
 	allowFullWidth: false,
+	showTooltip: true,
 	supportedDirections: function getSupportedDirections() {
 		return [];
 	},
@@ -191,6 +194,7 @@ function getIsAtDirectionLimit(direction: Direction): DirectionLimit {
 			:key="direction"
 			:placement="getTooltipPlacement(direction)"
 			:show-after="TOOLTIP_DELAY"
+			:disabled="!showTooltip"
 			as-child
 		>
 			<template #content>

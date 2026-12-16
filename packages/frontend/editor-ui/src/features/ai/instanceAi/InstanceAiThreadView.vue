@@ -28,7 +28,6 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useSidebarLayout } from '@/app/composables/useSidebarLayout';
 import {
 	APP_NAV_LABELED_RAIL_WIDTH,
-	APP_NAV_PANEL_WIDTH,
 	APP_NAV_RAIL_WIDTH,
 } from '@/app/components/appNavigation/appNavigation.constants';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -551,7 +550,8 @@ const { width: threadAreaWidth } = useElementSize(threadAreaRef);
 const uiStore = useUIStore();
 const mainSidebarOccupiedWidth = computed(() => {
 	const railWidth = uiStore.railLabelsShown ? APP_NAV_LABELED_RAIL_WIDTH : APP_NAV_RAIL_WIDTH;
-	return isMainSidebarCollapsed.value ? railWidth : railWidth + APP_NAV_PANEL_WIDTH;
+	// Expanded, the single sidebar takes the place of the rail.
+	return isMainSidebarCollapsed.value ? railWidth : uiStore.navigationWidth;
 });
 const availableWidthForPinnedArtifactsPanel = computed(
 	() => windowWidth.value - mainSidebarOccupiedWidth.value,

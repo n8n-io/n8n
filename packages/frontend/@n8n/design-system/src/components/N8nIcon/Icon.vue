@@ -7,6 +7,7 @@ import { deprecatedIconSet, updatedIconSet } from './icons';
 import type { IconName, NodeIconName } from './icons';
 import type { brandIconSet as BrandIconSetType } from './brand-picker-icons';
 import { isBrandIcon } from './brandIcons';
+import { lazyIconSets, loadBrandIconSet, loadNodeIconSet } from './lazyIconSets';
 import type { nodeIconSet as NodeIconSetType } from './node-icons';
 import { vSvgContent } from './svgContentDirective';
 import { useInjectIconBodyLoader } from '../../composables/useIconBodyLoader';
@@ -67,9 +68,10 @@ const styles = computed(() => {
 	return stylesToApply;
 });
 
-const nodeIconSetRef = shallowRef<typeof NodeIconSetType | null>(null);
+// Start from the shared cache, so an icon whose set already loaded renders on the first frame.
+const nodeIconSetRef = shallowRef<typeof NodeIconSetType | null>(lazyIconSets.node);
 // The brand icons of the icon picker load on the first `brand:` name, like node icons.
-const brandIconSetRef = shallowRef<typeof BrandIconSetType | null>(null);
+const brandIconSetRef = shallowRef<typeof BrandIconSetType | null>(lazyIconSets.brand);
 
 const findComponent = (name: string) =>
 	nodeIconSetRef.value?.[name as keyof typeof NodeIconSetType] ??
@@ -94,12 +96,10 @@ watch(
 	async (icon) => {
 		missingIcon.value = null;
 		if (typeof icon === 'string' && icon.startsWith('node:') && !nodeIconSetRef.value) {
-			const { nodeIconSet } = await import('./node-icons');
-			nodeIconSetRef.value = nodeIconSet;
+			nodeIconSetRef.value = await loadNodeIconSet();
 		}
 		if (isBrandIcon(icon) && !brandIconSetRef.value) {
-			const { brandIconSet } = await import('./brand-picker-icons');
-			brandIconSetRef.value = brandIconSet;
+			brandIconSetRef.value = await loadBrandIconSet();
 		}
 	},
 	{ immediate: true },

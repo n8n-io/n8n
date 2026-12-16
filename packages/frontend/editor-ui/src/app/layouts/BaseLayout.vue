@@ -172,19 +172,6 @@ onMounted(() => {
 		}
 	}
 
-	// A docked navigation panel starts the surface, so the content needs no corners of its own.
-	&:has(:global(#side-menu[data-docked='true'])) {
-		&::before,
-		.content {
-			border-radius: 0;
-			box-shadow: none;
-		}
-
-		.header {
-			clip-path: none;
-		}
-	}
-
 	// A thin thumb on a clear track, so the scrollbar blends into the panel.
 	// Always reserve the scrollbar space, so the page width stays the same on short
 	// pages and while a page loads. A page with a header, such as the canvas, fills the

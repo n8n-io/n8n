@@ -272,7 +272,7 @@ export class AgentsService {
 		if (options.parentFolderId) {
 			this.assertFoldersLicensed();
 
-			await this.folderService.validateDestination(options.parentFolderId, projectId, 'agent');
+			await this.folderService.validateDestination(options.parentFolderId, projectId);
 		}
 
 		const { schemaConfig, integrations } = await this.prepareInitialConfig(
@@ -616,11 +616,7 @@ export class AgentsService {
 		options: ListAgentsOptions,
 	): Promise<AgentListResult> {
 		if (options.filter?.parentFolderId) {
-			await this.folderService.validateDestination(
-				options.filter.parentFolderId,
-				projectId,
-				'agent',
-			);
+			await this.folderService.validateDestination(options.filter.parentFolderId, projectId);
 		}
 
 		const result = await this.addListSkillVersions(
@@ -661,7 +657,7 @@ export class AgentsService {
 		}
 
 		if (parentFolderId) {
-			await this.folderService.validateDestination(parentFolderId, projectId, 'agent');
+			await this.folderService.validateDestination(parentFolderId, projectId);
 		}
 
 		return await this.agentRepository.moveToFolder(agentId, projectId, parentFolderId);
@@ -844,11 +840,7 @@ export class AgentsService {
 		if (options.parentFolderId) {
 			const [folder] = await this.folderService.getFoldersByIds([options.parentFolderId]);
 
-			if (
-				!folder ||
-				folder.resourceType !== 'agent' ||
-				(projectIds !== null && !projectIds.includes(folder.homeProject.id))
-			) {
+			if (!folder || (projectIds !== null && !projectIds.includes(folder.homeProject.id))) {
 				throw new NotFoundError('Agent folder not found');
 			}
 		}

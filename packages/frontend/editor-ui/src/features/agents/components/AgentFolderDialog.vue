@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { FolderResourceType } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { computed, ref, watch } from 'vue';
@@ -39,7 +40,15 @@ export type AgentFolderAction = {
 	canDelete?: boolean;
 };
 
-const props = defineProps<{ projectId: string; action: AgentFolderAction | null }>();
+const props = withDefaults(
+	defineProps<{
+		projectId: string;
+		action: AgentFolderAction | null;
+		/** The folder tree to move an agent into. The Automations list uses the shared (workflow) folders. */
+		moveTargetType?: FolderResourceType;
+	}>(),
+	{ moveTargetType: 'agent' },
+);
 const emit = defineEmits<{ close: []; saved: [] }>();
 const i18n = useI18n();
 const rootStore = useRootStore();
@@ -309,7 +318,7 @@ async function save() {
 						:current-project-id="projectId"
 						:current-folder-id="action?.mode === 'moveFolder' ? action.id : undefined"
 						:parent-folder-id="action?.parentFolderId ?? undefined"
-						resource-type="agent"
+						:resource-type="action?.mode === 'moveAgent' ? moveTargetType : 'agent'"
 						autofocus
 						:teleported="false"
 						data-testid="agent-folder-target"

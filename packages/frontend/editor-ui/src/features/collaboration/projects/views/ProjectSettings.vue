@@ -39,6 +39,7 @@ import {
 	useProjectSettingsPages,
 	type ProjectSettingsPageId,
 } from '../composables/useProjectSettingsPages';
+import ProjectSettingsNav from '@/features/collaboration/projects/components/ProjectSettingsNav.vue';
 
 import {
 	N8nAlert,
@@ -867,272 +868,297 @@ onMounted(async () => {
 </script>
 
 <template>
-	<N8nSettingsLayout data-test-id="project-settings-container">
-		<N8nSettingsPageHeader
-			v-if="activePage"
-			:title="activePage.label"
-			:description="activePage.description"
-			:show-docs-link="isPage('span-attributes')"
-			:docs-url="OTEL_DOCS_URL"
-			data-test-id="project-settings-page-header"
-		>
-			<template v-if="isPage('self-healing')" #titleTrailing>
-				<N8nPreviewBadge size="xsmall" data-test-id="self-healing-preview-badge" />
-				<N8nEnterpriseReadinessBadge
-					v-if="settingsStore.isEnterprisePlan"
-					size="xsmall"
-					data-test-id="self-healing-enterprise-readiness-badge"
-				/>
-			</template>
-		</N8nSettingsPageHeader>
+	<!-- The settings pages list in a column on the page, next to the open page. -->
+	<div :class="$style.shell">
+		<ProjectSettingsNav />
+		<N8nSettingsLayout :class="$style.page" data-test-id="project-settings-container">
+			<N8nSettingsPageHeader
+				v-if="activePage"
+				:title="activePage.label"
+				:description="activePage.description"
+				:show-docs-link="isPage('span-attributes')"
+				:docs-url="OTEL_DOCS_URL"
+				data-test-id="project-settings-page-header"
+			>
+				<template v-if="isPage('self-healing')" #titleTrailing>
+					<N8nPreviewBadge size="xsmall" data-test-id="self-healing-preview-badge" />
+					<N8nEnterpriseReadinessBadge
+						v-if="settingsStore.isEnterprisePlan"
+						size="xsmall"
+						data-test-id="self-healing-enterprise-readiness-badge"
+					/>
+				</template>
+			</N8nSettingsPageHeader>
 
-		<form :class="$style.form" @submit.prevent="onSubmit">
-			<template v-if="canUpdateProject && isPage('general')">
-				<N8nSettingsSection>
-					<N8nSettingsRowGroup>
-						<N8nSettingsRow layout="vertical">
-							<template #info>
-								<N8nText tag="label" for="projectName" bold size="medium" color="text-dark">
-									{{ i18n.baseText('projects.settings.name') }}
-								</N8nText>
-							</template>
-							<template #action>
-								<div :class="$style.projectName">
-									<N8nIconPicker
-										v-model="projectIcon"
-										:button-tooltip="i18n.baseText('projects.settings.iconPicker.button.tooltip')"
-										show-color-picker
-										@update:model-value="onIconUpdated"
-									/>
+			<form :class="$style.form" @submit.prevent="onSubmit">
+				<template v-if="canUpdateProject && isPage('general')">
+					<N8nSettingsSection>
+						<N8nSettingsRowGroup>
+							<N8nSettingsRow layout="vertical">
+								<template #info>
+									<N8nText tag="label" for="projectName" bold size="medium" color="text-dark">
+										{{ i18n.baseText('projects.settings.name') }}
+									</N8nText>
+								</template>
+								<template #action>
+									<div :class="$style.projectName">
+										<N8nIconPicker
+											v-model="projectIcon"
+											:button-tooltip="i18n.baseText('projects.settings.iconPicker.button.tooltip')"
+											show-color-picker
+											@update:model-value="onIconUpdated"
+										/>
+										<N8nFormInput
+											id="projectName"
+											ref="nameInput"
+											v-model="formData.name"
+											label=""
+											type="text"
+											name="name"
+											required
+											data-test-id="project-settings-name-input"
+											:class="$style.projectNameInput"
+											@enter="onSubmit"
+											@input="onTextInput"
+											@validate="isNameValid = $event"
+										/>
+									</div>
+								</template>
+							</N8nSettingsRow>
+							<N8nSettingsRow layout="vertical">
+								<template #info>
+									<N8nText
+										tag="label"
+										for="projectDescription"
+										bold
+										size="medium"
+										color="text-dark"
+									>
+										{{ i18n.baseText('projects.settings.description') }}
+									</N8nText>
+								</template>
+								<template #action>
 									<N8nFormInput
-										id="projectName"
-										ref="nameInput"
-										v-model="formData.name"
+										id="projectDescription"
+										v-model="formData.description"
 										label=""
-										type="text"
-										name="name"
-										required
-										data-test-id="project-settings-name-input"
-										:class="$style.projectNameInput"
+										name="description"
+										type="textarea"
+										:maxlength="512"
+										:autosize="{ minRows: 3, maxRows: 8 }"
+										data-test-id="project-settings-description-input"
+										:class="$style.projectDescriptionInput"
 										@enter="onSubmit"
 										@input="onTextInput"
-										@validate="isNameValid = $event"
+										@validate="isDescriptionValid = $event"
 									/>
-								</div>
+								</template>
+							</N8nSettingsRow>
+						</N8nSettingsRowGroup>
+					</N8nSettingsSection>
+
+					<N8nSettingsSection :title="i18n.baseText('projects.settings.danger.title')">
+						<N8nSettingsRowGroup>
+							<N8nSettingsRow
+								:title="i18n.baseText('projects.settings.danger.deleteProject')"
+								:description="i18n.baseText('projects.settings.danger.message')"
+							>
+								<template #action>
+									<N8nButton
+										variant="destructive"
+										native-type="button"
+										data-test-id="project-settings-delete-button"
+										@click.stop.prevent="onDelete"
+										>{{ i18n.baseText('projects.settings.danger.deleteButton') }}</N8nButton
+									>
+								</template>
+							</N8nSettingsRow>
+						</N8nSettingsRowGroup>
+					</N8nSettingsSection>
+				</template>
+
+				<N8nSettingsSection v-if="(canUpdateProject || canManageMembers) && isPage('members')">
+					<div :class="$style.membersInputRow">
+						<N8nUserSelect
+							id="projectMembers"
+							:class="$style.userSelect"
+							size="large"
+							:users="usersList"
+							:current-user-id="usersStore.currentUser?.id"
+							:placeholder="i18n.baseText('workflows.shareModal.select.placeholder')"
+							data-test-id="project-members-select"
+							remote
+							:remote-method="debouncedUserSearch"
+							:loading="isLoadingUsers"
+							:disabled="rolesManaged || !canManageMembers"
+							@update:model-value="onAddMember"
+						>
+							<template #prefix>
+								<N8nIcon icon="search" />
 							</template>
-						</N8nSettingsRow>
-						<N8nSettingsRow layout="vertical">
+						</N8nUserSelect>
+						<N8nInput
+							v-if="shouldShowSearch"
+							:class="$style.search"
+							:model-value="search"
+							:placeholder="i18n.baseText('projects.settings.members.search.placeholder')"
+							clearable
+							data-test-id="project-members-search"
+							@update:model-value="onSearch"
+						>
+							<template #prefix>
+								<N8nIcon icon="search" />
+							</template>
+						</N8nInput>
+					</div>
+					<N8nAlert
+						v-if="rolesManaged"
+						type="info"
+						:title="i18n.baseText('settings.projectRolesManaged.description')"
+						data-test-id="project-roles-managed-notice"
+					/>
+					<div v-if="relationUsers.length > 0" :class="$style.membersTableContainer">
+						<ProjectMembersTable
+							v-model:table-options="membersTableState"
+							data-test-id="project-members-table"
+							:data="membersPageData"
+							:current-user-id="usersStore.currentUser?.id"
+							:project-roles="rolesStore.processedProjectRoles"
+							:actions="projectMembersActions"
+							:can-edit-role="!rolesManaged && canManageMembers"
+							@update:options="onUpdateMembersTableOptions"
+							@update:role="onUpdateMemberRole"
+							@show-role-upgrade-dialog="upgradeDialogVisible = true"
+							@action="onMembersListAction"
+						/>
+					</div>
+				</N8nSettingsSection>
+
+				<N8nSettingsSection
+					v-if="canUpdateProject && isPage('reviews') && showWorkflowReviewSettings"
+				>
+					<N8nSettingsRowGroup>
+						<N8nSettingsRow>
 							<template #info>
-								<N8nText tag="label" for="projectDescription" bold size="medium" color="text-dark">
-									{{ i18n.baseText('projects.settings.description') }}
+								<N8nText bold size="medium" color="text-dark">
+									{{ i18n.baseText('projects.settings.workflowReviews.publishReviews.title') }}
+									<N8nPreviewBadge class="ml-4xs" />
+								</N8nText>
+								<N8nText size="small" color="text-light">
+									{{
+										i18n.baseText('projects.settings.workflowReviews.publishReviews.description')
+									}}
 								</N8nText>
 							</template>
+						</N8nSettingsRow>
+						<N8nSettingsRow
+							:title="i18n.baseText('projects.settings.workflowReviews.requireApproval.title')"
+						>
 							<template #action>
-								<N8nFormInput
-									id="projectDescription"
-									v-model="formData.description"
-									label=""
-									name="description"
-									type="textarea"
-									:maxlength="512"
-									:autosize="{ minRows: 3, maxRows: 8 }"
-									data-test-id="project-settings-description-input"
-									:class="$style.projectDescriptionInput"
-									@enter="onSubmit"
-									@input="onTextInput"
-									@validate="isDescriptionValid = $event"
+								<N8nTooltip :disabled="!isLockedByInstance" placement="top">
+									<template #content>
+										{{ i18n.baseText('workflowReviews.enforcement.lockedByInstance') }}
+									</template>
+									<!-- A disabled select gets no hover events, so the wrapper takes them. -->
+									<span :class="{ [$style.lockedControl]: isLockedByInstance }">
+										<N8nSelect2
+											:model-value="requireApproval"
+											:items="requireApprovalOptions"
+											size="medium"
+											:disabled="isLockedByInstance"
+											:aria-label="
+												i18n.baseText('projects.settings.workflowReviews.requireApproval.title')
+											"
+											data-test-id="project-settings-require-approval-select"
+											@update:model-value="onRequireApprovalUpdate"
+										/>
+									</span>
+								</N8nTooltip>
+							</template>
+						</N8nSettingsRow>
+					</N8nSettingsRowGroup>
+				</N8nSettingsSection>
+
+				<ProjectExternalSecrets v-if="isPage('external-secrets')" :class="$style.externalSecrets" />
+
+				<ProjectSelfHealingSection
+					v-if="canUpdateProject && isPage('self-healing') && projectsStore.currentProject"
+					:project-id="projectsStore.currentProject.id"
+				/>
+
+				<N8nSettingsSection v-if="canUpdateProject && isPage('worker-pool')">
+					<N8nSettingsRowGroup>
+						<N8nSettingsRow
+							:title="i18n.baseText('projects.settings.workerPools.runOn')"
+							:description="i18n.baseText('projects.settings.workerPools.help')"
+						>
+							<template #action>
+								<N8nSelect2
+									:class="$style.poolSelect"
+									:model-value="formData.defaultPool || DEFAULT_POOL"
+									:items="workerPoolItems"
+									:disabled="isLoadingPoolSettings"
+									size="medium"
+									:aria-label="i18n.baseText('projects.settings.workerPools.runOn')"
+									data-test-id="project-settings-worker-pool-select"
+									@update:model-value="onDefaultPoolUpdate"
 								/>
 							</template>
 						</N8nSettingsRow>
 					</N8nSettingsRowGroup>
 				</N8nSettingsSection>
 
-				<N8nSettingsSection :title="i18n.baseText('projects.settings.danger.title')">
-					<N8nSettingsRowGroup>
-						<N8nSettingsRow
-							:title="i18n.baseText('projects.settings.danger.deleteProject')"
-							:description="i18n.baseText('projects.settings.danger.message')"
-						>
-							<template #action>
-								<N8nButton
-									variant="destructive"
-									native-type="button"
-									data-test-id="project-settings-delete-button"
-									@click.stop.prevent="onDelete"
-									>{{ i18n.baseText('projects.settings.danger.deleteButton') }}</N8nButton
-								>
-							</template>
-						</N8nSettingsRow>
-					</N8nSettingsRowGroup>
-				</N8nSettingsSection>
-			</template>
-
-			<N8nSettingsSection v-if="(canUpdateProject || canManageMembers) && isPage('members')">
-				<div :class="$style.membersInputRow">
-					<N8nUserSelect
-						id="projectMembers"
-						:class="$style.userSelect"
-						size="large"
-						:users="usersList"
-						:current-user-id="usersStore.currentUser?.id"
-						:placeholder="i18n.baseText('workflows.shareModal.select.placeholder')"
-						data-test-id="project-members-select"
-						remote
-						:remote-method="debouncedUserSearch"
-						:loading="isLoadingUsers"
-						:disabled="rolesManaged || !canManageMembers"
-						@update:model-value="onAddMember"
-					>
-						<template #prefix>
-							<N8nIcon icon="search" />
-						</template>
-					</N8nUserSelect>
-					<N8nInput
-						v-if="shouldShowSearch"
-						:class="$style.search"
-						:model-value="search"
-						:placeholder="i18n.baseText('projects.settings.members.search.placeholder')"
-						clearable
-						data-test-id="project-members-search"
-						@update:model-value="onSearch"
-					>
-						<template #prefix>
-							<N8nIcon icon="search" />
-						</template>
-					</N8nInput>
-				</div>
-				<N8nAlert
-					v-if="rolesManaged"
-					type="info"
-					:title="i18n.baseText('settings.projectRolesManaged.description')"
-					data-test-id="project-roles-managed-notice"
-				/>
-				<div v-if="relationUsers.length > 0" :class="$style.membersTableContainer">
-					<ProjectMembersTable
-						v-model:table-options="membersTableState"
-						data-test-id="project-members-table"
-						:data="membersPageData"
-						:current-user-id="usersStore.currentUser?.id"
-						:project-roles="rolesStore.processedProjectRoles"
-						:actions="projectMembersActions"
-						:can-edit-role="!rolesManaged && canManageMembers"
-						@update:options="onUpdateMembersTableOptions"
-						@update:role="onUpdateMemberRole"
-						@show-role-upgrade-dialog="upgradeDialogVisible = true"
-						@action="onMembersListAction"
+				<N8nSettingsSection v-if="canUpdateProject && isPage('span-attributes')">
+					<ProjectSettingsCustomTelemetryTags
+						ref="telemetryTagsRef"
+						v-model="formData.customTelemetryTags"
+						hide-description
+						@update:model-value="onTextInput"
+						@validate="isTelemetryTagsValid = $event"
 					/>
-				</div>
-			</N8nSettingsSection>
+				</N8nSettingsSection>
+			</form>
 
-			<N8nSettingsSection
-				v-if="canUpdateProject && isPage('reviews') && showWorkflowReviewSettings"
-			>
-				<N8nSettingsRowGroup>
-					<N8nSettingsRow>
-						<template #info>
-							<N8nText bold size="medium" color="text-dark">
-								{{ i18n.baseText('projects.settings.workflowReviews.publishReviews.title') }}
-								<N8nPreviewBadge class="ml-4xs" />
-							</N8nText>
-							<N8nText size="small" color="text-light">
-								{{ i18n.baseText('projects.settings.workflowReviews.publishReviews.description') }}
-							</N8nText>
-						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						:title="i18n.baseText('projects.settings.workflowReviews.requireApproval.title')"
-					>
-						<template #action>
-							<N8nTooltip :disabled="!isLockedByInstance" placement="top">
-								<template #content>
-									{{ i18n.baseText('workflowReviews.enforcement.lockedByInstance') }}
-								</template>
-								<!-- A disabled select gets no hover events, so the wrapper takes them. -->
-								<span :class="{ [$style.lockedControl]: isLockedByInstance }">
-									<N8nSelect2
-										:model-value="requireApproval"
-										:items="requireApprovalOptions"
-										size="medium"
-										:disabled="isLockedByInstance"
-										:aria-label="
-											i18n.baseText('projects.settings.workflowReviews.requireApproval.title')
-										"
-										data-test-id="project-settings-require-approval-select"
-										@update:model-value="onRequireApprovalUpdate"
-									/>
-								</span>
-							</N8nTooltip>
-						</template>
-					</N8nSettingsRow>
-				</N8nSettingsRowGroup>
-			</N8nSettingsSection>
-
-			<ProjectExternalSecrets v-if="isPage('external-secrets')" :class="$style.externalSecrets" />
-
-			<ProjectSelfHealingSection
-				v-if="canUpdateProject && isPage('self-healing') && projectsStore.currentProject"
-				:project-id="projectsStore.currentProject.id"
+			<ProjectDeleteDialog
+				v-model="dialogVisible"
+				:current-project="projectsStore.currentProject"
+				:resource-counts="resourceCounts"
+				@confirm-delete="onConfirmDelete"
+			/>
+			<ProjectRoleUpgradeDialog
+				v-model="upgradeDialogVisible"
+				:limit="projectsStore.teamProjectsLimit"
+				:plan-name="cloudPlanStore.currentPlanData?.displayName"
 			/>
 
-			<N8nSettingsSection v-if="canUpdateProject && isPage('worker-pool')">
-				<N8nSettingsRowGroup>
-					<N8nSettingsRow
-						:title="i18n.baseText('projects.settings.workerPools.runOn')"
-						:description="i18n.baseText('projects.settings.workerPools.help')"
-					>
-						<template #action>
-							<N8nSelect2
-								:class="$style.poolSelect"
-								:model-value="formData.defaultPool || DEFAULT_POOL"
-								:items="workerPoolItems"
-								:disabled="isLoadingPoolSettings"
-								size="medium"
-								:aria-label="i18n.baseText('projects.settings.workerPools.runOn')"
-								data-test-id="project-settings-worker-pool-select"
-								@update:model-value="onDefaultPoolUpdate"
-							/>
-						</template>
-					</N8nSettingsRow>
-				</N8nSettingsRowGroup>
-			</N8nSettingsSection>
-
-			<N8nSettingsSection v-if="canUpdateProject && isPage('span-attributes')">
-				<ProjectSettingsCustomTelemetryTags
-					ref="telemetryTagsRef"
-					v-model="formData.customTelemetryTags"
-					hide-description
-					@update:model-value="onTextInput"
-					@validate="isTelemetryTagsValid = $event"
-				/>
-			</N8nSettingsSection>
-		</form>
-
-		<ProjectDeleteDialog
-			v-model="dialogVisible"
-			:current-project="projectsStore.currentProject"
-			:resource-counts="resourceCounts"
-			@confirm-delete="onConfirmDelete"
-		/>
-		<ProjectRoleUpgradeDialog
-			v-model="upgradeDialogVisible"
-			:limit="projectsStore.teamProjectsLimit"
-			:plan-name="cloudPlanStore.currentPlanData?.displayName"
-		/>
-
-		<N8nSettingsSaveBar
-			:visible="isDirty"
-			:saving="isSaving"
-			:save-disabled="!isValid"
-			floating
-			save-shortcut
-			data-test-id="project-settings-save-bar"
-			@save="onSubmit"
-			@discard="onCancel"
-		/>
-	</N8nSettingsLayout>
+			<N8nSettingsSaveBar
+				:visible="isDirty"
+				:saving="isSaving"
+				:save-disabled="!isValid"
+				floating
+				save-shortcut
+				data-test-id="project-settings-save-bar"
+				@save="onSubmit"
+				@discard="onCancel"
+			/>
+		</N8nSettingsLayout>
+	</div>
 </template>
 
 <style lang="scss" module>
+.shell {
+	display: flex;
+	align-items: stretch;
+	// The content area centers its child, so the shell fills it to keep the column on the edge.
+	width: 100%;
+	min-height: 100%;
+}
+
+.page {
+	flex: 1;
+	min-width: 0;
+}
+
 .form {
 	display: flex;
 	flex-direction: column;

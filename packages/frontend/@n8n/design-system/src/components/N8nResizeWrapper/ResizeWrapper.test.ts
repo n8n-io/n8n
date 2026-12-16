@@ -152,4 +152,30 @@ describe('N8nResizeWrapper', () => {
 
 		expect(getByTestId('resize-handle').className).toContain(className);
 	});
+	it.each([
+		{ showTooltip: true, expected: true },
+		{ showTooltip: false, expected: false },
+	])(
+		'shows the resize tooltip on hover only when showTooltip is $showTooltip',
+		async ({ showTooltip, expected }) => {
+			const { getByTestId } = renderComponent({ showTooltip });
+
+			// Reka opens tooltips on a mouse pointermove. Vue ignores events with the same timestamp as their listener.
+			await new Promise((resolve) => setTimeout(resolve, 2));
+			getByTestId('resize-handle').dispatchEvent(
+				new PointerEvent('pointermove', {
+					bubbles: true,
+					cancelable: true,
+					pointerType: 'mouse',
+					clientX: 100,
+					clientY: 100,
+				}),
+			);
+			// Wait longer than the tooltip open delay.
+			await new Promise((resolve) => setTimeout(resolve, 900));
+
+			// Reka adds data-dismissable-layer to open tooltip content.
+			expect(document.querySelector('[data-dismissable-layer]') !== null).toBe(expected);
+		},
+	);
 });

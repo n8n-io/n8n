@@ -769,6 +769,12 @@ const tags = computed(
 	>
 		<ResourceListRow>
 			<template #name>
+				<N8nIcon
+					size="large"
+					:class="$style.typeIcon"
+					icon="workflow"
+					data-test-id="workflow-card-icon"
+				/>
 				<N8nText
 					tag="h2"
 					bold
@@ -1039,5 +1045,10 @@ const tags = computed(
 
 .cardArchived {
 	color: var(--color--text);
+}
+
+.typeIcon {
+	flex-shrink: 0;
+	color: var(--icon-color);
 }
 </style>

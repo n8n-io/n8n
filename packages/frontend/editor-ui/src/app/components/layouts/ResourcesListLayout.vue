@@ -10,7 +10,10 @@ import {
 	ResourceListColumnsKey,
 	ResourceListSortKey,
 } from '@/app/components/layouts/resourceListColumns';
-import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
+import {
+	ResourceListSearchTargetKey,
+	ResourceListToolbarTargetKey,
+} from '@/app/components/layouts/resourceListToolbar';
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
 import ResourcesListEmptyState, {
 	isEmptyStateResourceKey,
@@ -61,6 +64,11 @@ const props = withDefaults(
 			resourcesLoadingMore?: boolean;
 			/** The last batch of a `list-paginated` list failed */
 			resourcesLoadMoreFailed?: boolean;
+			/**
+			 * Filter keys that the `scope` slot controls. They do not count as filters, and the
+			 * filters dropdown does not show its project select.
+			 */
+			scopeKeys?: string[];
 		}
 	>(),
 	{
@@ -80,6 +88,7 @@ const props = withDefaults(
 		dontPerformSortingAndFiltering: false,
 		resourcesRefreshing: false,
 		hasEmptyState: true,
+		scopeKeys: () => [],
 		uiConfig: () => ({
 			searchEnabled: true,
 			showFiltersDropdown: true,
@@ -99,6 +108,11 @@ provide(
 
 // The page header can host search, sort and filters in its tab row. Without one, they show above the list.
 const toolbarTarget = ref<HTMLElement | null>(null);
+// A page header can hold the search in its top row. Without one, the search stays in the toolbar.
+const searchTarget = ref<HTMLElement | null>(null);
+provide(ResourceListSearchTargetKey, (element) => {
+	searchTarget.value = element;
+});
 provide(ResourceListToolbarTargetKey, (element) => {
 	toolbarTarget.value = element;
 });
@@ -155,12 +169,16 @@ const filtersModel = computed({
 	set: (newValue) => emit('update:filters', newValue),
 });
 
+// A scope narrows the list like a filter, so an empty scope keeps the toolbar to change it.
+const hasScope = computed(() => props.scopeKeys.some((key) => !!props.filters[key]));
+
 const showEmptyState = computed(() => {
 	return (
 		props.hasEmptyState &&
 		props.resources.length === 0 &&
 		// Don't show empty state if resources are refreshing or if filters are being set
 		!hasFilters.value &&
+		!hasScope.value &&
 		!filtersModel.value.search &&
 		!props.resourcesRefreshing
 	);
@@ -175,6 +193,7 @@ const showLoadingState = computed(() => {
 			props.resourcesRefreshing &&
 			props.resources.length === 0 &&
 			!hasFilters.value &&
+			!hasScope.value &&
 			!filtersModel.value.search)
 	);
 });
@@ -193,7 +212,7 @@ const currentSortLabel = computed(() =>
 );
 
 const filterKeys = computed(() => {
-	return Object.keys(filtersModel.value);
+	return Object.keys(filtersModel.value).filter((key) => !props.scopeKeys.includes(key));
 });
 
 const filteredAndSortedResources = computed((): ResourceType[] => {
@@ -703,21 +722,24 @@ defineExpose({
 
 				<Teleport :to="toolbarTarget" :disabled="!toolbarTarget">
 					<div :class="$style.toolbar" data-test-id="resources-list-toolbar">
-						<N8nInput
-							v-if="props.uiConfig.searchEnabled"
-							ref="search"
-							:model-value="filtersModel.search"
-							:class="$style.search"
-							:placeholder="getResourceText('search.placeholder', 'search.placeholder')"
-							size="medium"
-							clearable
-							data-test-id="resources-list-search"
-							@update:model-value="onSearch"
-						>
-							<template #prefix>
-								<N8nIcon icon="search" />
-							</template>
-						</N8nInput>
+						<slot name="scope"></slot>
+						<Teleport :to="searchTarget" :disabled="!searchTarget">
+							<N8nInput
+								v-if="props.uiConfig.searchEnabled"
+								ref="search"
+								:model-value="filtersModel.search"
+								:class="$style.search"
+								:placeholder="getResourceText('search.placeholder', 'search.placeholder')"
+								size="medium"
+								clearable
+								data-test-id="resources-list-search"
+								@update:model-value="onSearch"
+							>
+								<template #prefix>
+									<N8nIcon icon="search" />
+								</template>
+							</N8nInput>
+						</Teleport>
 						<N8nTooltip v-if="props.uiConfig.sortEnabled" :content="currentSortLabel">
 							<span>
 								<N8nDropdownMenu
@@ -743,7 +765,7 @@ defineExpose({
 							:keys="filterKeys"
 							:reset="resetFilters"
 							:model-value="filtersModel"
-							:shareable="shareable"
+							:shareable="shareable && scopeKeys.length === 0"
 							:just-icon="true"
 							@update:model-value="onUpdateFilters"
 							@update:filters-length="onUpdateFiltersLength"

@@ -168,11 +168,19 @@ describe('useAppNavigation', () => {
 			expect(nav.railItemById(PROJECTS_ITEM_ID)?.to).toBeUndefined();
 		});
 
+		it('is solo only when the user has no team projects', () => {
+			const { nav } = setup();
+			expect(nav.isSolo.value).toBe(false);
+
+			projectsStore.myProjects = [];
+			expect(nav.isSolo.value).toBe(true);
+		});
+
 		it('names Assistant "Chat" in the rail', () => {
 			const { nav } = setup();
 
-			expect(nav.railItemById(ASSISTANT_ITEM_ID)?.label).toBe('Chat');
-			expect(nav.railItemById(OVERVIEW_ITEM_ID)?.label).toBe('Overview');
+			expect(nav.railItemById(ASSISTANT_ITEM_ID)?.label).toBe('New chat');
+			expect(nav.railItemById(OVERVIEW_ITEM_ID)?.label).toBe('Home');
 		});
 
 		it('adds the pinned team projects after Personal, in the order they were pinned', () => {
@@ -285,23 +293,15 @@ describe('useAppNavigation', () => {
 		const user = (id: string, isPendingUser = false) =>
 			({ id, isPendingUser }) as ReturnType<typeof useUsersStore>['allUsers'][number];
 
-		it('links to the shared items when the instance has another user', () => {
+		it('has no "Shared with you" link, because Overview has a "Shared with me" filter', () => {
 			mockedStore(useUsersStore).allUsers = [user('u1'), user('u2')];
-			route.current.name = VIEWS.SHARED_WORKFLOWS;
+			route.current.name = VIEWS.SHARED_CREDENTIALS;
 			const { nav } = setup();
 
 			const [pages] = nav.sectionsFor(OVERVIEW_ITEM_ID);
-			const shared = pages.links.find((link) => link.id === VIEWS.SHARED_WITH_ME);
-			expect(shared).toMatchObject({ to: { name: VIEWS.SHARED_WITH_ME }, active: true });
+			expect(pages.links.map((link) => link.id)).not.toContain(VIEWS.SHARED_WITH_ME);
 			// The shared pages belong to Overview.
 			expect(nav.activeItemId.value).toBe(OVERVIEW_ITEM_ID);
-		});
-
-		it('leaves the link out while the user is alone on the instance', () => {
-			mockedStore(useUsersStore).allUsers = [user('u1'), user('u2', true)];
-			const [pages] = setup().nav.sectionsFor(OVERVIEW_ITEM_ID);
-
-			expect(pages.links.map((link) => link.id)).not.toContain(VIEWS.SHARED_WITH_ME);
 		});
 	});
 

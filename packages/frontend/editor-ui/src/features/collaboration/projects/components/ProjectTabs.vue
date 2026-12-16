@@ -9,7 +9,7 @@ import type { TabOptions } from '@n8n/design-system';
 import type { DynamicTabOptions } from '@n8n/frontend-module-sdk';
 import { processDynamicTabs } from '@/app/utils/modules/tabUtils';
 
-import { N8nPreviewBadge, N8nTabs } from '@n8n/design-system';
+import { N8nTabs } from '@n8n/design-system';
 import { useProjectsStore } from '../projects.store';
 import { ProjectTypes } from '../projects.types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -18,6 +18,8 @@ type Props = {
 	showExecutions?: boolean;
 	pageType?: 'overview' | 'shared' | 'project';
 	additionalTabs?: DynamicTabOptions[];
+	/** `filled` shows the tabs as pills, for a row that has no underline of its own. */
+	variant?: 'underline' | 'filled';
 };
 
 const props = withDefaults(defineProps<Props>(), {
@@ -25,16 +27,13 @@ const props = withDefaults(defineProps<Props>(), {
 	showExecutions: true,
 	pageType: 'project',
 	additionalTabs: () => [],
+	variant: 'underline',
 });
 
 const locale = useI18n();
 const route = useRoute();
 const projectStore = useProjectsStore();
 const telemetry = useTelemetry();
-
-const previewTabValues = computed(
-	() => new Set(props.additionalTabs.filter((tab) => tab.hasPreviewBadge).map((tab) => tab.value)),
-);
 
 const selectedTab = ref<RouteRecordName | null | undefined>('');
 
@@ -107,7 +106,7 @@ const createTab = (
 const options = computed<Array<TabOptions<string>>>(() => {
 	const routes = getRouteConfigs();
 	const tabs = [
-		createTab('mainSidebar.workflows', 'workflows', routes),
+		createTab('projects.tabs.automations', 'workflows', routes),
 		createTab('mainSidebar.credentials', 'credentials', routes),
 	];
 
@@ -170,11 +169,8 @@ function onSelectTab(value: string | number) {
 		:model-value="selectedTabLabel"
 		:options="options"
 		data-test-id="project-tabs"
-		:show-border="true"
+		:variant="variant"
+		:show-border="variant === 'underline'"
 		@update:model-value="onSelectTab"
-	>
-		<template #trailing="{ option }">
-			<N8nPreviewBadge v-if="previewTabValues.has(option.value)" />
-		</template>
-	</N8nTabs>
+	/>
 </template>

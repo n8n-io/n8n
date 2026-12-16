@@ -1,6 +1,9 @@
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
-import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
+import {
+	ResourceListSearchTargetKey,
+	ResourceListToolbarTargetKey,
+} from '@/app/components/layouts/resourceListToolbar';
 import { mockedStore } from '@/__tests__/utils';
 import { createTestProject } from '../__tests__/utils';
 import * as router from 'vue-router';
@@ -158,7 +161,7 @@ describe('ProjectHeader', () => {
 		vi.clearAllMocks();
 	});
 
-	it('should give a list layout a place for its toolbar before the main button', async () => {
+	it('should give a list layout a place for its toolbar under the main button row', async () => {
 		const setToolbarTarget = vi.fn();
 		const { getByTestId } = renderComponent({
 			global: { provide: { [ResourceListToolbarTargetKey]: setToolbarTarget } },
@@ -166,12 +169,38 @@ describe('ProjectHeader', () => {
 
 		const toolbar = getByTestId('project-header-list-toolbar');
 		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
-		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
-		// The read-only tooltip wraps the create actions only.
-		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(toolbar);
+		expect(toolbar.parentElement).not.toContainElement(getByTestId('add-resource-buttons'));
 	});
 
-	it('should put the list toolbar before the main button on the shared pages too', async () => {
+	it('should give a list layout a place for its search next to the main button', async () => {
+		const setSearchTarget = vi.fn();
+		const { getByTestId } = renderComponent({
+			global: { provide: { [ResourceListSearchTargetKey]: setSearchTarget } },
+		});
+
+		const search = getByTestId('project-header-list-search');
+		expect(setSearchTarget).toHaveBeenCalledWith(search);
+		expect(search.parentElement).toContainElement(getByTestId('add-resource-buttons'));
+		// The search works in a read-only environment, so the read-only tooltip leaves it out.
+		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(search);
+	});
+
+	it('should not render a search place outside a list layout', async () => {
+		const { queryByTestId } = renderComponent();
+
+		expect(queryByTestId('project-header-list-search')).not.toBeInTheDocument();
+	});
+
+	it('should show the page actions in the title row, not next to the main button', async () => {
+		const { getByTestId } = renderComponent({
+			slots: { actions: '<button data-test-id="page-actions" />' },
+		});
+
+		const actions = getByTestId('page-actions');
+		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(actions);
+	});
+
+	it('should put one list toolbar on the shared pages too', async () => {
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 		const setToolbarTarget = vi.fn();
 		const { getByTestId, getAllByTestId } = renderComponent({
@@ -181,7 +210,6 @@ describe('ProjectHeader', () => {
 		const toolbar = getByTestId('project-header-list-toolbar');
 		expect(getAllByTestId('project-header-list-toolbar')).toHaveLength(1);
 		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
-		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
 	});
 
 	it('should hide the create button on a page that creates nothing', async () => {
@@ -226,7 +254,7 @@ describe('ProjectHeader', () => {
 
 		await rerender({});
 
-		expect(getByTestId('project-name')).toHaveTextContent('Overview');
+		expect(getByTestId('project-name')).toHaveTextContent('Home');
 		expect(queryByTestId('project-subtitle')).not.toBeInTheDocument();
 	});
 

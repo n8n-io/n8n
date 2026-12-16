@@ -131,6 +131,17 @@ describe('Icon', () => {
 		expect(loaderStub).not.toHaveBeenCalled();
 	});
 
+	it('should draw an n8n icon on the first render after its icon set loaded once', async () => {
+		const first = render(Icon, { props: { icon: 'brand:home' }, ...renderOptions });
+		await waitFor(() =>
+			expect(first.container.querySelector('[data-brand-icon="home"]')).toBeTruthy(),
+		);
+
+		const second = render(Icon, { props: { icon: 'brand:home' }, ...renderOptions });
+
+		expect(second.container.querySelector('[data-brand-icon="home"]')).toBeTruthy();
+	});
+
 	it('should draw the fallback icon for an n8n icon name that does not exist', async () => {
 		const wrapper = render(Icon, {
 			props: { icon: 'brand:not-an-icon', fallbackIcon: 'bot' },

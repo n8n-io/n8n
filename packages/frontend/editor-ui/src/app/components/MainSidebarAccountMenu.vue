@@ -355,12 +355,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 						data-test-id="main-sidebar-account-trigger"
 					>
 						<span :class="$style.avatar">
-							<!-- Expanded: the avatar is the row's icon, so it takes the icon's 16px. -->
-							<N8nAvatar
-								:first-name="user?.firstName"
-								:last-name="user?.lastName"
-								:size="isCollapsed ? 'small' : 'xxsmall'"
-							/>
+							<!-- The avatar is the row's icon, so it takes the icon's 16px in both states. -->
+							<N8nAvatar :first-name="user?.firstName" :last-name="user?.lastName" size="xxsmall" />
 							<span
 								v-if="hasUnread"
 								:class="[$style.dot, $style.unreadDot]"
@@ -371,7 +367,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 							<span ref="nameEl" :class="$style.name" data-test-id="main-sidebar-account-name">{{
 								fullName
 							}}</span>
-							<N8nIcon icon="chevrons-up-down" size="large" :class="$style.chevron" />
+							<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
 						</template>
 					</button>
 				</template>
@@ -538,14 +534,16 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 .trigger {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--4xs);
+	// The icon column and the label start where they start in the rows above.
+	gap: var(--spacing--2xs);
 	width: 100%;
 	height: var(--spacing--xl);
-	padding: var(--spacing--4xs);
+	padding: var(--spacing--4xs) var(--spacing--xs) var(--spacing--4xs) var(--spacing--5xs);
 	border: 1px solid transparent;
 	border-radius: var(--radius);
 	background: none;
-	color: var(--color--text--shade-1);
+	// The label color of the sidebar rows. Hover darkens it, as it does there.
+	color: var(--n8n-menu-item--label-color, var(--text-color));
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
@@ -556,6 +554,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	&:hover,
 	&[data-state='open'] {
 		background-color: var(--color--background--light-1);
+		color: var(--color--text--shade-1);
 
 		.chevron {
 			color: var(--color--text--shade-1);
@@ -572,27 +571,18 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 		outline-offset: -1px;
 	}
 
+	// Collapsed, the trigger is a rail item: the same box, shape and hover fill as the icons above.
 	.collapsed & {
-		width: var(--height--sm);
-		height: var(--height--sm);
+		width: var(--spacing--xl);
+		height: var(--spacing--xl);
 		padding: 0;
 		gap: 0;
-		border-radius: var(--radius--full);
+		border-radius: var(--radius);
 		justify-content: center;
 
-		// The avatar fills the circle, so the states draw a ring around it instead of a fill.
-		&:hover {
-			background: none;
-			box-shadow:
-				0 0 0 2px var(--menu--color--background),
-				0 0 0 3px var(--border-color);
-		}
-
+		&:hover,
 		&[data-state='open'] {
-			background: none;
-			box-shadow:
-				0 0 0 2px var(--menu--color--background),
-				0 0 0 3px var(--focus--border-color);
+			background-color: var(--background--hover);
 		}
 	}
 }
@@ -603,14 +593,9 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	// The icon column of the rows above: a 24px box with the glyph centred in it.
-	width: var(--spacing--lg);
-	height: var(--spacing--lg);
-
-	.collapsed & {
-		width: var(--height--sm);
-		height: var(--height--sm);
-	}
+	// The icon column of the rows above: 16px, the size of their icons.
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
 }
 
 .dot {
@@ -622,16 +607,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 .unreadDot {
 	position: absolute;
-	// Clips the avatar's corner rather than the column's: the avatar sits 4px inside the box.
-	top: var(--spacing--5xs);
-	right: var(--spacing--5xs);
+	top: calc(-1 * var(--spacing--5xs));
+	right: calc(-1 * var(--spacing--5xs));
 	// The ring lifts the dot off the avatar, like a badge on an app icon.
 	box-shadow: 0 0 0 2px var(--menu--color--background);
-
-	.collapsed & {
-		top: 0;
-		right: 0;
-	}
 }
 
 .name {
@@ -645,7 +624,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 .chevron {
 	flex: none;
-	color: var(--color--text--tint-1);
+	color: var(--n8n-menu-item--icon-color, var(--icon-color--subtle));
 	transition: color var(--duration--snappy) var(--easing--ease-out);
 }
 

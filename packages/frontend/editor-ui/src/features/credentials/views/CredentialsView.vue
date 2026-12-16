@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import omit from 'lodash/omit';
+import ResourceScopeMenu from '@/app/components/forms/ResourceScopeMenu.vue';
+import {
+	parseResourceOwnership,
+	type ResourceOwnership,
+} from '@/app/components/forms/resourceOwnership';
 import CredentialCard from '../components/CredentialCard.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
@@ -25,7 +31,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { listenForModalChanges, useUIStore } from '@/app/stores/ui.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import { ProjectTypes, type Project } from '@/features/collaboration/projects/projects.types';
 import { isCredentialsResource } from '@/app/utils/typeGuards';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -104,6 +110,8 @@ type Filters = BaseFilters & {
 	setupNeeded?: boolean;
 	cannotBeUsed?: CredentialTypeUsabilityReason[];
 	externalSecretsStore?: string;
+	/** On Overview: All, Mine (my Personal project) or Shared with me. */
+	ownership?: ResourceOwnership;
 };
 const updateFilter = (state: Filters) => {
 	// `pickBy` drops the empty string of an empty selection.
@@ -116,8 +124,10 @@ const onSearchUpdated = (search: string) => {
 };
 
 const filters = ref<Filters>({
-	...route.query,
+	// Old links use `sharedWithMe=true`. It becomes `ownership` below.
+	...omit(route.query, 'sharedWithMe'),
 	setupNeeded: route.query.setupNeeded?.toString() === 'true',
+	ownership: parseResourceOwnership(route.query.ownership, route.query.sharedWithMe?.toString()),
 	cannotBeUsed: parseCredentialTypeUsabilityReasons(route.query.cannotBeUsed),
 	...(route.query.externalSecretsStore
 		? { externalSecretsStore: route.query.externalSecretsStore.toString() }
@@ -259,6 +269,10 @@ const onFilter = (resource: Resource, newFilters: BaseFilters, matches: boolean)
 		matches = matches && resource.homeProject?.id === filtersToApply.homeProject;
 	}
 
+	if (overview.isOverviewSubPage && filtersToApply.ownership === 'mine') {
+		matches = matches && resource.homeProject?.id === projectsStore.personalProject?.id;
+	}
+
 	if (filtersToApply.type && filtersToApply.type.length > 0) {
 		matches = matches && filtersToApply.type.includes(resource.type);
 	}
@@ -320,7 +334,9 @@ const initialize = async () => {
 		credentialsStore.fetchAllCredentials({
 			projectId: route?.params?.projectId as string | undefined,
 			includeScopes: true,
-			onlySharedWithMe: overview.isSharedSubPage,
+			onlySharedWithMe:
+				overview.isSharedSubPage ||
+				(overview.isOverviewSubPage && filters.value.ownership === 'sharedWithMe'),
 			// a credential shared with all users and projects belongs in every
 			// project list, the personal one included
 			includeGlobal: true,
@@ -385,6 +401,37 @@ watch(
 	},
 );
 
+// "Shared with me" is a backend filter too, so a change to or from it loads the list again.
+watch(
+	() => filters.value.ownership,
+	(newValue, oldValue) => {
+		if ((newValue === 'sharedWithMe') !== (oldValue === 'sharedWithMe')) void initialize();
+	},
+);
+
+// The scope menu sets the ownership and project filters together.
+const onScopeChange = (scope: { ownership: ResourceOwnership; homeProject: string }) => {
+	filters.value = { ...filters.value, ...scope };
+};
+
+// Home shows the scope menu when there is more than one scope to pick: the user has team
+// projects, or a link opened the shared items.
+const showScopeMenu = computed(
+	() =>
+		overview.isOverviewSubPage &&
+		(projectsStore.myProjects.some((project) => project.type === ProjectTypes.Team) ||
+			!!filters.value.ownership),
+);
+
+watch(
+	() => filters.value.homeProject,
+	(homeProject) => {
+		if (homeProject && filters.value.ownership) {
+			filters.value = { ...filters.value, ownership: '' };
+		}
+	},
+);
+
 onMounted(() => {
 	documentTitle.set(i18n.baseText('credentials.heading'));
 });
@@ -401,6 +448,7 @@ onMounted(() => {
 		:additional-filters-handler="onFilter"
 		:type-props="{ itemSize: 54 }"
 		:list-columns="listColumns"
+		:scope-keys="showScopeMenu ? ['ownership', 'homeProject'] : []"
 		:loading="loading"
 		:disabled="readOnlyEnv || !projectPermissions.credential.create"
 		@update:filters="updateFilter"
@@ -494,6 +542,14 @@ onMounted(() => {
 					<N8nOption :value="filters.externalSecretsStore" :label="filters.externalSecretsStore" />
 				</N8nSelect>
 			</div>
+		</template>
+		<template #scope>
+			<ResourceScopeMenu
+				v-if="showScopeMenu"
+				:ownership="filters.ownership ?? ''"
+				:home-project="filters.homeProject ?? ''"
+				@update="onScopeChange"
+			/>
 		</template>
 		<template #empty>
 			<EmptySharedSectionActionBox

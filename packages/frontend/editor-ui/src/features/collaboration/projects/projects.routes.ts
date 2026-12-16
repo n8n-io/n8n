@@ -209,30 +209,22 @@ export const projectsRoutes: RouteRecordRaw[] = [
 		meta: {
 			middleware: ['authenticated'],
 		},
-		redirect: '/shared/workflows',
+		// "Shared with you" is now the "Shared with me" ownership filter on Overview. Old links open that filter.
+		redirect: { name: VIEWS.WORKFLOWS, query: { ownership: 'sharedWithMe' } },
 		children: [
 			{
 				path: 'workflows',
 				name: VIEWS.SHARED_WORKFLOWS,
-				component: WorkflowsView,
-				meta: {
-					middleware: ['authenticated', 'custom'],
-					middlewareOptions: {
-						custom: (options) => checkProjectAvailability(options?.to),
-					},
-				},
+				redirect: { name: VIEWS.WORKFLOWS, query: { ownership: 'sharedWithMe' } },
 			},
 			{
 				path: 'credentials/:credentialId?',
-				props: true,
 				name: VIEWS.SHARED_CREDENTIALS,
-				component: CredentialsView,
-				meta: {
-					middleware: ['authenticated', 'custom'],
-					middlewareOptions: {
-						custom: (options) => checkProjectAvailability(options?.to),
-					},
-				},
+				redirect: (to) => ({
+					name: VIEWS.CREDENTIALS,
+					params: to.params,
+					query: { ...to.query, ownership: 'sharedWithMe' },
+				}),
 			},
 		],
 	},

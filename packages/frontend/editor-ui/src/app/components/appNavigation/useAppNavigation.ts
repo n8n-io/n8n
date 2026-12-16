@@ -5,7 +5,6 @@ import { isIconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useUsersStore } from '@n8n/stores/users.store';
 import { INBOX_VIEW, isInboxRoute } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -44,6 +43,7 @@ import {
 	AGENT_SESSIONS_LIST_VIEW,
 	AGENT_VIEW,
 	AGENTS_LIST_VIEW,
+	ASSISTANT_THREAD_PARAM,
 	PROJECT_AGENTS,
 } from '@/features/agents/constants';
 import {
@@ -197,6 +197,7 @@ const OVERVIEW_ROUTES = new Set<string>([
 	VIEWS.EXECUTIONS,
 	VIEWS.HOME_VARIABLES,
 	AGENTS_LIST_VIEW,
+	ASSISTANT_THREAD_PARAM,
 	DATA_TABLE_VIEW,
 ]);
 
@@ -252,14 +253,6 @@ export function useAppNavigation() {
 
 	const isInboxVisible = computed(() => settingsStore.settings.inbox?.enabled === true);
 
-	// As in the old sidebar: something can be shared only with another user, in a project or folder.
-	const usersStore = useUsersStore();
-	const isSharedVisible = computed(
-		() =>
-			(projectsStore.isTeamProjectFeatureEnabled || settingsStore.isFoldersFeatureEnabled) &&
-			usersStore.allUsers.filter((user) => !user.isPendingUser).length > 1,
-	);
-
 	const favoritesStore = useFavoritesStore();
 	const favoriteNavItems = useFavoriteNavItems();
 
@@ -269,6 +262,9 @@ export function useAppNavigation() {
 			.filter((project) => project.type === ProjectTypes.Team)
 			.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 	});
+
+	/** Without team projects, Home shows the same items as Personal, so the sidebar lists no projects. */
+	const isSolo = computed(() => teamProjects.value.length === 0);
 
 	// A starred project is pinned to the rail, in the order the user pinned it, so a new pin
 	// goes to the end. The server lists the newest favorite first.
@@ -294,7 +290,7 @@ export function useAppNavigation() {
 			items.push({
 				id: ASSISTANT_ITEM_ID,
 				label: i18n.baseText('appNavigation.chat'),
-				icon: { type: 'icon', value: 'n8n-assistant' },
+				icon: { type: 'icon', value: 'message-circle-plus' },
 				to: { name: INSTANCE_AI_VIEW },
 				group: 'main',
 				testId: 'app-nav-assistant',
@@ -584,6 +580,9 @@ export function useAppNavigation() {
 	const openThreadId = computed(() => {
 		if (routeName.value === INSTANCE_AI_THREAD_VIEW) return route.params.threadId;
 		if (routeName.value === AGENT_N8N_CHAT_VIEW) return route.params.agentThreadId;
+		// A thread that builds an agent opens in the agent builder, with the thread in the query.
+		const assistantThread = route.query[ASSISTANT_THREAD_PARAM];
+		if (typeof assistantThread === 'string') return assistantThread;
 		return undefined;
 	});
 
@@ -681,15 +680,7 @@ export function useAppNavigation() {
 		if (itemId === ASSISTANT_ITEM_ID) return assistantSections();
 		if (itemId === OVERVIEW_ITEM_ID) {
 			const pages = pageLinks('overview');
-			if (isSharedVisible.value) {
-				pages.push({
-					id: VIEWS.SHARED_WITH_ME,
-					label: i18n.baseText('projects.menu.shared'),
-					icon: 'share',
-					to: { name: VIEWS.SHARED_WITH_ME },
-					active: SHARED_ROUTES.has(routeName.value),
-				});
-			}
+			// "Shared with you" is the "Shared with me" filter on Overview, so it has no link here.
 			return [{ id: 'overview-pages', links: pages }, favoritesSection()];
 		}
 		// The Projects panel shows its own list instead of links.
@@ -774,6 +765,7 @@ export function useAppNavigation() {
 	return {
 		railItems,
 		activeItemId,
+		isSolo,
 		isFullViewPage,
 		sectionsFor,
 		railItemById,

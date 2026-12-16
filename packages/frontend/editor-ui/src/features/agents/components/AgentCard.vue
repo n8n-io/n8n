@@ -264,6 +264,7 @@ async function toggleMCPAccess(enabled: boolean) {
 	<N8nCard data-test-id="agent-card" @click="emit('select', agent.id)">
 		<ResourceListRow>
 			<template #name>
+				<N8nIcon size="large" :class="$style.typeIcon" icon="bot" data-test-id="agent-card-icon" />
 				<N8nText
 					tag="h2"
 					:bold="!isUntitled"
@@ -444,5 +445,10 @@ async function toggleMCPAccess(enabled: boolean) {
 // Controls in a cell must not open the agent.
 .cellContent {
 	display: contents;
+}
+
+.typeIcon {
+	flex-shrink: 0;
+	color: var(--icon-color);
 }
 </style>

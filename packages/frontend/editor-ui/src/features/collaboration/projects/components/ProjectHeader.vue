@@ -10,7 +10,10 @@ import { useProjectsStore } from '../projects.store';
 import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
 import { useAppNavigation } from '@/app/components/appNavigation/useAppNavigation';
-import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
+import {
+	ResourceListSearchTargetKey,
+	ResourceListToolbarTargetKey,
+} from '@/app/components/layouts/resourceListToolbar';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
 import { EnterpriseEditionFeature } from '@/app/constants';
@@ -56,6 +59,10 @@ const PromotionPreviewBadges = defineAsyncComponent(loadPromotionPreviewBadges);
 
 // A list page puts its search, sort and filters at the end of the tab row
 const setListToolbarTarget = inject(ResourceListToolbarTargetKey, undefined);
+const setListSearchTarget = inject(ResourceListSearchTargetKey, undefined);
+const onListSearchTargetRef = (element: unknown) => {
+	setListSearchTarget?.(element instanceof HTMLElement ? element : null);
+};
 const onListToolbarTargetRef = (element: unknown) => {
 	setListToolbarTarget?.(element instanceof HTMLElement ? element : null);
 };
@@ -192,42 +199,23 @@ const pageType = computed(() => {
 	}
 });
 
-// While the navigation panel is collapsed, the title shows the path to the page, such as
-// "Monetization > Credentials", so the user still sees which page is open. The path only
-// tells where the page is: the rail and the floating panel do the navigation.
+// The current page, for a view that continues the title path, such as a list in a folder.
 const navigation = useAppNavigation();
 const currentPage = computed(() => navigation.currentLocation.value?.page);
 
-// The navigation panel lists the pages of Overview and of the user's projects. The shared
-// pages, and a project that the panel does not list, such as another user's personal
-// project that an admin opens, keep the tabs, so their pages stay reachable.
+// The sidebar lists only the projects. The pages of Overview, of a project and of the shared
+// items show as tabs under the title.
 const showTabs = computed(
 	() =>
 		pageType.value === 'shared' ||
-		(pageType.value === 'project' && !!projectsStore.currentProject && !currentPage.value),
-);
-const showPagePath = computed(
-	() =>
-		(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value && currentPage.value !== undefined,
+		pageType.value === 'overview' ||
+		(pageType.value === 'project' && !!projectsStore.currentProject),
 );
 const slots = useSlots();
-// The navigation lists no page for a project that the user is not a member of, such as
-// another user's personal project. A view that continues the path still shows it.
-// `slots` is not reactive in production builds, so these are functions that each render
-// calls again, not computed values that would keep the first answer.
-const showPagePathWithoutPage = () =>
-	currentPage.value === undefined &&
-	pageType.value !== 'shared' &&
-	!!projectName.value &&
-	!!slots.page;
-const isPagePathShown = () =>
-	(showPagePath.value && !!projectName.value && !!currentPage.value) || showPagePathWithoutPage();
-// While the panel is open, its header names the project, so the title names the page.
-const pageTitle = computed(() =>
-	!(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value
-		? currentPage.value?.label
-		: undefined,
-);
+// A view can continue the path after the project name, such as a list that shows the open
+// folder. `slots` is not reactive in production builds, so this is a function that each
+// render calls again, not a computed value that would keep the first answer.
+const isPagePathShown = () => pageType.value !== 'shared' && !!projectName.value && !!slots.page;
 
 type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
 
@@ -256,7 +244,8 @@ const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	const activeModules = Object.keys(moduleTabs).filter(
 		(module) =>
 			settingsStore.isModuleActive(module) &&
-			(module !== 'agents' || settingsStore.isAgentsEnabled),
+			// Agents are listed in the Automations tab with workflows, so the module has no tab of its own.
+			module !== 'agents',
 	);
 	const tabs = activeModules.flatMap((module) => moduleTabs[module]);
 	return personalSelfHealingTab.value ? [...tabs, personalSelfHealingTab.value] : tabs;
@@ -482,7 +471,7 @@ const menu = computed(() => {
 
 const showProjectIcon = computed(() => {
 	return (
-		!pageTitle.value &&
+		!isPagePathShown() &&
 		!projectPages.isOverviewSubPage &&
 		!projectPages.isSharedSubPage &&
 		!isPersonalProject.value
@@ -633,7 +622,7 @@ const onSelect = (action: string, source: CreateSource) => {
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
 						<nav
-							v-if="(showPagePath && projectName && currentPage) || showPagePathWithoutPage()"
+							v-if="isPagePathShown()"
 							:class="$style.pagePath"
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
@@ -660,19 +649,6 @@ const onSelect = (action: string, source: CreateSource) => {
 								>
 							</slot>
 						</nav>
-						<template v-else-if="pageTitle && currentPage">
-							<slot name="page" :page="currentPage">
-								<N8nText
-									:class="$style.projectName"
-									:title="pageTitle"
-									bold
-									tag="h2"
-									step="xl"
-									data-test-id="project-page-name"
-									>{{ pageTitle }}</N8nText
-								>
-							</slot>
-						</template>
 						<N8nText
 							v-else-if="projectName"
 							:class="$style.projectName"
@@ -684,12 +660,12 @@ const onSelect = (action: string, source: CreateSource) => {
 							>{{ projectName }}</N8nText
 						>
 						<N8nPreviewBadge
-							v-if="(pageTitle || isPagePathShown()) && currentPage?.pagePreview"
+							v-if="isPagePathShown() && currentPage?.pagePreview"
 							data-test-id="project-page-preview"
 						/>
 						<!-- The star belongs to the project, so it shows only next to the project name. -->
 						<N8nIconButton
-							v-if="isTeamProject && !pageTitle && !isPagePathShown()"
+							v-if="isTeamProject && !isPagePathShown()"
 							:class="[$style.favoriteBtn, isProjectFavorited && $style.favoriteBtnActive]"
 							:icon="favoriteIcon"
 							:aria-label="i18n.baseText(isProjectFavorited ? 'favorites.remove' : 'favorites.add')"
@@ -698,9 +674,37 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-favorite-btn"
 							@click.stop="onToggleProjectFavorite"
 						/>
+						<N8nTooltip
+							v-if="showSettings && !isPagePathShown()"
+							:content="i18n.baseText('projects.settings')"
+							placement="bottom"
+						>
+							<N8nIconButton
+								:class="[
+									$style.settingsBtn,
+									route.name === VIEWS.PROJECT_SETTINGS && $style.settingsBtnActive,
+								]"
+								icon="settings"
+								:aria-label="i18n.baseText('projects.settings')"
+								variant="ghost"
+								size="medium"
+								data-test-id="project-settings-btn"
+								@click="
+									router.push({
+										name: VIEWS.PROJECT_SETTINGS,
+										params: { projectId: route.params.projectId },
+									})
+								"
+							/>
+						</N8nTooltip>
+						<!-- More actions for the open page, such as the project menu, next to its name. -->
+						<slot name="actions"></slot>
 						<PromotionPreviewBadges :class="$style.promotionBadges" />
 					</div>
-					<div v-if="projectDescription && !pageTitle" :class="$style.projectDescriptionWrapper">
+					<div
+						v-if="projectDescription && !isPagePathShown()"
+						:class="$style.projectDescriptionWrapper"
+					>
 						<N8nText
 							:class="$style.descriptionText"
 							color="text-light"
@@ -715,13 +719,13 @@ const onSelect = (action: string, source: CreateSource) => {
 				</div>
 			</div>
 			<div v-if="route.name !== VIEWS.PROJECT_SETTINGS" :class="[$style.headerActions]">
-				<!-- The list search, sort and filter sit before the main button on every page. They
-				stay outside the read-only tooltip, because they work in a read-only environment. -->
+				<!-- The list search sits next to the main button. It works in a read-only environment,
+				so it stays outside the read-only tooltip. -->
 				<div
-					v-if="setListToolbarTarget"
-					:ref="onListToolbarTargetRef"
-					:class="$style.listToolbar"
-					data-test-id="project-header-list-toolbar"
+					v-if="setListSearchTarget"
+					:ref="onListSearchTargetRef"
+					:class="$style.listSearch"
+					data-test-id="project-header-list-search"
 				/>
 				<N8nTooltip
 					:disabled="!sourceControlStore.preferences.branchReadOnly"
@@ -729,8 +733,6 @@ const onSelect = (action: string, source: CreateSource) => {
 				>
 					<div :class="$style.headerActionGroup">
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
-						<!-- Secondary actions sit before the main button, so it stays at the end of the row. -->
-						<slot name="actions"></slot>
 						<ProjectCreateResource
 							v-if="!props.hideCreateButton"
 							data-test-id="add-resource-buttons"
@@ -751,16 +753,29 @@ const onSelect = (action: string, source: CreateSource) => {
 				</N8nTooltip>
 			</div>
 		</div>
-		<slot></slot>
-		<div v-if="showTabs" :class="$style.actions">
+		<!-- The pages on the left, and the list search, sort and filter on the right. The list
+		controls work in a read-only environment, so they stay outside the read-only tooltip. -->
+		<div
+			v-if="showTabs || setListToolbarTarget"
+			:class="[$style.actions, { [$style.actionsWithoutTabs]: !showTabs }]"
+		>
 			<ProjectTabs
+				v-if="showTabs"
 				:class="$style.tabs"
+				variant="filled"
 				:page-type="pageType"
 				:show-executions="!projectPages.isSharedSubPage"
-				:show-settings="showSettings"
 				:additional-tabs="customProjectTabs"
 			/>
+			<div
+				v-if="setListToolbarTarget && route.name !== VIEWS.PROJECT_SETTINGS"
+				:ref="onListToolbarTargetRef"
+				:class="$style.listToolbar"
+				data-test-id="project-header-list-toolbar"
+			/>
 		</div>
+		<!-- Content under the tabs, such as the insights summary of the page -->
+		<slot></slot>
 	</div>
 </template>
 
@@ -802,11 +817,18 @@ const onSelect = (action: string, source: CreateSource) => {
 
 .actions {
 	display: flex;
-	align-items: flex-end;
+	align-items: center;
+	justify-content: space-between;
 	gap: var(--spacing--sm);
-	margin: var(--spacing--2xs) 0 var(--spacing--xs);
-	// A hairline under the whole tab row; the active tab underline paints over it.
-	box-shadow: inset 0 calc(-1 * var(--border-width, 1px)) 0 var(--border-color);
+	margin: var(--spacing--xs) 0 var(--spacing--xs);
+	// A hairline under the whole row separates the header from the list.
+	padding-bottom: var(--spacing--xs);
+	border-bottom: var(--border-width, 1px) solid var(--border-color--subtle);
+}
+
+// Without tabs, the list controls still sit on the right.
+.actionsWithoutTabs {
+	justify-content: flex-end;
 }
 
 .tabs {
@@ -824,10 +846,21 @@ const onSelect = (action: string, source: CreateSource) => {
 	gap: var(--project-header--control-gap);
 }
 
-.listToolbar {
+.listSearch {
 	display: flex;
 	align-items: center;
-	--resource-list-toolbar--gap: var(--project-header--control-gap);
+
+	&:empty {
+		display: none;
+	}
+}
+
+.listToolbar {
+	--resource-list-toolbar--gap: var(--spacing--2xs);
+
+	display: flex;
+	align-items: center;
+	flex: none;
 
 	&:empty {
 		display: none;
@@ -906,6 +939,15 @@ const onSelect = (action: string, source: CreateSource) => {
 
 .projectDetails:hover .favoriteBtn {
 	opacity: 1;
+}
+
+.settingsBtn {
+	flex-shrink: 0;
+	color: var(--color--text--tint-1);
+
+	&.settingsBtnActive {
+		color: var(--color--text--shade-1);
+	}
 }
 
 @include breakpoints.breakpoint('xs-only') {
