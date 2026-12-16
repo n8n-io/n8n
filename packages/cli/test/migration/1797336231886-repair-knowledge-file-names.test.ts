@@ -33,82 +33,100 @@ describe('RepairKnowledgeFileNames migration', () => {
 		}
 	}
 
-	async function seedOwners(): Promise<void> {
+	async function insertRow(table: string, row: Record<string, unknown>): Promise<void> {
 		await withContext(async ({ escape, runQuery }) => {
-			const now = new Date();
+			const columns = Object.keys(row);
 			await runQuery(
-				`INSERT INTO ${escape.tableName('project')} ("id", "name", "type", "customTelemetryTags", "createdAt", "updatedAt") VALUES (:id, :name, :type, :tags, :now, :now)`,
-				{ id: PROJECT_ID, name: 'Test Project', type: 'team', tags: '[]', now },
+				`INSERT INTO ${escape.tableName(table)} (${columns.map(escape.columnName).join(', ')}) VALUES (${columns.map((column) => `:${column}`).join(', ')})`,
+				row,
 			);
-			await runQuery(
-				`INSERT INTO ${escape.tableName('knowledge_collection')} ("id", "name", "slug", "kind", "projectId", "createdAt", "updatedAt") VALUES (:id, :name, :slug, :kind, :projectId, :now, :now)`,
-				{
-					id: COLLECTION_ID,
-					name: 'Policies',
-					slug: 'policies',
-					kind: 'shared',
-					projectId: PROJECT_ID,
-					now,
-				},
-			);
-			// Each agent has its own identity user.
-			await runQuery(`INSERT INTO ${escape.tableName('user')} ("id") VALUES (:id)`, {
-				id: IDENTITY_ID,
-			});
-			await runQuery(
-				`INSERT INTO ${escape.tableName('agents')} ("id", "name", "projectId", "identityId", "integrations", "tools", "skills") VALUES (:id, 'Test Agent', :projectId, :identityId, '[]', '{}', '{}')`,
-				{ id: AGENT_ID, projectId: PROJECT_ID, identityId: IDENTITY_ID },
-			);
+		});
+	}
+
+	async function seedOwners(): Promise<void> {
+		const now = new Date();
+		await insertRow('project', {
+			id: PROJECT_ID,
+			name: 'Test Project',
+			type: 'team',
+			customTelemetryTags: '[]',
+			createdAt: now,
+			updatedAt: now,
+		});
+		await insertRow('knowledge_collection', {
+			id: COLLECTION_ID,
+			name: 'Policies',
+			slug: 'policies',
+			kind: 'shared',
+			projectId: PROJECT_ID,
+			createdAt: now,
+			updatedAt: now,
+		});
+		// Each agent has its own identity user.
+		await insertRow('user', { id: IDENTITY_ID });
+		await insertRow('agents', {
+			id: AGENT_ID,
+			name: 'Test Agent',
+			projectId: PROJECT_ID,
+			identityId: IDENTITY_ID,
+			integrations: '[]',
+			tools: '{}',
+			skills: '{}',
 		});
 	}
 
 	async function insertCollectionFile(name: string): Promise<string> {
 		const id = generateNanoId();
-		await withContext(async ({ escape, runQuery }) => {
-			const now = new Date();
-			await runQuery(
-				`INSERT INTO ${escape.tableName('knowledge_file')} ("id", "knowledgeCollectionId", "name", "storedAt", "storageKey", "mimeType", "fileSizeBytes", "createdAt", "updatedAt") VALUES (:id, :collectionId, :name, 'db', :storageKey, 'text/markdown', 5, :now, :now)`,
-				{ id, collectionId: COLLECTION_ID, name, storageKey: randomUUID(), now },
-			);
+		const now = new Date();
+		await insertRow('knowledge_file', {
+			id,
+			knowledgeCollectionId: COLLECTION_ID,
+			name,
+			storedAt: 'db',
+			storageKey: randomUUID(),
+			mimeType: 'text/markdown',
+			fileSizeBytes: 5,
+			createdAt: now,
+			updatedAt: now,
 		});
 		return id;
 	}
 
 	async function insertAgentFile(fileName: string): Promise<string> {
 		const id = generateNanoId();
-		await withContext(async ({ escape, runQuery }) => {
-			const now = new Date();
-			await runQuery(
-				`INSERT INTO ${escape.tableName('agent_files')} ("id", "agentId", "storedAt", "storageKey", "fileName", "mimeType", "fileSizeBytes", "createdAt", "updatedAt") VALUES (:id, :agentId, 'db', :storageKey, :fileName, 'text/markdown', 5, :now, :now)`,
-				{ id, agentId: AGENT_ID, fileName, storageKey: randomUUID(), now },
-			);
+		const now = new Date();
+		await insertRow('agent_files', {
+			id,
+			agentId: AGENT_ID,
+			storedAt: 'db',
+			storageKey: randomUUID(),
+			fileName,
+			mimeType: 'text/markdown',
+			fileSizeBytes: 5,
+			createdAt: now,
+			updatedAt: now,
 		});
 		return id;
 	}
 
-	async function collectionFileNames(): Promise<Record<string, string>> {
+	async function fileNames(table: string, nameColumn: string): Promise<Record<string, string>> {
 		return await withContext(async ({ escape, runQuery }) => {
 			const rows = await runQuery<Row[]>(
-				`SELECT "id" AS id, "name" AS name FROM ${escape.tableName('knowledge_file')}`,
+				`SELECT ${escape.columnName('id')} AS id, ${escape.columnName(nameColumn)} AS name FROM ${escape.tableName(table)}`,
 			);
 			return Object.fromEntries(rows.map((row) => [row.id, row.name]));
 		});
 	}
 
-	async function agentFileNames(): Promise<Record<string, string>> {
-		return await withContext(async ({ escape, runQuery }) => {
-			const rows = await runQuery<Row[]>(
-				`SELECT "id" AS id, "fileName" AS name FROM ${escape.tableName('agent_files')}`,
-			);
-			return Object.fromEntries(rows.map((row) => [row.id, row.name]));
-		});
-	}
+	const collectionFileNames = async () => await fileNames('knowledge_file', 'name');
+	const agentFileNames = async () => await fileNames('agent_files', 'fileName');
 
 	async function forgetMigrationRun(): Promise<void> {
 		await withContext(async ({ escape, runQuery }) => {
-			await runQuery(`DELETE FROM ${escape.tableName('migrations')} WHERE "name" = :name`, {
-				name: MIGRATION_NAME,
-			});
+			await runQuery(
+				`DELETE FROM ${escape.tableName('migrations')} WHERE ${escape.columnName('name')} = :name`,
+				{ name: MIGRATION_NAME },
+			);
 		});
 	}
 
