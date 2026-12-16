@@ -75,4 +75,49 @@ describe('V1Runner', () => {
 
 		expect(outcome?.nodes.Call[0].outputs).toEqual([[{ fromSubWorkflow: 'ada' }]]);
 	});
+
+	function withChild(name: string) {
+		const parent = handWrittenCases['sub-workflow'].ir;
+		const child = handWrittenCases[name].ir;
+		return toParityCase({
+			...parent,
+			triggerItems: child.triggerItems,
+			subWorkflows: {
+				'sub-1': {
+					...child,
+					triggers: [{ ...child.triggers[0], catalogId: 'trigger.executeWorkflow' }],
+				},
+			},
+		});
+	}
+
+	it('traces all split items back to the same parent input', async () => {
+		const parityCase = withChild('split out into a set');
+		const outcome = normalize(await runner.run(parityCase), parityCase);
+
+		expect(outcome?.nodes.Call[0].pairedItem).toEqual([[{ item: 0 }, { item: 0 }, { item: 0 }]]);
+	});
+
+	it('reports a child Code error without a node as an operational error', async () => {
+		const parityCase = withChild('code node, each item');
+		const code = parityCase.subWorkflows['sub-1'].nodes.find((node) => node.name === 'Code');
+		if (!code) throw new Error('Missing Code node');
+		code.parameters.jsCode = 'throw new Error("child failed");';
+		const raw = await runner.run(parityCase);
+
+		expect(normalize(raw, parityCase)?.error).toEqual({ node: 'Call', class: 'OperationalError' });
+	});
+
+	it('keeps the child node and execution details on a node error', async () => {
+		const parityCase = withChild('reference to a node that does not exist');
+		const raw = await runner.run(parityCase);
+
+		expect(normalize(raw, parityCase)?.error).toEqual({
+			node: 'Call',
+			class: 'NodeOperationError',
+		});
+		expect(raw).toMatchObject({
+			error: { node: { name: 'A' }, workflowId: 'sub-1', executionId: expect.any(String) },
+		});
+	});
 });

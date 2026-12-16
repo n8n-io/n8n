@@ -1,12 +1,22 @@
+import { OperationalError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import { ExecutionLifecycleHooks, WorkflowExecute } from 'n8n-core';
 import type {
 	ExecuteWorkflowData,
 	IDataObject,
 	INodeExecutionData,
+	IRunExecutionData,
 	IWorkflowBase,
+	JsonObject,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
-import { createRunExecutionData, isTriggerNodeType, jsonParse, Workflow } from 'n8n-workflow';
+import {
+	createRunExecutionData,
+	isTriggerNodeType,
+	jsonParse,
+	NodeOperationError,
+	Workflow,
+} from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
 import type { IrItem, ParityCase } from '../grammar/ir';
@@ -14,6 +24,33 @@ import { parityAdditionalData } from './additional-data';
 import { parityNodeTypes } from './node-registry';
 import type { EngineRunner, RawOutcome } from './runner';
 import { CASE_TIMEOUT_MS, TimeoutError, withTimeout } from './runner';
+
+// Match the CLI's buildSubWorkflowError without loading the control plane.
+function subWorkflowError(error: unknown, workflow: Workflow, executionId: string): Error {
+	if (!isRecord(error) || typeof error.message !== 'string') return new Error('An error occurred');
+
+	const { node, level, message, stack } = error;
+	const source: Record<string, unknown> = {
+		...error,
+		message,
+		stack,
+		executionId,
+		workflowId: workflow.id,
+	};
+	const childNode = isRecord(node) && typeof node.name === 'string' && workflow.getNode(node.name);
+	let wrapped: Error;
+	if (childNode) {
+		wrapped = new NodeOperationError(childNode, source as JsonObject, source);
+	} else if (level === 'warning' || level === 'info') {
+		wrapped = new OperationalError(message, { level });
+	} else {
+		wrapped = new Error(message);
+	}
+	for (const field of ['description', 'stack', 'executionId', 'workflowId', 'violations']) {
+		if (source[field]) Object.assign(wrapped, { [field]: source[field] });
+	}
+	return wrapped;
+}
 
 /**
  * The trigger items, each paired with the trigger input of the same index.
@@ -76,7 +113,7 @@ export class V1Runner implements EngineRunner {
 		items: INodeExecutionData[],
 		mode: WorkflowExecuteMode,
 		progress: string[],
-	): { workflowExecute: WorkflowExecute; workflow: Workflow } {
+	): { workflowExecute: WorkflowExecute; workflow: Workflow; executionId: string } {
 		const workflow = new Workflow({
 			id: workflowData.id,
 			name: workflowData.name,
@@ -95,14 +132,17 @@ export class V1Runner implements EngineRunner {
 		hooks.addHandler('nodeExecuteAfter', (nodeName) => {
 			progress.push(nodeName);
 		});
+		const childRuns = new Map<string, IRunExecutionData>();
 		const additionalData = parityAdditionalData(executionId, {
 			hooks,
+			getRunExecutionData: async (id) => childRuns.get(id),
 			executeWorkflow: async (workflowInfo, _parentData, options) =>
 				await this.executeSubWorkflow(
 					parityCase,
 					workflowInfo.id,
 					options.inputData ?? [],
 					progress,
+					childRuns,
 				),
 		});
 
@@ -112,7 +152,7 @@ export class V1Runner implements EngineRunner {
 			},
 		});
 		const workflowExecute = new WorkflowExecute(additionalData, mode, runExecutionData);
-		return { workflowExecute, workflow };
+		return { workflowExecute, workflow, executionId };
 	}
 
 	/**
@@ -126,13 +166,14 @@ export class V1Runner implements EngineRunner {
 		workflowId: string | undefined,
 		items: INodeExecutionData[],
 		progress: string[],
+		childRuns: Map<string, IRunExecutionData>,
 	): Promise<ExecuteWorkflowData> {
 		const subWorkflow = workflowId === undefined ? undefined : parityCase.subWorkflows[workflowId];
 		if (!subWorkflow) throw new Error(`The case has no sub-workflow "${String(workflowId)}"`);
 		const trigger = subWorkflow.nodes.find((node) => isTriggerNodeType(node.type));
 		if (!trigger) throw new Error(`The sub-workflow "${String(workflowId)}" has no trigger`);
 
-		const { workflowExecute, workflow } = this.prepare(
+		const { workflowExecute, workflow, executionId } = this.prepare(
 			parityCase,
 			subWorkflow,
 			trigger.name,
@@ -140,10 +181,13 @@ export class V1Runner implements EngineRunner {
 			'integrated',
 			progress,
 		);
-		const run = await workflowExecute.processRunExecutionData(workflow);
+		const run = await workflowExecute.processRunExecutionData(workflow).catch((error: unknown) => {
+			throw subWorkflowError(error, workflow, executionId);
+		});
 		const { error, lastNodeExecuted, runData } = run.data.resultData;
-		if (error) throw error;
+		if (error) throw subWorkflowError(error, workflow, executionId);
 		const lastRun = lastNodeExecuted === undefined ? undefined : runData[lastNodeExecuted]?.at(-1);
-		return { executionId: uuid(), data: lastRun?.data?.main ?? [null] };
+		childRuns.set(executionId, run.data);
+		return { executionId, data: lastRun?.data?.main ?? [null] };
 	}
 }
