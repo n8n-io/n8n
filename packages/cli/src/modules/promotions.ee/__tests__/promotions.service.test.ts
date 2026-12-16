@@ -163,6 +163,9 @@ const branchWorkflowFile = (id: string, name: string) =>
 		isArchived: false,
 	});
 
+/** The exporter writes this file next to every `workflow.json`. */
+const branchMetadataFile = JSON.stringify({ versionId: 'v1', publishedVersionId: null });
+
 describe('PromotionsService', () => {
 	const resolver = mock<PromotionEnvironmentResolver>();
 	const providersService = mock<PromotionProvidersService>();
@@ -1972,6 +1975,7 @@ describe('PromotionsService', () => {
 				'projects/alpha/project.json': JSON.stringify(alpha),
 				'projects/beta/project.json': JSON.stringify(beta),
 				'projects/beta/workflows/w1/workflow.json': branchWorkflowFile('w1', 'W1'),
+				'projects/beta/workflows/w1/workflow-metadata.json': branchMetadataFile,
 			});
 
 			ownedByP1('w1');
@@ -2054,6 +2058,7 @@ describe('PromotionsService', () => {
 				'projects/alpha/project.json': JSON.stringify(alpha),
 				'projects/beta/project.json': JSON.stringify(beta),
 				'projects/beta/workflows/w-other/workflow.json': branchWorkflowFile('w-other', 'WOther'),
+				'projects/beta/workflows/w-other/workflow-metadata.json': branchMetadataFile,
 			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 				new Map([['w-other', mock<Project>({ id: 'p2', name: 'Beta' })]]),

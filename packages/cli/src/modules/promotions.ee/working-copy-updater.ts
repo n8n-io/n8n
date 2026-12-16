@@ -8,7 +8,8 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod/v3';
 
-import { BadRequestError, InternalServerError } from '@n8n/errors';
+import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
+import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
 import { entityIdOfSegment, PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
@@ -344,6 +345,7 @@ export class WorkingCopyUpdater {
 	): Promise<ScannedBranch> {
 		try {
 			const branch = await this.scanBranch(exportFolder);
+			await this.assertMetadataOfOtherProjects(exportFolder, branch.state, selection.projectId);
 			this.assertDeletionsOnBranch(branch.state, selection);
 			this.assertNoCrossProjectMoves(branch.state, selection);
 			return branch;
@@ -353,6 +355,34 @@ export class WorkingCopyUpdater {
 			throw new InternalServerError(
 				'Failed to apply the selection to the branch. Check the server logs for details.',
 			);
+		}
+	}
+
+	/**
+	 * The derive of the pushed slice checks the metadata file of each workflow of the project,
+	 * after the write. Apply reads the file of every workflow. A damaged file of another project
+	 * would pass this push and fail the next Apply, so check those files before the write.
+	 */
+	private async assertMetadataOfOtherProjects(
+		exportFolder: string,
+		branch: BranchLayout,
+		projectId: string,
+	): Promise<void> {
+		const projectTarget = branch.projects?.find((p) => p.id === projectId)?.target;
+		const others = (branch.workflows ?? []).filter(
+			({ target }) => !projectTarget || !isUnder(target, projectTarget),
+		);
+		if (others.length === 0) return;
+
+		const base = await this.resolveContained(exportFolder, '.');
+		const source = { readFile: async (file: string) => await fs.readFile(path.join(base, file)) };
+		for (const { target } of others) {
+			try {
+				await readWorkflowMetadataFile(source, target);
+			} catch (error) {
+				if (error instanceof UserError) throw new BadRequestError(error.message);
+				throw error;
+			}
 		}
 	}
 

@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mockLogger } from '@n8n/backend-test-utils';
+import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -81,6 +82,8 @@ const workflowFile = (id: string, extra: Record<string, unknown> = {}) =>
 		isArchived: false,
 		...extra,
 	});
+// The exporter writes this file next to every `workflow.json`.
+const metadataFile = JSON.stringify({ versionId: 'v1', publishedVersionId: null });
 const credentialFile = (id: string) => JSON.stringify({ id, name: id });
 const dataTableFile = (id: string) => JSON.stringify({ id, name: id });
 const tagFile = (id: string) => JSON.stringify({ id, name: id });
@@ -435,6 +438,7 @@ describe('WorkingCopyUpdater', () => {
 				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
 				'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
 				'projects/beta/workflows/w-other/workflow.json': workflowFile('w-other'),
+				'projects/beta/workflows/w-other/workflow-metadata.json': metadataFile,
 			});
 			const staging = makeManifest({ projects: [alpha] });
 			await writeTree(stagingFolder, { 'manifest.json': manifestFile(staging) });
@@ -486,6 +490,7 @@ describe('WorkingCopyUpdater', () => {
 				'projects/alpha/project.json': projectFile,
 				'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
 				'projects/beta/workflows/w-moved/workflow.json': workflowFile('w-moved'),
+				'projects/beta/workflows/w-moved/workflow-metadata.json': metadataFile,
 			});
 			const staging = makeManifest({
 				projects: [alpha],
@@ -503,6 +508,81 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/beta/workflows/w-moved/workflow.json')).toBe(
 				workflowFile('w-moved'),
 			);
+		});
+
+		describe('the metadata file of a workflow in another project', () => {
+			const beta = { id: 'p2', name: 'Beta', target: 'projects/beta' };
+			const betaWorkflow = 'projects/beta/workflows/w-beta';
+			const staging = makeManifest({ projects: [alpha], workflows: [wf('w1')] });
+
+			const writeBranch = async (files: Record<string, string>) => {
+				await writeTree(exportFolder, {
+					'manifest.json': manifestFile(
+						makeManifest({
+							projects: [alpha, beta],
+							workflows: [
+								wf('w1'),
+								{ id: 'w-beta', name: 'WBeta', target: betaWorkflow, isArchived: false },
+							],
+						}),
+					),
+					'projects/alpha/project.json': projectFile,
+					'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
+					'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
+					[`${betaWorkflow}/workflow.json`]: workflowFile('w-beta'),
+					...files,
+				});
+				await writeTree(stagingFolder, {
+					'manifest.json': manifestFile(staging),
+					'projects/alpha/workflows/w1/workflow.json': workflowFile('w1', { v: 2 }),
+				});
+			};
+
+			it.each([
+				[
+					'is missing',
+					undefined,
+					`metadata file is missing at ${betaWorkflow}/workflow-metadata.json`,
+				],
+				[
+					'is not valid JSON',
+					'not json',
+					`metadata file at ${betaWorkflow}/workflow-metadata.json is not valid JSON`,
+				],
+				[
+					'fails the schema',
+					JSON.stringify({ versionId: 1 }),
+					`metadata file at ${betaWorkflow}/workflow-metadata.json failed schema validation`,
+				],
+			])('refuses the push when the file %s', async (_case, content, message) => {
+				await writeBranch(
+					content === undefined ? {} : { [`${betaWorkflow}/workflow-metadata.json`]: content },
+				);
+
+				const error: unknown = await overlaySelection(
+					staging,
+					selection({ workflowIds: ['w1'] }),
+				).catch((caught: unknown) => caught);
+
+				expect(error).toBeInstanceOf(BadRequestError);
+				expect(error).toMatchObject({ message: expect.stringContaining(message) });
+				expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+					workflowFile('w1'),
+				);
+			});
+
+			it('leaves the files of the pushed project to the check after the write', async () => {
+				await writeBranch({
+					[`${betaWorkflow}/workflow-metadata.json`]: metadataFile,
+					'projects/alpha/workflows/w1/workflow-metadata.json': 'not json',
+				});
+
+				await overlaySelection(staging, selection({ workflowIds: ['w1'] }));
+
+				expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+					workflowFile('w1', { v: 2 }),
+				);
+			});
 		});
 
 		it('keeps Agent folders, skills, and metadata when the project is renamed', async () => {
@@ -796,6 +876,7 @@ describe('WorkingCopyUpdater', () => {
 							'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
 							'projects/beta/folders/f1/folder.json': folderFile('f1', 'F1'),
 							'projects/beta/folders/f1/workflows/w-beta/workflow.json': workflowFile('w-beta'),
+							'projects/beta/folders/f1/workflows/w-beta/workflow-metadata.json': metadataFile,
 						},
 					},
 					{
@@ -830,6 +911,7 @@ describe('WorkingCopyUpdater', () => {
 						files: {
 							'project.json': projectFile,
 							'workflows/w1/workflow.json': workflowFile('w1'),
+							'workflows/w1/workflow-metadata.json': metadataFile,
 						},
 					},
 					{
