@@ -102,6 +102,38 @@ describe('getTurnLayout', () => {
 		]);
 	});
 
+	it('keeps the text before an interactive call beside its card', () => {
+		const layout = getTurnLayout(
+			[
+				{
+					id: 'a1',
+					role: 'assistant',
+					content: 'Which channel?Waiting.',
+					toolCalls: [
+						{ tool: 'search', toolCallId: 'tc1', state: 'done' },
+						{ tool: 'ask', toolCallId: 'tc2', state: 'done' },
+					],
+					renderParts: [
+						{ type: 'tool-call', toolCallId: 'tc1' },
+						{ type: 'text', text: 'Which channel?' },
+						{ type: 'tool-call', toolCallId: 'tc2' },
+						{ type: 'text', text: 'Waiting.' },
+					],
+				},
+			],
+			undefined,
+			new Set(['tc2']),
+		);
+
+		expect(partNames(layout.trace)).toEqual(['tool:tc1', 'tool:tc2']);
+		expect(
+			layout.response.map(({ text, beforeToolCallId }) => ({ text, beforeToolCallId })),
+		).toEqual([
+			{ text: 'Which channel?', beforeToolCallId: 'tc2' },
+			{ text: 'Waiting.', beforeToolCallId: undefined },
+		]);
+	});
+
 	it('reads the order across the steps of a run', () => {
 		const layout = getTurnLayout([
 			{
