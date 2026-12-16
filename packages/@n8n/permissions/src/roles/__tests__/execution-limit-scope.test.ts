@@ -6,6 +6,10 @@ import {
 	getApiKeyScopesForRole,
 	getOwnerOnlyApiKeyScopes,
 } from '@/public-api-permissions.ee';
+import {
+	CUSTOM_ROLE_SCOPE_WHITELIST,
+	GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS,
+} from '@/roles/custom-role-scopes.ee';
 import { scopeInformation } from '@/scope-information';
 import {
 	GLOBAL_ADMIN_SCOPES,
@@ -114,6 +118,21 @@ describe('execution limit scope metadata', () => {
 				displayName: expect.any(String),
 				description: expect.any(String),
 			});
+		}
+	});
+});
+
+describe('execution limit custom instance roles', () => {
+	it('offers a Limits manage option under settings, and Manage includes it', () => {
+		const { settings } = GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS;
+		expect(settings['Limits manage']).toEqual(EXECUTION_LIMIT_SCOPES);
+		expect(settings.Manage).toEqual(expect.arrayContaining([...EXECUTION_LIMIT_SCOPES]));
+	});
+
+	it('accepts every execution limit scope on a global role and none on a project role', () => {
+		for (const scope of EXECUTION_LIMIT_SCOPES) {
+			expect(CUSTOM_ROLE_SCOPE_WHITELIST.global.has(scope)).toBe(true);
+			expect(CUSTOM_ROLE_SCOPE_WHITELIST.project.has(scope)).toBe(false);
 		}
 	});
 });

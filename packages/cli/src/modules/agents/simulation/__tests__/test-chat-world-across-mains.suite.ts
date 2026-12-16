@@ -1,4 +1,4 @@
-import type { BuiltTool } from '@n8n/agents';
+import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -36,7 +36,7 @@ import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
-import type { AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
+import type { AgentRuntime, AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
@@ -147,6 +147,26 @@ export interface WorldStoreUnderTest {
 	connect?: (store: SimulationWorldStore) => SimulationWorldStore;
 	/** The time in ms until the saved world of a chat expires. Only for stores that can tell. */
 	expiresInMs?: (store: SimulationWorldStore, key: string) => Promise<number | undefined>;
+	/** A new store on the clock `now`. Only for stores whose time a test can move. */
+	createWithClock?: (now: () => number) => SimulationWorldStore;
+}
+
+/** A connection that passes each call to `connection`, except the calls in `overrides`. */
+function delegateTo(
+	connection: SimulationWorldStore,
+	overrides: Partial<SimulationWorldStore>,
+): SimulationWorldStore {
+	return {
+		revision: async (key) => await connection.revision(key),
+		load: async (key) => await connection.load(key),
+		generation: async (key) => await connection.generation(key),
+		save: async (...args) => await connection.save(...args),
+		delete: async (...args) => await connection.delete(...args),
+		reset: async (...args) => await connection.reset(...args),
+		claimAction: async (...args) => await connection.claimAction(...args),
+		releaseAction: async (...args) => await connection.releaseAction(...args),
+		...overrides,
+	};
 }
 
 /**
@@ -221,7 +241,7 @@ export function describeTestChatAcrossMains(
 				integrations: [],
 			} as unknown as ProjectAgent);
 			const skillRefs = mock<AgentSkillRefsService>();
-			skillRefs.refsForDraft.mockResolvedValue([] as never);
+			skillRefs.refsForDraft.mockResolvedValue([]);
 			const threadRepository = mock<AgentExecutionThreadRepository>();
 			threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
 			threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
@@ -254,14 +274,13 @@ export function describeTestChatAcrossMains(
 			// The replay runs the real draft runtime. Here it is a Send_Slack tool that sends nothing.
 			const replay = vi.fn(async () => ({ ok: true }));
 			const runtimeCache = mock<AgentRuntimeCacheService>();
-			runtimeCache.getRuntime.mockResolvedValue({
-				agent: {
-					declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
-					listMcpTools: async () => [],
-				},
-				toolGuardrails: [],
-				toolRegistry: {},
-			} as never);
+			const agent = {
+				declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
+				listMcpTools: async () => [],
+			} as unknown as RuntimeAgent;
+			runtimeCache.getRuntime.mockResolvedValue(
+				mock<AgentRuntime>({ agent, toolGuardrails: [], toolRegistry: new Map() }),
+			);
 			const main = {
 				name,
 				gym,
@@ -501,7 +520,13 @@ export function describeTestChatAcrossMains(
 			const testChatId = newTestChat();
 			const key = keyOf(testChatId);
 			const post = await turn(mainA, testChatId, 'Send_Slack');
-			await store.save(key, '{"format":"other","version":9}', await store.revision(key), 60_000);
+			await store.save(
+				key,
+				'{"format":"other","version":9}',
+				await store.revision(key),
+				60_000,
+				await store.generation(key),
+			);
 
 			const read = await turn(mainB, testChatId, 'Read_Slack');
 
@@ -535,21 +560,17 @@ export function describeTestChatAcrossMains(
 			let loading!: () => void;
 			const loadStarted = new Promise<void>((resolve) => (loading = resolve));
 			/** Holds a load of the store while `gated` is set. */
-			const holdLoads = (connection: SimulationWorldStore): SimulationWorldStore => ({
-				revision: async (key) => await connection.revision(key),
-				save: async (...args) => await connection.save(...args),
-				delete: async (...args) => await connection.delete(...args),
-				claimAction: async (...args) => await connection.claimAction(...args),
-				releaseAction: async (...args) => await connection.releaseAction(...args),
-				load: async (key) => {
-					const loaded = await connection.load(key);
-					if (gated) {
-						loading();
-						await new Promise<void>((resolve) => (releaseLoad = resolve));
-					}
-					return loaded;
-				},
-			});
+			const holdLoads = (connection: SimulationWorldStore): SimulationWorldStore =>
+				delegateTo(connection, {
+					load: async (key) => {
+						const loaded = await connection.load(key);
+						if (gated) {
+							loading();
+							await new Promise<void>((resolve) => (releaseLoad = resolve));
+						}
+						return loaded;
+					},
+				});
 			const mainA = startMain('main-a', {}, store, holdLoads);
 			const mainB = startMain('main-b', {}, store, holdLoads);
 			const testChatId = newTestChat();
@@ -574,21 +595,17 @@ export function describeTestChatAcrossMains(
 			let saving!: () => void;
 			const saveWritten = new Promise<void>((resolve) => (saving = resolve));
 			/** Holds the answer of a save, after the write, while `gated` is set. */
-			const holdSaves = (connection: SimulationWorldStore): SimulationWorldStore => ({
-				revision: async (key) => await connection.revision(key),
-				load: async (key) => await connection.load(key),
-				delete: async (...args) => await connection.delete(...args),
-				claimAction: async (...args) => await connection.claimAction(...args),
-				releaseAction: async (...args) => await connection.releaseAction(...args),
-				save: async (...args) => {
-					const revision = await connection.save(...args);
-					if (gated) {
-						saving();
-						await new Promise<void>((resolve) => (releaseSave = resolve));
-					}
-					return revision;
-				},
-			});
+			const holdSaves = (connection: SimulationWorldStore): SimulationWorldStore =>
+				delegateTo(connection, {
+					save: async (...args) => {
+						const revision = await connection.save(...args);
+						if (gated) {
+							saving();
+							await new Promise<void>((resolve) => (releaseSave = resolve));
+						}
+						return revision;
+					},
+				});
 			const mainA = startMain('main-a', {}, store, holdSaves);
 			const testChatId = newTestChat();
 			const { session } = await turn(mainA, testChatId, 'Send_Slack');
@@ -602,6 +619,176 @@ export function describeTestChatAcrossMains(
 			await save;
 
 			await expect(next).resolves.toBe(session);
+		});
+
+		describe('when a reset runs during a save', () => {
+			it('does not leave the world of the save behind', async () => {
+				let gated = false;
+				let release!: () => void;
+				let started!: () => void;
+				const saveStarted = new Promise<void>((resolve) => (started = resolve));
+				/** The next save waits before it writes, while `gated` is set. */
+				const holdNextSave = (connection: SimulationWorldStore): SimulationWorldStore =>
+					delegateTo(connection, {
+						save: async (...args) => {
+							if (gated) {
+								gated = false;
+								started();
+								await new Promise<void>((resolve) => (release = resolve));
+							}
+							return await connection.save(...args);
+						},
+					});
+				const mainA = startMain('main-a', {}, store, holdNextSave);
+				const mainB = startMain('main-b');
+				const testChatId = newTestChat();
+				// The first save of the chat: nothing is saved yet, so no revision protects it.
+				const session = await startTurn(mainA, testChatId);
+				await callTool(session, 'Send_Slack');
+
+				gated = true;
+				const save = session.saveWorld();
+				await saveStarted;
+				await reset(testChatId, [mainA, mainB]);
+				release();
+				await save;
+
+				await expect(store.load(keyOf(testChatId))).resolves.toBeUndefined();
+				const after = await turn(mainB, testChatId, 'Read_Slack');
+				expect(after.session.worldId).not.toBe(session.worldId);
+				expect(messageTexts(after.output)).not.toContain(MESSAGE);
+			});
+
+			it('refuses the save of a main that the reset relay did not reach yet', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const onB = await startTurn(mainB, testChatId);
+				await callTool(onB, 'Send_Slack');
+
+				// The route on main A cleared the store. The relay to main B is still on its way.
+				await reset(testChatId, [mainA]);
+				await onB.saveWorld();
+
+				await expect(store.load(keyOf(testChatId))).resolves.toBeUndefined();
+				const after = await turn(mainA, testChatId, 'Read_Slack');
+				expect(messageTexts(after.output)).not.toContain(MESSAGE);
+			});
+		});
+
+		it('drops its copy at once when another main saved the world first', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const onA = await startTurn(mainA, testChatId);
+			const onB = await turn(mainB, testChatId, 'Send_Slack');
+			logger.warn.mockClear();
+
+			await onA.saveWorld();
+			await onA.saveWorld();
+
+			const conflicts = logger.warn.mock.calls.filter(([message]) =>
+				String(message).includes('Another main saved the test chat world first'),
+			);
+			expect(conflicts).toHaveLength(1);
+			const read = await turn(mainA, testChatId, 'Read_Slack');
+			expect(read.session.worldId).toBe(onB.session.worldId);
+			expect(messageTexts(read.output)).toContain(MESSAGE);
+		});
+
+		it('lets a new world replace a saved world that this main failed to restore', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const onA = await turn(mainA, testChatId, 'Send_Slack');
+			vi.spyOn(mainB.gym, 'importTenant').mockRejectedValue(new Error('import failed'));
+			logger.warn.mockClear();
+
+			const onB = await turn(mainB, testChatId, 'Send_Slack');
+
+			expect(onB.session.worldId).not.toBe(onA.session.worldId);
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('Another main saved the test chat world first'),
+				expect.anything(),
+			);
+			const stored = await store.load(keyOf(testChatId));
+			expect(JSON.parse(stored!.data)).toMatchObject({ worldId: onB.session.worldId });
+			// The next turn keeps the new world, and the held action of its turn still runs.
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+			expect(read.session).toBe(onB.session);
+			await expect(commitOn(mainB, testChatId, [onB.toolCallId])).resolves.toMatchObject({
+				results: [{ actionId: onB.toolCallId, status: 'done' }],
+			});
+		});
+
+		it('saves the new world after a failed restore when the old saved world is gone', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+			vi.spyOn(mainB.gym, 'importTenant').mockRejectedValue(new Error('import failed'));
+			logger.warn.mockClear();
+
+			const onB = await startTurn(mainB, testChatId);
+			const post = await callTool(onB, 'Send_Slack');
+			// The saved world that main B could not restore leaves the store during the turn.
+			await store.delete(keyOf(testChatId));
+			await onB.saveWorld();
+
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('Another main saved the test chat world first'),
+				expect.anything(),
+			);
+			const stored = await store.load(keyOf(testChatId));
+			expect(JSON.parse(stored!.data)).toMatchObject({ worldId: onB.worldId });
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+			expect(read.session).toBe(onB);
+			await expect(commitOn(mainB, testChatId, [post.toolCallId])).resolves.toMatchObject({
+				results: [{ actionId: post.toolCallId, status: 'done' }],
+			});
+		});
+
+		const { createWithClock } = worldStore;
+		it.runIf(createWithClock)(
+			'keeps the claim of a replayed action while a saved world still lists it as pending',
+			async () => {
+				let offset = 0;
+				const clocked = createWithClock!(() => Date.now() + offset);
+				const mainA = startMain('main-a', {}, clocked);
+				const testChatId = newTestChat();
+				const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId };
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+				// A commit claimed the replay, and the save of the committed mark was lost.
+				await expect(mainA.sessions.claimHeldAction(owner, post.toolCallId)).resolves.toBeDefined();
+
+				// Later saves still list the action as pending, and keep the saved world past the claim.
+				offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS - 60_000;
+				await post.session.saveWorld();
+				offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS + 60_000;
+
+				await expect(clocked.load(keyOf(testChatId))).resolves.toBeDefined();
+				await expect(
+					mainA.sessions.claimHeldAction(owner, post.toolCallId),
+				).resolves.toBeUndefined();
+			},
+		);
+
+		it('fails the reset when the store cannot clear the saved world', async () => {
+			const failReset = (connection: SimulationWorldStore): SimulationWorldStore =>
+				delegateTo(connection, {
+					reset: async () => {
+						throw new Error('store unavailable');
+					},
+				});
+			const mainA = startMain('main-a', {}, store, failReset);
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+
+			await expect(
+				mainA.sessions.clearSavedWorld({
+					userId: user.id,
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					testChatId,
+				}),
+			).rejects.toThrow('store unavailable');
+			await expect(store.load(keyOf(testChatId))).resolves.toBeDefined();
 		});
 
 		it('gives back only its own claim of a held action', async () => {
@@ -644,8 +831,10 @@ export function describeTestChatAcrossMains(
 				return {
 					revision: down,
 					load: down,
+					generation: down,
 					save: down,
 					delete: down,
+					reset: down,
 					claimAction: down,
 					releaseAction: down,
 				};
@@ -718,7 +907,13 @@ export function describeTestChatAcrossMains(
 				const testChatId = newTestChat();
 				const key = keyOf(testChatId);
 				await turn(mainA, testChatId, 'Send_Slack');
-				await store.save(key, '{"format":"other","version":9}', await store.revision(key), 60_000);
+				await store.save(
+					key,
+					'{"format":"other","version":9}',
+					await store.revision(key),
+					60_000,
+					await store.generation(key),
+				);
 
 				const read = await turn(mainB, testChatId, 'Read_Slack');
 

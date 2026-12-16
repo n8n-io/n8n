@@ -94,7 +94,7 @@ import { SkillSecurityScanner } from './skill-security-scanner.service';
 import { SkillService } from './skill.service';
 import { publicAccessKey, SkillSourceBackoff } from './skill-source-backoff';
 import { SkillSourceToolBudget } from './skill-source-tool-budget';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { SkillSyncGate } from './skill-sync-gate';
 import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
 import { SkillUsageProxy } from './skill-usage-proxy.service';
 import {
@@ -169,7 +169,7 @@ type ReadSkill = {
 @Service()
 export class SkillSourceService {
 	constructor(
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 		private readonly skillAccess: SkillAccessService,
 		private readonly skillService: SkillService,
 		private readonly skillRepository: SkillRepository,
@@ -192,7 +192,7 @@ export class SkillSourceService {
 		{ id, path }: CatalogSkillFileQueryDto,
 		projectId: string | null,
 	): Promise<string> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		if (!(await this.recommendedSkillsGate.isDiscoveryEnabled(user)))
 			throw new NotFoundError('Not found');
 		await this.skillAccess.assertCanCreate(user, { projectId });
@@ -266,7 +266,7 @@ export class SkillSourceService {
 		) => T,
 		surface?: SourceToolSurface,
 	) {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		const report = {
 			...connectReport(scopeType, payload.credentialId, surface),
@@ -363,7 +363,7 @@ export class SkillSourceService {
 		{ url, scope, projectId, skillKeys, revision }: ConnectPublicSkillSource,
 		surface: SourceToolSurface,
 	): Promise<PublicSkillSourceImportCheck> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const payload = { url, scope, projectId };
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		const report = connectReport(scopeType, undefined, surface);
@@ -417,7 +417,7 @@ export class SkillSourceService {
 		payload: ConnectSkillSourceDto,
 		preview?: SourceToolPreview,
 	): Promise<SkillSourceConnectResponse> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		const telemetry = await this.skillsTelemetry.experimentContext(user, payload.telemetry);
 		const report = {
@@ -456,7 +456,7 @@ export class SkillSourceService {
 		user: User,
 		{ includeCatalogSkills }: ListSkillSourcesQueryDto = {},
 	): Promise<SkillSourceListItem[]> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const showCatalog =
 			includeCatalogSkills && (await this.recommendedSkillsGate.isDiscoveryEnabled(user));
 		const writable = !this.instanceWriteAccess.isReadOnly();
@@ -542,7 +542,7 @@ export class SkillSourceService {
 		sourceId: string,
 		payload: MoveSkillSourceDto,
 	): Promise<SkillSourceMovePreview> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = await this.requireMoveSource(user, sourceId, payload.fromProjectId);
 		const { target } = await this.resolveScope(user, payload);
 		const access = await this.moveAccess(user, source, target, payload.credentialId);
@@ -551,7 +551,7 @@ export class SkillSourceService {
 
 	/** Move the source and its current members together. Recheck the preview under locks. */
 	async move(user: User, sourceId: string, payload: MoveSkillSourceDto): Promise<{ ok: true }> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = await this.requireMoveSource(user, sourceId, payload.fromProjectId);
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		if (source.projectId === target.projectId) throw new UserError('Choose a different scope.');
@@ -817,7 +817,7 @@ export class SkillSourceService {
 		sourceId: string,
 		projectId: string | null,
 	): Promise<{ source: SkillSourceConnection; client: SkillSourceClient }> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		const client = source && this.clients.get(source.type);
 		if (
@@ -844,7 +844,7 @@ export class SkillSourceService {
 		{ keepSkills = false, onlySkillId }: DeleteSkillSourceQueryDto = {},
 	): Promise<void> {
 		this.skillService.assertWritable();
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		if (!source || !(await this.skillAccess.canOnSource(user, source, 'view'))) {
 			throw new NotFoundError('Source not found');
@@ -1155,7 +1155,7 @@ export class SkillSourceService {
 		user: User,
 		query: ListSkillSourceCredentialsQueryDto,
 	): Promise<SkillSourceCredentialOption[]> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target } = await this.resolveScope(user, query);
 		return await this.credentials.listUsable(user, target.projectId, this.credentialTypes());
 	}
@@ -1165,7 +1165,7 @@ export class SkillSourceService {
 		user: User,
 		query: ListSkillSourceRepositoriesQueryDto,
 	): Promise<SkillSourceRepositoryList> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target } = await this.resolveScope(user, query);
 		const credential = await this.resolveCredential(user, query.credentialId, target.projectId);
 		const client = this.clientFor(credential.type);

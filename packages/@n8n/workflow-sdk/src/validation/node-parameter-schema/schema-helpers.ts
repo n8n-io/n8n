@@ -5,7 +5,7 @@
  * This module is used by schema-validator.ts to pass helpers to factory functions.
  */
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Re-export zod
 export { z };

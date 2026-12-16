@@ -27,6 +27,8 @@ import { useSkillSourceReasons } from '../skills.utils';
 const props = defineProps<{
 	discovery: Pick<SkillSourceDiscovery, 'skills' | 'truncated' | 'tooDeep'>;
 	disabled?: boolean;
+	/** Local uploads have no security verdicts. */
+	unscanned?: boolean;
 	/** Show the review frame with placeholders while its skills load. */
 	loading?: boolean;
 	/** Disable selection for these skills. Their previews stay available. */
@@ -75,6 +77,9 @@ const tabOptions = computed<Array<TabOptions<ReviewTab>>>(() =>
 		disabled: props.loading,
 	})),
 );
+
+const review = useTemplateRef<HTMLDivElement>('review');
+defineExpose({ focus: () => review.value?.focus() });
 
 const activeTab = ref<ReviewTab>('warning');
 const search = ref('');
@@ -130,7 +135,7 @@ function matches(skill: DiscoveredSkill, term: string): boolean {
 
 const visibleSkills = computed(() => {
 	const term = search.value.trim().toLowerCase();
-	const skills = skillsByTab.value[activeTab.value];
+	const skills = props.unscanned ? props.discovery.skills : skillsByTab.value[activeTab.value];
 	return term ? skills.filter((skill) => matches(skill, term)) : skills;
 });
 
@@ -254,8 +259,14 @@ function warningLabel(key: string): string {
 </script>
 
 <template>
-	<div :class="$style.review" :aria-busy="loading || undefined" data-test-id="skill-source-review">
+	<div
+		ref="review"
+		:class="$style.review"
+		:aria-busy="loading || undefined"
+		data-test-id="skill-source-review"
+	>
 		<N8nTabs
+			v-if="!unscanned"
 			:class="$style.tabs"
 			:model-value="activeTab"
 			:options="tabOptions"

@@ -123,5 +123,14 @@ Explicit current choices override policy. Keeping current content imports only s
 by Agent pins. It can also append a preservation copy to keep the destination content current.
 Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before
 writes; it locks all existing Skills, including reused Skills. Writers still recheck each Skill.
-The caller locks Agents, checks Agent/API-key access, and resolves workflow references (CONTEXT-627).
-CONTEXT-670 connects apply and results. Production imports still reject format 3.
+The caller locks Agents and checks Agent and API-key access.
+`PackageSkillSnapshots` connects this plan to archive and project imports. It locks existing Agents
+in ID order, rechecks the plan, and writes the Skill batch in one transaction. It resolves
+source pins to local UUIDs before commit. Pass the returned Agent refs to
+`ImportOrchestrator.apply`. The Skill apply step does not change the preview plan.
+A later Agent failure reports committed Skill results. Refresh consumers only after commit. Reused snapshots require read access but no write.
+Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing behavior.
+Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
+and the independent-copy policy. Successful Agent results include their committed draft refs.
+Workflow mentions in Skill snapshots keep their source IDs. The exporter still writes legacy
+formats; use synthetic format-3 fixtures to test snapshot imports.

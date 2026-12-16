@@ -8,10 +8,39 @@ import type { ResolvedSourceKeys } from '../../token-exchange.schemas';
 import { TrustedKeySourceEntity } from '../entities/trusted-key-source.entity';
 import { TrustedKeyEntity } from '../entities/trusted-key.entity';
 
-@Service()
-export class TrustedKeySourceRepository extends BaseRepository<TrustedKeySourceEntity> {
+class TrustedKeySourceTable extends BaseRepository<TrustedKeySourceEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(TrustedKeySourceEntity, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class TrustedKeySourceRepository {
+	private readonly table: TrustedKeySourceTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new TrustedKeySourceTable(dataSource, transactionRunner);
+	}
+
+	async findById(id: string, ctx: OperationContext): Promise<TrustedKeySourceEntity | null> {
+		return await this.table.managerFor(ctx).findOneBy(TrustedKeySourceEntity, { id });
+	}
+
+	async findAll(ctx: OperationContext): Promise<TrustedKeySourceEntity[]> {
+		return await this.table.managerFor(ctx).find(TrustedKeySourceEntity);
+	}
+
+	async findAllLeastRecentlyUpdated(ctx: OperationContext): Promise<TrustedKeySourceEntity[]> {
+		return await this.table
+			.managerFor(ctx)
+			.find(TrustedKeySourceEntity, { order: { updatedAt: 'ASC' } });
+	}
+
+	async recordError(id: string, lastError: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).update(TrustedKeySourceEntity, id, {
+			status: 'error',
+			lastError,
+		});
 	}
 
 	/**
@@ -28,7 +57,7 @@ export class TrustedKeySourceRepository extends BaseRepository<TrustedKeySourceE
 		if (!ctx.trx) {
 			throw new UnexpectedError('Trusted key refresh requires a transaction');
 		}
-		const tx = this.managerFor(ctx);
+		const tx = this.table.managerFor(ctx);
 		const source = await tx.findOneBy(TrustedKeySourceEntity, { id: sourceId });
 		if (!source) {
 			return;

@@ -113,6 +113,28 @@ describe('saving and restoring a Gym world', () => {
 		expect(await history(back)).toEqual(['second', 'first']);
 	});
 
+	it('replaces the older copy that this main still holds when it restores a newer world', async () => {
+		const [mainA, mainB] = [main(), main()];
+		const world = await mainA.backend.openWorld(openInput);
+		await post(world, 'first');
+		const onB = await mainB.backend.restoreWorld(
+			world.worldId,
+			JSON.parse((await mainA.backend.saveWorld(world.worldId))!),
+			openInput,
+		);
+		await post(onB, 'second');
+		const newer = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
+
+		const back = await mainA.backend.restoreWorld(world.worldId, newer, openInput);
+
+		expect(await history(back)).toEqual(['second', 'first']);
+		// The older copy is closed, so a request that a stale handler sends is not served.
+		await expect(post(world, 'stale')).resolves.toMatchObject({
+			outcome: 'unavailable',
+			detail: 'The test world is closed.',
+		});
+	});
+
 	it('limits a restored world to the providers of the chat', async () => {
 		const [mainA, mainB] = [main(), main()];
 		const world = await mainA.backend.openWorld({ ...openInput, providers: ['slack'] });

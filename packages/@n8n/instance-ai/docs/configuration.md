@@ -8,19 +8,20 @@ The sandbox provider is also overridable there (via the sandbox connection); a p
 persisted in settings takes precedence over `N8N_INSTANCE_AI_SANDBOX_PROVIDER`.
 
 The on/off switches `N8N_INSTANCE_AI_ENABLED`, `N8N_INSTANCE_AI_SANDBOX_ENABLED`,
-`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED`,
-`N8N_INSTANCE_AI_MCP_ACCESS_ENABLED`, and `N8N_AI_ALLOW_MODEL_TRAINING` work the other way.
-When one of them is set, it wins over the saved value, and the settings page locks the switch.
-`N8N_INSTANCE_AI_PERMISSIONS` does the same for each approval setting that it lists. A save
-stores only the values that an admin changed. Older versions saved every value, including
-values copied from env vars. When the env var is unset, such a saved value still applies.
+`N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED`, `N8N_INSTANCE_AI_BROWSER_USE_ENABLED`,
+`N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED`, `N8N_INSTANCE_AI_MCP_ACCESS_ENABLED`, and
+`N8N_AI_ALLOW_MODEL_TRAINING` work the other way. When one of them is set, it wins over the
+saved value, and the settings page locks the switch. `N8N_INSTANCE_AI_PERMISSIONS` does the
+same for each approval setting that it lists. A save stores only the values that an admin
+changed. Older versions saved every value, including values copied from env vars. When the env
+var is unset, such a saved value still applies.
 
 ### Core
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the choice in Settings > Assistant applies, and without one, it's off on the Enterprise plan and on for all other plans. |
-| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. Microsoft Foundry models: `azure-openai/<deployment name>`, or `azure-openai/anthropic/<deployment name>` for a Claude deployment with a name that does not start with `claude-`. |
+| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-sonnet-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 5.5: `anthropic/claude-opus-5-5`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-sonnet-5-5`, or `google-vertex-anthropic/claude-sonnet-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. Microsoft Foundry models: `azure-openai/<deployment name>`, or `azure-openai/anthropic/<deployment name>` for a Claude deployment with a name that does not start with `claude-`. |
 | `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. For an `azure-openai/*` model, this is the Microsoft Foundry endpoint, `https://<resource>.services.ai.azure.com/openai/v1`. |
 | `N8N_INSTANCE_AI_MODEL_API_KEY` | string | `''` | Explicit API key for the environment-selected model. It works with built-in providers and custom endpoints. When it is empty, built-in providers can use their standard API-key environment variable. Some local endpoints do not require a key. |
 | `N8N_INSTANCE_AI_MODEL_HEADERS` | string | `''` | JSON object of extra HTTP headers for the environment-selected model, for example `{"x-team":"platform"}`. n8n sends them on every model request, the Settings check included. Google Vertex, Amazon Bedrock, Microsoft Foundry, and OpenRouter models do not use them. An `openai/` model still sends a bearer key; to send a key in a named header with no bearer key, use a bare model name or a Custom Model Endpoint credential. A value that is not a JSON object is ignored, and so is an entry that is not a valid HTTP header. |
@@ -68,7 +69,7 @@ For built-in providers, the setup service recognizes `ANTHROPIC_API_KEY`,
 | `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` | boolean | `true` | Enable workflow suggestions, self-healing investigations, and result review routes. Restart n8n after changing this setting. |
 | `N8N_INSTANCE_AI_BROWSER_USE_ENABLED` | boolean | `true` | Browser Use tooling, used for credential setup. |
 | `N8N_INSTANCE_AI_APPROVAL_JUDGE_MODEL` | string | `''` | Judge model of Auto approval mode, in `provider/model` format, for example `anthropic/claude-haiku-5-5`. It runs on the main model's provider and credentials. Empty, or a name that can't be resolved, uses the utility model (`N8N_INSTANCE_AI_UTILITY_MODEL`). See [tools](./tools.md#approval-modes). |
-| `N8N_INSTANCE_AI_PROMPT_VERSION` | string | `''` | Pin every run on this instance to one published prompt profile, e.g. `concise@1`. Empty keeps the backend experiment assignment. An unknown version fails the Instance AI run, not the instance. See [prompt profiles](./prompt-profiles.md). |
+| `N8N_INSTANCE_AI_PROMPT_VERSION` | string | `''` | Select a published prompt profile for runs without a pin. Leave empty to use `default@1`. If the version is unavailable, n8n logs a warning and uses `default@1`. See [prompt profiles](./prompt-profiles.md). |
 
 The PostHog flag `118_instance_ai_setup_overhaul` selects the setup flow.
 `variant` enables the async panel. `control` or an unavailable assignment uses
@@ -105,6 +106,7 @@ without search results. `research(action="fetch-url")` still works.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `N8N_INSTANCE_AI_SANDBOX_ENABLED` | boolean | `false` | Enable sandbox-backed workflow building. When false, workflow builder capability is unavailable. |
+| `N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED` | boolean | `true` | Outbound network access from Assistant sandboxes, on both runtimes. See [Outbound network access](./sandboxing.md#outbound-network-access). |
 | `N8N_INSTANCE_AI_SANDBOX_PROVIDER` | string | `n8n-sandbox` | Sandbox provider: `n8n-sandbox` for the n8n sandbox service, or `daytona` for the Daytona provider. On self-hosted, a provider selected in Instance AI settings takes precedence. |
 | `DAYTONA_API_URL` | string | `''` | Daytona API URL (e.g. `https://app.daytona.io/api`). Required when provider is `daytona`. |
 | `DAYTONA_API_KEY` | string | `''` | Daytona API key for authentication. Required when provider is `daytona`. |
@@ -114,7 +116,6 @@ without search results. `research(action="fetch-url")` still works.
 | `N8N_INSTANCE_AI_SANDBOX_SNAPSHOT` | string | `''` | Overrides the full Daytona snapshot name (e.g. `n8n/instance-ai:2.27.3`) used to create sandboxes. Defaults to the versioned snapshot derived from the running n8n version. It applies only in proxy mode. A missing or unusable snapshot fails sandbox creation because proxy mode cannot upload an image-build context. |
 | `N8N_INSTANCE_AI_SANDBOX_TIMEOUT` | number | `300000` | Default command timeout in the sandbox (milliseconds). |
 | `N8N_INSTANCE_AI_SANDBOX_CREATE_TIMEOUT_SECONDS` | number | `900` | Eval-harness-only Daytona cold-provisioning timeout in seconds. It must be a positive integer. |
-| `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX` | string | `''` | Prefix prepended to every Daytona sandbox name (e.g. `eval-baseline-daily`). Also surfaced as a `name_prefix` label. Empty in production. |
 | `N8N_INSTANCE_AI_SANDBOX_EPHEMERAL` | boolean | `false` | When true, sandboxes are created ephemeral: the provider deletes them once idle instead of leaving them stopped. Applies to both `n8n-sandbox` and `daytona`. Intended for throwaway eval instances so sandboxes don't accumulate. |
 | `N8N_INSTANCE_AI_SANDBOX_AUTO_STOP_MINUTES` | number | `15` | Minutes an idle Daytona sandbox waits before being stopped. `0` disables auto-stop. |
 | `N8N_INSTANCE_AI_SANDBOX_AUTO_ARCHIVE_MINUTES` | number | `60` (1 hour) | Minutes a stopped Daytona sandbox waits before being archived to cold storage. `0` uses Daytona's maximum interval. |
@@ -296,7 +297,7 @@ in Instance AI settings.
 
 ```bash
 # Configure the model. The instance-ai module is enabled by default.
-N8N_INSTANCE_AI_MODEL=anthropic/claude-opus-5-5
+N8N_INSTANCE_AI_MODEL=anthropic/claude-sonnet-5-5
 N8N_INSTANCE_AI_MODEL_API_KEY="$ANTHROPIC_API_KEY"
 
 # With MCP servers
@@ -370,7 +371,7 @@ services:
       - "8888:8080"  # optional: expose to host
   n8n:
     environment:
-      N8N_INSTANCE_AI_MODEL: anthropic/claude-opus-5-5
+      N8N_INSTANCE_AI_MODEL: anthropic/claude-sonnet-5-5
       N8N_INSTANCE_AI_SEARXNG_URL: http://searxng:8080
 ```
 

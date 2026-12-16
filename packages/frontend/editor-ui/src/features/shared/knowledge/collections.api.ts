@@ -147,6 +147,25 @@ export async function uploadCollectionFiles(
 	);
 }
 
+/** The new file gets a new id. */
+export async function replaceCollectionFile(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	fileId: string,
+	file: File,
+): Promise<KnowledgeCollectionFileDto> {
+	const formData = new FormData();
+	formData.append('files', file);
+
+	return await makeRestApiRequest<KnowledgeCollectionFileDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/files/${fileId}`,
+		formData,
+	);
+}
+
 export async function getCollectionFileContent(
 	context: IRestApiContext,
 	projectId: string,

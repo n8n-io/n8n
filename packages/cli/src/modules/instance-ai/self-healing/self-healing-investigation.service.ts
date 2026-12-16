@@ -7,7 +7,6 @@ import {
 	SharedWorkflowRepository,
 	TransactionRunner,
 	type OperationContext,
-	type User,
 } from '@n8n/db';
 import type { PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -21,10 +20,6 @@ import { randomUUID } from 'node:crypto';
 import { TelemetryProxy } from '@n8n/backend-services';
 
 import { afterCommit, runInTransaction } from '../after-commit';
-import { DurableEventLog } from '../event-bus/durable-event-log';
-import { InterruptedRunSweeper } from '../event-bus/interrupted-run-sweeper';
-import { InstanceAiService } from '../instance-ai.service';
-import { InstanceAiEventLogRepository } from '../repositories/instance-ai-event-log.repository';
 import { hasGraphChanges } from '../workflow-suggestions/workflow-suggestion-graph';
 import { WorkflowSuggestionService } from '../workflow-suggestions/workflow-suggestion.service';
 import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
@@ -33,7 +28,12 @@ import type { SelfHealingResult } from './database/self-healing-result.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
 import { SelfHealingResultRepository } from './database/self-healing-result.repository';
-import type { SelfHealingRunResult } from './self-healing-agent.service';
+import type {
+	SelfHealingRunInput,
+	SelfHealingRunLifecycle,
+	SelfHealingRunResult,
+} from './self-healing-run';
+import { SelfHealingRunner } from './self-healing-runner.service';
 import { SelfHealingConfigurationService } from './self-healing-configuration.service';
 import { SelfHealingExecutionReferenceService } from './self-healing-execution-reference.service';
 import {
@@ -76,10 +76,7 @@ export class SelfHealingInvestigationService {
 		private readonly resultRepository: SelfHealingResultRepository,
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly executions: SelfHealingExecutionReferenceService,
-		private readonly runtime: InstanceAiService,
-		private readonly events: InstanceAiEventLogRepository,
-		private readonly eventLog: DurableEventLog,
-		private readonly sweeper: InterruptedRunSweeper,
+		private readonly runner: SelfHealingRunner,
 		private readonly txRunner: TransactionRunner,
 		private readonly config: InstanceAiConfig,
 		private readonly logger: Logger,
@@ -112,7 +109,7 @@ export class SelfHealingInvestigationService {
 			return null;
 		}
 		// Only failures in watched workflows get here, so the locked setup read is rare.
-		if (!(await this.configurationService.hasAssistantSetup())) return null;
+		if (!(await this.configurationService.canStartInvestigation())) return null;
 		const skip = (reason: SkipReason) => {
 			this.trackEvaluated(input, reason, configuration);
 			return null;
@@ -152,13 +149,23 @@ export class SelfHealingInvestigationService {
 			if ('kind' in claimed) return claimed;
 			this.trackEvaluated(input, null, configuration, claimed);
 
-			// Return the investigation ID without waiting for the agent to finish.
-			void this.run(claimed, baseline, actor, configuration).catch((error: unknown) => {
-				this.logger.error('Self-healing investigation failed.', {
+			// Wait for durable admission, not for the investigation to finish.
+			try {
+				await this.runner.start(claimed, actor);
+			} catch (error) {
+				this.logger.error('Could not queue a self-healing investigation.', {
 					investigationId: claimed.id,
 					error,
 				});
-			});
+				try {
+					await this.failRun(claimed, error);
+				} catch (cleanupError) {
+					this.logger.error(
+						'Could not release a self-healing claim after queue admission failed.',
+						{ investigationId: claimed.id, error: cleanupError },
+					);
+				}
+			}
 			return { kind: 'investigation', investigationId: claimed.id };
 		} catch (error) {
 			// A unique constraint error means that another main started this investigation.
@@ -318,45 +325,86 @@ export class SelfHealingInvestigationService {
 		return { workflowId, projectId, completedAfter };
 	}
 
-	private async run(
+	private async failRun(
 		investigation: SelfHealingInvestigation,
-		baseline: WorkflowSuggestionBaseline,
-		user: User,
-		configuration: Pick<SelfHealingConfiguration, 'id' | 'includeSubWorkflows'>,
+		error: unknown,
+		completedRun?: SelfHealingRunResult,
 	) {
-		let completedRun: SelfHealingRunResult | undefined;
+		if (error instanceof ForbiddenError) {
+			await this.configurationService.recheckAccess(
+				investigation.configurationId,
+				investigation.projectId,
+				investigation.workflowId,
+			);
+		}
+
+		await this.finishWithoutResult(
+			investigation,
+			noResultReason(completedRun, error),
+			completedRun,
+		);
+	}
+
+	/** Only the investigation ID crosses the queue. Recheck its scope before opening a workspace. */
+	async loadClaim(scope: {
+		investigationId: string;
+		userId: string;
+		projectId: string;
+		threadId: string;
+	}): Promise<{ input: SelfHealingRunInput; lifecycle: SelfHealingRunLifecycle }> {
+		const investigation = await this.investigations.findInvestigation(scope.investigationId);
+		if (
+			!investigation ||
+			investigation.finishedAt ||
+			investigation.threadId !== scope.threadId ||
+			investigation.backgroundUserId !== scope.userId ||
+			investigation.projectId !== scope.projectId
+		) {
+			throw new ForbiddenError('No matching self-healing investigation.');
+		}
+		const { projectId, workflowId, configurationId, executionId, threadId, runId } = investigation;
 		try {
-			await this.runtime.startSelfHealingRun(
-				{
+			const authorized = await runInTransaction(this.txRunner, {}, async (ctx) => {
+				const current = await this.configurations.findForUpdate(configurationId, projectId, ctx);
+				if (!current?.enabled || current.enabledById !== scope.userId) return null;
+				const covering = await this.configurations.findForWorkflow(projectId, workflowId, ctx);
+				if (covering?.id !== configurationId) return null;
+				const user = await this.configurationService.resolveActorOrPause(current, workflowId, ctx);
+				return user ? { user, includeSubWorkflows: current.includeSubWorkflows } : null;
+			});
+			if (!authorized || authorized.user.id !== scope.userId)
+				throw new ForbiddenError('The self-healing configuration or actor changed.');
+			const { user, includeSubWorkflows } = authorized;
+			const baseline = await this.suggestions.captureBaseline(workflowId, user.id);
+			if (
+				baseline.projectId !== projectId ||
+				baseline.expectedBaseline.publishedVersionId !== investigation.publishedVersionId
+			)
+				throw new ConflictError('The published workflow changed.');
+			await this.executions.validateFailure(user, baseline, executionId);
+			return {
+				input: {
 					user,
 					baseline,
-					configurationId: configuration.id,
-					includeSubWorkflows: configuration.includeSubWorkflows,
-					executionId: investigation.executionId,
+					configurationId,
+					executionId,
+					includeSubWorkflows,
 				},
-				{
-					threadId: investigation.threadId,
-					runId: investigation.runId,
+				lifecycle: {
+					threadId,
+					runId,
 					onComplete: async (run, signal) => {
-						completedRun = run;
-						await this.handleRunCompletion(investigation, baseline, run, signal);
+						try {
+							await this.handleRunCompletion(investigation, baseline, run, signal);
+						} catch (error) {
+							await this.failRun(investigation, error, run);
+							throw error;
+						}
 					},
 				},
-			);
+			};
 		} catch (error) {
-			if (error instanceof ForbiddenError) {
-				await this.configurationService.recheckAccess(
-					investigation.configurationId,
-					investigation.projectId,
-					investigation.workflowId,
-				);
-			}
-
-			await this.finishWithoutResult(
-				investigation,
-				noResultReason(completedRun, error),
-				completedRun,
-			);
+			await this.failRun(investigation, error);
 			throw error;
 		}
 	}
@@ -424,7 +472,7 @@ export class SelfHealingInvestigationService {
 			throw new BadRequestError('The suggestion has no workflow changes.');
 		}
 
-		const outputFields = selfHealingOutputSchema.innerType().shape;
+		const outputFields = selfHealingOutputSchema.shape;
 		result.output = {
 			...result.output,
 			summary: outputFields.summary.parse(scrubSecretsInText(result.output.summary)),
@@ -446,35 +494,31 @@ export class SelfHealingInvestigationService {
 		this.trackFinished(investigation, saved ? 'completed' : 'not_saved', run, saved);
 	}
 
+	async cancel(investigation: SelfHealingInvestigation) {
+		// Only a discarded message is certain to have no execution that can settle the claim.
+		if ((await this.runner.cancel(investigation.threadId)) === 'discarded') {
+			await this.finishWithoutResult(investigation, 'cancelled');
+		}
+	}
+
 	async reconcile(signal?: AbortSignal) {
 		for (const investigation of await this.investigations.listUnfinished()) {
 			if (signal?.aborted) return;
 			try {
-				await this.reconcileInvestigation(investigation);
+				// A live process can send heartbeats even when a tool stops responding.
+				if (Date.now() - investigation.createdAt.getTime() >= Time.days.toMilliseconds) {
+					if (await this.finishWithoutResult(investigation, 'timeout')) {
+						await this.runner.cancel(investigation.threadId);
+					}
+				} else if (await this.runner.isInterrupted(investigation)) {
+					await this.finishWithoutResult(investigation, 'crash_interrupted');
+				}
 			} catch (error) {
 				this.logger.warn('Could not reconcile a self-healing investigation.', {
 					investigationId: investigation.id,
 					error,
 				});
 			}
-		}
-	}
-
-	private async reconcileInvestigation(investigation: SelfHealingInvestigation) {
-		const { threadId, runId } = investigation;
-		if (this.runtime.isRunLive(threadId, runId)) return;
-		// Allow another main to finish admission before its first run event is saved.
-		if (Date.now() - investigation.createdAt.getTime() < InterruptedRunSweeper.LIVENESS_GRACE_MS) {
-			return;
-		}
-		if (!(await this.events.lastFactAt(threadId, runId, {}))) {
-			await this.finishWithoutResult(investigation, 'crash_interrupted');
-			return;
-		}
-		await this.sweeper.sweepRun(threadId, runId);
-		await this.eventLog.flush(threadId);
-		if (await this.events.getRunFinish(threadId, runId, {})) {
-			await this.finishWithoutResult(investigation, 'crash_interrupted');
 		}
 	}
 
@@ -490,6 +534,7 @@ export class SelfHealingInvestigationService {
 		if (finished || !(await this.investigations.findInvestigation(investigation.id))) {
 			this.trackFinished(investigation, reason, run);
 		}
+		return finished;
 	}
 
 	private async requireProject(workflowId: string, projectId: string) {

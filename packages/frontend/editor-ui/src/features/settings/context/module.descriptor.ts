@@ -1,8 +1,10 @@
 import { type FrontendModuleDescription } from '@n8n/frontend-module-sdk';
+import { RouterView } from 'vue-router';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
-import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
 
 import {
 	canManageContextPreferences,
@@ -10,13 +12,16 @@ import {
 	isContextSkillsEnabled,
 } from './context.utils';
 
-/** PostHog can still load the flags on a page reload, so wait for them before the check. */
+/**
+ * PostHog can still load the flags on a page reload, so wait for them before the check.
+ * With Agents off, no flag can turn collections on, so skip the wait.
+ */
 async function collectionsGuard() {
-	const collectionsEnabled = useIsCollectionsEnabled();
-	if (!collectionsEnabled.value) {
+	const availability = useCollectionsAvailability();
+	if (availability.value === 'unavailable' && useSettingsStore().isAgentsEnabled) {
 		await waitForFeatureFlagsWithTimeout(usePostHog(), 3000);
 	}
-	return collectionsEnabled.value || { name: VIEWS.HOMEPAGE };
+	return availability.value === 'enabled' || { name: VIEWS.HOMEPAGE };
 }
 
 /**
@@ -70,8 +75,7 @@ export const ContextModule: FrontendModuleDescription = {
 		},
 		{
 			path: 'context/collections',
-			name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS,
-			component: async () => await import('./views/SettingsCollectionsView.vue'),
+			component: RouterView,
 			meta: {
 				middleware: ['authenticated'],
 				telemetry: {
@@ -79,17 +83,23 @@ export const ContextModule: FrontendModuleDescription = {
 				},
 			},
 			beforeEnter: collectionsGuard,
-		},
-		{
-			path: 'collections/:collectionId',
-			name: VIEWS.KNOWLEDGE_COLLECTION,
-			props: true,
-			component: async () => await import('./views/CollectionView.vue'),
-			meta: {
-				projectRoute: true,
-				middleware: ['authenticated'],
-			},
-			beforeEnter: collectionsGuard,
+			children: [
+				{
+					path: '',
+					name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS,
+					component: async () => await import('./views/SettingsCollectionsView.vue'),
+				},
+				{
+					// Not `projectId`: the shell reads that param as the current project.
+					path: ':collectionProjectId/:collectionId',
+					name: VIEWS.KNOWLEDGE_COLLECTION,
+					props: (route) => ({
+						projectId: route.params.collectionProjectId,
+						collectionId: route.params.collectionId,
+					}),
+					component: async () => await import('./views/CollectionView.vue'),
+				},
+			],
 		},
 	],
 };

@@ -1,0 +1,77 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - data-table
+  code:
+    type: string
+    enum:
+      - destructive-change
+  id:
+    type: string
+    minLength: 1
+  name:
+    type: string
+  consumers:
+    type: array
+    items:
+      type: object
+      properties:
+        project:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+            name:
+              type: string
+          required:
+            - id
+            - name
+        workflows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                minLength: 1
+              name:
+                type: string
+            required:
+              - id
+              - name
+          minItems: 1
+      required:
+        - project
+        - workflows
+    minItems: 1
+  changes:
+    type: array
+    items:
+      oneOf:
+        - $ref: promotionDataTableAddColumnChange.generated.yml
+        - $ref: promotionDataTableRemoveColumnChange.generated.yml
+        - $ref: promotionDataTableChangeColumnTypeChange.generated.yml
+        - $ref: promotionDataTableRenameColumnChange.generated.yml
+        - $ref: promotionDataTableReorderColumnsChange.generated.yml
+        - $ref: promotionDataTableRenameTableChange.generated.yml
+      discriminator:
+        propertyName: kind
+        mapping:
+          add-column: promotionDataTableAddColumnChange.generated.yml
+          remove-column: promotionDataTableRemoveColumnChange.generated.yml
+          change-column-type: promotionDataTableChangeColumnTypeChange.generated.yml
+          rename-column: promotionDataTableRenameColumnChange.generated.yml
+          reorder-columns: promotionDataTableReorderColumnsChange.generated.yml
+          rename-table: promotionDataTableRenameTableChange.generated.yml
+      type: object
+    minItems: 1
+required:
+  - kind
+  - code
+  - id
+  - name
+  - consumers
+  - changes

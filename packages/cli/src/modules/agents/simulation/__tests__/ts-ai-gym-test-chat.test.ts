@@ -193,7 +193,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 			integrations: [],
 		} as unknown as ProjectAgent);
 		const skillRefs = mock<AgentSkillRefsService>();
-		skillRefs.refsForDraft.mockResolvedValue([] as never);
+		skillRefs.refsForDraft.mockResolvedValue([]);
 		const threadRepository = mock<AgentExecutionThreadRepository>();
 		threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
 		threadRepository.markTestChat.mockImplementation(async (id, simulator) => {

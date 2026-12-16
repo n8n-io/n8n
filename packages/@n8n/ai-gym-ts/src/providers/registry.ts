@@ -1,4 +1,5 @@
 import type { ProviderDefinition } from '../core/provider';
+import { googleSheetsProvider } from './google-sheets';
 import { linearProvider } from './linear';
 import { slackProvider } from './slack';
 
@@ -6,7 +7,11 @@ import { slackProvider } from './slack';
  * The providers of this package, in the order of the manifest. Each one loads the code of its
  * services on the first use, so this list costs only the declarations.
  */
-export const BUILT_IN_PROVIDERS: readonly ProviderDefinition[] = [slackProvider, linearProvider];
+export const BUILT_IN_PROVIDERS: readonly ProviderDefinition[] = [
+	googleSheetsProvider,
+	linearProvider,
+	slackProvider,
+];
 
 /**
  * The built-in providers with these IDs, in the order of the manifest. All of them when `ids` is

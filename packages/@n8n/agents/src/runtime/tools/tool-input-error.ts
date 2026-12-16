@@ -1,5 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
-import type { ZodIssue } from 'zod';
+import type { ZodIssue } from 'zod/v3';
+import type { z as z4 } from 'zod';
 
 import type { BuiltTool } from '../../types';
 import { parseWithSchema } from '../../utils/parse';
@@ -16,8 +17,8 @@ export function isInvalidToolInputError(error: unknown): boolean {
 	return typeof error === 'string' && error.includes(`${INVALID_TOOL_INPUT_PREFIX} `);
 }
 
-function formatZodIssue(issue: ZodIssue): string {
-	const at = issue.path.length > 0 ? `\`${issue.path.join('.')}\`: ` : '';
+function formatZodIssue(issue: ZodIssue | z4.core.$ZodIssue): string {
+	const at = issue.path.length > 0 ? `\`${issue.path.map(String).join('.')}\`: ` : '';
 	if (issue.code === 'unrecognized_keys') {
 		return `${at}unknown ${issue.keys.length === 1 ? 'key' : 'keys'} ${issue.keys.map((key) => `\`${key}\``).join(', ')}`;
 	}

@@ -97,7 +97,13 @@ export function useToast() {
 		return message.includes('Credentials for') && message.includes('are not set');
 	}
 
-	function showMessage(messageData: Partial<NotificationOptions>, track = true) {
+	function showMessage(
+		messageData: Partial<NotificationOptions> & {
+			/** Turns off the capital first letter, for a title that starts with a user-supplied name. */
+			keepTitleCase?: boolean;
+		},
+		track = true,
+	) {
 		// Resolved per call, not once per `useToast()`: a composable captured before
 		// bootstrap registers would otherwise stay bound to the no-op for its whole
 		// lifetime, silently dropping toasts.
@@ -111,8 +117,15 @@ export function useToast() {
 			appendTo: '#n8n-app',
 			customClass: 'content-toast',
 		};
-		const { message, title } = messageData;
-		const params = { ...messageDefaults, ...messageData };
+		const { keepTitleCase, ...notificationData } = messageData;
+		const { message, title } = notificationData;
+		const params = { ...messageDefaults, ...notificationData };
+
+		if (keepTitleCase) {
+			params.customClass = [params.customClass, 'el-notification--keep-title-case']
+				.filter(Boolean)
+				.join(' ');
+		}
 
 		if (typeof message === 'string') {
 			params.message = sanitizeHtml(message);

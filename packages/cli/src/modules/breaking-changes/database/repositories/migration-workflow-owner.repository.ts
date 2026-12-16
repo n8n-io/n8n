@@ -10,10 +10,19 @@ export interface OwnerSuggestion {
 	userId: string;
 }
 
-@Service()
-export class MigrationWorkflowOwnerRepository extends BaseRepository<MigrationWorkflowOwner> {
+// File-private. Never exported, never registered with DI.
+class MigrationWorkflowOwnerTable extends BaseRepository<MigrationWorkflowOwner> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(MigrationWorkflowOwner, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class MigrationWorkflowOwnerRepository {
+	private readonly table: MigrationWorkflowOwnerTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new MigrationWorkflowOwnerTable(dataSource, transactionRunner);
 	}
 
 	async findByWorkflowIds(
@@ -21,7 +30,7 @@ export class MigrationWorkflowOwnerRepository extends BaseRepository<MigrationWo
 		ctx: OperationContext,
 	): Promise<MigrationWorkflowOwner[]> {
 		if (workflowIds.length === 0) return [];
-		return await this.managerFor(ctx).find(MigrationWorkflowOwner, {
+		return await this.table.managerFor(ctx).find(MigrationWorkflowOwner, {
 			where: { workflowId: In(workflowIds) },
 		});
 	}
@@ -37,11 +46,13 @@ export class MigrationWorkflowOwnerRepository extends BaseRepository<MigrationWo
 		assignedById: string,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.managerFor(ctx).upsert(
-			MigrationWorkflowOwner,
-			{ workflowId, userId, source: 'assigned', assignedById, assignedAt: new Date() },
-			['workflowId'],
-		);
+		await this.table
+			.managerFor(ctx)
+			.upsert(
+				MigrationWorkflowOwner,
+				{ workflowId, userId, source: 'assigned', assignedById, assignedAt: new Date() },
+				['workflowId'],
+			);
 	}
 
 	/**
@@ -53,7 +64,7 @@ export class MigrationWorkflowOwnerRepository extends BaseRepository<MigrationWo
 		suggestedUserId: string | undefined,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.runInTransaction(ctx, async (manager) => {
+		await this.table.runInTransaction(ctx, async (manager) => {
 			await manager.delete(MigrationWorkflowOwner, { workflowId });
 			if (!suggestedUserId) return;
 			await manager.insert(MigrationWorkflowOwner, {
@@ -80,7 +91,7 @@ export class MigrationWorkflowOwnerRepository extends BaseRepository<MigrationWo
 
 		// Both writes succeed or fail together, so a failed insert cannot leave the
 		// batch without the suggestions it had before.
-		await this.runInTransaction(ctx, async (manager) => {
+		await this.table.runInTransaction(ctx, async (manager) => {
 			// Earlier suggestions for the batch go first, so each workflow ends with at most
 			// one row. The insert then ignores every workflow that still has a row, which is
 			// exactly the assigned ones.
