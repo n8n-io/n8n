@@ -12,7 +12,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { getBatchingOptionFields } from '@n8n/ai-utilities';
 import { toParserInputText } from '@utils/output_parsers/parserInput';

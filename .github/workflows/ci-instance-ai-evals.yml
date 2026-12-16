@@ -43,6 +43,9 @@ concurrency:
   group: instance-ai-evals-${{ inputs.pr || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Resolves the ref/SHA/PR to test. A `uses:` caller job can't run steps, so
   # the `gh pr view` lookup for `-f pr=<n>` dispatches lives in its own job and
@@ -149,7 +152,7 @@ jobs:
       # builder cases, so it stays on `baseline`.
       - name: Classify changed files
         id: ci-filter
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           base-ref: ${{ steps.resolve.outputs.base_ref }}
@@ -164,6 +167,9 @@ jobs:
   run-evals:
     name: Instance AI Workflow Evals
     needs: resolve
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/test-evals-instance-ai.yml
     with:
       branch: ${{ needs.resolve.outputs.branch }}

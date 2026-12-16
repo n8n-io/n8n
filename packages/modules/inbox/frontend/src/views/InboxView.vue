@@ -80,7 +80,7 @@ function isSelectedResult(id: string) {
 }
 
 // Reset on entry. A layout-swap copy can unmount after the next view has mounted.
-store.reset();
+store.resetLists();
 store.activeTab = route.query.state === 'closed' ? 'closed' : 'open';
 
 watch(
