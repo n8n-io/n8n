@@ -9702,6 +9702,9 @@ importers:
 
   packages/modules/model-usage/backend:
     dependencies:
+      '@n8n/ai-utilities':
+        specifier: workspace:*
+        version: link:../../../@n8n/ai-utilities
       '@n8n/backend-common':
         specifier: workspace:*
         version: link:../../../@n8n/backend-common
