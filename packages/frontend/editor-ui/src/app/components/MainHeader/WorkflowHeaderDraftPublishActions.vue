@@ -1095,7 +1095,7 @@ onBeforeUnmount(() => {
 					data-test-id="workflow-publish-nudge"
 				>
 					<N8nIcon icon="info" size="small" aria-hidden="true" />
-					<N8nText size="small" color="text-base">
+					<N8nText step="sm" color="text-base">
 						{{ i18n.baseText('workflows.publish.clarifyPublishing.message') }}
 					</N8nText>
 				</div>
@@ -1300,13 +1300,13 @@ onBeforeUnmount(() => {
 
 // Experiment cleanup (169_clarify_publishing)
 // One timing for the message and the button styling, so they appear together.
-$publish-nudge-transition: 600ms var(--easing--ease-out);
+$publish-nudge-transition: var(--duration--base) var(--easing--ease-out);
 
 .publishNudge {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
-	margin-right: var(--spacing--xs);
+	margin-inline-end: var(--spacing--xs);
 	color: var(--text-color--subtle);
 	white-space: nowrap;
 }

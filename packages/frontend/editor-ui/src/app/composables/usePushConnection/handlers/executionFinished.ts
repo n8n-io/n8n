@@ -138,7 +138,13 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 	// Experiment cleanup (169_clarify_publishing)
 	// `source` is absent for runs the user started. Assistant runs carry a source.
-	if (data.status === 'success' && data.source === undefined) {
+	// A run of one node ("Execute step") does not count: the workflow as a whole has not run.
+	// This is the same rule as the success toast, which has no button for a single node.
+	if (
+		data.status === 'success' &&
+		data.source === undefined &&
+		!workflowExecutionStateStore.activeExecution?.executedNode
+	) {
 		useClarifyPublishingStore().recordSuccessfulManualExecution(data.workflowId);
 	}
 	// EOF Experiment cleanup

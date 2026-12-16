@@ -81,14 +81,21 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 	}
 
 	/**
-	 * Reads the publish history once per workflow. Any event, `activated` or `deactivated`,
-	 * means the workflow was published before. A failed request leaves the answer unknown.
+	 * Reads the publish history. Any event, `activated` or `deactivated`, means the workflow
+	 * was published before. A failed request leaves the answer unknown.
+	 *
+	 * "Published before" is final, so it is read once. "Never published" can go stale: the
+	 * workflow can be published and unpublished outside the header, for example from the
+	 * workflows list. So that answer is cleared and read again on each call, and the
+	 * experience stays hidden until the new answer arrives.
 	 */
 	async function loadPublishHistory(workflowId: string) {
-		if (workflowId in publishedBefore.value) return;
+		if (publishedBefore.value[workflowId] === true) return;
 
 		const pending = pendingPublishHistory.get(workflowId);
 		if (pending) return await pending;
+
+		delete publishedBefore.value[workflowId];
 
 		const request = (async () => {
 			try {

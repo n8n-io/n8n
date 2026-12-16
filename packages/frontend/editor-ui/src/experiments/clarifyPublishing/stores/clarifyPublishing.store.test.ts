@@ -191,13 +191,47 @@ describe('clarifyPublishing store', () => {
 			expect(store.isNudgeActive('wf-1', true)).toBe(false);
 		});
 
-		it('asks once per workflow, also for parallel calls', async () => {
+		it('asks once for parallel calls', async () => {
 			const store = useClarifyPublishingStore();
 
 			await Promise.all([store.loadPublishHistory('wf-1'), store.loadPublishHistory('wf-1')]);
+
+			expect(mockGetPublishTimeline).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not ask again once the workflow is known to be published before', async () => {
+			mockGetPublishTimeline.mockResolvedValue([{ event: 'activated' }]);
+			const store = useClarifyPublishingStore();
+
+			await store.loadPublishHistory('wf-1');
 			await store.loadPublishHistory('wf-1');
 
 			expect(mockGetPublishTimeline).toHaveBeenCalledTimes(1);
+		});
+
+		it('asks again for a workflow that was never published, and hides it meanwhile', async () => {
+			const store = useClarifyPublishingStore();
+			arrange(store);
+			await store.loadPublishHistory('wf-1');
+			expect(store.isNudgeActive('wf-1', true)).toBe(true);
+
+			// The workflow is published and unpublished outside the header, e.g. from the list.
+			let resolve: (events: unknown[]) => void = () => {};
+			mockGetPublishTimeline.mockReturnValue(
+				new Promise((r) => {
+					resolve = r;
+				}),
+			);
+			const loading = store.loadPublishHistory('wf-1');
+
+			expect(store.isNudgeActive('wf-1', true)).toBe(false);
+
+			resolve([{ event: 'deactivated' }]);
+			await loading;
+
+			expect(mockGetPublishTimeline).toHaveBeenCalledTimes(2);
+			expect(store.publishedBefore['wf-1']).toBe(true);
+			expect(store.isNudgeActive('wf-1', true)).toBe(false);
 		});
 
 		it('hides it at once when the workflow gets published', async () => {

@@ -3084,8 +3084,10 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			clarifyPublishingStore = useClarifyPublishingStore();
 			posthogStore = usePostHog();
 			clarifyPublishingStore.workflowsWithManualRun = {};
-			// The history of the workflow is empty: it was never published.
+			// The history of the workflow is empty: it was never published. The header asks the
+			// history again on mount, so the call is stubbed to keep this answer.
 			clarifyPublishingStore.publishedBefore = { '1': false };
+			vi.spyOn(clarifyPublishingStore, 'loadPublishHistory').mockResolvedValue();
 			setFlag('variant-a');
 			// The state a run reaches.
 			clarifyPublishingStore.workflowsWithManualRun = { '1': true };

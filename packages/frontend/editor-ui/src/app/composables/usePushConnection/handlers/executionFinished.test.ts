@@ -1313,6 +1313,17 @@ describe('clarify publishing manual run tracking', () => {
 		).toHaveBeenCalledExactlyOnceWith('1');
 	});
 
+	it('does not record a run of a single node', async () => {
+		trackExecution('exec-1');
+		vi.spyOn(useWorkflowExecutionStateStore(documentId), 'activeExecution', 'get').mockReturnValue({
+			executedNode: 'Send Telegram',
+		} as unknown as IExecutionResponse);
+
+		await finish('success');
+
+		expect(useClarifyPublishingStore().recordSuccessfulManualExecution).not.toHaveBeenCalled();
+	});
+
 	it.each<[ExecutionStatus, 'instance_ai' | undefined]>([
 		['error', undefined],
 		['canceled', undefined],
