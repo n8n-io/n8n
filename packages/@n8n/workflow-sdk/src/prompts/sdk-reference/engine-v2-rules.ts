@@ -1,9 +1,12 @@
 import {
+	AI_AGENT_NODE_TYPE,
 	checkEngineV2Eligibility,
+	MIN_AI_AGENT_VERSION,
 	NODE_TYPE_DENYLIST,
+	SUPPORTED_SUB_NODE_TYPES,
 	type EngineV2EligibilityWorkflow,
 } from '@n8n/workflow-engine-check';
-import type { INode } from 'n8n-workflow';
+import { NodeConnectionTypes, type INode } from 'n8n-workflow';
 
 import {
 	ENGINE_V2_NODE_SETTING_RULES,
@@ -152,6 +155,37 @@ function unsupportedNodeTypes(): string[] {
 	];
 }
 
+/**
+ * The SDK helper that connects a sub-node of each connection type in the allowlist. The
+ * prompt names the helper, not the connection type.
+ */
+const SUB_NODE_HELPERS: Readonly<Record<string, string>> = {
+	[NodeConnectionTypes.AiLanguageModel]: 'languageModel()',
+	[NodeConnectionTypes.AiTool]: 'tool()',
+};
+
+/**
+ * The AI nodes that engine v2 runs, from the allowlist of the engine check. They are
+ * the exceptions to the package prefix in the node type line.
+ */
+function supportedAiNodesLine(): string {
+	const subNodes = Object.entries(SUPPORTED_SUB_NODE_TYPES).map(([connectionType, types]) => {
+		const list = types
+			.map((type) =>
+				type.endsWith('*')
+					? `every node whose type starts with \`${type.slice(0, -1)}\``
+					: `\`${type}\``,
+			)
+			.join(', ');
+		const helper = SUB_NODE_HELPERS[connectionType];
+		if (helper === undefined) {
+			throw new Error(`No SDK helper for the sub-node connection type "${connectionType}"`);
+		}
+		return `\`${helper}\`: ${list}`;
+	});
+	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. Its sub-nodes can only be these, by SDK helper: ${subNodes.join('; ')}. Engine v2 does not run other sub-nodes yet, such as memory, output parsers and other tools.`;
+}
+
 let cachedSettingRules:
 	| Partial<Record<EngineV2NodeSettingCode, EngineV2NodeSettingRule>>
 	| undefined;
@@ -206,6 +240,7 @@ function buildEngineV2BuildRules(): string {
 	if (nodeTypes.length > 0) {
 		lines.push(`- Engine v2 does not run these nodes yet: ${nodeTypes.join(', ')}.`);
 	}
+	lines.push(supportedAiNodesLine());
 
 	const blockedLimits = getBlockedEngineV2Limits();
 	const limits = LIMIT_PROBES.filter((probe) => blockedLimits.has(probe.id)).map(

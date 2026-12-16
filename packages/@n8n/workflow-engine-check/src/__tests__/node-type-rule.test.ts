@@ -47,7 +47,7 @@ describe('node type rule', () => {
 		},
 		{
 			case: 'a langchain node through the package prefix',
-			node: node('@n8n/n8n-nodes-langchain.agent', 3),
+			node: node('@n8n/n8n-nodes-langchain.chainLlm', 1.7),
 			reason: { code: 'AI_NODE', severity: 'blocking' },
 		},
 		{
@@ -108,7 +108,7 @@ describe('node type rule', () => {
 			nodes: [
 				manualTrigger,
 				node('@n8n/n8n-nodes-langchain.chatTrigger', 1.1, { name: 'Chat', disabled: true }),
-				node('@n8n/n8n-nodes-langchain.agent', 3),
+				node('@n8n/n8n-nodes-langchain.chainLlm', 1.7),
 			],
 			connections: { Chat: main('Node') },
 			eligible: true,
@@ -188,24 +188,35 @@ describe('isNodeTypeSupported', () => {
 	});
 
 	it.each([
-		['an AI node, through the package prefix', '@n8n/n8n-nodes-langchain.agent'],
+		['an AI node, through the package prefix', '@n8n/n8n-nodes-langchain.chainLlm'],
+		['the deprecated HTTP Request tool', '@n8n/n8n-nodes-langchain.toolHttpRequest'],
+		['a language model that is not a chat model', '@n8n/n8n-nodes-langchain.lmOpenAi'],
 		['a community node', 'n8n-nodes-acme.example'],
 		['a type with no package', 'example'],
 	])('refuses %s', (_case, type) => {
 		expect(isNodeTypeSupported(type)).toBe(false);
 	});
 
-	it.each(['n8n-nodes-base.set', 'n8n-nodes-base.webhook', 'n8n-nodes-base.splitInBatches'])(
-		'accepts %s',
-		(type) => {
-			expect(isNodeTypeSupported(type)).toBe(true);
-		},
-	);
+	it.each([
+		'n8n-nodes-base.set',
+		'n8n-nodes-base.webhook',
+		'n8n-nodes-base.splitInBatches',
+		// The AI nodes of `ai-node-allowlist.ts`. The sub-node rules check where they connect.
+		'@n8n/n8n-nodes-langchain.agent',
+		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+		'@n8n/n8n-nodes-langchain.lmChatAnthropic',
+		'@n8n/n8n-nodes-langchain.toolCalculator',
+		'n8n-nodes-base.httpRequestTool',
+	])('accepts %s', (type) => {
+		expect(isNodeTypeSupported(type)).toBe(true);
+	});
 
 	// The editor asks before the node exists, so the answer must match what the check says later.
 	it.each([
 		...NODE_TYPE_DENYLIST.map((entry) => entry.type),
 		'@n8n/n8n-nodes-langchain.agent',
+		'@n8n/n8n-nodes-langchain.chainLlm',
+		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
 		'n8n-nodes-acme.example',
 		'n8n-nodes-base.set',
 		'n8n-nodes-base.httpRequest',

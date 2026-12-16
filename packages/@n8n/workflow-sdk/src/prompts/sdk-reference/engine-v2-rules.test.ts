@@ -22,6 +22,12 @@ describe('getEngineV2BuildRules', () => {
 		}
 	});
 
+	it('names the AI nodes that engine v2 runs, as exceptions to the package prefix', () => {
+		expect(rules).toContain(
+			'- Engine v2 runs the AI Agent (`@n8n/n8n-nodes-langchain.agent`) of version 3 or later. Its sub-nodes can only be these, by SDK helper: `languageModel()`: every node whose type starts with `@n8n/n8n-nodes-langchain.lmChat`; `tool()`: `@n8n/n8n-nodes-langchain.toolCalculator`, `n8n-nodes-base.httpRequestTool`.',
+		);
+	});
+
 	it('lists the workflow-level limits that the engine check blocks', () => {
 		expect(rules).toContain('community and custom nodes');
 		expect(rules).toContain('the Merge mode "Choose Branch"');

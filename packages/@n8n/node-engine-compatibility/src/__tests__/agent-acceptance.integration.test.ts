@@ -8,6 +8,7 @@ import { SplitOut } from 'n8n-nodes-base/nodes/Transform/SplitOut/SplitOut.node'
 import type {
 	IConnections,
 	IDataObject,
+	INodeCredentials,
 	INodeType,
 	IRunData,
 	IVersionedNodeType,
@@ -15,7 +16,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import { createRunExecutionData, NodeConnectionTypes, NodeHelpers, Workflow } from 'n8n-workflow';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -65,6 +66,7 @@ const MEMORY_TYPE = '@n8n/n8n-nodes-langchain.memoryPostgresChat';
 const CALCULATOR_TYPE = '@n8n/n8n-nodes-langchain.toolCalculator';
 const HTTP_REQUEST_TOOL_TYPE = 'n8n-nodes-base.httpRequestTool';
 const HTTP_REQUEST_VERSION = 4.2;
+const OPENAI_CHAT_MODEL_TYPE = '@n8n/n8n-nodes-langchain.lmChatOpenAi';
 
 // A reduced copy of convertNodeToAiTool in packages/cli/src/tool-generation/ai-tools.ts: this package cannot depend on the CLI.
 // It does not change `displayName`, and does not add `descriptionType` or `usableAsTool`. The engines find
@@ -234,7 +236,114 @@ function agentWorkflow({
 	);
 }
 
-async function runOnEngineV1(workflowBase: IWorkflowBase) {
+const OPENAI_CREDENTIALS: INodeCredentials = { openAiApi: { id: 'openai', name: 'OpenAI' } };
+
+const OPENAI_ANSWER = 'The answer is 4.';
+
+const OPENAI_NO_RESULT_ANSWER = 'The Calculator did not return 4.';
+
+/** An AI Agent with the real OpenAI Chat Model and the Calculator tool. */
+const openAiAgentV1Workflow = () =>
+	v1Workflow(
+		[
+			TRIGGER,
+			{
+				id: 'agent',
+				name: 'AI Agent',
+				type: AGENT_TYPE,
+				typeVersion: 3.1,
+				parameters: { promptType: 'define', text: 'What is 2+2?', options: {} },
+			},
+			{
+				id: 'model',
+				name: 'Chat Model',
+				type: OPENAI_CHAT_MODEL_TYPE,
+				typeVersion: 1.2,
+				parameters: { model: { __rl: true, mode: 'list', value: 'gpt-4.1-mini' }, options: {} },
+				credentials: OPENAI_CREDENTIALS,
+			},
+			calculator,
+		],
+		{
+			'When clicking Execute': mainTo('AI Agent'),
+			'Chat Model': {
+				ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]],
+			},
+			Calculator: { ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]] },
+		},
+	);
+
+/**
+ * Tells if the content of a `tool` message is the Calculator result for 2+2. Engine v1
+ * sends the tool output as it is. Engine v2 sends the tool items as a JSON array.
+ */
+function isCalculatorResult(content: unknown): boolean {
+	if (typeof content !== 'string') return false;
+	if (content.trim() === '4') return true;
+	try {
+		const parsed: unknown = JSON.parse(content);
+		return (
+			Array.isArray(parsed) &&
+			parsed.some(
+				(item: unknown) =>
+					typeof item === 'object' &&
+					item !== null &&
+					String((item as { response?: unknown }).response) === '4',
+			)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The mock OpenAI chat completions API. It asks for one Calculator call. It gives the
+ * final answer only when the request contains the Calculator result 4, and a different
+ * answer for all other tool results (for example, an error).
+ */
+function openAiChatCompletion(body: { messages: Array<{ role: string; content?: unknown }> }) {
+	const toolResult = body.messages.find((message) => message.role === 'tool');
+	const hasToolResult = toolResult !== undefined;
+	const message = hasToolResult
+		? {
+				role: 'assistant',
+				content: isCalculatorResult(toolResult.content) ? OPENAI_ANSWER : OPENAI_NO_RESULT_ANSWER,
+			}
+		: {
+				role: 'assistant',
+				content: null,
+				tool_calls: [
+					{
+						id: 'call_1',
+						type: 'function',
+						function: { name: 'Calculator', arguments: JSON.stringify({ input: '2+2' }) },
+					},
+				],
+			};
+	return {
+		id: 'chatcmpl-test',
+		object: 'chat.completion',
+		created: 0,
+		model: 'gpt-4.1-mini',
+		choices: [
+			{ index: 0, message, finish_reason: hasToolResult ? 'stop' : 'tool_calls', logprobs: null },
+		],
+		usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+	};
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+	const chunks: Buffer[] = [];
+	for await (const chunk of request) chunks.push(chunk as Buffer);
+	return Buffer.concat(chunks).toString('utf8');
+}
+
+async function runOnEngineV1(
+	workflowBase: IWorkflowBase,
+	createAdditionalData: (
+		context: AdditionalDataContext,
+	) => Promise<IWorkflowExecuteAdditionalData> = testAdditionalDataFactory,
+) {
 	const workflow = new Workflow({
 		id: workflowBase.id,
 		nodes: workflowBase.nodes,
@@ -247,7 +356,7 @@ async function runOnEngineV1(workflowBase: IWorkflowBase) {
 
 	const mode = 'manual';
 	const executionId = 'exec-v1';
-	const additionalData = await testAdditionalDataFactory({
+	const additionalData = await createAdditionalData({
 		executionId,
 		workflowId: workflowBase.id,
 		mode,
@@ -285,30 +394,47 @@ describe('AI Agent (integration)', () => {
 		ssl: 'disable',
 		sshTunnel: false,
 	});
-	const engine = new EngineTestRuntime({
-		nodeTypes,
-		additionalDataFactory: async (context: AdditionalDataContext) => ({
-			...(await testAdditionalDataFactory(context)),
-			credentialsHelper: {
-				getDecrypted: async () => await Promise.resolve(postgresCredential()),
-				isCredentialUsableByNode: () => true,
-			} as unknown as IWorkflowExecuteAdditionalData['credentialsHelper'],
-		}),
+	/**
+	 * Gives the Postgres credential of the memory node, and the OpenAI credential of the
+	 * OpenAI Chat Model with the URL of the mock server.
+	 */
+	const additionalDataFactory = async (
+		context: AdditionalDataContext,
+	): Promise<IWorkflowExecuteAdditionalData> => ({
+		...(await testAdditionalDataFactory(context)),
+		credentialsHelper: {
+			getDecrypted: async (_additionalData: unknown, _nodeCredentials: unknown, type: string) =>
+				await Promise.resolve(
+					type === 'postgres'
+						? postgresCredential()
+						: { apiKey: 'test-key', url: `${baseUrl}/v1` },
+				),
+			isCredentialUsableByNode: () => true,
+		} as unknown as IWorkflowExecuteAdditionalData['credentialsHelper'],
 	});
+	const engine = new EngineTestRuntime({ nodeTypes, additionalDataFactory });
 
 	beforeAll(async () => {
 		const loader = new LazyPackageDirectoryLoader(
 			dirname(require.resolve('@n8n/n8n-nodes-langchain/package.json')),
 			[],
-			[AGENT_TYPE, CALCULATOR_TYPE, MEMORY_TYPE],
+			[AGENT_TYPE, CALCULATOR_TYPE, MEMORY_TYPE, OPENAI_CHAT_MODEL_TYPE],
 		);
 		await loader.loadAll();
 		registry.set(AGENT_TYPE, loader.getNode('agent').type);
 		registry.set(CALCULATOR_TYPE, loader.getNode('toolCalculator').type);
 		registry.set(MEMORY_TYPE, loader.getNode('memoryPostgresChat').type);
+		registry.set(OPENAI_CHAT_MODEL_TYPE, loader.getNode('lmChatOpenAi').type);
 
 		server = createServer((request, response) => {
 			const url = request.url ?? '';
+			if (url === '/v1/chat/completions') {
+				void readBody(request).then((body) => {
+					response.setHeader('content-type', 'application/json');
+					response.end(JSON.stringify(openAiChatCompletion(JSON.parse(body))));
+				});
+				return;
+			}
 			response.statusCode = url.startsWith('/fail') ? 500 : 200;
 			response.setHeader('content-type', 'application/json');
 			response.end(JSON.stringify({ url }));
@@ -458,6 +584,22 @@ describe('AI Agent (integration)', () => {
 	});
 
 	it.todo('labels the entries of a two-round agent run with rounds 0 and 1');
+
+	it('runs one Calculator call with the OpenAI Chat Model against a mock OpenAI server on engine v1 and engine v2 with the same AI Agent output', async () => {
+		const workflow = openAiAgentV1Workflow();
+
+		const v1Run = await runOnEngineV1(workflow, additionalDataFactory);
+		expect(v1Run.data.resultData.error).toBeUndefined();
+		const v1Items = v1Run.data.resultData.runData['AI Agent']?.[0]?.data?.main;
+		// The mock server gives the answer only after it gets the Calculator result.
+		expect(v1Items).toEqual([[expect.objectContaining({ json: { output: OPENAI_ANSWER } })]]);
+
+		const graph = converter.convert(workflow);
+		const { execution, view } = await runWorkflow(graph, [[{ json: {} }]], 'manual');
+		expect(execution.status).toBe('completed');
+		const v2RunData = toV1RunExecutionData(graph, view.steps ?? []).resultData.runData;
+		expect(v2RunData['AI Agent']?.[0]?.data?.main).toEqual(v1Items);
+	});
 
 	const calculatorCall = (input: string) => ({ name: 'Calculator', args: { input } });
 	const echoCall = (args: IDataObject = {}) => ({ name: 'Echo', args });

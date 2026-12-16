@@ -42,5 +42,6 @@ export const NODE_TYPE_DENYLIST: readonly NodeTypeDenylistEntry[] = [
 	{ type: 'n8n-nodes-base.rabbitmqTrigger', code: 'TRIGGER_WAITS_FOR_RUN', ticket: 'CET-299' },
 	{ type: 'n8n-nodes-base.amqpTrigger', code: 'TRIGGER_WAITS_FOR_RUN', ticket: 'CET-299' },
 	{ type: 'n8n-nodes-base.mqttTrigger', code: 'TRIGGER_WAITS_FOR_RUN', ticket: 'CET-299' },
+	// The node-type rule lets the types of `ai-node-allowlist.ts` through before this entry.
 	{ type: '@n8n/n8n-nodes-langchain.', code: 'AI_NODE', ticket: 'CET-780' },
 ];
