@@ -121,20 +121,24 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 
 - The save copies the tried models: the newest completed one-model comparison of each model against the
   model of now. The checks run as the user who saves. A `weekly` or `monthly` save is refused when the
-  agent is not published, no model was tried, the cost cannot be estimated, or the durable scheduler is
-  off.
+  agent is not published, no model was tried, the check cannot fit the run limit, the cost cannot be
+  estimated, the estimate is above the cap, or the durable scheduler is off. A `disabled` save is
+  always accepted.
+- A check holds every tried model, so it can be larger than each comparison that tried them. It is
+  fitted to the limits: at most 10 models (the newest), then fewer repeats, then fewer models. When one
+  model on one repeat is still above 200 runs, the save is refused and a due check is skipped.
 - The job has the owner type `agent-quality-check`. Its time comes from the agent id, so checks of many
   agents do not start at the same moment. A missed check is skipped.
 - When a check is due, the handler skips it, with a reason on the schedule, when the agent is not
-  published, the user cannot run the agent, the flag is off for the user, no saved model is left, the
+  published, the user is gone, disabled or cannot run the agent, the flag is off for the user, no saved model is left, the
   estimate is above the cap, or the comparison cannot start. It drops a saved model that is now the
   model of the agent, and a model whose credential the user cannot use.
 - A check is one comparison with all the tried models, marked `trigger: 'schedule'`. It starts no run
   after its runs cost the cap. A run with no price counts at the cost of the original session of its
-  case. Up to 3 runs that are in flight can go above the cap. A comparison that the cap stopped is
+  case. A run that was cancelled before it started counts nothing. Up to 3 runs that are in flight can go above the cap. A comparison that the cap stopped is
   `completed`, with the reason in `error`.
-- When a check ends, the older scheduled comparisons of the agent and their replay sessions are
-  deleted. Manual comparisons stay.
+- When a check ends `completed`, the older scheduled comparisons of the agent and their replay sessions
+  are deleted. A failed or cancelled check keeps them. Manual comparisons stay.
 
 ## Limits
 
