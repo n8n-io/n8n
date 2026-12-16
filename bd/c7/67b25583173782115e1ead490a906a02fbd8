@@ -1,0 +1,16 @@
+packages/@n8n/api-types/src/schemas/__tests__/agent-run-reducer.test.ts
+  h_a348dde7c02e89 1789-1813
+packages/@n8n/api-types/src/schemas/agent-run-reducer.ts
+  h_a348dde7c02e89 672-674,676-678,680-688,690-692
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bdc767b25583173782115e1ead490a906a02fbd8",
+  "prompts": {},
+  "humans": {
+    "h_a348dde7c02e89": {
+      "author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
