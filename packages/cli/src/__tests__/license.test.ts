@@ -878,7 +878,7 @@ describe('License', () => {
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
-		it('ends the failure streak when renewal stops being due without a success', async () => {
+		it('ends the failure streak and its daily ERROR window when renewal stops being due without a success', async () => {
 			const { repo } = createInMemorySettingsRepo();
 			const { license: lic, logger, manager } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
@@ -892,6 +892,13 @@ describe('License', () => {
 			await lic.renewIfDue();
 			expect((await lic.getRenewalHealth()).renewalFailingSince).toBe(BASE_TIME.toISOString());
 
+			// The streak passes 24h and logs its ERROR before the window closes
+			vi.advanceTimersByTime(25 * HOUR_MS);
+			const lastFailureIso = new Date().toISOString();
+			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
+			expect(logger.error).toHaveBeenCalledTimes(1);
+
 			vi.advanceTimersByTime(15 * 60 * 1000);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(false);
 			vi.mocked(manager.renewIfDue).mockResolvedValueOnce(undefined);
@@ -899,19 +906,19 @@ describe('License', () => {
 
 			expect(await lic.getRenewalHealth()).toEqual({
 				expiresAt: EXPIRY_ISO,
-				lastRenewalAttemptAt: BASE_TIME.toISOString(),
+				lastRenewalAttemptAt: lastFailureIso,
 				lastRenewalSuccessAt: null,
 				lastRenewalError: 'ECONNREFUSED',
 				renewalFailingSince: null,
 			});
 
-			// The next failure days later starts a new streak, so it does not log the 24h ERROR at once
+			// The next failure, over 24h after that ERROR, starts a new streak and does not log at once
 			vi.advanceTimersByTime(48 * HOUR_MS);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
 			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
 			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 
-			expect(logger.error).not.toHaveBeenCalled();
+			expect(logger.error).toHaveBeenCalledTimes(1);
 			expect((await lic.getRenewalHealth()).renewalFailingSince).toBe(new Date().toISOString());
 		});
 
