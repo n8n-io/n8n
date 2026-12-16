@@ -547,9 +547,14 @@ export class ImportOrchestrator {
 
 	/** Applies the skill checks that span the project scopes of one package. */
 	private reconcileSkillWrites(plans: ImportPlan[]): void {
-		const scopes = plans.flatMap(({ agentPlan }) =>
-			agentPlan?.skills ? [{ agentPlan, skills: agentPlan.skills }] : [],
-		);
+		// The scope that is applied first writes a shared skill, so list the scopes in apply order.
+		const scopes = [...plans]
+			.sort(
+				(a, b) => Number(a.appliesAfterCreator === true) - Number(b.appliesAfterCreator === true),
+			)
+			.flatMap(({ agentPlan }) =>
+				agentPlan?.skills ? [{ agentPlan, skills: agentPlan.skills }] : [],
+			);
 		const skillPlans = scopes.map(({ skills }) => skills);
 		const issues = reconcileSharedWrites(skillPlans);
 		for (const [index, { agentPlan }] of scopes.entries()) agentPlan.issues.push(...issues[index]);

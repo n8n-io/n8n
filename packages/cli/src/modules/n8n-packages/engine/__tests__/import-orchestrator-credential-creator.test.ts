@@ -15,13 +15,13 @@ function scope(projectId: string, pendingCreation = false): ImportPlan {
 	} as unknown as ImportPlan;
 }
 
-function reconcile(credentialImporter: CredentialImporter, plans: ImportPlan[]) {
+async function reconcile(credentialImporter: CredentialImporter, plans: ImportPlan[]) {
 	// Only the credential importer takes part in reconcile.
 	const Orchestrator = ImportOrchestrator as unknown as new (
 		importer: CredentialImporter,
 	) => ImportOrchestrator;
 	const orchestrator = new Orchestrator(credentialImporter);
-	return orchestrator['reconcileCredentialStubs'](plans);
+	await orchestrator['reconcileCredentialStubs'](plans);
 }
 
 describe('creator of a missing credential that several scopes use', () => {
@@ -75,5 +75,28 @@ describe('creator of a missing credential that several scopes use', () => {
 			expect.objectContaining({ type: 'credential-unresolved', reason: 'share-forbidden' }),
 		]);
 		expect(a.appliesAfterCreator).toBeUndefined();
+	});
+});
+
+describe('write of a skill that several scopes use', () => {
+	it('stays with the scope that applies first', () => {
+		const write = () => ({
+			skill: { id: 'skill', skill: { name: 'Skill' } },
+			target: { projectId: null },
+			usedBy: ['agent'],
+		});
+		const withSkill = (projectId: string, appliesAfterCreator?: true) =>
+			({
+				...scope(projectId),
+				appliesAfterCreator,
+				agentPlan: { issues: [], skills: { shared: [write()] } },
+			}) as unknown as ImportPlan;
+		const [a, b] = [withSkill('A', true), withSkill('B')];
+
+		const Orchestrator = ImportOrchestrator as unknown as new () => ImportOrchestrator;
+		new Orchestrator()['reconcileSkillWrites']([a, b]);
+
+		expect(a.agentPlan?.skills?.shared).toEqual([]);
+		expect(b.agentPlan?.skills?.shared).toHaveLength(1);
 	});
 });
