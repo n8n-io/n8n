@@ -1,11 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { BinaryData } from 'n8n-core';
-<<<<<<< HEAD
 import { BinaryDataConfig, BinaryDataService, TEMP_EXECUTION_ID } from 'n8n-core';
-import type { IBinaryData, IRun, WorkflowExecuteMode } from 'n8n-workflow';
-=======
-import { BinaryDataService, TEMP_EXECUTION_ID } from 'n8n-core';
 import type {
 	IBinaryData,
 	INodeExecutionData,
@@ -13,7 +9,6 @@ import type {
 	IRunExecutionData,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
->>>>>>> bddbca1be (fix(core): Keep trigger files readable to a sub-workflow not awaited (#47736))
 
 import { DatabaseManager } from '@/binary-data/database.manager';
 
@@ -142,9 +137,8 @@ export async function assignDatabaseFilesToExecution(run: IRun, executionId: str
 const storesFilesBeforeItsExecution = (mode: WorkflowExecuteMode) =>
 	mode === 'webhook' || mode === 'trigger';
 
-<<<<<<< HEAD
 const keepsBinaryDataInMemory = () => Container.get(BinaryDataConfig).mode === 'default';
-=======
+
 /**
  * Moves the files that a webhook or trigger stored under the temporary path to
  * the path of the execution.
@@ -157,7 +151,9 @@ export async function moveTriggerFilesToExecution(
 	executionId: string,
 	workflowExecutionMode: WorkflowExecuteMode,
 ): Promise<boolean> {
-	if (!storesFilesBeforeItsExecution(workflowExecutionMode)) return false;
+	if (!storesFilesBeforeItsExecution(workflowExecutionMode) || keepsBinaryDataInMemory()) {
+		return false;
+	}
 
 	const entries = collectRenameEntries(
 		[...stackOutputs(data), ...runDataOutputs(data)],
@@ -183,7 +179,6 @@ export async function moveTriggerFilesToExecution(
 
 	return failed.length < moves.length;
 }
->>>>>>> bddbca1be (fix(core): Keep trigger files readable to a sub-workflow not awaited (#47736))
 
 export async function restoreBinaryDataId(
 	run: IRun,

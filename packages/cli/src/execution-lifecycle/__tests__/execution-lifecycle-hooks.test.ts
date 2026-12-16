@@ -3119,6 +3119,7 @@ describe('Execution Lifecycle Hooks', () => {
 		])(
 			'does not save the execution when the run holds no temporary file ($hooksType)',
 			async ({ createHooks }) => {
+				mockInstance(BinaryDataConfig, { mode: 'filesystem' });
 				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
 				const { runData } = createStartData(
 					`filesystem-v2:workflows/${workflowId}/executions/${parentExecutionId}/binary_data/5f1c3a7e`,
@@ -3137,6 +3138,7 @@ describe('Execution Lifecycle Hooks', () => {
 		])(
 			'starts the run when the save after the move fails ($hooksType)',
 			async ({ createHooks }) => {
+				mockInstance(BinaryDataConfig, { mode: 'filesystem' });
 				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
 				const { item, runData } = createStartData(tempBinaryDataId);
 				executionPersistence.updateExistingExecution.mockRejectedValueOnce(

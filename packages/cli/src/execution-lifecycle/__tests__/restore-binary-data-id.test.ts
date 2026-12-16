@@ -331,6 +331,10 @@ describe('moveTriggerFilesToExecution', () => {
 	const movedFileId = 'workflows/1/executions/temp/binary_data/a5c3f1ed';
 	const failedFileId = 'workflows/1/executions/temp/binary_data/b6d4e2fe';
 
+	beforeEach(() => {
+		Container.get(BinaryDataConfig).mode = 's3';
+	});
+
 	afterEach(() => {
 		vi.clearAllMocks();
 	});
@@ -459,6 +463,16 @@ describe('moveTriggerFilesToExecution', () => {
 			expect(stackBinaryId(data)).toBe(`s3:${movedFileId}`);
 		},
 	);
+
+	it('should leave a file under the temporary path when binary data stays in memory', async () => {
+		Container.get(BinaryDataConfig).mode = 'default';
+		const data = toRunExecutionData(`s3:${movedFileId}`);
+
+		await expect(moveTriggerFilesToExecution(data, executionId, 'webhook')).resolves.toBe(false);
+
+		expect(binaryDataService.rename).not.toHaveBeenCalled();
+		expect(stackBinaryId(data)).toBe(`s3:${movedFileId}`);
+	});
 });
 
 describe('assignDatabaseFilesToExecution', () => {
