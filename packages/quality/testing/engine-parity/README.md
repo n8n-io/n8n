@@ -82,7 +82,7 @@ export TESTCONTAINERS_RYUK_DISABLED=true
 | Level | Comparison | Severity |
 |---|---|---|
 | L0 | Status, failing node, error class | Fail |
-| L1 | Terminal output (nodes with no outgoing connection), as a multiset | Fail |
+| L1 | Items on unconnected outputs, as a multiset | Fail |
 | L2 | Items for each node, run and output, as a multiset | Fail |
 | L3 | Item order and run order | Warning (fail for nodes with `orderSensitive`) |
 | L4 | `pairedItem` lineage | Warning |
