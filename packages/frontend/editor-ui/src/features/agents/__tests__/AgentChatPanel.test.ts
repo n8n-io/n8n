@@ -121,6 +121,9 @@ const canSteerMock = ref(false);
 const steeringQueueIdsMock = ref(new Set<string>());
 const isCancellingMock = ref(false);
 const backgroundJobsMock = ref<AgentBackgroundJobDto[]>([]);
+const pendingWakeupsMock = ref<import('@n8n/api-types').AgentWakeupTimerDto[]>([]);
+const cancelWakeupsMock = vi.fn();
+const isCancellingWakeupsMock = ref(false);
 const respondToApprovalMock = vi.fn();
 const stopAllMock = vi.fn();
 const stopPlanMock = vi.fn(async () => await stopAllMock());
@@ -153,9 +156,12 @@ const showErrorMock = vi.fn();
 vi.mock('../composables/useAgentBackgroundJobs', () => ({
 	useAgentBackgroundJobs: () => ({
 		jobs: backgroundJobsMock,
+		pendingWakeups: pendingWakeupsMock,
 		respondToApproval: respondToApprovalMock,
 		stopAll: stopAllMock,
+		cancelWakeups: cancelWakeupsMock,
 		isStopping: isStoppingMock,
+		isCancellingWakeups: isCancellingWakeupsMock,
 	}),
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -481,6 +487,9 @@ describe('AgentChatPanel', () => {
 		steeringQueueIdsMock.value = new Set();
 		isCancellingMock.value = false;
 		backgroundJobsMock.value = [];
+		pendingWakeupsMock.value = [];
+		cancelWakeupsMock.mockReset();
+		isCancellingWakeupsMock.value = false;
 		stopAllMock.mockReset();
 		stopPlanMock.mockReset().mockImplementation(async () => await stopAllMock());
 		planStopState.value = null;
@@ -1555,6 +1564,48 @@ describe('AgentChatPanel', () => {
 		expect(wrapper.find('[data-testid="chat-message-queue"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="agent-background-jobs"]').exists()).toBe(true);
 		wrapper.unmount();
+	});
+
+	it('renders pending wakeup timers above the composer with a live countdown and cancel button', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-15T17:00:00.000Z'));
+		try {
+			pendingWakeupsMock.value = [
+				{
+					id: 'wakeup-1',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 't1',
+					wakeAt: '2026-12-15T17:00:45.000Z',
+					reason: 'Check deployment status',
+					mode: 'same_session',
+					status: 'pending',
+					metadata: null,
+					firedAt: null,
+					cancelledAt: null,
+					createdAt: '2026-12-15T16:59:00.000Z',
+				},
+			];
+			const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' });
+			await nextTick();
+
+			const card = wrapper.get('[data-testid="agent-wakeup-timers"]');
+			expect(card.get('[data-testid="agent-wakeup-timers-countdown"]').text()).toBe('0:45');
+
+			vi.advanceTimersByTime(10_000);
+			await nextTick();
+			expect(card.get('[data-testid="agent-wakeup-timers-countdown"]').text()).toBe('0:35');
+
+			await card.get('button').trigger('click');
+			await nextTick();
+			expect(card.text()).toContain('Check deployment status');
+
+			await card.get('[data-testid="agent-wakeup-timers-stop"]').trigger('click');
+			expect(cancelWakeupsMock).toHaveBeenCalledOnce();
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('drags messages across the collapsed boundary', async () => {

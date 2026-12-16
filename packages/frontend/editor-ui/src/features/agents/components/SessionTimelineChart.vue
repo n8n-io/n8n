@@ -121,6 +121,8 @@ function popoverLabel(item: TimelineItem): string {
 			return i18n.baseText(hitlRequestLabelKey(item.hitlRequestType));
 		case 'hitl-response':
 			return i18n.baseText('agentSessions.timeline.hitlResponse');
+		case 'wakeup':
+			return i18n.baseText('agents.chat.toolNames.wakeup');
 		default:
 			return '';
 	}
@@ -154,6 +156,8 @@ function popoverName(item: TimelineItem): string {
 		case 'suspension':
 		case 'hitl-response':
 			return hitlTimelineName(item, i18n);
+		case 'wakeup':
+			return truncate(item.wakeupTimer?.reason ?? item.content ?? '', 80);
 		default:
 			return '';
 	}

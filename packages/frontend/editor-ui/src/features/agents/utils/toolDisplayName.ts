@@ -5,6 +5,7 @@ import {
 	resolveBuilderToolName,
 } from '@n8n/api-types';
 import type { BaseTextKey, I18nClass } from '@n8n/i18n';
+import { formatWakeupStatusLabel } from './relative-time';
 
 export const WEB_SEARCH_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.webSearch';
 export const FIND_FILE_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.findFile';
@@ -12,6 +13,7 @@ export const SEARCH_TEXT_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.sea
 export const READ_FILE_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.readFile';
 export const FLAG_MEMORY_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.flagMemory';
 export const TOOL_SEARCH_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.toolSearch';
+export const WAKEUP_TOOL_NAME_KEY: BaseTextKey = 'agents.chat.toolNames.wakeup';
 
 const WEB_SEARCH_TOOL_NAME_PATTERN = /^(?:web_search|(?:anthropic|openai)\.web_search(?:_\d{8})?)$/;
 // Native tool search is registered as `<provider>.tool_search`, with an optional
@@ -23,6 +25,7 @@ const FIND_FILE_TOOL_NAME = 'find_file';
 const SEARCH_TEXT_TOOL_NAME = 'search_text';
 const READ_FILE_TOOL_NAME = 'read_file';
 const FLAG_MEMORY_TOOL_NAME = 'flag_memory';
+const WAKEUP_TOOL_NAME = 'wakeup_timers';
 const BUILDER_TOOL_PREFIX_PATTERN = /^(?:agent|workflow)_builder_/;
 const BUILDER_TOOL_NAMES = new Set<string>([
 	...Object.values(AGENT_BUILDER_TOOL_NAMES),
@@ -77,6 +80,21 @@ const BUILDER_TOOL_TRANSLATION_KEYS: Record<string, BaseTextKey> = {
 	[SHARED_BUILDER_TOOL_NAMES.DELETE_CREDENTIAL]: 'instanceAi.tools.delete_credential',
 };
 
+function extractScheduledWakeAt(output: unknown): string | undefined {
+	let parsed: unknown = output;
+	if (typeof parsed === 'string') {
+		try {
+			parsed = JSON.parse(parsed);
+		} catch {
+			return undefined;
+		}
+	}
+	if (typeof parsed !== 'object' || parsed === null) return undefined;
+	const record = parsed as Record<string, unknown>;
+	if (record.status !== 'scheduled' || typeof record.wakeAt !== 'string') return undefined;
+	return record.wakeAt;
+}
+
 export function getToolNameTranslationKey(
 	toolName: string | undefined,
 	output?: unknown,
@@ -91,6 +109,7 @@ export function getToolNameTranslationKey(
 	if (name === FLAG_MEMORY_TOOL_NAME && isMemoryNotedOutput(output)) {
 		return FLAG_MEMORY_TOOL_NAME_KEY;
 	}
+	if (name === WAKEUP_TOOL_NAME) return WAKEUP_TOOL_NAME_KEY;
 	const builderKeyName = [trimmed, name].find((candidate) =>
 		Object.prototype.hasOwnProperty.call(BUILDER_TOOL_TRANSLATION_KEYS, candidate),
 	);
@@ -119,6 +138,13 @@ export function resolveToolNameForDisplay(
 	i18n: Pick<I18nClass, 'baseText'>,
 	output?: unknown,
 ): string {
+	if (toolName?.trim() === WAKEUP_TOOL_NAME) {
+		const wakeAt = extractScheduledWakeAt(output);
+		if (wakeAt) {
+			const label = formatWakeupStatusLabel(wakeAt, i18n, new Date(), { outcome: 'scheduled' });
+			if (label) return label;
+		}
+	}
 	const translationKey = getToolNameTranslationKey(toolName, output);
 	const fallback = formatToolNameForDisplay(stripBuilderToolPrefix(toolName));
 	if (!translationKey) return fallback;

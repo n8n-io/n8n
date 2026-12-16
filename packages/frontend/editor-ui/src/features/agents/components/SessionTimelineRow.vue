@@ -11,6 +11,7 @@ import SessionExecutionErrorItem from './timeline-items/SessionExecutionErrorIte
 import SessionHitlItem from './timeline-items/SessionHitlItem.vue';
 import SessionMemoryItem from './timeline-items/SessionMemoryItem.vue';
 import SessionMessageItem from './timeline-items/SessionMessageItem.vue';
+import SessionWakeupItem from './timeline-items/SessionWakeupItem.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -43,6 +44,7 @@ const componentByKind: Record<EventKind, Component> = {
 	'hitl-response': SessionHitlItem,
 	'background-task-signal': SessionBackgroundJobItem,
 	'background-task': SessionBackgroundTaskItem,
+	wakeup: SessionWakeupItem,
 };
 
 const timelineItemComponent = computed(function getTimelineItemComponent() {
@@ -96,6 +98,14 @@ const timelineItemProps = computed(function getTimelineItemProps() {
 			threadId: props.threadId,
 			messageMarkdown: props.item.content ?? '',
 			personalisation: props.personalisation,
+		};
+	}
+
+	if (kind === 'wakeup') {
+		return {
+			...baseProps,
+			projectId: props.projectId,
+			agentId: props.agentId,
 		};
 	}
 

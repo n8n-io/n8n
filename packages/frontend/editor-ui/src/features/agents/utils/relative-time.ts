@@ -1,8 +1,10 @@
-import { useI18n } from '@n8n/i18n';
+import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import { useI18n, type I18nClass } from '@n8n/i18n';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 interface RelativeI18n {
 	justNow: string;
@@ -124,4 +126,48 @@ export function useRelativeTimestamp() {
 		yesterday: i18n.baseText('agents.relativeTime.yesterday'),
 	};
 	return (date: Date | string | number) => formatRelativeTimestamp(date, strings);
+}
+
+export function formatWakeTimestamp(iso: string): string {
+	const { date, time } = convertToDisplayDate(iso);
+	return `${date} ${time.slice(0, 5)}`;
+}
+
+export function formatFutureDuration(diffMs: number): string {
+	if (diffMs < MINUTE) return `${Math.max(1, Math.ceil(diffMs / SECOND))}s`;
+	if (diffMs < HOUR) return `${Math.ceil(diffMs / MINUTE)}m`;
+	if (diffMs < DAY) {
+		const totalMinutes = Math.round(diffMs / MINUTE);
+		const hours = Math.floor(totalMinutes / 60);
+		const minutes = totalMinutes % 60;
+		return hours < 12 && minutes > 0 ? `${hours}h ${minutes}m` : `${Math.round(diffMs / HOUR)}h`;
+	}
+	return `${Math.round(diffMs / DAY)}d`;
+}
+
+export function formatWakeupStatusLabel(
+	iso: string,
+	i18n: Pick<I18nClass, 'baseText'>,
+	now: Date = new Date(),
+	options?: { pending?: boolean; outcome?: 'fired' | 'scheduled' },
+): string {
+	const wakeAt = new Date(iso);
+	if (Number.isNaN(wakeAt.getTime())) return '';
+	const diffMs = wakeAt.getTime() - now.getTime();
+	if (diffMs > 0) {
+		return i18n.baseText('agentSessions.waiting.wakingUpIn', {
+			interpolate: { duration: formatFutureDuration(diffMs) },
+		});
+	}
+	if (options?.pending) {
+		return i18n.baseText('agentSessions.waiting.wakingUpSoon');
+	}
+	if (options?.outcome === 'scheduled') {
+		return i18n.baseText('agentSessions.waiting.scheduledFor', {
+			interpolate: { time: formatWakeTimestamp(iso) },
+		});
+	}
+	return i18n.baseText('agentSessions.waiting.wokeUpAt', {
+		interpolate: { time: formatWakeTimestamp(iso) },
+	});
 }
