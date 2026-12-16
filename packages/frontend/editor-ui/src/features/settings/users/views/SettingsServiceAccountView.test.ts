@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 	getServiceAccount: vi.fn(),
 	getServiceAccountCredentials: vi.fn(),
 	createServiceAccountCredential: vi.fn(),
+	revokeServiceAccountCredential: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -44,6 +45,17 @@ vi.mock('@n8n/design-system', async () => {
 		},
 		N8nDialogHeader: passThrough('N8nDialogHeader'),
 		N8nDialogTitle: passThrough('N8nDialogTitle'),
+		N8nAlertDialog: {
+			name: 'N8nAlertDialog',
+			props: { open: Boolean, title: String, actionLabel: String },
+			emits: ['action', 'cancel'],
+			template: `
+				<div v-if="open" role="alertdialog">
+					<h2>{{ title }}</h2>
+					<button data-test-id="confirm-action" @click="$emit('action')">{{ actionLabel }}</button>
+				</div>
+			`,
+		},
 	};
 });
 
@@ -99,13 +111,14 @@ describe('SettingsServiceAccountView', () => {
 		expect(api.getServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1');
 	});
 
-	it('shows the empty state when the account has no secret', async () => {
+	it('shows the empty state and the count when the account has no secret', async () => {
 		renderComponent();
 
 		expect(await screen.findByText('No client secrets yet')).toBeInTheDocument();
+		expect(screen.getByTestId('client-secrets-count')).toHaveTextContent('0 of 5 active');
 	});
 
-	it('generates a secret and shows it one time', async () => {
+	it('generates a secret, shows it one time, and lists it', async () => {
 		api.createServiceAccountCredential.mockResolvedValue({
 			credential: credential('c1', { name: 'Production releases' }),
 			clientId: 'client-1',
@@ -129,9 +142,7 @@ describe('SettingsServiceAccountView', () => {
 		expect(api.createServiceAccountCredential).toHaveBeenCalledWith(expect.anything(), 'sa-1', {
 			name: 'Production releases',
 		});
-		// The account has a secret now, so the empty state gives way to the button.
-		expect(await screen.findByTestId('generate-client-secret-button')).toBeInTheDocument();
-		expect(screen.queryByText('No client secrets yet')).not.toBeInTheDocument();
+		expect(await screen.findByTestId('client-secrets-table')).toBeInTheDocument();
 
 		await userEvent.click(within(reveal).getByTestId('client-secret-reveal-done'));
 		expect(screen.queryByTestId('client-secret-reveal-dialog')).not.toBeInTheDocument();
@@ -172,6 +183,51 @@ describe('SettingsServiceAccountView', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Back to Service accounts' }));
 
 		expect(router.push).toHaveBeenCalledWith({ name: 'UsersSettings', query: { tab: 'service' } });
+	});
+
+	it('lists the secrets with the count of active ones and the hint to rotate', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([
+			credential('c1'),
+			credential('c2', { status: 'revoked', revokedAt: '2026-02-01T00:00:00.000Z' }),
+		]);
+
+		renderComponent();
+
+		expect(await screen.findByTestId('client-secrets-count')).toHaveTextContent('1 of 5 active');
+		expect(screen.getByText(/To rotate a secret/)).toBeInTheDocument();
+		expect(screen.getByTestId('generate-client-secret-button')).not.toBeDisabled();
+	});
+
+	it('stops new secrets at the limit of active secrets', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue(
+			['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => credential(id)),
+		);
+
+		renderComponent();
+
+		expect(await screen.findByTestId('client-secrets-limit')).toBeInTheDocument();
+		expect(screen.getByTestId('generate-client-secret-button')).toBeDisabled();
+	});
+
+	it('revokes a secret after a confirmation', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([credential('c1')]);
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('revoke-client-secret-c1'));
+
+		expect(screen.getByText('Revoke client secret?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.revokeServiceAccountCredential).toHaveBeenCalledWith(
+				expect.anything(),
+				'sa-1',
+				'c1',
+			),
+		);
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Client secret revoked' }),
+		);
+		expect(api.getServiceAccountCredentials).toHaveBeenCalledTimes(2);
 	});
 
 	it('shows an error when the account cannot load', async () => {

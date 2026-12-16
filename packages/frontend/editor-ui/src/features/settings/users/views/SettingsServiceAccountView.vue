@@ -1,12 +1,14 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import type {
-	ServiceAccountCredentialCreatedResponse,
-	ServiceAccountCredentialResponse,
-	ServiceAccountResponse,
+import {
+	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+	type ServiceAccountCredentialCreatedResponse,
+	type ServiceAccountCredentialResponse,
+	type ServiceAccountResponse,
 } from '@n8n/api-types';
 import {
+	N8nAlertDialog,
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
@@ -20,11 +22,16 @@ import {
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { getServiceAccount, getServiceAccountCredentials } from '@n8n/rest-api-client';
+import {
+	getServiceAccount,
+	getServiceAccountCredentials,
+	revokeServiceAccountCredential,
+} from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 import ClientSecretRevealDialog from '@/features/settings/users/components/ClientSecretRevealDialog.vue';
+import ClientSecretsTable from '@/features/settings/users/components/ClientSecretsTable.vue';
 import GenerateClientSecretDialog from '@/features/settings/users/components/GenerateClientSecretDialog.vue';
 
 const route = useRoute();
@@ -32,7 +39,7 @@ const router = useRouter();
 const i18n = useI18n();
 const rootStore = useRootStore();
 const documentTitle = useDocumentTitle();
-const { showError } = useToast();
+const { showToast, showError } = useToast();
 
 const id = computed(() => String(route.params[SERVICE_ACCOUNT_ROUTE_PARAM]));
 const account = ref<ServiceAccountResponse | null>(null);
@@ -45,6 +52,13 @@ const generateOpen = ref(false);
 const generated = ref<ServiceAccountCredentialCreatedResponse | null>(null);
 /** True after the account failed to load. Without it, the page would stay empty. */
 const accountFailed = ref(false);
+const revoking = ref<ServiceAccountCredentialResponse | null>(null);
+const revokeInProgress = ref(false);
+
+const activeCount = computed(
+	() => credentials.value.filter((credential) => credential.status === 'active').length,
+);
+const atLimit = computed(() => activeCount.value >= MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS);
 
 function goBack() {
 	void router.push({ name: VIEWS.USERS_SETTINGS, query: { tab: 'service' } });
@@ -79,6 +93,24 @@ async function load() {
 async function onGenerated(response: ServiceAccountCredentialCreatedResponse) {
 	generated.value = response;
 	await loadCredentials();
+}
+
+async function onRevoke() {
+	if (!revoking.value) return;
+	revokeInProgress.value = true;
+	try {
+		await revokeServiceAccountCredential(rootStore.restApiContext, id.value, revoking.value.id);
+		showToast({
+			type: 'success',
+			title: i18n.baseText('settings.serviceAccounts.secrets.revoked'),
+		});
+		revoking.value = null;
+		await loadCredentials();
+	} catch (error) {
+		showError(error, i18n.baseText('settings.serviceAccounts.secrets.revokeError'));
+	} finally {
+		revokeInProgress.value = false;
+	}
 }
 
 onMounted(load);
@@ -129,12 +161,30 @@ onMounted(load);
 							data-test-id="service-account-client-id"
 						/>
 					</div>
-					<N8nButton
-						v-if="credentials.length || credentialsFailed"
-						:label="i18n.baseText('settings.serviceAccounts.secrets.generate')"
-						data-test-id="generate-client-secret-button"
-						@click="generateOpen = true"
-					/>
+					<div :class="$style.counter">
+						<N8nText
+							size="small"
+							color="text-base"
+							role="status"
+							data-test-id="client-secrets-count"
+						>
+							{{
+								i18n.baseText('settings.serviceAccounts.secrets.activeCount', {
+									interpolate: {
+										count: activeCount,
+										max: MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+									},
+								})
+							}}
+						</N8nText>
+						<N8nButton
+							v-if="credentials.length || credentialsFailed"
+							:label="i18n.baseText('settings.serviceAccounts.secrets.generate')"
+							:disabled="atLimit"
+							data-test-id="generate-client-secret-button"
+							@click="generateOpen = true"
+						/>
+					</div>
 				</div>
 
 				<N8nCallout
@@ -153,8 +203,25 @@ onMounted(load);
 						/>
 					</template>
 				</N8nCallout>
+				<template v-else-if="credentials.length">
+					<N8nCallout v-if="atLimit" theme="warning" data-test-id="client-secrets-limit">
+						{{
+							i18n.baseText('settings.serviceAccounts.secrets.limit', {
+								interpolate: { max: MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS },
+							})
+						}}
+					</N8nCallout>
+					<ClientSecretsTable :credentials="credentials" @revoke="revoking = $event" />
+					<N8nText size="small" color="text-base">
+						{{
+							activeCount
+								? i18n.baseText('settings.serviceAccounts.secrets.rotateHint')
+								: i18n.baseText('settings.serviceAccounts.secrets.noActive')
+						}}
+					</N8nText>
+				</template>
 				<N8nEmptyState
-					v-else-if="credentialsLoaded && !credentials.length"
+					v-else-if="credentialsLoaded"
 					:icon="{ type: 'icon', value: 'key-round' }"
 					:heading="i18n.baseText('settings.serviceAccounts.secrets.empty.title')"
 					:description="i18n.baseText('settings.serviceAccounts.secrets.empty.description')"
@@ -174,6 +241,20 @@ onMounted(load);
 				:generated="generated"
 				:account-name="account.name"
 				@close="generated = null"
+			/>
+			<N8nAlertDialog
+				:open="revoking !== null"
+				:title="i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.title')"
+				:description="i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.description')"
+				:action-label="i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.action')"
+				action-variant="destructive"
+				:cancel-label="i18n.baseText('settings.serviceAccounts.actions.cancel')"
+				:loading="revokeInProgress"
+				size="medium"
+				data-test-id="revoke-client-secret-dialog"
+				@update:open="(open: boolean) => !open && !revokeInProgress && (revoking = null)"
+				@cancel="revoking = null"
+				@action="onRevoke"
 			/>
 		</template>
 	</N8nSettingsLayout>
@@ -199,5 +280,11 @@ onMounted(load);
 .clientIdInput {
 	flex: 1;
 	max-width: 480px;
+}
+
+.counter {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
 }
 </style>

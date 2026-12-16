@@ -9,6 +9,9 @@ import ServiceAccountsTab from '@/features/settings/users/components/ServiceAcco
 
 const api = vi.hoisted(() => ({
 	getServiceAccounts: vi.fn(),
+	disableServiceAccount: vi.fn(),
+	enableServiceAccount: vi.fn(),
+	deleteServiceAccount: vi.fn(),
 	createServiceAccount: vi.fn(),
 	createServiceAccountCredential: vi.fn(),
 }));
@@ -29,16 +32,19 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 // The search waits for the user to stop typing. The tests do not wait.
 vi.mock('@n8n/composables/useDebounce', () => ({ getDebounceTime: () => 0 }));
 
-// The table has its own tests. This stub renders the names and lets a test open an account.
+// The table has its own tests. This stub renders the names and lets a test pick an action.
 vi.mock('@/features/settings/users/components/ServiceAccountsTable.vue', () => ({
 	default: defineComponent({
 		props: { items: { type: Array, required: true } },
-		emits: ['open', 'update:options'],
+		emits: ['action', 'update:options'],
 		template: `
 			<ul data-test-id="service-accounts-table">
 				<li v-for="item in items" :key="item.id">
 					{{ item.name }}
-					<button :data-test-id="'open-' + item.id" @click="$emit('open', item)" />
+					<button :data-test-id="'open-' + item.id" @click="$emit('action', item, 'open')" />
+					<button :data-test-id="'disable-' + item.id" @click="$emit('action', item, 'disable')" />
+					<button :data-test-id="'enable-' + item.id" @click="$emit('action', item, 'enable')" />
+					<button :data-test-id="'delete-' + item.id" @click="$emit('action', item, 'delete')" />
 				</li>
 			</ul>
 		`,
@@ -57,6 +63,25 @@ vi.mock('@/features/settings/users/components/CreateServiceAccountDialog.vue', (
 		`,
 	}),
 }));
+
+// N8nAlertDialog teleports out of the tree, so replace it with an inline pass-through.
+vi.mock('@n8n/design-system', async () => {
+	const actual = await vi.importActual<typeof import('@n8n/design-system')>('@n8n/design-system');
+	const N8nAlertDialog = {
+		name: 'N8nAlertDialog',
+		props: { open: Boolean, title: String, description: String, actionLabel: String },
+		emits: ['action', 'cancel', 'update:open'],
+		template: `
+			<div v-if="open" role="alertdialog">
+				<h2>{{ title }}</h2>
+				<p>{{ description }}</p>
+				<button data-test-id="confirm-action" @click="$emit('action')">{{ actionLabel }}</button>
+				<button data-test-id="confirm-cancel" @click="$emit('cancel')" />
+			</div>
+		`,
+	};
+	return { ...actual, N8nAlertDialog };
+});
 
 const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccountResponse => ({
 	id: 'sa-1',
@@ -266,6 +291,41 @@ describe('ServiceAccountsTab', () => {
 		expect(emitted().count).toEqual([[7]]);
 	});
 
+	it('disables an account after a confirmation', async () => {
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('disable-sa-1'));
+
+		expect(screen.getByText('Disable Deploy bot?')).toBeInTheDocument();
+		expect(api.disableServiceAccount).not.toHaveBeenCalled();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.disableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Service account disabled' }),
+		);
+		expect(api.getServiceAccounts).toHaveBeenCalledTimes(2);
+	});
+
+	it('deletes an account after a confirmation, and not after a cancel', async () => {
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('delete-sa-1'));
+		await userEvent.click(screen.getByTestId('confirm-cancel'));
+		expect(api.deleteServiceAccount).not.toHaveBeenCalled();
+
+		await userEvent.click(screen.getByTestId('delete-sa-1'));
+		expect(screen.getByText('Delete Deploy bot?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.deleteServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Deploy bot deleted' }),
+		);
+	});
+
 	it('opens the page of an account', async () => {
 		renderComponent();
 
@@ -275,6 +335,17 @@ describe('ServiceAccountsTab', () => {
 			name: 'ServiceAccountSettings',
 			params: { serviceAccountId: 'sa-1' },
 		});
+	});
+
+	it('enables an account without a confirmation', async () => {
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('enable-sa-1'));
+
+		await waitFor(() =>
+			expect(api.enableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 	});
 
 	it('shows an error and no empty state when the list cannot load', async () => {

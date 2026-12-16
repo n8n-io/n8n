@@ -5,18 +5,31 @@ import type { ServiceAccountListResponse, ServiceAccountResponse } from '@n8n/ap
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nEmptyState, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
+import {
+	N8nAlertDialog,
+	N8nButton,
+	N8nEmptyState,
+	N8nIcon,
+	N8nInput,
+	N8nText,
+} from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
-import { getServiceAccounts } from '@n8n/rest-api-client';
+import {
+	deleteServiceAccount,
+	disableServiceAccount,
+	enableServiceAccount,
+	getServiceAccounts,
+} from '@n8n/rest-api-client';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 import CreateServiceAccountDialog from '@/features/settings/users/components/CreateServiceAccountDialog.vue';
 import ServiceAccountsTable from '@/features/settings/users/components/ServiceAccountsTable.vue';
+import type { ServiceAccountAction } from '@/features/settings/users/users.types';
 
 const emit = defineEmits<{
 	/** The number of service accounts, for the heading of the page. */
@@ -27,7 +40,7 @@ const i18n = useI18n();
 const router = useRouter();
 const rootStore = useRootStore();
 const rolesStore = useRolesStore();
-const { showError } = useToast();
+const { showToast, showError } = useToast();
 /** A search sends a request for each pause in typing. Only the newest one may show its result. */
 const listFetch = useLatestFetch();
 /** Each load gets a higher number. The heading shows the count of the newest load without a search. */
@@ -43,6 +56,10 @@ const search = ref('');
 const loadedSearch = ref('');
 const createOpen = ref(false);
 const tableOptions = ref<TableOptions>({ page: 0, itemsPerPage: 10, sortBy: [] });
+
+/** The action that waits for a confirmation. Enable needs none. */
+const pending = ref<{ action: 'disable' | 'delete'; account: ServiceAccountResponse } | null>(null);
+const confirming = ref(false);
 
 /** The empty state is for an instance without accounts, not for a search without matches. */
 const isEmpty = computed(() => loaded.value && list.value.count === 0 && !loadedSearch.value);
@@ -106,12 +123,69 @@ async function loadRoles() {
 	}
 }
 
-async function onOpen(account: ServiceAccountResponse) {
-	await router.push({
-		name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
-		params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
-	});
+async function onAction(account: ServiceAccountResponse, action: ServiceAccountAction) {
+	if (action === 'open') {
+		await router.push({
+			name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+			params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
+		});
+		return;
+	}
+	if (action !== 'enable') {
+		pending.value = { action, account };
+		return;
+	}
+	try {
+		await enableServiceAccount(rootStore.restApiContext, account.id);
+		showToast({
+			type: 'success',
+			title: i18n.baseText('settings.serviceAccounts.enabled', {
+				interpolate: { name: account.name },
+			}),
+		});
+		await load();
+	} catch (error) {
+		showError(error, i18n.baseText('settings.serviceAccounts.action.error'));
+	}
 }
+
+async function onConfirm() {
+	if (!pending.value) return;
+	const { action, account } = pending.value;
+	confirming.value = true;
+	try {
+		if (action === 'disable') {
+			await disableServiceAccount(rootStore.restApiContext, account.id);
+			showToast({
+				type: 'success',
+				title: i18n.baseText('settings.serviceAccounts.disableDialog.done'),
+			});
+		} else {
+			await deleteServiceAccount(rootStore.restApiContext, account.id);
+			showToast({
+				type: 'success',
+				title: i18n.baseText('settings.serviceAccounts.deleted', {
+					interpolate: { name: account.name },
+				}),
+			});
+		}
+		pending.value = null;
+		await load();
+	} catch (error) {
+		showError(error, i18n.baseText('settings.serviceAccounts.action.error'));
+	} finally {
+		confirming.value = false;
+	}
+}
+
+const dialogTitle = computed(() => {
+	if (!pending.value) return '';
+	const key =
+		pending.value.action === 'disable'
+			? 'settings.serviceAccounts.disableDialog.title'
+			: 'settings.serviceAccounts.deleteDialog.title';
+	return i18n.baseText(key, { interpolate: { name: pending.value.account.name } });
+});
 
 onMounted(async () => {
 	// The role column and the role picker show the names of custom roles.
@@ -167,10 +241,32 @@ onMounted(async () => {
 				:count="list.count"
 				:loading="loading"
 				@update:options="load"
-				@open="onOpen"
+				@action="onAction"
 			/>
 		</template>
 		<CreateServiceAccountDialog v-model:open="createOpen" @created="onCreated" />
+		<N8nAlertDialog
+			:open="pending !== null"
+			:title="dialogTitle"
+			:description="
+				pending?.action === 'disable'
+					? i18n.baseText('settings.serviceAccounts.disableDialog.description')
+					: i18n.baseText('settings.serviceAccounts.deleteDialog.description')
+			"
+			:action-label="
+				pending?.action === 'disable'
+					? i18n.baseText('settings.serviceAccounts.disableDialog.action')
+					: i18n.baseText('settings.serviceAccounts.deleteDialog.action')
+			"
+			action-variant="destructive"
+			:cancel-label="i18n.baseText('settings.serviceAccounts.actions.cancel')"
+			:loading="confirming"
+			size="medium"
+			data-test-id="service-account-confirm-dialog"
+			@update:open="(open: boolean) => !open && !confirming && (pending = null)"
+			@cancel="pending = null"
+			@action="onConfirm"
+		/>
 	</div>
 </template>
 

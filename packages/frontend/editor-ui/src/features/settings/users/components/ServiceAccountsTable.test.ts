@@ -57,12 +57,30 @@ describe('ServiceAccountsTable', () => {
 		expect(screen.getByTestId('service-account-last-used')).not.toHaveTextContent('Never');
 	});
 
+	it.each([
+		[false, 'Disable'],
+		[true, 'Enable'],
+	])('offers %s → %s and delete in the menu', async (disabled, toggle) => {
+		const { emitted } = renderComponent({
+			props: { items: [account({ disabled })], count: 1 },
+		});
+
+		await userEvent.click(screen.getByRole('button', { name: 'Actions for Deploy bot' }));
+		expect(await screen.findByText('Delete')).toBeInTheDocument();
+		expect(screen.getByText('Open')).toBeInTheDocument();
+		await userEvent.click(screen.getByText(toggle));
+
+		expect(emitted().action).toEqual([
+			[expect.objectContaining({ id: 'sa-1' }), disabled ? 'enable' : 'disable'],
+		]);
+	});
+
 	it('opens an account when its row is clicked', async () => {
 		const { emitted } = renderComponent({ props: { items: [account()], count: 1 } });
 
 		await userEvent.click(screen.getByText('Member'));
 
-		expect(emitted().open).toEqual([[expect.objectContaining({ id: 'sa-1' })]]);
+		expect(emitted().action).toEqual([[expect.objectContaining({ id: 'sa-1' }), 'open']]);
 	});
 
 	it('makes the name a link, so that the keyboard and a new tab work too', () => {
