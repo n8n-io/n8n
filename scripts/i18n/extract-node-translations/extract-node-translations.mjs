@@ -37,9 +37,9 @@ export function run({ argv, stderr }) {
 	let result;
 	try {
 		result = extractNodeTranslations({
-			nodeDescriptions: readJsonArray(nodesPath),
-			credentialTypes: readJsonArray(credentialsPath),
-			requestedTypes: parsedArgs.values.node ?? [],
+			nodes: readJsonArray(nodesPath),
+			credentials: readJsonArray(credentialsPath),
+			requestedNodes: parsedArgs.values.node ?? [],
 		});
 		writeOutputFiles(toOutputFiles(outputDir, result));
 	} catch (error) {

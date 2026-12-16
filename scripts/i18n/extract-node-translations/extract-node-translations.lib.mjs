@@ -1,129 +1,50 @@
-import { TextCollector, collectPropertyTexts } from './collect-texts.mjs';
-
 const HITL_TOOL_SUFFIX = 'HitlTool';
 const TOOL_SUFFIX = 'Tool';
 const MAX_SIMILAR_NODE_TYPES = 3;
 const MAX_SIMILAR_DISTANCE = 3;
 
-/**
- * Returns the translation files of the selected node types and of the credential types that they
- * use. Without requested types, every node type that is not a tool variant is selected.
- */
-export function extractNodeTranslations({
-	nodeDescriptions,
-	credentialTypes,
-	requestedTypes = [],
-}) {
-	const descriptionsByType = groupByNodeType(nodeDescriptions);
-	const { types, triggerHints } = selectNodeTypes(requestedTypes, descriptionsByType);
-	const selectedVersions = types.flatMap((type) => descriptionsByType.get(type));
+function groupByNodeType(nodes) {
+	const nodeVersionsByType = new Map();
 
-	const nodeFiles = types.map((type) => ({
-		type,
-		content: buildNodeTranslationFile(descriptionsByType.get(type)),
-	}));
-
-	const credentialsByName = new Map(
-		credentialTypes.map((credential) => [credential.name, credential]),
-	);
-	const { names, missing } = findCredentialTypes(selectedVersions, credentialsByName);
-	const credentialFiles = names
-		.map((name) => ({
-			type: name,
-			content: buildCredentialTranslationFile(credentialsByName.get(name)),
-		}))
-		.filter(({ content }) => Object.keys(content).length > 0);
-
-	return {
-		nodeFiles,
-		credentialFiles,
-		triggerHints,
-		missingCredentialTypes: missing,
-		keyCount: countKeys(nodeFiles, credentialFiles),
-	};
-}
-
-export function buildNodeTranslationFile(versions) {
-	const header = new TextCollector();
-	const nodeView = new TextCollector();
-
-	for (const version of versions) {
-		header.add('displayName', version.displayName);
-		header.add('description', version.description);
-	}
-	collectDefaultNameTexts(versions, header);
-
-	for (const version of versions) {
-		collectPropertyTexts(version.properties ?? [], nodeView);
+	for (const version of nodes) {
+		if (!nodeVersionsByType.has(version.name)) {
+			nodeVersionsByType.set(version.name, []);
+		}
+		nodeVersionsByType.get(version.name).push(version);
 	}
 
-	return { header: header.toSortedEntries(), nodeView: nodeView.toSortedEntries() };
+	return nodeVersionsByType;
 }
 
-export function buildCredentialTranslationFile(credential) {
-	const collector = new TextCollector();
-	collectPropertyTexts(credential.properties ?? [], collector);
-	return collector.toSortedEntries();
-}
-
-function groupByNodeType(nodeDescriptions) {
-	const descriptionsByType = new Map();
-	for (const description of nodeDescriptions) {
-		if (!descriptionsByType.has(description.name)) descriptionsByType.set(description.name, []);
-		descriptionsByType.get(description.name).push(description);
-	}
-	return descriptionsByType;
-}
-
-/**
- * Returns the base type of a tool variant, or undefined. n8n creates these copies at startup.
- * A real node type can end with "Tool" too, so only a base type that allows the copy makes a
- * tool variant.
- */
-function findToolBaseType(type, descriptionsByType) {
-	if (type.endsWith(HITL_TOOL_SUFFIX)) {
-		const baseType = type.slice(0, -HITL_TOOL_SUFFIX.length);
-		return descriptionsByType.has(baseType) ? baseType : undefined;
-	}
-
-	if (type.endsWith(TOOL_SUFFIX)) {
-		const baseType = type.slice(0, -TOOL_SUFFIX.length);
-		const baseVersions = descriptionsByType.get(baseType) ?? [];
-		return baseVersions.some((version) => version.usableAsTool) ? baseType : undefined;
-	}
-
-	return undefined;
-}
-
-function selectNodeTypes(requestedTypes, descriptionsByType) {
-	if (requestedTypes.length === 0) {
-		const types = [...descriptionsByType.keys()]
-			.filter((type) => findToolBaseType(type, descriptionsByType) === undefined)
+function selectNodeTypes(requestedNodes, nodeVersionsByType) {
+	if (requestedNodes.length === 0) {
+		const types = [...nodeVersionsByType.keys()]
+			.filter((type) => findToolBaseType(type, nodeVersionsByType) === undefined)
 			.sort();
 		return { types, triggerHints: [] };
 	}
 
-	const uniqueTypes = [...new Set(requestedTypes)];
+	const uniqueTypes = [...new Set(requestedNodes)];
 	for (const type of uniqueTypes) {
-		validateRequestedType(type, descriptionsByType);
+		validateRequestedType(type, nodeVersionsByType);
 	}
 
 	const triggerHints = uniqueTypes
 		.map((type) => ({ type, triggerType: `${type}Trigger` }))
 		.filter(
 			({ triggerType }) =>
-				descriptionsByType.has(triggerType) && !uniqueTypes.includes(triggerType),
+				nodeVersionsByType.has(triggerType) && !uniqueTypes.includes(triggerType),
 		);
 
 	return { types: uniqueTypes.sort(), triggerHints };
 }
 
-function validateRequestedType(type, descriptionsByType) {
-	if (!descriptionsByType.has(type)) {
-		throw new Error(unknownNodeTypeMessage(type, descriptionsByType.keys()));
+function validateRequestedType(type, nodeVersionsByType) {
+	if (!nodeVersionsByType.has(type)) {
+		throw new Error(unknownNodeTypeMessage(type, nodeVersionsByType.keys()));
 	}
 
-	const baseType = findToolBaseType(type, descriptionsByType);
+	const baseType = findToolBaseType(type, nodeVersionsByType);
 	if (baseType !== undefined) {
 		throw new Error(
 			`"${type}" is the tool variant of "${baseType}". Tool variants stay in English. Select "${baseType}" instead.`,
@@ -185,6 +106,49 @@ function levenshteinDistance(a, b) {
 	return previousRow[b.length];
 }
 
+export function buildNodeTranslationFile(versions) {
+	const header = new TextCollector();
+	const nodeView = new TextCollector();
+
+	for (const version of versions) {
+		header.add('displayName', version.displayName);
+		header.add('description', version.description);
+	}
+	collectDefaultNameTexts(versions, header);
+
+	for (const version of versions) {
+		collectPropertyTexts(version.properties ?? [], nodeView);
+	}
+
+	return { header: header.toSortedEntries(), nodeView: nodeView.toSortedEntries() };
+}
+
+export function buildCredentialTranslationFile(credential) {
+	const collector = new TextCollector();
+	collectPropertyTexts(credential.properties ?? [], collector);
+	return collector.toSortedEntries();
+}
+
+/**
+ * Returns the base type of a tool variant, or undefined. n8n creates these copies at startup.
+ * A real node type can end with "Tool" too, so only a base type that allows the copy makes a
+ * tool variant.
+ */
+function findToolBaseType(type, nodeVersionsByType) {
+	if (type.endsWith(HITL_TOOL_SUFFIX)) {
+		const baseType = type.slice(0, -HITL_TOOL_SUFFIX.length);
+		return nodeVersionsByType.has(baseType) ? baseType : undefined;
+	}
+
+	if (type.endsWith(TOOL_SUFFIX)) {
+		const baseType = type.slice(0, -TOOL_SUFFIX.length);
+		const baseVersions = nodeVersionsByType.get(baseType) ?? [];
+		return baseVersions.some((version) => version.usableAsTool) ? baseType : undefined;
+	}
+
+	return undefined;
+}
+
 /**
  * The key defaultName gives the name of a new node on the canvas. A version without it uses the
  * translated display name. That works only when the default name equals the display name in
@@ -244,4 +208,132 @@ function countKeys(nodeFiles, credentialFiles) {
 	);
 
 	return nodeKeyCount + credentialKeyCount;
+}
+
+/**
+ * Returns the translation files of the selected node types and of the credential types that they
+ * use. Without requested nodes, every node type that is not a tool variant is selected.
+ */
+export function extractNodeTranslations({ nodes, credentials, requestedNodes = [] }) {
+	// Group the versions of each node type together, keyed on the node name.
+	const nodeVersionsByType = groupByNodeType(nodes);
+
+	// Build the translation files of the selected node types.
+	const { types, triggerHints } = selectNodeTypes(requestedNodes, nodeVersionsByType);
+	const selectedNodeVersions = types.flatMap((type) => nodeVersionsByType.get(type));
+
+	const nodeFiles = types.map((type) => ({
+		type,
+		content: buildNodeTranslationFile(nodeVersionsByType.get(type)),
+	}));
+
+	// Build the translation files of the credential types that the selected node types use.
+	const credentialsByName = new Map(credentials.map((credential) => [credential.name, credential]));
+	const { names, missing } = findCredentialTypes(selectedNodeVersions, credentialsByName);
+	const credentialFiles = names
+		.map((name) => ({
+			type: name,
+			content: buildCredentialTranslationFile(credentialsByName.get(name)),
+		}))
+		.filter(({ content }) => Object.keys(content).length > 0);
+
+	return {
+		nodeFiles,
+		credentialFiles,
+		triggerHints,
+		missingCredentialTypes: missing,
+		keyCount: countKeys(nodeFiles, credentialFiles),
+	};
+}
+
+// The code below copies the key rules of packages/cli/src/services/locales/node-translations.ts.
+// The script runs from a checkout without a build, so it cannot import the TypeScript reader.
+// Keep these rules the same as the reader.
+
+const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'];
+const OPTION_TEXT_FIELDS = ['description', 'action'];
+const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonText'];
+
+/** Collects the English texts of each key. One key can have more than one English text. */
+class TextCollector {
+	#textsByKey = new Map();
+
+	add(key, english) {
+		if (typeof english !== 'string') {
+			return;
+		}
+
+		if (!this.#textsByKey.has(key)) {
+			this.#textsByKey.set(key, new Set());
+		}
+		this.#textsByKey.get(key).add(english);
+	}
+
+	toSortedEntries() {
+		const keys = [...this.#textsByKey.keys()].sort();
+		const entries = keys
+			.map((key) => [key, toEntryValue(this.#textsByKey.get(key))])
+			.filter(([, value]) => value !== undefined);
+
+		return Object.fromEntries(entries);
+	}
+}
+
+function toEntryValue(texts) {
+	// Check for empty strings.
+	const nonEmptyTexts = [...texts].filter((text) => text !== '').sort();
+	if (nonEmptyTexts.length === 0) {
+		return undefined;
+	}
+
+	// When there is only one text, use it as the value.
+	const hasSingleText = nonEmptyTexts.length === 1 && texts.size === 1;
+	if (hasSingleText) {
+		return nonEmptyTexts[0];
+	}
+
+	// There are multiple texts, so use an object that maps each text to itself.
+	return Object.fromEntries(nonEmptyTexts.map((text) => [text, text]));
+}
+
+function collectPropertyTexts(properties, collector) {
+	for (const property of properties) {
+		collectProperty(property, collector, property.name);
+	}
+}
+
+function collectProperty(property, collector, key) {
+	collector.add(`${key}.displayName`, property.displayName);
+	for (const field of PARAMETER_TEXT_FIELDS) {
+		collector.add(`${key}.${field}`, property[field]);
+	}
+	for (const field of BUTTON_TEXT_FIELDS) {
+		collector.add(`${key}.${field}`, property.typeOptions?.[field]);
+	}
+
+	for (const option of property.options ?? []) {
+		collectOption(option, collector, key);
+	}
+}
+
+function collectOption(option, collector, parameterKey) {
+	if ('values' in option) {
+		const key = `${parameterKey}.options.${option.name}`;
+		collector.add(`${key}.displayName`, option.displayName);
+		for (const value of option.values ?? []) {
+			collectProperty(value, collector, `${key}.values.${value.name}`);
+		}
+		return;
+	}
+
+	if ('value' in option) {
+		const key = `${parameterKey}.options.${option.value}`;
+		collector.add(`${key}.displayName`, option.name);
+		for (const field of OPTION_TEXT_FIELDS) {
+			collector.add(`${key}.${field}`, option[field]);
+		}
+		return;
+	}
+
+	collectProperty(option, collector, `${parameterKey}.options.${option.name}`);
 }

@@ -294,11 +294,11 @@ describe('credential types of the selected nodes', () => {
 
 	it('adds the credential types of every version and the parent types of each', () => {
 		const { credentialFiles } = extractNodeTranslations({
-			nodeDescriptions: [
+			nodes: [
 				nodeVersion({ version: 1, credentials: [{ name: 'gmailOAuth2' }] }),
 				nodeVersion({ version: 2, credentials: [{ name: 'googleApi' }] }),
 			],
-			credentialTypes: credentials,
+			credentials: credentials,
 		});
 
 		assert.deepEqual(
@@ -309,12 +309,12 @@ describe('credential types of the selected nodes', () => {
 
 	it('uses only the credential types of the requested nodes', () => {
 		const { credentialFiles } = extractNodeTranslations({
-			nodeDescriptions: [
+			nodes: [
 				nodeVersion({ name: 'n8n-nodes-base.gmail', credentials: [{ name: 'gmailOAuth2' }] }),
 				nodeVersion({ name: 'n8n-nodes-base.set', credentials: [{ name: 'googleApi' }] }),
 			],
-			credentialTypes: credentials,
-			requestedTypes: ['n8n-nodes-base.set'],
+			credentials: credentials,
+			requestedNodes: ['n8n-nodes-base.set'],
 		});
 
 		assert.deepEqual(
@@ -336,8 +336,8 @@ describe('credential types of the selected nodes', () => {
 		];
 
 		const { credentialFiles } = extractNodeTranslations({
-			nodeDescriptions: [nodeVersion({ credentials: [{ name: 'cycleA' }] })],
-			credentialTypes: cyclicCredentials,
+			nodes: [nodeVersion({ credentials: [{ name: 'cycleA' }] })],
+			credentials: cyclicCredentials,
 		});
 
 		assert.deepEqual(
@@ -348,8 +348,8 @@ describe('credential types of the selected nodes', () => {
 
 	it('lists a credential type that the input lacks as missing', () => {
 		const { credentialFiles, missingCredentialTypes } = extractNodeTranslations({
-			nodeDescriptions: [nodeVersion({ credentials: [{ name: 'missingApi' }] })],
-			credentialTypes: [],
+			nodes: [nodeVersion({ credentials: [{ name: 'missingApi' }] })],
+			credentials: [],
 		});
 
 		assert.deepEqual(credentialFiles, []);
@@ -358,8 +358,8 @@ describe('credential types of the selected nodes', () => {
 
 	it('leaves out a credential type that has no text', () => {
 		const { credentialFiles, missingCredentialTypes } = extractNodeTranslations({
-			nodeDescriptions: [nodeVersion({ credentials: [{ name: 'emptyApi' }] })],
-			credentialTypes: [credentialType('emptyApi')],
+			nodes: [nodeVersion({ credentials: [{ name: 'emptyApi' }] })],
+			credentials: [credentialType('emptyApi')],
 		});
 
 		assert.deepEqual(credentialFiles, []);
@@ -379,8 +379,8 @@ describe('selection of node types', () => {
 
 	it('leaves out the tool variants and keeps a real node type that ends with Tool', () => {
 		const { nodeFiles } = extractNodeTranslations({
-			nodeDescriptions: toolNodes,
-			credentialTypes: [],
+			nodes: toolNodes,
+			credentials: [],
 		});
 
 		assert.deepEqual(
@@ -393,9 +393,9 @@ describe('selection of node types', () => {
 		assert.throws(
 			() =>
 				extractNodeTranslations({
-					nodeDescriptions: toolNodes,
-					credentialTypes: [],
-					requestedTypes: ['x.gmailTool'],
+					nodes: toolNodes,
+					credentials: [],
+					requestedNodes: ['x.gmailTool'],
 				}),
 			{
 				message:
@@ -413,9 +413,9 @@ describe('selection of node types', () => {
 		assert.throws(
 			() =>
 				extractNodeTranslations({
-					nodeDescriptions,
-					credentialTypes: [],
-					requestedTypes: ['n8n-nodes-base.gmial'],
+					nodes: nodeDescriptions,
+					credentials: [],
+					requestedNodes: ['n8n-nodes-base.gmial'],
 				}),
 			{
 				message:
@@ -428,9 +428,9 @@ describe('selection of node types', () => {
 		assert.throws(
 			() =>
 				extractNodeTranslations({
-					nodeDescriptions: [nodeVersion()],
-					credentialTypes: [],
-					requestedTypes: ['n8n-nodes-base.zzzzzzzzz'],
+					nodes: [nodeVersion()],
+					credentials: [],
+					requestedNodes: ['n8n-nodes-base.zzzzzzzzz'],
 				}),
 			{
 				message:
@@ -441,12 +441,12 @@ describe('selection of node types', () => {
 
 	it('gives a hint for a trigger node that the selection leaves out', () => {
 		const { triggerHints } = extractNodeTranslations({
-			nodeDescriptions: [
+			nodes: [
 				nodeVersion({ name: 'n8n-nodes-base.gmail' }),
 				nodeVersion({ name: 'n8n-nodes-base.gmailTrigger', displayName: 'Gmail Trigger' }),
 			],
-			credentialTypes: [],
-			requestedTypes: ['n8n-nodes-base.gmail'],
+			credentials: [],
+			requestedNodes: ['n8n-nodes-base.gmail'],
 		});
 
 		assert.deepEqual(triggerHints, [
@@ -456,12 +456,12 @@ describe('selection of node types', () => {
 
 	it('gives no hint when the selection has the trigger node too', () => {
 		const { triggerHints } = extractNodeTranslations({
-			nodeDescriptions: [
+			nodes: [
 				nodeVersion({ name: 'n8n-nodes-base.gmail' }),
 				nodeVersion({ name: 'n8n-nodes-base.gmailTrigger', displayName: 'Gmail Trigger' }),
 			],
-			credentialTypes: [],
-			requestedTypes: ['n8n-nodes-base.gmail', 'n8n-nodes-base.gmailTrigger'],
+			credentials: [],
+			requestedNodes: ['n8n-nodes-base.gmail', 'n8n-nodes-base.gmailTrigger'],
 		});
 
 		assert.deepEqual(triggerHints, []);
