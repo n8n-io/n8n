@@ -111,7 +111,9 @@ describe('PromotionCredentialSelectionService', () => {
 					{ id: 'editable', name: 'Editable key' },
 					{ id: 'read-only', name: 'CRM key' },
 				]),
-			).rejects.toThrow('You need permission to update these credentials to promote them: CRM key');
+			).rejects.toThrow(
+				/^You need permission to update these credentials to promote them: CRM key$/,
+			);
 		});
 	});
 
