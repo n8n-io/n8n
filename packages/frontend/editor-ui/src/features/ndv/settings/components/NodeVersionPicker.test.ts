@@ -5,6 +5,9 @@ import NodeVersionPicker from './NodeVersionPicker.vue';
 
 const OLDER_DISABLED =
 	"You can't switch to an older version here. To go back, use Undo or Version History.";
+const DEPRECATED_DISABLED = 'Deprecated versions are greyed out. n8n no longer supports them.';
+const UNDO_TEXT =
+	'You can undo the update until you publish. Undoing also removes any edits made after updating.';
 
 const renderComponent = createComponentRenderer(NodeVersionPicker, {
 	props: {
@@ -12,6 +15,7 @@ const renderComponent = createComponentRenderer(NodeVersionPicker, {
 		currentVersion: 3,
 		latest: 4.5,
 		versions: [4.5, 4.4, 3, 2, 1],
+		deprecated: [],
 		disabled: false,
 	},
 });
@@ -31,7 +35,7 @@ describe('NodeVersionPicker', () => {
 		renderComponent();
 
 		const select = screen.getByRole('combobox', { name: 'HTTP Request node version' });
-		expect(select).toHaveTextContent('3');
+		expect(select).toHaveTextContent(/^3$/);
 	});
 
 	it('lists the latest version under Recommended and the rest under Previous versions', async () => {
@@ -119,9 +123,7 @@ describe('NodeVersionPicker', () => {
 		expect(dialog).toHaveTextContent(
 			'Your parameters carry over where the new version supports them. After updating, set any highlighted parameters.',
 		);
-		expect(dialog).toHaveTextContent(
-			'You can undo the update until you publish. Undoing also removes any edits made after updating.',
-		);
+		expect(dialog).toHaveTextContent(UNDO_TEXT);
 		expect(emitted('update')).toBeUndefined();
 	});
 
@@ -194,5 +196,73 @@ describe('NodeVersionPicker', () => {
 		await userEvent.click(select);
 
 		expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+	});
+
+	describe('deprecated versions', () => {
+		const optionOf = (listbox: HTMLElement, version: string) =>
+			within(listbox).getByRole('option', { name: new RegExp(`^${version}`) });
+
+		async function hover(element: Element) {
+			// Reka opens a tooltip on a mouse pointermove. Vue ignores an event with the same timestamp as its listener.
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			element.dispatchEvent(
+				new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }),
+			);
+		}
+
+		it('greys out a deprecated version, tags it and gives the reason', async () => {
+			renderComponent({
+				props: { currentVersion: 1, latest: 2, versions: [3, 2, 1], deprecated: [3] },
+			});
+
+			const listbox = await openMenu();
+			const deprecatedRow = optionOf(listbox, '3');
+
+			expect(deprecatedRow).toHaveAttribute('aria-disabled', 'true');
+			expect(deprecatedRow).toHaveTextContent('Deprecated');
+			expect(optionOf(listbox, '2')).not.toHaveAttribute('aria-disabled', 'true');
+			expect(optionOf(listbox, '2')).not.toHaveTextContent('Deprecated');
+			expect(screen.getByText(DEPRECATED_DISABLED)).toBeInTheDocument();
+			expect(screen.queryByText(OLDER_DISABLED)).not.toBeInTheDocument();
+
+			await hover(within(deprecatedRow).getByText('3'));
+			await waitFor(
+				() =>
+					expect(
+						screen.getByText("n8n deprecated this version. You can't move the node to it."),
+					).toBeInTheDocument(),
+				{ timeout: 2000 },
+			);
+		});
+
+		it('does not offer Undo for an older version that is deprecated', async () => {
+			renderComponent({
+				props: { currentVersion: 2, latest: 3, versions: [3, 2, 1], deprecated: [1] },
+			});
+
+			await openMenu();
+
+			expect(screen.queryByText(OLDER_DISABLED)).not.toBeInTheDocument();
+			expect(screen.getByText(DEPRECATED_DISABLED)).toBeInTheDocument();
+		});
+
+		it('tags a deprecated current version and says that the update cannot be undone', async () => {
+			const { emitted } = renderComponent({
+				props: { currentVersion: 1, latest: 2, versions: [2, 1], deprecated: [1] },
+			});
+
+			expect(screen.getByTestId('node-version-select')).toHaveTextContent('1 Deprecated');
+
+			await pick('2');
+			const dialog = await screen.findByRole('dialog');
+
+			expect(dialog).toHaveTextContent(
+				"You can't undo this update, because the current version is deprecated.",
+			);
+			expect(dialog).not.toHaveTextContent(UNDO_TEXT);
+
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+			expect(emitted('update')).toEqual([[2]]);
+		});
 	});
 });

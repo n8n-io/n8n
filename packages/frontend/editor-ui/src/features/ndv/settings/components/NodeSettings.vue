@@ -264,11 +264,14 @@ const nodeTypeVersions = computed(() => {
 
 const versionChoices = computed(() => {
 	const { type, typeVersion } = node.value ?? {};
-	if (type === undefined || typeVersion === undefined) return { latest: undefined, listed: [] };
+	if (type === undefined || typeVersion === undefined) {
+		return { latest: undefined, listed: [], deprecated: [] };
+	}
 
 	return getNodeVersionChoices(
 		nodeTypeVersions.value,
 		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
+		(version) => nodeTypesStore.isNodeDeprecated({ type, typeVersion: version }),
 		typeVersion,
 		nodeType.value?.defaultVersion,
 	);
@@ -1229,6 +1232,7 @@ function handleSelectAction(params: INodeParameters) {
 					:current-version="node.typeVersion"
 					:latest="versionChoices.latest"
 					:versions="versionChoices.listed"
+					:deprecated="versionChoices.deprecated"
 					:disabled="isVersionPickerDisabled"
 					@update="applyNodeVersion"
 				/>

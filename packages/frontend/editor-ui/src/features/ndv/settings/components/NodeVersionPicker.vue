@@ -13,6 +13,7 @@ import {
 	N8nInputLabel,
 	N8nSelect2,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
 import type { SelectGroupItem, SelectValue } from '@n8n/design-system';
 
@@ -22,6 +23,8 @@ const props = defineProps<{
 	latest: number | undefined;
 	/** Sorted, highest first. */
 	versions: number[];
+	/** The listed versions that are deprecated. */
+	deprecated: number[];
 	disabled: boolean;
 }>();
 
@@ -39,15 +42,23 @@ const label = computed(() =>
 	i18n.baseText('nodeSettings.versionPicker.label', { interpolate: { node: props.nodeName } }),
 );
 
+const isDeprecated = (version: SelectValue) =>
+	typeof version === 'number' && props.deprecated.includes(version);
+const isDeprecatedOther = (version: SelectValue) =>
+	version !== props.currentVersion && isDeprecated(version);
+const isCurrentDeprecated = computed(() => isDeprecated(props.currentVersion));
+
+// Undo and Version History cannot bring back a deprecated version, so only the others count here.
 const hasDisabledVersion = computed(() =>
-	props.versions.some((version) => version < props.currentVersion),
+	props.versions.some((version) => version < props.currentVersion && !isDeprecated(version)),
 );
+const hasDeprecatedOther = computed(() => props.versions.some(isDeprecatedOther));
 
 const items = computed(() => {
 	const toItem = (version: number) => ({
 		value: version,
 		label: String(version),
-		disabled: version < props.currentVersion,
+		disabled: version < props.currentVersion || isDeprecatedOther(version),
 	});
 	// A node above the latest version cannot go back to it, so the latest version is not recommended.
 	const recommended =
@@ -97,29 +108,54 @@ function onOpenChange(open: boolean) {
 				data-test-id="node-version-select"
 				@update:model-value="onSelect"
 			>
-				<template #item-label="{ item }">
+				<template v-if="isCurrentDeprecated" #default>
 					<span :class="$style.item">
-						{{ item.label }}
-						<N8nBadge
-							v-if="item.value === latest"
-							variant="subtle"
-							size="xxsmall"
-							:class="$style.latestTag"
-							>{{ i18n.baseText('nodeSettings.latest') }}</N8nBadge
-						>
-						<N8nText
-							v-if="item.value === currentVersion"
-							tag="span"
-							size="small"
-							color="text-light"
-						>
-							{{ i18n.baseText('nodeSettings.versionPicker.current') }}
-						</N8nText>
+						{{ currentVersion }}
+						<N8nBadge variant="warning" size="xxsmall" :class="$style.latestTag">{{
+							i18n.baseText('nodeSettings.deprecated')
+						}}</N8nBadge>
 					</span>
 				</template>
-				<template v-if="hasDisabledVersion" #footer>
+				<template #item-label="{ item }">
+					<N8nTooltip
+						:disabled="!isDeprecatedOther(item.value)"
+						:content="i18n.baseText('nodeSettings.versionPicker.deprecatedTooltip')"
+					>
+						<span :class="$style.item">
+							{{ item.label }}
+							<N8nBadge
+								v-if="item.value === latest"
+								variant="subtle"
+								size="xxsmall"
+								:class="$style.latestTag"
+								>{{ i18n.baseText('nodeSettings.latest') }}</N8nBadge
+							>
+							<N8nBadge
+								v-if="isDeprecated(item.value)"
+								variant="warning"
+								size="xxsmall"
+								:class="$style.latestTag"
+								>{{ i18n.baseText('nodeSettings.deprecated') }}</N8nBadge
+							>
+							<N8nText
+								v-if="item.value === currentVersion"
+								tag="span"
+								size="small"
+								color="text-light"
+							>
+								{{ i18n.baseText('nodeSettings.versionPicker.current') }}
+							</N8nText>
+						</span>
+					</N8nTooltip>
+				</template>
+				<template v-if="hasDisabledVersion || hasDeprecatedOther" #footer>
 					<N8nText tag="div" size="small" color="text-light" :class="$style.footer">
-						{{ i18n.baseText('nodeSettings.versionPicker.olderDisabled') }}
+						<template v-if="hasDisabledVersion">
+							{{ i18n.baseText('nodeSettings.versionPicker.olderDisabled') }}
+						</template>
+						<template v-if="hasDeprecatedOther">
+							{{ i18n.baseText('nodeSettings.versionPicker.deprecatedDisabled') }}
+						</template>
 					</N8nText>
 				</template>
 			</N8nSelect2>
@@ -143,7 +179,10 @@ function onOpenChange(open: boolean) {
 				<N8nDialogDescription as-child>
 					<div :class="$style.dialogText">
 						<p>{{ i18n.baseText('nodeSettings.versionPicker.confirm.carryOver') }}</p>
-						<p>{{ i18n.baseText('nodeSettings.versionPicker.confirm.undo') }}</p>
+						<p v-if="isCurrentDeprecated">
+							{{ i18n.baseText('nodeSettings.versionPicker.confirm.noUndo') }}
+						</p>
+						<p v-else>{{ i18n.baseText('nodeSettings.versionPicker.confirm.undo') }}</p>
 					</div>
 				</N8nDialogDescription>
 			</N8nDialogBody>

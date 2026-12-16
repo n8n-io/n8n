@@ -15,33 +15,38 @@ import { MASK } from '@/app/utils/maskSecret';
 import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 
 /**
- * Returns the versions that the version picker lists, highest first, and the version to tag as latest.
+ * Returns the versions that the version picker lists, highest first, the version to tag as latest,
+ * and the listed versions that are deprecated. Latest is never hidden or deprecated.
  * A hidden version, or a version above the latest one, is listed only when the node uses it.
+ * A deprecated version above the latest one stays listed, so the picker can show why it is greyed out.
+ * The server mirrors the latest rule in `DeprecatedNodesValidationService`: keep the two in sync.
  */
 export function getNodeVersionChoices(
 	versions: number[],
 	isHidden: (version: number) => boolean,
+	isDeprecated: (version: number) => boolean,
 	currentVersion: number,
 	defaultVersion: number | undefined,
-): { latest: number | undefined; listed: number[] } {
-	const visible = versions.filter((version) => !isHidden(version));
+): { latest: number | undefined; listed: number[]; deprecated: number[] } {
+	const supported = versions.filter((version) => !isHidden(version) && !isDeprecated(version));
 
 	const latest =
-		defaultVersion !== undefined && visible.includes(defaultVersion)
+		defaultVersion !== undefined && supported.includes(defaultVersion)
 			? defaultVersion
-			: visible.length > 0
-				? Math.max(...visible)
+			: supported.length > 0
+				? Math.max(...supported)
 				: undefined;
 
 	const listed = versions
 		.filter(
 			(version) =>
 				version === currentVersion ||
-				(!isHidden(version) && (latest === undefined || version <= latest)),
+				(!isHidden(version) &&
+					(latest === undefined || version <= latest || isDeprecated(version))),
 		)
 		.sort((a, b) => b - a);
 
-	return { latest, listed };
+	return { latest, listed, deprecated: listed.filter(isDeprecated) };
 }
 
 /** Returns the name of every password parameter, at any depth. */
