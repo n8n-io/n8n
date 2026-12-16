@@ -244,6 +244,23 @@ E2E spec runs again only when the new commits select it.
 new commits change. Codecov still calculates patch coverage over the whole PR,
 but for that push only the lines in those files have coverage data.
 
+### Merge queue test selection
+
+Each merge group compares its head with the merge base of the target branch.
+The previous queue entry can still be under test. Do not use that entry as a
+baseline for test selection.
+
+When unit tests run, `unit-shard-plan.mjs` reports a proposed shard plan in
+the **Install & Build** job summary. The report does not change which jobs run.
+Compare each proposed omission with the Janitor decisions in the test logs for
+the same commit. A cache hit alone does not prove that a job can be omitted.
+Keep all CLI integration shards when the DB matrix relies on them for SQLite.
+
+Before enabling skips, compare the plan with uncached full runs for the same
+commits. Investigate any missing test or unexplained failure. Do not count
+canceled runs as passes. Compare runner time per merge and the 90th percentile
+of time to the required check before and after the change.
+
 ### On PR Review
 
 | Event                      | Workflow                    | Condition                                            |

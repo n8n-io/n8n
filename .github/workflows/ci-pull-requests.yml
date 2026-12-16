@@ -165,6 +165,16 @@ jobs:
           echo "Affected packages: $PACKAGES"
           echo "list=$PACKAGES" >> "$GITHUB_OUTPUT"
 
+      - name: Report proposed unit test shards
+        if: github.event_name == 'merge_group' && fromJSON(steps.ci-filter.outputs.results).unit
+        continue-on-error: true
+        env:
+          AFFECTED_PACKAGES: ${{ steps.affected-packages.outputs.list }}
+          CHANGED_FILES: ${{ steps.ci-filter.outputs.changed-files }}
+          LOCKFILE_IMPACTED_PACKAGES: ${{ steps.affected-packages.outputs.lockfile-impact }}
+          FULL_CLI_INTEGRATION: ${{ fromJSON(steps.ci-filter.outputs.results).db }}
+        run: node .github/scripts/unit-shard-plan.mjs
+
   format-check:
     name: Format check
     needs: pr-policy
