@@ -2,6 +2,7 @@ import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import type { PostHogClient } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
+import type { FeatureFlagPayloads, FeatureFlags } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
@@ -12,13 +13,16 @@ function setup({
 	variant,
 	payload,
 	override,
-}: { variant?: unknown; payload?: unknown; override?: AgentsConfig['simulationBackend'] } = {}) {
+}: {
+	variant?: FeatureFlags[string];
+	payload?: FeatureFlagPayloads[string];
+	override?: AgentsConfig['simulationBackend'];
+} = {}) {
 	const postHogClient = mock<PostHogClient>();
 	postHogClient.getFeatureFlagsAndPayloads.mockResolvedValue({
 		featureFlags: variant === undefined ? {} : { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: variant },
-		featureFlagPayloads:
-			payload === undefined ? {} : { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: payload as never },
-	} as never);
+		featureFlagPayloads: payload === undefined ? {} : { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: payload },
+	});
 	const flag = new TestChatSimulatorFlag(
 		postHogClient,
 		mock<AgentsConfig>({ simulationBackend: override }),

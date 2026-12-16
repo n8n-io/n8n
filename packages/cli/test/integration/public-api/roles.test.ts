@@ -404,7 +404,7 @@ describe('Roles in Public API', () => {
 				.send({ displayName: 'a', roleType: 'global', scopes: ['user:read'] });
 
 			expect(response.status).toBe(400);
-			expect(response.body.message).toContain('at least 2');
+			expect(response.body.message).toContain('>=2 characters');
 		});
 
 		it('rejects a duplicate role name with 400', async () => {
@@ -704,7 +704,7 @@ describe('Roles in Public API', () => {
 				.send(fullBody({ displayName: 'a' }));
 
 			expect(response.status).toBe(400);
-			expect(response.body.message).toContain('at least 2');
+			expect(response.body.message).toContain('>=2 characters');
 		});
 
 		it('rejects renaming onto an existing role name with 400', async () => {

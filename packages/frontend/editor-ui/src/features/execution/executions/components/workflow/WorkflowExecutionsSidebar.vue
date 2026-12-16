@@ -24,7 +24,7 @@ import { useIntersectionObserver } from '@/app/composables/useIntersectionObserv
 import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { isFailedExecutionStatus } from '@/features/execution/executions/executions.utils';
 
-import { N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nSwitch, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
@@ -228,6 +228,14 @@ const goToUpgrade = () => {
 				@filter-changed="onFilterChanged"
 			/>
 		</div>
+		<N8nCallout
+			v-if="executionsStore.filtersExcludeEngineV2"
+			:class="$style.filterNote"
+			theme="info"
+			role="status"
+		>
+			{{ i18n.baseText('executionsFilter.engine.v2Excluded') }}
+		</N8nCallout>
 		<WorkflowExecutionsSelfHealingPrompt
 			v-if="workflow && failedExecutionIds.length > 0"
 			:workflow="workflow"
@@ -319,6 +327,11 @@ const goToUpgrade = () => {
 	justify-content: space-between;
 	padding-top: var(--spacing--sm);
 	padding-right: var(--spacing--md);
+}
+
+.filterNote {
+	margin-block: var(--spacing--2xs) var(--spacing--xs);
+	margin-inline: 0 var(--spacing--md);
 }
 
 .executionList {

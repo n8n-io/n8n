@@ -42,6 +42,10 @@ flowchart LR
   - `flatten`: the object, or the list that the operation sends with one
     item. Its fields become fields of the node. See
     [Send one item of a list](#send-one-item-of-a-list).
+  - `pagination: 'offset'`: the operation gets pages with `skip` and `take`.
+    See [Get pages with an offset](#get-pages-with-an-offset).
+  - `eslintDisable`: the lint rules that the file of the resource turns off.
+    See [Turn off a lint rule](#turn-off-a-lint-rule).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
   - `default: true`: the operation is the default operation of its resource.
@@ -74,6 +78,7 @@ The generator makes these parts of the node:
 | List with enum items | Multi-select field. The options are the enum values, sorted by name |
 | String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
+| Request body with `oneOf` and a `discriminator` | A required dropdown for the discriminator property, with the variant values. The default is the value of the first variant. Each field of a variant shows only for the values of its variants. Optional fields go in `Options`, and variants with the same optional fields share one collection. A `oneOf` without a `discriminator` becomes one JSON field |
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
@@ -118,6 +123,18 @@ With `generateAudit: { flatten: 'additionalOptions' }`, these become fields of
 the node, and the node sends them in `additionalOptions`. When the object is
 optional, its fields are in `Options`.
 
+### Get pages with an offset
+
+The generator finds the operations that get pages with `cursor` in the spec.
+The public API uses `cursor` for lists, but some operations get pages with an
+offset. For example, `listFolders` takes `skip` and `take`. With
+`listFolders: { pagination: 'offset' }`, the node gets a `Return All` field.
+When it is off, the `Limit` field sends `take`, from 1. When it is on, n8n gets
+pages of 100 items, or of the `maximum` of `take` when it is smaller, and stops
+after a page with fewer items. The node does not show `skip`. `Limit` is a
+number field, also when the spec gives a string. The names `skip` and `take`
+come from `skipParameter` and `takeParameter` in `src/n8n-node.config.ts`.
+
 ### Defaults
 
 A saved workflow does not store the resource and the operation when they are
@@ -155,6 +172,20 @@ export const overrides = {
   mode sends the ID. An operation can have one resource locator in its path.
   The list mode needs its search method in `methods.listSearch` of the node.
 
+### Turn off a lint rule
+
+The node lint rules also check the texts from the spec and from `fields`. Some
+texts must break a rule. For example, the `select` field of `listFolders` takes
+the field names of the API, and `["id"]` returns only the ID. The text must
+name `id`, because the API does not accept `ID`.
+`node-param-description-miscased-id` rejects `id` in all forms, also in
+backticks, so no text in the spec or in `fields` can name this field. With
+`eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id']`, the
+generator puts `/* eslint-disable … */` at the top of the file of the resource.
+The comment has the rules of all operations of the resource, one time each. The
+generator never turns off a rule without an entry. Add an entry only when you
+cannot correct the text in the spec or with `fields`.
+
 ## Limits
 
 ### Errors
@@ -172,6 +203,12 @@ blocker:
   same field name.
 - `… request body`: the request body is not JSON.
 - `… response`: the successful response is not JSON.
+- `variant field "…"`: two variants of a body with a `discriminator` give one
+  field different schemas, or make it required in one variant and optional in
+  the other. A different description is allowed: the field takes the
+  description of the first variant that has one.
+- `variant without "…"`: a variant of a body with a `discriminator` has no
+  enum value for the discriminator property.
 
 To continue, add the operation to `exclude` with a reason, or add support to
 the generator.
@@ -205,6 +242,10 @@ you add it to the node.
 | Add or remove the enum on the items of a list | The field changes between a JSON field and a multi-select field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
+| Add `pagination` to an operation, or remove it | `Return All` appears or disappears, and the limit field moves. |
+| Add or remove the `discriminator` of a `oneOf` body | The JSON field changes to variant fields, or the opposite. |
+| Change the order of the variants, so that another variant is first | A workflow that kept the default gets another variant. To keep the old default, set `fields.<discriminator>.default` in `overrides.ts`. |
+| Remove a variant, or a field from a variant | The saved value does not fit, or the field loses its value. |
 | Change `defaultResource`, or move `default: true` to another operation | A workflow that kept the default gets another resource or operation. |
 | Add, change, or remove a field in `fields` or in `'*'` | The type, the default, or the stored format of the field can change. |
 | Remove an operation from the node or from the spec | The node cannot find the operation. |
@@ -215,6 +256,8 @@ These changes are safe:
 - Mark an operation or a parameter as deprecated.
 - Add an optional parameter (but not `limit` next to `cursor`), or an enum value.
 - Add an operation to the node.
+- Add a variant as the last element of `z.discriminatedUnion`, if no old variant
+  gets a new required field.
 - Change the name or the order of a dropdown option. A saved workflow stores
   only the value.
 
@@ -262,7 +305,9 @@ The label applies to all later commits of the pull request.
   text, correct the text in the spec. For example, a description with one
   sentence must not end with a period, and `id` must be `ID`. If the text
   contains code, for example the field `id`, change the words around the code,
-  or give the node its own text in `fields`.
+  or give the node its own text in `fields`. When the text must name the code
+  and the rule rejects it in all forms, see
+  [Turn off a lint rule](#turn-off-a-lint-rule).
 
 ### Test version 2 locally
 

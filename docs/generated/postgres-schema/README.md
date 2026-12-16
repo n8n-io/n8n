@@ -140,7 +140,8 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
-| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 5 |  | BASE TABLE |
+| [public.model_usage](public.model_usage.md) | 30 |  | BASE TABLE |
+| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 6 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
 | [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
 | [public.oauth_clients](public.oauth_clients.md) | 11 |  | BASE TABLE |
@@ -203,7 +204,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.workflow_entity](public.workflow_entity.md) | 20 |  | BASE TABLE |
 | [public.workflow_history](public.workflow_history.md) | 12 |  | BASE TABLE |
 | [public.workflow_publication_outbox](public.workflow_publication_outbox.md) | 8 |  | BASE TABLE |
-| [public.workflow_publication_retry_state](public.workflow_publication_retry_state.md) | 5 |  | BASE TABLE |
+| [public.workflow_publication_retry_state](public.workflow_publication_retry_state.md) | 6 |  | BASE TABLE |
 | [public.workflow_publication_trigger_status](public.workflow_publication_trigger_status.md) | 8 |  | BASE TABLE |
 | [public.workflow_publish_history](public.workflow_publish_history.md) | 6 |  | BASE TABLE |
 | [public.workflow_published_version](public.workflow_published_version.md) | 4 |  | BASE TABLE |
@@ -217,6 +218,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.workflow_statistics_delta](public.workflow_statistics_delta.md) | 6 |  | BASE TABLE |
 | [public.workflow_suggestion](public.workflow_suggestion.md) | 17 |  | BASE TABLE |
 | [public.workflow_suggestion_activity](public.workflow_suggestion_activity.md) | 7 |  | BASE TABLE |
+| [public.workflow_trigger_registration](public.workflow_trigger_registration.md) | 7 |  | BASE TABLE |
 | [public.workflows_tags](public.workflows_tags.md) | 2 |  | BASE TABLE |
 
 ## Stored procedures and functions
@@ -576,6 +578,7 @@ erDiagram
 "public.workflow_suggestion" }o--|| "public.self_healing_result" : "FOREIGN KEY (#quot;selfHealingResultId#quot;) REFERENCES self_healing_result(id) ON DELETE CASCADE"
 "public.workflow_suggestion_activity" }o--o| "public.user" : "FOREIGN KEY (#quot;actorId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.workflow_suggestion_activity" }o--|| "public.workflow_suggestion" : "FOREIGN KEY (#quot;suggestionId#quot;) REFERENCES workflow_suggestion(id) ON DELETE CASCADE"
+"public.workflow_trigger_registration" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.workflows_tags" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.workflows_tags" }o--|| "public.tag_entity" : "FOREIGN KEY (#quot;tagId#quot;) REFERENCES tag_entity(id) ON DELETE CASCADE"
 
@@ -1974,9 +1977,42 @@ erDiagram
   uuid userId FK
   varchar_36_ workflowId FK
 }
+"public.model_usage" {
+  uuid accountableUserId
+  varchar_36_ agentId
+  integer cacheReadTokens
+  integer cacheWriteLongTtlTokens
+  integer cacheWriteTokens
+  varchar_64_ callId
+  varchar_32_ callerType
+  varchar_32_ capturedBy
+  varchar_36_ credentialId
+  integer durationMs
+  double_precision estimatedCostUsd
+  varchar_36_ executionId
+  varchar_32_ executionMode
+  timestamp_3__with_time_zone finishedAt
+  integer inputTokens
+  varchar_32_ managedBy
+  varchar_255_ model
+  text nodeName
+  text nodeType
+  integer outputTokens
+  varchar_36_ projectId
+  varchar_64_ provider
+  varchar_255_ providerResponseId
+  integer reasoningTokens
+  timestamp_3__with_time_zone startedAt
+  varchar_128_ threadId
+  json units
+  boolean usageEstimated
+  uuid userId
+  varchar_36_ workflowId
+}
 "public.oauth_access_tokens" {
   varchar clientId FK
   uuid credentialId FK
+  bigint expiresAt
   varchar resource
   varchar token
   uuid userId FK
@@ -2635,6 +2671,7 @@ erDiagram
 }
 "public.workflow_publication_retry_state" {
   timestamp_3__with_time_zone createdAt
+  boolean fromUserRequest
   integer retryDelaySeconds
   varchar_36_ targetVersionId
   timestamp_3__with_time_zone updatedAt
@@ -2756,6 +2793,15 @@ erDiagram
   varchar_36_ id
   varchar_36_ suggestionId FK
   timestamp_3__with_time_zone updatedAt
+}
+"public.workflow_trigger_registration" {
+  timestamp_3__with_time_zone createdAt
+  varchar_64_ nodeId
+  uuid registrationId
+  integer replicaCount
+  timestamp_3__with_time_zone updatedAt
+  varchar_36_ versionId
+  varchar_36_ workflowId FK
 }
 "public.workflows_tags" {
   varchar_36_ tagId FK

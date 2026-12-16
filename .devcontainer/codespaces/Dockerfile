@@ -4,7 +4,7 @@ ARG NODE_VERSION=26
 FROM node:${NODE_VERSION}-bookworm
 
 ARG PNPM_VERSION=12.4.2
-ARG PLAYWRIGHT_VERSION=1.62.1
+ARG PLAYWRIGHT_VERSION=1.66.0
 ARG OPENCODE_VERSION=2.4.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

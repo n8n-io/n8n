@@ -206,6 +206,9 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!gym.importTenant) {
 			throw new OperationalError('The test world of this instance cannot restore a saved world.');
 		}
+		// This main can still hold an older copy of the world. The Gym cannot import a tenant ID
+		// that is in use, so the older copy closes first.
+		await this.closeWorld(worldId);
 		const importing = gym.importTenant(worldId, saved);
 		try {
 			return this.worldOf(gym, await beforeDeadline(importing), input);

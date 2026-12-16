@@ -16,7 +16,6 @@ import type {
 	AgentResource,
 } from '@/features/agents/types';
 import type { BudgetAmountField } from '@/features/agents/utils/budget-config';
-import { useAgentSandboxFilesFlag } from '@/features/agents/composables/useAgentSandboxFilesFlag';
 import AgentChatPanel from './AgentChatPanel.vue';
 import AgentTestScenariosEmptyState from './AgentTestScenariosEmptyState.vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
@@ -76,11 +75,11 @@ const emit = defineEmits<{
 	'schedule-test-chat': [];
 	'message-sent': [];
 	'new-session': [];
+	'update:streaming': [streaming: boolean];
 	'first-user-message': [text: string | undefined];
 }>();
 
 const inputDraft = ref('');
-const sessionFilesEnabled = useAgentSandboxFilesFlag();
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
 
 const canShowTestScenarios = computed(() => {
@@ -147,7 +146,6 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:attach-button-icon="standaloneBuilder ? 'plus' : 'paperclip'"
 				:visible="visible"
 				:background-jobs-active="visible"
-				:session-files-enabled="sessionFilesEnabled"
 				mode="inline"
 				:continue-session-id="effectiveSessionId"
 				:new-session="newSession"
@@ -173,6 +171,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@first-user-message="onFirstUserMessage"
 				@new-test-run="emit('new-session')"
+				@update:streaming="emit('update:streaming', $event)"
 			>
 				<template v-if="$slots['empty-state'] || canShowTestScenarios" #empty-state>
 					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />

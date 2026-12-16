@@ -135,6 +135,21 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		);
 	}
 
+	async function replaceCollectionFile(
+		projectId: string,
+		collectionId: string,
+		fileId: string,
+		file: File,
+	): Promise<KnowledgeCollectionFileDto> {
+		return await api.replaceCollectionFile(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			fileId,
+			file,
+		);
+	}
+
 	async function getCollectionFileContent(
 		projectId: string,
 		collectionId: string,
@@ -176,6 +191,7 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		getCollection,
 		listCollectionFiles,
 		uploadCollectionFiles,
+		replaceCollectionFile,
 		getCollectionFileContent,
 		deleteCollectionFile,
 		listCollectionAgents,

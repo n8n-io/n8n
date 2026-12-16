@@ -129,15 +129,17 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
 		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
+		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
+		if (marked && !this.readyMarked) {
+			this.readyMarked = true;
+			if (!this.ended) this.onReady();
+		}
 		// The lease can end while `markReadyIfStillHeld` runs.
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (!marked) {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');
 		}
-		if (this.readyMarked) return;
-		this.readyMarked = true;
-		if (!this.ended) this.onReady();
 	}
 
 	/**

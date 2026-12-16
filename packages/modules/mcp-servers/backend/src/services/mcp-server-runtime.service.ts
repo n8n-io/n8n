@@ -21,7 +21,7 @@ import {
 	type Inbound,
 } from '@n8n/inbound-auth';
 import type { SecurityContext } from '@n8n/permissions';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';

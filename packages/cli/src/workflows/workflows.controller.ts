@@ -126,19 +126,19 @@ export class WorkflowsController {
 					})
 				: true;
 
-			const { workflows: data, count } = await this.workflowService.getMany(
-				req.user,
-				req.listQueryOptions,
-				{
-					includeScopes: !!req.query.includeScopes,
-					includeFolders: userCanListProjectFolders && !!req.query.includeFolders,
-					onlySharedWithMe: !!req.query.onlySharedWithMe,
-					// The list UI renders the publication badge
-					includePublicationStatus: true,
-				},
-			);
+			const {
+				workflows: data,
+				count,
+				executionBlockedCounts,
+			} = await this.workflowService.getMany(req.user, req.listQueryOptions, {
+				includeScopes: !!req.query.includeScopes,
+				includeFolders: userCanListProjectFolders && !!req.query.includeFolders,
+				onlySharedWithMe: !!req.query.onlySharedWithMe,
+				// The list UI renders the publication badge
+				includePublicationStatus: true,
+			});
 
-			res.json({ count, data });
+			res.json({ count, data, ...(executionBlockedCounts && { executionBlockedCounts }) });
 		} catch (maybeError) {
 			const error = utils.toError(maybeError);
 			ResponseHelper.reportError(error);
@@ -469,7 +469,7 @@ export class WorkflowsController {
 		// TypeScript reflection doesn't work with plain Zod schemas
 		const parseResult = ManualRunDto.safeParse(req.body);
 		if (!parseResult.success) {
-			throw new BadRequestError(parseResult.error.errors[0].message);
+			throw new BadRequestError(parseResult.error.issues[0].message);
 		}
 		const body = parseResult.data;
 

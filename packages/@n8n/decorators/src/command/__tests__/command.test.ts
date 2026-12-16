@@ -1,5 +1,5 @@
 import { Container } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Command } from '../command';
 import { CommandMetadata } from '../command-metadata';

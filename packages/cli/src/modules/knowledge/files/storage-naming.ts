@@ -1,4 +1,8 @@
-import type { AgentFileDto, KnowledgeCollectionFileDto } from '@n8n/api-types';
+import {
+	getKnowledgeContentFileName,
+	type AgentFileDto,
+	type KnowledgeCollectionFileDto,
+} from '@n8n/api-types';
 import { getPromptWorkspaceRoot, type SandboxProvider } from '@n8n/agents/sandbox';
 import { UnexpectedError } from '@n8n/errors';
 import path from 'node:path';
@@ -31,13 +35,6 @@ export function hasControlCharacter(value: string): boolean {
 	return false;
 }
 
-function sanitizePathCharacter(character: string): string {
-	if (character === '/' || character === '\\' || character.charCodeAt(0) < 32) {
-		return '_';
-	}
-	return character;
-}
-
 export function assertKnowledgePathSegment(segment: string, label: string): void {
 	if (
 		!segment ||
@@ -67,28 +64,15 @@ export function getKnowledgeMirrorPathDir(mirrorPath: string): string | undefine
 	return separator === -1 ? undefined : mirrorPath.slice(0, separator);
 }
 
-function sanitizeStorageFileName(originalName: string): string {
-	const basename = path.basename(originalName);
-	const sanitized = Array.from(basename, sanitizePathCharacter).join('');
-	// `path.basename` passes through `.`, `..`, and empty names, which would
-	// resolve outside the scoped knowledge files directory when joined.
-	if (!sanitized || sanitized === '.' || sanitized === '..') {
+export function toKnowledgeContentFileName(originalFileName: string): string {
+	const contentFileName = getKnowledgeContentFileName(originalFileName);
+	if (contentFileName === undefined) {
 		throw new KnowledgeUploadError(
-			`Invalid knowledge file name "${originalName}"`,
+			`Invalid knowledge file name "${originalFileName}"`,
 			'invalid_file_name',
 		);
 	}
-	return sanitized;
-}
-
-export function toKnowledgeContentFileName(originalFileName: string): string {
-	const sanitizedName = sanitizeStorageFileName(originalFileName);
-	const extension = path.extname(sanitizedName).toLowerCase();
-	if (extension === '.pdf') {
-		const baseName = path.basename(sanitizedName, path.extname(sanitizedName));
-		return `${baseName}.txt`;
-	}
-	return sanitizedName;
+	return contentFileName;
 }
 
 /**
@@ -97,11 +81,7 @@ export function toKnowledgeContentFileName(originalFileName: string): string {
  * The read paths skip it, so that one row cannot stop the retrieval of the rest.
  */
 export function tryKnowledgeContentFileName(storedName: string): string | undefined {
-	try {
-		return toKnowledgeContentFileName(storedName);
-	} catch {
-		return undefined;
-	}
+	return getKnowledgeContentFileName(storedName);
 }
 
 export function toKnowledgeCollectionFileDto(file: KnowledgeFile): KnowledgeCollectionFileDto {

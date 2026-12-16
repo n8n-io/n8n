@@ -334,7 +334,7 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');
 		expect(push).toHaveBeenCalledWith({
 			name: 'KnowledgeCollection',
-			params: { projectId: 'p1', collectionId: 'c1' },
+			params: { collectionProjectId: 'p1', collectionId: 'c1' },
 		});
 	});
 
@@ -438,7 +438,7 @@ describe('SettingsCollectionsView', () => {
 
 		expect(push).toHaveBeenCalledWith({
 			name: 'KnowledgeCollection',
-			params: { projectId: 'team-1', collectionId: 'c1' },
+			params: { collectionProjectId: 'team-1', collectionId: 'c1' },
 		});
 	});
 

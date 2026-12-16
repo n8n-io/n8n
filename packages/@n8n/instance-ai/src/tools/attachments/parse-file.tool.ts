@@ -23,7 +23,7 @@
  */
 
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { extractDocxText } from '../../parsers/docx-parser';
 import { extractHtmlContent } from '../../parsers/html-parser';

@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BrowserConnection as BrowserConnectionType } from './connection';
 import type { ConnectionLostReason } from './errors';

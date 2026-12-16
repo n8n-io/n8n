@@ -5,7 +5,13 @@ import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nPreviewBadge,
+	N8nSettingsLayout,
+	N8nSettingsPageHeader,
+	N8nText,
+} from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -77,7 +83,7 @@ function openEditModal(collection: KnowledgeCollectionDto) {
 async function openCollection(collection: KnowledgeCollectionDto) {
 	await router.push({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: collection.homeProject.id, collectionId: collection.id },
+		params: { collectionProjectId: collection.homeProject.id, collectionId: collection.id },
 	});
 }
 
@@ -133,7 +139,11 @@ onMounted(async () => {
 			:title="i18n.baseText('settings.context.collections.title')"
 			:description="i18n.baseText('settings.context.collections.description')"
 			:show-docs-link="false"
-		/>
+		>
+			<template #titleTrailing>
+				<N8nPreviewBadge size="xsmall" data-test-id="collections-preview-badge" />
+			</template>
+		</N8nSettingsPageHeader>
 
 		<CollectionsSandboxCallout v-if="!sandboxConfigured" />
 
