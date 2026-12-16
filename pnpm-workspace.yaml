@@ -407,6 +407,12 @@ catalogs:
   undici-v7:
     undici: ^7.30.5
 
+# Currents imports playwright/test in its declarations but does not declare playwright.
+packageExtensions:
+  '@currents/playwright@2.14.1':
+    dependencies:
+      playwright: 1.66.0
+
 overrides:
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
