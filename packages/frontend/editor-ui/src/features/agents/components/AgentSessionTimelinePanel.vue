@@ -53,7 +53,7 @@ import type {
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nIcon, N8nInput, N8nText, type BadgeVariant } from '@n8n/design-system';
+import { N8nIcon, N8nInput, N8nText, type BadgeVariant } from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	computed,
@@ -77,8 +77,6 @@ const props = defineProps<{
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	/** The chat routes of the thread. System agents, such as the Assistant, use 'system'. */
 	channel?: AgentChatChannel;
-	canStop?: boolean;
-	stopLoading?: boolean;
 }>();
 
 // Hands the loaded thread detail up so an enclosing view (the standalone
@@ -86,7 +84,6 @@ const props = defineProps<{
 // fetch. Emitted `null` at the start of every load to reset that header.
 const emit = defineEmits<{
 	loaded: [detail: ThreadDetail | null];
-	stop: [];
 }>();
 
 const i18n = useI18n();
@@ -630,18 +627,6 @@ useKeybindings({
 					{{ nextPendingWakeup.reason }}
 				</N8nText>
 			</div>
-			<N8nButton
-				v-if="props.canStop"
-				variant="outline"
-				size="small"
-				icon="square"
-				:loading="props.stopLoading"
-				:disabled="props.stopLoading"
-				data-test-id="agent-session-waiting-stop"
-				@click="emit('stop')"
-			>
-				{{ i18n.baseText('agentSessions.stop') }}
-			</N8nButton>
 		</div>
 		<div :class="$style.section">
 			<div v-if="loading" :class="$style.loading">

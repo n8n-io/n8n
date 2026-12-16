@@ -2301,7 +2301,6 @@
 	"agentSessions.status.interrupted": "Interrupted",
 	"agentSessions.status.awaiting": "Awaiting",
 	"agentSessions.status.running": "Running",
-	"agentSessions.status.waiting": "Waiting",
 	"agentSessions.waiting.wakingUpIn": "Waking up in {duration}",
 	"agentSessions.waiting.wakingUpSoon": "Waking up soon",
 	"agentSessions.waiting.scheduledFor": "Scheduled for {time}",

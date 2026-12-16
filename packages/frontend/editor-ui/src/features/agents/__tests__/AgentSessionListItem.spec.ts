@@ -27,7 +27,7 @@ function makeRow(overrides: Partial<SessionTreeRow['thread']> = {}): SessionTree
 			updatedAt: '2026-12-14T12:05:00.000Z',
 			firstMessage: 'Check staging in 30m',
 			source: 'chat',
-			status: 'waiting',
+			status: 'awaiting',
 			nextWakeAt: '2026-12-14T12:30:00.000Z',
 			latestActivity: null,
 			canContinueInPreview: true,
@@ -75,21 +75,29 @@ describe('AgentSessionListItem', () => {
 			},
 		});
 
-	it('renders the waiting clock icon and "Waking up in" badge for a future wakeup', () => {
+	it('renders the awaiting clock icon and inline "Waking up in" label for a future wakeup without a pill', () => {
 		const futureWakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 		const wrapper = mountItem({ nextWakeAt: futureWakeAt });
 
 		const clockIcon = wrapper.find('i[data-icon="clock"][data-color="secondary"]');
 		expect(clockIcon.exists()).toBe(true);
-		const wakeBadge = wrapper.get('[data-test-id="agent-session-wake-pill"]');
-		expect(wakeBadge.text()).toContain('Waking up in 30m');
+		const wakeLabel = wrapper.get('[data-test-id="agent-session-wake-label"]');
+		expect(wakeLabel.text()).toContain('Waking up in 30m');
+		expect(wrapper.find('[data-test-id="agent-session-wake-pill"]').exists()).toBe(false);
 	});
 
 	it('renders "Waking up soon" with a visually hidden timestamp when a pending wakeup is past due', () => {
 		const wrapper = mountItem({ nextWakeAt: '2026-12-14T12:30:00.000Z' });
 
-		const wakeBadge = wrapper.get('[data-test-id="agent-session-wake-pill"]');
-		expect(wakeBadge.text()).toContain('Waking up soon');
-		expect(wakeBadge.text()).toContain('Dec 14');
+		const wakeLabel = wrapper.get('[data-test-id="agent-session-wake-label"]');
+		expect(wakeLabel.text()).toContain('Waking up soon');
+		expect(wakeLabel.text()).toContain('Dec 14');
+	});
+
+	it('keeps the circle icon for awaiting sessions without a pending wakeup', () => {
+		const wrapper = mountItem({ status: 'awaiting', nextWakeAt: null });
+
+		expect(wrapper.find('i[data-icon="circle"][data-color="secondary"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-session-wake-label"]').exists()).toBe(false);
 	});
 });

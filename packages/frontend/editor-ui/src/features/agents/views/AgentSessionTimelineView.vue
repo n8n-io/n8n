@@ -499,10 +499,7 @@ async function onIncreaseBudget(payload: {
 				:agent-name="thread?.agentName"
 				:personalisation="localConfig?.personalisation"
 				:tools="localConfig?.tools"
-				:can-stop="canStopSession"
-				:stop-loading="stoppingSessionIds.has(threadId)"
 				@loaded="onPanelLoaded"
-				@stop="onStopSession"
 			/>
 		</div>
 	</div>
