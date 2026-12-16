@@ -62,6 +62,30 @@ describe('getInstanceAiModelOptions', () => {
 		]);
 	});
 
+	it('lists Healthcare models last, newest first, and keeps a saved model missing from the catalog', () => {
+		const options = getInstanceAiModelOptions(
+			'openai',
+			{
+				...catalog,
+				openai: [
+					{ id: 'astra-healthcare', name: 'Astra Healthcare', releaseDate: '2026-11-24' },
+					{ id: 'luna-healthcare', name: 'Luna Healthcare', releaseDate: '2026-12-11' },
+					{ id: 'terra', name: 'Terra', releaseDate: '2026-10-26' },
+				],
+			},
+			'saved-healthcare',
+		);
+
+		expect(options.map(({ id }) => id)).toEqual([
+			'gpt-6.2-sol',
+			'gpt-6.3-astra',
+			'terra',
+			'luna-healthcare',
+			'astra-healthcare',
+			'saved-healthcare',
+		]);
+	});
+
 	it('sorts a saved catalog model by its release date', () => {
 		const options = getInstanceAiModelOptions('anthropic', catalog, 'claude-beta');
 
