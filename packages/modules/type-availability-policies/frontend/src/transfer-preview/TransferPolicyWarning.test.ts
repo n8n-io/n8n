@@ -198,6 +198,68 @@ describe('TransferPolicyWarning', () => {
 		});
 	});
 
+	describe('when the move would unpublish because the target project requires a review', () => {
+		const flagged = { id: 'wf-1', name: 'Daily', reviewRequired: true as const };
+
+		it.each([
+			[
+				'workflow',
+				previewOf({ reviewRequired: true }),
+				'Moving will unpublish this workflow',
+				'Its published version needs an approved review in Marketing.',
+			],
+			[
+				'folder',
+				previewOf({ workflowsToUnpublish: [flagged] }),
+				'Moving will unpublish 1 workflow',
+				'Their published versions need an approved review in Marketing.',
+			],
+		] as const)(
+			'titles the unpublish and gives the reason for a %s',
+			(resourceType, preview, title, body) => {
+				const { getByTestId } = renderComponent({ props: { resourceType, preview } });
+
+				expect(getByTestId(TITLE)).toHaveTextContent(title);
+				expect(getByTestId(WARNING)).toHaveTextContent(new RegExp(`^${title}\\s*${body}$`));
+			},
+		);
+
+		it('counts every workflow and gives both reasons when a folder has policy and review unpublishes', () => {
+			const { getByTestId } = renderComponent({
+				props: {
+					resourceType: 'folder',
+					preview: previewOf({ workflowsToUnpublish: [flagged, { id: 'wf-2', name: 'Weekly' }] }),
+				},
+			});
+
+			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish 2 workflows');
+			expect(getByTestId(WARNING)).toHaveTextContent(
+				"Marketing doesn't allow some nodes or credentials their published versions use. Their published versions need an approved review in Marketing.",
+			);
+		});
+
+		it('keeps the restricted sentence and adds the review sentence', () => {
+			const { getByTestId } = renderComponent({
+				props: { preview: previewOf({ restricted: [slack], reviewRequired: true }) },
+			});
+
+			expect(getByTestId(WARNING)).toHaveTextContent(
+				"Marketing doesn't allow 1 node it uses, so it can't run or be published there. Its published version needs an approved review in Marketing.",
+			);
+		});
+
+		it('adds the full check-failed sentence after the review sentence', () => {
+			const { getByTestId } = renderComponent({
+				props: { preview: previewOf({ reviewRequired: true, checkFailed: true }) },
+			});
+
+			expect(getByTestId(WARNING)).toHaveTextContent(
+				"Its published version needs an approved review in Marketing. n8n couldn't check every policy of Marketing, so some items may be restricted after the move.",
+			);
+			expect(getByTestId(WARNING)).not.toHaveTextContent('Some policy checks failed');
+		});
+	});
+
 	it.each([
 		['workflow', previewOf({ workflowsToUnpublish: [{ id: 'wf-1', name: 'Daily' }] })],
 		['folder', previewOf({ unpublishReasons: [slack] })],

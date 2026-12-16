@@ -22,8 +22,19 @@ const i18n = useI18n();
 const isDialogOpen = ref(false);
 
 const hasRestricted = computed(() => preview.restricted.length > 0);
+const unpublishesByPolicy = computed(() => {
+	if (resourceType === 'workflow') return preview.unpublishReasons.length > 0;
+	if (resourceType === 'folder') return preview.workflowsToUnpublish.some((w) => !w.reviewRequired);
+	return false;
+});
+const unpublishesForReview = computed(() => {
+	if (resourceType === 'workflow') return preview.reviewRequired === true;
+	if (resourceType === 'folder') return preview.workflowsToUnpublish.some((w) => w.reviewRequired);
+	return false;
+});
 const unpublishCount = computed(() => {
-	if (resourceType === 'workflow') return preview.unpublishReasons.length > 0 ? 1 : 0;
+	if (resourceType === 'workflow')
+		return unpublishesByPolicy.value || unpublishesForReview.value ? 1 : 0;
 	if (resourceType === 'folder') return preview.workflowsToUnpublish.length;
 	return 0;
 });
@@ -65,7 +76,8 @@ const title = computed(() => {
 		: i18n.baseText('typeAvailabilityPolicies.transfer.title.workflow');
 });
 
-const body = computed(() => {
+/** The restricted or policy-unpublish sentence. The check-failed note depends on it. */
+const policySentence = computed(() => {
 	if (hasRestricted.value) {
 		if (resourceType === 'credential') {
 			const [violation] = preview.restricted;
@@ -79,7 +91,7 @@ const body = computed(() => {
 		});
 	}
 
-	if (unpublishCount.value > 0) {
+	if (unpublishesByPolicy.value) {
 		return resourceType === 'folder'
 			? i18n.baseText('typeAvailabilityPolicies.transfer.unpublish.folder', {
 					interpolate: { project: projectName },
@@ -89,19 +101,31 @@ const body = computed(() => {
 				});
 	}
 
-	if (preview.checkFailed) {
-		return i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed', {
-			interpolate: { project: projectName },
-		});
-	}
-
 	return null;
 });
 
-const checkFailedNote = computed(() =>
-	preview.checkFailed && (hasRestricted.value || unpublishCount.value > 0)
-		? i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed.also')
+const reviewSentence = computed(() =>
+	unpublishesForReview.value
+		? i18n.baseText(
+				resourceType === 'folder'
+					? 'workflowReviews.transfer.unpublish.folder'
+					: 'workflowReviews.transfer.unpublish.workflow',
+				{ interpolate: { project: projectName } },
+			)
 		: null,
+);
+
+const checkFailedSentence = computed(() => {
+	if (!preview.checkFailed) return null;
+	if (policySentence.value)
+		return i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed.also');
+	return i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed', {
+		interpolate: { project: projectName },
+	});
+});
+
+const body = computed(() =>
+	[policySentence.value, reviewSentence.value, checkFailedSentence.value].filter(Boolean).join(' '),
 );
 </script>
 
@@ -111,7 +135,7 @@ const checkFailedNote = computed(() =>
 			<strong v-if="title" :class="$style.title" data-test-id="transfer-policy-warning-title">
 				{{ title }}
 			</strong>
-			{{ [body, checkFailedNote].filter(Boolean).join(' ') }}
+			{{ body }}
 			<N8nLink
 				v-if="canListRestricted"
 				size="small"

@@ -1,4 +1,5 @@
-import type { PolicyViolation } from '@n8n/api-types';
+import type { FolderTransferPreview, PolicyViolation } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
@@ -7,6 +8,7 @@ import {
 	fetchFolderTransferPreview,
 	fetchWorkflowTransferPreview,
 } from '../type-availability-policies.api';
+import { WORKFLOW_REVIEWS_MODULE_ID } from '../type-availability-policies.constants';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 /** What is being moved. A folder also names its project, because its routes are nested there. */
@@ -19,7 +21,8 @@ export type TransferPreviewTarget =
 export type TransferPreview = {
 	restricted: PolicyViolation[];
 	unpublishReasons: PolicyViolation[];
-	workflowsToUnpublish: Array<{ id: string; name: string }>;
+	reviewRequired?: true;
+	workflowsToUnpublish: FolderTransferPreview['workflowsToUnpublish'];
 	checkFailed: boolean;
 };
 
@@ -56,13 +59,20 @@ export function useTransferPreview(
 	destinationProjectId: MaybeRefOrGetter<string | null | undefined>,
 ) {
 	const policiesStore = useTypeAvailabilityPoliciesStore();
+	const settingsStore = useSettingsStore();
 	const preview = shallowRef<TransferPreview | null>(null);
 	let latestRequest = 0;
 
 	const request = computed(() => {
 		const currentTarget = toValue(target);
 		const destination = toValue(destinationProjectId);
-		if (!policiesStore.isEnabled || !currentTarget || !destination) return null;
+		if (!currentTarget || !destination) return null;
+		// The preview also tells that a workflow move unpublishes because the target project requires a review.
+		const reviewsApply =
+			currentTarget.resourceType !== 'credential' &&
+			settingsStore.isModuleActive(WORKFLOW_REVIEWS_MODULE_ID) &&
+			settingsStore.settings.workflowReviews?.enabled === true;
+		if (!policiesStore.isEnabled && !reviewsApply) return null;
 
 		return {
 			target: currentTarget,

@@ -82,6 +82,19 @@ describe('useUnpublishedByMoveToast', () => {
 			expect(container).toHaveTextContent('n8n-nodes-base.slack');
 		});
 
+		it('should name the project and the workflow when the project requires a review', () => {
+			useUnpublishedByMoveToast().showForWorkflow({ reviewRequired: true }, '<b>x</b>', 'Team A');
+
+			expect(showMessageSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'warning', duration: 0, title: 'Workflow unpublished' }),
+			);
+			const { container } = renderComponent({ props: { vnode: shownMessage() } });
+			expect(container).toHaveTextContent(
+				"Team A requires an approved review to publish '<b>x</b>', so the move unpublished it.",
+			);
+			expect(container.querySelector('b')).toBeNull();
+		});
+
 		it('should render the workflow name as text, not markup', () => {
 			useUnpublishedByMoveToast().showForWorkflow(
 				{ unpublishReasons: [slackViolation] },
@@ -148,6 +161,32 @@ describe('useUnpublishedByMoveToast', () => {
 			);
 			expect(container.querySelector('[data-test-id="republish-failure"]')).toHaveTextContent(
 				"'Second': boom",
+			);
+		});
+
+		it('should list the review, policy, and failed republish unpublishes apart', () => {
+			useUnpublishedByMoveToast().showForFolder(
+				{
+					unpublishedWorkflows: [
+						{ id: 'w1', name: 'First', unpublishReasons: [slackViolation] },
+						{ id: 'w2', name: 'Second', reviewRequired: true },
+						{ id: 'w3', name: 'Third', error: { name: 'Error', message: 'boom' } },
+						{ id: 'w4', name: 'Fourth', reviewRequired: true },
+					],
+				},
+				'Team A',
+			);
+
+			const { container } = renderComponent({ props: { vnode: shownMessage() } });
+
+			expect(container).toHaveTextContent(
+				"Team A doesn't allow publishing these workflows, so the move unpublished them: 'First'.",
+			);
+			expect(container).toHaveTextContent(
+				"Team A requires an approved review to publish these workflows, so the move unpublished them: 'Second', 'Fourth'.",
+			);
+			expect(container.querySelector('[data-test-id="republish-failure"]')).toHaveTextContent(
+				"'Third': boom",
 			);
 		});
 
