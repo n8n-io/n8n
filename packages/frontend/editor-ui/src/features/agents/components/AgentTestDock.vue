@@ -27,6 +27,9 @@ import type { BudgetAmountField } from '../utils/budget-config';
 import AgentTestChatPage from './AgentTestChatPage.vue';
 import AgentTestMoreMenu from './AgentTestMoreMenu.vue';
 import AgentSessionHistoryDropdown from './AgentSessionHistoryDropdown.vue';
+import AgentSessionFilesDropdown from './AgentSessionFilesDropdown.vue';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
+import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 
 interface SessionOption {
 	id: string;
@@ -126,6 +129,20 @@ const {
 	sendSession,
 } = useAgentSessionLangSmithExport();
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
+const isStreaming = ref(false);
+const sessionFilesFlag = useAgentSandboxFilesFlag();
+const showSessionFiles = computed(
+	() => sessionFilesFlag.value && props.hasSession && Boolean(props.effectiveSessionId),
+);
+const sessionFiles = useAgentSessionFiles({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	channel: 'chat',
+	threadId: () => props.effectiveSessionId,
+	enabled: showSessionFiles,
+	isNewSession: () => props.newSession,
+	isStreaming,
+});
 const storedLayout = useStorage<string>('N8N_AGENT_PREVIEW_LAYOUT', PreviewLayout.Docked);
 const layout = computed<PreviewLayout>(() =>
 	!props.overlay && storedLayout.value === PreviewLayout.Fullpage
@@ -300,6 +317,12 @@ defineExpose({ clearBudgetStops });
 						/>
 					</KeyboardShortcutTooltip>
 
+					<AgentSessionFilesDropdown
+						v-if="showSessionFiles && sessionFiles.files.value.length > 0"
+						:files="sessionFiles.files.value"
+						:file-href="sessionFiles.fileHref"
+					/>
+
 					<AgentTestMoreMenu
 						:project-id="props.projectId"
 						:agent-id="props.agentId"
@@ -370,6 +393,7 @@ defineExpose({ clearBudgetStops });
 				@message-sent="emit('message-sent')"
 				@new-session="emit('new-session')"
 				@first-user-message="emit('first-user-message', $event)"
+				@update:streaming="isStreaming = $event"
 			>
 				<template v-if="$slots['empty-state']" #empty-state="emptyStateProps">
 					<slot name="empty-state" v-bind="emptyStateProps" />

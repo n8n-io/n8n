@@ -30,6 +30,10 @@ export class SystemAgentRegistrationService {
 		private readonly agentServiceAccount: AgentServiceAccountService,
 	) {}
 
+	isRegistered(agentId: string): boolean {
+		return this.registry.has(agentId);
+	}
+
 	/** Register a provider and make sure its instance agent row exists. */
 	async register<TLease>(provider: SystemAgentProvider<TLease>): Promise<void> {
 		await this.ensureInstanceAgent(provider.agentId, provider.name);

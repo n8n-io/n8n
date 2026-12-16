@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import {
 	ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
 	AI_CATEGORY_MCP_NODES,
+	AI_CATEGORY_OTHER_TOOLS,
 	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_TOOLS,
 	AI_MCP_TOOL_NODE_TYPE,
@@ -57,6 +58,7 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
 		isFeatureEnabled: mockIsFeatureEnabled,
+		getVariant: () => undefined,
 		getFeatureFlagPayload: (key: string) =>
 			key === SUGGEST_SERVICE_FORM_URL_REMOTE_CONFIG_KEY
 				? 'https://example.com/suggest-service'
@@ -691,6 +693,77 @@ describe('NodesMode', () => {
 			await nextTick();
 
 			expectItemWithoutNewBadge('Acme MCP');
+		});
+	});
+
+	describe('restricted tools in the sub-node slot', () => {
+		function toolElement(name: string, displayName: string): NodeCreateElement {
+			return {
+				key: name,
+				type: 'node',
+				subcategory: AI_CATEGORY_TOOLS,
+				properties: mockSimplifiedNodeType({
+					name,
+					displayName,
+					group: ['output'],
+					outputs: [NodeConnectionTypes.AiTool],
+					codex: {
+						categories: [AI_SUBCATEGORY],
+						subcategories: {
+							[AI_SUBCATEGORY]: [AI_CATEGORY_TOOLS],
+							[AI_CATEGORY_TOOLS]: [AI_CATEGORY_OTHER_TOOLS],
+						},
+					},
+				}),
+			};
+		}
+
+		// NodesListPanel keys NodesMode by the uuid of the active stack, so a pushed stack gets a new instance.
+		async function openOtherTools({ showRestrictedNodes }: { showRestrictedNodes: boolean }) {
+			useViewStacks().pushViewStack({
+				title: AI_CATEGORY_TOOLS,
+				mode: 'nodes',
+				rootView: AI_OTHERS_NODE_CREATOR_VIEW,
+				connectionType: NodeConnectionTypes.AiTool,
+				showRestrictedNodes,
+				items: [
+					toolElement('n8n-nodes-base.gmailTool', 'Gmail Tool'),
+					toolElement('n8n-nodes-base.slackTool', 'Slack Tool'),
+				],
+			});
+			const { unmount } = render({ pinia });
+			await nextTick();
+			await userEvent.click(screen.getByText('Action in an app'));
+			unmount();
+			render({ pinia });
+			await nextTick();
+		}
+
+		beforeEach(() => {
+			mockDocumentStoreState.aiNodes = [{} as INodeUi];
+			mockRestrictedNodeTypes({ 'n8n-nodes-base.gmailTool': 'instance' });
+		});
+
+		afterEach(() => {
+			mockDocumentStoreState.aiNodes = [];
+		});
+
+		it('shows a restricted tool last, locked', async () => {
+			await openOtherTools({ showRestrictedNodes: true });
+
+			const rows = screen.getAllByTestId('item-iterator-item');
+			expect(rows.map((row) => row.textContent)).toEqual([
+				expect.stringContaining('Slack Tool'),
+				expect.stringContaining('Gmail Tool'),
+			]);
+			expect(within(rows[1]).getByTestId('node-creator-restricted-item')).toBeInTheDocument();
+		});
+
+		it('hides a restricted tool when the stack does not show restricted nodes', async () => {
+			await openOtherTools({ showRestrictedNodes: false });
+
+			expect(screen.getByText('Slack Tool')).toBeInTheDocument();
+			expect(screen.queryByText('Gmail Tool')).not.toBeInTheDocument();
 		});
 	});
 });

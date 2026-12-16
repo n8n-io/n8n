@@ -35,6 +35,7 @@ import { PromotionsApiHelper } from './promotions-api-helper';
 import { PublicApiHelper } from './public-api-helper';
 import { RoleApiHelper } from './role-api-helper';
 import { SecuritySettingsApiHelper } from './security-settings-api-helper';
+import { ServiceAccountApiHelper } from './service-account-api-helper';
 import { SkillsApiHelper } from './skills-api-helper';
 import { SourceControlApiHelper } from './source-control-api-helper';
 import { TagApiHelper } from './tag-api-helper';
@@ -93,6 +94,7 @@ export class ApiHelpers {
 	roles: RoleApiHelper;
 	sourceControl: SourceControlApiHelper;
 	securitySettings: SecuritySettingsApiHelper;
+	serviceAccounts: ServiceAccountApiHelper;
 	tokenExchange: TokenExchangeApiHelper;
 	trustedSources: TrustedSourceApiHelper;
 	instanceAi: InstanceAiApiHelper;
@@ -128,6 +130,7 @@ export class ApiHelpers {
 		this.roles = new RoleApiHelper(this);
 		this.sourceControl = new SourceControlApiHelper(this);
 		this.securitySettings = new SecuritySettingsApiHelper(this);
+		this.serviceAccounts = new ServiceAccountApiHelper(this);
 		this.tokenExchange = new TokenExchangeApiHelper(this);
 		this.trustedSources = new TrustedSourceApiHelper(this);
 		this.instanceAi = new InstanceAiApiHelper(this);

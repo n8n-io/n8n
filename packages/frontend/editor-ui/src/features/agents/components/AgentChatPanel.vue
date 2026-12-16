@@ -38,7 +38,6 @@ import { useI18n } from '@n8n/i18n';
 import {
 	type AgentChatMode,
 	type AgentChatQueueItem,
-	type AgentSessionFile,
 	type AgentBuilderOpenSuspension,
 	type AgentSseEvent,
 	type AgentConfigValidationIssue,
@@ -91,7 +90,6 @@ import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
 import AgentScheduleTestNotice from './AgentScheduleTestNotice.vue';
-import SessionFilesList from './SessionFilesList.vue';
 import { isRetryableChatError } from '../utils/errors';
 import { formatAgentElapsedTime } from '../utils/agent-elapsed-time';
 import {
@@ -119,7 +117,6 @@ import { TIME } from '@/app/constants/durations';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
 	getChatAttachmentUrl,
-	getSessionFiles,
 	resetAgentTestRun,
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
@@ -157,11 +154,6 @@ const props = withDefaults(
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
-		/**
-		 * Shows the session files list. Set it when the backend gives this agent
-		 * sandbox files, so that the list can show the files the agent made.
-		 */
-		sessionFilesEnabled?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
 		/** Safe-testing execution mode for preview chats (`'test'` or `'live'`). Omitted when the flag is off. */
@@ -1954,11 +1946,6 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route. The host decides if the agent has them.
-const showSessionFilesToggle = computed(
-	() => props.sessionFilesEnabled && Boolean(props.continueSessionId),
-);
-
 const safeTestingFlag = useAgentSafeTestingFlag();
 const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
 const testRunConfigKey = computed(() => {
@@ -2023,64 +2010,6 @@ async function onNewTestRun() {
 		if (request === testRunResetRequest) isResettingTestRun.value = false;
 	}
 }
-const sessionFilesOpen = ref(false);
-const sessionFiles = ref<AgentSessionFile[]>([]);
-const sessionFilesLoading = ref(false);
-const sessionFilesError = ref(false);
-
-function sessionFileHref(fileId: string) {
-	return getChatAttachmentUrl(
-		rootStore.restApiContext,
-		props.projectId,
-		props.agentId,
-		fileId,
-		props.channel,
-		props.continueSessionId,
-	);
-}
-
-async function loadSessionFiles() {
-	const threadId = props.continueSessionId;
-	const { channel } = props;
-	if (!threadId) return;
-	sessionFilesLoading.value = true;
-	sessionFilesError.value = false;
-	try {
-		const { files } = await getSessionFiles(
-			rootStore.restApiContext,
-			props.projectId,
-			props.agentId,
-			threadId,
-			channel,
-		);
-		if (props.continueSessionId === threadId) sessionFiles.value = files;
-	} catch {
-		// A response for a previous session must not change the state of the open one.
-		if (props.continueSessionId === threadId) sessionFilesError.value = true;
-	} finally {
-		if (props.continueSessionId === threadId) sessionFilesLoading.value = false;
-	}
-}
-
-async function toggleSessionFiles() {
-	sessionFilesOpen.value = !sessionFilesOpen.value;
-	if (sessionFilesOpen.value) await loadSessionFiles();
-}
-
-// A turn stores its sandbox files before it ends, so reload when the stream stops.
-watch(isStreaming, async (streaming) => {
-	if (!streaming && sessionFilesOpen.value) await loadSessionFiles();
-});
-watch(
-	() => props.continueSessionId,
-	() => {
-		sessionFilesOpen.value = false;
-		sessionFiles.value = [];
-		sessionFilesError.value = false;
-		sessionFilesLoading.value = false;
-	},
-);
-
 defineExpose({
 	focusInput,
 	getConversationMarkdown,
@@ -2147,13 +2076,6 @@ onBeforeUnmount(() => {
 		<DefineInput>
 			<div :class="$style.inputArea">
 				<slot name="above-input" />
-				<SessionFilesList
-					v-if="sessionFilesOpen"
-					:files="sessionFiles"
-					:file-href="sessionFileHref"
-					:loading="sessionFilesLoading"
-					:error="sessionFilesError"
-				/>
 				<div
 					v-if="showBackgroundJobs"
 					ref="backgroundJobCard"
@@ -2427,23 +2349,8 @@ onBeforeUnmount(() => {
 									@click.stop="chatInput?.openFilePicker()"
 								/>
 							</N8nTooltip>
-							<!-- Before the files toggle: a host menu such as the Assistant "+" menu replaces the attach button. -->
+							<!-- A host menu such as the Assistant "+" menu replaces the attach button. -->
 							<slot name="footer-start" :disabled="isComposerBlocked" />
-							<N8nTooltip
-								v-if="showSessionFilesToggle"
-								:content="locale.baseText('agents.chat.sessionFiles.title')"
-								placement="top"
-							>
-								<N8nIconButton
-									variant="ghost"
-									:icon="sessionFilesOpen ? 'folder-open' : 'folder'"
-									icon-size="large"
-									:aria-label="locale.baseText('agents.chat.sessionFiles.title')"
-									:aria-expanded="sessionFilesOpen"
-									data-test-id="agent-session-files-toggle"
-									@click.stop="toggleSessionFiles"
-								/>
-							</N8nTooltip>
 						</template>
 						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
 							<AgentNewTestRunButton
