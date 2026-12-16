@@ -16,7 +16,7 @@ import {
 	type PubSubCommandMap,
 } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { ConflictError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import { ConflictError, OperationalError, UserError } from '@n8n/errors';
 import { InstanceSettings, ScheduledTaskManager, type ScheduledTaskGroup } from 'n8n-core';
 import { randomUUID } from 'node:crypto';
 
@@ -298,6 +298,10 @@ export class AgentWakeupTimerService {
 
 		try {
 			return await this.withTimerLock(timerId, async () => {
+				const previous =
+					validated.wakeAt !== undefined
+						? await this.timerRepository.findByIdForAgent(timerId, projectId, agentId)
+						: null;
 				const updated = await this.timerRepository.updatePending(
 					timerId,
 					projectId,
@@ -307,7 +311,16 @@ export class AgentWakeupTimerService {
 				if (!updated) return null;
 
 				if (validated.wakeAt !== undefined) {
-					await this.scheduleExecution(updated);
+					try {
+						await this.scheduleExecution(updated);
+					} catch (error) {
+						if (previous) {
+							await this.timerRepository.updatePending(timerId, projectId, agentId, {
+								wakeAt: previous.wakeAt,
+							});
+						}
+						throw error;
+					}
 				}
 				this.notifyIfThreaded(updated);
 				return updated;
@@ -321,14 +334,23 @@ export class AgentWakeupTimerService {
 	}
 
 	async cancelWakeup(timerId: string, threadId: string): Promise<boolean> {
-		const existing = await this.timerRepository.findById(timerId);
-		const cancelled = await this.timerRepository.cancelById(timerId, threadId, new Date());
-		if (!cancelled) return false;
+		try {
+			return await this.withTimerLock(timerId, async () => {
+				const existing = await this.timerRepository.findById(timerId);
+				const cancelled = await this.timerRepository.cancelById(timerId, threadId, new Date());
+				if (!cancelled) return false;
 
-		await this.cleanupCancelledTimer(
-			existing ?? { id: timerId, threadId, agentId: '', projectId: '', executionId: null },
-		);
-		return true;
+				await this.cleanupCancelledTimer(
+					existing ?? { id: timerId, threadId, agentId: '', projectId: '', executionId: null },
+				);
+				return true;
+			});
+		} catch (error) {
+			if (error instanceof LockAcquisitionTimeoutError) {
+				throw new ConflictError('Wakeup timer is currently firing and cannot be cancelled.');
+			}
+			throw error;
+		}
 	}
 
 	async cancelWakeupForAgent(
@@ -336,19 +358,28 @@ export class AgentWakeupTimerService {
 		agentId: string,
 		timerId: string,
 	): Promise<boolean> {
-		const existing = await this.timerRepository.findByIdForAgent(timerId, projectId, agentId);
-		if (!existing) return false;
+		try {
+			return await this.withTimerLock(timerId, async () => {
+				const existing = await this.timerRepository.findByIdForAgent(timerId, projectId, agentId);
+				if (!existing) return false;
 
-		const cancelled = await this.timerRepository.cancelByIdForAgent(
-			timerId,
-			projectId,
-			agentId,
-			new Date(),
-		);
-		if (!cancelled) return false;
+				const cancelled = await this.timerRepository.cancelByIdForAgent(
+					timerId,
+					projectId,
+					agentId,
+					new Date(),
+				);
+				if (!cancelled) return false;
 
-		await this.cleanupCancelledTimer(existing);
-		return true;
+				await this.cleanupCancelledTimer(existing);
+				return true;
+			});
+		} catch (error) {
+			if (error instanceof LockAcquisitionTimeoutError) {
+				throw new ConflictError('Wakeup timer is currently firing and cannot be cancelled.');
+			}
+			throw error;
+		}
 	}
 
 	async cancelAllForThread(
@@ -436,6 +467,24 @@ export class AgentWakeupTimerService {
 	}
 
 	/**
+	 * Provisions durable jobs for any existing pending timers on startup so timers
+	 * created while the durable scheduler was disabled are not stranded when it turns on.
+	 */
+	async reconcilePendingDurableTimers(): Promise<void> {
+		if (!this.isDurableSchedulerEnabled()) return;
+		try {
+			const pending = await this.timerRepository.findAllPending();
+			for (const timer of pending) {
+				await this.scheduleExecution(timer, timer.wakeAt);
+			}
+		} catch (error) {
+			this.logger.warn('Failed to reconcile pending durable wakeup timers at startup', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/**
 	 * Re-arms pending DB wakeup timers on the leader after a process restart or
 	 * leader takeover when the durable scheduler is disabled.
 	 */
@@ -466,7 +515,7 @@ export class AgentWakeupTimerService {
 
 			const now = new Date();
 			if (timer.wakeAt.getTime() > now.getTime()) {
-				if (!this.isDurableSchedulerEnabled()) this.scheduleLocalTimer(timer);
+				await this.scheduleExecution(timer, timer.wakeAt);
 				return 'duplicate';
 			}
 
@@ -482,12 +531,30 @@ export class AgentWakeupTimerService {
 				}
 			}
 
-			// Dispatch before marking fired so transient failures remain retryable.
-			const outcome = await this.dispatchWakeTurn(timer);
+			// Dispatch before marking fired so transient failures remain retryable;
+			// orchestrator wakes claim in onAdmitted before the runtime starts.
+			let outcome: 'dispatched' | 'claimed' | 'stale';
+			try {
+				outcome = await this.dispatchWakeTurn(timer, now);
+			} catch (error) {
+				if (
+					error instanceof LockAcquisitionTimeoutError ||
+					(error instanceof OperationalError && error.message.includes('deferring wakeup timer'))
+				) {
+					await this.scheduleExecution(timer, new Date(Date.now() + FALLBACK_BUSY_RETRY_MS));
+					return 'duplicate';
+				}
+				throw error;
+			}
 			if (outcome === 'stale') {
 				await this.timerRepository.cancelById(timer.id, timer.threadId, new Date());
 				this.notifyIfThreaded(timer);
 				return 'stale';
+			}
+
+			if (outcome === 'claimed') {
+				this.notifyIfThreaded(timer);
+				return 'dispatched';
 			}
 
 			const claimed = await this.timerRepository.claimForFire(timer.id, now);
@@ -507,7 +574,10 @@ export class AgentWakeupTimerService {
 			: this.owner.standaloneMember(timer.agentId, timer.id);
 	}
 
-	private async scheduleExecution(timer: AgentWakeupTimer): Promise<void> {
+	private async scheduleExecution(
+		timer: AgentWakeupTimer,
+		fireAt: Date = timer.wakeAt,
+	): Promise<void> {
 		if (this.isDurableSchedulerEnabled()) {
 			const payload: AgentWakeupTimerJobPayload = {
 				timerId: timer.id,
@@ -521,8 +591,8 @@ export class AgentWakeupTimerService {
 				desired: [
 					{
 						name: agentWakeupTimerJobName(timer.id),
-						schedule: { kind: 'one_off', fireAt: timer.wakeAt },
-						firstRunAt: timer.wakeAt,
+						schedule: { kind: 'one_off', fireAt },
+						firstRunAt: fireAt,
 					},
 				],
 				misfirePolicy: ScheduledJobMisfirePolicy.Coalesce,
@@ -530,7 +600,7 @@ export class AgentWakeupTimerService {
 			return;
 		}
 
-		this.scheduleLocalTimer(timer);
+		this.scheduleLocalTimer(timer, fireAt);
 	}
 
 	private scheduleLocalTimer(timer: AgentWakeupTimer, fireAt: Date = timer.wakeAt): void {
@@ -638,7 +708,10 @@ export class AgentWakeupTimerService {
 		this.updates.notifyBackgroundJobsUpdated(agentId, threadId);
 	}
 
-	private async dispatchWakeTurn(timer: AgentWakeupTimer): Promise<'dispatched' | 'stale'> {
+	private async dispatchWakeTurn(
+		timer: AgentWakeupTimer,
+		fireTime: Date,
+	): Promise<'dispatched' | 'claimed' | 'stale'> {
 		const isNewSession = timer.mode === 'new_session' || timer.threadId === null;
 		const targetThreadId = wakeupTargetThreadId(timer);
 		const sessionMode = isNewSession ? 'new' : 'existing';
@@ -688,6 +761,7 @@ export class AgentWakeupTimerService {
 				timer.projectId,
 				timer.principalHash,
 			);
+			if (!user) return 'stale';
 			if (!isNewSession) {
 				if (!timer.threadId) return 'stale';
 				const { AgentExecutionService } = await import('../agent-execution.service.js');
@@ -700,11 +774,18 @@ export class AgentWakeupTimerService {
 						timer.principalHash && isAgentSandboxPrincipalHash(timer.principalHash)
 							? timer.principalHash
 							: hashAgentSandboxPrincipal({ type: 'n8n-user', userId: draftUserId });
-					return await this.dispatchLockedOrchestratorWake(timer, targetThreadId, message, {
-						type: 'draft',
-						user,
-						principalHash,
-					});
+					return await this.dispatchLockedOrchestratorWake(
+						timer,
+						targetThreadId,
+						message,
+						{
+							type: 'draft',
+							user,
+							principalHash,
+						},
+						sessionMode,
+						fireTime,
+					);
 				}
 			}
 
@@ -728,7 +809,12 @@ export class AgentWakeupTimerService {
 
 		const prodUserId = userIdFromProductionChatMemoryResourceId(timer.resourceId);
 		if (prodUserId) {
-			await this.assertUserCanExecute(prodUserId, timer.projectId, timer.principalHash);
+			const user = await this.assertUserCanExecute(
+				prodUserId,
+				timer.projectId,
+				timer.principalHash,
+			);
+			if (!user) return 'stale';
 			await this.messageQueue.enqueue({
 				agentId: timer.agentId,
 				projectId: timer.projectId,
@@ -754,11 +840,18 @@ export class AgentWakeupTimerService {
 			timer.principalHash &&
 			isAgentSandboxPrincipalHash(timer.principalHash)
 		) {
-			return await this.dispatchLockedOrchestratorWake(timer, targetThreadId, message, {
-				type: 'published',
-				integrationType,
-				principalHash: timer.principalHash,
-			});
+			return await this.dispatchLockedOrchestratorWake(
+				timer,
+				targetThreadId,
+				message,
+				{
+					type: 'published',
+					integrationType,
+					principalHash: timer.principalHash,
+				},
+				sessionMode,
+				fireTime,
+			);
 		}
 
 		this.logger.warn('Unsupported wakeup timer resourceId; skipping wake dispatch', {
@@ -774,7 +867,9 @@ export class AgentWakeupTimerService {
 		targetThreadId: string,
 		message: string,
 		identity: ExecuteForWakeConfig['identity'],
-	): Promise<'dispatched' | 'stale'> {
+		sessionMode: 'new' | 'existing',
+		fireTime: Date,
+	): Promise<'dispatched' | 'claimed' | 'stale'> {
 		const agent = await this.agentRepository.findById(timer.agentId);
 		if (!agent) return 'stale';
 
@@ -786,6 +881,7 @@ export class AgentWakeupTimerService {
 		);
 		const orchestrator = Container.get(AgentExecutionOrchestratorService);
 
+		let claimedInAdmitted = false;
 		let started = false;
 		await lockService.withLease(
 			LockNamespace.KNOWN_LOCKS,
@@ -811,17 +907,22 @@ export class AgentWakeupTimerService {
 						memory: { threadId: targetThreadId, resourceId: timer.resourceId },
 						abortSignal: signal,
 						identity,
+						sessionMode,
 						...(timer.threadId && timer.threadId !== targetThreadId
 							? { sourceThreadId: timer.threadId }
 							: {}),
+						onAdmitted: async () => {
+							await this.timerRepository.claimForFire(timer.id, fireTime);
+							claimedInAdmitted = true;
+						},
 						onRuntimeStarted: () => {
 							started = true;
 						},
 					});
 				} catch (error) {
-					// Once the runtime has started, retrying would repeat tool side effects.
-					if (started) {
-						this.logger.warn('Wakeup timer turn failed after runtime started; not retrying', {
+					// Once admitted or started, retrying would repeat tool side effects.
+					if (claimedInAdmitted || started) {
+						this.logger.warn('Wakeup timer turn failed after admission; not retrying', {
 							timerId: timer.id,
 							threadId: targetThreadId,
 							error: error instanceof Error ? error.message : String(error),
@@ -834,27 +935,31 @@ export class AgentWakeupTimerService {
 			{ waitTimeoutMs: WAKE_LOCK_WAIT_MS, leaseTtlMs: WAKE_LOCK_TTL_MS },
 		);
 
-		return 'dispatched';
+		return claimedInAdmitted ? 'claimed' : 'dispatched';
 	}
 
 	private async assertUserCanExecute(
 		userId: string,
 		projectId: string,
 		principalHash: string | null,
-	): Promise<User> {
+	): Promise<User | null> {
 		if (principalHash) {
 			const expectedHash = hashAgentSandboxPrincipal({ type: 'n8n-user', userId });
 			if (expectedHash !== principalHash) {
-				throw new UnexpectedError('Wakeup timer identity does not match its principal');
+				this.logger.warn('Wakeup timer identity does not match its principal; marking stale', {
+					userId,
+					projectId,
+				});
+				return null;
 			}
 		}
 
 		const user = await this.userRepository.findByIdWithRole(userId);
 		if (!user || user.disabled) {
-			throw new OperationalError('Wakeup timer user is no longer active');
+			return null;
 		}
 		if (!(await userHasScopes(user, ['agent:execute'], false, { projectId }))) {
-			throw new OperationalError('Wakeup timer user can no longer execute this agent');
+			return null;
 		}
 		return user;
 	}

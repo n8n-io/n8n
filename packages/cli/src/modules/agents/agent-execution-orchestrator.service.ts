@@ -314,6 +314,8 @@ export interface ExecuteForWakeConfig extends AgentExecutionInput {
 	onRuntimeStarted?: () => void;
 	/** Originating thread for a `new_session` wakeup so chat-integration delivery keeps its reply context. */
 	sourceThreadId?: string;
+	/** Session mode for the wake turn; defaults to `'existing'`. */
+	sessionMode?: AgentSessionMode;
 	identity:
 		| { type: 'draft'; user: User; principalHash: AgentSandboxPrincipalHash }
 		| {
@@ -2659,7 +2661,7 @@ export class AgentExecutionOrchestratorService {
 			hideUserMessageFromTranscript: true,
 			isWakeRun: true,
 			pauseReport: config.pauseReport,
-			sessionMode: 'existing',
+			sessionMode: config.sessionMode ?? 'existing',
 			backgroundJobSignal: config.pauseReport ? undefined : config.backgroundJobSignal,
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,

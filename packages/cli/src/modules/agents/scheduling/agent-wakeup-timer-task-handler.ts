@@ -12,9 +12,9 @@ import { AgentWakeupTimerService } from './agent-wakeup-timer.service';
 /**
  * Fires a due agent wakeup timer occurrence.
  *
- * The handler hands off the wake turn into the session's message queue (or wake
- * orchestrator) and returns immediately so the scheduler lease is not held for
- * the duration of the LLM turn.
+ * Chat wakes (Preview, n8n Chat, System) enqueue onto the session message queue
+ * and return immediately. Orchestrator wakes (external chat integrations and
+ * non-preview drafts) await the wake turn.
  */
 @Service()
 export class AgentWakeupTimerTaskHandler implements TaskHandler {

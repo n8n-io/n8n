@@ -274,6 +274,10 @@ export class AgentsModule implements ModuleInterface {
 				);
 				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
 				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).reconcilePendingDurableTimers();
 			} else {
 				const { AgentWakeupTimerService } = await import(
 					'./scheduling/agent-wakeup-timer.service.js'
