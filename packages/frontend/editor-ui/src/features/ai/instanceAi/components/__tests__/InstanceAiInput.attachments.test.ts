@@ -863,6 +863,32 @@ describe('InstanceAiInput — inline mentions', () => {
 		]);
 	});
 
+	it('restores a refused message without linking it to a new image', async () => {
+		const { container, emitted, getByTestId, findByText } = renderMentionsInput({
+			props: { inlineMentions: true, acceptedMimeTypes: 'image/*' },
+		});
+		await userEvent.click(getByTestId('mention-picker-select'));
+		const editor = container.querySelector<HTMLElement>('[contenteditable]')!;
+		const pasteImage = async (name: string) => {
+			const file = new File(['image'], name, { type: 'image/png' });
+			await fireEvent.paste(editor, { clipboardData: { files: [file], getData: () => '' } });
+		};
+		await pasteImage('first.png');
+		await findByText('Image 1');
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(emitted().submit).toHaveLength(1));
+		const [, , restoreDraft] = emitted().submit[0] as [string, unknown[], () => boolean];
+
+		await pasteImage('second.png');
+		expect(restoreDraft()).toBe(true);
+		await waitFor(() => expect(editor.textContent?.trim()).toBe('Orders'));
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(emitted().submit).toHaveLength(2));
+		const [message, attachments] = emitted().submit[1] as [string, unknown[]];
+		expect(message).toBe('[@Orders](n8n-resource://workflow/w1)');
+		expect(attachments).toContainEqual(expect.objectContaining({ fileName: 'second.png' }));
+	});
+
 	it('keeps a picked mention in the text and sends what it points to', async () => {
 		const { container, emitted, findByTestId, getByTestId, queryByTestId } = renderMentionsInput({
 			props: { inlineMentions: true },

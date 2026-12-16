@@ -24,6 +24,15 @@ export type ChatTokenSegment =
 
 const MAX_LABEL_LENGTH = 200;
 const MAX_HREF_LENGTH = 1000;
+const IMAGE_MARKER = /\[Image ([1-9]\d*)\]/;
+
+/** Keep the draft text when its images are discarded. Leave unmatched markers as text. */
+export function withoutImageMarkers(text: string, imageCount: number): string {
+	if (!imageCount) return text;
+	return text.replace(new RegExp(`${IMAGE_MARKER.source} ?`, 'g'), (match, index: string) =>
+		Number(index) <= imageCount ? '' : match,
+	);
+}
 
 function tokenPattern(): RegExp {
 	return new RegExp(
@@ -60,7 +69,7 @@ export function splitChatTokens(text: string, imageCount = 0): ChatTokenSegment[
 	const segments: ChatTokenSegment[] = [];
 	let last = 0;
 	const pattern = imageCount
-		? new RegExp(`${tokenPattern().source}|\\[Image ([1-9]\\d*)\\]`, 'g')
+		? new RegExp(`${tokenPattern().source}|${IMAGE_MARKER.source}`, 'g')
 		: tokenPattern();
 	for (const match of text.matchAll(pattern)) {
 		const imageNumber = Number(match[3] ?? 0);
