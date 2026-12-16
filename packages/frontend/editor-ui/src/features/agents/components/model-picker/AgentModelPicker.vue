@@ -260,7 +260,7 @@ defineExpose({ open: openPicker });
 					@select="selectModel"
 				/>
 				<N8nEmptyState
-					v-else-if="!props.isLoading"
+					v-else-if="!props.isLoading && props.models.length === 0"
 					:icon="{ type: 'icon', value: 'key-round' }"
 					:heading="i18n.baseText('agents.modelPicker.empty.heading')"
 					:description="i18n.baseText('agents.modelPicker.empty.description')"
