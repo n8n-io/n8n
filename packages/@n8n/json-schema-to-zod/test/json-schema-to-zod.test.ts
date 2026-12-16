@@ -165,3 +165,16 @@ describe('jsonSchemaToZod validates like zod 3', () => {
 		expect(parse({ enum: [{ a: 1, b: 2 }, 'x'] }, { b: 2, a: 1 }).success).toBe(true);
 	});
 });
+
+describe('jsonSchemaToZod JSON Schema output', () => {
+	test('converts an array const to JSON Schema without unrepresentable: any', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: { c: { const: [1, 2] } },
+			required: ['c'],
+		} as JSONSchema7Definition);
+
+		expect(z.toJSONSchema(schema)).toMatchObject({ properties: { c: { const: [1, 2] } } });
+		expect(schema.safeParse({}).success).toBe(false);
+	});
+});

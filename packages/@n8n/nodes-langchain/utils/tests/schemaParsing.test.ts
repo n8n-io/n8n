@@ -456,4 +456,14 @@ describe('toolSchemaToJsonSchema', () => {
 			undefined,
 		]);
 	});
+
+	it('closes an intersection that zod merges into one object, for OpenAI strict mode', () => {
+		const schema = z.object({ a: z.string() }).and(z.object({ b: z.string() }));
+
+		expect(toolSchemaToJsonSchema(schema)).toMatchObject({
+			type: 'object',
+			required: ['a', 'b'],
+			additionalProperties: false,
+		});
+	});
 });
