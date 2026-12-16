@@ -474,7 +474,7 @@ describe('AgentModelPicker', () => {
 				models,
 				selected: null,
 				providers,
-				gatewayBalance: { text: '$0.40 left', type: 'warning' },
+				gatewayBalance: { text: '$0.40 left', type: 'danger' },
 			},
 		});
 
