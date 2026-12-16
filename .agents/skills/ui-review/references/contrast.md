@@ -15,17 +15,18 @@ Guidance for checking color contrast of visual changes against WCAG 2.2 Level AA
 
 1. From the diff, collect each foreground/background pair that the change adds or changes.
 2. Resolve tokens (e.g. `--color--text`) to literal values from `packages/frontend/@n8n/design-system/src/css/`.
-3. Give each pair a type:
+3. If the background is transparent (e.g. `--background--hover`), give it as a layer list with the top layer first. The last layer must be opaque, such as the theme surface: `["oklch(100% 0 0 / 0.1)", "oklch(26.86% 0 0)"]`.
+4. Give each pair a type:
    - `text`: normal text (4.5:1)
    - `large-text`: large text (3:1)
    - `solid`: non-text UI (3:1)
-4. Send all pairs in one call as a JSON array of `[foreground, background, type]` tuples. Duplicates are allowed. The script checks each unique combination one time only.
+5. Send all pairs in one call as a JSON array of `[foreground, background, type]` tuples. Duplicates are allowed. The script checks each unique combination one time only.
 
 ```sh
-node .agents/skills/ui-review/scripts/contrast.mjs '[["#111","#fff","text"],["oklch(0.7 0 0)","#fff","solid"]]'
+node .agents/skills/ui-review/scripts/contrast.mjs '[["#111","#fff","text"],["#c00",["oklch(100% 0 0 / 0.1)","oklch(26.86% 0 0)"],"text"]]'
 ```
 
-Supported formats: hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`. The script does not resolve `var()`. The output has one `PASS`/`FAIL` line for each unique combination. Exit code `1` means one or more failed.
+Supported formats: hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`. The script does not resolve `var()`. A background with no opaque base is an error (exit code `2`). The output has one `PASS`/`FAIL` line for each unique combination. Exit code `1` means one or more failed.
 
 ## Common fixes
 

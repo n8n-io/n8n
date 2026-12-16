@@ -64,6 +64,42 @@ test('foreground alpha is composited over background', () => {
 	assert.ok(result.ratio > 3 && result.ratio < 5, String(result.ratio));
 });
 
+test('background layer list composites from the bottom up', () => {
+	const darkSurface = 'oklch(26.86% 0 89.88)';
+	const darkHover = 'oklch(100% 0 89.88 / 0.1)';
+	const [onSurface, onHover] = checkContrast([
+		['#fff', [darkSurface], 'text'],
+		['#fff', [darkHover, darkSurface], 'text'],
+	]);
+	assert.ok(onHover.ratio < onSurface.ratio, `${onHover.ratio} < ${onSurface.ratio}`);
+});
+
+test('single-color background equals a one-layer list', () => {
+	const results = checkContrast([
+		['#777', '#fff', 'text'],
+		['#777', ['#fff'], 'text'],
+	]);
+	assert.equal(results.length, 1);
+	assert.equal(results[0].count, 2);
+});
+
+test('layer lists with different bases are separate combinations', () => {
+	const results = checkContrast([
+		['#000', ['rgba(0,0,0,0.05)', '#fff'], 'text'],
+		['#000', ['rgba(0,0,0,0.05)', '#eee'], 'text'],
+	]);
+	assert.equal(results.length, 2);
+});
+
+test('rejects a background with no opaque base', () => {
+	assert.throws(() => checkContrast([['#000', 'rgba(0,0,0,0.05)', 'text']]), /no opaque base/);
+	assert.throws(
+		() => checkContrast([['#000', ['rgba(0,0,0,0.05)', 'rgba(0,0,0,0.5)'], 'text']]),
+		/no opaque base/,
+	);
+	assert.throws(() => checkContrast([['#000', [], 'text']]), /empty/);
+});
+
 test('rejects unknown type and bad color', () => {
 	assert.throws(() => checkContrast([['#000', '#fff', 'icon']]), /Unknown type/);
 	assert.throws(() => checkContrast([['var(--x)', '#fff', 'text']]), /Unsupported color/);

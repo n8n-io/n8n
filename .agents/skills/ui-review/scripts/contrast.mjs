@@ -6,6 +6,9 @@
  *   node contrast.mjs '[["#111","#fff","text"],["#888","#fff","solid"]]'
  *   echo '[["#111","#fff","text"]]' | node contrast.mjs
  *
+ * Background is one color, or a layer list with the top layer first:
+ *   ["#c00", ["oklch(100% 0 0 / 0.1)", "oklch(26.86% 0 0)"], "text"]
+ *
  * Types and AA thresholds:
  *   text        normal text           4.5:1
  *   large-text  >= 24px or >= 18.66px bold  3:1
@@ -13,7 +16,7 @@
  *
  * Colors: hex (#rgb, #rgba, #rrggbb, #rrggbbaa), rgb[a](), hsl[a](), oklch().
  * A foreground with alpha is composited over the background.
- * A background with alpha is composited over white.
+ * Background layers are composited from the bottom up. The bottom layer must be opaque.
  *
  * Each unique (fg, bg, type) is checked once. Duplicates are counted, not re-checked.
  * Exit code: 0 when all pass, 1 when one or more fail, 2 on bad input.
@@ -127,8 +130,25 @@ function luminance([r, g, b]) {
 	return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
+function toLayers(background) {
+	const layers = Array.isArray(background) ? background : [background];
+	if (layers.length === 0) throw new Error('Background layer list is empty');
+	return layers;
+}
+
+function flattenBackground(background) {
+	const layers = toLayers(background).map(parseColor);
+	const base = layers[layers.length - 1];
+	if (base.alpha < 1) {
+		throw new Error(
+			`Background has no opaque base: ${JSON.stringify(background)}. Add the color under it as the last layer.`,
+		);
+	}
+	return layers.slice(0, -1).reduceRight((under, layer) => composite(layer, under), base.rgb);
+}
+
 export function contrastRatio(foreground, background) {
-	const bg = composite(parseColor(background), [1, 1, 1]);
+	const bg = flattenBackground(background);
 	const fg = composite(parseColor(foreground), bg);
 	const [hi, lo] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
 	return (hi + 0.05) / (lo + 0.05);
@@ -136,7 +156,8 @@ export function contrastRatio(foreground, background) {
 
 function normalizeKey(foreground, background, type) {
 	const squash = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
-	return `${squash(foreground)}|${squash(background)}|${type}`;
+	const bg = toLayers(background).map(squash).join(' > ');
+	return `${squash(foreground)}|${bg}|${type}`;
 }
 
 /**
@@ -199,7 +220,7 @@ async function main() {
 	for (const r of results) {
 		const status = r.pass ? 'PASS' : 'FAIL';
 		console.log(
-			`${status}  ${r.ratio.toFixed(2)}:1 (needs ${r.required}:1)  ${r.type}  fg=${r.foreground} bg=${r.background}  x${r.count}`,
+			`${status}  ${r.ratio.toFixed(2)}:1 (needs ${r.required}:1)  ${r.type}  fg=${r.foreground} bg=${toLayers(r.background).join(' > ')}  x${r.count}`,
 		);
 	}
 	process.exit(results.every((r) => r.pass) ? 0 : 1);
