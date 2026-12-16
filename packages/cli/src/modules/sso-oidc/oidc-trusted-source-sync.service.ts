@@ -16,6 +16,7 @@ import isUndefined from 'lodash/isUndefined';
 import omitBy from 'lodash/omitBy';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
+import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import {
 	type SaveSsoLoginInput,
 	type SsoLoginSourceChange,
@@ -205,6 +206,7 @@ export class OidcTrustedSourceSyncService {
 		}
 
 		if (holder?.issuer === issuer && holdsSameOidcLogin(holder, config)) {
+			await this.discoverIfNoOidcDocument(holder);
 			return { status: 'unchanged' };
 		}
 
@@ -225,6 +227,26 @@ export class OidcTrustedSourceSyncService {
 
 		this.logger.info('Stored the OIDC settings as a trusted source', { issuer });
 		return { status: holder ? 'updated' : 'created' };
+	}
+
+	/**
+	 * The login reads the `openid-configuration` document of the source. A source without it, for
+	 * example from a discovery run of an earlier version, gets it only at its next refresh, up to one
+	 * hour later. Thus refresh such a source now. A failure is logged and does not fail the check.
+	 */
+	private async discoverIfNoOidcDocument(holder: TrustedSource): Promise<void> {
+		const hasDocument = holder.metadata?.documents.some(
+			(document) => document.kind === 'openid-configuration',
+		);
+		if (hasDocument) return;
+		try {
+			await Container.get(TrustedSourceDiscoveryService).refresh(holder.id);
+		} catch (error) {
+			this.logger.warn('Could not refresh the discovery documents of the OIDC trusted source', {
+				id: holder.id,
+				reason: ensureError(error).message,
+			});
+		}
 	}
 
 	private async reportInvalid(

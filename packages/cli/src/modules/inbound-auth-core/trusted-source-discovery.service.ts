@@ -160,12 +160,13 @@ export class TrustedSourceDiscoveryService {
 		const ssoEndpoint = config['sso-login']?.oidc?.discoveryEndpoint;
 		let ssoDocument: AuthorizationServerMetadata | undefined;
 		if (ssoEndpoint !== undefined) {
+			const url = oidcDiscoveryUrl(ssoEndpoint);
 			const fetched = await this.client.fetchOpenIdConfiguration(issuer, {
-				url: ssoEndpoint,
+				url,
 				network: 'sso-login',
 			});
 			if (!fetched) {
-				throw new OperationalError(`Discovery endpoint "${ssoEndpoint}" offers no document`);
+				throw new OperationalError(`Discovery endpoint "${url}" offers no document`);
 			}
 			ssoDocument = fetched.document;
 			documents.push({ kind: 'openid-configuration', fetchedAt, document: ssoDocument });
@@ -221,6 +222,19 @@ export class TrustedSourceDiscoveryService {
 		documents.push({ kind: 'jwks', fetchedAt, url: jwksUri, keys });
 		return documents;
 	}
+}
+
+/**
+ * The URL of the OIDC discovery document for an SSO discovery endpoint, as openid-client reads it:
+ * an endpoint without a well-known path is an issuer, so the OIDC well-known path is added to it.
+ */
+function oidcDiscoveryUrl(endpoint: string): string {
+	const url = new URL(endpoint);
+	if (url.href.includes('/.well-known/')) return endpoint;
+	url.pathname = url.pathname.endsWith('/')
+		? `${url.pathname}.well-known/openid-configuration`
+		: `${url.pathname}/.well-known/openid-configuration`;
+	return url.href;
 }
 
 /**

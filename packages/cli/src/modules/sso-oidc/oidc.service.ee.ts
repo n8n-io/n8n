@@ -28,6 +28,7 @@ import { inspect } from 'util';
 
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import { OidcIdTokenVerifier } from '@/modules/inbound-auth-core/oidc-id-token.verifier';
+import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
@@ -519,7 +520,7 @@ export class OidcService {
 		if (read.ok && !read.settings.rpInitiatedLogoutEnabled) return undefined;
 
 		await this.loadOpenIdClient();
-		const stored = read.ok ? this.storedConfiguration(read.source, read.settings) : read;
+		const stored = read.ok ? await this.storedConfiguration(read.source, read.settings) : read;
 		if (!stored.ok) {
 			this.logger.warn(`OIDC RP-initiated logout skipped: ${stored.cause}`);
 			return undefined;
@@ -938,6 +939,23 @@ export class OidcService {
 		}
 
 		await this.broadcastReloadOIDCConfigurationCommand();
+
+		// Last, so that the network call does not delay the switch. The login reads the discovery
+		// document of the source, and the background task can add it up to one hour later. Awaited,
+		// so that a connection test right after the save finds the document.
+		await this.refreshDiscovery(source.id);
+	}
+
+	/** Discovery of the source now. A failure is logged and does not fail the saved change. */
+	private async refreshDiscovery(sourceId: string): Promise<void> {
+		try {
+			await Container.get(TrustedSourceDiscoveryService).refresh(sourceId);
+		} catch (error) {
+			this.logger.warn('Could not refresh the discovery documents of the OIDC trusted source', {
+				id: sourceId,
+				reason: ensureError(error).message,
+			});
+		}
 	}
 
 	/** SSO methods switch only to email; turning OIDC off while another method is active keeps it. */
@@ -1076,7 +1094,7 @@ export class OidcService {
 		mode: OidcLoginMode,
 	): Promise<openidClientTypes.Configuration> {
 		if (login.source) {
-			const stored = this.storedConfiguration(login.source, login.config);
+			const stored = await this.storedConfiguration(login.source, login.config);
 			if (!stored.ok) throw this.refuse(mode, stored.cause);
 			return stored.configuration;
 		}
@@ -1091,11 +1109,22 @@ export class OidcService {
 		return await this.getOidcConfiguration();
 	}
 
-	/** The configuration from the `openid-configuration` document that discovery stored on the source. */
-	private storedConfiguration(
+	/**
+	 * The configuration from the `openid-configuration` document that discovery stored on the source.
+	 * openid-client discovery reads it from a fetch that gives the stored document, with no network
+	 * call. Thus openid-client applies the same provider rules as live discovery, for example for
+	 * Microsoft Entra ID.
+	 */
+	private async storedConfiguration(
 		source: TrustedSource,
-		{ clientId, clientSecret }: Pick<OidcConfigDto, 'clientId' | 'clientSecret'>,
-	): { ok: true; configuration: openidClientTypes.Configuration } | { ok: false; cause: string } {
+		{
+			clientId,
+			clientSecret,
+			discoveryEndpoint,
+		}: { clientId: string; clientSecret: string; discoveryEndpoint: string | URL },
+	): Promise<
+		{ ok: true; configuration: openidClientTypes.Configuration } | { ok: false; cause: string }
+	> {
 		const stored = source.metadata?.documents.find(
 			(document) => document.kind === 'openid-configuration',
 		);
@@ -1118,7 +1147,18 @@ export class OidcService {
 		}
 
 		try {
-			const configuration = new this.openidClient.Configuration(document, clientId, clientSecret);
+			// Discovery makes one request: the request for the discovery document.
+			const storedDocument: openidClientTypes.CustomFetch = async () =>
+				new Response(JSON.stringify(document), {
+					headers: { 'content-type': 'application/json' },
+				});
+			const configuration = await this.openidClient.discovery(
+				new URL(discoveryEndpoint),
+				clientId,
+				clientSecret,
+				undefined,
+				{ [this.openidClient.customFetch]: storedDocument },
+			);
 			// The same fetch as live discovery, for the token and userinfo calls.
 			configuration[this.openidClient.customFetch] = this.ssoCustomFetch();
 			return { ok: true, configuration };
