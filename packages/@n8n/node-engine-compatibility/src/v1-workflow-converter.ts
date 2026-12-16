@@ -31,14 +31,22 @@ import type { SubNode, TriggerStepConfig, V1NodeStepConfig } from './types';
 
 type ExecutionSetting = [keyof Pick<INode, 'retryOnFail' | 'executeOnce'>, string];
 
-/** Node settings the step executor ignores, with the label the editor shows for each. */
-const UNSUPPORTED_EXECUTION_SETTINGS: ExecutionSetting[] = [['retryOnFail', 'Retry On Fail']];
-
-/** Execute Once is only checked against the v1 semantics for main-flow nodes so far. */
+/**
+ * Node settings that a sub-node cannot use yet, with the label the editor
+ * shows for each. Both are only checked against the v1 semantics for
+ * main-flow nodes so far.
+ */
 const UNSUPPORTED_SUB_NODE_EXECUTION_SETTINGS: ExecutionSetting[] = [
-	...UNSUPPORTED_EXECUTION_SETTINGS,
+	['retryOnFail', 'Retry On Fail'],
 	['executeOnce', 'Execute Once'],
 ];
+
+/** The bounds v1 applies to the retry settings of a node (`getRetryParams` in `workflow-execute.ts`). */
+const RETRY_DEFAULTS = { maxTries: 3, waitBetweenTriesMs: 1000 };
+const RETRY_BOUNDS = { maxTries: [2, 5], waitBetweenTriesMs: [0, 5000] } as const;
+
+const clamp = (value: number, [min, max]: readonly [number, number]) =>
+	Math.min(max, Math.max(min, value));
 
 /**
  * Converts a v1 workflow (node-based JSON) into the Engine v2 `WorkflowGraph`.
@@ -191,7 +199,6 @@ export class V1WorkflowConverter {
 				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
 			);
 		}
-		assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -205,6 +212,11 @@ export class V1WorkflowConverter {
 			if (node.executeOnce === true) {
 				throw new UnsupportedWorkflowError(
 					`Node "${node.name}" is a Split In Batches node with Execute Once, which is not supported yet.`,
+				);
+			}
+			if (node.retryOnFail === true) {
+				throw new UnsupportedWorkflowError(
+					`Node "${node.name}" is a Split In Batches node with Retry On Fail, which is not supported yet.`,
 				);
 			}
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
@@ -478,13 +490,30 @@ function continuesOnFailure(node: INode): boolean {
 }
 
 /**
- * The retry policy of a node, from the node's own settings. On Error makes the
- * execution go on past the failure of the last run. Later sources, such as an
- * instance default, merge into the same policy.
+ * The retry policy of a node, from the node's own settings: Retry On Fail,
+ * with v1's defaults and bounds, and On Error, which makes the execution go
+ * on past the failure of the last run. Later sources, such as an instance
+ * default, merge into the same policy.
  */
 function toRetryPolicy(node: INode): RetryPolicy | undefined {
-	if (!continuesOnFailure(node)) return undefined;
-	return { retryOn: 'any-error', stopAfter: { attempts: 1 }, onExhausted: 'continue' };
+	const retries = node.retryOnFail === true;
+	const continues = continuesOnFailure(node);
+	if (!retries && !continues) return undefined;
+
+	const policy: RetryPolicy = { retryOn: 'any-error', stopAfter: { attempts: 1 } };
+	if (retries) {
+		// Rounded up: v1 loops while the try index is below the setting, so 2.5 means 3 tries.
+		policy.stopAfter.attempts = clamp(
+			Math.ceil(node.maxTries || RETRY_DEFAULTS.maxTries),
+			RETRY_BOUNDS.maxTries,
+		);
+		policy.initialDelayMs = clamp(
+			node.waitBetweenTries || RETRY_DEFAULTS.waitBetweenTriesMs,
+			RETRY_BOUNDS.waitBetweenTriesMs,
+		);
+	}
+	if (continues) policy.onExhausted = 'continue';
+	return policy;
 }
 
 function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
@@ -507,10 +536,7 @@ function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig 
  * The step executor does not apply these node settings yet, so a workflow
  * that relies on one is refused instead of run with the setting ignored.
  */
-function assertSupportedExecutionSettings(
-	node: INode,
-	settings: ExecutionSetting[] = UNSUPPORTED_EXECUTION_SETTINGS,
-): void {
+function assertSupportedExecutionSettings(node: INode, settings: ExecutionSetting[]): void {
 	const unsupported = settings.find(([key]) => node[key] === true);
 	if (unsupported) {
 		throw new UnsupportedWorkflowError(
