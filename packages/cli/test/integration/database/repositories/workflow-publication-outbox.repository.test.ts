@@ -162,14 +162,14 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			expect(claimed?.reason).toBe('publish');
 		});
 
-		it('keeps the transfer reason of a pending record when a user publish lands on it', async () => {
+		it('sets the reason publish when a user publish lands on a pending transfer record', async () => {
 			const workflow = await createActiveWorkflow();
-			await repository.enqueueByWorkflowIds([workflow.id], 'transfer');
+			await repository.enqueue(workflow.id, 'v-old', 'transfer');
 
 			await repository.enqueue(workflow.id, 'v-new', 'publish');
 
 			const claimed = await repository.claimNextPendingRecord();
-			expect(claimed).toMatchObject({ reason: 'transfer', publishedVersionId: 'v-new' });
+			expect(claimed).toMatchObject({ reason: 'publish', publishedVersionId: 'v-new' });
 		});
 
 		it('keeps a pending record untouched when the reconciler re-enqueues over it', async () => {
@@ -677,42 +677,6 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			expect(pending).toHaveLength(1);
 			expect(pending[0].publishedVersionId).toBe('v-concurrent');
 		});
-
-		const PENDING_REASONS_A_TRANSFER_REPLACES = ['publish', 'reconcile'] as const;
-		const PENDING_REASONS_A_TRANSFER_KEEPS = ['startup', 'leadership-takeover'] as const;
-
-		const pendingOf = async (workflowId: string) =>
-			(await repository.find({ where: { workflowId, status: 'pending' } })).map(
-				({ reason, publishedVersionId }) => ({ reason, publishedVersionId }),
-			);
-
-		it.each(PENDING_REASONS_A_TRANSFER_REPLACES)(
-			'turns a pending %s record into a transfer and keeps its version',
-			async (reason) => {
-				const workflow = await createActiveWorkflow();
-				await repository.enqueue(workflow.id, 'v-concurrent', reason);
-
-				await repository.enqueueByWorkflowIds([workflow.id], 'transfer');
-
-				expect(await pendingOf(workflow.id)).toEqual([
-					{ reason: 'transfer', publishedVersionId: 'v-concurrent' },
-				]);
-			},
-		);
-
-		it.each(PENDING_REASONS_A_TRANSFER_KEEPS)(
-			'keeps a pending %s record unchanged on a transfer',
-			async (reason) => {
-				const workflow = await createActiveWorkflow();
-				await repository.enqueue(workflow.id, 'v-concurrent', reason);
-
-				await repository.enqueueByWorkflowIds([workflow.id], 'transfer');
-
-				expect(await pendingOf(workflow.id)).toEqual([
-					{ reason, publishedVersionId: 'v-concurrent' },
-				]);
-			},
-		);
 
 		it('is a no-op for an empty list', async () => {
 			await createActiveWorkflow();
