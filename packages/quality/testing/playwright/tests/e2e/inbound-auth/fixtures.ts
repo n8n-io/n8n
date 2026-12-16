@@ -98,9 +98,7 @@ function keycloakSourceInput(keycloak: ServiceHelpers['keycloak']): TrustedSourc
 
 export const test = base.extend<InboundAuthFixtures, InboundAuthWorkerFixtures>({
 	suiteSetup: [
-		async ({ sut, backendUrl }, use) => {
-			// The SUT resets before this fixture creates the member and the source.
-			const n8nContainer = sut.stack;
+		async ({ environment: { stack: n8nContainer }, backendUrl }, use) => {
 			if (!n8nContainer) {
 				// Local runs have no stack, and `containerRequirement` skips every test.
 				await use(null!);

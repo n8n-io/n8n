@@ -30,7 +30,6 @@ groups:
     - '!.gitignore'
     - '!.prettierignore'
     - '!OWNERS'
-    - '!cubic.yaml'
     - '!codecov.yml'
     - '!.poutine.yml'
     - '!agent-harness.lock.json'
@@ -205,8 +204,6 @@ filters:
       - scripts/licenses/**
       - scripts/mutation-health/**
       - scripts/telemetry/**
-      - cubic.yaml
-      - .agents/review-rules/**
 
   sbom:
     on: [pull_request, merge_group]

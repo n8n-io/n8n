@@ -469,6 +469,9 @@ catalogs:
     '@types/basic-auth':
       specifier: ^1.1.3
       version: 1.1.3
+    '@types/bcryptjs':
+      specifier: ^2.4.2
+      version: 2.4.2
     '@types/compression':
       specifier: ^1.7.5
       version: 1.7.5
@@ -595,6 +598,9 @@ catalogs:
     basic-auth:
       specifier: 2.0.1
       version: 2.0.1
+    bcryptjs:
+      specifier: 2.4.3
+      version: 2.4.3
     cache-manager:
       specifier: 5.2.3
       version: 5.2.3
@@ -1208,6 +1214,8 @@ overrides:
   '@langchain/langgraph': 1.4.21
   '@langchain/langgraph-checkpoint': 1.1.6
   ioredis: 6.0.0
+
+packageExtensionsChecksum: sha256-Lp1j6YtRct/zMd6xj9XPHbdK9WRvBmcwf4HIv4lIWPc=
 
 patchedDependencies:
   '@chat-adapter/slack@4.39.0': e84522568840661c950855d13926184bc980f9aafb088d3900624e88b660e5b5
@@ -2155,7 +2163,7 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1
       bcryptjs:
-        specifier: 2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       cache-manager:
         specifier: 'catalog:'
@@ -2198,7 +2206,7 @@ importers:
         specifier: workspace:*
         version: link:../vitest-config
       '@types/bcryptjs':
-        specifier: ^2.4.2
+        specifier: 'catalog:'
         version: 2.4.2
       '@types/jsonwebtoken':
         specifier: 'catalog:'
@@ -5566,7 +5574,7 @@ importers:
         specifier: 'catalog:'
         version: 7.0.185(zod@4.6.7)
       bcryptjs:
-        specifier: 2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       bull:
         specifier: 4.16.4
@@ -5849,7 +5857,7 @@ importers:
         specifier: 'catalog:'
         version: 2.76.0
       '@types/bcryptjs':
-        specifier: ^2.4.2
+        specifier: 'catalog:'
         version: 2.4.2
       '@types/compression':
         specifier: 'catalog:'
@@ -9694,9 +9702,18 @@ importers:
 
   packages/modules/model-usage/backend:
     dependencies:
+      '@n8n/ai-utilities':
+        specifier: workspace:*
+        version: link:../../../@n8n/ai-utilities
+      '@n8n/backend-common':
+        specifier: workspace:*
+        version: link:../../../@n8n/backend-common
       '@n8n/config':
         specifier: workspace:*
         version: link:../../../@n8n/config
+      '@n8n/constants':
+        specifier: workspace:*
+        version: link:../../../@n8n/constants
       '@n8n/db':
         specifier: workspace:*
         version: link:../../../@n8n/db
@@ -9740,6 +9757,12 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
+      vitest-mock-extended:
+        specifier: 'catalog:'
+        version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/modules/otel/frontend:
     dependencies:
@@ -11564,6 +11587,9 @@ importers:
       '@n8n/utils':
         specifier: workspace:*
         version: link:../../../packages/@n8n/utils
+      bcryptjs:
+        specifier: 'catalog:'
+        version: 2.4.3
       chokidar:
         specifier: 4.0.3
         version: 4.0.3
@@ -11589,6 +11615,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../packages/@n8n/oxlint-config
+      '@types/bcryptjs':
+        specifier: 'catalog:'
+        version: 2.4.2
       '@typescript/native':
         specifier: catalog:typescript-tooling
         version: typescript@7.0.2
@@ -31805,6 +31834,7 @@ snapshots:
       p-debounce: 2.1.0
       p-map: 4.0.0
       p-queue: 6.6.2
+      playwright: 1.66.0
       pluralize: 8.0.0
       pretty-ms: 7.0.1
       proxy-from-env: 1.1.0
