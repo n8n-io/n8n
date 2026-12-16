@@ -118,7 +118,7 @@ describe('TriggerEventKeyRepository concurrency', () => {
 				expect(results).toHaveLength(2);
 				expect(results).toEqual(
 					expect.arrayContaining([
-						{ kind: 'claimed' },
+						{ kind: 'claimed', claimId: expect.any(String) },
 						{ kind: 'duplicate', outcome: 'in-progress' },
 					]),
 				);
@@ -134,7 +134,7 @@ describe('TriggerEventKeyRepository concurrency', () => {
 				const first = await withTimeout(repository.claim(claimInput('insert-key'), {}), 'first');
 				const second = await withTimeout(repository.claim(claimInput('insert-key'), {}), 'second');
 
-				expect(first).toEqual({ kind: 'claimed' });
+				expect(first).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 				expect(second).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
 				expect(await dataSource().getRepository(TriggerEventKey).count()).toBe(1);
 			},
@@ -228,7 +228,7 @@ describe('TriggerEventKeyRepository concurrency', () => {
 					'take-over and prune',
 				);
 
-				expect(takeOverResult).toEqual({ kind: 'claimed' });
+				expect(takeOverResult).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 				expect(pruned).toBe(0);
 				const row = await dataSource()
 					.getRepository(TriggerEventKey)
