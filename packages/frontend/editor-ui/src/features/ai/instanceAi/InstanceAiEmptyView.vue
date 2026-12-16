@@ -14,7 +14,7 @@ import {
 } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
-import { createReusableTemplate, useResizeObserver } from '@vueuse/core';
+import { computedAsync, createReusableTemplate, useResizeObserver, whenever } from '@vueuse/core';
 import { v4 as uuidv4 } from 'uuid';
 import type {
 	InstanceAiAttachment,
@@ -39,13 +39,19 @@ import { countAttachedNodes } from './utils/buildNodesAttachment';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { getExperimentTelemetryPayload } from '@/experiments/utils';
-// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 import { usePostHog } from '@/app/stores/posthog.store';
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+import { useAgentListStore } from '@/features/agents/agentList.store';
+import {
+	GATEWAY_CREDITS_STARTER_PROMPTS,
+	GATEWAY_CREDITS_STARTER_PROMPTS_VERSION,
+} from '@/experiments/gatewayCreditsAdoptionNudges/starterPrompts';
 // EOF Experiment cleanup
 import {
 	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
 	// EOF Experiment cleanup
+	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT, // Experiment cleanup (171_gateway_credits_adoption_nudges)
 	INSTANCE_AI_PERSONALIZED_PROMPT_SUGGESTIONS_EXPERIMENT,
 	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT,
 } from '@/app/constants/experiments';
@@ -262,6 +268,7 @@ const showWorkflowPreviewsAboveAssistant = computed(
 );
 // EOF Experiment cleanup
 const composerHasContent = ref(false);
+const isStartingThread = ref(false);
 // Experiment cleanup (124_workflow_previews_above_assistant)
 const workflowPreviewPromptKey = ref<BaseTextKey | null>(null);
 const workflowPreviewInjectPulse = ref(false);
@@ -275,10 +282,34 @@ const {
 	isTreatmentVariant: isPersonalizedPromptSuggestionsTreatmentVariant,
 	suggestionFormat: personalizedPromptSuggestionsFormat,
 } = useInstanceAiPersonalizedPromptSuggestionsExperiment();
+const posthogStore = usePostHog();
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+const gatewayExperiment = GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT;
+const agentListStore = useAgentListStore();
+// The chat picker lists only agents available in chat. Check all visible agents before showing the prompts.
+const hasNoAgents = computedAsync(
+	async () => {
+		try {
+			await agentListStore.fetchTotalCount();
+			return agentListStore.totalCount === 0;
+		} catch {
+			return false;
+		}
+	},
+	undefined,
+	{ lazy: true },
+);
+const gatewayVariant = computed(() => {
+	const variant = posthogStore.getVariant(gatewayExperiment.name);
+	if (variant !== gatewayExperiment.variant && variant !== gatewayExperiment.control) return;
+	if (!appSettingsStore.isAgentsEnabled) return variant;
+	if (hasNoAgents.value === undefined) return null;
+	return hasNoAgents.value ? variant : undefined;
+});
+// EOF Experiment cleanup
 // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 const { currentVariant: inspirationFromTaxonomyVariant, isRowsVariant: isTaxonomyRowsVariant } =
 	useInstanceAiInspirationFromTaxonomyExperiment();
-const posthogStore = usePostHog();
 const isTaxonomyExperimentAssigned = computed(
 	() =>
 		inspirationFromTaxonomyVariant.value ===
@@ -289,6 +320,10 @@ const isTaxonomyExperimentAssigned = computed(
 // EOF Experiment cleanup
 // Experiment cleanup (162_onboarding_builds_prompt)
 const onboardingProactiveStarter = ref<boolean>();
+const onboardingBuildId = appSettingsStore.isCloudDeployment
+	? getOnboardingBuildId(route.hash)
+	: undefined;
+const isOpeningOnboardingPrompt = ref(!!onboardingBuildId);
 // EOF Experiment cleanup
 const showProactiveStarter = computed(
 	() =>
@@ -365,7 +400,7 @@ const shouldTrackInspirationFromTaxonomyExposure = computed(() => {
 	return true;
 });
 // EOF Experiment cleanup
-const activeWorkflowPreviewFile = ref<string | null>(null);
+const activeWorkflowPreviewFile = ref<string>();
 const activeWorkflowPreview = computed(() => {
 	if (!activeWorkflowPreviewFile.value) return null;
 	return getPreviewWorkflow(activeWorkflowPreviewFile.value) ?? null;
@@ -658,13 +693,49 @@ const emptyStatePromptSuggestionProps = computed(() => {
 		};
 	}
 
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	const variant = gatewayVariant.value;
+	// The composer stays mounted behind the spinner and tracks the suggestions it receives.
+	if (isOpeningOnboardingPrompt.value || variant === null) {
+		return {
+			suggestions: [],
+			placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY,
+		};
+	}
+	const showGatewayPrompts = variant === gatewayExperiment.variant;
 	return {
-		suggestions: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS,
+		suggestions: showGatewayPrompts
+			? GATEWAY_CREDITS_STARTER_PROMPTS
+			: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS,
 		suggestionsComponent: WorkflowPreviewSuggestions,
-		suggestionCatalogVersion: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION,
+		suggestionCatalogVersion: showGatewayPrompts
+			? GATEWAY_CREDITS_STARTER_PROMPTS_VERSION
+			: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION,
+		suggestionTelemetryPayload:
+			variant && getExperimentTelemetryPayload(gatewayExperiment, variant),
 		placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY,
 	};
 });
+
+whenever(
+	() =>
+		!composerHasContent.value &&
+		!isStartingThread.value &&
+		!showWorkflowPreviewsAboveAssistant.value &&
+		settingsStore.isWorkflowBuilderAvailable &&
+		emptyStatePromptSuggestionProps.value.suggestionsComponent === WorkflowPreviewSuggestions &&
+		gatewayVariant.value,
+	(variant) => {
+		telemetry.track(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			getExperimentTelemetryPayload(gatewayExperiment, variant, {
+				placement: 'assistant_starter_prompts',
+			}),
+		);
+	},
+	{ immediate: true, once: true, flush: 'post' },
+);
+// EOF Experiment cleanup
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 const showClaudeBeforeSuggestions = computed(
 	() =>
@@ -704,17 +775,12 @@ const chatInputRef = ref<InstanceType<typeof InstanceAiInput> | null>(null);
 watch(chatInputRef, () => {
 	composerHasContent.value = false;
 });
-const isStartingThread = ref(false);
 
 // Experiment cleanup (162_onboarding_builds_prompt)
 const assistantReady = useInstanceAiReady();
 const canAutoSubmit = computed(
 	() => assistantReady.value && settingsStore.isWorkflowBuilderAvailable && !isOutOfCredits.value,
 );
-const onboardingBuildId = appSettingsStore.isCloudDeployment
-	? getOnboardingBuildId(route.hash)
-	: undefined;
-const isOpeningOnboardingPrompt = ref(!!onboardingBuildId);
 const OPENING_PROMPT_TIMEOUT_MS = 5 * TIME.SECOND;
 const [DefinePromptNotice, PromptNotice] = createReusableTemplate();
 const onboardingNotice = shallowRef<{ kind: 'retry' | 'history'; action: () => void }>();
@@ -941,7 +1007,7 @@ useChatInputAutoFocus(chatInputRef, {
 	disabled: () => isStartingThread.value || isOpeningOnboardingPrompt.value, // Experiment cleanup (162_onboarding_builds_prompt)
 });
 function handleWorkflowPreview(workflowFile: string | null) {
-	activeWorkflowPreviewFile.value = workflowFile;
+	activeWorkflowPreviewFile.value = workflowFile ?? undefined;
 }
 
 onMounted(() => {
@@ -1463,6 +1529,7 @@ async function handleWorkflowPreviewExampleUse(
 						:style="workflowPreviewWrapperStyle"
 					>
 						<WorkflowPreviewCanvas
+							:key="activeWorkflowPreviewFile"
 							:workflow="activeWorkflowPreview"
 							:class="$style.workflowPreview"
 						/>

@@ -155,8 +155,9 @@ export class SamlController {
 	 * For test connections, returns status 202 if SAML is not enabled
 	 *
 	 * With `N8N_ENV_FEAT_SSO_TRUSTED_SOURCE`, the trusted source decides a login: a response is
-	 * refused with 401 when SAML login is off or no source holds it. A connection test does not
-	 * change.
+	 * refused with 401 when SAML login is off or no source holds it. After a start that could not
+	 * store the SAML settings as a trusted source, the login reads the settings as before. A
+	 * connection test does not change.
 	 */
 	private async acsHandler(
 		req: AuthlessRequest,

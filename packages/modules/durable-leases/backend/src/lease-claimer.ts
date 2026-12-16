@@ -140,6 +140,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				kind,
 				sessionId,
 			});
+			this.deps.metrics.recordError(kind, 'held-check-timeout');
 			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
@@ -155,6 +156,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			rows = await Promise.race([read, timedOut]);
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			this.deps.metrics.recordError(kind, 'held-check');
 			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
 			this.abortAllIfChecksStale(sessionId);
 			return;
@@ -172,6 +174,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				sessionId,
 				timeoutMs: config.heldLeaseCheckTimeoutMs,
 			});
+			this.deps.metrics.recordError(kind, 'held-check-timeout');
 			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
@@ -218,6 +221,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				elapsedMs,
 				failSafeMs,
 			});
+			this.deps.metrics.recordError(kind, 'fail-safe');
 		}
 	}
 
@@ -244,6 +248,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			while (batchFull && !this.stopped) batchFull = await this.claimRound();
 		} catch (error) {
 			this.deps.logger.warn('Lease claim round failed', { kind: this.deps.kind, error });
+			this.deps.metrics.recordError(this.deps.kind, 'claim-round');
 		}
 	}
 
@@ -287,6 +292,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return rows.map((row, i) => ({
 				row,
 				fencingToken: assignments[i].fencingToken,
+				failedStartAttempts: assignments[i].failedStartAttempts,
 				lockReadAtMs,
 			}));
 		});
@@ -295,8 +301,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
 		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
-		for (const { row, fencingToken, lockReadAtMs } of claimed) {
-			this.startHolder(row, fencingToken, sessionId, lockReadAtMs);
+		for (const { row, fencingToken, failedStartAttempts, lockReadAtMs } of claimed) {
+			this.startHolder(row, fencingToken, failedStartAttempts, sessionId, lockReadAtMs);
 		}
 		metrics.setLeasesHeld(kind, this.heldCount);
 		metrics.setLeasesReady(kind, this.readyCount);
@@ -316,6 +322,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private startHolder(
 		row: ClaimableLease,
 		fencingToken: number,
+		failedStartAttempts: number,
 		leaseSessionId: string,
 		lockReadAtMs: number,
 	): void {
@@ -346,7 +353,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		this.heldLeasesByKey.set(lease.key, lease);
 		this.keysWithUnfinishedHolders.add(lease.key);
 		this.heldCount++;
-		track(this.holdersInFlight, this.runHolder(lease));
+		track(this.holdersInFlight, this.runHolder(lease, failedStartAttempts));
 	}
 
 	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
@@ -375,8 +382,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 		return { type: 'released' };
 	}
 
-	private async runHolder(lease: HeldLease): Promise<void> {
-		const { kind, hold, leases, logger, startTimeoutSeconds, config } = this.deps;
+	private async runHolder(lease: HeldLease, failedStartAttempts: number): Promise<void> {
+		const { kind, hold, leases, logger, startTimeoutSeconds, config, maxFailedStarts, metrics } =
+			this.deps;
 		let threw = false;
 		let message = '';
 		const startTimer = setTimeout(() => {
@@ -401,16 +409,23 @@ export class LeaseClaimer implements LeaseSessionListener {
 			threw = true;
 			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
+			if (lease.getEndReason() === undefined) metrics.recordError(kind, 'holder');
 		}
 		// The lease stays registered during the release write, so a later abort must not arm a warning.
 		lease.signal.removeEventListener('abort', onAbort);
 		clearTimeout(startTimer);
 		clearTimeout(graceTimer);
 		await lease.readyCallSettled();
+		const ending = this.endingOf(lease, threw, message);
+		// The claim already wrote the attempt, so the lease leaves the claim set also when the release fails.
+		if (ending.type === 'start-failed' && failedStartAttempts === maxFailedStarts) {
+			metrics.recordParked(kind);
+		}
 		try {
-			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
+			await leases.releaseIfStillHeld(lease.fence, ending, {});
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
+			metrics.recordError(kind, 'release');
 		}
 		lease.finish();
 		// Guards against a claim that returns a key whose holder has not finished.

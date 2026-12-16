@@ -209,6 +209,7 @@ describe('SourceControlImportService', () => {
 			Container.get(WorkflowIndexService),
 			Container.get(ProjectMutationHooksProxy),
 			Container.get(ProjectService),
+			mock(), // ownershipService
 		);
 	};
 
