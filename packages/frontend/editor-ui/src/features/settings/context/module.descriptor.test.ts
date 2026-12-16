@@ -270,6 +270,18 @@ describe('ContextModule routes', () => {
 			expect(router.currentRoute.value.name).toBe(VIEWS.SETTINGS_CONTEXT_COLLECTIONS);
 		});
 
+		test('opens the list when an admin moves from the list to one collection after the switch goes off', async () => {
+			setupKnowledge(true, true);
+			permissions.managePreferences = true;
+			const router = createTestRouter();
+			await router.push('/settings/context/collections');
+
+			useSettingsStore().moduleSettings.knowledge!.collectionsSwitchEnabled = false;
+			await router.push('/settings/context/collections/project-1/c1');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.SETTINGS_CONTEXT_COLLECTIONS);
+		});
+
 		test('redirects a member to the homepage while the collections switch is off', async () => {
 			setupKnowledge(true, true, true, true, false);
 			const router = createTestRouter();

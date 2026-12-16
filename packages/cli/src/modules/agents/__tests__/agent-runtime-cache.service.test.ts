@@ -341,6 +341,27 @@ describe('AgentRuntimeCacheService', () => {
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 
+	it('does not cache a runtime when the collections switch changes during its build', async () => {
+		const { service, agentRepository, reconstructionService, knowledgeAvailabilityService } =
+			makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		const builtDuringChange = makeRuntime();
+		reconstructionService.reconstructFromAgentEntity
+			.mockImplementationOnce(async () => {
+				knowledgeAvailabilityService.isCollectionsEnabled.mockResolvedValue(true);
+				return builtDuringChange;
+			})
+			.mockResolvedValueOnce(makeRuntime());
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+		expect(runtime.agent).toBe(builtDuringChange.agent);
+		service.releaseRuntimeLease(runtime.agent);
+		expect(builtDuringChange.agent.close).toHaveBeenCalled();
+
+		await service.getRuntime({ agentId, projectId });
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
 	it('builds a test chat its own runtime with the simulation instrumentation', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();

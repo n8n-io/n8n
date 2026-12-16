@@ -319,7 +319,7 @@ export class AgentRuntimeCacheService {
 		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
 
 		return this.acquireRuntimeLease(
-			await this.initializeRuntime(cacheKey, params, goalBasedFlags).promise,
+			await this.initializeRuntime(cacheKey, params, goalBasedFlags, collectionsEnabled).promise,
 		);
 	}
 
@@ -514,6 +514,7 @@ export class AgentRuntimeCacheService {
 		cacheKey: string,
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
+		collectionsEnabled: boolean,
 	): RuntimeInitialization {
 		const token = Symbol(cacheKey);
 		const runtimeInitialization: RuntimeInitialization = {
@@ -523,6 +524,15 @@ export class AgentRuntimeCacheService {
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);
+				}
+
+				// The build reads the collections switch again. If it changed during the build,
+				// the runtime may not match its key, so it serves this request and is then closed.
+				if (
+					(await this.knowledgeAvailabilityService.isCollectionsEnabled()) !== collectionsEnabled
+				) {
+					this.runtimesPendingClose.set(runtime.agent, params.agentId);
+					return runtime;
 				}
 
 				this.runtimes.set(cacheKey, runtime);

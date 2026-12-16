@@ -106,6 +106,8 @@ export const ContextModule: FrontendModuleDescription = {
 					// Not `projectId`: the shell reads that param as the current project.
 					path: ':collectionProjectId/:collectionId',
 					name: VIEWS.KNOWLEDGE_COLLECTION,
+					// The parent guard does not run again between its child routes.
+					beforeEnter: collectionsGuard,
 					props: (route) => ({
 						projectId: route.params.collectionProjectId,
 						collectionId: route.params.collectionId,
