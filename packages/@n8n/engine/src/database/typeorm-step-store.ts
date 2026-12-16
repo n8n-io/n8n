@@ -726,6 +726,10 @@ export class TypeOrmStepStore implements StepStore {
 					// No `resume_cause` from a run before, so the deadline that fires
 					// this wait is the only one on the row.
 					resumeCause: null,
+					// The run before is over. As in v1, a step that waits for its
+					// next run shows neither its outputs nor its error.
+					outputs: null,
+					error: null,
 					staleAfter: this.staleAfterFor('waiting'),
 				})
 				.where({ id, status: 'failed', attempt })

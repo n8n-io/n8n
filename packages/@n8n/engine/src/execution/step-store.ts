@@ -430,8 +430,8 @@ export interface StepStore {
 	 * Give a failed step another run: `failed -> waiting` with a retry wait,
 	 * whose deadline runs the node again, and `attempt` plus 1. A
 	 * compare-and-set on `failed` and on the attempt of the failed run, so two
-	 * handlers of one failure give the step one more run, not two. The step
-	 * keeps its error until a later run completes or waits.
+	 * handlers of one failure give the step one more run, not two. It clears
+	 * the outputs and the error of the failed run.
 	 *
 	 * Writes nothing once the execution has ended (serialized with the write
 	 * that ends it), because nothing resumes a wait in an ended execution.
