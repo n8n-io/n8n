@@ -23,7 +23,7 @@ vi.mock('vue-router', () => ({
 const renderComponent = createComponentRenderer(ClarifyPublishingToastNudge);
 
 const TOAST = (extraClass: string, bottom: number) =>
-	`<div class="el-notification content-toast ${extraClass}" style="bottom: ${bottom}px"><div class="el-notification__group"></div></div>`;
+	`<div class="el-notification content-toast ${extraClass}" style="bottom: ${bottom}px"><div class="el-notification__group"></div><i class="el-notification__closeBtn"></i></div>`;
 
 let appRoot: HTMLElement | undefined;
 let unmount: (() => void) | undefined;
@@ -48,6 +48,12 @@ async function setup({
 	appRoot = document.createElement('div');
 	appRoot.id = 'n8n-app';
 	appRoot.innerHTML = toasts;
+	// Element Plus removes a toast when its close button is clicked.
+	appRoot.addEventListener('click', ({ target }) => {
+		if (target instanceof HTMLElement && target.matches('.el-notification__closeBtn')) {
+			target.closest('.el-notification')?.remove();
+		}
+	});
 	document.body.append(appRoot);
 
 	const pinia = createTestingPinia({ stubActions: false });
@@ -170,6 +176,35 @@ describe('ClarifyPublishingToastNudge', () => {
 		await nextTick();
 
 		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
+		expect(appRoot?.querySelectorAll('.el-notification')).toHaveLength(1);
+	});
+
+	it('closes the toast of the current workflow when the workflow gets published', async () => {
+		const { store } = await setup({
+			toasts:
+				TOAST('clarify-publishing-toast clarify-publishing-toast-for-other-workflow', 88) +
+				TOAST(`clarify-publishing-toast clarify-publishing-toast-for-${WORKFLOW_ID}`, 16),
+		});
+
+		store.markPublished(WORKFLOW_ID);
+		await nextTick();
+
+		const openToasts = [...(appRoot?.querySelectorAll('.el-notification') ?? [])];
+		expect(openToasts.map((toast) => toast.className)).toEqual([
+			'el-notification content-toast clarify-publishing-toast clarify-publishing-toast-for-other-workflow',
+		]);
+	});
+
+	it('closes the toast when the publish removes the button first', async () => {
+		const { store } = await setup();
+
+		// The header reports "not ready to publish" while the publish runs, before the published version arrives.
+		store.setWorkflowPublishable(WORKFLOW_ID, false);
+		await nextTick();
+		store.markPublished(WORKFLOW_ID);
+		await nextTick();
+
+		expect(appRoot?.querySelectorAll('.el-notification')).toHaveLength(0);
 	});
 
 	it('moves the button to the next success toast', async () => {

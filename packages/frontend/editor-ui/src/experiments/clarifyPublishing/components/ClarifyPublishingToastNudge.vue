@@ -105,6 +105,22 @@ function onPublish() {
 	nodeViewEventBus.emit('publishWorkflow');
 }
 
+function closeNudgeToasts() {
+	const root = document.getElementById('n8n-app') ?? document;
+	for (const toast of nudgeToasts(root)) {
+		toast.querySelector<HTMLElement>('.el-notification__closeBtn')?.click();
+	}
+}
+
+// A toast with the button stays open until it is closed. After the publish, it has no more use.
+// The button can be gone before the publish completes, so this does not depend on the button.
+watch(
+	() => clarifyPublishingStore.publishedBefore[currentWorkflowId.value] === true,
+	(published) => {
+		if (published) closeNudgeToasts();
+	},
+);
+
 watch(
 	[nudgeActive, currentWorkflowId],
 	([active]) => {
