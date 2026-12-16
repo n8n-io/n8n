@@ -318,6 +318,11 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
+		if (this.moduleRegistry.isActive('durable-leases')) {
+			const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
+			Container.get(LeasedTriggerWiring).init();
+		}
+
 		// The skills module reads the credentials of its sources through cli.
 		const { registerSkillSourceCredentials } = await import(
 			'@/credentials/skill-source-credentials.js'

@@ -20,6 +20,7 @@ import { EncryptionBootstrapService } from '@/encryption/encryption-bootstrap.se
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { Start } from '../start';
 import { WaitTracker } from '@/wait-tracker';
+import { LeasedTriggerWiring } from '@/workflows/triggers/leased-trigger-wiring';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -58,6 +59,7 @@ const authRolesService = mockInstance(AuthRolesService);
 authRolesService.init.mockResolvedValue(undefined);
 
 const roleCacheService = mockInstance(RoleCacheService);
+const leasedTriggerWiring = mockInstance(LeasedTriggerWiring);
 roleCacheService.refreshCache.mockResolvedValue(undefined);
 
 const deploymentKeyRepository = mockInstance(DeploymentKeyRepository);
@@ -175,6 +177,7 @@ describe('Start - AuthRolesService initialization', () => {
 		Container.set(WaitTracker, mockInstance(WaitTracker));
 		Container.set(MultiMainSetup, multiMainSetup);
 		Container.set(AuthHandlerRegistry, authHandlerRegistry);
+		Container.set(LeasedTriggerWiring, leasedTriggerWiring);
 		Container.set(PostHogClient, mockInstance(PostHogClient));
 		Container.set(OtelService, mockInstance(OtelService));
 		Container.set(TelemetryEventRelay, mockInstance(TelemetryEventRelay));
@@ -240,7 +243,10 @@ describe('Start - AuthRolesService initialization', () => {
 		// @ts-expect-error - Accessing private method for testing
 		start.generateStaticAssets = vi.fn().mockResolvedValue(undefined);
 		// @ts-expect-error - Accessing protected property for testing
-		start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined) };
+		start.moduleRegistry = {
+			initModules: vi.fn().mockResolvedValue(undefined),
+			isActive: vi.fn().mockReturnValue(false),
+		};
 		// @ts-expect-error - Accessing protected property for testing
 		start.executionContextHookRegistry = { init: vi.fn().mockResolvedValue(undefined) };
 		// @ts-expect-error - Accessing protected property for testing
@@ -270,7 +276,7 @@ describe('Start - AuthRolesService initialization', () => {
 			const pushProxy = mockInstance(PushProxy);
 			const initModules = vi.fn().mockResolvedValue(undefined);
 			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules };
+			start.moduleRegistry = { initModules, isActive: vi.fn().mockReturnValue(false) };
 
 			await start.init();
 
@@ -289,7 +295,7 @@ describe('Start - AuthRolesService initialization', () => {
 				expect(names).toContain('workflow_statistics');
 			});
 			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules };
+			start.moduleRegistry = { initModules, isActive: vi.fn().mockReturnValue(false) };
 
 			await start.init();
 
@@ -301,13 +307,41 @@ describe('Start - AuthRolesService initialization', () => {
 			).toEqual(['workflow_statistics']);
 		});
 
+		it('should wire the leased triggers after the modules initialize when the durable-leases module is active', async () => {
+			setupInstanceSettings('main', false, false);
+			const initModules = vi.fn().mockResolvedValue(undefined);
+			const isActive = vi.fn().mockReturnValue(true);
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules, isActive };
+
+			await start.init();
+
+			expect(isActive).toHaveBeenCalledWith('durable-leases');
+			expect(leasedTriggerWiring.init).toHaveBeenCalledTimes(1);
+			expect(leasedTriggerWiring.init.mock.invocationCallOrder[0]).toBeGreaterThan(
+				initModules.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('should not wire the leased triggers when the durable-leases module is inactive', async () => {
+			setupInstanceSettings('main', false, false);
+			const isActive = vi.fn().mockReturnValue(false);
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
+
+			await start.init();
+
+			expect(isActive).toHaveBeenCalledWith('durable-leases');
+			expect(leasedTriggerWiring.init).not.toHaveBeenCalled();
+		});
+
 		it('should register node types on the node types proxy before the modules initialize', async () => {
 			setupInstanceSettings('main', false, false);
 			const nodeTypes = Container.get(NodeTypes);
 			const nodeTypesProxy = mockInstance(NodeTypesProxy);
 			const initModules = vi.fn().mockResolvedValue(undefined);
 			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules };
+			start.moduleRegistry = { initModules, isActive: vi.fn().mockReturnValue(false) };
 
 			await start.init();
 
