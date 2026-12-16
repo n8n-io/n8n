@@ -1,0 +1,18 @@
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 314-315
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 12,28,157,159
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 95-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f569f28aff7c4c0454e701cdce910214b4e455be",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

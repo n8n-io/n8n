@@ -1,0 +1,21 @@
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_2859fd5028b702::t_14b7f72ad89e00 1259-1279
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_2859fd5028b702::t_d3fb5b3e221eb3 253-256,259-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "799d57ebadb821dfbea151655d60a734e5feee56",
+  "prompts": {},
+  "sessions": {
+    "s_2859fd5028b702": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63cb0a5a-d13e-4f30-8b3f-fb940ea56b4e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

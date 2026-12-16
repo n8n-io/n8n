@@ -1,0 +1,132 @@
+.github/workflows/ci-pull-requests.yml
+  h_8fb27e0cdf6d1e 40,215-222,536-549
+.github/workflows/test-engine-parity-reusable.yml
+  h_8fb27e0cdf6d1e 1-97
+packages/quality/testing/engine-parity/.gitignore
+  h_8fb27e0cdf6d1e 1
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 1-125
+packages/quality/testing/engine-parity/oxlint.config.mts
+  h_8fb27e0cdf6d1e 1-8
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 1-46
+packages/quality/testing/engine-parity/src/__tests__/setup-env.ts
+  h_8fb27e0cdf6d1e 1-5
+packages/quality/testing/engine-parity/src/__tests__/setup-expression-engine.ts
+  h_8fb27e0cdf6d1e 1-6
+packages/quality/testing/engine-parity/src/compile/to-sdk.ts
+  h_8fb27e0cdf6d1e 1-130
+packages/quality/testing/engine-parity/src/fixtures/hand-written.ts
+  h_8fb27e0cdf6d1e 1-182
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 1-318
+packages/quality/testing/engine-parity/src/grammar/catalog/aggregate.ts
+  h_8fb27e0cdf6d1e 1-45
+packages/quality/testing/engine-parity/src/grammar/catalog/code.ts
+  h_8fb27e0cdf6d1e 1-35
+packages/quality/testing/engine-parity/src/grammar/catalog/conditions.ts
+  h_8fb27e0cdf6d1e 1-69
+packages/quality/testing/engine-parity/src/grammar/catalog/execute-workflow.ts
+  h_8fb27e0cdf6d1e 1-24
+packages/quality/testing/engine-parity/src/grammar/catalog/filter.ts
+  h_8fb27e0cdf6d1e 1-27
+packages/quality/testing/engine-parity/src/grammar/catalog/if.ts
+  h_8fb27e0cdf6d1e 1-28
+packages/quality/testing/engine-parity/src/grammar/catalog/index.ts
+  h_8fb27e0cdf6d1e 1-60
+packages/quality/testing/engine-parity/src/grammar/catalog/limit.ts
+  h_8fb27e0cdf6d1e 1-18
+packages/quality/testing/engine-parity/src/grammar/catalog/merge.ts
+  h_8fb27e0cdf6d1e 1-55
+packages/quality/testing/engine-parity/src/grammar/catalog/no-op.ts
+  h_8fb27e0cdf6d1e 1-14
+packages/quality/testing/engine-parity/src/grammar/catalog/set.ts
+  h_8fb27e0cdf6d1e 1-78
+packages/quality/testing/engine-parity/src/grammar/catalog/sort.ts
+  h_8fb27e0cdf6d1e 1-26
+packages/quality/testing/engine-parity/src/grammar/catalog/split-in-batches.ts
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/src/grammar/catalog/split-out.ts
+  h_8fb27e0cdf6d1e 1-24
+packages/quality/testing/engine-parity/src/grammar/catalog/switch.ts
+  h_8fb27e0cdf6d1e 1-62
+packages/quality/testing/engine-parity/src/grammar/catalog/triggers.ts
+  h_8fb27e0cdf6d1e 1-27
+packages/quality/testing/engine-parity/src/grammar/catalog/types.ts
+  h_8fb27e0cdf6d1e 1-57
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 1-223
+packages/quality/testing/engine-parity/src/grammar/data.ts
+  h_8fb27e0cdf6d1e 1-36
+packages/quality/testing/engine-parity/src/grammar/expressions.ts
+  h_8fb27e0cdf6d1e 1-189
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 1-94
+packages/quality/testing/engine-parity/src/grammar/ir.ts
+  h_8fb27e0cdf6d1e 1-49
+packages/quality/testing/engine-parity/src/grammar/resolve.ts
+  h_8fb27e0cdf6d1e 1-85
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 1-144
+packages/quality/testing/engine-parity/src/oracle/compare.ts
+  h_8fb27e0cdf6d1e 1-258
+packages/quality/testing/engine-parity/src/oracle/known-divergences.ts
+  h_8fb27e0cdf6d1e 1-25
+packages/quality/testing/engine-parity/src/oracle/normalize.ts
+  h_8fb27e0cdf6d1e 1-119
+packages/quality/testing/engine-parity/src/oracle/oracle.test.ts
+  h_8fb27e0cdf6d1e 1-90
+packages/quality/testing/engine-parity/src/parity.integration.test.ts
+  h_8fb27e0cdf6d1e 1-41
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 1-295
+packages/quality/testing/engine-parity/src/replay.ts
+  h_8fb27e0cdf6d1e 1-66
+packages/quality/testing/engine-parity/src/report/coverage.ts
+  h_8fb27e0cdf6d1e 1-169
+packages/quality/testing/engine-parity/src/report/repro.ts
+  h_8fb27e0cdf6d1e 1-92
+packages/quality/testing/engine-parity/src/report/signature.ts
+  h_8fb27e0cdf6d1e 1-40
+packages/quality/testing/engine-parity/src/runners.integration.test.ts
+  h_8fb27e0cdf6d1e 1-44
+packages/quality/testing/engine-parity/src/runners/additional-data.ts
+  h_8fb27e0cdf6d1e 1-32
+packages/quality/testing/engine-parity/src/runners/code-runner.ts
+  h_8fb27e0cdf6d1e 1-117
+packages/quality/testing/engine-parity/src/runners/expression-engine.ts
+  h_8fb27e0cdf6d1e 1-19
+packages/quality/testing/engine-parity/src/runners/node-registry.ts
+  h_8fb27e0cdf6d1e 1-59
+packages/quality/testing/engine-parity/src/runners/runner.ts
+  h_8fb27e0cdf6d1e 1-49
+packages/quality/testing/engine-parity/src/runners/test-user-folder.ts
+  h_8fb27e0cdf6d1e 1-4
+packages/quality/testing/engine-parity/src/runners/user-folder.ts
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 1-50
+packages/quality/testing/engine-parity/src/runners/v1-runner.ts
+  h_8fb27e0cdf6d1e 1-136
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 1-278
+packages/quality/testing/engine-parity/tsconfig.json
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/vitest.config.ts
+  h_8fb27e0cdf6d1e 1-11
+packages/quality/testing/engine-parity/vitest.parity.config.ts
+  h_8fb27e0cdf6d1e 1-17
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 9777-9846
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad6329e9d31578d1650c0b9f07db0f151055ae9e",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

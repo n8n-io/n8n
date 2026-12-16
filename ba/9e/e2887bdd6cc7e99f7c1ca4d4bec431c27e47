@@ -1,0 +1,65 @@
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_afe69a14f90b24::t_f06959180d6fca 1457,1462-1476
+  s_afe69a14f90b24::t_828f3b8502cd40 15,1377-1456,1458-1461,1477-1555
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_afe69a14f90b24::t_ea33fd468ef85e 51-55
+packages/cli/src/modules/n8n-packages/engine/credential-save-policy.ts
+  s_afe69a14f90b24::t_7adfa0f6831563 11,34,49-50
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-missing-mode.test.ts
+  s_afe69a14f90b24::t_6cad52fafac85e 43-68
+packages/@n8n/cli/src/commands/package/import.ts
+  s_afe69a14f90b24::t_6bb8d8a2f650d7 111
+packages/cli/src/modules/n8n-packages/engine/import-telemetry.ts
+  s_afe69a14f90b24::t_82a44e3dec2191 65-72
+packages/@n8n/cli/docs/commands/package.md
+  s_afe69a14f90b24::t_ea33fd468ef85e 110,211-213
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_afe69a14f90b24::t_4225682e77c604 125
+  s_afe69a14f90b24::t_4894821bbced6b 46,50-51,56-57
+  s_afe69a14f90b24::t_47970cad0d9922 71-75,121-124
+packages/cli/src/public-api/v1/shared/spec/schemas/importCredentialUnresolvedIssue.generated.yml
+  ai_agent 20-21
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_afe69a14f90b24::t_d6a180863e9d4b 593
+  s_afe69a14f90b24::t_17558e284fe4c7 2,21
+  s_afe69a14f90b24::t_0bf2d4aba1f1a7 23,43-47,63-64,149-150,583-592,594-719
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-telemetry.test.ts
+  s_afe69a14f90b24::t_eb89ff86a840c4 223,229
+  s_afe69a14f90b24::t_f06959180d6fca 206-222,224-228,230-239
+packages/cli/src/modules/n8n-packages/engine/import-orchestrator.ts
+  s_afe69a14f90b24::t_7adfa0f6831563 263-266,429-440,488-491,497,644
+  s_afe69a14f90b24::t_1d9fad4651b37e 428,454-487,492-496,498-502
+packages/@n8n/api-types/src/dto/packages/import-blocking-issue.openapi.ts
+  s_afe69a14f90b24::t_4894821bbced6b 85,88-90
+packages/@n8n/api-types/src/dto/packages/import-blocking-issue.schema.ts
+  s_afe69a14f90b24::t_4894821bbced6b 154
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 80
+packages/cli/src/modules/n8n-packages/entities/credential/credential-missing-mode.ts
+  s_afe69a14f90b24::t_47970cad0d9922 9-12,15-19
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_afe69a14f90b24::t_3ab9556793daa8 239-242,437-440,444,449-454,519-536
+  s_afe69a14f90b24::t_4225682e77c604 13,59,73,75-85,243-265,411-413,517-518,537,539-550,552
+  s_afe69a14f90b24::t_e89caa2d70a6bf 408
+  s_afe69a14f90b24::t_1d9fad4651b37e 2,17,60,436,441-443,445-448,455-467
+  s_afe69a14f90b24::t_9a2540fda4e631 516,538
+  s_afe69a14f90b24::t_dcd03aead6ed6f 551,554
+packages/cli/BREAKING-CHANGES.md
+  s_afe69a14f90b24::t_ea33fd468ef85e 94-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ba9ee2887bdd6cc7e99f7c1ca4d4bec431c27e47",
+  "prompts": {},
+  "sessions": {
+    "s_afe69a14f90b24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0829cd2c-1574-49b4-aa2a-02f6eddf9a4a",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+packages/@n8n/node-engine-compatibility/package.json
+  h_8fb27e0cdf6d1e 22-31
+packages/@n8n/node-engine-compatibility/src/__tests__/acceptance-fixtures.ts
+  h_8fb27e0cdf6d1e 1-2,16,18,298-303,305,311,317-325,327-330,332-340
+packages/@n8n/node-engine-compatibility/src/__tests__/m1-acceptance.integration.test.ts
+  h_8fb27e0cdf6d1e 5,21,25,29,33
+packages/@n8n/node-engine-compatibility/src/__tests__/sub-workflow-acceptance.integration.test.ts
+  h_8fb27e0cdf6d1e 1,5-12,78,82,86,90,92,103,137,153,179
+packages/@n8n/node-engine-compatibility/src/testing/engine-test-runtime.ts
+  h_8fb27e0cdf6d1e 1-219
+packages/@n8n/node-engine-compatibility/src/testing/index.ts
+  h_8fb27e0cdf6d1e 1-6
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 1,11,21,72-77,79,83,87,101-111,115,117,120,126,139-144,147,149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "21230d22177075b202519ea7e75bc8625ee449bf",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
