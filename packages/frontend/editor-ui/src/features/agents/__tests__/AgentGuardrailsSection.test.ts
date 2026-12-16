@@ -463,6 +463,7 @@ describe('AgentGuardrailsSection', () => {
 				guardrails: {
 					budget: { enabled: true, monthlyBudgetUsd: 100 },
 					tools: [PII_GUARDRAIL],
+					main: [],
 				},
 			},
 		});

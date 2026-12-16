@@ -495,14 +495,15 @@ describe('AgentGuardrailModal', () => {
 		await saveButton(edit).trigger('click');
 		expect(savedConfig(edit)).toEqual(staged);
 
-		// A kind switch leaves the events unset, so the new kind's preset applies.
+		// A kind switch keeps the kind's default tool events: before and after
+		// the tool call, for every kind now.
 		const switched = mountModal({ guardrail: staged });
 		await pickKind(switched, 'secretKeys');
 		await saveButton(switched).trigger('click');
 		const afterSwitch = savedConfig(switched);
 		expect(afterSwitch.kind).toBe('secretKeys');
 		expect('stage' in afterSwitch).toBe(false);
-		expect(afterSwitch.events).toEqual(['before', 'after', 'beforeTool', 'afterTool']);
+		expect(afterSwitch.events).toEqual(['beforeTool', 'afterTool']);
 	});
 
 	it('keeps the id while a rename changes only the name', async () => {
@@ -828,7 +829,7 @@ describe('AgentGuardrailModal', () => {
 				},
 			});
 
-			await setEvent(wrapper, 'afterTool', true);
+			await setEvent(wrapper, 'beforeTool', true);
 			await saveButton(wrapper).trigger('click');
 
 			expect(savedConfig(wrapper).events).toEqual(

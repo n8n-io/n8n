@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentModelGuardrailConfig, AgentToolGuardrailConfig } from '@n8n/api-types';
-import type { AgentJsonConfig } from '../../types';
+import type { AgentJsonConfig } from '@/features/agents/types';
 import {
 	applyGuardrailToLists,
 	configuredGuardrails,
@@ -13,7 +13,7 @@ import {
 	unifyGuardrailPair,
 	upsertGuardrail,
 	type UnifiedGuardrail,
-} from '../guardrails';
+} from '@/features/agents/utils/guardrails';
 
 function keywordsTool(overrides: Partial<AgentToolGuardrailConfig> = {}): AgentToolGuardrailConfig {
 	return {
@@ -132,7 +132,8 @@ describe('toPersistedEntries', () => {
 		const { tool, model } = toPersistedEntries(unified);
 		expect(tool?.stage).toBe('before');
 		expect(tool?.kind).toBe('keywords');
-		expect(model?.stage).toBe('before');
+		// Both model events checked is the model default, so no stage is stored.
+		expect('stage' in (model ?? {})).toBe(false);
 		expect('tools' in (model ?? {})).toBe(false);
 	});
 
@@ -192,8 +193,8 @@ describe('upsertGuardrail', () => {
 		} as UnifiedGuardrail;
 
 		const update = upsertGuardrail(base, next) as AgentJsonConfig;
-		expect(update.config?.guardrails?.tools?.[0]?.keywords).toEqual(['new']);
-		expect(update.config?.guardrails?.main?.[0]?.keywords).toEqual(['new']);
+		expect(update.config?.guardrails?.tools?.[0]).toMatchObject({ keywords: ['new'] });
+		expect(update.config?.guardrails?.main?.[0]).toMatchObject({ keywords: ['new'] });
 		expect(update.config?.guardrails?.tools).toHaveLength(1);
 		expect(update.config?.guardrails?.main).toHaveLength(1);
 	});
@@ -226,9 +227,9 @@ describe('applyGuardrailToLists / removeGuardrailFromLists', () => {
 
 		const result = applyGuardrailToLists(tools, main, next);
 		expect(result.tools).toHaveLength(1);
-		expect(result.tools[0]?.keywords).toEqual(['x']);
+		expect(result.tools[0]).toMatchObject({ keywords: ['x'] });
 		expect(result.main).toHaveLength(1);
-		expect(result.main[0]?.keywords).toEqual(['x']);
+		expect(result.main[0]).toMatchObject({ keywords: ['x'] });
 	});
 
 	it('removes both sides by id + kind', () => {

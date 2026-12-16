@@ -71,7 +71,7 @@ function matchingModel(): AgentModelGuardrailConfig | undefined {
 
 /** The `UnifiedGuardrail` for the modal: the tool entry paired with its model entry. */
 const unifiedGuardrail = computed<UnifiedGuardrail | null>(() =>
-	unifyGuardrailPair(props.data.guardrail, matchingModel()),
+	unifyGuardrailPair(props.data.guardrail ?? undefined, matchingModel()),
 );
 
 /** Ids already used, so a create cannot duplicate one. Tool ids come first. */
