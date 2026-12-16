@@ -21,6 +21,7 @@ import InstanceAiEmptyView from '../InstanceAiEmptyView.vue';
 import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useAgentListStore } from '@/features/agents/agentList.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import {
 	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
@@ -58,8 +59,6 @@ const {
 	promptSuggestionsV2,
 	promptSuggestionsV2Component,
 	personalizedPromptSuggestionsComponent,
-	workflowPreviewSuggestions,
-	workflowPreviewSuggestionsComponent,
 	cloudPlanStoreMock,
 	appSettingsStoreMock,
 	agentsN8nChatVariant,
@@ -116,6 +115,7 @@ const {
 		currentUserCloudInfo: null as null | { information?: Record<string, string | string[]> },
 	},
 	appSettingsStoreMock: {
+		isAgentsEnabled: false,
 		isCloudDeployment: false,
 		settings: { releaseChannel: 'stable' },
 		// The input menu reads it to decide whether to show skills.
@@ -130,14 +130,6 @@ const {
 		promptKey: 'instanceAi.emptyState.suggestions.buildAgent.prompt',
 	})),
 	promptSuggestionsV2Component: { name: 'InstanceAiPromptSuggestionsV2Stub' },
-	workflowPreviewSuggestions: Array.from({ length: 4 }, (_, index) => ({
-		type: 'prompt',
-		id: `wp-suggestion-${index + 1}`,
-		icon: 'workflow',
-		labelKey: 'instanceAi.emptyState.suggestions.buildWorkflow.label',
-		promptKey: 'instanceAi.emptyState.suggestions.buildWorkflow.prompt',
-	})),
-	workflowPreviewSuggestionsComponent: { name: 'WorkflowPreviewSuggestionsStub' },
 	personalizedPromptSuggestionsComponent: { name: 'InstanceAiPersonalizedPromptSuggestionsStub' },
 	replaceMock: vi.fn(),
 	pushMock: vi.fn(),
@@ -243,14 +235,6 @@ vi.mock('@/experiments/instanceAiInspirationFromTaxonomy', async (importOriginal
 	}),
 }));
 // EOF Experiment cleanup
-
-vi.mock('@/experiments/instanceAiWorkflowPreviewSuggestions', () => ({
-	INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS: workflowPreviewSuggestions,
-	INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION: 'v3-workflow-preview',
-	WorkflowPreviewSuggestions: workflowPreviewSuggestionsComponent,
-	WorkflowPreviewCanvas: { name: 'WorkflowPreviewCanvasStub', template: '<div />' },
-	getPreviewWorkflow: () => null,
-}));
 
 vi.mock('@/app/composables/usePageRedirectionHelper', () => ({
 	usePageRedirectionHelper: () => ({ goToUpgrade: vi.fn() }),
@@ -651,6 +635,7 @@ describe('InstanceAiEmptyView', () => {
 		telemetryTrack.mockClear();
 		cloudPlanStoreMock.state.initialized = false;
 		cloudPlanStoreMock.currentUserCloudInfo = null;
+		appSettingsStoreMock.isAgentsEnabled = false;
 		appSettingsStoreMock.isCloudDeployment = false;
 	});
 
@@ -668,9 +653,11 @@ describe('InstanceAiEmptyView', () => {
 		const buildClaim = { intent: 'build', prompt } as const;
 		const loadedEvent = TELEMETRY_EVENT.INSTANCE_AI.USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT;
 		const acceptedEvent = TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_ACCEPTED_ONBOARDING_PROMPT;
+		const exposureEvent = TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED;
 		const treatment = { variant: 'variant', '$feature/162_onboarding_builds_prompt': 'variant' };
-		const eventPayloads = (event: typeof loadedEvent | typeof acceptedEvent) =>
-			telemetryTrack.mock.calls.filter(([name]) => name === event).map(([, payload]) => payload);
+		const eventPayloads = (
+			event: typeof loadedEvent | typeof acceptedEvent | typeof exposureEvent,
+		) => telemetryTrack.mock.calls.filter(([name]) => name === event).map(([, payload]) => payload);
 		const restContext = { baseUrl: '/rest', pushRef: 'test-push-ref' };
 		type CloudClaim = Awaited<ReturnType<typeof claimOnboardingBuild>>;
 		const renderDraft = () => renderView({ global: { stubs: { InstanceAiInput: false } } });
@@ -695,6 +682,33 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		afterEach(() => vi.mocked(availability.useInstanceAiReady).mockRestore());
+
+		it.each([
+			{ variant: 'control', label: 'Score my leads' },
+			{ variant: 'variant', label: 'Research sales leads' },
+		])(
+			'counts $variant exposure only when the owner clears the onboarding draft',
+			async ({ variant, label }) => {
+				vi.mocked(usePostHog().getVariant).mockReturnValue(variant);
+				const view = renderDraft();
+				expect(view.getByRole('status')).toBeVisible();
+				expect(eventPayloads(exposureEvent)).toHaveLength(0);
+				expect(telemetryTrack).not.toHaveBeenCalledWith(
+					'Instance AI prompt suggestions shown',
+					expect.anything(),
+				);
+
+				await flushPromises();
+				const input = view.getByRole('textbox');
+				expect(input).toHaveValue(prompt);
+				expect(view.queryByRole('button', { name: label })).toBeNull();
+				expect(eventPayloads(exposureEvent)).toHaveLength(0);
+
+				await userEvent.clear(input);
+				expect(view.getByRole('button', { name: label })).toBeVisible();
+				expect(eventPayloads(exposureEvent)).toHaveLength(1);
+			},
+		);
 
 		it('keeps the composer hidden until the draft is ready to edit', async () => {
 			const claim = createDeferredPromise<CloudClaim>();
@@ -850,6 +864,7 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it('submits an authorized build and opens its thread without a click', async () => {
+			vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
 			const admission = createDeferredPromise<boolean>();
 			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
@@ -857,6 +872,7 @@ describe('InstanceAiEmptyView', () => {
 			await flushPromises();
 			expect(first.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
 			expect(first.getByRole('textbox', { hidden: true })).not.toBeVisible();
+			expect(eventPayloads(exposureEvent)).toHaveLength(0);
 			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
 			expect(eventPayloads(acceptedEvent)).toEqual([]);
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -869,8 +885,10 @@ describe('InstanceAiEmptyView', () => {
 					},
 				}),
 			);
+			replaceMock.mockImplementationOnce(() => first.unmount());
 			admission.resolve(true);
 			await flushPromises();
+			expect(eventPayloads(exposureEvent)).toHaveLength(0);
 			expect(eventPayloads(acceptedEvent)).toEqual([
 				{
 					...treatment,
@@ -884,7 +902,6 @@ describe('InstanceAiEmptyView', () => {
 				params: { threadId: 'thread-placeholder' },
 			});
 
-			first.unmount();
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce({ intent: 'already-claimed' });
 			const reopened = renderDraft();
 			await flushPromises();
@@ -1121,6 +1138,7 @@ describe('InstanceAiEmptyView', () => {
 		it.each([false, true])(
 			'sends the draft only when the owner clicks Send (edited: %s)',
 			async (edited) => {
+				vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
 				const view = renderDraft();
 				await flushPromises();
 				const input = view.getByRole('textbox');
@@ -1135,6 +1153,7 @@ describe('InstanceAiEmptyView', () => {
 				if (edited) await fireEvent.update(input, message);
 				await fireEvent.click(view.getByTestId('instance-ai-send-button'));
 				await flushPromises();
+				expect(eventPayloads(exposureEvent)).toHaveLength(0);
 				expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
 					message,
 					expect.objectContaining({
@@ -1464,9 +1483,13 @@ describe('InstanceAiEmptyView', () => {
 		);
 
 		it('retries a failed claim on reload', async () => {
+			vi.mocked(usePostHog().getVariant).mockReturnValue('control');
 			vi.mocked(claimOnboardingBuild).mockRejectedValueOnce(new Error('offline'));
 			const first = renderDraft();
+			expect(eventPayloads(exposureEvent)).toHaveLength(0);
 			await flushPromises();
+			expect(first.getByRole('button', { name: 'Score my leads' })).toBeVisible();
+			expect(eventPayloads(exposureEvent)).toHaveLength(1);
 			expect(first.queryByRole('status')).not.toBeInTheDocument();
 			expect(first.getByRole('textbox')).toHaveValue('');
 			expect(showMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -1572,6 +1595,136 @@ describe('InstanceAiEmptyView', () => {
 			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
 		);
 	});
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	describe.each([false, true])('Gateway credits prompts with agents enabled: %s', (enabled) => {
+		it.each([
+			{ flag: false, label: 'Score my leads' },
+			{ flag: 'control', label: 'Score my leads' },
+			{ flag: 'variant', label: 'Research sales leads' },
+		])('shows the expected suggestions for flag $flag', async ({ flag, label }) => {
+			vi.mocked(usePostHog().getVariant).mockReturnValue(flag);
+			appSettingsStoreMock.isAgentsEnabled = enabled;
+			mockedStore(useAgentListStore).totalCount = 0;
+			const { findByRole } = renderView({
+				global: { stubs: { InstanceAiInput: false } },
+			});
+			const button = await findByRole('button', { name: label });
+			const event = TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED;
+			expect(button).toBeVisible();
+			if (!flag) {
+				expect(telemetryTrack).not.toHaveBeenCalledWith(event, expect.anything());
+				return;
+			}
+			const payload = { variant: flag, '$feature/171_gateway_credits_adoption_nudges': flag };
+			expect(telemetryTrack).toHaveBeenCalledWith(event, {
+				...payload,
+				placement: 'assistant_starter_prompts',
+			});
+			await userEvent.click(button);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				'Instance AI prompt suggestion selected',
+				expect.objectContaining(payload),
+			);
+		});
+	});
+
+	it('waits for the agent count before showing suggestions or recording exposure', async () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		appSettingsStoreMock.isAgentsEnabled = true;
+		const agents = mockedStore(useAgentListStore);
+		const pending = createDeferredPromise<void>();
+		agents.fetchTotalCount.mockReturnValueOnce(pending.promise);
+		const { getByTestId } = renderView();
+		const suggestions = getByTestId('instance-ai-input-suggestions');
+		expect(suggestions).toHaveTextContent('0');
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.anything(),
+		);
+
+		agents.totalCount = 0;
+		pending.resolve();
+		await flushPromises();
+		expect(suggestions).toHaveTextContent('4');
+	});
+
+	it('counts exposure once when the prompts reappear', async () => {
+		const flag = ref<string | boolean>('variant');
+		vi.mocked(usePostHog().getVariant).mockImplementation(() => flag.value);
+		const { getByTestId } = renderView();
+		const catalog = getByTestId('instance-ai-input-suggestion-catalog-version');
+		flag.value = false;
+		await nextTick();
+		expect(catalog).toHaveTextContent('v3-workflow-preview');
+		flag.value = 'variant';
+		await nextTick();
+		expect(catalog).toHaveTextContent('v1-gateway-credits-starter-prompts');
+		expect(telemetryTrack).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.objectContaining({ variant: 'variant' }),
+		);
+	});
+
+	it('restarts the preview when focus moves to another suggestion with a shared step', async () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		const { getByRole, findByText, getByText } = renderView({
+			global: { stubs: { InstanceAiInput: false } },
+		});
+		await userEvent.hover(getByRole('button', { name: 'Research sales leads' }));
+		const firstSearch = await findByText('Brave Search');
+		const social = getByRole('button', { name: 'Draft social posts' });
+		social.focus();
+		const image = await findByText('Image with Gemini');
+		expect(firstSearch).not.toBeInTheDocument();
+		expect(getByText('Brave Search')).toBeVisible();
+		social.blur();
+		await nextTick();
+		expect(image).not.toBeInTheDocument();
+	});
+
+	it.each([1, undefined])('keeps the defaults when the agent count is %s', async (count) => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		appSettingsStoreMock.isAgentsEnabled = true;
+		const agents = mockedStore(useAgentListStore);
+		if (count === undefined) agents.fetchTotalCount.mockRejectedValueOnce(new Error('Unavailable'));
+		else agents.totalCount = count;
+		const { getByTestId } = renderView();
+		await flushPromises();
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v3-workflow-preview',
+		);
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.anything(),
+		);
+	});
+
+	it('shows Gateway credits prompts only after the picker and agent list are empty', async () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		appSettingsStoreMock.isAgentsEnabled = true;
+		agentsN8nChatVariant.value = 'variant-a';
+		mockedStore(useAgentListStore).totalCount = 0;
+		const { getByTestId } = renderView();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+		await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+		await flushPromises();
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v1-gateway-credits-starter-prompts',
+		);
+	});
+
+	it('keeps the v2 catalog without recording a Gateway credits exposure', () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		experimentMocks.promptSuggestionsV2Enabled.value = true;
+		const { getByTestId } = renderView();
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent('v2');
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.anything(),
+		);
+	});
+	// EOF Experiment cleanup
 
 	it('uses the App empty state and creates a pending App thread on submit', async () => {
 		const appId = '019a4012-272c-7313-91af-5c94a3d819a9';
