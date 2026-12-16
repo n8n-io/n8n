@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import AgentSessionFilesDropdown from '../AgentSessionFilesDropdown.vue';
+import AgentSessionFilesDropdown from '@/features/agents/components/AgentSessionFilesDropdown.vue';
 
 const file: AgentSessionFile = {
 	fileId: 'f-1',
