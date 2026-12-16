@@ -103,7 +103,19 @@ export function parseColor(input) {
 	const fn = value.match(/^(rgba?|hsla?|oklch)\((.+)\)$/);
 	if (!fn) throw new Error(`Unsupported color: ${input}`);
 	const [, name, inner] = fn;
-	const args = splitArgs(inner);
+	/** CSS Color 4: `none` is a missing component and counts as 0 **/
+	const args = splitArgs(inner).map((t) => (t === 'none' ? '0' : t));
+	if (args.length < 3 || args.length > 4) {
+		throw new Error(`Color needs 3 components and an optional alpha: ${input}`);
+	}
+	const color = parseFunctionColor(name, args);
+	if (![...color.rgb, color.alpha].every(Number.isFinite)) {
+		throw new Error(`Invalid color value: ${input}`);
+	}
+	return color;
+}
+
+function parseFunctionColor(name, args) {
 
 	if (name.startsWith('rgb')) {
 		const rgb = args.slice(0, 3).map((t) => clamp01(parseNumber(t, 255) / 255));

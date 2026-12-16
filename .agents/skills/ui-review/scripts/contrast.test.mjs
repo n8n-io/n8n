@@ -68,6 +68,17 @@ test('hsl() bare saturation and lightness mean percent', () => {
 	assert.ok(bare.ratio < 21, String(bare.ratio));
 });
 
+test('none components count as 0', () => {
+	const [result] = checkContrast([['oklch(0% none none)', 'oklch(100% 0 0)', 'text']]);
+	assert.ok(Math.abs(result.ratio - 21) < 0.05, String(result.ratio));
+	assert.throws(() => checkContrast([['#000', 'rgb(255 0 0 / none)', 'text']]), /no opaque base/);
+});
+
+test('rejects missing or invalid components', () => {
+	assert.throws(() => checkContrast([['oklch(50% 0.1)', '#fff', 'text']]), /3 components/);
+	assert.throws(() => checkContrast([['rgb(a b c)', '#fff', 'text']]), /Invalid color value/);
+});
+
 test('foreground alpha is composited over background', () => {
 	const [result] = checkContrast([['rgba(0, 0, 0, 0.5)', '#fff', 'text']]);
 	assert.ok(result.ratio > 3 && result.ratio < 5, String(result.ratio));
