@@ -525,7 +525,7 @@ function hasPreview(finding: SkillScanFinding): boolean {
 							data-test-id="skill-source-file-changes"
 						/>
 						<N8nTooltip
-							v-if="file.status !== 'removed'"
+							v-if="skill.webUrl && file.status !== 'removed'"
 							as-child
 							:content="i18n.baseText('settings.context.skills.synced.openInGithub')"
 							placement="top"

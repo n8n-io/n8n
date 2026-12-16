@@ -338,10 +338,6 @@ async function remove(environment: PromotionEnvironmentSummary) {
 	@include settings-subpage.full-width;
 }
 
-.layout {
-	@include settings-subpage.layout;
-}
-
 .toolbar {
 	display: flex;
 	align-items: center;

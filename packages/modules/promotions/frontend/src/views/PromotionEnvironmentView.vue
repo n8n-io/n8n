@@ -356,7 +356,6 @@ onBeforeRouteLeave(() => {
 
 <template>
 	<N8nSettingsLayout
-		:class="$style.layout"
 		show-back
 		:back-label="
 			i18n.baseText(
@@ -619,12 +618,6 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-
 .settings {
 	display: flex;
 	flex-direction: column;
