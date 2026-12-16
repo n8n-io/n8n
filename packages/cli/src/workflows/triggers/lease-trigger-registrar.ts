@@ -39,7 +39,6 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			const versionId = (await this.workflowRepository.findActiveVersionIds([workflowId], ctx)).get(
 				workflowId,
 			);
-			// An unpublished workflow gets no registration and no error.
 			if (!versionId) return [];
 			return await this.registrationRepository.upsertRegistrations(
 				workflowId,
@@ -48,7 +47,18 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 				ctx,
 			);
 		});
-		await this.notifyChanged(rows);
+		if (rows.length === 0) return;
+		const keys = rows.map(({ workflowId, nodeId }) => ({ workflowId, nodeId }));
+		try {
+			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
+		} catch (error) {
+			// The rows are committed, and the next full sync repairs the leases.
+			this.logger.warn('Failed to announce registered workflow trigger leases', {
+				kind: WORKFLOW_TRIGGER_LEASE_KIND,
+				keyCount: keys.length,
+				error: ensureError(error),
+			});
+		}
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
@@ -63,7 +73,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		try {
 			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 		} catch (error) {
-			throw new UnexpectedError('Failed to announce removed workflow trigger leases', {
+			throw new UnexpectedError('Failed to announce deregistered workflow trigger leases', {
 				cause: error,
 			});
 		}
@@ -71,20 +81,5 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {
 		return new Set(await this.registrationRepository.findNodeIds(workflowId));
-	}
-
-	private async notifyChanged(rows: WorkflowTriggerRegistrationRow[]): Promise<void> {
-		if (rows.length === 0) return;
-		const keys = rows.map(({ workflowId, nodeId }) => ({ workflowId, nodeId }));
-		try {
-			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
-		} catch (error) {
-			// The rows are already committed, so a failed announcement is logged and not rethrown.
-			this.logger.warn('Failed to announce a change of workflow trigger leases', {
-				kind: WORKFLOW_TRIGGER_LEASE_KIND,
-				keyCount: keys.length,
-				error: ensureError(error),
-			});
-		}
 	}
 }
