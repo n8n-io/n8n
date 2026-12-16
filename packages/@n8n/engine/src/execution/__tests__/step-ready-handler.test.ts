@@ -1640,9 +1640,10 @@ describe('StepReadyHandler sub-executions', () => {
 
 		await handler.handle(event);
 
+		// The engine's own error: no retry policy applies to it.
 		expect(stepStore.failWaitingStep).toHaveBeenCalledWith(
 			'step-a',
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -1800,7 +1801,7 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		expect(publisher.publish).not.toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'step:failed' }),
@@ -2387,7 +2388,7 @@ describe('StepReadyHandler lifecycle events', () => {
 	});
 
 	it('leaves step:failed to the orchestrator when the executor throws', async () => {
-		// The orchestrator announces the failure when it ends the execution.
+		// The orchestrator decides if the step runs again, so only it knows if the failure is final.
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
 		const queue = makeQueue();
 		const stepStore = makeStepStore();
@@ -2403,6 +2404,11 @@ describe('StepReadyHandler lifecycle events', () => {
 
 		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ type: 'step:started' }),
+		);
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.not.objectContaining({ origin: 'engine' }),
 		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -2857,10 +2863,14 @@ describe('StepReadyHandler retries', () => {
 		await handler.handle(event);
 
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		// The engine's own error, so the node's retry policy does not run it again.
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ message: expect.stringContaining('retry wait') as string }),
+			expect.objectContaining({
+				message: expect.stringContaining('retry wait') as string,
+				origin: 'engine',
+			}),
 		);
 	});
 });

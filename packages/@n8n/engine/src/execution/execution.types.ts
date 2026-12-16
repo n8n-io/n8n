@@ -414,6 +414,12 @@ export interface StepError {
 	 * `attachStepErrorDetails`.
 	 */
 	details?: JsonValue;
+	/**
+	 * `engine` when the engine wrote the error itself and the node did not
+	 * throw it: the worker of the step stopped, or a sub-execution could not
+	 * start. The node's retry policy does not apply to such an error.
+	 */
+	origin?: 'engine';
 }
 
 export interface StepKey {

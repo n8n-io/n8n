@@ -39,6 +39,8 @@ function staleRunningStepError(
 	return {
 		name: STALE_RUNNING_STEP_ERROR_NAME,
 		message: `The node "${node.name}" did not finish in time. ${NO_RETRY_EXPLANATIONS[reason](step)}`,
+		// This repair already decided that the step cannot run again.
+		origin: 'engine',
 	};
 }
 
