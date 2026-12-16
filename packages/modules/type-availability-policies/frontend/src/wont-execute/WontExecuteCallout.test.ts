@@ -1,5 +1,6 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { fireEvent } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 
 import WontExecuteCallout from './WontExecuteCallout.vue';
@@ -64,7 +65,9 @@ describe('WontExecuteCallout', () => {
 	] as const)('gives the fix of the only cause %s', (cause, expected) => {
 		const { getByTestId } = renderComponent({ props: { count: 2, causes: [cause] } });
 
-		expect(getByTestId('wont-execute-callout-fix')).toHaveTextContent(new RegExp(`^${expected}$`));
+		expect(getByTestId('wont-execute-callout-fix').textContent?.replace(/\s+/g, ' ').trim()).toBe(
+			expected,
+		);
 	});
 
 	it('gives one shared fix for several causes', () => {
@@ -122,13 +125,15 @@ describe('WontExecuteCallout', () => {
 		);
 	});
 
-	it('opens the instance admins dialog from the admin link, with no type named', async () => {
-		const { getByTestId, queryByTestId } = renderComponent({
+	it('opens the instance admins dialog from the admin link with the keyboard, with no type named', async () => {
+		const { getByRole, getByTestId, queryByTestId } = renderComponent({
 			props: { count: 2, causes: ['restrictedCredential', 'missingCredential'] },
 		});
 		expect(queryByTestId('contact-admin-modal')).not.toBeInTheDocument();
 
-		await fireEvent.click(getByTestId('wont-execute-callout-admin'));
+		await userEvent.tab();
+		expect(getByRole('button', { name: 'An admin' })).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
 
 		const modal = getByTestId('contact-admin-modal');
 		expect(modal).toHaveAttribute('data-audience', 'instance');

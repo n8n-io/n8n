@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkflowExecutionBlockCause, WorkflowExecutionBlockCounts } from '@n8n/api-types';
-import { N8nButton, N8nCallout, N8nLink } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 import { I18nT } from 'vue-i18n';
@@ -68,7 +68,7 @@ const contactKind = computed(() => (policyKinds.value.includes('node') ? 'node' 
 		<div :class="$style.text">
 			<I18nT keypath="typeAvailabilityPolicies.wontExecute.callout.title" tag="span" scope="global">
 				<template #summary>
-					<strong :class="$style.summary">{{ summary }}</strong>
+					<N8nText tag="strong" size="small" bold>{{ summary }}</N8nText>
 				</template>
 				<template #reasons>{{ reasons }}</template>
 			</I18nT>
@@ -81,13 +81,15 @@ const contactKind = computed(() => (policyKinds.value.includes('node') ? 'node' 
 					scope="global"
 				>
 					<template #admin>
-						<N8nLink
-							size="small"
+						<!-- An action, so a native button that looks like the callout's links. -->
+						<button
+							type="button"
+							:class="$style.adminLink"
 							data-test-id="wont-execute-callout-admin"
 							@click="isContactAdminOpen = true"
 						>
 							{{ i18n.baseText('typeAvailabilityPolicies.wontExecute.callout.admin') }}
-						</N8nLink>
+						</button>
 					</template>
 				</I18nT>
 			</span>
@@ -119,7 +121,22 @@ const contactKind = computed(() => (policyKinds.value.includes('node') ? 'node' 
 	gap: var(--spacing--4xs);
 }
 
-.summary {
-	font-weight: var(--font-weight--bold);
+.adminLink {
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--link--color--secondary);
+	font: inherit;
+	font-weight: var(--font-weight--medium);
+	text-decoration-line: underline;
+	cursor: pointer;
+
+	&:hover {
+		color: var(--link--color--secondary--hover);
+	}
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
 }
 </style>

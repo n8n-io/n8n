@@ -75,6 +75,9 @@ describe('restrictedTypeMatch', () => {
 		);
 
 		expect(manyProjects.condition).toBe(condition);
+		expect(Object.keys(manyProjects.parameters)).toEqual(Object.keys(parameters));
+		expect(manyProjects.parameters.restrictedNodeExceptProjectIds).toHaveLength(100_000);
+		expect(manyProjects.parameters.restrictedNodeDeniedKeys).toHaveLength(100_000);
 		expect(parameters).toEqual({
 			restrictedNodeShared: ['a'],
 			restrictedNodeExceptProjectIds: ['p1'],
