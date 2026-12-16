@@ -99,6 +99,16 @@ export class PromotionEnvironmentRepository {
 		return result.affected === 1;
 	}
 
+	async lockEnvironmentForDelete(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		await manager.findOne(PromotionEnvironment, {
+			select: { id: true },
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+	}
+
 	/** Cascades to this environment's project links only. */
 	/** Returns false when no row was deleted, for example after a concurrent delete. */
 	async deleteEnvironment(id: string, ctx: OperationContext): Promise<boolean> {

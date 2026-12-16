@@ -7,7 +7,6 @@ import {
 	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	NodeHelpers,
-	type ICredentialDataDecryptedObject,
 	type INode,
 	type INodeType,
 	type INodeTypes,
@@ -25,6 +24,7 @@ import {
 	hasJwtSecretDecryptedData,
 } from '../mcp.typeguards';
 import type { MCPTriggersMap } from '../mcp.types';
+import { readCredentialDataForEditor } from './credential-utils';
 import { getExecuteWorkflowCallExample } from './workflow-inputs';
 
 export type WebhookEndpoints = {
@@ -363,26 +363,6 @@ const resolveCredentialRequirement = async (
 	}
 
 	return { type: 'none' };
-};
-
-const readCredentialDataForEditor = async (
-	user: User,
-	credentialId: string | null | undefined,
-	credentialsService: CredentialsService,
-	credentialsFinderService: CredentialsFinderService,
-): Promise<{ data: ICredentialDataDecryptedObject } | null> => {
-	if (!credentialId) return null;
-
-	try {
-		const credential = await credentialsFinderService.findCredentialForUser(credentialId, user, [
-			'credential:read',
-			'credential:update',
-		]);
-		if (!credential) return null;
-		return { data: await credentialsService.decrypt(credential) };
-	} catch {
-		return null;
-	}
 };
 
 const getHeaderAuthName = async (

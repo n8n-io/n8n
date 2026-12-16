@@ -32,7 +32,10 @@ describe('CreateTrustedSourceDto', () => {
 		);
 
 		expect(result.error?.issues).toBeUndefined();
-		expect(result.data?.config.authentication.missingTokenType).toBe('accept-unless-id-token');
+		expect(result.data?.config.authentication).toMatchObject({
+			type: 'oauth2',
+			missingTokenType: 'accept-unless-id-token',
+		});
 	});
 
 	test('keeps the path of an issue raised by the config schema', () => {

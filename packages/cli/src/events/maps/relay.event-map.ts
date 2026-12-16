@@ -541,6 +541,8 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user the credential resolved to. Absent when the credential never named a trusted user. */
 		user?: UserLike;
 		apiKeyId?: string;
+		/** Login of the service account that sent the request. Absent for people and when no credential was verified. */
+		loginId?: string;
 		method: string;
 		endpoint: string;
 		reason: AuthRequestRejectionReason;
@@ -1997,6 +1999,15 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
 		commitSha?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+	'promotion-environment-project-unlinked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
 		loginId?: string;
 	};
 

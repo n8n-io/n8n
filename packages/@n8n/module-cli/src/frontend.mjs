@@ -67,18 +67,24 @@ const files = (name) => [
  *      everything it imports, so all of its dependencies are devDependencies.
  *   3. `editor-ui/tsconfig.json` gets the two `paths` entries. vue-tsc then reads the same source
  *      that Vite reads. `editor-ui/vite/aliases.test.ts` fails when 1 and 3 disagree.
- *   4. `editor-ui/src/app/modules.manifest.ts` gets the descriptor.
+ *   4. `editor-ui/src/app/modules.manifest.ts` gets the descriptor, imported from the
+ *      `<package>/<name>.module` subpath. The barrel would pull the whole module into the boot
+ *      chunk.
  */
 export const createFrontend = ({ name, packageDir, substitutions, root = repoRoot }) => {
 	const packageName = `@n8n/frontend-module-${name}`;
 	const descriptorName = `${substitutions.PascalName}Module`;
+	const descriptorPath = `${packageName}/${name}.module`;
+	// The manifest can import a module from its barrel too: a line written by hand, or on a branch
+	// from before the descriptor subpath. Both forms register this package.
+	const ownSpecifiers = [packageName, descriptorPath];
 	const target = registrationFiles(root);
 
 	// The descriptor comes from the module id, and more than one id can give one name: `data-table`
 	// gives the `DataTableModule` that `@/features/core/dataTable` already binds. Two imports of one
 	// name do not compile, so stop before the first file is written.
 	const boundIn = bindingSource(readFileSync(target.manifest, 'utf8'), descriptorName);
-	if (boundIn && boundIn !== packageName) {
+	if (boundIn && !ownSpecifiers.includes(boundIn)) {
 		throw new ScaffoldError(
 			`modules.manifest.ts already imports ${descriptorName} from '${boundIn}'.\n` +
 				`Use a module id that gives another name, or remove that registration first.`,
@@ -153,7 +159,9 @@ export const createFrontend = ({ name, packageDir, substitutions, root = repoRoo
 	// 4. The manifest.
 	if (
 		editLines(target.manifest, (lines) => {
-			if (lines.some((line) => line.includes(`'${packageName}'`))) return undefined;
+			// Match the full quoted specifier. A prefix match finds `mcp-servers` for `mcp`.
+			const registered = (line) => ownSpecifiers.some((from) => line.includes(`'${from}'`));
+			if (lines.some(registered)) return undefined;
 
 			const closing = lineIndex(lines, /^\];/, 'modules.manifest.ts');
 			lines.splice(closing, 0, `\t${descriptorName},`);
@@ -162,7 +170,7 @@ export const createFrontend = ({ name, packageDir, substitutions, root = repoRoo
 			lines.forEach((line, index) => {
 				if (line.startsWith('import ')) lastImport = index;
 			});
-			lines.splice(lastImport + 1, 0, `import { ${descriptorName} } from '${packageName}';`);
+			lines.splice(lastImport + 1, 0, `import { ${descriptorName} } from '${descriptorPath}';`);
 
 			return lines;
 		})

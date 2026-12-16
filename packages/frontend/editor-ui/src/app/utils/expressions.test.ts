@@ -1,4 +1,9 @@
-import { ExpressionEngineError, ExpressionError } from 'n8n-workflow';
+import {
+	ExpressionEngineError,
+	ExpressionError,
+	createRunExecutionData,
+	type ExecutionError,
+} from 'n8n-workflow';
 import {
 	completeExpressionSyntax,
 	getExpressionErrorMessage,
@@ -277,50 +282,73 @@ describe('Utils: Expressions', () => {
 	});
 
 	describe('executionRetryMessage', () => {
+		const policyMessage = 'Credential type "postgresDb" is blocked by an instance policy';
+		const error = { name: 'NodeOperationError', message: policyMessage } as ExecutionError;
+
 		it('returns success message for success status', () => {
-			expect(executionRetryMessage('success')).toEqual({
+			expect(executionRetryMessage({ status: 'success' })).toEqual({
 				title: 'Retry successful',
 				type: 'success',
 			});
 		});
 
 		it('returns info message for waiting status', () => {
-			expect(executionRetryMessage('waiting')).toEqual({
+			expect(executionRetryMessage({ status: 'waiting' })).toEqual({
 				title: 'Retry waiting',
 				type: 'info',
 			});
 		});
 
 		it('returns info message for running status', () => {
-			expect(executionRetryMessage('running')).toEqual({
+			expect(executionRetryMessage({ status: 'running' })).toEqual({
 				title: 'Retry running',
 				type: 'info',
 			});
 		});
 
 		it('returns error message for crashed status', () => {
-			expect(executionRetryMessage('crashed')).toEqual({
+			expect(executionRetryMessage({ status: 'crashed' })).toEqual({
 				title: 'Retry crashed',
 				type: 'error',
 			});
 		});
 
 		it('returns error message for canceled status', () => {
-			expect(executionRetryMessage('canceled')).toEqual({
+			expect(executionRetryMessage({ status: 'canceled' })).toEqual({
 				title: 'Retry canceled',
 				type: 'error',
 			});
 		});
 
 		it('returns error message for error status', () => {
-			expect(executionRetryMessage('error')).toEqual({
+			expect(executionRetryMessage({ status: 'error' })).toEqual({
+				title: 'Retry unsuccessful',
+				type: 'error',
+			});
+		});
+
+		it('names the error of the retried run for error status', () => {
+			expect(
+				executionRetryMessage({
+					status: 'error',
+					data: createRunExecutionData({ resultData: { error, lastNodeExecuted: 'Postgres' } }),
+				}),
+			).toEqual({
+				title: 'Retry unsuccessful',
+				message: policyMessage,
+				type: 'error',
+			});
+		});
+
+		it('returns no message for error status when the run has no error', () => {
+			expect(executionRetryMessage({ status: 'error', data: createRunExecutionData() })).toEqual({
 				title: 'Retry unsuccessful',
 				type: 'error',
 			});
 		});
 
 		it('returns undefined for an unknown status', () => {
-			expect(executionRetryMessage('unknown')).toBeUndefined();
+			expect(executionRetryMessage({ status: 'unknown' })).toBeUndefined();
 		});
 	});
 });

@@ -7,6 +7,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { resolveCredentialAwareModelConfig } from '@/modules/agents/json-config/model-config';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
+import { runAgentSideModelCalls } from '@/modules/agents/utils/agent-side-model-calls';
 
 /** Shown to the user in place of a verdict when the judge's reply has none. */
 export const INCONCLUSIVE_REASONING =
@@ -77,12 +78,14 @@ export async function judgeAgentAnswer(
 		// Lazy-loaded: `@n8n/agents` is heavy, and judging only runs for cases that
 		// have something to grade against.
 		const { evals } = await import('@n8n/agents');
-		const score = criteria
-			? await evals.criteria().model(modelConfig).run({ input, output, criteria })
-			: await evals
-					.correctness()
-					.model(modelConfig)
-					.run({ input, output, expected: expectedOutput ?? undefined });
+		const score = await runAgentSideModelCalls(ctx, async () =>
+			criteria
+				? await evals.criteria().model(modelConfig).run({ input, output, criteria })
+				: await evals
+						.correctness()
+						.model(modelConfig)
+						.run({ input, output, expected: expectedOutput ?? undefined }),
+		);
 
 		if (score.inconclusive) {
 			// The reply can quote the agent's answer, so it stays out of the log.

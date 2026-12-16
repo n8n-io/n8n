@@ -45,6 +45,7 @@ describe('Agent executions that a restart interrupted', () => {
 		await Container.get(SystemAgentRegistrationService).register({
 			agentId: SYSTEM_AGENT_ID,
 			name: 'Recovery System Agent',
+			visibility: 'user',
 			authorizeUser: async () => true,
 			authorize: async () => true,
 			prepareTurn: async () => {

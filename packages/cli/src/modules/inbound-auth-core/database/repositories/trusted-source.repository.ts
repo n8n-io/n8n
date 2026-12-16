@@ -37,6 +37,7 @@ export type TrustedSourceRowChanges = Partial<
 	Pick<
 		TrustedSourceEntity,
 		| 'name'
+		| 'type'
 		| 'issuer'
 		| 'configVersion'
 		| 'config'
@@ -87,6 +88,11 @@ export class TrustedSourceRepository {
 
 	async findAll(ctx: OperationContext) {
 		return await this.table.managerFor(ctx).find(TrustedSourceEntity, { order: { name: 'ASC' } });
+	}
+
+	/** The name is unique, so a source that n8n names itself needs one that no row has. */
+	async existsByName(name: string, ctx: OperationContext): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(TrustedSourceEntity, { name });
 	}
 
 	async findWithConfigVersionBelow(version: number, ctx: OperationContext) {

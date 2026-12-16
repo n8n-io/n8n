@@ -23,6 +23,7 @@ import { AgentConfigService } from './agent-config.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { resolveCredentialAwareModelConfig } from './json-config/model-config';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
+import { runAgentSideModelCalls } from './utils/agent-side-model-calls';
 
 const MAX_SCENARIO_COUNT = 4;
 const MAX_INSTRUCTIONS_CHARS = 4_000;
@@ -166,11 +167,9 @@ export class AgentTestScenariosService {
 		const previousScenarios = options.previousScenarios ?? [];
 		const userPrompt = buildUserPrompt(config, previousScenarios);
 
-		const scenarios = await this.invokeModel(
-			modelConfig,
-			modelFetch,
-			userPrompt,
-			previousScenarios,
+		const scenarios = await runAgentSideModelCalls(
+			{ agentId, projectId, user },
+			async () => await this.invokeModel(modelConfig, modelFetch, userPrompt, previousScenarios),
 		);
 
 		this.logger.debug('Generated test chat scenarios', {

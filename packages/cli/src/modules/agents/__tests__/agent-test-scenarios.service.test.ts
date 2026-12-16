@@ -1,4 +1,5 @@
 import { mockLogger } from '@n8n/backend-test-utils';
+import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	MANAGED_CREDENTIAL_TOKEN,
@@ -413,5 +414,25 @@ describe('AgentTestScenariosService', () => {
 		await expect(service.generateTestScenarios(user, 'project-1', 'agent-1')).rejects.toThrow(
 			UserError,
 		);
+	});
+
+	it('records the model call as an eval call of the agent', async () => {
+		const { service, agentConfigService } = makeService();
+		agentConfigService.getConfig.mockResolvedValue(makeConfig());
+		let callContext: unknown;
+		generateMock.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return { structuredOutput: { scenarios: ['Summarise the tickets'] } };
+		});
+
+		await service.generateTestScenarios(user, 'project-1', 'agent-1');
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			executionMode: 'evaluation',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			userId: 'user-1',
+		});
 	});
 });
