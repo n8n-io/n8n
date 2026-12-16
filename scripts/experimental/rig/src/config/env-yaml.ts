@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import pc from 'picocolors';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod/v3';
 
@@ -136,6 +137,8 @@ export const topologySchema = z
 		tunnel: tunnelSchema,
 		mail: mailSchema,
 		codeSandbox: codeSandboxSchema,
+		/** The mains create the owner of n8n at start. The credentials are in secrets.env. */
+		owner: z.boolean().default(false),
 		/**
 		 * Port slot, so environments with different slots can run at the same time.
 		 * Slots 0 to 24 move the n8n ports by 1000 * k, and slots 25 to 49 by
@@ -184,6 +187,37 @@ export function parseTopology(input: unknown, file = 'env.yaml'): Topology {
 	throw new RigError(`Invalid ${file} at "${path}": ${issue.message}`);
 }
 
+interface UnknownKey {
+	path: Array<string | number>;
+	value: unknown;
+}
+
+/** Keys that a newer rig wrote and this checkout does not know, by env.yaml file. */
+const unknownKeysByFile = new Map<string, UnknownKey[]>();
+
+function valueAt(raw: unknown, path: Array<string | number>): unknown {
+	let value = raw;
+	for (const key of path) {
+		if (value === null || typeof value !== 'object') return undefined;
+		value = (value as Record<string | number, unknown>)[key];
+	}
+	return value;
+}
+
+/** Takes the unknown keys out of `raw`, or returns undefined when an issue is not an unknown key. */
+function takeUnknownKeys(raw: unknown, error: z.ZodError): UnknownKey[] | undefined {
+	const found: UnknownKey[] = [];
+	for (const issue of error.issues) {
+		if (issue.code !== z.ZodIssueCode.unrecognized_keys) return undefined;
+		const parent = valueAt(raw, issue.path) as Record<string, unknown>;
+		for (const key of issue.keys) {
+			found.push({ path: [...issue.path, key], value: parent[key] });
+			delete parent[key];
+		}
+	}
+	return found;
+}
+
 export function loadTopology(file: string): Topology {
 	if (!existsSync(file)) throw new RigError(`Missing ${file}`);
 	let raw: unknown;
@@ -194,18 +228,53 @@ export function loadTopology(file: string): Topology {
 			`Cannot parse ${file}: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
+	const result = topologySchema.safeParse(raw);
+	const unknown = result.success ? [] : takeUnknownKeys(raw, result.error);
+	if (!unknown) return parseTopology(raw, file);
+	const keys = unknown.map(({ path }) => path.join('.')).join(', ');
+	const warned = (unknownKeysByFile.get(file) ?? []).map(({ path }) => path.join('.')).join(', ');
+	if (unknown.length > 0 && keys !== warned) {
+		console.error(
+			`${pc.yellow('!')} ${file} has keys that this rig checkout does not know: ${keys}. A newer rig wrote them. They have no effect here, and rig keeps them when it saves the file.`,
+		);
+	}
+	unknownKeysByFile.set(file, unknown);
 	return parseTopology(raw, file);
+}
+
+/** Makes the next save of `target` write the unknown keys that `source` had when it was loaded. */
+export function copyUnknownKeys(source: string, target: string): void {
+	const unknown = unknownKeysByFile.get(source);
+	if (unknown) unknownKeysByFile.set(target, unknown);
+}
+
+/** Puts the unknown keys of the file back, where their parent object still exists. */
+function withUnknownKeys(file: string, topology: Record<string, unknown>): unknown {
+	const unknown = unknownKeysByFile.get(file) ?? [];
+	if (unknown.length === 0) return topology;
+	const copy = structuredClone(topology);
+	for (const { path, value } of unknown) {
+		const parent = valueAt(copy, path.slice(0, -1));
+		if (parent !== null && typeof parent === 'object' && !Array.isArray(parent)) {
+			(parent as Record<string | number, unknown>)[path[path.length - 1]] = value;
+		}
+	}
+	return copy;
 }
 
 export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	// Older rig checkouts reject unknown keys. Omit webhooks and the service mode at their defaults.
-	const { webhooks, ...rest } = topology;
-	const saved = webhooks > 0 ? topology : rest;
+	// Older rig checkouts reject unknown keys. Omit owner, webhooks, and service mode at their defaults.
 	const { mode, ...services } = topology.services;
-	writeFileSync(file, header + stringify(mode === 'dedicated' ? { ...saved, services } : saved));
+	const saved = {
+		...topology,
+		owner: topology.owner || undefined,
+		webhooks: topology.webhooks || undefined,
+		services: mode === 'dedicated' ? services : topology.services,
+	};
+	writeFileSync(file, header + stringify(withUnknownKeys(file, saved)));
 }
 
 export type ServiceName =

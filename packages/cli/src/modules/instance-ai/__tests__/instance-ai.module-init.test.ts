@@ -2,6 +2,7 @@ import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { WorkflowMutationHooksProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig, InstanceAiConfig } from '@n8n/config';
+import { ModuleMetadata } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -11,6 +12,7 @@ import { SystemAgentRegistrationService } from '@/modules/agents/system-agents/s
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import { InboxSourceRegistry } from '../../inbox/inbox-source.registry';
+import { SelfHealingAgentProvider } from '../self-healing/self-healing-agent.provider';
 import { SelfHealingConfigurationService } from '../self-healing/self-healing-configuration.service';
 import { SelfHealingResultService } from '../self-healing/self-healing-result.service';
 
@@ -66,6 +68,9 @@ vi.mock('../instance-ai-event-relay.service', () => ({
 }));
 vi.mock('../event-bus/interrupted-run-sweeper', () => ({
 	InterruptedRunSweeper: vi.fn(),
+}));
+vi.mock('../self-healing/self-healing-agent.provider', () => ({
+	SelfHealingAgentProvider: vi.fn(),
 }));
 vi.mock('../self-healing/self-healing-configuration.service', () => ({
 	SelfHealingConfigurationService: vi.fn(),
@@ -226,6 +231,26 @@ describe('InstanceAiModule.init', () => {
 		await expect(sources.register.mock.calls[0][0].isEnabled()).resolves.toBe(false);
 		expect(results.isInboxAvailable).toHaveBeenCalledOnce();
 	});
+
+	it.each([true, false])(
+		'registers self-healing without Assistant chat only when Agents loads (%s)',
+		async (loaded) => {
+			const { config, investigations } = setup();
+			config.workflowSuggestionsEnabled = true;
+			const modules = mockInstance(ModuleRegistry);
+			Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai', 'agents'] });
+			const metadata = mockInstance(ModuleMetadata);
+			if (loaded) metadata.get.mockReturnValue({ class: InstanceAiModule });
+			const systemAgents = mockInstance(SystemAgentRegistrationService);
+			const provider = mockInstance(SelfHealingAgentProvider);
+
+			await new InstanceAiModule().init();
+
+			if (loaded) expect(systemAgents.register).toHaveBeenCalledExactlyOnceWith(provider);
+			else expect(systemAgents.register).not.toHaveBeenCalled();
+			await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+		},
+	);
 
 	it.each(['worker', 'webhook'] as const)(
 		'keeps the Assistant runtime off %s processes',
@@ -431,7 +456,7 @@ describe('InstanceAiModule.init', () => {
 		expect(loadAssistantAgentEvalController).toHaveBeenCalledOnce();
 	});
 
-	it('starts reconciliation after the interrupted-run sweep finishes', async () => {
+	it('reconciles investigations independently of the Assistant sweep', async () => {
 		const { sweeper, investigations } = setup();
 		const sweep = createDeferredPromise();
 		sweeper.sweep.mockReturnValue(sweep.promise);
@@ -439,9 +464,8 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(sweeper.sweep).toHaveBeenCalledOnce());
 
-		expect(investigations.reconcile).not.toHaveBeenCalled();
-		sweep.resolve();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+		sweep.resolve();
 	});
 
 	it('reports a startup reconciliation failure', async () => {
@@ -452,11 +476,13 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 
 		await vi.waitFor(() =>
-			expect(logger.error).toHaveBeenCalledWith('Startup run reconciliation failed', { error }),
+			expect(logger.error).toHaveBeenCalledWith('Startup investigation reconciliation failed', {
+				error,
+			}),
 		);
 	});
 
-	it('reports a rejected sweep without starting reconciliation', async () => {
+	it('reports a rejected sweep and still reconciles investigations', async () => {
 		const { sweeper, investigations, logger } = setup();
 		const error = new Error('Interrupted-run sweep failed.');
 		sweeper.sweep.mockRejectedValue(error);
@@ -468,7 +494,7 @@ describe('InstanceAiModule.init', () => {
 				error,
 			}),
 		);
-		expect(investigations.reconcile).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
 	});
 
 	it('registers the LLM mock simulation backend only when the agents module starts', async () => {

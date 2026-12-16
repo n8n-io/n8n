@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 
 import type { AgentSessionDetail } from '@/modules/agents/agent-context.contracts';
+import { runAgentSideModelCalls } from '@/modules/agents/utils/agent-side-model-calls';
 
 import type { CheckerContext, CheckerModelResolver } from './checker-model-resolver';
 import {
@@ -93,7 +94,7 @@ export async function checkSessionGoal(
 				reasoning: captured.reply?.reason ?? '',
 			};
 		});
-		await judge.run({ input: '', output: '' });
+		await runAgentSideModelCalls(ctx, async () => await judge.run({ input: '', output: '' }));
 
 		const { reply, usage, latencyMs } = captured;
 		if (!reply) {

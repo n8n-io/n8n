@@ -228,6 +228,13 @@ export type AgentSkillModalData = {
 	onUseLatestVersion?: (id: string) => void;
 	onAttach?: (skill: AttachableSkill) => Promise<void>;
 	onRemove?: (id: string) => void;
+	/** The label of the remove action in the footer. Absent gives "Detach" or "Remove". */
+	removeLabel?: string;
+	/**
+	 * Adds "Open in Skills hub" to the header menu, for a place outside the hub. The hub has
+	 * the actions that this place does not show, such as a scope change.
+	 */
+	showOpenInHub?: boolean;
 	/**
 	 * Set when the picker adds skills to a custom MCP server and not to an agent. It sets the
 	 * text of the picker and the source in telemetry.
@@ -878,6 +885,15 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			});
 		}
 	}
+	if (props.data.showOpenInHub && props.data.skillId) {
+		items.push({
+			id: 'openInHub',
+			label: i18n.baseText('agents.builder.skills.menu.openInHub'),
+			icon: { type: 'icon', value: 'external-link' },
+			class: $style.menuItem,
+			testId: 'agent-skill-open-in-hub',
+		});
+	}
 	if (isEditing.value && (props.data.onDelete || showAttachToggle.value)) {
 		items.push({
 			id: 'delete',
@@ -902,6 +918,17 @@ const menuSwitchTestIds: Record<string, string> = {
 function onHeaderMenuSelect(action: string) {
 	if (action === 'openInGithub' && syncedFrom.value) {
 		window.open(syncedFrom.value.webUrl, '_blank', 'noopener,noreferrer');
+		return;
+	}
+	if (action === 'openInHub' && props.data.skillId) {
+		window.open(
+			router.resolve({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillId: props.data.skillId },
+			}).href,
+			'_blank',
+			'noopener',
+		);
 		return;
 	}
 	if (action === 'stopSyncing') {
@@ -965,10 +992,12 @@ const accessWarning = computed(() => {
 	const { target, destination, usage } = pendingMove.value;
 	return moveBlockedMessage(i18n, usage, target, destination, props.data.agentId);
 });
-const removeLabel = computed(() =>
-	props.data.skillRefsEnabled
-		? i18n.baseText('agents.builder.skills.detach')
-		: i18n.baseText('agents.builder.skills.remove'),
+const removeLabel = computed(
+	() =>
+		props.data.removeLabel ??
+		(props.data.skillRefsEnabled
+			? i18n.baseText('agents.builder.skills.detach')
+			: i18n.baseText('agents.builder.skills.remove')),
 );
 const footerHint = computed(() => {
 	const shownSkill = step.value === 'preview' ? previewSkill.value : skillAccess.value;

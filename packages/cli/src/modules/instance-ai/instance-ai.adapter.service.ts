@@ -644,6 +644,9 @@ export class InstanceAiAdapterService {
 			/** Per-user gate of the node version change list (via `resolveExperimentGates`).
 			 *  Falsy → the save result has no list. */
 			nodeVersionChangesEnabled?: boolean;
+			/** True when the chat shows the node version change list under the save step.
+			 *  Falsy → the save result has no note that tells the model not to repeat the list. */
+			nodeVersionChangesShownInChat?: boolean;
 			/** Keeps the temporary workflows of the thread. Absent → the temporary workflow table. */
 			temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 			/** True while the thread runs the onboarding flow. Gates the `leave-onboarding` tool. */
@@ -686,6 +689,7 @@ export class InstanceAiAdapterService {
 			conversationHistory,
 			folderExplorationEnabled,
 			nodeVersionChangesEnabled,
+			nodeVersionChangesShownInChat,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
@@ -732,6 +736,7 @@ export class InstanceAiAdapterService {
 			assertInThreadProject,
 			...(folderExplorationEnabled ? { folderExplorationEnabled: true } : {}),
 			...(nodeVersionChangesEnabled ? { nodeVersionChangesEnabled: true } : {}),
+			...(nodeVersionChangesShownInChat ? { nodeVersionChangesShownInChat: true } : {}),
 			...(onboardingThread ? { onboardingThread: true } : {}),
 			modelId,
 			...(utilityModelId ? { utilityModelId } : {}),

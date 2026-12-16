@@ -1,3 +1,4 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { RedisClientService, PubSubEventBus, Publisher, Subscriber } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, InstanceAiConfig } from '@n8n/config';
@@ -45,12 +46,28 @@ describe.skip('self-healing failure relay (real Redis)', () => {
 		bus = new PubSubEventBus();
 		subscriber = new Subscriber(logger, main, bus, redis, executionsConfig, globalConfig);
 
-		mainTrigger = new SelfHealingTriggerService(config, main, publisher, ownership, logger);
+		const modules = mock<ModuleRegistry>();
+		modules.isActive.mockReturnValue(true);
+		mainTrigger = new SelfHealingTriggerService(
+			config,
+			main,
+			publisher,
+			ownership,
+			logger,
+			modules,
+		);
 		Container.set(SelfHealingTriggerService, mainTrigger);
 		const registry = new PubSubRegistry(logger, main, Container.get(PubSubMetadata), bus);
 		registry.init();
 
-		workerTrigger = new SelfHealingTriggerService(config, worker, publisher, ownership, logger);
+		workerTrigger = new SelfHealingTriggerService(
+			config,
+			worker,
+			publisher,
+			ownership,
+			logger,
+			mock<ModuleRegistry>(),
+		);
 
 		await subscriber.subscribe(subscriber.getCommandChannel());
 	});

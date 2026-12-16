@@ -1106,6 +1106,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 				id: 'openai/gpt-4o-mini',
 				apiKey: 'low-key',
 				baseURL: 'https://low.example/v1',
+				modelUsageCredential: { id: 'low-cred' },
 			},
 			medium: {
 				id: 'google-vertex/gemini-3-flash-preview',
@@ -1114,10 +1115,12 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 				location: 'europe-west1',
 				clientEmail: 'agent@example.test',
 				privateKey: 'private-key',
+				modelUsageCredential: { id: 'vertex-cred' },
 			},
 			high: {
 				id: 'anthropic/claude-sonnet-5-5',
 				apiKey: 'high-key',
+				modelUsageCredential: { id: 'high-cred' },
 			},
 		});
 	});

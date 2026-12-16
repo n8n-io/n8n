@@ -1,14 +1,16 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 import {
+	copyUnknownKeys,
 	loadTopology,
 	parseTopology,
 	requiredServices,
 	saveTopology,
 } from '../src/config/env-yaml';
-import { EnvPaths } from '../src/config/paths';
+import { envPaths } from '../src/environment';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { RigError } from '../src/errors';
@@ -64,19 +66,90 @@ describe('parseTopology', () => {
 	});
 });
 
-describe('saveTopology', () => {
-	it.each([0, 2])('should write webhooks only when set, round-tripping %i', (webhooks) => {
-		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
-		try {
-			const file = join(dir, 'env.yaml');
-			const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, webhooks });
-			saveTopology(file, topology);
-			expect(readFileSync(file, 'utf8').includes('webhooks:')).toBe(webhooks > 0);
-			expect(loadTopology(file)).toEqual(topology);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+describe('loadTopology', () => {
+	const envYaml = (text: string) => {
+		const file = join(mkdtempSync(join(tmpdir(), 'rig-env-yaml-')), 'env.yaml');
+		writeFileSync(file, text);
+		return file;
+	};
+
+	it('should load a file with unknown keys, warn once, and keep the keys on save', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const file = envYaml('name: x\nqueue: true\nfuture: true\nservices:\n  future: true\n');
+
+		const topology = loadTopology(file);
+		loadTopology(file);
+
+		expect(topology.queue).toBe(true);
+		expect(topology).not.toHaveProperty('future');
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toContain('does not know: services.future, future');
+
+		saveTopology(file, { ...topology, workers: 2 });
+		const saved = parse(readFileSync(file, 'utf8'));
+		expect(saved).toMatchObject({ future: true, services: { future: true }, workers: 2 });
+		expect(saved).not.toHaveProperty('owner');
+		expect(saved).not.toHaveProperty('services.mode');
+		expect(saved).not.toHaveProperty('webhooks');
+		warn.mockRestore();
 	});
+
+	it('should write the unknown keys of the source file to a copy', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const source = envYaml('name: a\nfuture: true\n');
+		const target = join(mkdtempSync(join(tmpdir(), 'rig-env-yaml-')), 'env.yaml');
+
+		const topology = loadTopology(source);
+		copyUnknownKeys(source, target);
+		saveTopology(target, { ...topology, name: 'b' });
+
+		expect(parse(readFileSync(target, 'utf8'))).toMatchObject({ name: 'b', future: true });
+		warn.mockRestore();
+	});
+
+	it('should warn when a reload finds unknown keys that the first load did not', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const file = envYaml('name: x\n');
+		loadTopology(file);
+
+		writeFileSync(file, 'name: x\nfuture: true\n');
+		loadTopology(file);
+
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toContain('does not know: future');
+		warn.mockRestore();
+	});
+
+	it('should still reject an invalid value next to an unknown key', () => {
+		const file = envYaml('name: x\nmains: 0\nfuture: true\n');
+
+		expect(() => loadTopology(file)).toThrow('Invalid');
+	});
+});
+
+describe('saveTopology', () => {
+	it.each([
+		{ owner: false, webhooks: 0 },
+		{ owner: false, webhooks: 2 },
+		{ owner: true, webhooks: 0 },
+		{ owner: true, webhooks: 2 },
+	])(
+		'should omit only the defaults for owner=$owner and webhooks=$webhooks',
+		({ owner, webhooks }) => {
+			const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+			try {
+				const file = join(dir, 'env.yaml');
+				const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, owner, webhooks });
+				saveTopology(file, topology);
+				const saved = readFileSync(file, 'utf8');
+				expect(saved.includes('owner:')).toBe(owner);
+				expect(saved.includes('webhooks:')).toBe(webhooks > 0);
+				expect(loadTopology(file)).toEqual(topology);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
 });
 
 describe('components', () => {
@@ -161,7 +234,7 @@ describe('components', () => {
 		expect(() => validateTopology(topology)).not.toThrow();
 		const processes = processComponents(topology);
 		const byName = (name: string) => processes.find((p) => p.name === name)!;
-		const paths = new EnvPaths('/envs/mm');
+		const paths = envPaths('mm');
 		const env = (name: string) => resolveProcessEnv({ topology, paths }, byName(name)).env;
 
 		expect(env('main-1').N8N_ENGINE_CONTROL_PLANE_PORT).toBe('5684');
