@@ -258,7 +258,7 @@ export class StepReadyHandler {
 		if (run.kind === 'subExecution') {
 			const { subExecution } = run;
 			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
+				await this.handleAwaitedSubExecution(event, step, execution, subExecution);
 				return;
 			}
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
@@ -309,11 +309,14 @@ export class StepReadyHandler {
 		// Before the settled event, so an orchestrator in this process cannot
 		// announce the execution's end first.
 		// Outputs ride along so a consumer needs no read to render them.
-		lifecycleEventPublisher.publish(
-			run.kind === 'outputs'
-				? { type: 'step:completed', ...stepEventFields(step, node), outputs: run.outputs }
-				: { type: 'step:failed', ...stepEventFields(step, node), error: run.error },
-		);
+		// The orchestrator announces a failure, when it handles the settled event.
+		if (run.kind === 'outputs') {
+			lifecycleEventPublisher.publish({
+				type: 'step:completed',
+				...stepEventFields(step, node),
+				outputs: run.outputs,
+			});
+		}
 
 		await this.orchestrationQueue.publish({
 			type: 'step:settled',
@@ -331,7 +334,6 @@ export class StepReadyHandler {
 		event: StepReadyEvent,
 		step: StepRecord,
 		execution: ExecutionRecord,
-		node: GraphNode,
 		subExecution: SubExecutionDeclaration,
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
@@ -353,14 +355,7 @@ export class StepReadyHandler {
 		const error = toStepError(started.error);
 		const failed = await this.stepStore.failWaitingStep(step.id, error);
 		if (!failed) return;
-		await announceStepFailed(
-			this.lifecycleEventPublisherFactory,
-			this.orchestrationQueue,
-			execution,
-			step,
-			node,
-			error,
-		);
+		await announceStepFailed(this.orchestrationQueue, execution, step);
 	}
 
 	/** Starts a detached sub-execution. */
