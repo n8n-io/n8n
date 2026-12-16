@@ -58,6 +58,8 @@ const props = defineProps<{
 	 * It lets the rows update in place, as when a credential's own model list arrives.
 	 */
 	resetKey?: string;
+	/** Narrower number columns that stand closer, with shorter bars, for a list with little room. */
+	compact?: boolean;
 }>();
 
 const emit = defineEmits<{ select: [key: string] }>();
@@ -171,7 +173,7 @@ function onSelect(key: string | undefined) {
 <template>
 	<div
 		ref="list"
-		:class="$style.list"
+		:class="[$style.list, { [$style.compact]: props.compact }]"
 		:style="{ '--model-picker--feature-count': FEATURES.length }"
 	>
 		<div :class="[$style.grid, $style.header]">
@@ -544,6 +546,15 @@ function onSelect(key: string | undefined) {
 
 .metricValue {
 	font-variant-numeric: tabular-nums;
+}
+
+/* The picker asks for it while its provider column is wide. The number columns are narrower and stand closer. */
+.compact {
+	--model-picker--metric-width: var(--spacing--2xl);
+
+	.grid {
+		gap: var(--spacing--sm);
+	}
 }
 
 /* A narrow dialog keeps the numbers and the tick, and drops the bars and the features. */

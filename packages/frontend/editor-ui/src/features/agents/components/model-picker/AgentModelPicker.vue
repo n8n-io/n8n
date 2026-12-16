@@ -36,7 +36,6 @@ import {
 	watch,
 } from 'vue';
 import { createReusableTemplate } from '@vueuse/core';
-import { I18nT } from 'vue-i18n';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
@@ -159,13 +158,28 @@ const credentialForm =
 const open = ref(false);
 const step = ref<'list' | 'credential'>('list');
 const filters = reactive<ModelPickerFilters>({ search: '', features: [], cost: 'any' });
-// ponytail: the hidden providers live in the picker, so a reload shows them all again.
-// Persist them per user if people ask for it.
-const hiddenProviders = ref<AgentModelProvider[]>([]);
+/** The provider chosen in the provider column. With none, the list shows every provider's models. */
+const providerFilter = ref<AgentModelProvider | null>(null);
 
-/** The models of the providers that the user did not hide. */
+/** The provider column is a rail of icons until its toggle widens it, like the app's sidebar. */
+const providersExpanded = ref(false);
+
+/** The models of the chosen provider, or of every provider. */
 const visibleModels = computed(() =>
-	props.models.filter((model) => !hiddenProviders.value.includes(model.provider)),
+	providerFilter.value
+		? props.models.filter((model) => model.provider === providerFilter.value)
+		: props.models,
+);
+
+/** The search names the provider it searches, so a list narrowed to one provider says so on the rail too. */
+const searchPlaceholder = computed(() =>
+	providerFilter.value
+		? i18n.baseText('agents.modelPicker.search.placeholderProvider', {
+				interpolate: {
+					provider: AGENT_MODEL_PROVIDER_DEFINITIONS[providerFilter.value].displayName,
+				},
+			})
+		: i18n.baseText('agents.modelPicker.search.placeholder'),
 );
 
 const selectedKey = computed(() =>
@@ -326,7 +340,7 @@ const listResetKey = computed(() =>
 		filters.search,
 		filters.features,
 		filters.cost,
-		hiddenProviders.value,
+		providerFilter.value,
 		props.providers.map(({ provider }) => provider),
 	]),
 );
@@ -773,7 +787,7 @@ defineExpose({ open: openPicker });
 						ref="searchInput"
 						v-model="filters.search"
 						:class="$style.search"
-						:placeholder="i18n.baseText('agents.modelPicker.search.placeholder')"
+						:placeholder="searchPlaceholder"
 						clearable
 						data-agent-modal-autofocus
 						data-testid="agent-model-picker-search"
@@ -837,85 +851,74 @@ defineExpose({ open: openPicker });
 							/>
 						</template>
 					</N8nDropdownMenu>
-					<ModelPickerProviders
-						v-model="hiddenProviders"
-						:providers="props.providers"
-						:gateway-balance="props.gatewayBalance"
-						:can-create-credential="props.canCreateCredential"
-						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
-						@create-credential="startCredential(undefined, 'list')"
-					/>
 				</div>
 
-				<div :class="[$style.step, $style.listStep]">
-					<N8nScrollArea v-if="allRows.length > 0" edge-fade="bottom" :class="$style.scroll">
-						<ModelPickerList
-							:rows="allRows"
-							:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
-							:selected-key="selectedKey"
-							:maxima="maxima"
-							:page-size="100"
-							:reset-key="listResetKey"
-							@select="selectModel"
+				<div :class="$style.columns">
+					<!-- The connected providers, always beside the list: a rail of icons, or a column with their names. -->
+					<div
+						v-if="props.providers.length > 0"
+						:class="[$style.sidebar, { [$style.sidebarRail]: !providersExpanded }]"
+					>
+						<ModelPickerProviders
+							v-model:provider="providerFilter"
+							v-model:expanded="providersExpanded"
+							:providers="props.providers"
+							:gateway-balance="props.gatewayBalance"
+							:can-create-credential="props.canCreateCredential"
+							@select-credential="(provider, id) => emit('selectCredential', provider, id)"
+							@create-credential="(provider) => startCredential(provider, 'list')"
 						/>
-					</N8nScrollArea>
-					<N8nEmptyState
-						v-else-if="visibleModels.length > 0"
-						:icon="{ type: 'icon', value: 'search' }"
-						:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
-						:description="i18n.baseText('agents.modelPicker.noMatch.description')"
-						:button-text="i18n.baseText('agents.modelPicker.noMatch.clear')"
-						button-variant="outline"
-						:class="$style.emptyState"
-						data-testid="agent-model-picker-no-match"
-						@click:button="clearFilters"
-					/>
-					<N8nEmptyState
-						v-else-if="props.models.length > 0"
-						:icon="{ type: 'icon', value: 'funnel' }"
-						:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
-						:description="i18n.baseText('agents.modelPicker.hidden.description')"
-						:class="$style.emptyState"
-						data-testid="agent-model-picker-all-hidden"
-					/>
-					<N8nEmptyState
-						v-else-if="!props.isLoading"
-						:icon="{ type: 'icon', value: 'key-round' }"
-						:heading="i18n.baseText('agents.modelPicker.empty.heading')"
-						:description="i18n.baseText('agents.modelPicker.empty.description')"
-						:button-text="
-							props.canCreateCredential
-								? i18n.baseText('agents.modelSelector.configureCredentials')
-								: undefined
-						"
-						button-icon="plus"
-						:class="$style.emptyState"
-						data-testid="agent-model-picker-empty"
-						@click:button="startCredential(undefined, 'list', props.providers.length === 0)"
-					/>
-				</div>
+					</div>
 
-				<!-- Always in view under the list: more models come from connecting another provider. -->
-				<N8nText
-					v-if="props.providers.length > 0 && props.canCreateCredential"
-					tag="p"
-					size="small"
-					color="text-light"
-					:class="$style.moreHint"
-					data-testid="agent-model-picker-more-hint"
-				>
-					<I18nT keypath="agents.modelPicker.moreHint.text" scope="global">
-						<template #action>
-							<button
-								type="button"
-								:class="$style.moreHintAction"
-								@click="startCredential(undefined, 'list')"
-							>
-								{{ i18n.baseText('agents.modelPicker.moreHint.action') }}
-							</button>
-						</template>
-					</I18nT>
-				</N8nText>
+					<div :class="[$style.step, $style.listStep]">
+						<N8nScrollArea v-if="allRows.length > 0" edge-fade="bottom" :class="$style.scroll">
+							<ModelPickerList
+								:rows="allRows"
+								:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
+								:selected-key="selectedKey"
+								:maxima="maxima"
+								:page-size="100"
+								:reset-key="listResetKey"
+								:compact="providersExpanded"
+								@select="selectModel"
+							/>
+						</N8nScrollArea>
+						<N8nEmptyState
+							v-else-if="visibleModels.length > 0"
+							:icon="{ type: 'icon', value: 'search' }"
+							:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
+							:description="i18n.baseText('agents.modelPicker.noMatch.description')"
+							:button-text="i18n.baseText('agents.modelPicker.noMatch.clear')"
+							button-variant="outline"
+							:class="$style.emptyState"
+							data-testid="agent-model-picker-no-match"
+							@click:button="clearFilters"
+						/>
+						<N8nEmptyState
+							v-else-if="props.models.length > 0"
+							:icon="{ type: 'icon', value: 'funnel' }"
+							:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
+							:description="i18n.baseText('agents.modelPicker.hidden.description')"
+							:class="$style.emptyState"
+							data-testid="agent-model-picker-all-hidden"
+						/>
+						<N8nEmptyState
+							v-else-if="!props.isLoading"
+							:icon="{ type: 'icon', value: 'key-round' }"
+							:heading="i18n.baseText('agents.modelPicker.empty.heading')"
+							:description="i18n.baseText('agents.modelPicker.empty.description')"
+							:button-text="
+								props.canCreateCredential
+									? i18n.baseText('agents.modelSelector.configureCredentials')
+									: undefined
+							"
+							button-icon="plus"
+							:class="$style.emptyState"
+							data-testid="agent-model-picker-empty"
+							@click:button="startCredential(undefined, 'list', props.providers.length === 0)"
+						/>
+					</div>
+				</div>
 			</div>
 
 			<template v-if="step === 'credential' && credentialProvider" #footerActions>
@@ -1088,32 +1091,34 @@ $form-fade-clearance: var(--spacing--xl);
 	height: min(60dvh, calc(var(--height--5xl) * 5));
 }
 
-/* The model list takes the room above the hint. */
-.listStep {
+/* The provider column and the model list share the room under the toolbar. */
+.columns {
+	display: flex;
 	flex: 1;
+	gap: var(--spacing--xs);
 	min-height: 0;
 }
 
-/* In line with the text of the rows above it. */
-.moreHint {
+/* A rail of icons, or wide enough for the provider names when the toggle opens it. */
+.sidebar {
+	display: flex;
 	flex: none;
-	margin: 0;
-	padding: var(--spacing--2xs) var(--spacing--xs) 0;
+	flex-direction: column;
+	width: calc(var(--spacing--xl) * 5.25);
+	min-height: 0;
+	padding-right: var(--spacing--xs);
+	border-right: var(--border);
 }
 
-/* An action inside the sentence. It reads as a link and works as a button. */
-.moreHintAction {
-	padding: 0;
-	border: none;
-	background: none;
-	color: var(--text-color);
-	font: inherit;
-	text-decoration: underline;
-	cursor: pointer;
+.sidebarRail {
+	width: calc(var(--spacing--xl) + var(--spacing--xs));
+}
 
-	&:focus-visible {
-		@include focus.focus-ring;
-	}
+/* The model list takes the room beside the provider column. */
+.listStep {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
 }
 
 .credentialStep {

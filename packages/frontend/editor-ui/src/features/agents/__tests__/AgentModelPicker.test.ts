@@ -377,7 +377,7 @@ describe('AgentModelPicker', () => {
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
 		expect(within(dialog).getByTestId('agent-model-picker-empty')).toBeInTheDocument();
-		expect(within(dialog).queryByTestId('agent-model-picker-more-hint')).toBeNull();
+		expect(within(dialog).queryByTestId('agent-model-picker-providers')).toBeNull();
 	});
 
 	it('should emit the credential chosen on the trigger, and show the Gateway credits balance', async () => {
@@ -442,7 +442,7 @@ describe('AgentModelPicker', () => {
 		expect(within(menu).getByRole('menuitem', { name: /Gateway credits/ })).toBeInTheDocument();
 	});
 
-	it('should hide the models of a provider that the user turns off', async () => {
+	it('should show only the models of the provider chosen in the provider column', async () => {
 		const user = userEvent.setup();
 		renderComponent({
 			props: {
@@ -456,25 +456,27 @@ describe('AgentModelPicker', () => {
 		const dialog = await screen.findByRole('dialog');
 		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(4);
 
-		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		const anthropic = await screen.findByRole('menuitem', { name: /^Anthropic/ });
-		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
-
+		await user.click(within(dialog).getByTestId('agent-model-picker-provider-openai'));
 		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(3);
-		// The selected model of a hidden provider leaves the list too.
+		// The selected model of another provider leaves the list too.
 		expect(within(dialog).queryByRole('option', { name: /Sonnet/ })).toBeNull();
-		expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent('1');
+		expect(within(dialog).getByTestId('agent-model-picker-search')).toHaveAttribute(
+			'placeholder',
+			'Search OpenAI models…',
+		);
+
+		// A second click on the chosen provider shows every provider again.
+		await user.click(within(dialog).getByTestId('agent-model-picker-provider-openai'));
+		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(4);
 	});
 
-	it('should show the all-hidden state, not the no-match state, when every provider is hidden', async () => {
+	it('should show the no-models state, not the no-match state, for a provider without models', async () => {
 		const user = userEvent.setup();
 		renderComponent({ props: { models, selected: null, providers } });
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
-		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
+		await user.click(within(dialog).getByTestId('agent-model-picker-provider-anthropic'));
 
 		expect(within(dialog).getByTestId('agent-model-picker-all-hidden')).toBeVisible();
 		expect(within(dialog).queryByTestId('agent-model-picker-no-match')).toBeNull();
@@ -500,24 +502,7 @@ describe('AgentModelPicker', () => {
 		expect(gateway.querySelector('[class*="tickSpace"]')).not.toBeNull();
 	});
 
-	it('should show a hidden provider again from its label', async () => {
-		const user = userEvent.setup();
-		renderComponent({ props: { models, selected: null, providers } });
-
-		await user.click(screen.getByTestId('agent-model-picker-trigger'));
-		const dialog = await screen.findByRole('dialog');
-		const button = within(dialog).getByTestId('agent-model-picker-providers');
-		await user.click(button);
-		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
-		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
-		expect(button).toHaveTextContent('1');
-
-		// The label takes the click too, and the menu stays open for it.
-		await user.click(within(openai).getByText('OpenAI'));
-		expect(button).toHaveTextContent('2');
-	});
-
-	it('should show the Gateway credits balance in the sub-menu of a provider', async () => {
+	it('should show the Gateway credits balance in the credentials of a provider', async () => {
 		const user = userEvent.setup();
 		renderComponent({
 			props: {
@@ -530,9 +515,12 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
-		await user.keyboard('{ArrowRight}');
+		// The rail shows icons only. Its toggle widens it to show names and credentials.
+		expect(within(dialog).queryByText('Gateway credits')).toBeNull();
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers-toggle'));
+		const openai = within(dialog).getByTestId('agent-model-picker-provider-openai');
+		expect(openai).toHaveTextContent('Gateway credits');
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-credentials'));
 
 		const gateway = await screen.findByRole('menuitem', { name: /^Gateway credits/ });
 		expect(gateway).toHaveTextContent('$0.40 left');
@@ -556,20 +544,20 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByRole('option', { name: /bare/ })).toBeInTheDocument();
 	});
 
-	it('should emit the credential chosen in the sub-menu of a provider', async () => {
+	it('should emit the credential chosen in the credentials of a provider, and keep the list', async () => {
 		const user = userEvent.setup();
 		const { emitted } = renderComponent({ props: { models, selected: null, providers } });
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
-		// The keyboard opens the sub-menu on its first credential, Gateway credits.
-		await user.keyboard('{ArrowRight}');
-		await screen.findByRole('menuitem', { name: 'OpenAI account' });
-		await user.keyboard('{ArrowDown}{Enter}');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers-toggle'));
+		const openai = within(dialog).getByTestId('agent-model-picker-provider-openai');
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-credentials'));
+		await user.click(await screen.findByRole('menuitem', { name: 'OpenAI account' }));
 
 		expect(emitted('selectCredential')).toEqual([['openai', 'openai-1']]);
+		// The chevron opens the credentials only. It does not choose the provider.
+		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(3);
 	});
 
 	it('should open on the provider list when nothing is connected, and show the models after connecting', async () => {
@@ -695,13 +683,11 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		await screen.findByRole('menuitem', { name: /^OpenAI/ });
-		expect(screen.queryByRole('menuitem', { name: /Add provider/ })).toBeNull();
-		expect(within(dialog).queryByTestId('agent-model-picker-more-hint')).toBeNull();
+		expect(within(dialog).getByTestId('agent-model-picker-providers')).toBeInTheDocument();
+		expect(within(dialog).queryByTestId('agent-model-picker-connect-provider')).toBeNull();
 	});
 
-	it('should connect another provider from the hint under the list, with a preview of its models', async () => {
+	it('should connect another provider from the provider column, with a preview of its models', async () => {
 		const user = userEvent.setup();
 		renderComponent({
 			props: {
@@ -723,7 +709,7 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByRole('button', { name: 'connect another provider' }));
+		await user.click(within(dialog).getByTestId('agent-model-picker-connect-provider'));
 
 		// Each provider names its newest models before the user connects it.
 		const anthropic = within(dialog).getByTestId(
@@ -753,7 +739,7 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByRole('button', { name: 'connect another provider' }));
+		await user.click(within(dialog).getByTestId('agent-model-picker-connect-provider'));
 		await user.click(
 			within(dialog).getByTestId('agent-model-picker-credential-provider-anthropic'),
 		);
@@ -802,7 +788,7 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByRole('button', { name: 'connect another provider' }));
+		await user.click(within(dialog).getByTestId('agent-model-picker-connect-provider'));
 		await user.click(
 			within(dialog).getByTestId('agent-model-picker-credential-provider-anthropic'),
 		);
