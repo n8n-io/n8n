@@ -307,6 +307,20 @@ const credentialAriaLabel = computed(() =>
 	[credentialText.value, modelWarning.value].filter(Boolean).join('. '),
 );
 
+/**
+ * The list starts again at the top when the user changes what it shows, or connects a
+ * provider. A credential's own model list that arrives later updates the rows in place.
+ */
+const listResetKey = computed(() =>
+	JSON.stringify([
+		filters.search,
+		filters.features,
+		filters.cost,
+		hiddenProviders.value,
+		props.providers.map(({ provider }) => provider),
+	]),
+);
+
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
 	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
 		id: feature,
@@ -659,6 +673,7 @@ defineExpose({ open: openPicker });
 					:provider="credentialProvider"
 					:models="props.catalog"
 					:maxima="catalogMaxima"
+					:loading="props.isLoading"
 				/>
 				<ModelPickerCredentialForm
 					v-if="credentialProvider"
@@ -767,6 +782,11 @@ defineExpose({ open: openPicker });
 								aria-hidden="true"
 							/>
 						</template>
+						<!--
+							The box shows the state. A tick as well would widen the menu when a row is checked.
+							An empty slot would bring the menu's own tick back, so the slot has an empty element.
+						-->
+						<template #item-trailing><span aria-hidden="true" /></template>
 					</N8nDropdownMenu>
 
 					<N8nDropdownMenu
@@ -785,6 +805,16 @@ defineExpose({ open: openPicker });
 								}}
 								<N8nIcon icon="chevron-down" size="small" />
 							</N8nButton>
+						</template>
+						<!-- Room for the tick on unticked rows, so the menu keeps its width when the tick moves. -->
+						<template #item-trailing="{ item, ui }">
+							<N8nIcon
+								v-if="!item.checked"
+								icon="check"
+								size="large"
+								:class="[ui.class, $style.tickSpace]"
+								aria-hidden="true"
+							/>
 						</template>
 					</N8nDropdownMenu>
 					<ModelPickerProviders
@@ -805,6 +835,7 @@ defineExpose({ open: openPicker });
 							:selected-key="selectedKey"
 							:maxima="maxima"
 							:page-size="100"
+							:reset-key="listResetKey"
 							@select="selectModel"
 						/>
 					</N8nScrollArea>
@@ -1136,6 +1167,11 @@ $form-fade-clearance: var(--spacing--xl);
 
 	flex: 1;
 	min-height: 0;
+
+	/* The scrollbar starts below the list's sticky header, so its thumb does not cover the header. */
+	> [data-orientation='vertical'] {
+		margin-top: var(--height--md);
+	}
 }
 
 .passive {

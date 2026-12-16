@@ -8174,6 +8174,8 @@
 	"agents.modelPicker.preview.heading": "Typically includes",
 	"agents.modelPicker.preview.caption": "Confirmed after connecting your credential",
 	"agents.modelPicker.preview.captionNone": "n8n has no preview for this provider. Its models are listed once you connect.",
+	"agents.modelPicker.preview.captionLoading": "Loading the models of this provider…",
+	"agents.modelPicker.preview.captionFailed": "n8n could not load the models of this provider. They are listed once you connect.",
 	"agents.modelPicker.preview.listLabel": "Models from {provider}",
 	"agents.modelPicker.hidden.heading": "All providers are hidden",
 	"agents.modelPicker.hidden.description": "Turn on a provider in the Providers menu to see its models.",

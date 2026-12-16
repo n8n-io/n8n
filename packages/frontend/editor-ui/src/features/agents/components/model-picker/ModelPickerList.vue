@@ -53,6 +53,11 @@ const props = defineProps<{
 	readonly?: boolean;
 	/** Header of the model column, when it is not just "Model". */
 	modelLabel?: string;
+	/**
+	 * A change of this value starts the list again at the top. Without it, any new rows do.
+	 * It lets the rows update in place, as when a credential's own model list arrives.
+	 */
+	resetKey?: string;
 }>();
 
 const emit = defineEmits<{ select: [key: string] }>();
@@ -122,12 +127,12 @@ const limit = ref(props.pageSize ?? Infinity);
 const list = useTemplateRef<HTMLElement>('list');
 
 /**
- * New rows, or a new order, start again at the first row: one page of rows, at the top
+ * New rows (or a new `resetKey`), or a new order, start again at the first row: one page of rows, at the top
  * of whatever scrolls the list. The scroll waits for the page to finish updating. A list
  * that was hidden while its rows changed, as when a provider is connected, cannot scroll
  * until it shows, and `v-show` only shows it at the end of the update.
  */
-watch([() => props.rows, sort], async () => {
+watch([() => props.resetKey ?? props.rows, sort], async () => {
 	limit.value = props.pageSize ?? Infinity;
 	await nextTick();
 	for (let parent = list.value?.parentElement; parent; parent = parent.parentElement) {
@@ -358,6 +363,9 @@ function onSelect(key: string | undefined) {
 	position: sticky;
 	top: 0;
 	z-index: 1;
+	/* A fixed height: the scroll areas around the list start their scrollbar below it. */
+	box-sizing: border-box;
+	height: var(--height--md);
 	padding: var(--spacing--2xs) var(--spacing--xs);
 	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
 	background-color: light-dark(var(--background--surface), var(--background--subtle));

@@ -33,12 +33,22 @@ const props = defineProps<{
 	models: ModelPickerModel[];
 	/** Largest value of each metric in the catalogue. The bars scale against it, as in the picker. */
 	maxima: ModelPickerMaxima;
+	/** The catalogue still loads. */
+	loading?: boolean;
 }>();
 
 const i18n = useI18n();
 
 const preview = computed(() => getProviderPreview(props.models, props.provider));
 const rows = computed(() => preview.value.all.map((model) => ({ model })));
+
+/** An empty catalogue means that it did not load, not that the provider has no models. */
+const captionKey = computed(() => {
+	if (rows.value.length > 0) return 'agents.modelPicker.preview.caption';
+	if (props.loading) return 'agents.modelPicker.preview.captionLoading';
+	if (props.models.length === 0) return 'agents.modelPicker.preview.captionFailed';
+	return 'agents.modelPicker.preview.captionNone';
+});
 
 const listLabel = computed(() =>
 	i18n.baseText('agents.modelPicker.preview.listLabel', {
@@ -69,13 +79,7 @@ const listLabel = computed(() =>
 			</N8nScrollArea>
 		</div>
 		<N8nText size="small" color="text-light" :class="$style.caption">
-			{{
-				i18n.baseText(
-					rows.length > 0
-						? 'agents.modelPicker.preview.caption'
-						: 'agents.modelPicker.preview.captionNone',
-				)
-			}}
+			{{ i18n.baseText(captionKey) }}
 		</N8nText>
 	</section>
 </template>
@@ -104,6 +108,11 @@ const listLabel = computed(() =>
 /* The rows fade out while the list scrolls on, over the same length as the picker's other lists. */
 .scroller {
 	--scroll-area--fade-size: calc(var(--spacing--xl) * 3);
+
+	/* The scrollbar starts below the list's sticky header, as in the picker. */
+	> [data-orientation='vertical'] {
+		margin-top: var(--height--md);
+	}
 }
 
 .caption {

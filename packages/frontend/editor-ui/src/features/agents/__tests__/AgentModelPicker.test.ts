@@ -747,6 +747,46 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByTestId('credential-form')).toHaveTextContent(form.textContent ?? '');
 	});
 
+	it('should show a checked feature by its box alone, so the menu keeps its width', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-features'));
+		const reasoning = await screen.findByRole('menuitemcheckbox', { name: /Reasoning/ });
+		await user.click(reasoning);
+
+		expect(reasoning).toHaveAttribute('aria-checked', 'true');
+		expect(reasoning.querySelector('[data-test-id="dropdown-menu-item-check"]')).toBeNull();
+	});
+
+	it('should say when the preview is still loading or could not load', async () => {
+		const user = userEvent.setup();
+		const { rerender } = renderComponent({
+			props: {
+				models,
+				catalog: [],
+				selected: null,
+				providers,
+				canCreateCredential: true,
+				isLoading: true,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByRole('button', { name: 'connect another provider' }));
+		await user.click(
+			within(dialog).getByTestId('agent-model-picker-credential-provider-anthropic'),
+		);
+		const preview = within(dialog).getByTestId('agent-model-picker-provider-preview');
+		expect(preview).toHaveTextContent('Loading the models of this provider');
+
+		await rerender({ isLoading: false });
+		expect(preview).toHaveTextContent('n8n could not load the models of this provider');
+	});
+
 	it('should open on the model list while the providers still load', async () => {
 		const user = userEvent.setup();
 		renderComponent({
@@ -819,6 +859,34 @@ describe('ModelPickerList', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		observed.length = 0;
+	});
+
+	it('should keep the scroll position when new rows arrive, and go to the top when the reset key changes', async () => {
+		vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+		const renderList = createComponentRenderer(ModelPickerList, {
+			pinia: createTestingPinia(),
+			global: { stubs: { ModelSelectorTriggerIcon: true } },
+		});
+		const props = {
+			rows: [{ model: model({ id: 'm1' }) }],
+			label: 'All',
+			maxima: { context: 1, input: 1, output: 1 },
+			resetKey: 'filters-a',
+		};
+		const { container, rerender } = renderList({ props });
+		container.style.overflowY = 'auto';
+		container.scrollTop = 120;
+
+		// A credential's own model list arrives. The user stays where they were.
+		await rerender({
+			...props,
+			rows: [{ model: model({ id: 'm1' }) }, { model: model({ id: 'm2' }) }],
+		});
+		await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2));
+		expect(container.scrollTop).toBe(120);
+
+		await rerender({ ...props, resetKey: 'filters-b' });
+		await waitFor(() => expect(container.scrollTop).toBe(0));
 	});
 
 	it('should observe a new sentinel after each page, so a sentinel still in view loads the next page', async () => {
