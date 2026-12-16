@@ -331,9 +331,7 @@ const hasOnlyFiltersExplainedByCallout = computed(
 	() => activeFilters.value.length > 0 && activeFiltersAreAllIn(props.filtersExplainedByCallout),
 );
 
-const hasAppliedFilters = (): boolean => {
-	return !!filterKeys.value.find(isFilterApplied);
-};
+const hasAppliedFilters = (): boolean => activeFilters.value.length > 0;
 
 const setRowsPerPage = async (numberOfRowsPerPage: number) => {
 	rowsPerPage.value = numberOfRowsPerPage;

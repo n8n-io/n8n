@@ -9,7 +9,7 @@ import {
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { staticRolesWithScope } from '@n8n/permissions';
 import type { IUserResponse, Project } from '@n8n/rest-api-client';
 import { useRolesStore } from '@n8n/stores/roles.store';
@@ -70,19 +70,15 @@ const variant = computed(() => {
 	return typeNames.value.length > 1 ? 'several' : kind;
 });
 
-const mailSubjectKey = computed(() => {
-	switch (variant.value) {
-		case 'general':
-			return 'typeAvailabilityPolicies.contactAdmin.general.mailSubject';
-		case 'several':
-			return 'typeAvailabilityPolicies.contactAdmin.several.mailSubject';
-		default:
-			return RESTRICTED_TYPE_COPY[variant.value].mailSubject;
-	}
-});
+const MAIL_SUBJECT: Record<RestrictedTypeKind | 'several' | 'general', BaseTextKey> = {
+	general: 'typeAvailabilityPolicies.contactAdmin.general.mailSubject',
+	several: 'typeAvailabilityPolicies.contactAdmin.several.mailSubject',
+	node: RESTRICTED_TYPE_COPY.node.mailSubject,
+	credential: RESTRICTED_TYPE_COPY.credential.mailSubject,
+};
 
 const mailSubject = computed(() =>
-	i18n.baseText(mailSubjectKey.value, { interpolate: { nodeType: typeLabel.value } }),
+	i18n.baseText(MAIL_SUBJECT[variant.value], { interpolate: { nodeType: typeLabel.value } }),
 );
 
 type Admin = Pick<IUserResponse, 'id' | 'firstName' | 'lastName'> & { email: string };

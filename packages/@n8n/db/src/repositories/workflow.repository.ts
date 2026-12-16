@@ -1521,10 +1521,13 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 	): Promise<number> {
-		await this.expandParentFolderToSubtree(options, { onSearch: false });
+		// The folder expansion changes the filter in place. A copy keeps the caller's filter as it is,
+		// because the caller can run the list query with that filter at the same time.
+		const countOptions = { ...options, filter: { ...options.filter } };
+		await this.expandParentFolderToSubtree(countOptions, { onSearch: false });
 		// Only the id is selected, so the query joins no folder, tag or owner that the count does not use.
 		return await this.getManyQueryWithSharingSubquery(user, sharingOptions, {
-			...options,
+			...countOptions,
 			select: { id: true },
 		}).getCount();
 	}

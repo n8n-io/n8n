@@ -153,6 +153,10 @@ type ExecutionBlockedSelection = {
 	queries: ExecutionBlockedWorkflowIds;
 };
 
+/** The selected causes that can match a workflow. */
+const matchableCauses = ({ causes, queries }: ExecutionBlockedSelection) =>
+	causes.filter((cause) => queries.byCause[cause]);
+
 /**
  * The counts of each cause when one cause or no cause can match: that cause has the count of
  * the list, and each cause without a query has 0.
@@ -412,14 +416,18 @@ export class WorkflowService {
 
 			workflows = workflowsAndFolders.filter((wf) => wf.resource === 'workflow');
 		} else {
+			// With one matchable cause or none, the count of the list gives each count.
+			const countEachCause =
+				executionBlocked !== undefined && matchableCauses(executionBlocked).length > 1;
 			const [list, counts] = await Promise.all([
 				this.workflowRepository.getManyAndCountWithSharingSubquery(
 					user,
 					sharingOptions,
 					listOptions,
 				),
-				executionBlocked &&
-					this.countEachExecutionBlockCause(user, sharingOptions, listOptions, executionBlocked),
+				countEachCause
+					? this.countEachExecutionBlockCause(user, sharingOptions, listOptions, executionBlocked)
+					: undefined,
 			]);
 			({ workflows, count } = list);
 			if (executionBlocked) {
@@ -532,26 +540,20 @@ export class WorkflowService {
 	/**
 	 * Counts the listed workflows that each selected cause matches, with all the other filters of
 	 * the list. The callout of the list then names only the causes that the list contains.
-	 * Returns `undefined` when one cause or no cause can match, because the count of the list then
-	 * gives each count (`countsFromListCount`).
 	 */
 	private async countEachExecutionBlockCause(
 		user: User,
 		sharingOptions: WorkflowSharingOptions,
 		options: ListQuery.Options | undefined,
 		{ causes, queries }: ExecutionBlockedSelection,
-	): Promise<WorkflowExecutionBlockCounts | undefined> {
-		if (causes.filter((cause) => queries.byCause[cause]).length <= 1) return undefined;
-
+	): Promise<WorkflowExecutionBlockCounts> {
 		const counts = await Promise.all(
 			causes.map(async (cause) => {
-				const workflowIdsIn = queries.byCause[cause] ?? null;
-				if (workflowIdsIn === null) return 0;
+				const workflowIdsIn = queries.byCause[cause];
+				if (!workflowIdsIn) return 0;
 
-				// Each count gets its own filter, because the count expands the folder filter in place.
 				return await this.workflowRepository.countWithSharingSubquery(user, sharingOptions, {
 					...options,
-					filter: { ...options?.filter },
 					workflowIdsIn,
 				});
 			}),

@@ -473,22 +473,6 @@ describe('WorkflowService', () => {
 				);
 			});
 
-			test('gives the count of the list to the only selected cause', async () => {
-				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
-					anyCause: nodeQuery,
-					byCause: { restrictedNode: nodeQuery },
-				});
-				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
-					workflows: [],
-					count: 2,
-				});
-
-				const result = await workflowService.getMany(mock<User>(), restrictedNodeFilter);
-
-				expect(result.executionBlockedCounts).toEqual({ restrictedNode: 2 });
-				expect(workflowRepositoryMock.countWithSharingSubquery).not.toHaveBeenCalled();
-			});
-
 			test('gives the count of the list to the only selected cause that can match', async () => {
 				const filter = {
 					filter: { executionBlockedBy: ['restrictedNode', 'missingCredential'] },
