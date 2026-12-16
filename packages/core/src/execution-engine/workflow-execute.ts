@@ -82,6 +82,7 @@ import type { ExecutionLifecycleHooks } from './execution-lifecycle-hooks';
 import {
 	buildGatewayCreditsFallbackHint,
 	getGatewayCreditsFallbackCandidates,
+	isGatewayCreditsFallbackHint,
 	isCredentialFailure,
 	selectFailedCandidates,
 	switchToGatewayCredits,
@@ -1913,6 +1914,22 @@ export class WorkflowExecute {
 		return Object.hasOwn(runData, nodeName) ? runData[nodeName].length : 0;
 	}
 
+	/** Adds the backup hint and metadata to the run of the node. */
+	private markGatewayCreditsUsed(
+		executionData: IExecuteData,
+		taskStartedData: ITaskStartedData,
+		switchedNodes: INode[],
+	): void {
+		executionData.metadata = {
+			...executionData.metadata,
+			gatewayCreditsFallback: { nodes: switchedNodes.map((node) => node.name) },
+		};
+		taskStartedData.hints = [
+			...(taskStartedData.hints ?? []).filter((hint) => !isGatewayCreditsFallbackHint(hint)),
+			buildGatewayCreditsFallbackHint(executionData.node, switchedNodes),
+		];
+	}
+
 	/**
 	 * Runs the node. When the node, or a sub-node of it, has the Gateway credits backup
 	 * turned on for its credential and the run fails with a credential error, it runs
@@ -1947,14 +1964,21 @@ export class WorkflowExecute {
 		);
 		const restoreSwitchedBefore = switchToGatewayCredits(workflow, switchedBefore);
 		try {
-			return await run();
+			const result = await run();
+			// A node that switched in an earlier run (for example before an Agent called its
+			// tools) also used Gateway credits in this run, so this run also gets the hint.
+			if (switchedBefore.length > 0) {
+				this.markGatewayCreditsUsed(executionData, taskStartedData, switchedBefore);
+			}
+			return result;
 		} catch (error) {
 			const remaining = candidates.filter(
 				(node) => !this.gatewayCreditsFallbackNodes.has(node.name),
 			);
 			if (this.isCancelled || remaining.length === 0 || !isCredentialFailure(error)) throw error;
 
-			const toSwitch = selectFailedCandidates(error, remaining);
+			const toSwitch = selectFailedCandidates(error, executionData.node, remaining);
+			if (toSwitch.length === 0) throw error;
 			Logger.debug('Credential failed, running the node again with Gateway credits', {
 				node: executionData.node.name,
 				switchedNodes: toSwitch.map((node) => node.name),
@@ -1965,12 +1989,10 @@ export class WorkflowExecute {
 			try {
 				const result = await run();
 				for (const node of toSwitch) this.gatewayCreditsFallbackNodes.add(node.name);
-				executionData.metadata = {
-					...executionData.metadata,
-					gatewayCreditsFallback: { nodes: toSwitch.map((node) => node.name) },
-				};
-				taskStartedData.hints ??= [];
-				taskStartedData.hints.push(buildGatewayCreditsFallbackHint(executionData.node, toSwitch));
+				this.markGatewayCreditsUsed(executionData, taskStartedData, [
+					...switchedBefore,
+					...toSwitch,
+				]);
 				return result;
 			} catch (fallbackError) {
 				Logger.debug('The Gateway credits backup run failed too', {

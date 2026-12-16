@@ -2577,7 +2577,7 @@ describe('NodeCredentials', () => {
 			};
 
 			function setVariant(variant: string | undefined) {
-				mockedStore(usePostHog).getVariant.mockImplementation((name: string) =>
+				mockedStore(usePostHog).getVariant.mockImplementation((name: string | number) =>
 					name === GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name ? variant : undefined,
 				);
 			}
@@ -2593,7 +2593,7 @@ describe('NodeCredentials', () => {
 			it('shows the backup toggle for an own credential in the variant', async () => {
 				setVariant('variant');
 				const { emitted } = renderComponent({
-					props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' },
+					props: { node: nodeWithCred, overrideCredType: '' },
 				});
 
 				const toggle = within(screen.getByTestId('gateway-credits-backup-toggle')).getByRole(
@@ -2619,9 +2619,16 @@ describe('NodeCredentials', () => {
 				]);
 			});
 
+			it('hides the backup toggle in a setup panel, which saves only the credential id', () => {
+				setVariant('variant');
+				renderComponent({ props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' } });
+
+				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
+			});
+
 			it('hides the backup toggle in the control', () => {
 				setVariant('control');
-				renderComponent({ props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' } });
+				renderComponent({ props: { node: nodeWithCred, overrideCredType: '' } });
 
 				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
 			});
@@ -2633,7 +2640,7 @@ describe('NodeCredentials', () => {
 					credentials: { googlePalmApi: { id: null, name: '', __aiGatewayManaged: true } },
 				};
 				renderComponent({
-					props: { node: nodeWithGateway, overrideCredType: 'googlePalmApi' },
+					props: { node: nodeWithGateway, overrideCredType: '' },
 				});
 
 				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
@@ -2642,7 +2649,7 @@ describe('NodeCredentials', () => {
 			it('turns the backup on when the user selects an own credential in the variant', async () => {
 				setVariant('variant');
 				const { emitted } = renderComponent({
-					props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' },
+					props: { node: nodeWithCred, overrideCredType: '' },
 				});
 
 				await userEvent.click(screen.getByTestId('node-credentials-select'));
@@ -2663,6 +2670,55 @@ describe('NodeCredentials', () => {
 				]);
 			});
 
+			it('does not copy the backup to other nodes that get the credential automatically', async () => {
+				setVariant('variant');
+				const assignSpy = vi.spyOn(workflowDocumentStore, 'assignCredentialToMatchingNodes');
+				renderComponent({ props: { node: nodeWithCred, overrideCredType: '' } });
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-2'));
+
+				expect(assignSpy).toHaveBeenCalledWith(
+					expect.objectContaining({
+						credentials: { id: 'cred-2', name: 'Other Google Key' },
+					}),
+				);
+			});
+
+			it('turns the backup on when the user replaces a missing credential', async () => {
+				setVariant('variant');
+				const imported: INodeUi = {
+					...googleAiNode,
+					credentials: { googlePalmApi: { id: 'missing-cred', name: 'Imported key' } },
+				};
+				ndvStore.activeNode = imported;
+				// The store writes the new credential into the node before the component
+				// builds its own update.
+				vi.spyOn(workflowDocumentStore, 'replaceInvalidWorkflowCredentials').mockImplementation(
+					({ credentials, type }) => {
+						imported.credentials = { ...imported.credentials, [type]: credentials };
+					},
+				);
+				const { emitted } = renderComponent({ props: { node: imported, overrideCredType: '' } });
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-1'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: {
+								googlePalmApi: {
+									id: 'cred-1',
+									name: 'My Google Key',
+									__aiGatewayFallback: true,
+								},
+							},
+						},
+					}),
+				]);
+			});
+
 			it('keeps the backup off when the user selects the same credential again', async () => {
 				setVariant('variant');
 				const optedOut: INodeUi = {
@@ -2673,7 +2729,7 @@ describe('NodeCredentials', () => {
 				};
 				ndvStore.activeNode = optedOut;
 				const { emitted } = renderComponent({
-					props: { node: optedOut, overrideCredType: 'googlePalmApi' },
+					props: { node: optedOut, overrideCredType: '' },
 				});
 
 				await userEvent.click(screen.getByTestId('node-credentials-select'));
@@ -2697,7 +2753,7 @@ describe('NodeCredentials', () => {
 			it('does not add the backup flag for the control', async () => {
 				setVariant('control');
 				const { emitted } = renderComponent({
-					props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' },
+					props: { node: nodeWithCred, overrideCredType: '' },
 				});
 
 				await userEvent.click(screen.getByTestId('node-credentials-select'));

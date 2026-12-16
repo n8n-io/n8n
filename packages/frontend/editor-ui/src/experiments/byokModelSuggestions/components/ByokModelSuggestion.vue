@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-	N8nButton,
-	N8nIcon,
-	N8nIconButton,
-	N8nLink,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { computed, h, nextTick, watch } from 'vue';
@@ -169,29 +162,25 @@ async function tryModel(offer: ModelOffer) {
 
 	const notification = toast.showMessage({
 		type: 'success',
-		duration: 10000,
+		duration: 0,
 		title: i18n.baseText('experiments.byokModelSuggestions.replaced.title'),
 		message: h('span', [
 			i18n.baseText('experiments.byokModelSuggestions.replaced.message', {
 				interpolate: { model: candidate.label },
 			}),
 			' ',
-			h(
-				N8nLink,
-				{
-					size: 'small',
-					'data-test-id': 'byok-model-suggestion-switch-back',
-					onClick: (event: MouseEvent) => {
-						event.preventDefault();
-						notification.close();
-						void switchBack(original, replacement.id, offer);
-					},
+			h(N8nButton, {
+				variant: 'ghost',
+				size: 'xsmall',
+				label: i18n.baseText('experiments.byokModelSuggestions.replaced.switchBack', {
+					interpolate: { provider },
+				}),
+				'data-test-id': 'byok-model-suggestion-switch-back',
+				onClick: () => {
+					notification.close();
+					void switchBack(original, replacement.id, offer);
 				},
-				() =>
-					i18n.baseText('experiments.byokModelSuggestions.replaced.switchBack', {
-						interpolate: { provider },
-					}),
-			),
+			}),
 		]),
 	});
 }
@@ -238,15 +227,15 @@ async function compareModels() {
 			data-attr="byok-model-suggestion-try"
 			@click="tryModel(bestOffer)"
 		/>
-		<N8nLink
+		<N8nButton
 			v-if="canCompare"
-			size="small"
+			variant="ghost"
+			size="xsmall"
+			:label="i18n.baseText('experiments.byokModelSuggestions.compare')"
 			data-test-id="byok-model-suggestion-compare"
 			data-attr="byok-model-suggestion-compare"
 			@click="compareModels"
-		>
-			{{ i18n.baseText('experiments.byokModelSuggestions.compare') }}
-		</N8nLink>
+		/>
 		<N8nIconButton
 			icon="x"
 			variant="ghost"

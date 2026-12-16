@@ -88,7 +88,7 @@ describe('ByokModelSuggestion', () => {
 	}
 
 	function setVariant(variant: string | undefined) {
-		mockedStore(usePostHog).getVariant.mockImplementation((name: string) =>
+		mockedStore(usePostHog).getVariant.mockImplementation((name: string | number) =>
 			name === GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name ? variant : undefined,
 		);
 	}

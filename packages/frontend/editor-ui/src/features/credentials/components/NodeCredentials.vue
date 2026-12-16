@@ -965,12 +965,7 @@ function onCredentialSelected(
 	if (isUserAction && !props.standalone) {
 		const updatedNodesCount =
 			workflowDocumentStore?.value?.assignCredentialToMatchingNodes({
-				// Experiment cleanup (171_gateway_credits_adoption_nudges)
-				credentials: withDefaultGatewayCreditsBackup(
-					selectedCredentialsType,
-					newSelectedCredentials,
-				),
-				// EOF Experiment cleanup
+				credentials: newSelectedCredentials,
 				type: selectedCredentialsType,
 				currentNodeName: props.node.name,
 			}) ?? 0;
@@ -1014,6 +1009,7 @@ function onCredentialSelected(
 		[selectedCredentialsType]: withGatewayCreditsBackup(
 			selectedCredentialsType,
 			newSelectedCredentials,
+			invalidCredentials,
 		),
 	};
 
@@ -1175,9 +1171,13 @@ function onAiGatewaySelector(credentialType: string, enable: boolean, isUserActi
 // Experiment cleanup (171_gateway_credits_adoption_nudges)
 /** Whether a user's own credential of this type can fall back to Gateway credits. */
 function isGatewayCreditsBackupAvailable(credentialType: string): boolean {
+	// Setup panels (with `overrideCredType`) save only the credential id, so the
+	// backup choice cannot be saved there.
+	const isSetupPanel = typeof props.overrideCredType === 'string' && props.overrideCredType !== '';
 	return (
 		!props.standalone &&
 		!props.forAgent &&
+		!isSetupPanel &&
 		!isToolContext &&
 		showAiGatewaySelector(credentialType) &&
 		aiGateway.isCredentialTypeSupported(credentialType)
@@ -1211,19 +1211,21 @@ function withDefaultGatewayCreditsBackup(
 /**
  * The backup choice for the edited node. When the credential does not change (for
  * example after an edit of the credential), the node keeps its current choice.
+ * `previous` is the credential from before the selection, because the selection can
+ * already have changed the node (for example when it replaces a missing credential).
  */
 function withGatewayCreditsBackup(
 	credentialType: string,
 	credential: INodeCredentialsDetails,
+	previous: INodeCredentialsDetails | null,
 ): INodeCredentialsDetails {
-	const current = props.node.credentials?.[credentialType];
-	if (!current?.id || current.__aiGatewayManaged || current.id !== credential.id) {
+	if (!previous?.id || previous.__aiGatewayManaged || previous.id !== credential.id) {
 		return withDefaultGatewayCreditsBackup(credentialType, credential);
 	}
 	const { __aiGatewayFallback: _ignored, ...rest } = credential;
-	return current.__aiGatewayFallback === undefined
+	return previous.__aiGatewayFallback === undefined
 		? rest
-		: { ...rest, __aiGatewayFallback: current.__aiGatewayFallback };
+		: { ...rest, __aiGatewayFallback: previous.__aiGatewayFallback };
 }
 
 function onGatewayCreditsBackupToggled(credentialType: string, enabled: boolean): void {

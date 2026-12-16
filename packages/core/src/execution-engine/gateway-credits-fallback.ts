@@ -94,15 +94,24 @@ export function isCredentialFailure(error: unknown): boolean {
 /**
  * The candidates to switch after a failure. When the error names one of the
  * candidates (sub-node errors carry the sub-node), only that one is switched, so
- * that working credentials keep running on the user's own key.
+ * that working credentials keep running on the user's own key. When the error names
+ * another sub-node (for example a memory or a tool), no candidate is switched,
+ * because the error does not come from a credential with the backup turned on.
  */
-export function selectFailedCandidates(error: unknown, candidates: INode[]): INode[] {
+export function selectFailedCandidates(
+	error: unknown,
+	rootNode: INode,
+	candidates: INode[],
+): INode[] {
+	let namesOtherSubNode = false;
 	for (const entry of getErrorChain(error)) {
-		const failedNode = isRecord(entry.node) ? entry.node : undefined;
-		const match = candidates.find((candidate) => candidate.name === failedNode?.name);
+		const failedName = isRecord(entry.node) ? entry.node.name : undefined;
+		if (typeof failedName !== 'string') continue;
+		const match = candidates.find((candidate) => candidate.name === failedName);
 		if (match) return [match];
+		if (failedName !== rootNode.name) namesOtherSubNode = true;
 	}
-	return candidates;
+	return namesOtherSubNode ? [] : candidates;
 }
 
 /**
@@ -138,6 +147,12 @@ export function switchToGatewayCredits(workflow: Workflow, nodes: INode[]): () =
 	};
 }
 
+const FALLBACK_HINT_TEXT = 'used Gateway credits as a backup';
+
+export function isGatewayCreditsFallbackHint(hint: NodeExecutionHint): boolean {
+	return hint.message.includes(FALLBACK_HINT_TEXT);
+}
+
 export function buildGatewayCreditsFallbackHint(
 	rootNode: INode,
 	switchedNodes: INode[],
@@ -148,7 +163,7 @@ export function buildGatewayCreditsFallbackHint(
 			? 'The credential of this node'
 			: `The credential of ${names}`;
 	return {
-		message: `${subject} failed, so this run used Gateway credits as a backup. Check the credential to run on your own key again.`,
+		message: `${subject} failed, so this run ${FALLBACK_HINT_TEXT}. Check the credential to run on your own key again.`,
 		type: 'warning',
 		location: 'outputPane',
 	};

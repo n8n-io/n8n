@@ -1,7 +1,9 @@
 import type {
+	IExecuteData,
 	INode,
 	INodeCredentials,
 	IRunNodeResponse,
+	ITaskStartedData,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, createRunExecutionData } from 'n8n-workflow';
@@ -96,13 +98,26 @@ describe('gateway credits fallback helpers', () => {
 		});
 	});
 
-	test('selectFailedCandidates picks the node named by the error', () => {
+	describe('selectFailedCandidates', () => {
+		const root = createNodeData({ name: 'Agent', type: types.passThrough });
 		const a = createNodeData({ name: 'A', type: types.passThrough });
 		const b = createNodeData({ name: 'B', type: types.passThrough });
+		const memory = createNodeData({ name: 'Memory', type: types.passThrough });
 
-		const wrapped = new Error('Agent failed', { cause: httpError('401', b) });
-		expect(selectFailedCandidates(wrapped, [a, b])).toEqual([b]);
-		expect(selectFailedCandidates(httpError('401'), [a, b])).toEqual([a, b]);
+		test('picks the candidate named by the error', () => {
+			const wrapped = new Error('Agent failed', { cause: httpError('401', b) });
+			expect(selectFailedCandidates(wrapped, root, [a, b])).toEqual([b]);
+		});
+
+		test('picks all candidates when the error names no node or only the root node', () => {
+			expect(selectFailedCandidates(httpError('401'), root, [a, b])).toEqual([a, b]);
+			expect(selectFailedCandidates(httpError('401', root), root, [a, b])).toEqual([a, b]);
+		});
+
+		test('picks no candidate when the error names another sub-node', () => {
+			const wrapped = new Error('Agent failed', { cause: httpError('403', memory) });
+			expect(selectFailedCandidates(wrapped, root, [a, b])).toEqual([]);
+		});
 	});
 
 	test('switchToGatewayCredits switches and restores without changing the stored object', () => {
@@ -187,6 +202,97 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 		await workflowExecute.processRunExecutionData(workflow);
 
 		expect(runNode).toHaveBeenCalledTimes(1);
+	});
+
+	function setupAgent() {
+		const agent = createNodeData({ name: 'Agent', type: types.passThrough });
+		const model = nodeWithCredentials('Model', ownCredential());
+		const memory = nodeWithCredentials('Memory', {
+			postgres: { id: 'pg-1', name: 'My database' },
+		});
+		const workflow = new DirectedGraph()
+			.addNodes(agent, model, memory)
+			.addConnections(
+				{ from: model, to: agent, type: NodeConnectionTypes.AiLanguageModel },
+				{ from: memory, to: agent, type: NodeConnectionTypes.AiMemory },
+			)
+			.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v1' } });
+		const executionData = createRunExecutionData({
+			startData: { startNodes: [{ name: agent.name, sourceData: null }] },
+			executionData: {
+				nodeExecutionStack: [{ data: { main: [[{ json: {} }]] }, node: agent, source: null }],
+			},
+		});
+		const workflowExecute = new WorkflowExecute(additionalData, 'trigger', executionData);
+		const runNode = vi.spyOn(workflowExecute, 'runNode');
+		return { agent, model, memory, workflow, workflowExecute, runNode };
+	}
+
+	test('switches only the chat model when the chat model of an Agent fails', async () => {
+		const { model, workflow, workflowExecute, runNode } = setupAgent();
+		const seenModelCredentials: Array<INodeCredentials | undefined> = [];
+		runNode
+			.mockImplementationOnce(async () => {
+				seenModelCredentials.push(workflow.getNode('Model')?.credentials);
+				throw new Error('Agent failed', { cause: httpError('401', model) });
+			})
+			.mockImplementationOnce(async () => {
+				seenModelCredentials.push(workflow.getNode('Model')?.credentials);
+				return { data: [[{ json: { ok: true } }]] } satisfies IRunNodeResponse;
+			});
+
+		const result = await workflowExecute.processRunExecutionData(workflow);
+
+		expect(runNode).toHaveBeenCalledTimes(2);
+		expect(seenModelCredentials).toEqual([ownCredential(), { openAiApi: gatewayCredential }]);
+		const [taskData] = result.data.resultData.runData.Agent;
+		expect(taskData.metadata?.gatewayCreditsFallback).toEqual({ nodes: ['Model'] });
+		expect(workflow.getNode('Memory')?.credentials).toEqual({
+			postgres: { id: 'pg-1', name: 'My database' },
+		});
+	});
+
+	test('does not run again when another sub-node of the Agent has a credential error', async () => {
+		const { memory, workflow, workflowExecute, runNode } = setupAgent();
+		runNode.mockRejectedValueOnce(
+			new Error('Agent failed', {
+				cause: Object.assign(new Error('password authentication failed'), { node: memory }),
+			}),
+		);
+
+		const result = await workflowExecute.processRunExecutionData(workflow);
+
+		expect(runNode).toHaveBeenCalledTimes(1);
+		expect(result.data.resultData.error?.message).toBe('Agent failed');
+	});
+
+	test('keeps the hint on a later run of a node that already switched', async () => {
+		const { node, workflow, workflowExecute, runNode } = setup(ownCredential());
+		const executeData: IExecuteData = { data: { main: [[{ json: {} }]] }, node, source: null };
+		const runWithBackup = async (taskStartedData: ITaskStartedData) =>
+			// @ts-expect-error Private method: the engine calls it again after an Agent ran its tools.
+			await workflowExecute.runNodeWithGatewayCreditsFallback(
+				workflow,
+				executeData,
+				0,
+				taskStartedData,
+			);
+		runNode
+			.mockRejectedValueOnce(httpError('401'))
+			.mockResolvedValue({ data: [[{ json: { ok: true } }]] } satisfies IRunNodeResponse);
+
+		await runWithBackup({ startTime: 0, executionIndex: 0, source: [] });
+		const laterRun: ITaskStartedData = { startTime: 0, executionIndex: 0, source: [] };
+		await runWithBackup(laterRun);
+
+		expect(laterRun.hints).toEqual([
+			expect.objectContaining({ type: 'warning', location: 'outputPane' }),
+		]);
+		expect(executeData).toEqual(
+			expect.objectContaining({
+				metadata: { gatewayCreditsFallback: { nodes: ['node'] } },
+			}),
+		);
 	});
 
 	test('reports the original error when the backup run fails too', async () => {
