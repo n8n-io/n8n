@@ -887,6 +887,16 @@ describe('Gateway credits action', () => {
 		]);
 	});
 
+	it('keeps the base aliases and task name when the action has no tags', () => {
+		const node = serverToNodeDescription(
+			{ ...readWebPageAiGatewayActionMockServer, tags: undefined },
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.codex?.alias).toEqual(['MCP', 'Model Context Protocol', 'Read web page']);
+	});
+
 	// Node search ranks an exact name match first, so "read web page" finds it.
 	it('is named after its task, without the MCP suffix', () => {
 		const node = serverToNodeDescription(
