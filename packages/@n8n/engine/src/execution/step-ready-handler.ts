@@ -206,7 +206,9 @@ export class StepReadyHandler {
 				return { kind: 'outputs', outputs: result.outputs, outputSources: null };
 			}
 		} catch (error) {
-			return { kind: 'error', error: toStepError(error) };
+			const stepError = toStepError(error);
+			if (error instanceof InvalidWaitDeclarationError) stepError.origin = 'engine';
+			return { kind: 'error', error: stepError };
 		}
 	}
 
@@ -229,9 +231,16 @@ export class StepReadyHandler {
 			const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
 			run = {
 				kind: 'error',
-				error: toStepError(
-					new StepInvariantError(execution, step, `declares ${declared} after it declared actions`),
-				),
+				error: {
+					...toStepError(
+						new StepInvariantError(
+							execution,
+							step,
+							`declares ${declared} after it declared actions`,
+						),
+					),
+					origin: 'engine',
+				},
 			};
 		}
 
@@ -256,7 +265,7 @@ export class StepReadyHandler {
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
 			run =
 				started.kind === 'error'
-					? { kind: 'error', error: toStepError(started.error) }
+					? { kind: 'error', error: { ...toStepError(started.error), origin: 'engine' } }
 					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
 		}
 
@@ -301,8 +310,8 @@ export class StepReadyHandler {
 		// Before the settled event, so an orchestrator in this process cannot
 		// announce the execution's end first.
 		// Outputs ride along so a consumer needs no read to render them.
-		// The orchestrator announces the failure of a graph step, when it ends the
-		// execution. A spawned step does not end it, so its worker announces it.
+		// The orchestrator announces the failure of a graph step, because it
+		// decides if the step runs again. A spawned step never runs again.
 		if (run.kind === 'outputs') {
 			lifecycleEventPublisher.publish({
 				type: 'step:completed',
@@ -351,7 +360,7 @@ export class StepReadyHandler {
 		const started = await this.startSubExecution(step, execution, subExecution);
 		if (started.kind === 'started') return;
 
-		const error = toStepError(started.error);
+		const error: StepError = { ...toStepError(started.error), origin: 'engine' };
 		const failed = await this.stepStore.failWaitingStep(step.id, error);
 		if (!failed) return;
 		await announceStepFailed(this.orchestrationQueue, execution, step);
@@ -822,6 +831,12 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
 }
 
 /**
+ * A wait declaration the engine cannot act on. The engine finds it, so the
+ * node's retry policy does not apply: another run declares the same wait.
+ */
+class InvalidWaitDeclarationError extends UnexpectedError {}
+
+/**
  * Rejects a declaration that would strand the execution. Throwing records the
  * step as failed, which a wait nothing can end would never do on its own.
  */
@@ -829,13 +844,13 @@ function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration):
 	// The retry wait is the engine's own. An executor that declares one would
 	// have its node run again at the deadline instead of emitting its outputs.
 	if ('retry' in wait && wait.retry !== undefined) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a retry wait, which only the engine may declare`,
 		);
 	}
 
 	if (!hasResumeCondition(wait)) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait that can never resume: it names neither a deadline nor a resume binding`,
 		);
 	}
@@ -843,7 +858,7 @@ function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration):
 	// `suspendStep` derives `wait_till` from this value, so one no date can be
 	// made from fails that write and leaves the claimed step running.
 	if (wait.resumeAt !== undefined && Number.isNaN(Date.parse(wait.resumeAt))) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait with a deadline that is not a date: ${wait.resumeAt}`,
 		);
 	}
@@ -852,7 +867,7 @@ function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration):
 	// again to produce them. Without this check the wait suspends, and the sweep
 	// finds the gap at the deadline instead, with the step already `queued`.
 	if (wait.resumeAt !== undefined && wait.outputsAtDeadline === undefined) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait with a deadline but no outputs to emit at it`,
 		);
 	}

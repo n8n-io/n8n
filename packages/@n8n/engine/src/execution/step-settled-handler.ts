@@ -31,6 +31,7 @@ import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
+import { nextRunAt, shouldRetry } from './retry-policy';
 import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import {
@@ -65,6 +66,7 @@ export class StepSettledHandler {
 		private readonly cancelExecution: CancelExecutionService,
 		private readonly logger: EngineLogger,
 		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
+		private readonly onRetryScheduled: () => void = () => {},
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
@@ -86,19 +88,54 @@ export class StepSettledHandler {
 		});
 	}
 
+	/**
+	 * Applies the node's retry policy to a failed step: the step runs again
+	 * after a wait, or its failure ends the whole execution, not just its
+	 * branch (v1 parity).
+	 */
+	private async handleFailure(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<void> {
+		const { retryPolicy } = node;
+		if (retryPolicy && shouldRetry(retryPolicy, step) && isLiveExecutionStatus(execution.status)) {
+			const scheduled = await this.stepStore.scheduleRetry(step.id, step.attempt, {
+				resumeAt: nextRunAt(retryPolicy),
+				retry: true,
+			});
+			if (scheduled) {
+				this.onRetryScheduled();
+				// A parallel branch can have moved the execution to `waiting`. A
+				// retry wait can run, so the execution is `running` again.
+				await refreshLiveStatusAndAnnounceWait(
+					this.executionStore,
+					this.lifecycleEventPublisherFactory,
+					execution,
+				);
+				return;
+			}
+			// Another handler of this failure scheduled the retry first, which
+			// happens when reconciliation publishes the settled event again.
+			const current = await this.stepStore.loadStep(step.id);
+			if (current.status !== 'failed' || current.attempt !== step.attempt) return;
+			// Otherwise the execution ended in the meantime, and the step stays failed.
+		}
+
+		await this.failExecution(execution, step, node);
+	}
+
 	/** Applies the consequences of the settled step to its execution. */
 	private async advanceExecution(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
-		// v1 parity: an error that escapes a node ends the whole execution, not
-		// just its branch.
-		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
 		if (step.status === 'failed' && step.kind === 'graph') {
-			await this.failExecution(execution, step, node);
+			await this.handleFailure(execution, step, node);
 			return;
 		}
+		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
 
 		// A `waiting` execution is live, and this settlement may be what lets it
 		// move on, so only an ended one stops here.
@@ -136,8 +173,9 @@ export class StepSettledHandler {
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
 		if (finished) {
-			// Here, and not in the step worker, behind the compare-and-set: a settled
-			// event that is delivered again announces nothing twice.
+			// Here, and not in the step worker, so a run that is retried announces no
+			// failure. Only behind the compare-and-set, so a settled event that is
+			// delivered again announces nothing twice.
 			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: 'step:failed',
 				...stepEventFields(step, node),

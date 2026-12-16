@@ -20,7 +20,7 @@ export function stepEventFields(step: StepRecord, node: GraphNode) {
  * Announces a failure that the caller wrote on the step row: `step:settled` on
  * the orchestration queue. Only the caller whose write changed the row calls
  * this. The orchestrator publishes the `step:failed` lifecycle event when it
- * ends the execution.
+ * decides that the step does not run again.
  */
 export async function announceStepFailed(
 	orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
