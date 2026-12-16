@@ -504,9 +504,11 @@ it('filters direct and descendant contents and validates placement before a move
 
 	expect(chatAgents.data.map(({ id }) => id)).toEqual([agent.id]);
 
-	await expect(agentService.move(agent.id, project.id, workflow.id)).rejects.toThrow(
-		'Could not find',
-	);
+	// A workflow folder can also hold agents.
+	await agentService.move(agent.id, project.id, workflow.id);
+	expect(await agents.findOneByOrFail({ id: agent.id })).toMatchObject({
+		parentFolderId: workflow.id,
+	});
 	await expect(agentService.move(agent.id, project.id, otherFolder.id)).rejects.toThrow(
 		'Could not find',
 	);

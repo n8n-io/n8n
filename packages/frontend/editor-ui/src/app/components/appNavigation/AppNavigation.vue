@@ -277,7 +277,6 @@ const selectedItemId = computed(() => pagelessItemId.value ?? activeItemId.value
 const isInsightsSelected = computed(() => isInsightsActive.value && pagelessItemId.value === null);
 const panelItem = computed(() => railItemById(panelItemId.value));
 const showsSettings = computed(() => settingsPanel.value !== null);
-const panelSections = computed(() => sectionsFor(panelItem.value?.id));
 // A team project's settings slide over the panel that shows the project: the Projects panel,
 // or the project's own panel.
 const panelSettings = computed(() => {

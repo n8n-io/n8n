@@ -164,6 +164,8 @@ const slots = defineSlots<{
 	}): unknown;
 	item(props: { item: unknown; index: number }): unknown;
 	breadcrumbs(): unknown;
+	/** A control that narrows the list, such as the Home scope menu. It shows first in the toolbar. */
+	scope?(): unknown;
 	'list-prepend'(): unknown;
 }>();
 

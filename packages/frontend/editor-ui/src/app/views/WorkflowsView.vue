@@ -153,14 +153,11 @@ import {
 	N8nCallout,
 	N8nCard,
 	N8nCheckbox,
-	N8nDropdownMenu,
 	N8nIcon,
-	N8nIconButton,
 	N8nInfoTip,
 	N8nInputLabel,
 	N8nLink,
 	N8nText,
-	N8nTooltip,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 

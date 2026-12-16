@@ -40,7 +40,6 @@ import {
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsRow,
-	N8nSwitch,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
