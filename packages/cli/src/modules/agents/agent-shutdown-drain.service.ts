@@ -5,12 +5,13 @@ import { HIGHEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { sleep } from '@n8n/utils/sleep';
 
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentExecutionService } from './agent-execution.service';
 
 /**
- * Lets running agent turns finish when the process shuts down. Turns that
- * do not finish in time are marked interrupted, so that no row stays
- * `running` until the sweeper finds it.
+ * Lets running agent turns finish when a main shuts down. Turns that do not
+ * finish in time are marked interrupted, so that no row stays `running` until
+ * the sweeper finds it. Workers leave their turns to `ScalingService`.
  */
 @Service()
 export class AgentShutdownDrain {
@@ -26,6 +27,7 @@ export class AgentShutdownDrain {
 		private readonly logger: Logger,
 		private readonly globalConfig: GlobalConfig,
 		private readonly executionService: AgentExecutionService,
+		private readonly cluster: AgentClusterService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -33,6 +35,12 @@ export class AgentShutdownDrain {
 	/** Runs before the default handlers, which close the channels and the registry entry that turns use. */
 	@OnShutdown(HIGHEST_SHUTDOWN_PRIORITY)
 	async drain(): Promise<void> {
+		// A worker runs agent turns only inside workflow jobs. `ScalingService`
+		// waits for those jobs, and a running job may still need to start a turn,
+		// so the worker neither refuses nor cuts turns here. If the process exits
+		// with a turn still running, the sweeper on the leader interrupts its row.
+		if (this.cluster.isWorker) return;
+
 		this.executionService.beginShutdown();
 
 		const budgetMs =
