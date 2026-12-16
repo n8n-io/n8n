@@ -90,10 +90,12 @@ describe('clarifyPublishing store', () => {
 	it('keeps the run record per workflow', () => {
 		const store = useClarifyPublishingStore();
 		setFlag('variant-a');
+		store.publishedBefore = { 'wf-1': false, 'wf-2': false };
 		store.setWorkflowPublishable('wf-1', true);
 
 		store.recordSuccessfulManualExecution('wf-1');
 
+		expect(store.isNudgeActive('wf-1', true)).toBe(true);
 		expect(store.isNudgeActive('wf-2', true)).toBe(false);
 	});
 
