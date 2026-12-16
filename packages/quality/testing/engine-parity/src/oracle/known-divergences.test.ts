@@ -23,7 +23,12 @@ function branchingCall() {
 	return ir;
 }
 
-function runner(name: EngineRunner['name'], sizes: string[], downstream = false): EngineRunner {
+function runner(
+	name: EngineRunner['name'],
+	sizes: string[],
+	downstream = false,
+	output = 0,
+): EngineRunner {
 	return {
 		name,
 		async start() {},
@@ -35,7 +40,7 @@ function runner(name: EngineRunner['name'], sizes: string[], downstream = false)
 				executionTime: 0,
 				executionIndex: 1,
 				source: [],
-				data: { main: [items] },
+				data: { main: output === 0 ? [items] : [[], items] },
 			};
 			const runData = { Call: [task], ...(downstream ? { After: [task] } : {}) };
 			return { kind: 'ran', status: 'success', runData };
@@ -44,6 +49,43 @@ function runner(name: EngineRunner['name'], sizes: string[], downstream = false)
 }
 
 const runners = { v1: runner('v1', ['small']), v2: runner('v2', ['big', 'big', 'small']) };
+
+it('recognizes a last If with items on its unconnected output', async () => {
+	const ir = branchingCall();
+	const child = ir.subWorkflows!['sub-1'];
+	child.edges = child.edges.filter((edge) => edge.out !== 1);
+	child.nodes = child.nodes.filter((node) => node.key !== 'Small');
+	const result = await checkCase(
+		toParityCase(ir),
+		{ v1: runner('v1', ['small'], false, 1), v2: runner('v2', []) },
+		ruleSets.subWorkflows,
+	);
+	expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
+	expect(result.failures).toEqual([]);
+});
+
+it('recognizes the v1 wrapper only for a child expression error at the same call', async () => {
+	const failed = (name: EngineRunner['name'], error: string): EngineRunner => ({
+		...runner(name, []),
+		async run() {
+			return {
+				kind: 'ran',
+				status: 'error',
+				lastNodeExecuted: 'Call',
+				error: { name: error },
+				runData: {},
+			};
+		},
+	});
+	const check = async (error: string) =>
+		await checkCase(
+			toParityCase(branchingCall()),
+			{ v1: failed('v1', 'NodeOperationError'), v2: failed('v2', error) },
+			ruleSets.subWorkflows,
+		);
+	expect((await check('ExpressionError')).known).toEqual(['SUB_WORKFLOW_EXPRESSION_ERROR']);
+	expect((await check('TypeError')).verdict).toBe('fail');
+});
 
 it('counts the extra items from both child terminals once for the call and its terminal output', async () => {
 	const result = await checkCase(toParityCase(branchingCall()), runners, ruleSets.subWorkflows);
