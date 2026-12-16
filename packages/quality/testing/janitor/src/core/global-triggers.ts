@@ -11,7 +11,13 @@
  * are *listed*; without the `computeScope` check a global-trigger change makes
  * every scoped package SKIP — running zero tests and reporting a false green.
  */
-export const GLOBAL_TRIGGER_FILES = new Set(['pnpm-lock.yaml', 'package.json']);
+export const GLOBAL_TRIGGER_FILES = new Set([
+	'pnpm-lock.yaml',
+	'package.json',
+	'pnpm-workspace.yaml',
+	'turbo.json',
+	'vitest.workspace.ts',
+]);
 
 /**
  * Directory prefixes of packages whose changes force RUN_FULL in the package
@@ -44,7 +50,11 @@ export const SINK_PACKAGE_PREFIXES = [
 
 /** True when a repo-root-relative path forces a full workspace run. */
 export function matchesGlobalTrigger(file: string): boolean {
-	return GLOBAL_TRIGGER_FILES.has(file);
+	return (
+		GLOBAL_TRIGGER_FILES.has(file) ||
+		/^tsconfig[^/]*\.json$/.test(file) ||
+		file.startsWith('patches/')
+	);
 }
 
 /** True when a repo-root-relative path is in a package whose dependents run full. */

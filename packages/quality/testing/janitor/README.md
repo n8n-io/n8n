@@ -262,7 +262,7 @@ joined paths would otherwise overflow the kernel's argv/env size limit and the
 test job's shell couldn't even start. Such a change set affects nearly every
 package anyway, so the full-suite fallback is both safe and correct.
 
-**Per-package bailout (force full suite):** `vitest.config.*`,
+**Per-package bailout (force full suite):** `vitest.*` configuration files and helpers at the package root,
 `vite.config.*` (vitest reads vite config), `package.json`, `tsconfig.*`,
 plus setup files at `<pkg>/vitest.setup.*`, `<pkg>/src/__tests__/setup.*`,
 `<pkg>/test/setup.*`, `<pkg>/test/setup-*.*`, `<pkg>/test/global-setup.*`,

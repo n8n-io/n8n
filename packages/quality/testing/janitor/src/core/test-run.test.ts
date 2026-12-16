@@ -1,7 +1,16 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ScopeResult } from './scope-analyzer.js';
-import { parseTestRunArgs, runTestRun, type DryRunTask, type TestRunDeps } from './test-run.js';
+import {
+	parseTestRunArgs,
+	runTestRun,
+	spawnDryRun,
+	type DryRunTask,
+	type TestRunDeps,
+} from './test-run.js';
+
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn() }));
 
 const task = (
 	name: string,
@@ -124,24 +133,38 @@ describe('test-run', () => {
 		expect(run).not.toHaveBeenCalled();
 	});
 
-	it('runs the job unplanned when the dry run fails', () => {
-		const { run, deps: d } = deps({}, {});
-		d.dryRun.mockImplementation(() => {
-			throw new Error('turbo failed');
+	it.each(['test:unit', 'test:unit:changed'])(
+		'runs the full task with the original filters when the %s dry run fails',
+		(failedTask) => {
+			const { run, dryRun, deps: runner } = deps({}, {});
+			dryRun.mockImplementation((taskName) => {
+				if (taskName === failedTask) throw new Error('turbo failed');
+				return [task('hit', taskName, 'HIT')];
+			});
+			run.mockReturnValue(2);
+
+			expect(runTestRun(args, runner)).toBe(2);
+			expect(run.mock.calls).toEqual([
+				['test:unit', ['--summarize'], ['--filter=!./packages/frontend/**'], ['--shard=1/2']],
+			]);
+		},
+	);
+
+	it.each([{ tasks: [] }, { tasks: [task('cli', 'test:unit')] }])('accepts %j', (output) => {
+		vi.mocked(spawnSync, { partial: true }).mockReturnValueOnce({
+			status: 0,
+			stdout: JSON.stringify(output),
 		});
-
-		d.run.mockReturnValue(1);
-
-		expect(runTestRun(args, d)).toBe(1);
-		expect(run.mock.calls).toEqual([
-			[
-				'test:unit:changed',
-				['--only', '--summarize'],
-				['--filter=!./packages/frontend/**'],
-				['--shard=1/2'],
-			],
-		]);
+		expect(spawnDryRun('.')('test:unit', [], [], [])).toEqual(output.tasks);
 	});
+
+	it.each(['{}', '{"tasks":{}}', '{"tasks":[{}]}'])(
+		'rejects invalid turbo dry-run output: %s',
+		(stdout) => {
+			vi.mocked(spawnSync, { partial: true }).mockReturnValueOnce({ status: 0, stdout });
+			expect(() => spawnDryRun('.')('test:unit', [], [], [])).toThrow('Invalid turbo dry run');
+		},
+	);
 
 	it('runs the full task without --only when the dry run fails and there is no scoped task', () => {
 		const { run, deps: d } = deps({}, {});

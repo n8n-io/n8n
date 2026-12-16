@@ -151,12 +151,10 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 		);
 		plan = planTestRun(fullTasks, scopedPackages, deps.decide, args.scopedTask !== undefined);
 	} catch (error) {
-		// Without a plan, run what the job ran before: the scoped task if it has
-		// one (janitor still scopes each package), else the full task.
-		deps.log(`[janitor:test-run] could not plan (${(error as Error).message}), running unplanned`);
-		return args.scopedTask
-			? deps.run(args.scopedTask, args.turboFlags, args.filters, args.taskArgs)
-			: deps.run(args.fullTask, fullFlags, args.filters, args.taskArgs);
+		deps.log(
+			`[janitor:test-run] could not plan (${(error as Error).message}), running ${args.fullTask}`,
+		);
+		return deps.run(args.fullTask, fullFlags, args.filters, args.taskArgs);
 	}
 	deps.log(formatPlan(plan));
 
@@ -199,7 +197,20 @@ export function spawnDryRun(
 		});
 		if (result.status !== 0) throw new Error(`turbo dry run failed for ${task}`);
 		const parsed = JSON.parse(result.stdout) as { tasks?: DryRunTask[] };
-		return parsed.tasks ?? [];
+		if (
+			!Array.isArray(parsed?.tasks) ||
+			parsed.tasks.some(
+				(entry) =>
+					typeof entry?.task !== 'string' ||
+					typeof entry.package !== 'string' ||
+					typeof entry.directory !== 'string' ||
+					typeof entry.command !== 'string' ||
+					typeof entry.cache?.status !== 'string',
+			)
+		) {
+			throw new Error(`Invalid turbo dry run for ${task}`);
+		}
+		return parsed.tasks;
 	};
 }
 

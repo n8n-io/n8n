@@ -209,12 +209,20 @@ describe('affectedPackages', () => {
 		).toEqual([]);
 	});
 
-	it('expands all packages when root package.json changes', () => {
+	it.each([
+		'package.json',
+		'pnpm-workspace.yaml',
+		'turbo.json',
+		'tsconfig.json',
+		'tsconfig.configs.json',
+		'vitest.workspace.ts',
+		'patches/example.patch',
+	])('selects all packages when %s changes', (file) => {
 		const rootDir = makeFixture({
 			patterns: ['packages/*'],
 			packages: { 'packages/a': { name: 'a' }, 'packages/b': { name: 'b' } },
 		});
-		expect(affectedPackages({ rootDir, changedFiles: ['package.json'] })).toEqual(['a', 'b']);
+		expect(affectedPackages({ rootDir, changedFiles: [file] })).toEqual(['a', 'b']);
 	});
 
 	it('limits a packages/@n8n/db/** change to its dependents', () => {
