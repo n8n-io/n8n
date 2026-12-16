@@ -163,10 +163,14 @@ export function getPresets(
 		const cost = totalCost(model);
 		return cost !== undefined && cost > 0 && cost < recommendedCost;
 	});
+	// Of those, the most expensive one: the cheapest is often a weak nano-class model.
 	const cheaper =
-		cheaperModels.find(
-			(model) =>
-				model.provider !== recommended.provider && (totalCost(model) ?? 0) <= recommendedCost / 2,
+		maxBy(
+			cheaperModels.filter(
+				(model) =>
+					model.provider !== recommended.provider && (totalCost(model) ?? 0) <= recommendedCost / 2,
+			),
+			totalCost,
 		) ?? minBy(cheaperModels, totalCost);
 
 	const usedProviders = new Set([recommended.provider, cheaper?.provider]);
