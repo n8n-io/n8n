@@ -4,6 +4,7 @@ import { Container } from '@n8n/di';
 import { BadRequestError, ConflictError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { HttpGuardService } from '@/modules/mcp-guard/http-guard.service';
@@ -27,6 +28,7 @@ import type { SessionGoalChecker } from '../../session-goal/session-goal-checker
 import { BUDGET_USED_UP, type ComparisonBudget } from '../comparison-budget';
 import type { ComparisonPlan, ModelComparisonPlanner } from '../comparison-planner.service';
 import {
+	SPEND_CAP_USED_UP,
 	HEARTBEAT_INTERVAL_MS,
 	MAX_PARALLEL_RUNS,
 	MAX_RUNNING_COMPARISONS,
@@ -35,7 +37,11 @@ import {
 } from '../constants';
 import { ModelComparisonRunner, NO_RECORDING_REASON } from '../model-comparison-runner.service';
 
-const { mcpEndRun, httpEndRun } = vi.hoisted(() => ({ mcpEndRun: vi.fn(), httpEndRun: vi.fn() }));
+const { mcpEndRun, httpEndRun, deleteThread } = vi.hoisted(() => ({
+	mcpEndRun: vi.fn(),
+	httpEndRun: vi.fn(),
+	deleteThread: vi.fn(),
+}));
 
 const BASELINE = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
 const CANDIDATE = { model: 'openai/gpt-4o', credential: 'cred-1' };
@@ -143,6 +149,10 @@ describe('ModelComparisonRunner', () => {
 		httpEndRun.mockReset().mockResolvedValue(undefined);
 		Container.set(McpGuardService, { endRun: mcpEndRun } as unknown as McpGuardService);
 		Container.set(HttpGuardService, { endRun: httpEndRun } as unknown as HttpGuardService);
+		deleteThread.mockReset().mockResolvedValue(true);
+		Container.set(AgentExecutionService, { deleteThread } as unknown as AgentExecutionService);
+		comparisons.listScheduledIdsBefore.mockResolvedValue([]);
+		comparisons.remove.mockResolvedValue(true);
 		planner.plan.mockResolvedValue(plan());
 		planner.resolveGoals.mockImplementation(async (_user, _project, _agent, cases) => ({
 			cases,
@@ -302,6 +312,8 @@ describe('ModelComparisonRunner', () => {
 			models: [CANDIDATE],
 			repeats: 2,
 			skipped: [],
+			trigger: 'manual',
+			spendCapUsd: null,
 		});
 		const inserted = runs.insertMany.mock.calls[0][0];
 		expect(inserted.map((r) => `${r.isBaseline ? 'base' : 'cand'}#${r.repeatIndex}`)).toEqual([
@@ -1181,6 +1193,139 @@ describe('ModelComparisonRunner', () => {
 			await finished();
 
 			expect(comparisonStatuses().at(-1)).toBe('cancelled');
+		});
+	});
+	describe('scheduled checks', () => {
+		const startScheduled = async (spendCapUsd: number) =>
+			await runner().start(
+				user,
+				'project-1',
+				'agent-1',
+				{ models: [CANDIDATE] },
+				{ trigger: 'schedule', spendCapUsd },
+			);
+
+		it('stores a manual comparison with no cap', async () => {
+			await start();
+			await finished();
+
+			expect(comparisons.create).toHaveBeenCalledWith(
+				expect.objectContaining({ trigger: 'manual', spendCapUsd: null }),
+			);
+		});
+
+		it('stores the trigger and the cap of a scheduled check', async () => {
+			await startScheduled(3);
+			await finished();
+
+			expect(comparisons.create).toHaveBeenCalledWith(
+				expect.objectContaining({ trigger: 'schedule', spendCapUsd: 3 }),
+			);
+		});
+
+		it('stops starting runs when the spend cap is used up', async () => {
+			// Each run costs 0.1 and its goal check 0.02, so the first run alone reaches the cap.
+			await startScheduled(0.1);
+			await finished();
+
+			expect(calls).toBe(1);
+			expect(lastPatch('run-0')).toMatchObject({ status: 'completed' });
+			for (const id of ['run-1', 'run-2', 'run-3']) {
+				expect(lastPatch(id)).toMatchObject({ status: 'cancelled', error: SPEND_CAP_USED_UP });
+			}
+			expect(comparisons.update).toHaveBeenCalledWith('cmp-1', {
+				status: 'completed',
+				error: SPEND_CAP_USED_UP,
+				finishedAt: expect.any(Date),
+			});
+		});
+
+		it('adds the cost of the goal check to the spend', async () => {
+			// 0.1 for the run is below the cap, and 0.02 for the goal check reaches it.
+			await startScheduled(0.11);
+			await finished();
+
+			expect(calls).toBe(1);
+		});
+
+		it('counts a run with no price at the cost of the original session of its case', async () => {
+			executionRepository.findUsageByThreadId.mockResolvedValue([
+				{ id: 'e1', cost: null, promptTokens: 1, completionTokens: 1, totalTokens: 2, duration: 1 },
+			] as never);
+			const [planned] = plan().cases;
+			planner.plan.mockResolvedValue(plan({ cases: [{ ...planned, originalCostUsd: 2 }] }));
+
+			await startScheduled(1.5);
+			await finished();
+
+			expect(calls).toBe(1);
+			expect(lastPatch('run-1')).toMatchObject({ status: 'cancelled', error: SPEND_CAP_USED_UP });
+		});
+
+		it('runs every run when the spend stays below the cap', async () => {
+			await startScheduled(10);
+			await finished();
+
+			expect(calls).toBe(4);
+			expect(comparisonStatuses().at(-1)).toBe('completed');
+		});
+
+		it('has no cap for a manual comparison', async () => {
+			executionRepository.findUsageByThreadId.mockResolvedValue([
+				{ id: 'e1', cost: 50, promptTokens: 1, completionTokens: 1, totalTokens: 2, duration: 1 },
+			] as never);
+
+			await start();
+			await finished();
+
+			expect(calls).toBe(4);
+		});
+
+		it('deletes the earlier scheduled comparisons and their sessions when a check ends', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockImplementation(async (_agentId, id) =>
+				id === 'old' ? ({ id: 'old', createdBy: 'user-0' } as ComparisonRow) : null,
+			);
+			runs.listByComparison.mockImplementation(async (id) =>
+				id === 'old'
+					? ([{ sessionId: 's1' }, { sessionId: null }, { sessionId: 's2' }] as RunRow[])
+					: [...rows.values()],
+			);
+
+			await startScheduled(10);
+			await vi.waitFor(() => expect(comparisons.remove).toHaveBeenCalled());
+
+			expect(comparisons.listScheduledIdsBefore).toHaveBeenCalledWith('agent-1', 'cmp-1');
+			expect(deleteThread.mock.calls).toEqual([
+				['project-1', 'agent-1', 's1', 'user-0'],
+				['project-1', 'agent-1', 's2', 'user-0'],
+			]);
+			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'old');
+			expect(comparisons.remove).not.toHaveBeenCalledWith('agent-1', 'cmp-1');
+		});
+
+		it('does not delete anything when a manual comparison ends', async () => {
+			await start();
+			await finished();
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(comparisons.listScheduledIdsBefore).not.toHaveBeenCalled();
+			expect(comparisons.remove).not.toHaveBeenCalled();
+		});
+
+		it('keeps the old comparison when a session of it cannot be deleted', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue({ id: 'old', createdBy: 'user-0' } as ComparisonRow);
+			runs.listByComparison.mockImplementation(async (id) =>
+				id === 'old' ? ([{ sessionId: 's1' }] as RunRow[]) : [...rows.values()],
+			);
+			deleteThread.mockRejectedValue(new Error('busy'));
+
+			await startScheduled(10);
+			await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
+
+			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(comparisonStatuses().at(-1)).toBe('completed');
 		});
 	});
 });

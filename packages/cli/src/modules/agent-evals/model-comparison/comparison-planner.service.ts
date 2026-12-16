@@ -41,6 +41,8 @@ export interface PlannedCase {
 	caseTitle: string;
 	goal: string;
 	userMessages: string[];
+	/** What the original session cost. `null` when it has no usage or a usage row has no price. */
+	originalCostUsd?: number | null;
 }
 
 export interface ComparisonPlan {
@@ -168,14 +170,15 @@ export class ModelComparisonPlanner {
 		const { cases } = resolved;
 		const skipped = [...unreadable, ...resolved.skipped];
 		if (cases.length === 0) throw noCaseToReplay(skipped);
-		const estimatedCostUsd = await this.estimateCost(cases, runsPerCase);
+		const costed = await this.withOriginalCosts(cases);
+		const estimatedCostUsd = estimateCost(costed, runsPerCase);
 		await this.assertWithinBudget(agentId, projectId, estimatedCostUsd);
 
 		return {
 			baseline,
 			candidates,
 			repeats,
-			cases,
+			cases: costed,
 			skipped,
 			totalRuns: cases.length * runsPerCase,
 			estimatedCostUsd,
@@ -306,17 +309,30 @@ export class ModelComparisonPlanner {
 		return { goal };
 	}
 
-	/**
-	 * The cost of the original sessions times the runs of each case. A rough number: other models cost
-	 * other prices. `null` when a session has no usage or a usage row has no price.
-	 */
-	private async estimateCost(cases: PlannedCase[], runsPerCase: number): Promise<number | null> {
-		let total = 0;
-		for (const { threadId } of cases) {
-			const usage = await this.executionRepository.findUsageByThreadId(threadId);
-			if (usage.length === 0 || usage.some(({ cost }) => cost === null)) return null;
-			total += usage.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
+	/** Adds the cost of the original session to each case. */
+	private async withOriginalCosts(cases: PlannedCase[]): Promise<PlannedCase[]> {
+		const costed: PlannedCase[] = [];
+		for (const item of cases) {
+			const usage = await this.executionRepository.findUsageByThreadId(item.threadId);
+			const originalCostUsd =
+				usage.length === 0 || usage.some(({ cost }) => cost === null)
+					? null
+					: usage.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
+			costed.push({ ...item, originalCostUsd });
 		}
-		return total * runsPerCase;
+		return costed;
 	}
+}
+
+/**
+ * The cost of the original sessions times the runs of each case. A rough number: other models cost
+ * other prices. `null` when a session has no usage or a usage row has no price.
+ */
+function estimateCost(cases: PlannedCase[], runsPerCase: number): number | null {
+	let total = 0;
+	for (const { originalCostUsd } of cases) {
+		if (originalCostUsd === null || originalCostUsd === undefined) return null;
+		total += originalCostUsd;
+	}
+	return total * runsPerCase;
 }

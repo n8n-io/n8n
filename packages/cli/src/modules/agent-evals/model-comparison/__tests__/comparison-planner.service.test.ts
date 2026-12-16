@@ -129,6 +129,7 @@ describe('ModelComparisonPlanner', () => {
 					caseTitle: 'Message of c000',
 					goal: 'Goal of c000',
 					userMessages: ['Message of c000'],
+					originalCostUsd: 0.1,
 				},
 				expect.objectContaining({ goldCaseId: 'c001' }),
 			]);

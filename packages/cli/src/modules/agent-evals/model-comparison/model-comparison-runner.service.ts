@@ -1,4 +1,9 @@
-import type { ModelRef, ReplayModelComparisonDto, StartModelComparisonDto } from '@n8n/api-types';
+import type {
+	ModelComparisonTrigger,
+	ModelRef,
+	ReplayModelComparisonDto,
+	StartModelComparisonDto,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
@@ -22,6 +27,7 @@ import {
 	HEARTBEAT_INTERVAL_MS,
 	MAX_PARALLEL_RUNS,
 	MAX_RUNNING_COMPARISONS,
+	SPEND_CAP_USED_UP,
 	STALE_AFTER_MS,
 	STOP_TIMEOUT_MS,
 } from './constants';
@@ -47,7 +53,21 @@ interface Job {
 	signal: AbortSignal;
 	/** Set when the monthly budget of the agent is used up. No run starts after that. */
 	budgetUsedUp: boolean;
+	trigger: ModelComparisonTrigger;
+	/** The cap of a scheduled check. `null`: no cap. */
+	spendCapUsd: number | null;
+	/** Set when the runs of the comparison cost the cap. No run starts after that. */
+	capUsedUp: boolean;
 }
+
+/** How a comparison starts. A scheduled check has a cap, so unattended runs cannot spend without end. */
+export interface StartOptions {
+	trigger?: ModelComparisonTrigger;
+	spendCapUsd?: number;
+}
+
+/** The job starts no other run: the monthly budget or the cap of the check is used up. */
+const spentOut = (job: Job) => job.budgetUsedUp || job.capUsedUp;
 
 interface RunningJob {
 	controller: AbortController;
@@ -103,9 +123,10 @@ export class ModelComparisonRunner {
 		projectId: string,
 		agentId: string,
 		input: StartModelComparisonDto,
+		options: StartOptions = {},
 	): Promise<{ id: string }> {
 		return await this.withSlot(agentId, async () => {
-			return await this.admit(user, projectId, agentId, input);
+			return await this.admit(user, projectId, agentId, input, options);
 		});
 	}
 
@@ -158,6 +179,7 @@ export class ModelComparisonRunner {
 		projectId: string,
 		agentId: string,
 		input: StartModelComparisonDto,
+		options: StartOptions,
 	): Promise<{ id: string }> {
 		// A comparison that lost its job must not block the agent.
 		await this.sweepStale();
@@ -170,6 +192,8 @@ export class ModelComparisonRunner {
 			models: plan.candidates,
 			repeats: plan.repeats,
 			skipped: [],
+			trigger: options.trigger ?? 'manual',
+			spendCapUsd: options.spendCapUsd ?? null,
 		});
 		const controller = new AbortController();
 		const done = this.runJob({
@@ -181,6 +205,9 @@ export class ModelComparisonRunner {
 			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
 			signal: controller.signal,
 			budgetUsedUp: false,
+			trigger: options.trigger ?? 'manual',
+			spendCapUsd: options.spendCapUsd ?? null,
+			capUsedUp: false,
 		}).finally(() => this.jobs.delete(comparison.id));
 		this.jobs.set(comparison.id, { controller, done });
 		return { id: comparison.id };
@@ -249,6 +276,10 @@ export class ModelComparisonRunner {
 			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
 			signal: controller.signal,
 			budgetUsedUp: false,
+			// A replay is a request of a user, so it has no cap and does not replace older checks.
+			trigger: 'manual',
+			spendCapUsd: null,
+			capUsedUp: false,
 		}).finally(() => this.jobs.delete(comparisonId));
 		this.jobs.set(comparisonId, { controller, done });
 		return { id: comparisonId };
@@ -368,14 +399,14 @@ export class ModelComparisonRunner {
 				? []
 				: await this.runs.insertMany(this.runRows(comparisonId, plan));
 			for (const planned of plan.cases) {
-				if (signal.aborted || job.budgetUsedUp) break;
+				if (signal.aborted || spentOut(job)) break;
 				const caseRows = rows.filter((row) => row.goldCaseId === planned.goldCaseId);
 				const first = caseRows.find((row) => row.isBaseline && row.repeatIndex === 0);
 				const others = caseRows.filter((row) => row !== first);
 				// The other runs need the recording that the first baseline run saved. Without it, every
 				// read goes to the real service at another time, so the runs do not compare.
 				if (first && !(await this.executeRun(job, planned, first, 'record'))) {
-					if (!signal.aborted && !job.budgetUsedUp) {
+					if (!signal.aborted && !spentOut(job)) {
 						await this.cancelRuns(others, NO_RECORDING_REASON);
 					}
 					continue;
@@ -385,7 +416,7 @@ export class ModelComparisonRunner {
 					others.map(
 						async (row) =>
 							await limit(async () => {
-								if (!signal.aborted && !job.budgetUsedUp) {
+								if (!signal.aborted && !spentOut(job)) {
 									await this.executeRun(job, planned, row, 'replay');
 								}
 							}),
@@ -398,6 +429,7 @@ export class ModelComparisonRunner {
 		} finally {
 			clearInterval(heartbeat);
 		}
+		if (job.trigger === 'schedule') await this.pruneScheduled(job);
 	}
 
 	/** The job of a replay: new runs of the tried models, which replay the reads of the baseline. */
@@ -417,7 +449,7 @@ export class ModelComparisonRunner {
 				? []
 				: await this.runs.insertMany(this.runRows(comparisonId, plan, true));
 			for (const planned of plan.cases) {
-				if (signal.aborted || job.budgetUsedUp) break;
+				if (signal.aborted || spentOut(job)) break;
 				const limit = pLimit(MAX_PARALLEL_RUNS);
 				await Promise.all(
 					rows
@@ -425,7 +457,7 @@ export class ModelComparisonRunner {
 						.map(
 							async (row) =>
 								await limit(async () => {
-									if (!signal.aborted && !job.budgetUsedUp) {
+									if (!signal.aborted && !spentOut(job)) {
 										await this.executeRun(job, planned, row, 'replay');
 									}
 								}),
@@ -446,6 +478,15 @@ export class ModelComparisonRunner {
 		if (signal.aborted) {
 			await this.cancelUnfinished(comparisonId);
 			await this.comparisons.update(comparisonId, { status: 'cancelled', finishedAt: new Date() });
+		} else if (job.capUsedUp && !job.budgetUsedUp) {
+			// The finished runs still give numbers, so the comparison is completed. The error says why it
+			// is short.
+			await this.cancelUnfinished(comparisonId, SPEND_CAP_USED_UP);
+			await this.comparisons.update(comparisonId, {
+				status: 'completed',
+				error: SPEND_CAP_USED_UP,
+				finishedAt: new Date(),
+			});
 		} else if (job.budgetUsedUp) {
 			await this.cancelUnfinished(comparisonId, BUDGET_USED_UP);
 			await this.comparisons.update(comparisonId, {
@@ -516,6 +557,10 @@ export class ModelComparisonRunner {
 		try {
 			if (await this.budgetIsUsedUp(job)) {
 				await this.cancelRuns([row], BUDGET_USED_UP);
+				return false;
+			}
+			if (await this.capIsUsedUp(job)) {
+				await this.cancelRuns([row], SPEND_CAP_USED_UP);
 				return false;
 			}
 			await this.runs.update(row.id, { status: 'running', startedAt: new Date() });
@@ -627,6 +672,64 @@ export class ModelComparisonRunner {
 			});
 		}
 		return job.budgetUsedUp;
+	}
+
+	/**
+	 * `true` when the finished runs of a scheduled check cost its cap. A run with no price counts at the
+	 * cost of the original session of its case, so a model with no price cannot spend without end.
+	 */
+	private async capIsUsedUp(job: Job): Promise<boolean> {
+		if (job.capUsedUp) return true;
+		if (job.spendCapUsd === null) return false;
+		const caseCost = new Map(
+			job.plan.cases.map(({ goldCaseId, originalCostUsd }) => [goldCaseId, originalCostUsd ?? 0]),
+		);
+		const rows = await this.runs.listByComparison(job.comparisonId);
+		const spent = rows
+			.filter((row) => row.status !== 'queued' && row.status !== 'running')
+			.reduce(
+				(sum, row) =>
+					sum +
+					(row.costUsd ?? (row.goldCaseId ? (caseCost.get(row.goldCaseId) ?? 0) : 0)) +
+					(row.judgeCostUsd ?? 0),
+				0,
+			);
+		if (spent >= job.spendCapUsd) job.capUsedUp = true;
+		return job.capUsedUp;
+	}
+
+	/**
+	 * Deletes the scheduled comparisons of the agent that ended before this one, with their replay
+	 * sessions. Only the newest check is kept, so the checks do not fill the sessions list. A failure is
+	 * logged: the old comparison then stays until the next check.
+	 */
+	private async pruneScheduled(job: Job): Promise<void> {
+		const { agentId, projectId, comparisonId } = job;
+		try {
+			const ids = await this.comparisons.listScheduledIdsBefore(agentId, comparisonId);
+			if (ids.length === 0) return;
+			// The service is made when it is first used. Load it here, not at import.
+			const { AgentExecutionService } = await import('@/modules/agents/agent-execution.service.js');
+			const executions = Container.get(AgentExecutionService);
+			for (const id of ids) {
+				const old = await this.comparisons.find(agentId, id);
+				if (!old) continue;
+				const sessionIds = (await this.runs.listByComparison(id)).flatMap(({ sessionId }) =>
+					sessionId ? [sessionId] : [],
+				);
+				// The replay sessions belong to the user who started the old check.
+				const owner = old.createdBy ?? job.user.id;
+				for (const sessionId of sessionIds) {
+					await executions.deleteThread(projectId, agentId, sessionId, owner);
+				}
+				await this.comparisons.remove(agentId, id);
+			}
+		} catch (error) {
+			this.logger.warn('[ModelComparison] The earlier scheduled checks were not deleted', {
+				comparisonId,
+				error: getErrorMessage(error),
+			});
+		}
 	}
 
 	/**

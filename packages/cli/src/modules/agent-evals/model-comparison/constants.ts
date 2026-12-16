@@ -24,3 +24,5 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const STALE_AFTER_MS = 2 * 60_000;
 /** How long a delete waits for a cancelled job to end before it deletes the rows. */
 export const STOP_TIMEOUT_MS = 30_000;
+/** Why a scheduled check started no more runs. */
+export const SPEND_CAP_USED_UP = 'The spend cap of the check is used up.';

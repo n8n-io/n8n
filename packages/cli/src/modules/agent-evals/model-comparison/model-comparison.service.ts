@@ -91,6 +91,7 @@ export class ModelComparisonService {
 			return {
 				id: comparison.id,
 				status: comparison.status,
+				trigger: comparison.trigger,
 				createdAt: comparison.createdAt.toISOString(),
 				baselineModelKey: modelKeyOf(comparison.baseline),
 				modelKeys: comparison.models.map(modelKeyOf),
