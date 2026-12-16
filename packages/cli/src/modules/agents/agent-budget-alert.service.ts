@@ -13,7 +13,7 @@ import { AgentRepository } from './repositories/agent.repository';
 export interface MonthlyBudgetAlertNotice {
 	agentId: string;
 	alertThresholdPercent: number;
-	/** Review destination for the alert, in addition to the email. */
+	/** Custom review destination for the alert. Replaces the Cloud email when set. */
 	alertConfigurationId?: string;
 	/** Routing identity for the review; required when `alertConfigurationId` is set. */
 	approvalContext?: ToolGuardrailApprovalContext;
@@ -24,10 +24,10 @@ export interface MonthlyBudgetAlertNotice {
 }
 
 /**
- * Delivers the monthly budget threshold alert. Cloud sends an email to the
- * project creator; any deployment can route a review request when the builder
- * configured one. The guardrail calls this once for that crossing.
- * A later request in the same month does not cross the line again.
+ * Delivers the monthly budget threshold alert. When a custom review is
+ * configured, routes the alert to that review workflow only. Otherwise, Cloud
+ * sends an email to the project creator. The guardrail calls this once for that
+ * crossing. A later request in the same month does not cross the line again.
  * A delivery error does not stop the run.
  */
 @Service()
@@ -52,8 +52,11 @@ export class AgentBudgetAlertService {
 	}
 
 	private async deliverMonthlyThreshold(notice: MonthlyBudgetAlertNotice): Promise<void> {
-		const wantsEmail = this.globalConfig.deployment.type === 'cloud' && this.mailer.isEmailSetUp;
 		const { alertConfigurationId, approvalContext, monthlyBudgetUsd } = notice;
+		const wantsEmail =
+			alertConfigurationId === undefined &&
+			this.globalConfig.deployment.type === 'cloud' &&
+			this.mailer.isEmailSetUp;
 		const review =
 			alertConfigurationId !== undefined &&
 			approvalContext !== undefined &&

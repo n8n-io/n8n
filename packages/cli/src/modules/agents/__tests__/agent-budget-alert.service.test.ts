@@ -175,18 +175,13 @@ describe('AgentBudgetAlertService', () => {
 		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
 	});
 
-	it('routes a review and sends an email on cloud when both are configured', async () => {
+	it('routes only the review and skips the email on cloud when a custom review is configured', async () => {
 		const { service, agentRepository, projectRepository, mailer, reviewService } =
 			makeService('cloud');
 		agentRepository.findBudgetAlertTarget.mockResolvedValue({
 			name: 'Support Agent',
 			projectId: 'project-1',
 		});
-		projectRepository.findCreatorContact.mockResolvedValue({
-			email: 'owner@example.com',
-			firstName: 'Ada',
-		});
-		mailer.agentBudgetAlert.mockResolvedValue({ emailSent: true });
 		reviewService.routeBudgetAlert.mockResolvedValue({ routed: true });
 
 		service.notifyMonthlyThreshold({
@@ -199,22 +194,18 @@ describe('AgentBudgetAlertService', () => {
 
 		await vi.waitFor(() => {
 			expect(reviewService.routeBudgetAlert).toHaveBeenCalledOnce();
-			expect(mailer.agentBudgetAlert).toHaveBeenCalledOnce();
 		});
+		expect(projectRepository.findCreatorContact).not.toHaveBeenCalled();
+		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
 	});
 
-	it('still sends the email when the review request does not route', async () => {
+	it('does not fall back to email on cloud when the custom review does not route', async () => {
 		const { service, agentRepository, projectRepository, mailer, reviewService } =
 			makeService('cloud');
 		agentRepository.findBudgetAlertTarget.mockResolvedValue({
 			name: 'Support Agent',
 			projectId: 'project-1',
 		});
-		projectRepository.findCreatorContact.mockResolvedValue({
-			email: 'owner@example.com',
-			firstName: 'Ada',
-		});
-		mailer.agentBudgetAlert.mockResolvedValue({ emailSent: true });
 		reviewService.routeBudgetAlert.mockResolvedValue({
 			routed: false,
 			reason: 'configuration_unavailable',
@@ -229,7 +220,8 @@ describe('AgentBudgetAlertService', () => {
 
 		await vi.waitFor(() => {
 			expect(reviewService.routeBudgetAlert).toHaveBeenCalledOnce();
-			expect(mailer.agentBudgetAlert).toHaveBeenCalledOnce();
 		});
+		expect(projectRepository.findCreatorContact).not.toHaveBeenCalled();
+		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
 	});
 });

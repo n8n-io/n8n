@@ -1,11 +1,17 @@
 import { defineComponent } from 'vue';
 import { mount } from '@vue/test-utils';
-import { N8nInputNumber, N8nSlider, N8nSwitch } from '@n8n/design-system';
-import { describe, expect, it, vi } from 'vitest';
+import { N8nInputNumber, N8nSegmentControl, N8nSlider, N8nSwitch } from '@n8n/design-system';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AgentBudgetMonthlyModal from '../components/AgentBudgetMonthlyModal.vue';
 import AgentBudgetSessionModal from '../components/AgentBudgetSessionModal.vue';
 import type { AgentJsonConfig } from '../types';
+
+const settingsStoreState = { isCloudDeployment: false };
+
+vi.mock('@n8n/stores/settings.store', () => ({
+	useSettingsStore: () => settingsStoreState,
+}));
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
@@ -45,6 +51,10 @@ function config(): AgentJsonConfig {
 }
 
 describe('AgentBudgetMonthlyModal', () => {
+	beforeEach(() => {
+		settingsStoreState.isCloudDeployment = false;
+	});
+
 	function mountModal() {
 		return mount(AgentBudgetMonthlyModal, {
 			props: { open: true, config: config() },
@@ -240,6 +250,141 @@ describe('AgentBudgetMonthlyModal', () => {
 		const saved = wrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
 		expect(saved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
 		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
+	});
+
+	describe('on Cloud deployments', () => {
+		beforeEach(() => {
+			settingsStoreState.isCloudDeployment = true;
+		});
+
+		const AgentApprovalDestinationMenuStub = defineComponent({
+			name: 'AgentApprovalDestinationMenu',
+			props: {
+				context: Object,
+				projectId: String,
+				disabled: Boolean,
+				workflowOnly: Boolean,
+				label: String,
+			},
+			emits: ['select'],
+			template: '<button data-testid="agent-budget-alert-configuration-add" />',
+		});
+
+		function mountCloud(props: Record<string, unknown> = {}) {
+			return mount(AgentBudgetMonthlyModal, {
+				props: {
+					open: true,
+					config: config(),
+					approvalConfigurations: [
+						{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-1' },
+					],
+					approvalContext: { getConfig: () => null, saveConfiguration: vi.fn() },
+					projectId: 'project-1',
+					...props,
+				},
+				global: {
+					stubs: {
+						AgentModal: AgentModalStub,
+						N8nSelect: N8nSelectStub,
+						N8nOption: true,
+						AgentApprovalDestinationMenu: AgentApprovalDestinationMenuStub,
+					},
+				},
+			});
+		}
+
+		it('renders a segment control with None, Email, and Custom instead of a switch', () => {
+			const wrapper = mountCloud();
+			expect(wrapper.findComponent(N8nSwitch).exists()).toBe(false);
+			const segment = wrapper.getComponent(N8nSegmentControl);
+			expect(segment.props('options')).toEqual([
+				{ value: 'none', label: 'agents.builder.budget.alert.option.none' },
+				{ value: 'email', label: 'agents.builder.budget.alert.option.email' },
+				{ value: 'custom', label: 'agents.builder.budget.alert.option.custom' },
+			]);
+			expect(segment.props('modelValue')).toBe('email');
+		});
+
+		it('hydrates None when alertThresholdPercent is unset and Custom when alertConfigurationId is set', () => {
+			const noneConfig = config();
+			delete noneConfig.config!.guardrails!.budget!.alertThresholdPercent;
+			const noneWrapper = mountCloud({ config: noneConfig });
+			expect(noneWrapper.getComponent(N8nSegmentControl).props('modelValue')).toBe('none');
+			expect(noneWrapper.findComponent(N8nSlider).exists()).toBe(false);
+
+			const customConfig = config();
+			customConfig.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+			const customWrapper = mountCloud({ config: customConfig });
+			expect(customWrapper.getComponent(N8nSegmentControl).props('modelValue')).toBe('custom');
+			expect(customWrapper.findComponent(N8nSelectStub).exists()).toBe(true);
+			expect(customWrapper.findComponent(AgentApprovalDestinationMenuStub).exists()).toBe(true);
+		});
+
+		it('shows the review select and destination menu only when Custom is selected', async () => {
+			const wrapper = mountCloud();
+			// Starts on Email: slider visible, review controls hidden.
+			expect(wrapper.findComponent(N8nSlider).exists()).toBe(true);
+			expect(wrapper.findComponent(N8nSelectStub).exists()).toBe(false);
+			expect(wrapper.findComponent(AgentApprovalDestinationMenuStub).exists()).toBe(false);
+
+			// Switch to Custom: review controls appear and select is not clearable.
+			wrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'custom');
+			await wrapper.vm.$nextTick();
+			expect(wrapper.findComponent(N8nSelectStub).exists()).toBe(true);
+			expect(wrapper.getComponent(N8nSelectStub).props('clearable')).toBe(false);
+			expect(wrapper.findComponent(AgentApprovalDestinationMenuStub).exists()).toBe(true);
+
+			// Switch to None: slider and review controls hide.
+			wrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'none');
+			await wrapper.vm.$nextTick();
+			expect(wrapper.findComponent(N8nSlider).exists()).toBe(false);
+			expect(wrapper.findComponent(N8nSelectStub).exists()).toBe(false);
+		});
+
+		it('disables Save when Custom is selected without a review configuration', async () => {
+			const wrapper = mountCloud();
+			wrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'custom');
+			await wrapper.vm.$nextTick();
+			expect(
+				wrapper.get('[data-testid="agent-budget-monthly-save"]').attributes('disabled'),
+			).toBeDefined();
+
+			wrapper.getComponent(N8nSelectStub).vm.$emit('update:modelValue', 'rev-1');
+			await wrapper.vm.$nextTick();
+			expect(
+				wrapper.get('[data-testid="agent-budget-monthly-save"]').attributes('disabled'),
+			).toBeUndefined();
+		});
+
+		it('saves None, Email, and Custom payloads accurately', async () => {
+			// None omits both alertThresholdPercent and alertConfigurationId.
+			const withReview = config();
+			withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+			const noneWrapper = mountCloud({ config: withReview });
+			noneWrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'none');
+			await noneWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
+			const noneSaved = noneWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
+			expect(noneSaved.config?.guardrails?.budget?.alertThresholdPercent).toBeUndefined();
+			expect(noneSaved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
+
+			// Email keeps alertThresholdPercent and drops alertConfigurationId.
+			const emailWrapper = mountCloud({ config: withReview });
+			emailWrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'email');
+			await emailWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
+			const emailSaved = emailWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
+			expect(emailSaved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
+			expect(emailSaved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
+
+			// Custom saves both alertThresholdPercent and alertConfigurationId.
+			const customWrapper = mountCloud();
+			customWrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'custom');
+			await customWrapper.vm.$nextTick();
+			customWrapper.getComponent(N8nSelectStub).vm.$emit('update:modelValue', 'rev-1');
+			await customWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
+			const customSaved = customWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
+			expect(customSaved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
+			expect(customSaved.config?.guardrails?.budget?.alertConfigurationId).toBe('rev-1');
+		});
 	});
 });
 
