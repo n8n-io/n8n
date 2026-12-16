@@ -2307,7 +2307,6 @@
 	"agentSessions.waiting.wokeUpAt": "Woke up at {time}",
 	"agentSessions.waiting.startedNewSessionAt": "Woke up in a new session at {time}",
 	"agentSessions.waiting.viewNewSession": "Open new session",
-	"agentSessions.waiting.moreCount": "+{count} more",
 	"agentSessions.waiting.cancelError": "Problem cancelling scheduled wakeups",
 	"agentSessions.duration": "Duration",
 	"agentSessions.sessionId": "Session ID",
