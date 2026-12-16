@@ -22,9 +22,8 @@
  * --earlier is the directory of the candidates files of the earlier runs.
  *
  * Usage: node base-image-candidates.mjs [--out <file>] [--earlier <dir>] [--skip-gate]
- * Needs docker buildx, trivy, cosign, and a login to each private registry
- * (dhi.io). Writes the result as JSON to --out and to $GITHUB_STEP_SUMMARY,
- * and ready=<count> to $GITHUB_OUTPUT.
+ * Needs docker buildx, trivy and cosign. Writes JSON to --out, a summary to
+ * $GITHUB_STEP_SUMMARY and ready=<count> to $GITHUB_OUTPUT.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -48,12 +47,13 @@ import { verifyPublisher } from './base-image-publisher.mjs';
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
 /**
- * The upstream images that the release images run on. runners-distroless also
- * copies the libraries of DEBIAN_PYTHON_IMAGE, which Trivy does not see there.
+ * The upstream images of the release images. runners-distroless also copies
+ * libatomic from DEBIAN_BUILDER_IMAGE and libraries from DEBIAN_PYTHON_IMAGE.
  */
 export const SOURCES = [
-	'DHI_REF',
-	'DEBIAN_DHI_REF',
+	'ALPINE_IMAGE',
+	'DEBIAN_IMAGE',
+	'DEBIAN_BUILDER_IMAGE',
 	'DISTROLESS_BASE_IMAGE',
 	'PYTHON_IMAGE',
 	'DEBIAN_PYTHON_IMAGE',
@@ -145,7 +145,7 @@ export function movingTagOf(tag) {
  * NODE_VERSION, so the Alpine and the Debian images run the same Node. The
  * builder images compile the native addons and give the runners their Node.
  */
-export const NODE_PINS = ['DHI_REF', 'DEBIAN_DHI_REF', 'BUILDER_IMAGE', 'DEBIAN_BUILDER_IMAGE'];
+export const NODE_PINS = ['BUILDER_IMAGE', 'DEBIAN_BUILDER_IMAGE'];
 
 export const NODE_RELEASES_URL = 'https://nodejs.org/dist/index.json';
 
@@ -182,7 +182,7 @@ export function newerVersions(releases, current) {
 		.sort((a, b) => compareVersions(b.version, a.version));
 }
 
-/** The tag of a Node pin for another version: 26.13.0-alpine3.24-dev -> 26.13.1-alpine3.24-dev. */
+/** The tag of a Node pin for another version: 26.13.0-alpine3.24 -> 26.13.1-alpine3.24. */
 export function retag(tag, from, to) {
 	return tag.startsWith(`${from}-`) ? `${to}${tag.slice(from.length)}` : null;
 }
@@ -307,9 +307,7 @@ export const GATE_MS = 24 * 60 * 60 * 1000;
 /**
  * Why a person must review a ready digest or rebuilt image before the merge.
  * CI builds and tests the images, but it does not check these facts. Empty
- * when the digest can auto-merge. A publish time from the DHI log is not a
- * reason: the DHI key verified the signature, and by that log the image is at
- * least 24 hours old.
+ * when the digest can auto-merge.
  */
 export function reviewReasons({ platforms = [], gateSkipped = false }) {
 	const reasons = [];
@@ -326,8 +324,7 @@ export function reviewReasons({ platforms = [], gateSkipped = false }) {
  * reviewReasons is ready without auto-merge, so that a person reviews it.
  * `group` names its PR: `daily`, `review`, or `node` for a Node patch. A PR can
  * auto-merge when none of its pins has a reason: each pin passed the 24-hour
- * gate (with a publish time from Rekor or from the DHI log) and adds no
- * package.
+ * gate (with a publish time from Rekor or Docker Hub) and adds no package.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
 	const checked = { ...candidate, publisher };
@@ -450,16 +447,14 @@ function resolveDigest(repository, tag) {
 const DEBIAN_CODENAMES = { bookworm: '12', trixie: '13', forky: '14' };
 
 /**
- * The Trivy `--distro` of an image from its name, or null: alpine3.24 ->
- * alpine/3.24, debian13 or trixie -> debian/13. The DHI images set `ID="dhi"`
- * in /etc/os-release, and Trivy reads only `ID`. Trivy still detects DHI
- * Debian from /etc/debian_version, but not DHI Alpine.
+ * The Trivy `--distro` from an image name, or null. Use the Alpine release
+ * line (3.24 for 3.24.3) or the Debian version (13 for trixie).
  */
 export function distroOf(ref) {
 	const name = ref.split('@')[0];
-	const alpine = /-alpine(\d+\.\d+)/.exec(name)?.[1];
+	const alpine = /(?:^alpine:|-alpine)(\d+\.\d+)(?:\.\d+)?$/.exec(name)?.[1];
 	if (alpine) return `alpine/${alpine}`;
-	const codename = /-(bookworm|trixie|forky)(?:-|$)/.exec(name)?.[1];
+	const codename = /(?:^debian:|-)(bookworm|trixie|forky)(?:-|$)/.exec(name)?.[1];
 	const debian = /-debian(\d+)(?!\d)/.exec(name)?.[1] ?? DEBIAN_CODENAMES[codename];
 	return debian ? `debian/${debian}` : null;
 }
@@ -736,7 +731,7 @@ async function main() {
 				pinned: pin.ref,
 				newest: `${pin.repository}:${tag}@${candidateDigest}`,
 				status: 'candidate',
-				// The builder images give the release images only their Node, so no scan covers them.
+				// Only the Debian builder supplies an OS library to the release images.
 				platforms: scans
 					? scans.map(({ platform, pinned }) => ({
 							platform,

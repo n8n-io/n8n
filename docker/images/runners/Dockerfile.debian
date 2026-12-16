@@ -128,14 +128,18 @@ RUN set -e; \
 # ==============================================================================
 # STAGE 4: Runtime
 # ==============================================================================
+FROM ${BUILDER_IMAGE} AS runner-node
+RUN apt-get update && apt-get install -y --no-install-recommends binutils && \
+    strip --strip-unneeded /usr/local/bin/node && node --version
+
 FROM ${RUNTIME_IMAGE} AS runtime
 ARG PYTHON_VERSION
-ARG N8N_VERSION=snapshot
-ARG N8N_RELEASE_TYPE=dev
-
-ENV NODE_ENV=production \
-    N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} \
-    SHELL=/bin/sh
+COPY --from=runner-node /usr/local/bin/node /usr/bin/node
+COPY --from=npm-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN mkdir -p /usr/local/bin && \
+    ln -sf /usr/bin/node /usr/local/bin/node && \
+    ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 # Bring `uv` over from python-runner-builder, to make the image easier to extend
 COPY --from=python-runner-builder /usr/local/bin/uv /usr/local/bin/uv
@@ -162,6 +166,9 @@ COPY --from=python-runner-builder --chown=root:root /app/task-runner-python /opt
 COPY --from=launcher-downloader /launcher-bin/* /usr/local/bin/
 COPY --chown=root:root docker/images/runners/n8n-task-runners.json /etc/n8n-task-runners.json
 
+ARG N8N_VERSION=snapshot
+ARG N8N_RELEASE_TYPE=dev
+ENV NODE_ENV=production N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} SHELL=/bin/sh
 USER runner
 
 EXPOSE 5680/tcp

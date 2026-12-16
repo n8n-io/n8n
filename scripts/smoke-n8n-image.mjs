@@ -143,6 +143,7 @@ const DOCKER_SCRIPTS_DIR = path.resolve(
 	'../.github/scripts/docker',
 );
 const IMAGE_SCRIPT_CHECKS = [
+	['global npm modules load in image', 'global-npm-smoke-check.mjs', 'root'],
 	['kafka native binding loads in image', 'kafka-native-smoke-check.mjs'],
 	['Edit Image native bindings and fonts work in image', 'edit-image-native-smoke-check.mjs'],
 	['native addons work and no build toolchain in image', 'native-addons-smoke-check.mjs'],
@@ -151,11 +152,12 @@ const EXPECTED_PNPM_VERSION = (
 	await fs.readJson(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json'))
 ).packageManager.replace('pnpm@', '');
 
-async function runImageScriptCheck([name, script]) {
+async function runImageScriptCheck([name, script, user]) {
+	const flags = user ? ['--user', user] : [];
 	try {
 		await $({
 			timeout: TIMEOUT,
-		})`docker run --rm --entrypoint node -v ${`${path.join(DOCKER_SCRIPTS_DIR, script)}:/tmp/check.mjs:ro`} ${IMAGE} /tmp/check.mjs`;
+		})`docker run --rm ${flags} --entrypoint node -v ${`${path.join(DOCKER_SCRIPTS_DIR, script)}:/tmp/check.mjs:ro`} ${IMAGE} /tmp/check.mjs`;
 		echo(chalk.green(`✓ ${name}`));
 		return true;
 	} catch (err) {

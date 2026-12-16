@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1.19.0@sha256:b6afd42430b15f2d2a4c5a02b919e98a525b785b1aaff16747d2f623364e39b6
 # check=skip=InvalidDefaultArgInFrom
-ARG N8N_VERSION=snapshot
 
 # glibc variant of ./Dockerfile. See the README for the use case. The builder
 # is Debian 13, the same release and glibc as the base.
@@ -8,10 +7,8 @@ ARG N8N_VERSION=snapshot
 # `docker buildx bake`, not plain `docker build`.
 ARG BUILDER_IMAGE
 ARG RUNTIME_IMAGE
-ARG NPM_SOURCE=node-source
 
 FROM ${BUILDER_IMAGE} AS node-source
-FROM ${NPM_SOURCE} AS npm-runtime
 
 # The runtime base has no compiler, so this stage supplies one. Everything
 # after g++ is for the librdkafka build below.
@@ -27,7 +24,7 @@ ENV NODE_GYP=/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.
 FROM toolchain AS isolated-vm-builder
 
 # These paths are pnpm symlinks. Copying through them uses the resolved version.
-COPY ./compiled/node_modules/.pnpm/isolated-vm@*/node_modules/isolated-vm /build/isolated-vm
+COPY --exclude=node_modules --exclude=build ./compiled/node_modules/.pnpm/isolated-vm@*/node_modules/isolated-vm /build/isolated-vm
 WORKDIR /build/isolated-vm
 # Leave memory for the SQLite and Kafka compilers that run alongside this one.
 RUN node "$NODE_GYP" rebuild --release -j 4
@@ -37,56 +34,26 @@ RUN node "$NODE_GYP" rebuild --release -j 4
 FROM toolchain AS sqlite-builder
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/node-addon-api /build/node_modules/node-addon-api
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/tar /build/node_modules/tar
-COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3 /build/node_modules/sqlite3
+COPY --exclude=node_modules --exclude=build ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3 /build/node_modules/sqlite3
 WORKDIR /build/node_modules/sqlite3
 RUN node "$NODE_GYP" rebuild --release
-
-# The deploy omits the Kafka source and the optional glibc bindings.
-# Check each tarball against the workspace lockfile before extraction.
-FROM node-source AS native-packages
-WORKDIR /build
-COPY ./compiled/node_modules/yaml ./node_modules/yaml
-COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript/package.json ./kafka/
-COPY ./compiled/node_modules/.pnpm/@napi-rs+canvas@*/node_modules/@napi-rs/canvas/package.json ./canvas/
-COPY ./compiled/node_modules/.pnpm/@napi-rs+image@*/node_modules/@napi-rs/image/package.json ./image/
-RUN --mount=type=bind,source=pnpm-lock.yaml,target=/build/pnpm-lock.yaml node <<'JS'
-const { execFileSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
-const { mkdirSync, readFileSync } = require('node:fs');
-const lock = require('yaml').parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf8')).at(-1);
-function extract(name, version, dest, ...files) {
-    const spec = `${name}@${version}`;
-    const expected = lock.getIn(['packages', spec, 'resolution', 'integrity']);
-    if (!expected) throw new Error(`No lockfile integrity for ${spec}`);
-    const file = execFileSync('npm', ['pack', '--ignore-scripts', '--silent', spec], { encoding: 'utf8' }).trim();
-    const digest = createHash('sha512').update(readFileSync(file)).digest('base64');
-    if (`sha512-${digest}` !== expected) throw new Error(`Integrity mismatch for ${spec}`);
-    mkdirSync(dest, { recursive: true });
-    execFileSync('tar', ['-xzf', file, '-C', dest, '--strip-components=1', ...files]);
-}
-const kafka = require('./kafka/package.json');
-extract(kafka.name, kafka.version, '/sources', 'package/deps');
-for (const pkg of ['canvas', 'image']) {
-    const name = `@napi-rs/${pkg}-linux-${process.arch}-gnu`;
-    extract(name, require(`./${pkg}/package.json`).optionalDependencies[name], `/bindings/${name}`);
-}
-JS
 
 # Debian's librdkafka is too old. Build the bundled version. Do not use -j:
 # the configure action and the librdkafka build race.
 FROM toolchain AS kafka-builder
 COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/nan /build/node_modules/nan
-COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript /build/node_modules/@confluentinc/kafka-javascript
+COPY --exclude=node_modules --exclude=build ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript /build/node_modules/@confluentinc/kafka-javascript
 WORKDIR /build/node_modules/@confluentinc/kafka-javascript
-COPY --from=native-packages /sources/deps ./deps
+COPY ./compiled/kafka-deps ./deps
 RUN CKJS_LINKING=dynamic node "$NODE_GYP" rebuild --release
 
 # A separate workflow builds the base image. A new base reaches this image only
 # when you change its pin in docker/docker-bake.hcl.
 FROM ${RUNTIME_IMAGE} AS runtime-node
 
-# Remove the base symlink before copying the replacement binary.
-RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node
+# The old Debian pin links this path to /usr/bin/node. Remove this step
+# when the runtime pin no longer includes Node.
+RUN if [ -L /usr/local/bin/node ]; then unlink /usr/local/bin/node; fi
 COPY --from=node-source /usr/local/bin /usr/local/bin
 COPY --from=npm-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN node --version \
@@ -94,24 +61,19 @@ RUN node --version \
     && ln -sf /usr/local/bin/node /usr/bin/node
 
 FROM runtime-node
+# The shared deploy has both architectures and both C libraries. Keep the
+# target packages intact so scanners see their versions and bundled SBOM.
+RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set -e; \
+    dest=/usr/local/lib/node_modules/n8n/node_modules/@napi-rs; \
+    arch="$(node -p process.arch)"; \
+    mkdir -p "$dest"; \
+    for pkg in canvas image; do \
+        cp -r "/bindings/$pkg-linux-$arch-gnu" "$dest/"; \
+    done
+
 # A linked copy makes BuildKit merge the full tree before the next layer.
-# Copy once, before release metadata and CLI files can invalidate the layer.
-# Debian uses the glibc bindings below. SQLite is compiled in sqlite-builder.
-COPY --exclude=@napi-rs/*-linux-*-musl --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
+COPY --exclude=@napi-rs/*-linux-* --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
     ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
-COPY docker/images/n8n/docker-entrypoint.sh /
-
-ARG N8N_VERSION
-ARG N8N_RELEASE_TYPE=dev
-ARG IMAGE_DESCRIPTION="Workflow Automation Tool (Debian glibc variant)"
-ENV NODE_ENV=production
-ENV N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE}
-ENV SHELL=/bin/sh
-# Restrict GraphicsMagick to its commonly used coder set. Debian builds the
-# coders into the library, so this setting is the only control.
-ENV MAGICK_CODER_STABILITY=PRIMARY
-
-WORKDIR /home/node
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
 # resolves the destination against an empty root. It replaces the symlink with
@@ -127,8 +89,6 @@ COPY --from=kafka-builder /build/node_modules/@confluentinc/kafka-javascript/bui
 COPY --from=kafka-builder /build/node_modules/@confluentinc/kafka-javascript/build/deps/librdkafka.so.1 \
      /build/node_modules/@confluentinc/kafka-javascript/build/deps/librdkafka++.so.1 /tmp/kafka/deps/
 
-# Keep both packages intact so scanners see the native versions and bundled SBOM.
-COPY --from=native-packages /bindings/ /usr/local/lib/node_modules/n8n/node_modules/
 RUN set -e; \
     N8N=/usr/local/lib/node_modules/n8n; \
     kafka=$(echo "$N8N"/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript); \
@@ -140,8 +100,20 @@ RUN set -e; \
     chown -R node:node /home/node; \
     rm -rf /root/.npm /tmp/*
 
-COPY --exclude=node_modules ./compiled /usr/local/lib/node_modules/n8n
+COPY --exclude=node_modules --exclude=kafka-deps ./compiled /usr/local/lib/node_modules/n8n
+COPY docker/images/n8n/docker-entrypoint.sh /
 
+ARG N8N_VERSION=snapshot
+ARG N8N_RELEASE_TYPE=dev
+ARG IMAGE_DESCRIPTION="Workflow Automation Tool (Debian glibc variant)"
+ENV NODE_ENV=production
+ENV N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE}
+ENV SHELL=/bin/sh
+# Restrict GraphicsMagick to its commonly used coder set. Debian builds the
+# coders into the library, so this setting is the only control.
+ENV MAGICK_CODER_STABILITY=PRIMARY
+
+WORKDIR /home/node
 EXPOSE 5678/tcp
 USER node
 ENTRYPOINT ["tini", "--", "/docker-entrypoint.sh"]

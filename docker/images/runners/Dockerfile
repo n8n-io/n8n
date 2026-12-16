@@ -118,12 +118,6 @@ RUN set -e; \
 # STAGE 4: Runtime
 # ==============================================================================
 FROM ${PYTHON_IMAGE} AS runtime
-ARG N8N_VERSION=snapshot
-ARG N8N_RELEASE_TYPE=dev
-
-ENV NODE_ENV=production \
-    N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} \
-    SHELL=/bin/sh
 
 # Bring `uv` over from python-runner-builder, to make the image easier to extend
 COPY --from=python-runner-builder /usr/local/bin/uv /usr/local/bin/uv
@@ -153,6 +147,9 @@ COPY --from=python-runner-builder --chown=root:root /app/task-runner-python /opt
 COPY --from=launcher-downloader /launcher-bin/* /usr/local/bin/
 COPY --chown=root:root docker/images/runners/n8n-task-runners.json /etc/n8n-task-runners.json
 
+ARG N8N_VERSION=snapshot
+ARG N8N_RELEASE_TYPE=dev
+ENV NODE_ENV=production N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} SHELL=/bin/sh
 USER runner
 
 EXPOSE 5680/tcp

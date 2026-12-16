@@ -52,6 +52,10 @@ await test('strip the deployment without following package links or deleting run
 		),
 		join(workspace, 'node-definitions/action.ts'),
 		join(app, 'dist/index.js.map'),
+		join(app, 'kafka-deps/librdkafka/configure'),
+		join(app, 'node_modules/@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node'),
+		join(app, 'node_modules/@napi-rs/canvas-linux-x64-gnu/sbom.cdx.json'),
+		join(app, 'node_modules/@napi-rs/image-linux-arm64-musl/package.json'),
 		join(root, 'outside/file.d.ts'),
 		join(bin, 'agent-browser.js'),
 		join(bin, 'agent-browser-linux-musl-x64'),
@@ -63,6 +67,10 @@ await test('strip the deployment without following package links or deleting run
 		join(app, 'dist/index.d.ts'),
 		join(bin, 'agent-browser-darwin-x64'),
 		join(store, 'isolated-vm@1/node_modules/isolated-vm/prebuilds/linux/binary.node'),
+		join(
+			store,
+			'@confluentinc+kafka-javascript@1/node_modules/@confluentinc/kafka-javascript/deps/librdkafka/configure',
+		),
 	];
 	for (const file of [...keep, ...remove, join(bin, 'agent-browser-linux-x64')]) {
 		mkdirSync(dirname(file), { recursive: true });
@@ -82,6 +90,7 @@ await test('strip the deployment without following package links or deleting run
 		statSync(join(bin, 'agent-browser-linux-musl-x64')).ino,
 	);
 	assert.throws(() => verifyProductionFiles(app), /instance-ai\/skills/);
+	assert.throws(() => verifyProductionFiles(app), /@napi-rs\/image-linux-arm64-gnu/);
 	writeFileSync(join(dep, 'leftover.js.map'), 'data');
 	assert.throws(() => verifyProductionFiles(app), /leftover.js.map/);
 });

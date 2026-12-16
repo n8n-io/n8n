@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
 	checkProvenance,
 	hubPushTime,
-	logPushTime,
 	publisherOf,
 	signatureTime,
 } from './base-image-publisher.mjs';
@@ -12,7 +11,9 @@ const digest = (char) => `sha256:${char.repeat(64)}`;
 
 describe('publisherOf', () => {
 	it('maps each source repository to its publisher', () => {
-		assert.equal(publisherOf('dhi.io/node'), 'dhi');
+		assert.equal(publisherOf('alpine'), 'docker-official');
+		assert.equal(publisherOf('debian'), 'docker-official');
+		assert.equal(publisherOf('node'), 'docker-official');
 		assert.equal(publisherOf('gcr.io/distroless/cc-debian13'), 'distroless');
 		assert.equal(publisherOf('python'), 'docker-official');
 	});
@@ -76,6 +77,23 @@ describe('checkProvenance', () => {
 		assert.match(checkProvenance(provenance, 'python', platforms), /the source is/);
 	});
 
+	for (const [image, repo] of [
+		['alpine', 'alpinelinux/docker-alpine'],
+		['debian', 'debuerreotype/docker-debian-artifacts'],
+	]) {
+		it(`requires the upstream source for ${image} on both platforms`, () => {
+			const official = slsa(
+				'https://github.com/docker-library',
+				`https://github.com/${repo}.git#abc`,
+			);
+			const provenance = { 'linux/amd64': official, 'linux/arm64': official };
+			assert.equal(checkProvenance(provenance, image, platforms), null);
+			provenance['linux/arm64'] = slsa('https://github.com/docker-library', source);
+			assert.match(checkProvenance(provenance, image, platforms), /linux\/arm64: the source is/);
+			assert.match(checkProvenance({}, image, platforms), /the builder is missing/);
+		});
+	}
+
 	it('accepts the nodejs/docker-node source for the node image', () => {
 		const node = 'https://github.com/nodejs/docker-node.git#1274f3ee:26/trixie-slim';
 		const provenance = {
@@ -124,28 +142,5 @@ describe('hubPushTime', () => {
 	it('returns null when the tag moved to another digest', () => {
 		const tag = { digest: digest('b'), tag_last_pushed: '2026-11-12T03:55:00Z' };
 		assert.equal(hubPushTime(tag, digest('a')), null);
-	});
-});
-
-describe('logPushTime', () => {
-	it('returns the time of the first commit that wrote the digest', () => {
-		const commits = [
-			{ date: '2026-12-01T17:14:29Z', digest: digest('c') },
-			{ date: '2026-12-01T09:00:00Z', digest: digest('c') },
-			{ date: '2026-11-30T21:03:58Z', digest: digest('b') },
-		];
-		assert.equal(logPushTime(commits, digest('c')), '2026-12-01T09:00:00.000Z');
-	});
-
-	it('returns null when the newest commit holds another digest', () => {
-		const commits = [
-			{ date: '2026-12-02T02:40:00Z', digest: digest('d') },
-			{ date: '2026-12-01T17:14:29Z', digest: digest('c') },
-		];
-		assert.equal(logPushTime(commits, digest('c')), null);
-	});
-
-	it('returns null without commits', () => {
-		assert.equal(logPushTime([], digest('c')), null);
 	});
 });

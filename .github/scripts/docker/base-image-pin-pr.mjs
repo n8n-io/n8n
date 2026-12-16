@@ -131,7 +131,7 @@ export function renderBody(results, { group, runUrl }) {
 				'',
 			);
 		lines.push(
-			'After the merge, master compiles `n8nio/node-pc` and `n8nio/node-patched` from the new Node, and the chain PRs pin the new images.',
+			'After the merge, master builds `n8nio/base`, `n8nio/node-pc` and `n8nio/node-patched` with the new Node version. The chain PRs pin the new images.',
 			'',
 		);
 	} else {
@@ -153,11 +153,6 @@ export function renderBody(results, { group, runUrl }) {
 		if (result.gateSkipped)
 			lines.push(
 				`A manual run skipped the 24-hour gate: ${result.publisher.publishedAt ? 'this digest is less than 24 hours old' : 'the publish time of this digest is unknown'}.`,
-				'',
-			);
-		if (result.publisher.timeSource === 'dhi-log')
-			lines.push(
-				'The signature of this digest has no Rekor entry. The publisher check used the DHI key without the transparency log, and the publish time comes from the [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log. The refresh accepts this publish time, because the DHI key verified the signature.',
 				'',
 			);
 		if (result.notPinned)

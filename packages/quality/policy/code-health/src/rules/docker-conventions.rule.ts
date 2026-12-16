@@ -8,7 +8,12 @@ import type { CodeHealthContext } from '../context.js';
 
 // Require an explicit tag separator before @sha256 (e.g. `n8nio/base:26.13.1@sha256:<64-hex>`).
 const PINNED_TAG_AND_DIGEST = /^[^@\s]+:[^:@\s]+@sha256:[a-f0-9]{64}$/;
-const NON_PIN_IMAGE_VARS = new Set(['IMAGE_BASE_NAME', 'RUNNERS_IMAGE_BASE_NAME', 'IMAGE_TAG']);
+const NON_PIN_IMAGE_VARS = new Set([
+	'IMAGE_BASE_NAME',
+	'RUNNERS_IMAGE_BASE_NAME',
+	'IMAGE_TAG',
+	'DOCKER_BUILD_BASE_IMAGE',
+]);
 
 const BAKE_OWNED_DOCKERFILES = [
 	'docker/images/n8n/Dockerfile*',

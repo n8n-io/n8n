@@ -53,14 +53,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Trivy reads the registry logins from the Docker config. The Docker Hub
-      # login also raises the pull rate limit.
-      - name: Login to Docker registries
+      # Trivy reads the Docker config. The login raises the pull rate limit.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
@@ -98,8 +96,6 @@ jobs:
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
-          # Reads the DHI log on GitHub when a DHI signature has no Rekor entry.
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
@@ -333,7 +329,7 @@ jobs:
           node .github/scripts/slack/notify.mjs --channel '#updates-security' \
             --text "<${RUN_URL}|The Trivy report of the released images failed>. Check which steps of the run completed."
 
-  # Builds n8nio/base again when a package that it installs has a fix in the DHI repository.
+  # Build n8nio/base again when an OS repository has a fix for a package that the base installs.
   rebuild:
     name: Rebuild the base images for patched packages
     needs: refresh
@@ -352,17 +348,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # The package check runs the DHI images, and Trivy scans the bases.
-      - name: Login to Docker registries
+      # The package check runs the upstream images, and Trivy scans the bases.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # The package check runs the arm64 DHI images too.
+      # The package check also runs the arm64 images.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
 

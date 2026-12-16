@@ -1,5 +1,6 @@
 import { chmodSync, linkSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
 
+export const linuxBindingTargets = ['x64-musl', 'arm64-musl', 'x64-gnu', 'arm64-gnu'];
 const store = 'node_modules/.pnpm/';
 // pnpm can truncate the injected file: path before +packages+ in long worktrees.
 export const workspace = /(?:^|\/)([^/]+?)@file\+[^/]*(?:packages\+|_[a-f0-9]{32}(?=\/|$))/;
@@ -77,8 +78,8 @@ export function verifyProductionFiles(root) {
 		['agent-browser launcher', /\/agent-browser\/bin\/agent-browser\.js$/],
 	]);
 	for (const pkg of ['canvas', 'image']) {
-		for (const arch of ['x64', 'arm64']) {
-			const binding = `@napi-rs/${pkg}-linux-${arch}-musl`;
+		for (const target of linuxBindingTargets) {
+			const binding = `@napi-rs/${pkg}-linux-${target}`;
 			required.set(binding, new RegExp(`/${binding}/.*\\.node$`));
 		}
 	}

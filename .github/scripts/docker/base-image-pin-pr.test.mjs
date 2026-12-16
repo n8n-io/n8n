@@ -47,7 +47,7 @@ const platform = (name, removed, addedPackages = []) => ({
 
 describe('autoMergeOf', () => {
 	const pin = (extra = {}) => ({
-		...ready('DHI_REF', true, [platform('linux/amd64', [])]),
+		...ready('ALPINE_IMAGE', true, [platform('linux/amd64', [])]),
 		...extra,
 	});
 
@@ -97,7 +97,7 @@ describe('selectGroup', () => {
 	const results = [
 		ready('DEBIAN_PYTHON_IMAGE', true, []),
 		ready('DISTROLESS_BASE_IMAGE', false, []),
-		{ source: 'DHI_REF', status: 'in-24h-gate', platforms: [] },
+		{ source: 'ALPINE_IMAGE', status: 'in-24h-gate', platforms: [] },
 	];
 
 	it('puts the ready candidates with auto-merge in the daily group', () => {
@@ -115,7 +115,7 @@ describe('selectGroup', () => {
 	});
 
 	it('puts the Node patch in the node group only', () => {
-		const node = { ...ready('DHI_REF', false, []), group: 'node' };
+		const node = { ...ready('DEBIAN_BUILDER_IMAGE', false, []), group: 'node' };
 		const withNode = [...results, node];
 		assert.deepEqual(selectGroup(withNode, 'node'), [node]);
 		assert.ok(!selectGroup(withNode, 'review').includes(node));
@@ -212,7 +212,7 @@ describe('renderBody', () => {
 
 	it('explains a digest that skipped the 24-hour gate', () => {
 		const result = {
-			...ready('DHI_REF', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			...ready('ALPINE_IMAGE', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
 			gateSkipped: true,
 		};
 		const body = renderBody([result], { group: 'review', runUrl });
@@ -225,9 +225,11 @@ describe('renderBody', () => {
 
 	it('names the newest digest that is in the gate when an earlier digest takes its place', () => {
 		const result = {
-			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			...ready('DISTROLESS_BASE_IMAGE', true, [
+				platform('linux/amd64', [finding('CVE-1', 'zlib')]),
+			]),
 			notPinned: {
-				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
 				status: 'in-24h-gate',
 				publishedAt: '2026-12-01T20:00:00.000Z',
 				error: null,
@@ -241,21 +243,13 @@ describe('renderBody', () => {
 		assert.doesNotMatch(body, /A manual run skipped/);
 	});
 
-	it('tells that the publish time comes from the DHI log, and keeps the PR ready', () => {
-		const base = ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]);
-		const result = { ...base, publisher: { ...base.publisher, timeSource: 'dhi-log' } };
-		const body = renderBody([result], { group: 'daily', runUrl });
-		assert.match(body, /has no Rekor entry/);
-		assert.match(body, /\[DHI log\]\(https:\/\/github\.com\/docker-hardened-images\/log\)/);
-		assert.match(body, /The refresh accepts this publish time/);
-		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
-	});
-
 	it('names the newest digest that failed the publisher check', () => {
 		const result = {
-			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			...ready('DISTROLESS_BASE_IMAGE', true, [
+				platform('linux/amd64', [finding('CVE-1', 'zlib')]),
+			]),
 			notPinned: {
-				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
 				status: 'unverified',
 				publishedAt: null,
 				error: 'no signatures found',
@@ -270,7 +264,7 @@ describe('renderBody', () => {
 
 	it('does not claim an age for a digest without a publish time', () => {
 		const result = {
-			...ready('DHI_REF', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			...ready('ALPINE_IMAGE', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
 			gateSkipped: true,
 		};
 		result.publisher = { ...result.publisher, publishedAt: null };
@@ -285,7 +279,7 @@ describe('renderBody', () => {
 
 	it('names a minor update in the Node PR', () => {
 		const nodePatch = { from: '26.13.1', to: '26.14.2', kind: 'minor', security: false };
-		const pin = { ...ready('DHI_REF', true, []), group: 'node', nodePatch };
+		const pin = { ...ready('BUILDER_IMAGE', true, []), group: 'node', nodePatch };
 		const body = renderBody([pin], { group: 'node', runUrl });
 		assert.match(body, /from `26\.13\.1` to `26\.14\.2` \(a newer minor\)/);
 		assert.doesNotMatch(body, /security release/);
@@ -295,18 +289,16 @@ describe('renderBody', () => {
 
 	it('explains the Node patch and updates all Node pins and NODE_VERSION', () => {
 		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
-		const pin = (source, repository, variant, removed) => ({
+		const pin = (source, variant, removed) => ({
 			...ready(source, false, removed ? [platform('linux/amd64', removed)] : []),
-			pinned: `${repository}:26.13.0-${variant}@${digest('a')}`,
-			newest: `${repository}:26.13.1-${variant}@${digest('b')}`,
+			pinned: `node:26.13.0-${variant}@${digest('a')}`,
+			newest: `node:26.13.1-${variant}@${digest('b')}`,
 			group: 'node',
 			nodePatch,
 		});
 		const pins = [
-			pin('DHI_REF', 'dhi.io/node', 'alpine3.24-dev', [finding('CVE-1', 'libssl3')]),
-			pin('DEBIAN_DHI_REF', 'dhi.io/node', 'debian13-dev', [finding('CVE-2', 'libc6')]),
-			pin('BUILDER_IMAGE', 'node', 'alpine3.24'),
-			pin('DEBIAN_BUILDER_IMAGE', 'node', 'trixie-slim'),
+			pin('BUILDER_IMAGE', 'alpine3.24'),
+			pin('DEBIAN_BUILDER_IMAGE', 'trixie-slim', [finding('CVE-1', 'libatomic1')]),
 		];
 		const body = renderBody(pins, { group: 'node', runUrl });
 		assert.match(body, /This PR updates Node from `26\.13\.0` to `26\.13\.1` \(a newer patch\)/);
@@ -315,8 +307,7 @@ describe('renderBody', () => {
 		assert.equal(nodeUpdateOf('node', []), '');
 		assert.match(body, /security release/);
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
-		assert.match(body, /\| CVE-1 \| HIGH \| libssl3 \|/);
-		assert.match(body, /\| CVE-2 \| HIGH \| libc6 \|/);
+		assert.match(body, /\| CVE-1 \| HIGH \| libatomic1 \|/);
 		assert.match(
 			body,
 			/The release images take only the Node of this image, so no scan covers it\./,

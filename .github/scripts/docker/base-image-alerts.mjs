@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { readPin } from './base-image-candidates.mjs';
+import { NODE_PINS, readPin } from './base-image-candidates.mjs';
 import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
 	CHAIN,
@@ -86,10 +86,7 @@ const unique = (findings) => [
  * starts with its Node version.
  */
 export const NODE_VERSION_PINS = [
-	'DHI_REF',
-	'DEBIAN_DHI_REF',
-	'BUILDER_IMAGE',
-	'DEBIAN_BUILDER_IMAGE',
+	...NODE_PINS,
 	'RUNTIME_IMAGE',
 	'DEBIAN_RUNTIME_IMAGE',
 	'N8N_BUILDER_IMAGE',
