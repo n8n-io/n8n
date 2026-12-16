@@ -1,5 +1,3 @@
-import type { PromotionProjectAccessSetting } from '@n8n/permissions';
-
 export const PROMOTIONS_SETTINGS_VIEW = 'PromotionsSettings';
 export const PROMOTIONS_ENVIRONMENT_ADD_VIEW = 'PromotionsEnvironmentAdd';
 export const PROMOTIONS_ENVIRONMENT_EDIT_VIEW = 'PromotionsEnvironmentEdit';
@@ -16,10 +14,6 @@ export const PROMOTIONS_SETTINGS_SCOPES = [
 	'promotions:readProviders',
 	'promotions:readEnvironments',
 ] as const;
-
-/** The project access settings that the Environments settings page shows. */
-export const PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE: readonly PromotionProjectAccessSetting[] =
-	['whoCanPromote', 'whoCanApply'];
 
 export const PROMOTION_PREVIEW_VIEWS = {
 	promote: 'PromotionPreviewPromote',

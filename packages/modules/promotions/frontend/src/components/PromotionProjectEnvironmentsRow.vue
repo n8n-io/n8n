@@ -36,7 +36,7 @@ async function save(value: boolean) {
 			await updatePromotionSettings(rootStore.publicApiContext, { projectEnvironments: value })
 		).projectEnvironments;
 		toast.showMessage({
-			title: i18n.baseText('settings.promotions.projectAccess.toast.saved'),
+			title: i18n.baseText('settings.promotions.projectEnvironments.toast.saved'),
 			type: 'success',
 		});
 	} catch (error) {

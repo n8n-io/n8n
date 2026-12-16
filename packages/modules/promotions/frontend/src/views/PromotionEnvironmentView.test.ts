@@ -160,9 +160,7 @@ describe('PromotionEnvironmentView', () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		api.deleteProviderIfUnused.mockResolvedValue(undefined);
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
@@ -387,9 +385,7 @@ describe('PromotionEnvironmentView', () => {
 	});
 	it("shows the GitLab review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -436,9 +432,7 @@ describe('PromotionEnvironmentView', () => {
 
 	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -459,9 +453,7 @@ describe('PromotionEnvironmentView', () => {
 
 	it('hides the review setting while promotion reviews are off', async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: false,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,

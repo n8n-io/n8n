@@ -131,27 +131,22 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
-	it('shows the Promotion reviews and Project access settings to a user who manages environments', async () => {
+	it('shows the Promotion reviews settings to a user who manages environments', async () => {
 		useRBACStore().setGlobalScopes([
 			...PROMOTIONS_SETTINGS_SCOPES,
 			'promotions:manageEnvironments',
 		]);
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'projectAdmins',
 			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
 		renderView();
 
-		const section = await screen.findByTestId('promotion-project-access-section');
-		expect(within(section).getByRole('combobox', { name: 'Who can promote' })).toBeVisible();
-		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
-
-		const reviews = screen.getByTestId('promotion-reviews-section');
+		const reviews = await screen.findByTestId('promotion-reviews-section');
+		expect(screen.queryByTestId('promotion-project-access-section')).not.toBeInTheDocument();
 		expect(
 			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
 		).toBeVisible();
@@ -519,15 +514,13 @@ describe('PromotionsSettingsView', () => {
 	});
 
 	describe('project environments setting', () => {
-		// What the server stored. The Project access rows read the same settings.
+		// What the server stored.
 		let stored: boolean;
 
 		beforeEach(() => {
 			stored = false;
 			getPromotionSettings.mockImplementation(async () => ({
-				whoCanPromote: 'instanceAdmins',
 				whoCanApprove: 'instanceAdmins',
-				whoCanApply: 'instanceAdmins',
 				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,
