@@ -747,6 +747,10 @@ export const WithSlots: Story = {
 
 export const AsyncLoading: Story = {
 	name: 'Async Loading',
+	play: async ({ canvas }) => {
+		const reload = await canvas.findByRole('button', { name: 'Reload items' }, { timeout: 5000 });
+		await expect(reload).toBeEnabled();
+	},
 	render: () => ({
 		components: { ContextMenu, N8nButton },
 		setup() {
