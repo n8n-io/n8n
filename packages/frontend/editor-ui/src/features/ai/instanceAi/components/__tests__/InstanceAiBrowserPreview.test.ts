@@ -448,11 +448,14 @@ describe('InstanceAiBrowserPreview', () => {
 
 			await fireEvent.update(textarea, 'x'.repeat(1999));
 			expect(queryByTestId('instance-ai-browser-preview-note-max-length')).not.toBeInTheDocument();
+			expect(textarea).not.toHaveAttribute('aria-describedby');
 
 			await fireEvent.update(textarea, 'x'.repeat(2000));
-			expect(getByTestId('instance-ai-browser-preview-note-max-length')).toHaveTextContent(
-				'Max 2,000 characters',
-			);
+			const warning = getByTestId('instance-ai-browser-preview-note-max-length');
+			expect(warning).toHaveTextContent('Max 2,000 characters');
+			// Screen readers read the warning with the field.
+			expect(textarea).toHaveAttribute('aria-describedby', warning.id);
+			expect(warning.id).not.toBe('');
 		});
 
 		it('moves focus into the note dialog when it opens', async () => {
