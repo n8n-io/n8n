@@ -199,7 +199,7 @@ describe('Promotion reviews in the Inbox', () => {
 	async function makeProjectAdmin<T extends User>(
 		member: T,
 		project: Project,
-		access: 'approve' | 'readOnly' = 'readOnly',
+		access: 'approve' | 'default' = 'default',
 	) {
 		if (access === 'approve') {
 			const settings = Container.get(PromotionSettingsService);
@@ -638,7 +638,7 @@ describe('Promotion reviews in the Inbox', () => {
 			const reviewId = await insertReview(1, { projectId: project.id });
 			gitlab({ 1: { state: 'opened' } });
 			const writes = gitlabWrites(1);
-			// The approver needs no promote permission.
+			// The approver needs only the readReviews scope on the key.
 			const approver = await makeProjectAdmin(
 				await createMemberWithApiKey({ scopes: ['promotions:readReviews'] }),
 				project,
@@ -885,7 +885,7 @@ describe('Promotion reviews in the Inbox', () => {
 
 		it('lets the requester close their review in n8n only, and a later Inbox sync does not open it again', async () => {
 			const project = await createTeamProject('A', owner);
-			// "Who can promote" lets the requester read the reviews of the project, not approve them.
+			// A project admin reads the reviews of the project by role, but cannot approve them.
 			const requester = await makeProjectAdmin(await createMember(), project);
 			const reviewId = await insertReview(1, { projectId: project.id, createdBy: requester });
 			// GitLab keeps answering that the merge request is open.

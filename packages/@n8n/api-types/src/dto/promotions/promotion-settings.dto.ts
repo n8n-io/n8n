@@ -15,7 +15,7 @@ const ACCESS_OPTIONS =
 const accessSchema = z.enum(promotionProjectAccessSchema.options);
 
 const whoCanApprove = accessSchema.openapi({
-	description: `Who can see and approve the promotion reviews of a project. ${ACCESS_OPTIONS}`,
+	description: `Who can approve the promotion reviews of a project. Project admins and editors can always see the reviews of their project. ${ACCESS_OPTIONS}`,
 });
 
 export const promotionRequireApprovalSchema = z.enum(['whenConfigured', 'alwaysRequired']);

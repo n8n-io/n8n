@@ -342,7 +342,7 @@ it('lists the workflows and dependencies that an open review changes in several 
 	]);
 
 	// A review of one project shows only that project, also in a repository that projects share.
-	// A project admin reads it: "Who can promote" gives them the reviews of their project.
+	// A project admin reads it: the role gives them the reviews of their project.
 	await Container.get(PromotionReviewRepository).update(second.reviewId, { projectId: sales.id });
 	const salesAdmin = await createProjectAdmin(sales);
 	const salesChanges = await changesOf(second.reviewId, salesAdmin);

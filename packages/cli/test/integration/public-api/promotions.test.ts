@@ -341,6 +341,23 @@ describe('Promotions in Public API', () => {
 				settingName: 'promotions_require_approval',
 				value: 'alwaysRequired',
 			});
+
+			// Narrowing whoCanApprove takes approveReviews from the editor only. The defaults stay.
+			const approveNarrowed = await agent
+				.patch('/promotions/settings')
+				.send({ whoCanApprove: 'projectAdmins' });
+			expect(approveNarrowed.status, JSON.stringify(approveNarrowed.body)).toBe(200);
+			expect(await scopesOf(PROJECT_ADMIN_ROLE_SLUG)).toEqual(
+				expect.arrayContaining([...defaultScopes, 'promotions:approveReviews']),
+			);
+			const narrowedEditorScopes = await scopesOf(PROJECT_EDITOR_ROLE_SLUG);
+			expect(narrowedEditorScopes).toEqual(expect.arrayContaining(defaultScopes));
+			expect(narrowedEditorScopes).not.toContain('promotions:approveReviews');
+			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
+				user,
+				settingName: 'promotions_who_can_approve',
+				value: 'projectAdmins',
+			});
 		});
 
 		it('rejects a read or change without promotions:manageEnvironments on the role or the key, or with an unknown option', async () => {
