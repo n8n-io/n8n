@@ -1,0 +1,33 @@
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionSettingsPublicDto.generated.yml
+  ai_agent 9
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-settings.dto.test.ts
+  s_56e5503c2c98a0::t_1de7ae1ad71735 1-14
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_56e5503c2c98a0::t_1de7ae1ad71735 345
+packages/cli/test/integration/promotion-review-inbox.test.ts
+  s_56e5503c2c98a0::t_1de7ae1ad71735 202,641,888
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_56e5503c2c98a0::t_1de7ae1ad71735 344-360
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_56e5503c2c98a0::t_1de7ae1ad71735 127
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  ai_agent 8,25
+packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
+  s_56e5503c2c98a0::t_1de7ae1ad71735 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "69227bd94fe8a7a0fddb80d8d68080aca6edae7f",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestDock.test.ts
+  h_f8b427917eda26 4,18,38-43,199-247
+packages/frontend/editor-ui/src/features/agents/components/__tests__/AgentSessionFilesDropdown.test.ts
+  h_f8b427917eda26 1-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36802cb1591d516497e56418ef3fb5206fe235b6",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
