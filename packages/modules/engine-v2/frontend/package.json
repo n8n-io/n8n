@@ -5,6 +5,7 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./engine-v2.module": "./src/engine-v2.module.ts",
     "./__tests__/mocks": "./src/__tests__/mocks.ts"
   },
   "scripts": {

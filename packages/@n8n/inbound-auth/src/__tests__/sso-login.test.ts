@@ -29,21 +29,26 @@ const triggerSource = parse({
 	surfaces: { trigger: {} },
 });
 
-const ssoSource = (enabled = true) =>
+const ssoSource = (enabled = true, clientId = 'sso-client') =>
 	parse({
 		version: 3,
 		authentication: { type: 'oauth2' },
-		surfaces: { 'sso-login': { audiences: ['sso-client'] } },
-		'sso-login': { oidc: oidc(enabled) },
+		surfaces: { 'sso-login': { audiences: [clientId] } },
+		'sso-login': { oidc: { ...oidc(enabled), clientId } },
 	});
 
-// The schema has no SAML part until IAM-2030. This stands in for the login of a second protocol.
+// As the SAML settings save writes it: no audience on the surface.
+const samlSource = (enabled = false) =>
+	parse({
+		version: 3,
+		authentication: { type: 'saml' },
+		surfaces: { 'sso-login': {} },
+		'sso-login': { saml: { enabled, metadata: '<md:EntityDescriptor/>' } },
+	});
+
+/** `config` after a SAML settings save for the same issuer. */
 const withSaml = (config: TrustedSourceConfigLatest, enabled = false) =>
-	({
-		...config,
-		surfaces: { ...config.surfaces, 'sso-login': config.surfaces['sso-login'] ?? {} },
-		'sso-login': { ...config['sso-login'], saml: { enabled } },
-	}) as TrustedSourceConfigLatest;
+	withSsoLoginPartOf(config, samlSource(enabled), 'saml');
 
 describe('holdsSsoLogin', () => {
 	it('is true for the block, the surface or both', () => {
@@ -68,7 +73,9 @@ describe('holdsSsoLogin', () => {
 describe('holdsSsoLoginOf', () => {
 	it('is true only for a source with the part of the protocol', () => {
 		expect(holdsSsoLoginOf(ssoSource(), 'oidc')).toBe(true);
+		expect(holdsSsoLoginOf(ssoSource(), 'saml')).toBe(false);
 		expect(holdsSsoLoginOf(withSaml(triggerSource), 'oidc')).toBe(false);
+		expect(holdsSsoLoginOf(withSaml(triggerSource), 'saml')).toBe(true);
 		expect(holdsSsoLoginOf(triggerSource, 'oidc')).toBe(false);
 	});
 });
@@ -116,8 +123,22 @@ describe('withSsoLoginPartOf', () => {
 
 		expect(merged['sso-login']).toEqual({
 			oidc: ssoSource(false)['sso-login']?.oidc,
-			saml: { enabled: false },
+			saml: samlSource()['sso-login']?.saml,
 		});
+	});
+
+	it('keeps the audience of the surface when the new part has none', () => {
+		const merged = withSsoLoginPartOf(ssoSource(), samlSource(), 'saml');
+
+		expect(merged.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+		expect(merged.authentication).toEqual(ssoSource().authentication);
+		expect(merged['sso-login']?.oidc).toEqual(ssoSource()['sso-login']?.oidc);
+	});
+
+	it('replaces the audience of the surface with the audience of the new part', () => {
+		const merged = withSsoLoginPartOf(withSaml(ssoSource()), ssoSource(true, 'new-client'), 'oidc');
+
+		expect(merged.surfaces).toEqual({ 'sso-login': { audiences: ['new-client'] } });
 	});
 });
 
@@ -136,7 +157,7 @@ describe('withoutSsoLoginPart', () => {
 	it('keeps the login of another protocol and the surface', () => {
 		const stripped = withoutSsoLoginPart(withSaml(ssoSource()), 'oidc');
 
-		expect(stripped['sso-login']).toEqual({ saml: { enabled: false } });
+		expect(stripped['sso-login']).toEqual({ saml: samlSource()['sso-login']?.saml });
 		expect(stripped.surfaces).toHaveProperty('sso-login');
 	});
 });
