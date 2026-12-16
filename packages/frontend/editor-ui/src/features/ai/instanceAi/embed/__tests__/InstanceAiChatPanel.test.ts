@@ -4,7 +4,11 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { fireEvent } from '@testing-library/vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import type { InstanceAiHandoffContext, SystemAgentThreadSummary } from '@n8n/api-types';
+import {
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
+	type InstanceAiHandoffContext,
+	type SystemAgentThreadSummary,
+} from '@n8n/api-types';
 
 import { mockedStore } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -23,6 +27,7 @@ import {
 } from '../../__tests__/createThreadComponentRenderer';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { USER_TYPED_MESSAGE } from '../../prefills';
 import {
 	clearPendingComposerDraft,
@@ -1320,7 +1325,21 @@ describe('InstanceAiChatPanel', () => {
 			},
 		);
 
+		it('hides the artifacts panel toggle when the panel has no content', async () => {
+			const wrapper = mountPanel({ subject, launch });
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+			await wrapper.setProps({ threadId: 'thread-2' });
+			await flushPromises();
+
+			expect(
+				wrapper.find('[data-test-id="instance-ai-embed-artifacts-panel-toggle"]').exists(),
+			).toBe(false);
+		});
+
 		it('opens and closes the artifacts panel from the header', async () => {
+			vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation(
+				(flag) => flag === INSTANCE_AI_SANDBOX_FILES_FLAG,
+			);
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
 			await wrapper.setProps({ threadId: 'thread-2' });
