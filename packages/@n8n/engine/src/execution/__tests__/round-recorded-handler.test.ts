@@ -137,8 +137,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		loadAllGraphSteps: vi.fn(),
 		loadGraphStepsByNodeIds: vi.fn(),
 		loadWaitingSteps: vi.fn(),
-		countSettledGraphSteps: vi.fn(),
-		hasFailedGraphSteps: vi.fn(),
+		countFinishedGraphSteps: vi.fn(),
 		loadFailedGraphSteps: vi.fn(),
 		...overrides,
 	} satisfies StepStore;
