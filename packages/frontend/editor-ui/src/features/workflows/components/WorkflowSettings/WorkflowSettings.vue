@@ -936,6 +936,8 @@ const {
 // and it shows the raw id when the selected item leaves `items`.
 const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
 let requestedErrorWorkflowQuery = '';
+// The dialog does not wait for the first list of error workflows.
+const firstErrorWorkflowsLoadDone = ref(false);
 
 watch([errorWorkflows, () => workflowSettings.value.errorWorkflow], ([workflows, id]) => {
 	selectedErrorWorkflow.value =
@@ -949,11 +951,27 @@ const errorWorkflowItems = computed(() => {
 		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
 			? [...errorWorkflows.value, selected]
 			: errorWorkflows.value;
-	return workflows.map((workflow) => ({
+	const items = workflows.map((workflow) => ({
 		value: workflow.id,
 		label: workflow.name ?? '',
 		disabled: workflow.active === false,
 	}));
+
+	// Until the first list arrives, the name of the selected workflow is not known.
+	// Show a loading label, not the raw id.
+	const selectedId = workflowSettings.value.errorWorkflow;
+	if (
+		!firstErrorWorkflowsLoadDone.value &&
+		selectedId &&
+		!items.some((item) => item.value === selectedId)
+	) {
+		items.push({
+			value: selectedId,
+			label: i18n.baseText('generic.loadingEllipsis'),
+			disabled: false,
+		});
+	}
+	return items;
 });
 
 function onErrorWorkflowSearchTerm(term: string) {
@@ -1277,11 +1295,17 @@ onMounted(async () => {
 
 	isLoading.value = true;
 
+	// The list of error workflows can be slow on a large instance. Do not make the
+	// dialog wait for it: the field shows its own loading state, and `load` reports
+	// a failure through `onError`.
+	void loadErrorWorkflows().finally(() => {
+		firstErrorWorkflowsLoadDone.value = true;
+	});
+
 	let resolversLoaded = false;
 	try {
 		const promises: Array<Promise<unknown>> = [
 			workflowsListStore.fetchWorkflow(workflowId.value),
-			loadErrorWorkflows(),
 			loadSaveDataErrorExecutionOptions(),
 			loadSaveDataSuccessExecutionOptions(),
 			loadSaveExecutionProgressOptions(),

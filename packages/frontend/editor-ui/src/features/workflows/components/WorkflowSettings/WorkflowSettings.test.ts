@@ -454,6 +454,37 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
+		it('should show the settings while the error workflows load', async () => {
+			workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: '1',
+				callerPolicy: 'workflowsFromAList',
+				callerIds: '1234',
+			});
+			type Workflows = Awaited<ReturnType<(typeof workflowsListStore)['searchWorkflows']>>;
+			let resolveErrorWorkflows: (workflows: Workflows) => void = () => {};
+			searchWorkflowsSpy.mockReturnValue(
+				new Promise<Workflows>((resolve) => {
+					resolveErrorWorkflows = resolve;
+				}),
+			);
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			// The dialog fills this field only after it leaves its loading state.
+			expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue('1234');
+			// The name of the selected workflow is not known yet. The field must not show its id.
+			expect(within(getByTestId('error-workflow')).getByRole('combobox')).toHaveValue('Loading...');
+
+			resolveErrorWorkflows([createTestWorkflow({ id: '1', name: 'Test Workflow', active: true })]);
+			await flushPromises();
+
+			expect(within(getByTestId('error-workflow')).getByRole('combobox')).toHaveValue(
+				'Test Workflow',
+			);
+		});
+
 		it('shows the placeholder when no error workflow is set and saves that as no workflow', async () => {
 			workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
