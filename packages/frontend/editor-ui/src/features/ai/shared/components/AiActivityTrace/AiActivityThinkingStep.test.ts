@@ -102,6 +102,15 @@ describe('AiActivityThinkingStep', () => {
 		expect(getByTestId('ai-thinking-step-label')).toHaveTextContent(/^Thought$/);
 	});
 
+	it('keeps a caller activity label for the draft workflow preview control group', () => {
+		draftPreviewEnabled.value = false;
+		const { getByTestId } = renderComponent({
+			props: { active: true, segments: [], activityLabel: 'Preparing your first question' },
+		});
+
+		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Preparing your first question');
+	});
+
 	it('says that it waits for input and hides the timer', () => {
 		const { getByTestId, queryByTestId } = renderComponent({
 			props: { active: true, awaitingInput: true, segments: [{ content: 'Asking.' }] },

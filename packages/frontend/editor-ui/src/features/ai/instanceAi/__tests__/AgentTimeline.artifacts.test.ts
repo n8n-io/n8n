@@ -119,7 +119,7 @@ describe('AgentTimeline artifact cards', () => {
 				{ type: 'text', responseId: 'r3', content: 'Checked.' },
 			],
 		};
-		const { container, getAllByTestId } = renderComponent({
+		const { getAllByTestId } = renderComponent({
 			props: { agentNode },
 			global: {
 				stubs: {

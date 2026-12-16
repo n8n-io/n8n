@@ -72,7 +72,6 @@ function makeAgentNode(overrides: Partial<InstanceAiAgentNode> = {}): InstanceAi
 }
 
 const reasoning = (content: string): InstanceAiTimelineEntry => ({ type: 'reasoning', content });
-const text = (content: string): InstanceAiTimelineEntry => ({ type: 'text', content });
 const toolEntry = (toolCallId: string): InstanceAiTimelineEntry => ({
 	type: 'tool-call',
 	toolCallId,
