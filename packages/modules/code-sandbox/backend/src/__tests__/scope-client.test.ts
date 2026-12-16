@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { CodeSandboxClient } from '../code-sandbox-client';
+import type { GroupDeleteSender } from '../group-delete-sender';
 import { CodeSandboxesFullError, ScopeClient, type SandboxOptions } from '../scope-client';
 import type { ScopeKey } from '../scope-key';
 import type { CodeTaskDone } from '../task-outcome';
@@ -40,6 +41,7 @@ describe('ScopeClient', () => {
 	const limits = { maxConcurrency: 2, memoryMb: 512, idleTimeoutMs: 60_000 };
 
 	let client: ReturnType<typeof mock<CodeSandboxClient>>;
+	let groupDeleteSender: ReturnType<typeof mock<GroupDeleteSender>>;
 	let scopeClient: ScopeClient;
 	let logger: ReturnType<typeof mockLogger>;
 
@@ -53,10 +55,12 @@ describe('ScopeClient', () => {
 			limits,
 		}));
 		logger = mockLogger();
+		groupDeleteSender = mock<GroupDeleteSender>();
 		scopeClient = new ScopeClient(
 			client,
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
 			logger,
+			groupDeleteSender,
 		);
 	});
 
@@ -174,6 +178,7 @@ describe('ScopeClient', () => {
 			otherProcess,
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
 			logger,
+			groupDeleteSender,
 		).runTask(scopeKey, options, task);
 
 		expect(otherProcess.getOrCreateSandbox.mock.calls[0][0].name).toBe(
@@ -196,11 +201,12 @@ describe('ScopeClient', () => {
 			});
 			sandboxClient.runTask.mockResolvedValue(done);
 
-			await new ScopeClient(sandboxClient, mock<InstanceSettings>({ instanceId }), logger).runTask(
-				scope,
-				options,
-				task,
-			);
+			await new ScopeClient(
+				sandboxClient,
+				mock<InstanceSettings>({ instanceId }),
+				logger,
+				groupDeleteSender,
+			).runTask(scope, options, task);
 
 			return sandboxClient.getOrCreateSandbox.mock.calls[0][0].group;
 		}
@@ -242,6 +248,98 @@ describe('ScopeClient', () => {
 
 		it('sends no group for a single-use scope', async () => {
 			expect(await createdGroup({ value: 'r:1', singleUse: true })).toBeUndefined();
+		});
+	});
+
+	describe('closeExecutionGroup', () => {
+		const executionScope: ScopeKey = { value: 'e:42', singleUse: false, executionId: '42' };
+
+		/** Returns the group that the scope client sent at the first create. */
+		const createdGroup = () => client.getOrCreateSandbox.mock.calls[0][0].group;
+
+		beforeEach(() => client.runTask.mockResolvedValue(done));
+
+		it.each(['ended', 'waiting'] as const)(
+			'deletes the group of the sandboxes of an execution that %s',
+			async (stop) => {
+				await scopeClient.runTask(executionScope, options, task);
+
+				scopeClient.closeExecutionGroup('42', stop);
+
+				expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), stop);
+			},
+		);
+
+		it('deletes one group for both scopes of an execution', async () => {
+			await scopeClient.runTask(executionScope, options, task);
+			await scopeClient.runTask({ ...executionScope, value: 'e:42:manual' }, options, task);
+
+			scopeClient.closeExecutionGroup('42', 'ended');
+
+			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), 'ended');
+		});
+
+		it('deletes nothing for an execution that ran no task in this process', async () => {
+			await scopeClient.runTask(executionScope, options, task);
+
+			scopeClient.closeExecutionGroup('43', 'ended');
+
+			expect(groupDeleteSender.send).not.toHaveBeenCalled();
+		});
+
+		it('deletes nothing for a task with no execution', async () => {
+			await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
+
+			scopeClient.closeExecutionGroup('1', 'ended');
+
+			expect(groupDeleteSender.send).not.toHaveBeenCalled();
+		});
+
+		it('deletes the group one time when the execution stops two times', async () => {
+			await scopeClient.runTask(executionScope, options, task);
+
+			scopeClient.closeExecutionGroup('42', 'waiting');
+			scopeClient.closeExecutionGroup('42', 'ended');
+
+			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), 'waiting');
+		});
+
+		it('deletes the group again when a task starts after the close', async () => {
+			await scopeClient.runTask(executionScope, options, task);
+			scopeClient.closeExecutionGroup('42', 'waiting');
+
+			await scopeClient.runTask(executionScope, options, task);
+			scopeClient.closeExecutionGroup('42', 'ended');
+
+			expect(groupDeleteSender.send.mock.calls).toEqual([
+				[createdGroup(), 'waiting'],
+				[createdGroup(), 'ended'],
+			]);
+		});
+
+		it('deletes the group of a task that still runs', async () => {
+			const running = deferred<CodeTaskDone>();
+			client.runTask.mockReturnValue(running.promise);
+			const outcome = scopeClient.runTask(executionScope, options, task);
+			await vi.waitFor(() => expect(client.runTask).toHaveBeenCalled());
+
+			scopeClient.closeExecutionGroup('42', 'ended');
+			running.resolve(done);
+			await outcome;
+
+			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), 'ended');
+		});
+
+		it('deletes the group of a task that failed before a sandbox existed', async () => {
+			client.getOrCreateSandbox.mockRejectedValue(new SandboxServiceError('unavailable', 503));
+			await expect(scopeClient.runTask(executionScope, options, task)).rejects.toThrow();
+
+			scopeClient.closeExecutionGroup('42', 'ended');
+
+			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(
+				expect.stringMatching(/^[0-9a-f]{64}:e:42$/),
+				'ended',
+			);
 		});
 	});
 
