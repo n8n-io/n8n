@@ -251,9 +251,15 @@ async function addWorkflowDependency() {
 	return workflow;
 }
 
+/**
+ * The stored state an import may change. `runtimeRevision` is left out: it is
+ * a runtime-cache counter, not agent content, and an earlier save bumps it
+ * after the save returns, so it can move while a test reads the rows.
+ */
 async function records() {
+	const agentRows = await agents.find({ order: { id: 'ASC' } });
 	return {
-		agents: await agents.find({ order: { id: 'ASC' } }),
+		agents: agentRows.map(({ runtimeRevision: _, ...agent }) => agent),
 		tasks: await tasks.find({ order: { id: 'ASC' } }),
 		workflows: await Container.get(WorkflowRepository).find({ order: { id: 'ASC' } }),
 		workflowShares: await Container.get(SharedWorkflowRepository).find({
