@@ -73,6 +73,7 @@ import {
 	type McpSkillFile,
 	type McpSkillListItem,
 	type ResolvedSkillRow,
+	type SkillAvailability,
 	type SkillMoveOptions,
 	type SkillSaveResult,
 	type SkillTarget,
@@ -929,10 +930,27 @@ export class SkillService {
 					{
 						...toLatestSkill(row),
 						snapshotId: row.version.originVersionId ?? row.version.id,
+						availableToAssistant: row.skill.availableToAssistant,
+						availableToMCP: row.skill.availableToMCP,
 					},
 				]),
 			);
 		return { latest: versions(latest), pinned: versions(pinned) };
+	}
+
+	/** The caller checks read access. A missing Skill has no entry. */
+	async findAvailability(
+		skillIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, SkillAvailability>> {
+		if (skillIds.length === 0) return new Map();
+		const skills = await this.skillRepository.findByIds(skillIds, ctx);
+		return new Map(
+			skills.map(({ id, availableToAssistant, availableToMCP }) => [
+				id,
+				{ availableToAssistant, availableToMCP },
+			]),
+		);
 	}
 
 	/** The caller checks read access. Missing identities stay absent; they never use latest. */

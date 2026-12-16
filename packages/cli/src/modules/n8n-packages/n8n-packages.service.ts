@@ -5,6 +5,7 @@ import { InstanceSettings } from 'n8n-core';
 
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
+import { isAgentSkillPromotionsEnabled } from './agent-skill-promotions-flag';
 import { emptyImportResult } from './engine/import-result';
 import { assertPackageImportApiKeyScopes, packageImportScopes } from './engine/import-gates';
 import { emitPackageImportedEvent, type ImportOutcome } from './engine/import-telemetry';
@@ -246,6 +247,9 @@ export class N8nPackagesService {
 		if (request.includeSkills && !request.projectIds?.length) {
 			throw new BadRequestError('includeSkills requires at least one project ID.');
 		}
+		if (request.includeSkillAvailability && !isAgentSkillPromotionsEnabled()) {
+			throw new BadRequestError('includeSkillAvailability is not available on this instance.');
+		}
 		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
 		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
 		if (hasSkillSelection) {
@@ -468,6 +472,7 @@ export class N8nPackagesService {
 					skills: content.config?.skills ?? [],
 				})),
 				projectTargetsById,
+				includeAvailability: request.includeSkillAvailability,
 			}));
 		}
 		const agentEntries = agentExportResult
