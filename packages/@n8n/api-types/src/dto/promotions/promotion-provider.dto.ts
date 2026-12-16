@@ -5,7 +5,7 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionProviderTypeSchema = z.enum(['git', 'gitlab']);
@@ -235,8 +235,8 @@ export class UpdatePromotionProviderDto implements UpdatePromotionProvider {
 		Object.assign(this, updatePromotionProviderSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionProviderSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionProviderSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {

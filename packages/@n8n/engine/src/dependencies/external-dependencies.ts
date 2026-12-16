@@ -11,6 +11,7 @@ import type {
 	ExecutorWaitDeclaration,
 	WorkflowDocument,
 } from '../execution';
+import type { JsonValue } from '../common';
 import type { GraphNode, WorkflowGraph } from '../graph';
 import type { LifecycleEventCallback } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
@@ -50,6 +51,13 @@ export interface StepExecutionContext {
 	 * decide whether a node may stream. The emitter in `respond` obeys it too.
 	 */
 	responseExpectation: ResponseExpectation;
+	/** Set for a spawned step: the node of the step that declared the action it runs. */
+	declaringNodeId?: string;
+	/**
+	 * Set for a spawned step: the context of the action it runs, as the
+	 * declaring step wrote it. The engine passes it on without reading it.
+	 */
+	actionContext?: JsonValue;
 }
 
 /**
@@ -58,6 +66,16 @@ export interface StepExecutionContext {
  * so an executor that links items to their origin reads this.
  */
 export type StepInputSources = ItemSource[][];
+
+/**
+ * Appends entries to the journal of the step that runs. The engine labels each
+ * entry with the step, the attempt and the round. Each call is one insert,
+ * separate from the write of the step result, so the entries stay whatever
+ * status the step ends in. A failed insert rejects the promise. The executor
+ * must await each call before its run ends. The engine does not wait for a
+ * pending call.
+ */
+export type StepJournalAppender = (payloads: JsonValue[]) => Promise<void>;
 
 /** A single step handed to an executor. */
 export interface StepExecutionRequest {
@@ -80,6 +98,8 @@ export interface StepExecutionRequest {
 	resume?: SubExecutionResumeCause;
 	/** Set when the step continues after a round of actions. */
 	continuation?: Continuation;
+	/** The executor can call it at any time during the run. */
+	appendToJournal: StepJournalAppender;
 }
 
 /**

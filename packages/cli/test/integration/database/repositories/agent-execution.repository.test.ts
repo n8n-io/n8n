@@ -564,6 +564,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
 					mock<EventService>(),
+					new SystemAgentRegistry(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -605,7 +606,7 @@ describe('AgentExecutionRepository', () => {
 				const job = await Container.get(DataSource)
 					.getRepository(AgentBackgroundJob)
 					.findOneByOrFail({ id: receipt.jobId });
-				const approval = await main.service.getApproval(job);
+				const approval = await main.service.getOpenSuspension(job);
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};
@@ -2971,6 +2972,7 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
+					visibility: 'user',
 					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
@@ -3160,6 +3162,7 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),

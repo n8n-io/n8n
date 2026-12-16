@@ -313,6 +313,22 @@ describe('N8nMenuItem', () => {
 		});
 	});
 
+	describe('count', () => {
+		it('replaces the badge with a dot in compact mode and keeps the accessible count', async () => {
+			const { getByRole, getByText, queryByText, rerender, container } = render(N8nMenuItem, {
+				props: { item: createMenuItem({ icon: 'inbox' }), count: 12 },
+				global: { stubs },
+			});
+			expect(getByText('12')).toBeVisible();
+			expect(container.querySelector('[class*="notification"]')).not.toBeInTheDocument();
+
+			await rerender({ compact: true });
+			expect(queryByText('12')).not.toBeInTheDocument();
+			expect(container.querySelector('[class*="notification"]')).toBeInTheDocument();
+			expect(getByRole('menuitem')).toHaveAccessibleName('Test Item (12)');
+		});
+	});
+
 	describe('notification prop', () => {
 		it('should render notification indicator when notification is true', () => {
 			const { container } = render(N8nMenuItem, {

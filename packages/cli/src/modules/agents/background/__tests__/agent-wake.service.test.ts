@@ -801,9 +801,9 @@ describe('AgentWakeService', () => {
 				parentStatus === 'suspended' ? mock() : null,
 			);
 			const approval = mock<
-				NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>
-			>({ runId: 'child-run', serializedState: 'checkpoint' });
-			backgroundJobService.getApproval.mockResolvedValue(approval);
+				NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>
+			>({ kind: 'approval', runId: 'child-run', serializedState: 'checkpoint' });
+			backgroundJobService.getOpenSuspension.mockResolvedValue(approval);
 			await service.attemptWake('thread-1');
 			expect(orchestrator.deliverBackgroundApproval).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -830,8 +830,9 @@ describe('AgentWakeService', () => {
 		const completed = makeJob({ id: 'completed' });
 		jobRepository.findWakeableUnconsumed.mockResolvedValue([failed, waiting, completed]);
 		jobRepository.findByParentThread.mockResolvedValue([failed, waiting, completed]);
-		backgroundJobService.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		backgroundJobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'approval',
 				runId: 'child-run',
 				serializedState: 'checkpoint',
 			}),
@@ -1256,6 +1257,7 @@ describe('AgentWakeService', () => {
 			context.systemAgents.register({
 				agentId: 'system-agent-1',
 				name: 'System Agent',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
@@ -1291,38 +1293,45 @@ describe('AgentWakeService', () => {
 			expect(orchestrator.executeForWake).not.toHaveBeenCalled();
 		});
 
-		/** A job that waits for the user to answer an approval. */
-		function suspendWithApproval(context: ReturnType<typeof setupSystemAgent>) {
+		/** A job that waits for the user to answer an approval, or to do a user action. */
+		function suspendWithApproval(
+			context: ReturnType<typeof setupSystemAgent>,
+			kind: 'approval' | 'userAction' = 'approval',
+		) {
 			const suspended = makeJob({ ...job, status: 'suspended', settledAt: null });
 			context.jobRepository.findWakeableUnconsumed.mockResolvedValue([suspended]);
-			context.backgroundJobService.getApproval.mockResolvedValue(
-				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+			context.backgroundJobService.getOpenSuspension.mockResolvedValue(
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+					kind,
 					runId: 'child-run',
 					serializedState: 'checkpoint',
 				}),
 			);
 		}
 
-		it('marks the approval of a job as delivered when the user can still use the chat', async () => {
-			const context = setupSystemAgent();
-			suspendWithApproval(context);
+		it.each(['approval', 'userAction'] as const)(
+			'marks the %s of a job as delivered when the user can still use the chat',
+			async (kind) => {
+				const context = setupSystemAgent();
+				suspendWithApproval(context, kind);
 
-			await context.service.attemptWake('thread-1');
+				await context.service.attemptWake('thread-1');
 
-			expect(context.cancellations.findOwnedById).toHaveBeenCalledWith(
-				'system-agent-1',
-				user.id,
-				'thread-1',
-			);
-			expect(context.jobRepository.markApprovalDelivered).toHaveBeenCalledWith(
-				'job-1',
-				'child-run',
-				'checkpoint',
-				{},
-			);
-			expect(context.orchestrator.deliverBackgroundApproval).not.toHaveBeenCalled();
-			expect(context.logger.warn).not.toHaveBeenCalled();
-		});
+				expect(context.cancellations.findOwnedById).toHaveBeenCalledWith(
+					'system-agent-1',
+					user.id,
+					'thread-1',
+				);
+				expect(context.jobRepository.markApprovalDelivered).toHaveBeenCalledWith(
+					'job-1',
+					'child-run',
+					'checkpoint',
+					{},
+				);
+				expect(context.orchestrator.deliverBackgroundApproval).not.toHaveBeenCalled();
+				expect(context.logger.warn).not.toHaveBeenCalled();
+			},
+		);
 
 		it('leaves the approval of a job pending when the user can no longer use the chat', async () => {
 			const context = setupSystemAgent();
@@ -1501,8 +1510,9 @@ describe('AgentWakeService', () => {
 			completed,
 			makeJob({ id: 'waiting', status: 'suspended', settledAt: null }),
 		]);
-		backgroundJobService.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		backgroundJobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'approval',
 				runId: 'child-run',
 				serializedState: 'checkpoint',
 			}),

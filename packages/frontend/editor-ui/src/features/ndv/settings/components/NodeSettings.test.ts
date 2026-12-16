@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, type MockInstance } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { computed, defineComponent, h, inject, nextTick, ref, shallowRef } from 'vue';
@@ -16,7 +16,7 @@ import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-
 import { createComponentRenderer } from '@/__tests__/render';
 
 import NodeSettings from './NodeSettings.vue';
-import { NodeVersionNewParameterKey } from '@/app/constants';
+import { EditorEnabledFeaturesKey, NodeVersionNewParameterKey } from '@/app/constants';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { NdvAgentConfigKey } from '@/features/ndv/agents/composables/useNdvAgentConfig';
 import type { UseNdvAgentConfigReturn } from '@/features/ndv/agents/composables/useNdvAgentConfig';
@@ -39,6 +39,8 @@ import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { getUsableCredentials } from '@/features/credentials/credentials.api';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 vi.mock('@/app/stores/workflowDocument.store', async () => {
 	const actual = await vi.importActual('@/app/stores/workflowDocument.store');
@@ -551,10 +553,39 @@ describe('NodeSettings', () => {
 	});
 
 	describe('restricted node type', () => {
+		const pastRunProvide = (blockedNodeTypes: string[] = []) => ({
+			[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+				pastRun: { blockedNodeTypes, blockedCredentialTypes: [] },
+			})),
+		});
+
 		const restricted = {
 			restrictedNodeTypes: { [httpNode.type]: 'instance' as const },
 			props: { readOnly: false },
 		};
+
+		it('shows the parameters and the hint notice in a past run', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+				provide: pastRunProvide(),
+			});
+
+			expect(await findByTestId('node-parameters')).toBeInTheDocument();
+			expect(await findByTestId('node-restriction-hint-notice')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted-panel')).not.toBeInTheDocument();
+		});
+
+		it('keeps the restricted panel in a past run that was blocked for this node type', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+				provide: pastRunProvide([httpNode.type]),
+			});
+
+			expect(await findByTestId('node-restricted-panel')).toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint-notice')).not.toBeInTheDocument();
+		});
 
 		it('replaces the header and the parameters with the restricted panel', async () => {
 			const { findByTestId, queryByTestId } = renderNodeSettings({
@@ -569,6 +600,21 @@ describe('NodeSettings', () => {
 			expect(queryByTestId('node-parameters')).not.toBeInTheDocument();
 			expect(queryByTestId('tab-params')).not.toBeInTheDocument();
 			expect(queryByTestId('node-execute-button')).not.toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint-notice')).not.toBeInTheDocument();
+		});
+
+		it('ignores a parameter update from the event bus in a past run', async () => {
+			const { findByTestId, workflowDocumentStore } = renderNodeSettings({
+				...restricted,
+				node: freshHttpNode(),
+				props: { readOnly: true },
+				provide: pastRunProvide(),
+			});
+			await findByTestId('node-restriction-hint-notice');
+
+			ndvEventBus.emit('updateParameterValue', urlUpdate);
+
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.parameters.url).toBeUndefined();
 		});
 
 		it('ignores a parameter update from the event bus', async () => {
@@ -887,6 +933,7 @@ describe('NodeSettings', () => {
 		});
 
 		it('keeps the node as it is when the save before the change fails', async () => {
+			const track = vi.spyOn(useTelemetry(), 'track');
 			saveCurrentWorkflow.mockReset().mockResolvedValue(false);
 			const { findByTestId, workflowDocumentStore } = renderVersioned();
 			Object.assign(useUIStore(), { stateIsDirty: true });
@@ -895,6 +942,10 @@ describe('NodeSettings', () => {
 
 			await waitFor(() => expect(saveCurrentWorkflow).toHaveBeenCalledTimes(1));
 			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+			expect(track).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION,
+				expect.anything(),
+			);
 		});
 
 		it('writes a version that shares its description with other versions', async () => {
@@ -1226,6 +1277,8 @@ describe('NodeSettings', () => {
 				if (!(command instanceof ChangeNodeVersionCommand)) throw new Error('No version command');
 				return command;
 			};
+			const callsOf = (track: MockInstance, event: unknown) =>
+				track.mock.calls.filter(([tracked]) => tracked === event);
 
 			afterEach(() => {
 				revertHandlers
@@ -1259,6 +1312,82 @@ describe('NodeSettings', () => {
 					typeVersion: 1,
 					parameters: { url: 'https://example.com', timeout: 10 },
 				});
+			});
+
+			it('tracks the version change with what did not carry over', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				const { workflowDocumentStore } = await renderAndUpdate(withRemovedConnection());
+
+				expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
+					workflow_id: workflowDocumentStore.workflowId,
+					push_ref: 'pushRef',
+					node_id: httpNode.id,
+					node_type: httpNode.type,
+					from_version: 1,
+					to_version: 2,
+					set_aside_count: 0,
+					changed_default_count: 1,
+					removed_connection_count: 1,
+					credential_dropped: false,
+				});
+				expect(callsOf(track, TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION)).toHaveLength(1);
+			});
+
+			it('tracks only the set-aside values that are not blank', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				const formatProperty = (options: string[]) => ({
+					displayName: 'Format',
+					name: 'format',
+					type: 'options' as const,
+					default: 'json',
+					options: options.map((value) => ({ name: value, value })),
+				});
+				const { workflowDocumentStore } = await renderAndUpdate({
+					node: { ...httpNode, typeVersion: 1, parameters: { format: 'xml', note: '' } },
+					nodeTypes: [
+						versionedType(1, {
+							properties: [
+								formatProperty(['json', 'xml']),
+								{ displayName: 'Note', name: 'note', type: 'string', default: 'none' },
+							],
+						}),
+						versionedType(2, { properties: [formatProperty(['json', 'text'])] }),
+					],
+				});
+
+				expect(
+					useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges[httpNode.id].setAside,
+				).toHaveLength(2);
+				expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
+					workflow_id: workflowDocumentStore.workflowId,
+					push_ref: 'pushRef',
+					node_id: httpNode.id,
+					node_type: httpNode.type,
+					from_version: 1,
+					to_version: 2,
+					set_aside_count: 1,
+					changed_default_count: 0,
+					removed_connection_count: 0,
+					credential_dropped: false,
+				});
+			});
+
+			it('does not track the banner Undo when the revert is skipped', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				// No listener reverts the command, so the history store puts it back.
+				const { getByTestId } = await renderAndUpdate();
+				const command = lastCommand();
+
+				await fireEvent.click(getByTestId('node-version-change-undo'));
+
+				await waitFor(() => expect(useHistoryStore().undoStack).toEqual([command]));
+				// The store puts the command back before the click handler continues.
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(
+					callsOf(track, TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE),
+				).toHaveLength(0);
+				expect(callsOf(track, 'User hit undo')).toHaveLength(0);
+				expect(useHistoryStore().redoStack).toHaveLength(0);
 			});
 
 			describe('Undo in the banner', () => {
@@ -1345,6 +1474,50 @@ describe('NodeSettings', () => {
 					await fireEvent.click(getByTestId('node-version-change-undo'));
 
 					expect(markStateDirty).toHaveBeenCalled();
+				});
+
+				it('tracks the Undo with the versions of the change it reverts', async () => {
+					const track = vi.spyOn(useTelemetry(), 'track');
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate();
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					await waitFor(() =>
+						expect(track).toHaveBeenCalledWith(
+							TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE,
+							{
+								workflow_id: workflowDocumentStore.workflowId,
+								push_ref: 'pushRef',
+								node_id: httpNode.id,
+								node_type: httpNode.type,
+								from_version: 1,
+								to_version: 2,
+							},
+						),
+					);
+				});
+
+				it('tracks each Undo and no second version change after a redo', async () => {
+					const track = vi.spyOn(useTelemetry(), 'track');
+					const { getByTestId, findByTestId } = await renderAndUpdate();
+					const undos = () =>
+						callsOf(track, TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE);
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+					await waitFor(() => expect(undos()).toHaveLength(1));
+					const history = useHistoryStore();
+					await history.revertCommand(
+						history.popUndoableToRedo() as ChangeNodeVersionCommand,
+						'redo',
+					);
+					await nextTick();
+					await fireEvent.click(await findByTestId('node-version-change-undo'));
+
+					await waitFor(() => expect(undos()).toHaveLength(2));
+					expect(undos()[1]).toEqual(undos()[0]);
+					expect(callsOf(track, TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION)).toHaveLength(
+						1,
+					);
 				});
 
 				it('keeps a node that is not on the version the command expects to leave', async () => {
@@ -1647,7 +1820,8 @@ describe('NodeSettings', () => {
 			});
 
 			it('names the credential that the version does not use', async () => {
-				const { getByTestId } = await renderAndUpdate({
+				const track = vi.spyOn(useTelemetry(), 'track');
+				const { getByTestId, workflowDocumentStore } = await renderAndUpdate({
 					node: {
 						...nodeOnVersion(1),
 						credentials: { httpBasicAuth: { id: '1', name: 'My Basic Auth' } },
@@ -1664,6 +1838,70 @@ describe('NodeSettings', () => {
 				expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(
 					'The credential My Basic Auth is no longer used by this node.',
 				);
+				expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
+					workflow_id: workflowDocumentStore.workflowId,
+					push_ref: 'pushRef',
+					node_id: httpNode.id,
+					node_type: httpNode.type,
+					from_version: 1,
+					to_version: 2,
+					set_aside_count: 0,
+					changed_default_count: 1,
+					removed_connection_count: 0,
+					credential_dropped: true,
+				});
+			});
+
+			it('does not track a dropped credential that the node keeps with its authentication', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				const credential = {
+					name: 'httpBasicAuth',
+					displayOptions: { show: { timeout: [10] } },
+				};
+				const genericAuthType = {
+					displayName: 'Generic Auth Type',
+					name: 'genericAuthType',
+					type: 'string' as const,
+					default: '',
+				};
+				const node = nodeOnVersion(1);
+				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate({
+					node: {
+						...node,
+						parameters: { ...node.parameters, genericAuthType: 'httpHeaderAuth' },
+						credentials: { httpBasicAuth: { id: '1', name: 'My Basic Auth' } },
+					},
+					nodeTypes: [
+						{
+							...typeV1,
+							credentials: [credential],
+							properties: [...typeV1.properties, genericAuthType],
+						},
+						{
+							...typeV2,
+							credentials: [credential],
+							properties: [...typeV2.properties, genericAuthType],
+						},
+					],
+				});
+
+				expect(
+					useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges[httpNode.id]
+						.droppedCredentials,
+				).toEqual(['httpBasicAuth']);
+				expect(queryByTestId('node-version-change-unused-credential')).not.toBeInTheDocument();
+				expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
+					workflow_id: workflowDocumentStore.workflowId,
+					push_ref: 'pushRef',
+					node_id: httpNode.id,
+					node_type: httpNode.type,
+					from_version: 1,
+					to_version: 2,
+					set_aside_count: 0,
+					changed_default_count: 1,
+					removed_connection_count: 0,
+					credential_dropped: false,
+				});
 			});
 
 			it('reports the required credential of that version', async () => {

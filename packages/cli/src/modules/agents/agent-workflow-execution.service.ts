@@ -5,6 +5,7 @@ import type {
 	CredentialProvider,
 	StreamChunk,
 } from '@n8n/agents';
+import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type {
 	AgentJsonConfig,
 	AgentSkill,
@@ -476,6 +477,16 @@ export class AgentWorkflowExecutionService {
 			const parentCtx = tracing.executionId
 				? this.executionLevelTracer.getActiveContext(tracing.executionId, tracing.nodeName)
 				: undefined;
+			// An inline agent has no saved agent ID, so its model calls belong to the workflow node.
+			const modelCallContext: ModelCallContext = {
+				callerType: 'agent',
+				agentId: params.savedAgentId,
+				threadId: params.threadId,
+				projectId: tracing.projectId,
+				workflowId: tracing.workflowId,
+				executionId: tracing.executionId,
+				nodeName: tracing.nodeName,
+			};
 			const run = async () =>
 				await this.runWorkflowAgentStream(
 					params,
@@ -484,10 +495,11 @@ export class AgentWorkflowExecutionService {
 					state,
 					parentCtx !== undefined,
 				);
+			const scopedRun = async () => await runWithModelCallContext(modelCallContext, run);
 			if (parentCtx) {
-				await context.with(parentCtx, run);
+				await context.with(parentCtx, scopedRun);
 			} else {
-				await run();
+				await scopedRun();
 			}
 		} catch (error) {
 			state.executionError = error;

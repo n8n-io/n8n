@@ -102,6 +102,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 				additionalData,
 				runExecutionData,
 				connectionInputData,
+				mode,
 			),
 			...getSSHTunnelFunctions(),
 			...getFileSystemHelperFunctions(node),

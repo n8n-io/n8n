@@ -223,6 +223,7 @@ export { GetUserQueryDto } from './user/get-user-query.dto';
 export { UserPublicDto, UserListPublicDto, userPublicSchema } from './user/user-public.dto';
 export { CreateUsersPublicDto, InvitedUsersPublicDto } from './user/create-users-public.dto';
 export { DeleteUserQueryPublicDto } from './user/delete-user-query-public.dto';
+export { ChangeUserLocalePublicDto } from './user/change-user-locale-public.dto';
 
 export {
 	ExecutionUsageDto,
@@ -939,7 +940,9 @@ export {
 	PromotionEnvironmentProjectPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
+	PromotionApplyPackageProjectListPublicDto,
 	UpdatePromotionEnvironmentDto,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	promotionEnvironmentRemoteSchema,
 	promotionDirectionSchema,
 	promotionEnvironmentCheckoutSchema,

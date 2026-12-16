@@ -86,12 +86,14 @@ import {
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { exportAgentSkill } from '@/features/agents/utils/agentSkillExport';
+import { useSkillWorkflowScopeRule } from '@/features/agents/composables/useSkillWorkflowScopeRule';
 import type {
 	AgentSkillConfirmFailure,
 	AgentSkillModalData,
 	AgentSkillModalScopeOption,
 } from '@/features/agents/components/AgentSkillModal.vue';
 
+import SkillMoveDialog from '../components/SkillMoveDialog.vue';
 import SkillSourceMoveDialog from '../components/SkillSourceMoveDialog.vue';
 import SkillSourceUpdatesDialog from '../components/SkillSourceUpdatesDialog.vue';
 import SkillSourceConnectDialog, {
@@ -242,6 +244,15 @@ function onCatalogSelect(entry: SkillCatalogEntry) {
 }
 
 const movingSource = ref<SkillSourceListItem | null>(null);
+/** The skill that the row Move action opened, with what its move dialog needs. */
+const movingSkill = ref<{
+	detail: SkillDetail;
+	currentScope: string;
+	destinations: AgentSkillModalScopeOption[];
+	blockedReasons: Map<string, string>;
+} | null>(null);
+const skillMoveBusy = ref(false);
+const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
 const focusedSourceId = ref<string | null>(null);
 const recommendedOpen = ref(false);
 const sourceToDelete = ref<SkillSourceListItem>();
@@ -933,7 +944,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			...(detail.projectId ? { project_id: detail.projectId } : {}),
 			read_only: !detail.canEdit,
 		});
-		const currentValue = scopeValueOf(detail);
+		// A move from the editor changes the saved scope while the editor stays open.
+		let currentValue = scopeValueOf(detail);
 		// The current scope is listed even when the user could not create a skill there.
 		const options = scopeOptions.value.some((option) => option.value === currentValue)
 			? scopeOptions.value
@@ -980,6 +992,25 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 					availableToMCP,
 					(skillHash) => (baseSkillHash = skillHash),
 				),
+			// A move saves only the scope, so the editor's unsaved edits stay out of it.
+			onMove: async (destination) => {
+				const failure = await onSave(
+					detail.id,
+					undefined,
+					baseSkillHash,
+					destination,
+					undefined,
+					undefined,
+					(skillHash) => (baseSkillHash = skillHash),
+				);
+				if (failure) {
+					return failure.nameError
+						? { moved: false, reason: nameTakenReason(options, destination) }
+						: { moved: false };
+				}
+				currentValue = destination;
+				return { moved: true };
+			},
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
@@ -1033,6 +1064,66 @@ async function onSave(
 		showMessage({ title: i18n.baseText('settings.context.skills.save.noChanges'), type: 'info' });
 	}
 	return undefined;
+}
+
+/** The row has no content or agent list, so the move reads the skill first. */
+async function openMoveDialog(item: Pick<SkillListItem, 'id'>) {
+	try {
+		const detail = await skillsStore.fetchSkill(item.id);
+		const currentValue = scopeValueOf(detail);
+		movingSkill.value = {
+			detail,
+			currentScope: scopeDisplay(detail).label,
+			destinations: scopeOptions.value.filter(({ value }) => value !== currentValue),
+			blockedReasons: workflowScopeBlockedReasons(
+				detail.skill,
+				currentValue,
+				scopeOptions.value.map(({ value }) => value),
+			),
+		};
+	} catch (error) {
+		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
+	}
+}
+
+/** Why a move failed when the destination already has a skill with the name. */
+function nameTakenReason(destinations: AgentSkillModalScopeOption[], scope: string): string {
+	const destination = destinations.find(({ value }) => value === scope)?.label ?? '';
+	return i18n.baseText('settings.context.skills.moveSkill.nameTaken', {
+		interpolate: { destination },
+	});
+}
+
+/** Blocks a destination that already has a skill with this name, and says why. */
+function blockTakenName(moving: NonNullable<typeof movingSkill.value>, scope: string) {
+	const reasons = new Map(moving.blockedReasons);
+	reasons.set(scope, nameTakenReason(moving.destinations, scope));
+	movingSkill.value = { ...moving, blockedReasons: reasons };
+}
+
+/** A move is a save in the new scope that keeps the content. */
+async function onSkillMoveConfirm(scope: string) {
+	const moving = movingSkill.value;
+	if (!moving) return;
+	skillMoveBusy.value = true;
+	try {
+		const failure = await onSave(moving.detail.id, undefined, moving.detail.skillHash, scope);
+		if (failure) {
+			// The dialog has no name field, so a taken name blocks this destination instead.
+			if (failure.nameError) blockTakenName(moving, scope);
+			return;
+		}
+		movingSkill.value = null;
+		// A skill that the filters now hide already got its own message.
+		if (skillsStore.skills.some(({ id }) => id === moving.detail.id)) {
+			showMessage({
+				title: i18n.baseText('settings.context.skills.moveSkill.success'),
+				type: 'success',
+			});
+		}
+	} finally {
+		skillMoveBusy.value = false;
+	}
 }
 
 /** The list row has no content, so the download reads the latest version first. */
@@ -1669,6 +1760,7 @@ onMounted(async () => {
 			@open="openEditModal($event)"
 			@timeline="openEditModal($event, 'versions')"
 			@download="onDownload"
+			@move="openMoveDialog"
 			@toggle-source="onToggleSource"
 			@check-source="onCheckSource"
 			@move-source="movingSource = $event"
@@ -1734,6 +1826,18 @@ onMounted(async () => {
 			@open-installed="openEditModal({ id: $event })"
 		/>
 
+		<SkillMoveDialog
+			v-if="movingSkill"
+			:open="true"
+			:name="movingSkill.detail.name"
+			:current-scope="movingSkill.currentScope"
+			:scope-options="movingSkill.destinations"
+			:used-by="movingSkill.detail.usedBy"
+			:blocked-reasons="movingSkill.blockedReasons"
+			:moving="skillMoveBusy"
+			@update:open="!$event && !skillMoveBusy && (movingSkill = null)"
+			@confirm="onSkillMoveConfirm"
+		/>
 		<SkillSourceMoveDialog
 			v-if="skillSyncEnabled && movingSource"
 			:open="true"

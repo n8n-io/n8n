@@ -155,11 +155,6 @@ vi.mock('../composables/useAgentBackgroundJobs', () => ({
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));
-const getSessionFilesMock = vi.fn();
-vi.mock('../composables/useAgentApi', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
-	getSessionFiles: async (...args: unknown[]) => await getSessionFilesMock(...args),
-}));
 let onHistoryLoaded: ((count: number) => void) | undefined;
 let onAgentUnavailable: (() => void) | undefined;
 let onStreamEvent: ((event: AgentSseEvent) => void) | undefined;
@@ -254,7 +249,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		emits: ['click'],
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
 	},
-	N8nScrollArea: { template: '<div><slot /></div>' },
+	N8nScrollArea: (await importOriginal<typeof import('@n8n/design-system')>()).N8nScrollArea,
 	N8nChatScrollArea: {
 		name: 'N8nChatScrollArea',
 		template: '<div data-test-id="chat-scroll-area"><slot /><slot name="input" /></div>',
@@ -502,7 +497,6 @@ describe('AgentChatPanel', () => {
 			backgroundJobsActive: boolean;
 			scheduleTestDisabledReason: string;
 			scheduleTestValidationIssues: AgentConfigValidationIssue[];
-			sessionFilesEnabled: boolean;
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 				amount: number;
@@ -1531,151 +1525,6 @@ describe('AgentChatPanel', () => {
 			wrapper.findAll('[data-queue-id]').map((row) => row.attributes('data-queue-id')),
 		).toEqual(['2', '3']);
 		wrapper.unmount();
-	});
-
-	describe('session files', () => {
-		const toggle = '[data-test-id="agent-session-files-toggle"]';
-		const file = {
-			fileId: 'f-1',
-			fileName: 'reports/q1.csv',
-			mimeType: 'text/csv',
-			sizeBytes: 3,
-			source: 'sandbox',
-			createdAt: '2026-10-29T10:00:00.000Z',
-		};
-
-		// The icon button is stubbed here, so emit its click event.
-		const open = async (wrapper: ReturnType<typeof mountPanel>) => {
-			(wrapper.findComponent(toggle) as VueWrapper).vm.$emit('click', new MouseEvent('click'));
-			await flushPromises();
-		};
-
-		const mountFilesPanel = (...[overrides, ...rest]: Parameters<typeof mountPanel>) =>
-			mountPanel({ sessionFilesEnabled: true, ...overrides }, ...rest);
-
-		beforeEach(() => {
-			getSessionFilesMock.mockReset();
-			getSessionFilesMock.mockResolvedValue({ files: [file] });
-		});
-
-		it('shows the toggle for a session on every channel', () => {
-			expect(mountFilesPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
-			expect(
-				mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
-			).toBe(true);
-			expect(
-				mountFilesPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists(),
-			).toBe(true);
-			expect(mountFilesPanel().find(toggle).exists()).toBe(false);
-		});
-
-		it('shows the toggle after the host controls of the footer', () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
-				'footer-start': '<button data-testid="host-menu" />',
-			});
-
-			const html = wrapper.html();
-			expect(html.indexOf('data-testid="host-menu"')).toBeLessThan(
-				html.indexOf('data-test-id="agent-session-files-toggle"'),
-			);
-		});
-
-		it('lists system agent files with links to the system download route', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'system',
-			);
-			expect(wrapper.find('[data-test-id="session-file-link"]').attributes('href')).toContain(
-				'/agents/system/a1/chat/attachments/f-1',
-			);
-		});
-
-		it('hides the toggle when the host does not give session files', () => {
-			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(false);
-			expect(
-				mountPanel({ continueSessionId: 't1', channel: 'system', sessionFilesEnabled: false })
-					.find(toggle)
-					.exists(),
-			).toBe(false);
-		});
-
-		it('lists the files with a download link when opened', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'chat',
-			);
-			const link = wrapper.find('[data-test-id="session-file-link"]');
-			expect(link.text()).toBe('reports/q1.csv');
-			expect(link.attributes('download')).toBe('q1.csv');
-			expect(link.attributes('href')).toContain('/chat/attachments/f-1?threadId=t1');
-		});
-
-		it('lists n8n Chat files with links to the n8n Chat download route', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'n8n-chat',
-			);
-			expect(wrapper.find('[data-test-id="session-file-link"]').attributes('href')).toContain(
-				'/n8n-chat/attachments/f-1',
-			);
-		});
-
-		it('closes and clears the list when the session changes', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
-			await open(wrapper);
-
-			await wrapper.setProps({ continueSessionId: 't2' });
-
-			expect(wrapper.find('[data-test-id="session-file-link"]').exists()).toBe(false);
-		});
-
-		it('ignores a failed request of the previous session', async () => {
-			const previous = createDeferredPromise<{ files: Array<typeof file> }>();
-			getSessionFilesMock.mockReturnValueOnce(previous.promise);
-			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
-			await open(wrapper);
-
-			await wrapper.setProps({ continueSessionId: 't2' });
-			await open(wrapper);
-			previous.reject(new Error('network'));
-			await flushPromises();
-
-			expect(wrapper.find('[data-test-id="session-files-error"]').exists()).toBe(false);
-			expect(wrapper.find('[data-test-id="session-file-link"]').exists()).toBe(true);
-		});
-
-		it('reloads the open list when a turn ends', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
-			await open(wrapper);
-
-			isStreamingMock.value = true;
-			await nextTick();
-			isStreamingMock.value = false;
-			await flushPromises();
-
-			expect(getSessionFilesMock).toHaveBeenCalledTimes(2);
-		});
 	});
 
 	it('renders the attach button in the composer footer when the model accepts attachments', () => {
@@ -4314,6 +4163,33 @@ describe('AgentChatPanel', () => {
 			expect(document.activeElement).toBe(
 				wrapper.get('[data-testid="agent-chat-approvals"] button').element,
 			);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('keeps the open approval card and its options in one scroll viewport', async () => {
+		messagesMock.value = [
+			{
+				...openInteractiveMessage(),
+				interactive: {
+					toolName: APPROVAL_TOOL_NAME,
+					toolCallId: 'tc-1',
+					runId: 'run-1',
+					input: { type: 'approval', toolName: 'send_message', args: {} },
+				},
+			},
+		];
+		const wrapper = mountPanel();
+		try {
+			await flushPromises();
+			// jsdom has no layout. The 60vh limit is the guard against a card taller than the panel.
+			const viewport = wrapper.get('[data-reka-scroll-area-viewport]');
+			expect(viewport.attributes('style')).toContain('max-height: 60vh');
+			const approvals = viewport.get('[data-testid="agent-chat-approvals"]');
+			expect(approvals.find('article').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-allow-once"]').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-deny"]').exists()).toBe(true);
 		} finally {
 			wrapper.unmount();
 		}

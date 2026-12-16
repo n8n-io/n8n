@@ -24,6 +24,7 @@ import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { NODE_CREATOR_SHORTCUT_COACHMARK_KEY } from '@/features/shared/nodeCreator/composables/useNodeCreatorShortcutCoachmark';
 import type { NodeCreatorOpenSource } from '@/Interface';
@@ -81,7 +82,7 @@ import {
 	shouldIgnoreCanvasShortcut,
 	type CanvasRenderData,
 } from '../canvas.utils';
-import { CanvasRenderDataKey } from '@/app/constants/injectionKeys';
+import { CanvasNodesAddedToChatKey, CanvasRenderDataKey } from '@/app/constants/injectionKeys';
 import {
 	computed,
 	inject,
@@ -237,6 +238,7 @@ const { isMobileDevice, isTouchDevice, controlKeyCode } = useDeviceSupport();
 const usersStore = useUsersStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
+const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const message = useMessage();
 const toast = useToast();
@@ -319,6 +321,7 @@ const isPaneReady = ref(false);
 const autofocusGroupTitleId = ref<string | null>(null);
 const injectedNodeGroupView = inject(NodeGroupViewKey, null);
 const injectedNodeGroupDescriptionVisibility = inject(NodeGroupDescriptionVisibilityKey, null);
+const onNodesAddedToChat = inject(CanvasNodesAddedToChatKey, null);
 
 const classes = computed(() => ({
 	[$style.canvas]: true,
@@ -711,9 +714,14 @@ async function onAddNodesToChat(
 		selectedNodeIds: ids,
 		workflow: buildNodeContextWorkflow(),
 		isInsideThread: !instanceAiCapability.openWorkflow,
-		onStaged: () => instanceAiStore.requestComposerFocus(),
+		onStaged: () => {
+			onNodesAddedToChat?.();
+			instanceAiStore.requestComposerFocus();
+		},
 		workflowName: doc.name,
 		workflowSnapshot: doc.getSnapshot(),
+		// A new workflow has an id before it is saved, so the id alone is not enough.
+		workflowSaved: !!workflowsListStore.getWorkflowById(doc.workflowId)?.id,
 		source,
 	});
 }

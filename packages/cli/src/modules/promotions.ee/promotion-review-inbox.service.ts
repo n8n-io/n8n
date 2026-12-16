@@ -89,8 +89,8 @@ const UNCONFIRMED_MERGE =
 	"GitLab didn't confirm the merge. Check the merge request on GitLab, then try again in two minutes.";
 
 /**
- * Promotion Reviews as an Inbox source, and their approval. The first page of each tab and
- * the counters share one sync of the open reviews with the Git host. A failed host read
+ * Promotion Reviews as an Inbox source, and their approval. The first page of each tab
+ * syncs open reviews with the Git host. Counts use local data. A failed host read
  * never changes the review state. A review whose environment is gone, or no longer uses its
  * host, can never merge, so the sync closes it.
  */
@@ -186,7 +186,6 @@ export class PromotionReviewInboxService {
 	async countForInbox(user: User): Promise<InboxCounts> {
 		const visibility = visibilityOf(await this.accessOf(user));
 		if (!visibility) return { open: 0, closed: 0 };
-		await this.syncOnce();
 		return await this.reviewRepository.countForInbox(visibility);
 	}
 

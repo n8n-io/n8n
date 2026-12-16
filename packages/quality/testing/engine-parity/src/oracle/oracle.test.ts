@@ -4,7 +4,7 @@ import { handWrittenCases } from '../fixtures/hand-written';
 import { ruleSets } from '../grammar/rules';
 import { compare } from './compare';
 import type { Outcome } from './normalize';
-import { canonical } from './normalize';
+import { canonical, normalize } from './normalize';
 
 const parityCase = handWrittenCases['if into merge'];
 const rules = ruleSets.smoke;
@@ -136,5 +136,51 @@ describe('oracle', () => {
 
 	it('writes items with sorted keys', () => {
 		expect(canonical({ b: 1, a: { d: 2, c: 3 } })).toBe('{"a":{"c":3,"d":2},"b":1}');
+	});
+
+	describe('a run that never finished', () => {
+		const finished = { startTime: 0, executionTime: 1, executionIndex: 0, source: [] };
+		const triggerRun = {
+			...finished,
+			executionStatus: 'success',
+			data: { main: [[{ json: { n: 1 } }]] },
+		};
+		// Still running when the execution ended: it started before the
+		// orchestrator handled the failure of another branch.
+		const cutOff = { ...finished, executionIndex: 2, executionStatus: 'running' };
+		const failedRun = {
+			...finished,
+			executionIndex: 1,
+			executionStatus: 'error',
+			error: { name: 'NodeOperationError', message: 'boom' },
+		};
+
+		it('counts as a node that did not run when the execution failed', () => {
+			const outcome = normalize(
+				{
+					kind: 'ran',
+					status: 'failed',
+					lastNodeExecuted: 'Join',
+					runData: { Trigger: [triggerRun], Join: [failedRun], Extra: [cutOff] } as never,
+				},
+				parityCase,
+			);
+
+			expect(outcome?.nodes.Extra).toBeUndefined();
+			expect(outcome?.runOrder).toEqual(['Trigger#0', 'Join#0']);
+		});
+
+		it('stays when the execution has not failed', () => {
+			const outcome = normalize(
+				{
+					kind: 'ran',
+					status: 'waiting',
+					runData: { Trigger: [triggerRun], Extra: [cutOff] } as never,
+				},
+				parityCase,
+			);
+
+			expect(outcome?.nodes.Extra).toHaveLength(1);
+		});
 	});
 });
