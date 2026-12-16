@@ -79,6 +79,15 @@ describe('grammar', () => {
 		}
 	});
 
+	it('prints branching workflows with Switch nodes as SDK code', () => {
+		const cases = sample('branching').filter(({ ir }) =>
+			ir.nodes.some((node) => node.via === 'switch'),
+		);
+
+		expect(cases.length).toBeGreaterThan(0);
+		for (const { ir } of cases) expect(toSdkCode(ir)).toContain('n8n-nodes-base.switch');
+	});
+
 	it('counts only the Switch arms that get an output', () => {
 		const arm: Block = { kind: 'node', node: { catalogId: 'noOp', params: {} } };
 		const block: Block = {
