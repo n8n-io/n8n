@@ -44,10 +44,12 @@ export interface ProviderPreviewLine {
  * a count from the public catalog reads as a promise of access.
  */
 export function providerPreviewLine(preview: ProviderPreview): ProviderPreviewLine {
-	if (preview.models.length === 0) {
+	// A provider with only snapshots or other kinds still names them, as its preview lists them.
+	const shown = preview.models.length > 0 ? preview.models : preview.all;
+	if (shown.length === 0) {
 		return { keypath: 'agents.modelPicker.preview.line.none', names: '' };
 	}
-	const names = preview.models
+	const names = shown
 		.slice(0, LINE_NAMES)
 		.map((model) => model.name)
 		.join(', ');
