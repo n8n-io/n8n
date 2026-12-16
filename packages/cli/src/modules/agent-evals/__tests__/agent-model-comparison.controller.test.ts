@@ -84,8 +84,8 @@ describe('AgentModelComparisonController', () => {
 			cancelModelComparison: 'agent:update',
 			deleteModelComparison: 'agent:update',
 			getQualityCheckSchedule: 'agent:read',
-			// Checks spend model credits as the user who saves the schedule.
-			saveQualityCheckSchedule: 'agent:execute',
+			// A schedule changes the agent. The service checks `agent:execute` on the user who saves it.
+			saveQualityCheckSchedule: 'agent:update',
 			deleteQualityCheckSchedule: 'agent:update',
 		} as const;
 

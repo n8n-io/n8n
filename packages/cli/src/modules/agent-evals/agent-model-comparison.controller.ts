@@ -171,9 +171,10 @@ export class AgentModelComparisonController {
 		return await this.checks.get(projectId, agentId);
 	}
 
-	// The checks spend model credits as the user who saves the schedule, like starting a comparison.
+	// A schedule changes the agent, like DELETE. The service also checks `agent:execute`, because
+	// the checks spend model credits as the user who saves the schedule.
 	@Put('/:agentId/quality-check-schedule')
-	@ProjectScope('agent:execute')
+	@ProjectScope('agent:update')
 	async saveQualityCheckSchedule(
 		req: AuthenticatedRequest<AgentParam>,
 		_res: unknown,

@@ -1,6 +1,8 @@
 import type { User } from '@n8n/db';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+
+import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
@@ -18,6 +20,8 @@ import type {
 } from '../../repositories/quality-check-schedule.repository';
 import type { QualityCheckJobRegistrar } from '../quality-check-job-registrar';
 import { QualityCheckScheduleService } from '../quality-check-schedule.service';
+
+vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
 const NOW = { model: 'openai/gpt-4o-mini', credential: 'c1' };
 const TRIED = { model: 'openai/gpt-4o', credential: 'c1' };
@@ -49,6 +53,8 @@ describe('QualityCheckScheduleService', () => {
 		registrar.nextRunAt.mockResolvedValue(null);
 		planner.baselineOf.mockResolvedValue(NOW);
 		planner.countCases.mockResolvedValue(2);
+		planner.usableCandidates.mockImplementation(async (_user, _project, _agent, models) => models);
+		vi.mocked(userHasScopes).mockResolvedValue(true);
 		planner.plan.mockResolvedValue({ estimatedCostUsd: 0.4 } as ComparisonPlan);
 		comparisons.listByAgent.mockResolvedValue([tried]);
 		schedules.find.mockResolvedValue(null);
@@ -199,6 +205,50 @@ describe('QualityCheckScheduleService', () => {
 			await expect(
 				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
 			).rejects.toThrow('gold cases');
+		});
+
+		it('leaves out a tried model whose credential the user cannot use', async () => {
+			const OTHER = { model: 'anthropic/claude', credential: 'c-of-another-user' };
+			comparisons.listByAgent.mockResolvedValue([
+				tried,
+				{ ...tried, id: 'cmp-2', models: [OTHER] },
+			]);
+			planner.usableCandidates.mockResolvedValue([TRIED]);
+
+			await service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 });
+
+			expect(planner.usableCandidates).toHaveBeenCalledWith(user, 'project-1', 'agent-1', [
+				TRIED,
+				OTHER,
+			]);
+			expect(schedules.upsert).toHaveBeenCalledWith(expect.objectContaining({ models: [TRIED] }));
+		});
+
+		it('refuses a check when the user can use no tried model', async () => {
+			planner.usableCandidates.mockResolvedValue([]);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow(BadRequestError);
+			expect(schedules.upsert).not.toHaveBeenCalled();
+		});
+
+		it('fits the check to the cases that the user can read', async () => {
+			await service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 });
+
+			expect(planner.countCases).toHaveBeenCalledWith(user, 'project-1', 'agent-1');
+		});
+
+		it('refuses checks from a user who cannot run the agent, who would run them', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow(ForbiddenError);
+			expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:execute'], false, {
+				projectId: 'project-1',
+			});
+			expect(schedules.upsert).not.toHaveBeenCalled();
 		});
 
 		it('turns checks off for an agent that has no model yet', async () => {

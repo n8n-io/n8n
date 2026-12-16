@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { User, UserRepository } from '@n8n/db';
 import { BadRequestError, ConflictError } from '@n8n/errors';
-import type { ClaimedTask, DispatchReporter } from '@n8n/scheduler';
+import { createDispatchReporter, type ClaimedTask } from '@n8n/scheduler';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
@@ -35,7 +35,9 @@ describe('QualityCheckTaskHandler', () => {
 	const planner = mock<ModelComparisonPlanner>();
 	const runner = mock<ModelComparisonRunner>();
 	const registrar = mock<QualityCheckJobRegistrar>();
-	const report = mock<DispatchReporter>();
+	const report = createDispatchReporter(() => {});
+	const DISPATCHED = report.dispatched();
+	const NOT_DISPATCHED = report.notDispatched();
 	const user = mock<User>({ id: 'user-1', disabled: false });
 
 	const handler = () =>
@@ -80,8 +82,6 @@ describe('QualityCheckTaskHandler', () => {
 		planner.usableCandidates.mockImplementation(async (_user, _project, _agent, models) => models);
 		planner.plan.mockResolvedValue({ estimatedCostUsd: 1 } as ComparisonPlan);
 		runner.start.mockResolvedValue({ id: 'cmp-9' });
-		report.dispatched.mockReturnValue('dispatched' as never);
-		report.notDispatched.mockReturnValue('not-dispatched' as never);
 	});
 
 	it('starts a scheduled comparison with the cap of the schedule', async () => {
@@ -94,7 +94,7 @@ describe('QualityCheckTaskHandler', () => {
 			{ models: [A, B], repeats: 1 },
 			{ trigger: 'schedule', spendCapUsd: 5 },
 		);
-		expect(decision).toBe('dispatched');
+		expect(decision).toBe(DISPATCHED);
 		expect(outcome()).toMatchObject({
 			lastOutcome: 'started',
 			lastError: null,
@@ -108,7 +108,7 @@ describe('QualityCheckTaskHandler', () => {
 
 		const decision = await handler().execute(task, report);
 
-		expect(decision).toBe('not-dispatched');
+		expect(decision).toBe(NOT_DISPATCHED);
 		expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
 		expect(schedules.recordOutcome).not.toHaveBeenCalled();
 	});
@@ -116,7 +116,7 @@ describe('QualityCheckTaskHandler', () => {
 	it('skips a check of an unpublished agent', async () => {
 		agents.findActiveVersionId.mockResolvedValue(null);
 
-		expect(await handler().execute(task, report)).toBe('not-dispatched');
+		expect(await handler().execute(task, report)).toBe(NOT_DISPATCHED);
 		expect(outcome()?.lastOutcome).toBe('skipped-unpublished');
 		expect(runner.start).not.toHaveBeenCalled();
 	});
@@ -134,7 +134,7 @@ describe('QualityCheckTaskHandler', () => {
 	])('skips a check when %s', async (_name, arrange) => {
 		arrange();
 
-		expect(await handler().execute(task, report)).toBe('not-dispatched');
+		expect(await handler().execute(task, report)).toBe(NOT_DISPATCHED);
 		expect(outcome()?.lastOutcome).toBe('skipped-no-user');
 		expect(runner.start).not.toHaveBeenCalled();
 	});
@@ -210,7 +210,7 @@ describe('QualityCheckTaskHandler', () => {
 			new ConflictError('This agent already has a model comparison running.'),
 		);
 
-		expect(await handler().execute(task, report)).toBe('not-dispatched');
+		expect(await handler().execute(task, report)).toBe(NOT_DISPATCHED);
 		expect(outcome()).toMatchObject({
 			lastOutcome: 'skipped-busy',
 			lastError: 'This agent already has a model comparison running.',
@@ -226,6 +226,12 @@ describe('QualityCheckTaskHandler', () => {
 			lastOutcome: 'skipped-unavailable',
 			lastError: 'Model comparisons need the MCP guard.',
 		});
+	});
+
+	it('fits the check to the cases that the run-as user can read', async () => {
+		await handler().execute(task, report);
+
+		expect(planner.countCases).toHaveBeenCalledWith(user, 'project-1', 'agent-1');
 	});
 
 	it('fits the check to the run limit with fewer repeats', async () => {
@@ -267,7 +273,7 @@ describe('QualityCheckTaskHandler', () => {
 		schedules.recordOutcome.mockRejectedValue(new Error('db busy'));
 
 		// A throw would make the scheduler retry, and the retry could start a second check.
-		expect(await handler().execute(task, report)).toBe('dispatched');
+		expect(await handler().execute(task, report)).toBe(DISPATCHED);
 		expect(runner.start).toHaveBeenCalledTimes(1);
 	});
 

@@ -132,7 +132,7 @@ export class QualityCheckTaskHandler implements TaskHandler {
 		}
 
 		// New gold cases since the save can push the check above the run limit.
-		const cases = await this.planner.countCases(agentId);
+		const cases = await this.planner.countCases(user, projectId, agentId);
 		const input = fitCheck(candidates, schedule.repeats, cases);
 		if (!input) throw new SkipCheck('skipped-unavailable', tooManyRuns(cases));
 

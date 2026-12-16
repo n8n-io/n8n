@@ -213,9 +213,19 @@ export class ModelComparisonPlanner {
 		return { model, credential };
 	}
 
-	/** How many gold cases the agent has. A check uses it to fit the run limit before it plans. */
-	async countCases(agentId: string): Promise<number> {
-		return (await this.goldCaseSource.listForAgent(agentId)).length;
+	/**
+	 * How many gold cases of the agent the user can replay. A check uses it to fit the run limit
+	 * before it plans, so it counts the same cases as `plan`.
+	 */
+	async countCases(user: User, projectId: string, agentId: string): Promise<number> {
+		const cases = await this.goldCaseSource.listForAgent(agentId);
+		const readable = await this.readableSessions.of(
+			user.id,
+			projectId,
+			agentId,
+			cases.map(({ threadId }) => threadId),
+		);
+		return cases.filter(({ threadId }) => readable.has(threadId)).length;
 	}
 
 	private async selectCases(agentId: string, ids: string[] | undefined): Promise<GoldCaseRow[]> {

@@ -439,6 +439,15 @@ describe('ModelComparisonPlanner', () => {
 			await expect(plan({}, { resolveGoals: false })).rejects.toThrow(UNREADABLE_SESSION_REASON);
 			expect(checker.check).not.toHaveBeenCalled();
 		});
+		it('counts only the cases whose session the user can read', async () => {
+			readableSessions.of.mockResolvedValue(new Set(['thread-c001']));
+
+			expect(await planner().countCases(user, 'project-1', 'agent-1')).toBe(1);
+			expect(readableSessions.of).toHaveBeenCalledWith('user-1', 'project-1', 'agent-1', [
+				'thread-c000',
+				'thread-c001',
+			]);
+		});
 	});
 
 	describe('the budget', () => {

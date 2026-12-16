@@ -1,9 +1,10 @@
 import type { QualityCheckSchedule, SaveQualityCheckScheduleDto } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { fitCheck, tooManyRuns } from './fit-check';
 import { QualityCheckJobRegistrar } from './quality-check-job-registrar';
@@ -76,10 +77,24 @@ export class QualityCheckScheduleService {
 			if (!(await this.agents.findActiveVersionId(agentId))) {
 				throw new BadRequestError('Publish the agent to schedule checks.');
 			}
+			// The checks run as the user who saves, so that user must be able to run the agent.
+			if (!(await userHasScopes(user, ['agent:execute'], false, { projectId }))) {
+				throw new ForbiddenError('You cannot run this agent, so you cannot schedule its checks.');
+			}
 			baseline = await this.planner.baselineOf(agentId, projectId);
 			tried = pickTriedModels(await this.comparisons.listByAgent(agentId), modelKeyOf(baseline));
 			if (tried.models.length === 0) throw new BadRequestError(NOTHING_TRIED);
-			const cases = await this.planner.countCases(agentId);
+			// A model that another user tried with their own credential stays out, as in a check.
+			tried = {
+				...tried,
+				models: await this.planner.usableCandidates(user, projectId, agentId, tried.models),
+			};
+			if (tried.models.length === 0) {
+				throw new BadRequestError(
+					'You cannot use the credential of any tried model. Compare a model with your credential first.',
+				);
+			}
+			const cases = await this.planner.countCases(user, projectId, agentId);
 			const fitted = fitCheck(tried.models, tried.repeats, cases);
 			if (!fitted) throw new BadRequestError(tooManyRuns(cases));
 			// The plan checks the guard, the credentials and the examples as a start would.
