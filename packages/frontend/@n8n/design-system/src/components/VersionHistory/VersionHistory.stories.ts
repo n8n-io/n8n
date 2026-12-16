@@ -874,6 +874,8 @@ export const GroupedByMonth: Story = {
 };
 
 export const Loading: Story = {
+	// A real timer clears the skeleton, so the screenshot depends on run speed. `LoadingState` shows the skeleton.
+	tags: ['!visual'],
 	render: (args) => ({
 		components: { VersionHistory, N8nButton },
 		setup() {
@@ -1219,6 +1221,8 @@ const loadMoreToolbarStyle = [
 ].join('; ');
 
 export const LoadMore: Story = {
+	// A real timer loads each page, so the screenshot depends on run speed. `LoadingMoreState` shows the next-page loader.
+	tags: ['!visual'],
 	parameters: {
 		docs: {
 			description: {
@@ -1324,5 +1328,25 @@ export const LoadMore: Story = {
 	}),
 	args: {
 		items: [],
+	},
+};
+
+// The loading states without timers, so the visual tests take the same screenshot on each run.
+export const LoadingState: Story = {
+	...Default,
+	parameters: {},
+	args: {
+		items: versions,
+		loading: true,
+	},
+};
+
+export const LoadingMoreState: Story = {
+	...Default,
+	parameters: {},
+	args: {
+		items: versions,
+		hasMore: true,
+		loadingMore: true,
 	},
 };
