@@ -21,18 +21,18 @@ const decodeCursor = (cursor: string): WorkflowTriggerRegistrationPosition => {
 
 @Service()
 export class WorkflowTriggerLeaseSource implements LeaseSource<Kind> {
-	constructor(private readonly repository: WorkflowTriggerRegistrationRepository) {}
+	constructor(private readonly registrationRepository: WorkflowTriggerRegistrationRepository) {}
 
 	async listDesired(keys: readonly WorkflowTriggerLeaseKey[]): Promise<Array<LeaseSpec<Kind>>> {
 		if (keys.length === 0) return [];
-		const rows = await this.repository.findByPositions(keys);
+		const rows = await this.registrationRepository.findByPositions(keys);
 		return rows.map(workflowTriggerLeaseSpec);
 	}
 
 	async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage<Kind>> {
 		const after = cursor === undefined ? undefined : decodeCursor(cursor);
 		// The extra row shows whether another page follows.
-		const rows = await this.repository.pageAfter(after, limit + 1);
+		const rows = await this.registrationRepository.pageAfter(after, limit + 1);
 		const page = rows.slice(0, limit);
 		const last = page[page.length - 1];
 		return {

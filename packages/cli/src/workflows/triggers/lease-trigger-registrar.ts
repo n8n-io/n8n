@@ -23,7 +23,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		private readonly policy: LeasedTriggerPolicy,
 		private readonly txRunner: TransactionRunner,
 		private readonly workflowRepository: WorkflowRepository,
-		private readonly repository: WorkflowTriggerRegistrationRepository,
+		private readonly registrationRepository: WorkflowTriggerRegistrationRepository,
 		private readonly leaseService: DurableLeaseService,
 	) {
 		this.logger = this.logger.scoped('workflow-activation');
@@ -41,7 +41,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			);
 			// An unpublished workflow gets no registration and no error.
 			if (!versionId) return [];
-			return await this.repository.upsertRegistrations(
+			return await this.registrationRepository.upsertRegistrations(
 				workflowId,
 				versionId,
 				nodeIds.map((nodeId) => ({ nodeId, registrationId: randomUUID() })),
@@ -55,7 +55,8 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		if (nodeIds.length === 0) return;
 		await this.txRunner.run(
 			{},
-			async (ctx) => await this.repository.deleteRegistrations(workflowId, nodeIds, ctx),
+			async (ctx) =>
+				await this.registrationRepository.deleteRegistrations(workflowId, nodeIds, ctx),
 		);
 		// Every requested node, deleted now or by an earlier attempt whose announcement failed.
 		const keys = [...new Set(nodeIds)].map((nodeId) => ({ workflowId, nodeId }));
@@ -69,7 +70,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 	}
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {
-		return new Set(await this.repository.findNodeIds(workflowId));
+		return new Set(await this.registrationRepository.findNodeIds(workflowId));
 	}
 
 	private async notifyChanged(rows: WorkflowTriggerRegistrationRow[]): Promise<void> {
