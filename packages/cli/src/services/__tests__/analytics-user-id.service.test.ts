@@ -216,6 +216,23 @@ describe('AnalyticsUserIdService', () => {
 		});
 	});
 
+	describe('resolveCurrentUser', () => {
+		it('shares one dashboard call between concurrent resolves of one person', async () => {
+			globalConfig.deployment.type = 'cloud';
+			dashboardAnswers(DASHBOARD_ID);
+			personRepository.findById.mockResolvedValue(mock<Person>({ ...person }));
+			const service = build();
+
+			const ids = await Promise.all([
+				service.resolveCurrentUser('u1'),
+				service.resolve(person, { isCurrentUserCall: true }),
+			]);
+
+			expect(ids).toEqual([DASHBOARD_ID, DASHBOARD_ID]);
+			expect(externalHooks.run).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('distinctIdForUser', () => {
 		it('reads the person once and then serves the id from the cache', async () => {
 			personRepository.findById.mockResolvedValue(

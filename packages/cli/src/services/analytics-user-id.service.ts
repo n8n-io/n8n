@@ -33,6 +33,9 @@ export type AnalyticsUserIdPerson = Pick<Person, 'id' | 'email' | 'analyticsUser
 export class AnalyticsUserIdService implements NewProjectIdentityProvider {
 	private readonly idCache = new Map<string, { id: string; expiresAt: number }>();
 
+	/** Concurrent current-user resolves of one person share one dashboard call. */
+	private readonly inFlight = new Map<string, Promise<string | null>>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly globalConfig: GlobalConfig,
@@ -53,9 +56,28 @@ export class AnalyticsUserIdService implements NewProjectIdentityProvider {
 
 		if (!this.globalConfig.diagnostics.enabled) return stored;
 
-		const id = await this.resolveEnabled(person, stored, isCurrentUserCall);
-		if (id) this.idCache.set(person.id, { id, expiresAt: Date.now() + ID_CACHE_TTL_MS });
-		return id;
+		const running = this.inFlight.get(person.id);
+		if (running) return await running;
+
+		const pending = this.resolveEnabled(person, stored, isCurrentUserCall);
+		this.inFlight.set(person.id, pending);
+		try {
+			const id = await pending;
+			if (id) this.idCache.set(person.id, { id, expiresAt: Date.now() + ID_CACHE_TTL_MS });
+			return id;
+		} finally {
+			this.inFlight.delete(person.id);
+		}
+	}
+
+	/**
+	 * A current-user resolve for callers that hold only a user id. Owner setup
+	 * uses it, because its telemetry can run before the response resolves the id.
+	 */
+	async resolveCurrentUser(userId: string): Promise<string | null> {
+		const person = await this.personRepository.findById(userId);
+		if (!person) return null;
+		return await this.resolve(person, { isCurrentUserCall: true });
 	}
 
 	/**

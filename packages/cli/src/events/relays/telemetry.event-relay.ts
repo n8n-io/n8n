@@ -2441,10 +2441,16 @@ export class TelemetryEventRelay extends EventRelay {
 	 * Writes the instance group of the new PostHog project, as the analytics user
 	 * id of the owner. The new project gets only these few facts.
 	 */
-	private async groupIdentifyInNewProject(ownerId: string | undefined) {
+	private async groupIdentifyInNewProject(
+		ownerId: string | undefined,
+		{ isOwnerSetup = false }: { isOwnerSetup?: boolean } = {},
+	) {
 		if (!ownerId) return;
 		try {
-			const analyticsUserId = await this.analyticsUserIdService.distinctIdForUser(ownerId);
+			// On cloud only a current-user resolve stores an id, and owner setup is one.
+			const analyticsUserId = isOwnerSetup
+				? await this.analyticsUserIdService.resolveCurrentUser(ownerId)
+				: await this.analyticsUserIdService.distinctIdForUser(ownerId);
 			if (!analyticsUserId) return;
 
 			const instanceCreatedAt = await this.personRepository.findOldestCreatedAt();
@@ -2583,7 +2589,7 @@ export class TelemetryEventRelay extends EventRelay {
 			userId,
 			postHog: { userId, traits: instanceGroupFacts },
 		});
-		await this.groupIdentifyInNewProject(userId);
+		await this.groupIdentifyInNewProject(userId, { isOwnerSetup: true });
 
 		this.telemetry.track('Owner finished instance setup', { user_id: userId });
 	}
