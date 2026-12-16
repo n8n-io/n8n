@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
 	type Assignment,
 	converter,
+	loopNode,
 	mainTo,
 	makeRunWorkflow,
 	setNode,
@@ -66,6 +67,8 @@ const HTTP_REQUEST_TOOL_TYPE = 'n8n-nodes-base.httpRequestTool';
 const HTTP_REQUEST_VERSION = 4.2;
 
 // A reduced copy of convertNodeToAiTool in packages/cli/src/tool-generation/ai-tools.ts: this package cannot depend on the CLI.
+// It does not change `displayName`, and does not add `descriptionType` or `usableAsTool`. The engines find
+// tools only from the `ai_tool` connection, so these tests do not need these fields.
 function asTool(nodeType: INodeType): INodeType {
 	const { description } = nodeType;
 	return Object.create(nodeType, {
@@ -138,15 +141,17 @@ const agentV1Workflow = ({
 
 const calculator = { id: 'calculator', name: 'Calculator', type: CALCULATOR_TYPE };
 
-const httpTool = (name: string, url: string) => ({
-	id: name.toLowerCase(),
+const httpTool = (id: string, name: string, url: string) => ({
+	id,
 	name,
 	type: HTTP_REQUEST_TOOL_TYPE,
 	typeVersion: HTTP_REQUEST_VERSION,
 	parameters: { toolDescription: 'Sends a request', url, options: {} },
 });
 
-const echoTool = (url: string) => httpTool('Echo', url);
+const ECHO_TOOL_ID = 'echo';
+
+const echoTool = (url: string) => httpTool(ECHO_TOOL_ID, 'Echo', url);
 
 const afterNode = (assignments: Assignment[]) => setNode('after', 'After', assignments);
 
@@ -184,13 +189,7 @@ function agentWorkflow({
 	}
 	const loopNodes = [];
 	if (inLoop) {
-		loopNodes.push({
-			id: 'loop',
-			name: 'Loop Over Items',
-			type: 'n8n-nodes-base.splitInBatches',
-			typeVersion: 3,
-			parameters: { batchSize: 1, options: {} },
-		});
+		loopNodes.push(loopNode('loop', 'Loop Over Items', 1));
 		connections.Split = mainTo('Loop Over Items');
 		connections['Loop Over Items'] = {
 			main: [
@@ -545,10 +544,15 @@ describe('AI Agent (integration)', () => {
 					],
 					tools: [
 						httpTool(
+							'weather',
 							'Weather',
 							`=${baseUrl}/weather?city={{ $fromAI('city', 'a city', 'string') }}&id={{ $fromAI('id', 'an id', 'string', 'DEFAULT') }}`,
 						),
-						httpTool('News', `=${baseUrl}/news?topic={{ $fromAI('topic', 'a topic', 'string') }}`),
+						httpTool(
+							'news',
+							'News',
+							`=${baseUrl}/news?topic={{ $fromAI('topic', 'a topic', 'string') }}`,
+						),
 					],
 				}),
 			expected: () => [
@@ -628,41 +632,43 @@ describe('AI Agent (integration)', () => {
 	it('stores the spawned step of an HTTP Request Tool call whose server answers 500 as failed on engine v2', async () => {
 		const v2 = await runOnEngineV2(failingToolCase.workflow());
 
-		expect(v2.steps.filter((step) => step.nodeId === 'echo').map((step) => step.status)).toEqual([
-			'failed',
-		]);
+		expect(
+			v2.steps.filter((step) => step.nodeId === ECHO_TOOL_ID).map((step) => step.status),
+		).toEqual(['failed']);
 	});
 
-	it.each([
-		[
-			"$('Calculator').first().json",
-			'No data found from `main` input',
-			"Node 'Calculator' hasn't been executed",
-		],
-		["$('Calculator').item.json", 'Invalid expression', 'Invalid expression'],
-	])(
-		'fails the node after the agent on engine v1 and engine v2 when its expression reads the tool output with `%s`, with the error "%s" on engine v1 and "%s" on engine v2',
-		async (expression, v1Message, v2Message) => {
-			const workflow = () =>
-				agentWorkflow({
-					script: [{ toolCalls: [calculatorCall('2+2')] }, { text: 'done' }],
-					tools: [calculator],
-					after: afterNode([{ name: 'tool', value: `={{ ${expression} }}`, type: 'object' }]),
-				});
-
-			const v1Run = await runOnEngineV1(workflow());
-			expect(v1Run.data.resultData.runData['AI Agent']?.[0]?.error).toBeUndefined();
-			expect(v1Run.data.resultData.runData.After?.[0]?.error).toMatchObject({ message: v1Message });
-			expect(v1Run.status).toBe('error');
-
-			const v2 = await runOnEngineV2(workflow());
-			expect(v2.byNode('agent')?.error).toBeNull();
-			expect(v2.byNode('after')?.error).toMatchObject({ message: v2Message });
-			expect(v2.execution.status).toBe('failed');
-		},
-	);
-
 	describe('where engine v2 differs from engine v1 by design', () => {
+		it.each([
+			[
+				"$('Calculator').first().json",
+				'No data found from `main` input',
+				"Node 'Calculator' hasn't been executed",
+			],
+			["$('Calculator').item.json", 'Invalid expression', 'Invalid expression'],
+		])(
+			'fails the node after the agent on engine v1 and engine v2 when its expression reads the tool output with `%s`, with the error "%s" on engine v1 and "%s" on engine v2',
+			async (expression, v1Message, v2Message) => {
+				const workflow = () =>
+					agentWorkflow({
+						script: [{ toolCalls: [calculatorCall('2+2')] }, { text: 'done' }],
+						tools: [calculator],
+						after: afterNode([{ name: 'tool', value: `={{ ${expression} }}`, type: 'object' }]),
+					});
+
+				const v1Run = await runOnEngineV1(workflow());
+				expect(v1Run.data.resultData.runData['AI Agent']?.[0]?.error).toBeUndefined();
+				expect(v1Run.data.resultData.runData.After?.[0]?.error).toMatchObject({
+					message: v1Message,
+				});
+				expect(v1Run.status).toBe('error');
+
+				const v2 = await runOnEngineV2(workflow());
+				expect(v2.byNode('agent')?.error).toBeNull();
+				expect(v2.byNode('after')?.error).toMatchObject({ message: v2Message });
+				expect(v2.execution.status).toBe('failed');
+			},
+		);
+
 		const differingCases = [
 			{
 				title:

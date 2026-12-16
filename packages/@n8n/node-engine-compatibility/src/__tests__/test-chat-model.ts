@@ -41,7 +41,7 @@ export const TEST_CHAT_MODEL_TOKEN_USAGE = {
 // Each agent run (the next item, the next loop pass) sends a new conversation,
 // and every call sends the whole conversation. So the number of tool results in
 // the prompt selects the round. This is not correct when a memory sub-node adds
-// tool messages of earlier runs to the prompt: do not use a memory sub-node with this model.
+// tool messages of earlier runs to the prompt: with a memory sub-node, use a script without tool calls.
 function nextRoundIndex(script: ScriptRound[], toolResults: number): number {
 	let answered = 0;
 	for (const [index, round] of script.entries()) {
