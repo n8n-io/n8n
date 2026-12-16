@@ -18,7 +18,7 @@ import {
 	PrecisionTimer,
 	TaskHandlerRegistry,
 } from './executor';
-import type { ExecutorOptions, ExecutorTaskStore } from './executor';
+import type { DispatchTiming, ExecutorOptions, ExecutorTaskStore } from './executor';
 import { DEFAULT_LIFECYCLE_OPTIONS, pollLookaheadSeconds, Loop, PASS_TIMED_OUT } from './lifecycle';
 import type { LifecycleOptions } from './lifecycle';
 import { DEFAULT_MATERIALIZER_OPTIONS, materialize, totalDiscarded } from './materializer';
@@ -36,6 +36,7 @@ import type {
 import { DEFAULT_RETENTION_OPTIONS, prune } from './retention';
 import type { RetentionOptions, RetentionStore } from './retention';
 import type { Scheduler, SchedulerPasses } from './scheduler';
+import type { ClaimedTask } from './types';
 import { withDefaults } from './with-defaults';
 import { SCHEDULER_ATTRIBUTES } from '../observability/attributes';
 import { createExecutorTracing, withHandoffTracing } from '../observability/executor-tracing';
@@ -49,7 +50,9 @@ export type SchedulerEventLevel = 'debug' | 'info' | 'warn' | 'error';
 /**
  * A task firing this far past its scheduled time is reported once, per fire. Kept
  * well above normal sub-second dispatch jitter so the warning flags a genuinely
- * late fire (a blocked event loop, a skewed clock) rather than routine load.
+ * late fire (such as a backlog after a restart or downtime, a job concurrency
+ * limit, a blocked event loop, slow database writes, or a clock difference)
+ * rather than routine load.
  */
 export const DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS = 30;
 
@@ -105,7 +108,8 @@ export interface SchedulerDeps {
 
 	/**
 	 * Warn through {@link onEvent} when a task fires at least this many seconds after
-	 * its scheduled time (a blocked event loop or a skewed clock). Defaults to
+	 * its scheduled time (for example due to a backlog, a concurrency limit, a
+	 * blocked event loop, slow database writes, or a clock difference). Defaults to
 	 * {@link DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS}.
 	 */
 	dispatchLagWarnThresholdSeconds?: number;
@@ -334,16 +338,14 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 					timeoutSeconds: task.timeoutSeconds,
 				});
 			},
-			onDispatch: (taskType, lagSeconds) => {
+			onDispatch: (task, timing) => {
 				recordMetric(() => {
-					metrics.recordDispatch(taskType);
-					metrics.observeDispatchLagSeconds(taskType, lagSeconds);
+					metrics.recordDispatch(task.taskType);
+					metrics.observeDispatchLagSeconds(task.taskType, timing.lagSeconds);
 				});
-				if (lagSeconds >= dispatchLagWarnThresholdSeconds) {
-					emit('warn', 'Scheduler fired a task later than its scheduled time', {
-						taskType,
-						lagSeconds: Math.round(lagSeconds),
-					});
+				if (timing.lagSeconds >= dispatchLagWarnThresholdSeconds) {
+					const { message, context } = describeLateDispatch(task, timing);
+					emit('warn', message, context);
 				}
 			},
 			onFire: (taskType, result) =>
@@ -811,4 +813,44 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 			await stopping;
 		},
 	};
+}
+
+function describeLateDispatch(
+	task: ClaimedTask,
+	{ lagSeconds, claimLagSeconds, postClaimDelaySeconds }: DispatchTiming,
+): { message: string; context: Record<string, unknown> } {
+	const roundedLag = Math.round(lagSeconds);
+	const roundedClaimLag = claimLagSeconds !== undefined ? Math.round(claimLagSeconds) : undefined;
+	const roundedPostClaimDelay =
+		postClaimDelaySeconds !== undefined ? Math.round(postClaimDelaySeconds) : undefined;
+
+	const context: Record<string, unknown> = {
+		taskId: task.id,
+		jobId: task.jobId,
+		taskType: task.taskType,
+		lagSeconds: roundedLag,
+		...(roundedClaimLag !== undefined ? { claimLagSeconds: roundedClaimLag } : {}),
+		...(roundedPostClaimDelay !== undefined
+			? { postClaimDelaySeconds: roundedPostClaimDelay }
+			: {}),
+		runAt: task.runAt.toISOString(),
+		scheduledFor: task.scheduledFor.toISOString(),
+		attempts: task.attempts,
+	};
+
+	const genericCauses =
+		'Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, or a clock difference.';
+	const prefix = `Scheduler fired task "${task.taskType}" ${roundedLag}s after its scheduled time.`;
+	let detail = genericCauses;
+	if (roundedClaimLag !== undefined && roundedPostClaimDelay !== undefined) {
+		if (roundedClaimLag > 0 && roundedPostClaimDelay === 0) {
+			detail = `It was already ${roundedClaimLag}s overdue when claimed. Common causes: a backlog after a restart or downtime, a job concurrency limit, or a clock difference.`;
+		} else if (roundedClaimLag === 0 && roundedPostClaimDelay > 0) {
+			detail = `It was claimed on time and delayed ${roundedPostClaimDelay}s before dispatch. Common causes: a blocked event loop or slow database writes.`;
+		} else if (roundedClaimLag > 0 && roundedPostClaimDelay > 0) {
+			detail = `It was ${roundedClaimLag}s overdue when claimed and delayed ${roundedPostClaimDelay}s more before dispatch. ${genericCauses}`;
+		}
+	}
+
+	return { message: `${prefix} ${detail}`, context };
 }

@@ -738,57 +738,169 @@ describe('createScheduler clock skew', () => {
 });
 
 describe('createScheduler late dispatch', () => {
-	it('warns when a task fires well past its scheduled time', async () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('warns with task details and claim lag when a task was already overdue at claim', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:08:35.000Z'));
 		const { scheduler, taskStore, onEvent } = makeScheduler();
-		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
-		// A long-past runAt makes the dispatch lag far exceed the default threshold.
+		scheduler.registerTaskHandler('system: execution-ledger-fold', {
+			execute: vi.fn().mockResolvedValue(undefined),
+		});
 		taskStore.claimDueTasks.mockResolvedValue([
-			claimedTask({ runAt: new Date('2020-01-01T00:00:00.000Z') }),
+			claimedTask({
+				id: '9352',
+				jobId: 31,
+				taskType: 'system: execution-ledger-fold',
+				scheduledFor: new Date('2026-12-16T08:07:00.000Z'),
+				runAt: new Date('2026-12-16T08:07:36.000Z'),
+				attempts: 1,
+			}),
 		]);
+		taskStore.beginDispatch.mockResolvedValue(1);
 		taskStore.markDispatched.mockResolvedValue(1);
 		taskStore.completeTask.mockResolvedValue(1);
 
 		await scheduler.execute();
+		await vi.advanceTimersByTimeAsync(0);
 
-		// The fire is detached from the claim: wait for the timer to deliver it.
-		await vi.waitFor(() => {
-			expect(onEvent).toHaveBeenCalledWith(
-				expect.objectContaining({
-					level: 'warn',
-					message: 'Scheduler fired a task later than its scheduled time',
-				}),
-			);
+		expect(onEvent).toHaveBeenCalledWith({
+			level: 'warn',
+			message:
+				'Scheduler fired task "system: execution-ledger-fold" 59s after its scheduled time. It was already 59s overdue when claimed. Common causes: a backlog after a restart or downtime, a job concurrency limit, or a clock difference.',
+			context: {
+				taskId: '9352',
+				jobId: 31,
+				taskType: 'system: execution-ledger-fold',
+				lagSeconds: 59,
+				claimLagSeconds: 59,
+				postClaimDelaySeconds: 0,
+				runAt: '2026-12-16T08:07:36.000Z',
+				scheduledFor: '2026-12-16T08:07:00.000Z',
+				attempts: 1,
+			},
 		});
-		const warned = onEvent.mock.calls
-			.map(([event]) => event)
-			.find((event) => event.message === 'Scheduler fired a task later than its scheduled time');
-		expect(warned?.context?.taskType).toBe('test-task');
-		expect(warned?.context?.lagSeconds).toBeGreaterThan(
-			DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS,
+	});
+
+	it('warns with post-claim delay when a task was claimed on time and delayed before dispatch', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:07:33.000Z'));
+		const { scheduler, taskStore, onEvent } = makeScheduler();
+		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
+		taskStore.claimDueTasks.mockResolvedValue([
+			claimedTask({
+				id: '42',
+				jobId: 7,
+				scheduledFor: new Date('2026-12-16T08:07:36.000Z'),
+				runAt: new Date('2026-12-16T08:07:36.000Z'),
+				attempts: 0,
+			}),
+		]);
+		let resolveBeginDispatch!: (rows: number) => void;
+		taskStore.beginDispatch.mockImplementation(
+			async () =>
+				await new Promise<number>((resolve) => {
+					resolveBeginDispatch = resolve;
+				}),
 		);
-		expect(Number.isInteger(warned?.context?.lagSeconds)).toBe(true);
+		taskStore.markDispatched.mockResolvedValue(1);
+		taskStore.completeTask.mockResolvedValue(1);
+
+		await scheduler.execute();
+		// Advance to runAt so the timer fires and starts beginDispatch, then stall 45s before it resolves.
+		await vi.advanceTimersByTimeAsync(3_000);
+		await vi.advanceTimersByTimeAsync(45_000);
+		resolveBeginDispatch(1);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(onEvent).toHaveBeenCalledWith({
+			level: 'warn',
+			message:
+				'Scheduler fired task "test-task" 45s after its scheduled time. It was claimed on time and delayed 45s before dispatch. Common causes: a blocked event loop or slow database writes.',
+			context: {
+				taskId: '42',
+				jobId: 7,
+				taskType: 'test-task',
+				lagSeconds: 45,
+				claimLagSeconds: 0,
+				postClaimDelaySeconds: 45,
+				runAt: '2026-12-16T08:07:36.000Z',
+				scheduledFor: '2026-12-16T08:07:36.000Z',
+				attempts: 0,
+			},
+		});
+	});
+
+	it('warns with both claim lag and post-claim delay when both contributed', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:07:56.000Z'));
+		const { scheduler, taskStore, onEvent } = makeScheduler();
+		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
+		taskStore.claimDueTasks.mockResolvedValue([
+			claimedTask({
+				id: '43',
+				jobId: 8,
+				scheduledFor: new Date('2026-12-16T08:07:36.000Z'),
+				runAt: new Date('2026-12-16T08:07:36.000Z'),
+				attempts: 0,
+			}),
+		]);
+		let resolveBeginDispatch!: (rows: number) => void;
+		taskStore.beginDispatch.mockImplementation(
+			async () =>
+				await new Promise<number>((resolve) => {
+					resolveBeginDispatch = resolve;
+				}),
+		);
+		taskStore.markDispatched.mockResolvedValue(1);
+		taskStore.completeTask.mockResolvedValue(1);
+
+		await scheduler.execute();
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(25_000);
+		resolveBeginDispatch(1);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(onEvent).toHaveBeenCalledWith({
+			level: 'warn',
+			message:
+				'Scheduler fired task "test-task" 45s after its scheduled time. It was 20s overdue when claimed and delayed 25s more before dispatch. Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, or a clock difference.',
+			context: {
+				taskId: '43',
+				jobId: 8,
+				taskType: 'test-task',
+				lagSeconds: 45,
+				claimLagSeconds: 20,
+				postClaimDelaySeconds: 25,
+				runAt: '2026-12-16T08:07:36.000Z',
+				scheduledFor: '2026-12-16T08:07:36.000Z',
+				attempts: 0,
+			},
+		});
 	});
 
 	it('stays silent within the configured lag threshold', async () => {
-		// A threshold no real lag can reach: even a long-past runAt is not reported.
+		vi.setSystemTime(new Date('2026-12-16T08:08:05.000Z'));
 		const { scheduler, taskStore, onEvent } = makeScheduler({
-			dispatchLagWarnThresholdSeconds: Number.MAX_SAFE_INTEGER,
+			dispatchLagWarnThresholdSeconds: DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS,
 		});
 		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
+		// 29s past runAt: just under the 30s warn threshold.
 		taskStore.claimDueTasks.mockResolvedValue([
-			claimedTask({ runAt: new Date('2020-01-01T00:00:00.000Z') }),
+			claimedTask({ runAt: new Date('2026-12-16T08:07:36.000Z') }),
 		]);
+		taskStore.beginDispatch.mockResolvedValue(1);
 		taskStore.markDispatched.mockResolvedValue(1);
 		taskStore.completeTask.mockResolvedValue(1);
 
 		await scheduler.execute();
+		await vi.advanceTimersByTimeAsync(0);
 
-		await vi.waitFor(() => expect(taskStore.completeTask).toHaveBeenCalledTimes(1));
-		expect(onEvent).not.toHaveBeenCalledWith(
-			expect.objectContaining({
-				message: 'Scheduler fired a task later than its scheduled time',
-			}),
-		);
+		expect(taskStore.completeTask).toHaveBeenCalledTimes(1);
+		expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'warn' }));
 	});
 });
 

@@ -593,7 +593,7 @@ describe('Executor.fire', () => {
 });
 
 describe('Executor.fire metrics hooks', () => {
-	it('calls onDispatch with the lag against the timer clock when a task fires', async () => {
+	it('calls onDispatch with the task and lag against the timer clock when a task fires', async () => {
 		const { store, registry, timer, hooks, executor } = setup();
 		store.beginDispatch.mockResolvedValue(1);
 		store.completeTask.mockResolvedValue(1);
@@ -604,7 +604,7 @@ describe('Executor.fire metrics hooks', () => {
 
 		await executor.fire(HOST, task);
 
-		expect(hooks.onDispatch).toHaveBeenCalledWith(task.taskType, 3);
+		expect(hooks.onDispatch).toHaveBeenCalledWith(task, { lagSeconds: 3 });
 		expect(hooks.onDispatch).toHaveBeenCalledTimes(1);
 	});
 
@@ -623,7 +623,7 @@ describe('Executor.fire metrics hooks', () => {
 
 		await executor.fire(HOST, task);
 
-		expect(hooks.onDispatch).toHaveBeenCalledWith(task.taskType, 2);
+		expect(hooks.onDispatch).toHaveBeenCalledWith(task, { lagSeconds: 2 });
 	});
 
 	it('clamps dispatch lag to zero when the timer fires before runAt', async () => {
@@ -637,8 +637,50 @@ describe('Executor.fire metrics hooks', () => {
 
 		await executor.fire(HOST, task);
 
-		expect(hooks.onDispatch).toHaveBeenCalledWith(task.taskType, 0);
+		expect(hooks.onDispatch).toHaveBeenCalledWith(task, { lagSeconds: 0 });
 	});
+
+	it.each([
+		{
+			scenario: 'already overdue when claimed',
+			claimedAt: '2026-07-01T00:00:59.000Z',
+			firedAt: '2026-07-01T00:00:59.000Z',
+			expected: { lagSeconds: 59, claimLagSeconds: 59, postClaimDelaySeconds: 0 },
+		},
+		{
+			scenario: 'claimed early via lookahead and delayed past runAt',
+			claimedAt: '2026-06-30T23:59:56.000Z',
+			firedAt: '2026-07-01T00:00:45.000Z',
+			expected: { lagSeconds: 45, claimLagSeconds: 0, postClaimDelaySeconds: 45 },
+		},
+		{
+			scenario: 'overdue at claim and delayed further before dispatch',
+			claimedAt: '2026-07-01T00:00:20.000Z',
+			firedAt: '2026-07-01T00:00:45.000Z',
+			expected: { lagSeconds: 45, claimLagSeconds: 20, postClaimDelaySeconds: 25 },
+		},
+	])(
+		'splits dispatch lag into claim lag and post-claim delay when $scenario',
+		async ({ claimedAt, firedAt, expected }) => {
+			const { store, registry, timer, hooks, executor } = setup();
+			const task = claimedTask({ runAt: new Date('2026-07-01T00:00:00.000Z') });
+			registry.registeredTypes.mockReturnValue([task.taskType]);
+			registry.resolve.mockReturnValue(succeeds());
+			store.claimDueTasks.mockResolvedValue([task]);
+			store.beginDispatch.mockResolvedValue(1);
+			store.completeTask.mockResolvedValue(1);
+			timer.now
+				.mockReturnValueOnce(new Date(claimedAt).getTime())
+				.mockReturnValueOnce(new Date(firedAt).getTime());
+
+			await executor.claimAndSchedule(HOST);
+			const scheduledCallback = timer.schedule.mock.calls[0][1];
+			scheduledCallback();
+
+			await vi.waitFor(() => expect(hooks.onDispatch).toHaveBeenCalledTimes(1));
+			expect(hooks.onDispatch).toHaveBeenCalledWith(task, expected);
+		},
+	);
 
 	it('calls no hooks when the row is gone or reclaimed', async () => {
 		const { store, registry, hooks, executor } = setup();

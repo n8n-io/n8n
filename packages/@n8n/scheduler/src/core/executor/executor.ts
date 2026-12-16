@@ -25,6 +25,22 @@ type HeartbeatRun = {
 	isMarkedDispatched: () => boolean;
 };
 
+/** Timing breakdown reported when a claimed task is dispatched to its handler. */
+export interface DispatchTiming {
+	/** Fire time minus effective `runAt` (clamped >= 0), in seconds. */
+	lagSeconds: number;
+	/**
+	 * Claim time minus effective `runAt` (clamped >= 0), in seconds. Set when the
+	 * task came through {@link Executor.claimAndSchedule}.
+	 */
+	claimLagSeconds?: number;
+	/**
+	 * Delay after both claim time and `runAt` passed (clamped >= 0), in seconds.
+	 * Set when the task came through {@link Executor.claimAndSchedule}.
+	 */
+	postClaimDelaySeconds?: number;
+}
+
 /**
  * Observability callbacks for the executor's non-fatal incidents. Every one is
  * optional and already handled when it fires (released, left to the reaper);
@@ -73,8 +89,8 @@ export interface ExecutorHooks {
 
 	// Fire-path metrics hooks (the normal path), distinct from the incident hooks above.
 
-	/** A claimed task was dispatched to its handler; `lagSeconds` is fire time minus its effective `runAt` (clamped >= 0). */
-	onDispatch?: (taskType: string, lagSeconds: number) => void;
+	/** A claimed task was dispatched to its handler; `timing.lagSeconds` is fire time minus its effective `runAt` (clamped >= 0). */
+	onDispatch?: (task: ClaimedTask, timing: DispatchTiming) => void;
 	/** A fire reached a terminal outcome: the handler completed ('success') or exhausted its attempts ('failure'). */
 	onFire?: (taskType: string, result: 'success' | 'failure') => void;
 	/** A fire failed but has attempts left; it was rescheduled with backoff. */
@@ -206,8 +222,11 @@ export class Executor {
 			return [];
 		}
 
-		for (const task of tasks) {
-			this.scheduleClaimed(host, task);
+		if (tasks.length > 0) {
+			const claimedAt = this.timer.now();
+			for (const task of tasks) {
+				this.scheduleClaimed(host, task, claimedAt);
+			}
 		}
 
 		return tasks;
@@ -234,7 +253,7 @@ export class Executor {
 	}
 
 	/** Track a claimed task and schedule its timer to fire at `runAt`. */
-	private scheduleClaimed(host: string, task: ClaimedTask): void {
+	private scheduleClaimed(host: string, task: ClaimedTask, claimedAt: number): void {
 		// Track before scheduling so a shutdown before it fires still releases it.
 		this.claimedTaskById.set(task.id, { host, task });
 		this.timer.schedule(task.runAt, () => {
@@ -242,7 +261,7 @@ export class Executor {
 			this.claimedTaskById.delete(task.id);
 			// Detached from the timer: swallow a mid-fire rejection so it isn't an
 			// unhandled rejection. The row stays `running` for the reaper.
-			this.fire(host, task).catch((error) => {
+			this.fire(host, task, claimedAt).catch((error) => {
 				this.hooks.onFireError?.(task, error);
 			});
 		});
@@ -255,12 +274,16 @@ export class Executor {
 	 *
 	 * @returns How the fire ended; see {@link FireResult}.
 	 */
-	async fire(host: string, task: ClaimedTask): Promise<FireResult> {
-		return await this.tracing.fire(host, task, async () => await this.runFire(host, task));
+	async fire(host: string, task: ClaimedTask, claimedAt?: number): Promise<FireResult> {
+		return await this.tracing.fire(
+			host,
+			task,
+			async () => await this.runFire(host, task, claimedAt),
+		);
 	}
 
 	/** The actual fire logic. {@link fire} wraps it in the tracing hook. */
-	private async runFire(host: string, task: ClaimedTask): Promise<FireResult> {
+	private async runFire(host: string, task: ClaimedTask, claimedAt?: number): Promise<FireResult> {
 		const claim: ClaimedTaskRef = { host, id: task.id, claimedEpoch: task.leaseEpoch };
 
 		// Resolve the handler before the ownership check: don't touch the DB for a task
@@ -292,9 +315,20 @@ export class Executor {
 		// timer's clock (the one scheduling used) is used, not a fresh wall clock, so a
 		// skewed instance doesn't bias the lag it also scheduled against; clamp
 		// non-negative since a timer can fire marginally early.
-		const lagMs = this.timer.now() - task.runAt.getTime();
+		const firedAt = this.timer.now();
+		const runAtMs = task.runAt.getTime();
+		const lagMs = firedAt - runAtMs;
 		const lagSeconds = Math.max(0, lagMs) / Time.seconds.toMilliseconds;
-		this.hooks.onDispatch?.(task.taskType, lagSeconds);
+		const timing: DispatchTiming =
+			typeof claimedAt === 'number' && Number.isFinite(claimedAt)
+				? {
+						lagSeconds,
+						claimLagSeconds: Math.max(0, claimedAt - runAtMs) / Time.seconds.toMilliseconds,
+						postClaimDelaySeconds:
+							Math.max(0, firedAt - Math.max(runAtMs, claimedAt)) / Time.seconds.toMilliseconds,
+					}
+				: { lagSeconds };
+		this.hooks.onDispatch?.(task, timing);
 
 		// `report.dispatched()` persists the `dispatchedAt` marker so the reaper can tell an
 		// occurrence that ran from one that never did. The write is kicked off from the
