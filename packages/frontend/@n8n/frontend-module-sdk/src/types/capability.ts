@@ -312,13 +312,14 @@ export interface SkillPicker {
 export interface SkillViewerOptions {
 	/** The ID of the saved skill. */
 	skillId: string;
-	/**
-	 * Adds a remove action to the footer. The editor calls this and then closes. It does not
-	 * wait for the result.
-	 */
+	/** Detaches the skill. The editor keeps it open when `onAttach` also enables reattachment. */
 	onRemove?: () => void | Promise<void>;
-	/** The label of the remove action. */
+	/** The label of the remove action when there is no attachment switch. */
 	removeLabel?: string;
+	/** Attaches the skill. With `onRemove`, this shows an attachment switch in the editor. */
+	onAttach?: (skillId: string) => void | Promise<void>;
+	/** The skills attached to the target. Reads reactive state, so the switch stays current. */
+	getAttachedSkills?: () => Array<{ id: string; name: string }>;
 	/** Abort this when the caller goes away, for example on unmount. The editor then does not open. */
 	signal?: AbortSignal;
 }

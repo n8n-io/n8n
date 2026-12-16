@@ -2478,6 +2478,35 @@ describe('McpServerContentsTab', () => {
 				);
 			});
 
+			it('passes the skills of the server and adds a skill when the editor asks for it', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				api.addSkills.mockResolvedValue([
+					tool({
+						id: '0190a8d6-4a2e-7000-8000-0000000000b3',
+						kind: 'skill',
+						targetId: 'skill-3',
+						toolName: 'Accessibility check',
+					}),
+				]);
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const [options] = skillViewer.open.mock.calls[0];
+				expect(options.getAttachedSkills?.()).toEqual([{ id: 'skill-1', name: 'Brand voice' }]);
+				await options.onAttach?.('skill-3');
+
+				expect(api.addSkills).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, [
+					'skill-3',
+				]);
+				expect(options.getAttachedSkills?.()).toEqual([
+					{ id: 'skill-1', name: 'Brand voice' },
+					{ id: 'skill-3', name: 'Accessibility check' },
+				]);
+			});
+
 			it('gives no remove action to a user who cannot change the server', async () => {
 				permissions.canUpdate = false;
 				skillViewer.open.mockResolvedValue(true);

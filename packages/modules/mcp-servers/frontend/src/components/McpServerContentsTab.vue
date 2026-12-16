@@ -353,6 +353,11 @@ async function openSkill(skill: McpServerToolResponse) {
 			...(canUpdate.value
 				? {
 						onRemove: async () => await onRemove(skill),
+						onAttach: addSkill,
+						getAttachedSkills: () =>
+							skillTools.value.flatMap(({ targetId, toolName }) =>
+								targetId ? [{ id: targetId, name: toolName }] : [],
+							),
 						removeLabel: i18n.baseText('mcpServers.skills.remove'),
 					}
 				: {}),
