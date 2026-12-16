@@ -116,6 +116,15 @@ const importedAgentChannelSchema = z.discriminatedUnion('status', [
 export type ImportedAgentChannel = z.infer<typeof importedAgentChannelSchema>;
 
 const importedAgentSummarySchema = z.object({
+	skillRefs: z
+		.array(
+			z.object({
+				type: z.literal('skill'),
+				id: z.string(),
+				versionId: z.guid().optional(),
+			}),
+		)
+		.optional(),
 	sourceAgentId: z.string().openapi({ description: 'Agent ID in the package.' }),
 	localId: z.string().openapi({
 		description:
@@ -336,7 +345,7 @@ export const importResultSchema = z.object({
 			z.discriminatedUnion('scope', [
 				z
 					.object({
-						id: z.string().uuid(),
+						id: z.guid(),
 						scope: z.literal('project'),
 						projectId: z.string().min(1),
 						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
@@ -344,7 +353,7 @@ export const importResultSchema = z.object({
 					.openapi('ImportedProjectPreference'),
 				z
 					.object({
-						id: z.string().uuid(),
+						id: z.guid(),
 						scope: z.enum(['instance', 'user']),
 						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 					})

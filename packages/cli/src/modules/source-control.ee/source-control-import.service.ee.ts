@@ -3,7 +3,7 @@ import {
 	type SourceControlledFile,
 	type WorkflowPublishBlockedDetails,
 } from '@n8n/api-types';
-import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import type {
 	FindOptionsWhere,
 	OperationContext,
@@ -32,7 +32,7 @@ import {
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
 import type { ContentImportContext, PolicyCleared } from '@n8n/decorators';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import { PROJECT_ADMIN_ROLE_SLUG } from '@n8n/permissions';
 import { In, type DataSourceOptions, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -83,7 +83,12 @@ import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
 import { summarizeTimeSaved } from '@/workflows/time-saved-summary';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
-import { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
+import {
+	ProjectMutationHooksProxy,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+	type AfterProjectDeleted,
+} from '@n8n/backend-services';
 
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -225,7 +230,7 @@ export class SourceControlImportService {
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowIndexService: WorkflowIndexService,
-		private readonly moduleRegistry: ModuleRegistry,
+		private readonly projectMutationHooks: ProjectMutationHooksProxy,
 		private readonly projectService: ProjectService,
 	) {
 		this.gitFolder = path.join(instanceSettings.n8nFolder, SOURCE_CONTROL_GIT_FOLDER);
@@ -2202,15 +2207,23 @@ export class SourceControlImportService {
 				ownedWorkflows.map((sw) => sw.workflowId),
 			);
 
-			await this.deleteWithCallerAllowlistPurge(async (trx, ctx) => {
-				// Apps cascade with the project, so revoke their clients while the rows still exist.
-				if (this.moduleRegistry.isActive('apps')) {
-					const { AppGrantRevocation } = await import('@n8n/backend-module-apps');
-					const grants = Container.get(AppGrantRevocation);
-					await grants.revokeProjects(candidateIds, ctx);
+			const afterProjectsDeleted = await this.deleteWithCallerAllowlistPurge(async (trx, ctx) => {
+				// Let the modules act while the project rows still exist. Their callbacks run after the commit.
+				const callbacks: AfterProjectDeleted[] = [];
+				for (const projectId of candidateIds) {
+					const afterProjectDeleted = await this.projectMutationHooks.beforeProjectDeleted(
+						{ projectId, userId: user.id },
+						ctx,
+					);
+					if (afterProjectDeleted) callbacks.push(afterProjectDeleted);
 				}
 				await trx.delete(Project, { id: In(candidateIds) });
+				return callbacks;
 			});
+
+			for (const afterProjectDeleted of afterProjectsDeleted) {
+				await afterProjectDeleted();
+			}
 
 			await this.sweepAfterWorkflowCascade(cascadedWorkflowIds);
 		} catch (error) {
@@ -2325,14 +2338,15 @@ export class SourceControlImportService {
 	 * Run a folder/project row delete and drop every id left without a row from the `callerIds`
 	 * allowlists, in one transaction, so no new workflow can take a freed id first.
 	 */
-	private async deleteWithCallerAllowlistPurge(
-		deleteRows: (trx: EntityManager, ctx: OperationContext) => Promise<void>,
+	private async deleteWithCallerAllowlistPurge<T>(
+		deleteRows: (trx: EntityManager, ctx: OperationContext) => Promise<T>,
 	) {
-		await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
-			await deleteRows(trx, ctx);
+		return await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
+			const result = await deleteRows(trx, ctx);
 			// Purge by what is gone rather than by the ids collected before the delete: the cascade
 			// also removes a workflow moved into a deleted folder since.
 			await this.workflowRepository.removeMissingFromCallerAllowlists(ctx);
+			return result;
 		});
 	}
 

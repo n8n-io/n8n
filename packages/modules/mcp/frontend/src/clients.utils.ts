@@ -1,4 +1,4 @@
-import type { Component } from 'vue';
+import { h, type Component } from 'vue';
 
 import { MCP_CLIENT_BRAND_MATCHERS, MCP_INSTANCE_SCOPES } from '@n8n/api-types';
 import type {
@@ -13,6 +13,7 @@ import type { BaseTextKey, I18nClass } from '@n8n/i18n';
 import ClaudeIcon from './assets/client-icons/claude.svg?component';
 import CursorIcon from './assets/client-icons/cursor.svg?component';
 import MistralIcon from './assets/client-icons/mistral.svg?component';
+import nodIcon from './assets/client-icons/nod.png';
 import OpenAiIcon from './assets/client-icons/openai.svg?component';
 import VsCodeIcon from './assets/client-icons/vscode.svg?component';
 
@@ -28,6 +29,7 @@ const BRAND_ICONS: Record<McpClientBrandName, Component> = {
 	vscode: VsCodeIcon,
 	openai: OpenAiIcon,
 	mistral: MistralIcon,
+	nod: () => h('img', { src: nodIcon, alt: '' }),
 };
 
 // Client names are bounded (a user's own registered clients), so memoizing the
