@@ -35,6 +35,7 @@ import { CorsService } from './services/cors-service';
 import { LastActiveAtService } from './services/last-active-at.service';
 import { RateLimitService } from './services/rate-limit.service';
 import type { BodyArg } from './public-api/public-api-route-resolver';
+import { parseRequestInput } from '@/utils/parse-request-input';
 
 @Service()
 export class ControllerRegistry {
@@ -142,7 +143,7 @@ export class ControllerRegistry {
 					else if (['body', 'query'].includes(arg.type)) {
 						const paramType = argTypes[index] as ZodClass;
 						if (paramType && 'safeParse' in paramType) {
-							const output = paramType.safeParse(req[arg.type]);
+							const output = parseRequestInput(paramType, req[arg.type]);
 							if (output.success) args.push(output.data);
 							else {
 								return res.status(400).json(output.error.issues[0]);

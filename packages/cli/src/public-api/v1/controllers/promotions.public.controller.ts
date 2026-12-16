@@ -436,11 +436,12 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Delete a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423.',
+			'Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async deletePromotionEnvironment(
@@ -578,7 +579,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Link a project to a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A new link needs an environment without a linked project, else it returns 409. A direction without a project environment uses the default environment. Another operation on the environment returns 423. When n8n cannot check the lock, the link returns 503. A link to an Apply environment reads the Apply branch of its repository. The repository must hold this project and no other project, else the link fails with 400. Another operation on the default Apply environment returns 423. A link to an Apply environment writes nothing to Git. A link to a Promote environment first removes the project from the repository of the default Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the default Promote environment returns 423. The provider credentials need push access to the base branch of the default Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503).',
+			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A new link needs an environment without a linked project, else it returns 409. A direction without a project environment uses the default environment. Another operation on the environment returns 423. When n8n cannot check the lock, the link returns 503. A link to an Apply environment reads the Apply branch of its repository. The repository must hold this project and no other project, else the link fails with 400. Another operation on the default Apply environment returns 423. A link to an Apply environment writes nothing to Git. A link to a Promote environment first removes the project from the repository of the default Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the default Promote environment returns 423. The provider credentials need push access to the base branch of the default Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503). Open promotion reviews of the default Promote environment that hold the project return 409. Close them first. When n8n pushed the commit but did not save the link, the request returns 503 or 500 and the message says so. Send the request again.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectPublicDto)
@@ -587,6 +588,7 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async addProjectToPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -606,12 +608,16 @@ export class PromotionsPublicController {
 	@ApiKeyScope('promotions:manageEnvironments')
 	@GlobalScope('promotions:manageEnvironments')
 	@ApiSummary('Beta: Unlink a project from a promotion environment')
-	@ApiDescription(BETA_NOTE.trim())
+	@ApiDescription(
+		BETA_NOTE +
+			'Unlinks a team project from a project-scoped environment. The project then uses the default environment of that direction. The unlink changes nothing in Git, and the repository of the project environment keeps its last content. A project that is not linked returns 204. While project environments are off, the request returns 403. Without `project:update` on the project, the request returns 403. When the project is linked to another environment of that direction, the request returns 409. Open promotion reviews of a Promote environment that hold the project return 409. Close them first. For a Promote unlink, another operation on the project environment returns 423.',
+	)
 	@ApiTags(tags)
 	@ApiResponse(204)
 	@ApiErrorResponse(403)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
+	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async removeProjectFromPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -620,11 +626,10 @@ export class PromotionsPublicController {
 		promotionEnvironmentId: string,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<void> {
-		await (await this.environmentsService()).removeProject({
-			user: req.user,
-			environmentId: promotionEnvironmentId,
-			projectId,
-		});
+		await (await this.environmentsService()).removeProject(
+			{ user: req.user, environmentId: promotionEnvironmentId, projectId },
+			req.ctx,
+		);
 	}
 
 	// -- Package operations --------------------------------------------------

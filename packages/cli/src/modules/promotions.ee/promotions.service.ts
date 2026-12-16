@@ -39,8 +39,10 @@ import {
 	BadRequestError,
 	ConflictError,
 	ForbiddenError,
+	InternalServerError,
 	LockedError,
 	NotFoundError,
+	ServiceUnavailableError,
 } from '@n8n/errors';
 
 import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
@@ -143,6 +145,12 @@ const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
 
 const PROJECT_LINK_LOCKED_MESSAGE =
 	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE =
+	"n8n removed the project from the default Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.";
+
+const PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE =
+	"n8n pushed the commit that removes the project from the default Promote environment, but couldn't save the link. Link the project again.";
 
 const APPLY_LINK_LOCKED_MESSAGE =
 	"Another promotion operation is running for the default Apply environment. n8n didn't link the project. Try again when the operation finishes.";
@@ -420,47 +428,60 @@ export class PromotionsService {
 	}
 
 	/**
-	 * Removes a team project from the base branch of the instance Promote environment, then runs
-	 * `afterRemoval`. `afterRemoval` runs inside the environment lock when the instance has a
-	 * Promote environment, so an instance Promote cannot write the folder back in between. The
-	 * commit goes to the base branch whatever the review settings say.
+	 * Runs inside the caller's lock of the project environment. Holds the default Promote environment
+	 * lock, when it exists, so an instance Promote cannot write the folder back before the link is
+	 * saved. The commit goes to the base branch whatever the review settings say.
 	 */
-	async removeProjectFromInstancePromoteEnvironment<T>(
+	async moveProjectToProjectEnvironment<T>(
 		project: NamedRef,
 		actor: User,
-		afterRemoval: () => Promise<T>,
+		steps: {
+			checkBeforeMove: (current: PromotionOperationInput) => Promise<void>;
+			saveLink: (instanceSignal?: AbortSignal) => Promise<T>;
+		},
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
 		const input = await this.resolver.resolveInstanceEnvironment('promote');
-		if (!input) return { result: await afterRemoval(), removal: null };
+		if (!input) return { result: await steps.saveLink(), removal: null };
 
 		try {
 			return await this.withEnvironmentLock(
 				input,
 				async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
 				async (current, signal) => {
-					const removal = await this.commitProjectRemoval(current, project, actor, signal);
-					try {
-						// After a lost lease an instance Promote can write the folder back, so do not link.
-						throwIfLockLost(signal);
-						return { result: await afterRemoval(), removal };
-					} catch (error) {
-						if (removal) {
-							this.logger.warn(
-								'Failed to save the project link after the project removal was pushed',
-								{
-									...removal,
-									projectId: project.id,
-									userId: actor.id,
-								},
-							);
-						}
-						throw error;
-					}
+					await steps.checkBeforeMove(current);
+					return await this.pushRemovalAndSaveLink(current, project, actor, signal, steps.saveLink);
 				},
 			);
 		} catch (error) {
 			if (error instanceof LockedError) throw new LockedError(PROJECT_LINK_LOCKED_MESSAGE);
 			throw error;
+		}
+	}
+
+	private async pushRemovalAndSaveLink<T>(
+		current: PromotionOperationInput,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+		saveLink: (instanceSignal: AbortSignal) => Promise<T>,
+	): Promise<{ result: T; removal: ProjectRemoval | null }> {
+		const removal = await this.commitProjectRemoval(current, project, actor, signal);
+		try {
+			// After a lost lease an instance Promote can write the folder back, so do not link.
+			throwIfLockLost(signal);
+			return { result: await saveLink(signal), removal };
+		} catch (error) {
+			if (!removal) throw error;
+			this.logger.error('Failed to save the project link after the project removal was pushed', {
+				...removal,
+				projectId: project.id,
+				userId: actor.id,
+				error,
+			});
+			if (error instanceof PromotionLockLostError) {
+				throw new ServiceUnavailableError(PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE);
+			}
+			throw new InternalServerError(PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE, error);
 		}
 	}
 

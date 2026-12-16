@@ -68,7 +68,7 @@ const text = computed(() => {
 			<N8nText size="small" color="text-dark">{{ text.short }}</N8nText>
 		</span>
 	</span>
-	<N8nText v-else size="small" color="text-dark" data-test-id="limit-summary">
+	<N8nText v-else size="small" color="text-light" data-test-id="limit-summary">
 		{{ i18n.baseText('executionLimits.limitSummary.noLimit') }}
 	</N8nText>
 </template>

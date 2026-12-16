@@ -2002,6 +2002,15 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	'promotion-environment-project-unlinked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		loginId?: string;
+	};
+
 	'promotion-environment-connected': {
 		user: UserLike;
 		environmentId: string;

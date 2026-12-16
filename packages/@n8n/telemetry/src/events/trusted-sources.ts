@@ -5,9 +5,9 @@ import { defineTelemetryEvents } from '../define';
 /** How a source is configured, as enums only: no issuer, endpoints or client credentials. */
 const configFacets = {
 	discovery_mode: z
-		.enum(['auto', 'manual'])
+		.enum(['auto', 'manual', 'none'])
 		.describe(
-			"'auto' resolves the issuer's well-known documents; 'manual' uses admin-entered URLs",
+			"'auto' resolves the issuer's well-known documents; 'manual' uses admin-entered URLs; 'none' is a source with nothing to discover, such as a SAML source",
 		),
 	client_kind: z
 		.enum(['registered', 'virtual'])

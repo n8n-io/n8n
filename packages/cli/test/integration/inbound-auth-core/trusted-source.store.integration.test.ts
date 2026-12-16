@@ -22,6 +22,7 @@ import {
 	SYSTEM_TRUSTED_SOURCE_NAME,
 } from '@/modules/inbound-auth-core/constants';
 import {
+	SamlTrustedSourceModificationError,
 	SsoTrustedSourceConflictError,
 	SsoTrustedSourceModificationError,
 	SystemTrustedSourceModificationError,
@@ -158,7 +159,7 @@ describe('TrustedSourceStore (integration)', () => {
 				createdAt: row.createdAt.toISOString(),
 				updatedAt: row.updatedAt.toISOString(),
 			});
-			expect(source.config.authentication.clockSkewSeconds).toBe(60);
+			expect(source.config.authentication).toMatchObject({ clockSkewSeconds: 60 });
 			expect(ids(await store.listBySurface('public-api'))).toEqual([source.id]);
 		});
 
@@ -193,12 +194,12 @@ describe('TrustedSourceStore (integration)', () => {
 
 			// The first read caches the source, the second reads it from the cache.
 			const client = { kind: 'registered', clientId: 'n8n', clientSecret: 's3cret' };
-			expect((await store.getById(source.id))?.config.authentication.client).toEqual(client);
-			expect((await store.getById(source.id))?.config.authentication.client).toEqual(client);
+			expect((await store.getById(source.id))?.config.authentication).toMatchObject({ client });
+			expect((await store.getById(source.id))?.config.authentication).toMatchObject({ client });
 			expect(
-				(await store.getByIssuer('https://acme.example.com'))?.config.authentication.client,
-			).toEqual(client);
-			expect((await store.listAll())[0]?.config.authentication.client).toEqual(client);
+				(await store.getByIssuer('https://acme.example.com'))?.config.authentication,
+			).toMatchObject({ client });
+			expect((await store.listAll())[0]?.config.authentication).toMatchObject({ client });
 
 			// The cache can be Redis, which holds plain JSON.
 			expect(set).toHaveBeenCalledTimes(3);
@@ -819,7 +820,9 @@ describe('TrustedSourceStore (integration)', () => {
 				metadata: '{"documents":[]}',
 			});
 			const source = await loadSource(admin.id);
-			expect(source.config.authentication.client).toMatchObject({ clientId: 'trigger-client' });
+			expect(source.config.authentication).toMatchObject({
+				client: { clientId: 'trigger-client' },
+			});
 			expect(source.config.surfaces).toEqual({
 				trigger: { audiences: ['n8n-triggers'] },
 				'sso-login': { audiences: ['sso-client'] },
@@ -1059,7 +1062,263 @@ describe('TrustedSourceStore (integration)', () => {
 					'https://second-sso.example.com',
 				]);
 			});
+
+			it('removes the login that an SSO save writes while the removal waits for it', async () => {
+				await writeInGap(
+					holdAtEncrypt,
+					async () => await save(),
+					async () => await store.removeSsoLogin('oidc'),
+				);
+
+				expect(await rows.count()).toBe(0);
+				expect(await store.listBySurface('sso-login')).toEqual([]);
+			});
 		});
+	});
+
+	describe('saveSsoLogin for SAML', () => {
+		const SAML_ISSUER = 'https://idp.example.com/saml';
+		const OTHER_ISSUER = 'https://other-idp.example.com/saml';
+		const samlConfig = (metadata = '<md:EntityDescriptor/>'): TrustedSourceConfigInput => ({
+			version: 3,
+			authentication: { type: 'saml' },
+			surfaces: { 'sso-login': {} },
+			'sso-login': { saml: { enabled: true, metadata } },
+		});
+		const saveSaml = async (issuer = SAML_ISSUER, metadata?: string) =>
+			await store.saveSsoLogin({
+				name: 'SSO (SAML)',
+				issuer,
+				protocol: 'saml',
+				config: samlConfig(metadata),
+			});
+		const saveOidc = async (issuer: string) =>
+			await store.saveSsoLogin({
+				name: 'SSO (OIDC)',
+				issuer,
+				protocol: 'oidc',
+				config: {
+					version: 3,
+					authentication: { type: 'oauth2' },
+					surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+					'sso-login': {
+						oidc: {
+							discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+							clientId: 'sso-client',
+							clientSecret: 'sso-secret',
+						},
+					},
+				},
+			});
+		const samlRow = async (issuer = SAML_ISSUER) => await rows.findOneByOrFail({ issuer });
+
+		it('creates a source of the SAML type and replaces its metadata on the next save', async () => {
+			await saveSaml();
+			const { id } = await samlRow();
+
+			await saveSaml(SAML_ISSUER, '<md:EntityDescriptor>new</md:EntityDescriptor>');
+
+			expect(await rows.count()).toBe(1);
+			expect(await samlRow()).toMatchObject({
+				id,
+				name: 'SSO (SAML)',
+				type: 'saml',
+				managedBy: 'admin',
+			});
+			const { config } = await loadSource(id);
+			expect(config.authentication).toEqual({ type: 'saml' });
+			expect(config.surfaces).toEqual({ 'sso-login': {} });
+			expect(config['sso-login']?.saml).toMatchObject({
+				enabled: true,
+				metadata: '<md:EntityDescriptor>new</md:EntityDescriptor>',
+			});
+		});
+
+		it('adds the SAML login to an OAuth2 source with the same issuer and keeps everything else', async () => {
+			const oauth2 = await store.create({
+				name: 'Okta triggers',
+				issuer: SAML_ISSUER,
+				config: {
+					version: 3,
+					authentication: {
+						type: 'oauth2',
+						client: { kind: 'registered', clientId: 'trigger-client', clientSecret: 'trig' },
+					},
+					surfaces: { trigger: { audiences: ['n8n-triggers'] } },
+				},
+			});
+			await rows.update({ id: oauth2.id }, { status: 'healthy', metadata: '{"documents":[]}' });
+
+			await saveSaml();
+
+			expect(await rows.count()).toBe(1);
+			expect(await rows.findOneByOrFail({ id: oauth2.id })).toMatchObject({
+				name: 'Okta triggers',
+				type: 'oauth2',
+				status: 'healthy',
+				metadata: '{"documents":[]}',
+			});
+			const { config } = await loadSource(oauth2.id);
+			expect(config.authentication).toMatchObject({
+				type: 'oauth2',
+				client: { clientId: 'trigger-client' },
+			});
+			expect(config.surfaces).toEqual({
+				trigger: { audiences: ['n8n-triggers'] },
+				'sso-login': {},
+			});
+			expect(config['sso-login']).toEqual({
+				saml: expect.objectContaining({ enabled: true, metadata: '<md:EntityDescriptor/>' }),
+			});
+		});
+
+		it('keeps the OIDC login and its audience when the SAML login joins the same source', async () => {
+			await saveOidc(SAML_ISSUER);
+
+			await saveSaml();
+
+			expect(await rows.count()).toBe(1);
+			const source = await loadSource((await samlRow()).id);
+			expect(source).toMatchObject({ name: 'SSO (OIDC)', type: 'oauth2' });
+			expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+			expect(source.config['sso-login']).toEqual({
+				oidc: expect.objectContaining({ clientId: 'sso-client', clientSecret: 'sso-secret' }),
+				saml: expect.objectContaining({ metadata: '<md:EntityDescriptor/>' }),
+			});
+		});
+
+		it('gives a source of the SAML type the OAuth2 authentication when the OIDC login joins it', async () => {
+			await saveSaml();
+			const { id } = await samlRow();
+			// As a discovery run leaves a source that has nothing to discover.
+			await rows.update(
+				{ id },
+				{
+					status: 'healthy',
+					metadata: '{"version":1,"documents":[]}',
+					discoveryClaimToken: 'run-on-the-old-config',
+					discoveryClaimedAt: new Date(),
+				},
+			);
+
+			await saveOidc(SAML_ISSUER);
+
+			expect(await rows.count()).toBe(1);
+			expect(await rows.findOneByOrFail({ id })).toMatchObject({
+				name: 'SSO (SAML)',
+				type: 'oauth2',
+				status: 'unchecked',
+				metadata: null,
+				discoveryClaimToken: null,
+				discoveryClaimedAt: null,
+			});
+			const source = await loadSource(id);
+			expect(source.type).toBe('oauth2');
+			expect(source.config.authentication).toMatchObject({
+				type: 'oauth2',
+				discovery: { mode: 'auto' },
+				keys: { kind: 'jwks-uri' },
+			});
+			expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+			expect(source.config['sso-login']).toEqual({
+				oidc: expect.objectContaining({ clientId: 'sso-client' }),
+				saml: expect.objectContaining({ metadata: '<md:EntityDescriptor/>' }),
+			});
+		});
+
+		it('deletes the old source of the SAML type when the identity provider changes', async () => {
+			await saveSaml();
+			const old = await samlRow();
+
+			await saveSaml(OTHER_ISSUER);
+
+			expect(await rows.findOneBy({ id: old.id })).toBeNull();
+			expect(await samlRow(OTHER_ISSUER)).toMatchObject({ name: 'SSO (SAML)', type: 'saml' });
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([
+				(await samlRow(OTHER_ISSUER)).id,
+			]);
+		});
+
+		it.each([
+			{ taken: [], expected: 'SSO (SAML) 2' },
+			{ taken: ['SSO (SAML) 2'], expected: 'SSO (SAML) 3' },
+			{
+				// The numbers 2 to 20 are taken.
+				taken: Array.from({ length: 19 }, (_, index) => `SSO (SAML) ${index + 2}`),
+				expected: 'SSO (SAML) 21',
+			},
+		])(
+			'names the new source "$expected" when the old source keeps the name',
+			async ({ taken, expected }) => {
+				for (const name of taken) await seedRow({ name });
+				await saveSaml();
+				// The OIDC login keeps the old source, and its name, after the SAML login leaves it.
+				await saveOidc(SAML_ISSUER);
+				const old = await samlRow();
+
+				await saveSaml(OTHER_ISSUER);
+
+				const kept = await loadSource(old.id);
+				expect(kept.name).toBe('SSO (SAML)');
+				expect(kept.config['sso-login']).toEqual({
+					oidc: expect.objectContaining({ clientId: 'sso-client' }),
+				});
+				expect(await samlRow(OTHER_ISSUER)).toMatchObject({ name: expected, type: 'saml' });
+			},
+		);
+
+		it('removeSsoLogin deletes the source of the SAML type and keeps the OIDC login', async () => {
+			const saml = await saveSaml();
+			const oidc = await saveOidc('https://oidc.example.com');
+			// Prime the list, so the test fails if the removal stops invalidating it.
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([saml.id, oidc.id].sort());
+
+			expect(await store.removeSsoLogin('saml')).toEqual([{ id: saml.id, issuer: SAML_ISSUER }]);
+
+			expect(await rows.findOneBy({ issuer: SAML_ISSUER })).toBeNull();
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([oidc.id]);
+			// No source holds the SAML login now, so the next removal writes nothing.
+			expect(await store.removeSsoLogin('saml')).toEqual([]);
+		});
+
+		describe('findSsoLoginSource', () => {
+			it('gives the source that holds the login of the protocol', async () => {
+				await saveSaml();
+				const { id } = await samlRow();
+
+				expect(await store.findSsoLoginSource('saml')).toMatchObject({
+					id,
+					issuer: SAML_ISSUER,
+					type: 'saml',
+				});
+				expect(await store.findSsoLoginSource('oidc')).toBeUndefined();
+			});
+
+			it('gives no source when more than one holds the login', async () => {
+				await saveSaml();
+				// Only a write that is not an SSO save can leave a second holder.
+				await seedRow({
+					type: 'saml',
+					configVersion: 3,
+					config: await cipher.encryptV2(trustedSourceConfigSchemaFor('admin').parse(samlConfig())),
+				});
+
+				expect(await store.findSsoLoginSource('saml')).toBeUndefined();
+			});
+		});
+
+		it.each(['update', 'delete'] as const)(
+			'refuses an API %s of a source of the SAML type',
+			async (action) => {
+				await saveSaml();
+				const { id } = await samlRow();
+
+				await expect(
+					action === 'update' ? store.update(id, { name: 'Renamed' }) : store.delete(id),
+				).rejects.toThrow(SamlTrustedSourceModificationError);
+				expect(await rows.findOneByOrFail({ id })).toMatchObject({ name: 'SSO (SAML)' });
+			},
+		);
 	});
 
 	describe('listDue', () => {

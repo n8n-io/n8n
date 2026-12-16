@@ -13,7 +13,7 @@ The full ruleset for the auto-rejection screen and the readiness checks. Loaded 
   - B. PR title format
   - C. PR description completeness
   - D. Tests
-  - E. cubic-dev-ai issues
+  - E. DevHub Reviews issues
   - F. Linked issue or forum discussion
   - G. Size (single logical change)
 
@@ -138,19 +138,19 @@ Report:
 - ✅ Tests present, or change does not require tests
 - ❌ Source logic changed but no test files found
 
-### E. cubic-dev-ai issues
+### E. DevHub Reviews issues
 
 Fetch the PR review comments:
 
 ```bash
 gh api --paginate "repos/n8n-io/n8n/pulls/<number>/comments" \
-  --jq '.[] | select(.user.login == "cubic-dev-ai[bot]") | {body: .body, path: .path}'
+  --jq '.[] | select(.user.login == "n8n-devhub[bot]") | {body: .body, path: .path}'
 ```
 
-`cubic-dev-ai[bot]` leaves a comment for every issue it finds. An issue is **resolved** if its comment body contains an "addressed in commit" marker — typically `✅ Addressed in [<sha>]` or `Addressed in <sha>`. Resolved issues count as if they were never raised.
+`n8n-devhub[bot]` leaves a review comment for each issue it finds. Resolved threads or comments that have been addressed in subsequent commits count as resolved.
 
-- No comments, every comment explicitly states no issues were found, or every issue is marked addressed → ✅
-- One or more unresolved comments → ❌ report the unresolved count and priority breakdown (e.g. "3 unresolved issues: 1× P1, 1× P2, 1× P3")
+- No comments, every comment explicitly states no issues were found, or every issue is resolved → ✅
+- One or more unresolved comments → ❌ report the unresolved count and severity breakdown
 
 ### F. Linked issue or forum discussion
 
