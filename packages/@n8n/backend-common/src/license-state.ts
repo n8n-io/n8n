@@ -50,6 +50,26 @@ export class LicenseState {
 		return this.licenseProvider.getValue(feature);
 	}
 
+	isEnterprisePlan() {
+		this.assertProvider();
+
+		return this.licenseProvider.isEnterprisePlan();
+	}
+
+	onCertRefresh(refreshCallback: (cert: string) => void): () => void {
+		this.assertProvider();
+
+		return this.licenseProvider.onCertRefresh?.(refreshCallback) ?? (() => {});
+	}
+
+	getExpiryDate(): Date | null {
+		return this.licenseProvider?.getExpiryDate?.() ?? null;
+	}
+
+	onRenewalFailure(onFailure: () => void): () => void {
+		return this.licenseProvider?.onRenewalFailure?.(onFailure) ?? (() => {});
+	}
+
 	// --------------------
 	//      booleans
 	// --------------------
@@ -104,10 +124,6 @@ export class LicenseState {
 
 	isAiAssistantLicensed() {
 		return this.isLicensed('feat:aiAssistant');
-	}
-
-	isAskAiLicensed() {
-		return this.isLicensed('feat:askAi');
 	}
 
 	isAiCreditsLicensed() {

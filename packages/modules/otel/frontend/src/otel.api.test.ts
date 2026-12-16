@@ -27,6 +27,7 @@ const makeSettings = (overrides: Partial<OtelSettingsResponse> = {}): OtelSettin
 	injectOutbound: true,
 	productionExecutionsOnly: true,
 	envManagedFields: [],
+	samplerUsesSampleRate: true,
 	...overrides,
 });
 

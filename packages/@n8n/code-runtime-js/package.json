@@ -25,6 +25,8 @@
   ],
   "dependencies": {
     "@n8n/code-task-contract": "workspace:*",
+    "@n8n/tournament": "workspace:*",
+    "@n8n/utils": "workspace:*",
     "n8n-workflow": "workspace:*"
   },
   "devDependencies": {

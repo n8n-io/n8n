@@ -79,7 +79,7 @@ describe('useCanvasMapping — mapped nodes', () => {
 		expect(nodes.value).toHaveLength(1);
 		const mapped = nodes.value[0];
 		expect(mapped.id).toBe('a');
-		expect(mapped.label).toBe('Alpha');
+		expect(mapped.data?.label).toBe('Alpha');
 		expect(mapped.type).toBe('canvas-node');
 		expect(mapped.position).toEqual({ x: 10, y: 20 });
 		expect(mapped.draggable).toBe(true);
@@ -104,8 +104,12 @@ describe('useCanvasMapping — mapped nodes', () => {
 			renderData: shallowRef(createEmptyCanvasRenderData()),
 		});
 
-		expect(nodes.value.find((node) => node.id === 'anchor')?.label).toBe('nodeView.replaceMe');
-		expect(nodes.value.find((node) => node.id === 'regular-no-op')?.label).toBe('Keep this label');
+		expect(nodes.value.find((node) => node.id === 'anchor')?.data?.label).toBe(
+			'nodeView.replaceMe',
+		);
+		expect(nodes.value.find((node) => node.id === 'regular-no-op')?.data?.label).toBe(
+			'Keep this label',
+		);
 	});
 
 	it('pulls subtitle from renderData.subtitleByNodeId', () => {
@@ -470,6 +474,57 @@ describe('useCanvasMapping — getNodeExecutionSnapshot', () => {
 		const snapshot = getNodeExecutionSnapshot('a');
 		expect(snapshot.hasValidationError).toBe(true);
 		expect(snapshot.hasExecutionError).toBe(false);
+	});
+
+	describe('needsCredentialSetup', () => {
+		function mapWith({
+			validationErrors,
+			setupRequired,
+		}: {
+			validationErrors: string[];
+			setupRequired: boolean;
+		}) {
+			const node = createTestNode({ id: 'a', name: 'Alpha' }) as INodeUi;
+			const rd = createEmptyCanvasRenderData();
+			rd.validationErrorsByNodeId.set(
+				'a',
+				computed(() => validationErrors),
+			);
+			const isNodeSetupRequired = vi.fn(() => setupRequired);
+			const mapping = useCanvasMapping({
+				nodes: ref([node]),
+				connections: ref({}),
+				renderData: shallowRef(rd),
+				isNodeSetupRequired,
+			});
+			return { ...mapping, isNodeSetupRequired };
+		}
+
+		it('flags a node with validation errors that the host reports as setup required', () => {
+			const { getNodeExecutionSnapshot, nodes } = mapWith({
+				validationErrors: ['Credentials for Notion are not set.'],
+				setupRequired: true,
+			});
+			expect(getNodeExecutionSnapshot('a').needsCredentialSetup).toBe(true);
+			expect(nodes.value[0].data?.issues.setupRequired).toBe(true);
+		});
+
+		it('is false when the host does not report setup required', () => {
+			const { getNodeExecutionSnapshot } = mapWith({
+				validationErrors: ['Credentials for Notion are not set.'],
+				setupRequired: false,
+			});
+			expect(getNodeExecutionSnapshot('a').needsCredentialSetup).toBe(false);
+		});
+
+		it('skips the host check for a node without validation errors', () => {
+			const { getNodeExecutionSnapshot, isNodeSetupRequired } = mapWith({
+				validationErrors: [],
+				setupRequired: true,
+			});
+			expect(getNodeExecutionSnapshot('a').needsCredentialSetup).toBe(false);
+			expect(isNodeSetupRequired).not.toHaveBeenCalled();
+		});
 	});
 
 	it.each(['error', 'crashed'] as const)(

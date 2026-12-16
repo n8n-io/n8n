@@ -52,6 +52,7 @@ export type {
 	AgentExecutionCounter,
 	SideCallTask,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	PersistedExecutionOptions,
 	ResumeOptions,
 	GenerateResult,
@@ -74,6 +75,8 @@ export type { SerializedMessageList } from './runtime/message-list';
 
 export type {
 	ToolContext,
+	ToolCallInterception,
+	ToolCallInterceptor,
 	ToolCancellationContext,
 	ToolExecutionContext,
 	ToolApprovalContext,
@@ -124,6 +127,7 @@ export type {
 	RetrievedEpisodicMemoryEntry,
 	ObservationCapableMemory,
 	MemoryDescriptor,
+	MemoryClock,
 	MemoryConfig,
 	NewEpisodicMemoryCaptureCandidate,
 	ObservationLogMemoryConfig,
@@ -240,5 +244,9 @@ export type {
 	GuardrailModelCallContext,
 	GuardrailToolCallContext,
 	GuardrailDecision,
+	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
+	GuardrailNotice,
 	GuardrailStop,
+	GuardrailToolCallOutcome,
 } from './sdk/guardrail';

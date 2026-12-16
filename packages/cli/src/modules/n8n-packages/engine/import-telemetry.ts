@@ -1,6 +1,4 @@
-import type { EventService } from '@n8n/backend-services';
-
-import { loginIdOf } from '@/events/login-id';
+import { type EventService, loginOf } from '@n8n/backend-services';
 
 import { resolveCredentialConflictPolicy } from '../entities/credential/credential-conflict-policy';
 import type { AgentImportOutcome } from '../entities/agent/agent-import.types';
@@ -195,6 +193,6 @@ export function emitPackageImportedEvent(
 				requirements: tagRequirements,
 			},
 		},
-		loginId: loginIdOf(request.ctx),
+		...loginOf(request.ctx),
 	});
 }

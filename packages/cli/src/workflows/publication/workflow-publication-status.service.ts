@@ -1,15 +1,21 @@
-import type { WorkflowPublicationStatus, WorkflowListPublicationStatus } from '@n8n/api-types';
+import type {
+	WorkflowPublicationDetails,
+	WorkflowPublicationStatus,
+	WorkflowListPublicationStatus,
+} from '@n8n/api-types';
+import { WorkflowsConfig } from '@n8n/config';
 import {
 	WorkflowPublicationOutboxRepository,
 	UNPUBLISH_VERSION_SENTINEL,
 	type OperationContext,
+	type User,
 	type WorkflowPublicationOutbox,
 	type WorkflowPublicationTriggerStatus,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { OperationalError } from '@n8n/errors';
+import { NotFoundError, OperationalError } from '@n8n/errors';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { sleep } from '@n8n/utils/sleep';
 import groupBy from 'lodash/groupBy';
@@ -17,11 +23,7 @@ import type { INode } from 'n8n-workflow';
 
 import { UNKNOWN_FAILURE_REASON } from '@/constants';
 import { formatFailedActivationError } from '@/workflows/publication/format-node-failures';
-
-export type WorkflowPublicationStatusWithDetails = WorkflowPublicationStatus & {
-	versionId: string | null;
-	errorMessage: string | null;
-};
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 @Service()
 export class WorkflowPublicationStatusService {
@@ -29,6 +31,8 @@ export class WorkflowPublicationStatusService {
 		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
 		private readonly workflowRepository: WorkflowRepository,
+		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
 
 	/** Report the current request outcome and the triggers that still run. */
@@ -43,8 +47,24 @@ export class WorkflowPublicationStatusService {
 		return { status, liveVersionId, pendingVersionId, triggers };
 	}
 
+	/** Return the status to a user who can read the workflow. */
+	async getStatusForUser(user: User, workflowId: string): Promise<WorkflowPublicationDetails> {
+		if (!this.workflowsConfig.useWorkflowPublicationService) {
+			throw new NotFoundError('Workflow publication status is not available');
+		}
+
+		const workflow = await this.workflowFinderService.findWorkflowHeadForUser(workflowId, user, [
+			'workflow:read',
+		]);
+		if (!workflow) {
+			throw new NotFoundError(`Workflow with ID "${workflowId}" does not exist`);
+		}
+
+		return await this.getLatestStatus(workflowId);
+	}
+
 	/** Include the request version and error for publication callers. */
-	async getLatestStatus(workflowId: string): Promise<WorkflowPublicationStatusWithDetails> {
+	async getLatestStatus(workflowId: string): Promise<WorkflowPublicationDetails> {
 		return await this.readStatus(workflowId);
 	}
 
@@ -52,7 +72,7 @@ export class WorkflowPublicationStatusService {
 		workflowId: string,
 		ctx: OperationContext = {},
 		nodes: Array<Pick<INode, 'id' | 'name'>> = [],
-	): Promise<WorkflowPublicationStatusWithDetails> {
+	): Promise<WorkflowPublicationDetails> {
 		const [record, rows, activeVersions] = await Promise.all([
 			this.outboxRepository.findLatestByWorkflowId(workflowId, ctx),
 			this.triggerStatusRepository.findByWorkflowId(workflowId, ctx),
@@ -72,10 +92,10 @@ export class WorkflowPublicationStatusService {
 		workflowId: string,
 		versionId: string,
 		timeoutMs = 5_000,
-	): Promise<WorkflowPublicationStatusWithDetails> {
+	): Promise<WorkflowPublicationDetails> {
 		const deadline = Date.now() + timeoutMs;
 		// A blocked first read must still return a pollable response at the deadline.
-		let status: WorkflowPublicationStatusWithDetails = {
+		let status: WorkflowPublicationDetails = {
 			status: 'in_progress',
 			versionId,
 			liveVersionId: null,
@@ -100,10 +120,7 @@ export class WorkflowPublicationStatusService {
 		return status;
 	}
 
-	private isWaitingForPublication(
-		status: WorkflowPublicationStatusWithDetails,
-		versionId: string,
-	): boolean {
+	private isWaitingForPublication(status: WorkflowPublicationDetails, versionId: string): boolean {
 		return (
 			status.versionId === versionId &&
 			(status.status === 'in_progress' ||
@@ -115,7 +132,7 @@ export class WorkflowPublicationStatusService {
 	/** Share settled outcomes and live versions with list and activity readers. */
 	async getSettledStatusesByWorkflowIds(
 		workflowIds: string[],
-	): Promise<Map<string, WorkflowPublicationStatusWithDetails>> {
+	): Promise<Map<string, WorkflowPublicationDetails>> {
 		const [records, rows, activeVersions] = await Promise.all([
 			this.outboxRepository.findLatestByWorkflowIds(workflowIds),
 			this.triggerStatusRepository.findByWorkflowIds(workflowIds),
@@ -165,7 +182,7 @@ export class WorkflowPublicationStatusService {
 		activeVersionId: string | null,
 		includeInFlight: boolean,
 		nodes: Array<Pick<INode, 'id' | 'name'>> = [],
-	): WorkflowPublicationStatusWithDetails {
+	): WorkflowPublicationDetails {
 		const inFlight = record?.status === 'pending' || record?.status === 'in_progress';
 		// Cleanup can retain a failure after a newer publish or unpublish record expires.
 		const request =

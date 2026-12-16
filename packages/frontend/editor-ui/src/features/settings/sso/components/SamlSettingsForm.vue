@@ -4,7 +4,13 @@ import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
 import { captureMessage } from '@sentry/vue';
 
-import { N8nButton, N8nInput, N8nOption, N8nSegmentControl, N8nSelect } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nInput,
+	N8nSegmentControl,
+	N8nSelect2,
+	type SelectOptionBase,
+} from '@n8n/design-system';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -13,8 +19,10 @@ import UserRoleProvisioningDropdown from '../provisioning/components/UserRolePro
 import { useUserRoleProvisioningForm } from '../provisioning/composables/useUserRoleProvisioningForm';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import ConfirmProvisioningDialog from '../provisioning/components/ConfirmProvisioningDialog.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
+import EnabledStateDot from './EnabledStateDot.vue';
 import { MODAL_CONFIRM } from '@/app/constants/modals';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
@@ -46,6 +54,20 @@ const roleMappingRuleEditorRef = ref<InstanceType<typeof RoleMappingRuleEditor> 
 
 const redirectUrl = ref();
 const samlLoginEnabled = ref<boolean>(false);
+
+const ssoToggleItems = [
+	{ value: 'enabled', label: i18n.baseText('settings.sso.settings.ssoToggle.enabled') },
+	{ value: 'disabled', label: i18n.baseText('settings.sso.settings.ssoToggle.disabled') },
+] satisfies Array<SelectOptionBase<'enabled' | 'disabled'>>;
+
+type SsoToggleValue = (typeof ssoToggleItems)[number]['value'];
+
+const ssoToggleValue = computed<SsoToggleValue>({
+	get: () => (samlLoginEnabled.value ? 'enabled' : 'disabled'),
+	set: (value) => {
+		samlLoginEnabled.value = value === 'enabled';
+	},
+});
 
 const IdentityProviderSettingsType = {
 	URL: 'url',
@@ -148,13 +170,12 @@ const sendTrackingEvent = (config?: SamlPreferences) => {
 		captureMessage('Single Sign-On SAML: telemtetry data undefined on submit', { level: 'error' });
 		return;
 	}
-	const trackingMetadata = {
+	telemetry.track(TELEMETRY_EVENT.SSO.USER_UPDATED_SSO_SETTINGS, {
 		instance_id: useRootStore().instanceId,
 		authentication_method: SupportedProtocols.SAML,
 		identity_provider: config.metadataUrl ? 'metadata' : 'xml',
 		is_active: config.loginEnabled ?? false,
-	};
-	telemetry.track('User updated single sign on settings', trackingMetadata);
+	});
 };
 
 const promptConfirmDisablingSamlLogin = async () => {
@@ -470,25 +491,17 @@ onMounted(async () => {
 					<small>{{ i18n.baseText('settings.sso.settings.ssoToggle.description') }}</small>
 				</div>
 				<div :class="$style.settingsItemControl">
-					<N8nSelect
-						:model-value="samlLoginEnabled ? 'enabled' : 'disabled'"
+					<N8nSelect2
+						v-model="ssoToggleValue"
+						:items="ssoToggleItems"
 						size="medium"
 						:disabled="isSsoManagedByEnv"
 						data-test-id="sso-toggle"
-						@update:model-value="samlLoginEnabled = $event === 'enabled'"
 					>
-						<template #prefix>
-							<span v-if="samlLoginEnabled" :class="$style.greenDot" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
-						<N8nOption
-							value="enabled"
-							:label="i18n.baseText('settings.sso.settings.ssoToggle.enabled')"
-						/>
-						<N8nOption
-							value="disabled"
-							:label="i18n.baseText('settings.sso.settings.ssoToggle.disabled')"
-						/>
-					</N8nSelect>
+					</N8nSelect2>
 				</div>
 			</div>
 		</div>

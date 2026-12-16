@@ -1,12 +1,15 @@
 import type { CredentialsEntity, User } from '@n8n/db';
 import { CredentialDataError, Credentials } from 'n8n-core';
-import { jsonParse, type ICredentialDataDecryptedObject } from 'n8n-workflow';
+import {
+	DOMAIN_RESTRICTION_FIELDS,
+	jsonParse,
+	type ICredentialDataDecryptedObject,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsFinderService } from '@n8n/backend-services';
 
 import type { CredentialTypes } from '@/credential-types';
-import type { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 
 import { CapturingWriter } from '../../../io/__tests__/utils/capturing-writer';
 import { CredentialExporter } from '../credential.exporter';
@@ -60,15 +63,8 @@ function makeRequirement(
 function makeExporter() {
 	const finder = mock<CredentialsFinderService>();
 	const credentialTypes = mock<CredentialTypes>();
-	const descriptions = mock<CredentialDescriptionsService>();
-	descriptions.isEnabled.mockResolvedValue(false);
-	const exporter = new CredentialExporter(
-		finder,
-		new CredentialSerializer(),
-		credentialTypes,
-		descriptions,
-	);
-	return { exporter, finder, credentialTypes, descriptions };
+	const exporter = new CredentialExporter(finder, new CredentialSerializer(), credentialTypes);
+	return { exporter, finder, credentialTypes };
 }
 
 describe('CredentialExporter', () => {
@@ -116,6 +112,115 @@ describe('CredentialExporter', () => {
 		},
 	);
 
+	describe('additional credentials', () => {
+		it('writes a credential that no requirement covers, without a requirement row', async () => {
+			const { exporter, finder } = makeExporter();
+			finder.findCredentialForUser.mockResolvedValue(makeCredential());
+			const writer = new CapturingWriter();
+
+			const result = await exporter.export({
+				user,
+				requirements: [],
+				writer,
+				credentialExportPolicy: 'no-values',
+				additionalCredentialIds: ['cred_1'],
+			});
+
+			expect(result.entries.map(({ id }) => id)).toEqual(['cred_1']);
+			expect(result.requirements).toEqual([]);
+			expect(writer.files.map(({ path }) => path)).toContain(
+				`${result.entries[0].target}/credential.json`,
+			);
+		});
+
+		it('writes a credential once when a requirement also covers it', async () => {
+			const { exporter, finder } = makeExporter();
+			finder.findCredentialForUser.mockResolvedValue(makeCredential());
+
+			const result = await exporter.export({
+				user,
+				requirements: [makeRequirement()],
+				writer: new CapturingWriter(),
+				credentialExportPolicy: 'no-values',
+				additionalCredentialIds: ['cred_1', 'cred_1'],
+			});
+
+			expect(result.entries).toHaveLength(1);
+			expect(result.requirements).toHaveLength(1);
+		});
+
+		it('fails for a selected credential that the user cannot read', async () => {
+			const { exporter, finder } = makeExporter();
+			finder.findCredentialForUser.mockResolvedValue(null);
+			const writer = new CapturingWriter();
+
+			await expect(
+				exporter.export({
+					user,
+					requirements: [],
+					writer,
+					credentialExportPolicy: 'no-values',
+					additionalCredentialIds: ['cred_1'],
+				}),
+			).rejects.toThrow('You cannot read the credential');
+			expect(writer.files).toEqual([]);
+		});
+	});
+
+	describe('with `omitCredentialsOutsideExportedProjects`', () => {
+		const ownedBy = (projectId: string) =>
+			makeCredential({ shared: [{ role: 'credential:owner', projectId }] as never });
+		const exportWith = async (credential: CredentialsEntity) => {
+			const { exporter, finder } = makeExporter();
+			finder.findCredentialForUser.mockResolvedValue(credential);
+			const writer = new CapturingWriter();
+			const result = await exporter.export({
+				user,
+				requirements: [makeRequirement()],
+				writer,
+				credentialExportPolicy: 'no-values',
+				projectTargetsById: new Map([['proj-1', 'projects/alpha-proj-1']]),
+				omitCredentialsOutsideExportedProjects: true,
+			});
+			return { result, writer };
+		};
+		const requirementRow = {
+			id: 'cred_1',
+			name: 'My Credential',
+			type: 'httpHeaderAuth',
+			usedBy: [{ kind: 'workflow', id: 'wf-1' }],
+		};
+
+		it('writes a credential of an exported project under the folder of that project', async () => {
+			const { result, writer } = await exportWith(ownedBy('proj-1'));
+
+			expect(result.entries).toEqual([
+				{
+					id: 'cred_1',
+					name: 'My Credential',
+					target: 'projects/alpha-proj-1/credentials/my-credential-cred_1',
+				},
+			]);
+			expect(result.requirements).toEqual([requirementRow]);
+			expect(writer.files).toHaveLength(1);
+		});
+
+		it.each([
+			['another project owns', () => ownedBy('proj-2')],
+			['no project owns', () => makeCredential()],
+		])(
+			'keeps the requirement row and writes no file for a credential that %s',
+			async (_, makeOwned) => {
+				const { result, writer } = await exportWith(makeOwned());
+
+				expect(result.entries).toEqual([]);
+				expect(result.requirements).toEqual([requirementRow]);
+				expect(writer.files).toEqual([]);
+				expect(writer.directories).toEqual([]);
+			},
+		);
+	});
+
 	describe('empty input', () => {
 		it('returns empty result and writes nothing when given no requirements', async () => {
 			const { exporter, finder } = makeExporter();
@@ -125,7 +230,7 @@ describe('CredentialExporter', () => {
 				user,
 				requirements: [],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			expect(result).toEqual({ entries: [], requirements: [] });
@@ -136,9 +241,8 @@ describe('CredentialExporter', () => {
 	});
 
 	describe('description', () => {
-		const exportDescription = async (enabled: boolean, description: string | null) => {
-			const { exporter, finder, descriptions } = makeExporter();
-			descriptions.isEnabled.mockResolvedValue(enabled);
+		const exportDescription = async (description: string | null) => {
+			const { exporter, finder } = makeExporter();
 			finder.findCredentialForUser.mockResolvedValue(makeCredential({ description }));
 			const writer = new CapturingWriter();
 
@@ -152,16 +256,12 @@ describe('CredentialExporter', () => {
 			return jsonParse<Record<string, unknown>>(writer.files[0].content);
 		};
 
-		it('writes the description when the source has descriptions on', async () => {
-			expect(await exportDescription(true, 'Prod key')).toMatchObject({ description: 'Prod key' });
+		it('writes the description', async () => {
+			expect(await exportDescription('Prod key')).toMatchObject({ description: 'Prod key' });
 		});
 
 		it('writes null for an empty description, so an import can clear it', async () => {
-			expect(await exportDescription(true, null)).toMatchObject({ description: null });
-		});
-
-		it('writes no description when the source has descriptions off', async () => {
-			expect(await exportDescription(false, 'Prod key')).not.toHaveProperty('description');
+			expect(await exportDescription(null)).toMatchObject({ description: null });
 		});
 	});
 
@@ -175,7 +275,7 @@ describe('CredentialExporter', () => {
 				user,
 				requirements: [makeRequirement()],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			expect(finder.findCredentialForUser).toHaveBeenCalledWith('cred_1', user, [
@@ -199,11 +299,15 @@ describe('CredentialExporter', () => {
 			expect(writer.files[0].path).toBe('credentials/my-credential-cred_1/credential.json');
 
 			const parsed = jsonParse<Record<string, unknown>>(writer.files[0].content);
+			// A literal secret stays behind. The file names its field, never its value.
 			expect(parsed).toEqual({
 				id: 'cred_1',
 				name: 'My Credential',
 				type: 'httpHeaderAuth',
+				description: null,
+				omittedFields: ['apiKey'],
 			});
+			expect(writer.files[0].content).not.toContain('literal-secret');
 		});
 
 		it('dedupes by credential id and aggregates workflow consumers when requirements come from multiple workflows', async () => {
@@ -219,7 +323,7 @@ describe('CredentialExporter', () => {
 					makeRequirement({ workflowId: 'wf-a' }),
 				],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			expect(finder.findCredentialForUser).toHaveBeenCalledTimes(1);
@@ -254,7 +358,7 @@ describe('CredentialExporter', () => {
 					makeRequirement({ credentialId: 'cred_b', credentialName: 'Same Name' }),
 				],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			const targets = result.entries.map((e) => e.target);
@@ -286,7 +390,7 @@ describe('CredentialExporter', () => {
 					}),
 				],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			expect(finder.findCredentialForUser).toHaveBeenCalledWith('cred_unavailable', user, [
@@ -326,7 +430,7 @@ describe('CredentialExporter', () => {
 					}),
 				],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			expect(result.entries).toEqual([
@@ -351,7 +455,7 @@ describe('CredentialExporter', () => {
 	});
 
 	describe('credential data policy', () => {
-		it('bundles only expression values under expression-values-only', async () => {
+		it('bundles only expression values under expressions-and-settings', async () => {
 			const { exporter, finder } = makeExporter();
 			finder.findCredentialForUser.mockResolvedValue(
 				makeCredential({
@@ -367,12 +471,45 @@ describe('CredentialExporter', () => {
 				user,
 				requirements: [makeRequirement()],
 				writer,
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 			});
 
 			const parsed = jsonParse<Record<string, unknown>>(writer.files[0].content);
 			expect(parsed.data).toEqual({ value: '={{ $secrets.api.key }}' });
 			expect(writer.files[0].content).not.toContain('X-Api-Key');
+		});
+
+		it('keeps the older file shape under expression-values-only', async () => {
+			const { exporter, finder, credentialTypes } = makeExporter();
+			credentialTypes.recognizes.mockReturnValue(true);
+			credentialTypes.getProperties.mockReturnValue(
+				{
+					...postgresLikeCredentialType,
+					properties: [
+						...postgresLikeCredentialType.properties,
+						{ displayName: 'Port', name: 'port', type: 'number' as const, default: 5432 },
+					],
+				}.properties,
+			);
+			finder.findCredentialForUser.mockResolvedValue(
+				makeCredential({
+					type: 'postgres',
+					data: await encryptedData({ host: '={{ $secrets.db.host }}', port: 5433, ssl: true }),
+				}),
+			);
+			const writer = new CapturingWriter();
+
+			await exporter.export({
+				user,
+				requirements: [makeRequirement({ credentialType: 'postgres' })],
+				writer,
+				credentialExportPolicy: 'expression-values-only',
+			});
+
+			const parsed = jsonParse<Record<string, unknown>>(writer.files[0].content);
+			expect(parsed.data).toEqual({ host: '={{ $secrets.db.host }}' });
+			expect(parsed).not.toHaveProperty('omittedFields');
+			expect(parsed.dataIsComplete).toBe(false);
 		});
 
 		it('writes no data and never decrypts under no-values', async () => {
@@ -391,6 +528,7 @@ describe('CredentialExporter', () => {
 				id: 'cred_1',
 				name: 'My Credential',
 				type: 'httpHeaderAuth',
+				description: null,
 			});
 		});
 
@@ -404,23 +542,32 @@ describe('CredentialExporter', () => {
 					user,
 					requirements: [makeRequirement()],
 					writer,
-					credentialExportPolicy: 'expression-values-only',
+					credentialExportPolicy: 'expressions-and-settings',
 				}),
 			).rejects.toThrow(CredentialDataError);
 		});
 	});
 
-	describe('fields that control which credential fields show', () => {
+	describe('settings', () => {
+		const postgresWithPort = {
+			...postgresLikeCredentialType,
+			properties: [
+				...postgresLikeCredentialType.properties,
+				{ displayName: 'Port', name: 'port', type: 'number' as const, default: 5432 },
+				...DOMAIN_RESTRICTION_FIELDS,
+			],
+		};
+
 		async function exportPostgresLike(
 			data: ICredentialDataDecryptedObject,
 			{
-				policy = 'expression-values-only',
+				policy = 'expressions-and-settings',
 				recognized = true,
 			}: { policy?: CredentialExportPolicy; recognized?: boolean } = {},
 		) {
 			const { exporter, finder, credentialTypes } = makeExporter();
 			credentialTypes.recognizes.mockReturnValue(recognized);
-			credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
+			credentialTypes.getProperties.mockReturnValue(postgresWithPort.properties);
 			finder.findCredentialForUser.mockResolvedValue(
 				makeCredential({ type: 'postgres', data: await encryptedData(data) }),
 			);
@@ -433,80 +580,100 @@ describe('CredentialExporter', () => {
 				credentialExportPolicy: policy,
 			});
 
-			return jsonParse<{ data?: Record<string, unknown>; dataIsComplete?: boolean }>(
-				writer.files[0].content,
-			);
+			return {
+				content: writer.files[0].content,
+				parsed: jsonParse<{
+					data?: Record<string, unknown>;
+					omittedFields?: string[];
+					dataIsComplete?: boolean;
+				}>(writer.files[0].content),
+			};
 		}
 
-		it('exports the plain controllers of a hidden field that carries an expression', async () => {
-			const parsed = await exportPostgresLike({
+		it('exports settings and expressions, and names the fields that stay behind', async () => {
+			const { content, parsed } = await exportPostgresLike({
 				host: 'db.internal',
 				password: 'plain-secret',
+				user: '={{ $vars.DB_USER }}',
+				port: 6543,
 				allowUnauthorizedCerts: false,
 				ssl: 'require',
-				caCertificate: '={{ $secrets.ca }}',
 			});
 
 			expect(parsed.data).toEqual({
-				caCertificate: '={{ $secrets.ca }}',
+				user: '={{ $vars.DB_USER }}',
+				port: 6543,
 				ssl: 'require',
 				allowUnauthorizedCerts: false,
 			});
+			expect(parsed.omittedFields).toEqual(['host', 'password']);
 			expect(parsed.dataIsComplete).toBe(false);
+			expect(content).not.toContain('db.internal');
+			expect(content).not.toContain('plain-secret');
 		});
 
-		it('exports a needed controller even when it equals its default', async () => {
-			const parsed = await exportPostgresLike({
-				ssl: 'disable',
-				allowUnauthorizedCerts: false,
-				caCertificate: '={{ $secrets.ca }}',
+		it('exports settings when the credential has no expression', async () => {
+			const { parsed } = await exportPostgresLike({ ssl: 'require', port: 5432 });
+
+			expect(parsed.data).toEqual({ ssl: 'require', port: 5432 });
+			expect(parsed.omittedFields).toBeUndefined();
+			expect(parsed.dataIsComplete).toBe(true);
+		});
+
+		it('exports the allowed domains list together with its mode', async () => {
+			const { parsed } = await exportPostgresLike({
+				allowedHttpRequestDomains: 'domains',
+				allowedDomains: 'api.example.com',
+				password: 'plain-secret',
 			});
 
-			expect(parsed.data).toMatchObject({ ssl: 'disable', allowUnauthorizedCerts: false });
+			expect(parsed.data).toEqual({
+				allowedHttpRequestDomains: 'domains',
+				allowedDomains: 'api.example.com',
+			});
+			expect(parsed.omittedFields).toEqual(['password']);
 		});
 
-		it('adds nothing when the credential has no expression', async () => {
-			const parsed = await exportPostgresLike({ ssl: 'require', host: 'db.internal' });
+		it('keeps the allowed domains list back when the mode does not use it', async () => {
+			const { parsed } = await exportPostgresLike({
+				allowedHttpRequestDomains: 'all',
+				allowedDomains: 'api.example.com',
+			});
 
-			expect(parsed.data).toBeUndefined();
+			expect(parsed.data).toEqual({ allowedHttpRequestDomains: 'all' });
+			expect(parsed.omittedFields).toEqual(['allowedDomains']);
 		});
 
 		it('adds nothing under no-values', async () => {
-			const parsed = await exportPostgresLike(
+			const { parsed } = await exportPostgresLike(
 				{ ssl: 'require', caCertificate: '={{ $secrets.ca }}' },
 				{ policy: 'no-values' },
 			);
 
 			expect(parsed.data).toBeUndefined();
+			expect(parsed.omittedFields).toBeUndefined();
 		});
 
-		it('exports as before when the credential type is not recognized', async () => {
-			const parsed = await exportPostgresLike(
+		it('exports only expressions when the credential type is not recognized', async () => {
+			const { parsed } = await exportPostgresLike(
 				{ ssl: 'require', caCertificate: '={{ $secrets.ca }}' },
 				{ recognized: false },
 			);
 
 			expect(parsed.data).toEqual({ caCertificate: '={{ $secrets.ca }}' });
+			expect(parsed.omittedFields).toEqual(['ssl']);
 		});
 
-		it('does not export a controller value that the field cannot hold', async () => {
-			const parsed = await exportPostgresLike({
+		it('does not export a setting value that the field cannot hold', async () => {
+			const { parsed } = await exportPostgresLike({
 				ssl: 'hunter2',
 				allowUnauthorizedCerts: 'false',
+				port: '5432',
 				caCertificate: '={{ $secrets.ca }}',
 			});
 
 			expect(parsed.data).toEqual({ caCertificate: '={{ $secrets.ca }}' });
-		});
-
-		it('marks the data as complete when the controllers were the only omitted values', async () => {
-			const parsed = await exportPostgresLike({
-				ssl: 'require',
-				allowUnauthorizedCerts: false,
-				caCertificate: '={{ $secrets.ca }}',
-			});
-
-			expect(parsed.dataIsComplete).toBe(true);
+			expect(parsed.omittedFields).toEqual(['allowUnauthorizedCerts', 'port', 'ssl']);
 		});
 	});
 });

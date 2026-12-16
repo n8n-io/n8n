@@ -1,0 +1,526 @@
+// ---------------------------------------------------------------------------
+// Runs one execution scenario against simulated services instead of the LLM mock.
+//
+// The build happens as usual. The scenario then runs on the build instance: the
+// eval instance runs the stored workflow as it was built, with the credentials
+// the AI Gym issued. The AI Gym runs inside the eval instance and answers the
+// requests to the services the case has data for; the LLM mock answers the others.
+// Per run: a fresh tenant seeded from the case's stored data, the trigger's
+// items, the run, and the evidence the verifier reads.
+// ---------------------------------------------------------------------------
+
+import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { sleep } from '@n8n/utils/sleep';
+import path from 'node:path';
+
+import { openBuildSpace, repoint, type SimBuildSpace } from './build-space';
+import { scenarioDataFor, type SimCaseInfo } from './case-data';
+import type { SimRequest } from './data-author';
+import {
+	buildCatalog,
+	classifyNode,
+	indexNodeTypes,
+	type NodeCoverage,
+	type NodeTypeIndex,
+	type SimCatalog,
+} from './coverage';
+import { attachSimEvents, emptySetupFields, flagSimRun, type ServiceEvent } from './evidence';
+import {
+	applyArrivals,
+	bareId,
+	dropTenant,
+	errorText,
+	type RefsByService,
+	replaceWholeId,
+	sameAccountServices,
+	seed,
+	substituteStrings,
+} from './seeding';
+import { type TriggerInput, writeTriggerInput } from './setup-writers';
+import { type SimArrival, SimAdminClient, type SimService } from './sim-admin-client';
+import type { CliArgs } from '../cli/args';
+import type { N8nClient, WorkflowNodeResponse, WorkflowResponse } from '../clients/n8n-client';
+import type { EvalLogger } from '../harness/logger';
+import type { ExecutionScenario } from '../types';
+
+export type { SimBuildSpace, SimCaseInfo };
+
+/** The user's accounts for one build of the case, on the build instance's AI Gym. */
+/**
+ * The status and the number of calls of a stored fault. A stored fault always fails a call: a
+ * code outside 5xx or a count below 1 would not. Revoked access answers 401 on its service for
+ * the whole run: a revoke of the tenant's tokens would also fail every other service, and it
+ * does nothing to a credential that the run issues after it.
+ */
+export function faultPlan(fault: { type: string; code?: number; count?: number }): {
+	status: number;
+	count: number;
+} {
+	if (fault.type === 'revoke_tokens') return { status: 401, count: 1000 };
+	const code = fault.code !== undefined && fault.code >= 500 && fault.code <= 599;
+	return {
+		status: fault.type === 'force_429' ? 429 : code ? (fault.code ?? 503) : 503,
+		count: Math.max(1, fault.count ?? 1),
+	};
+}
+
+export async function openSimBuildSpace(
+	options: SimOptions,
+	client: N8nClient,
+	caseInfo: SimCaseInfo,
+	logger: EvalLogger,
+): Promise<SimBuildSpace | undefined> {
+	const context = await contextFor(options, client);
+	return await openBuildSpace({ ...context, dataDir: options.dataDir }, caseInfo, logger);
+}
+
+export interface SimOptions {
+	/** Where the data of each case is kept: written once, then read by every run. */
+	dataDir: string;
+	/** Folder of example worlds for services whose example the AI Gym does not serve yet. */
+	examplesDir?: string;
+	/** Keep the run's tenants after the run, for inspection. */
+	keepArtifacts?: boolean;
+}
+
+/** Sim options from the CLI args; `undefined` unless `--mocking sim`. */
+export function simOptionsFromArgs(args: CliArgs): SimOptions | undefined {
+	if (args.mocking !== 'sim') return undefined;
+	return {
+		dataDir: args.simData ?? path.join(args.outputDir ?? process.cwd(), 'sim-data'),
+		examplesDir: args.simExamples,
+		keepArtifacts: args.keepWorkflows,
+	};
+}
+
+/** What the verifier gets on top of node results: the services' side of the run. */
+export interface SimScenarioReport {
+	services: string[];
+	worldNotes: string;
+	startingWorlds: Record<string, unknown>;
+	/** Simulated-user actions sent during the scenario; for a polling trigger, after its first poll. */
+	arrivals: SimArrival[];
+	arrivalsAfterFirstPoll: boolean;
+	finalState: Record<string, unknown>;
+	unattributed: ServiceEvent[];
+}
+
+export type SimScenarioOutcome =
+	| { kind: 'ran'; evalResult: InstanceAiEvalExecutionResult; report: SimScenarioReport }
+	| { kind: 'not-covered'; reasons: string[] };
+
+export interface SimContext {
+	admin: SimAdminClient;
+	services: SimService[];
+	catalog: SimCatalog;
+	nodeTypes: Promise<NodeTypeIndex>;
+	options: SimOptions;
+	/** Sends a request to a simulated service inside a tenant: the data writer reads its data back with it. */
+	request: SimRequest;
+}
+
+/** One context per build instance: each runs its own AI Gym, and lanes may run different n8n builds. */
+const contexts = new Map<string, Promise<SimContext>>();
+
+async function createContext(options: SimOptions, client: N8nClient): Promise<SimContext> {
+	const admin = new SimAdminClient(
+		async (method, path, body) => await client.simAdmin({ method, path, body }),
+		options.examplesDir,
+	);
+	const services = await admin.discover();
+	if (services.length === 0) {
+		throw new Error(`the AI Gym of ${client.baseUrl} simulates no services`);
+	}
+	// Awaited here, so a failed read drops the context and the next scenario reads again.
+	const nodeTypes = indexNodeTypes(await client.getNodeTypes());
+	return {
+		admin,
+		services,
+		catalog: buildCatalog(services),
+		nodeTypes: Promise.resolve(nodeTypes),
+		options,
+		request: async (request) => await client.simRequest(request),
+	};
+}
+
+export async function contextFor(options: SimOptions, client: N8nClient): Promise<SimContext> {
+	const key = client.baseUrl;
+	let context = contexts.get(key);
+	if (!context) {
+		context = createContext(options, client);
+		context.catch(() => contexts.delete(key));
+		contexts.set(key, context);
+	}
+	return await context;
+}
+
+/** The mock route takes this many characters of hints. */
+const HINTS_LIMIT = 2000;
+
+/** Prefix of the eval instance's warnings about what the run could not simulate. */
+const SIM_NOT_COVERED = 'SIM NOT COVERED:';
+/** The eval instance filled a setup field with the only option of the user's account. */
+const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
+/** A polling trigger that found no record: the run stopped at the trigger, as an empty poll does in production. */
+export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
+
+const emptyAccountNote = (slugs: string[]) =>
+	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
+
+/** Runs one scenario against the simulated services, on the build instance. */
+export async function runScenarioInSim(input: {
+	options: SimOptions;
+	buildClient: N8nClient;
+	workflow: WorkflowResponse;
+	scenario: ExecutionScenario;
+	caseInfo: SimCaseInfo;
+	/** World ref -> id, per service, in the tenant the workflow was built against, when the build had one. */
+	buildRefs?: RefsByService;
+	/** Data tables the harness reseeded with this scenario's rows; the server fills the others. */
+	seededDataTableIds?: string[];
+	timeoutMs: number;
+	logger: EvalLogger;
+}): Promise<SimScenarioOutcome> {
+	const { scenario, caseInfo, logger, workflow } = input;
+	const context = await contextFor(input.options, input.buildClient);
+	const nodeTypes = await context.nodeTypes;
+	const enabled = workflow.nodes.filter((n) => !n.disabled);
+	const isTrigger = (n: WorkflowNodeResponse) =>
+		nodeTypes.get(n.type)?.isTrigger ?? /Trigger$/.test(n.type);
+	const triggers = enabled.filter(isTrigger).map((n) => n.name);
+	const actions = enabled.filter((n) => !isTrigger(n));
+
+	const coverage = new Map<string, NodeCoverage>(
+		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog)]),
+	);
+	const reasons: string[] = [];
+	if (actions.some((n) => n.parameters?.operation === 'sendAndWait')) {
+		reasons.push('a send-and-wait node waits for a person to answer');
+	}
+	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
+	if (reasons.length > 0) return { kind: 'not-covered', reasons };
+
+	// A service that one node cannot sign in to is left to the LLM mock for every node:
+	// requests are routed by host, so the two answers would mix.
+	const mocked = [...coverage.entries()].flatMap(([name, c]) =>
+		c.kind === 'mocked' ? [{ name, ...c }] : [],
+	);
+	const leftToMock = new Set(mocked.flatMap((m) => (m.service ? [m.service.slug] : [])));
+	const candidates = [
+		...new Map(
+			[...coverage.values()]
+				.filter((c): c is Extract<NodeCoverage, { kind: 'service' }> => c.kind === 'service')
+				.filter((c) => !leftToMock.has(c.service.slug))
+				.map((c) => [c.service.slug, c.service]),
+		).values(),
+	];
+	const nothingSimulated = (why: string): SimScenarioOutcome => ({
+		kind: 'not-covered',
+		reasons: [why, ...mocked.map((m) => `${m.name}: ${m.reason}`)],
+	});
+	if (candidates.length === 0) return nothingSimulated('no node calls a simulated service');
+
+	// A polling trigger the simulation serves polls it, as when the workflow is published: a
+	// first poll sets where it starts reading, then the scenario's records arrive.
+	const polls = (name: string) =>
+		coverage.get(name)?.kind === 'service' &&
+		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
+	const pollTrigger = triggers.length === 1 && polls(triggers[0]) ? triggers[0] : undefined;
+
+	// Written from the case text alone and stored: the data never follows the workflow.
+	const data = await scenarioDataFor(
+		{
+			admin: context.admin,
+			services: context.services,
+			dataDir: context.options.dataDir,
+			request: context.request,
+		},
+		caseInfo,
+		scenario,
+		logger,
+	);
+	// The AI Gym answers every simulated service that the workflow calls. The case has data
+	// for some of them. On each other one the user gets an empty account, so the service
+	// checks the workflow's requests: the LLM mock accepts any request. The other services
+	// of the same accounts are there too, as for a real user.
+	const withData = candidates.filter((s) => data.services.includes(s.slug));
+	const called = candidates.filter((s) => !withData.includes(s));
+	const pollService = pollTrigger ? coverage.get(pollTrigger) : undefined;
+	if (pollService?.kind === 'service' && !withData.includes(pollService.service)) {
+		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
+	}
+	const worlds = Object.fromEntries(withData.map((s) => [s.slug, data.worlds[s.slug]]));
+	const arrivals = data.arrivals.filter((a) => withData.some((s) => s.slug === a.service));
+	const empty = [...called, ...sameAccountServices(context.services, candidates)];
+	const seeded = await seed(context.admin, withData, worlds, data.ids, empty);
+	const services = [...withData, ...empty.filter((s) => seeded.emptyAccounts.includes(s.slug))];
+	// A service that takes no empty account stays with the LLM mock.
+	const refused = called.filter((s) => !services.includes(s)).map((s) => s.slug);
+	const emptySlugs = called.filter((s) => services.includes(s)).map((s) => s.slug);
+	const simulated = (name: string) => {
+		const c = coverage.get(name);
+		return c?.kind === 'service' && services.includes(c.service);
+	};
+	try {
+		if (seeded.errors.length > 0) {
+			throw new Error(`sim seeding failed: ${errorText(seeded.errors)}`);
+		}
+		if (refused.length > 0) {
+			logger.warn(
+				`    [${scenario.name}] sim: ${refused.join(', ')} took no empty account; the LLM mock answers it`,
+			);
+		}
+		const sendArrivals = async () => {
+			const errors = await applyArrivals(context.admin, services, seeded, arrivals);
+			if (errors.length > 0) throw new Error(`sim arrivals failed: ${errorText(errors)}`);
+		};
+		// Failures the run's request guard answers itself. A tenant-wide setting on the sim
+		// server would fail the next request of any service, not the one the scenario means.
+		const guardFaults: Array<{
+			hosts: string[];
+			status: number;
+			count: number;
+			contains?: string;
+		}> = [];
+		const applyFaults = async () => {
+			for (const fault of data.faults) {
+				const service = services.find((s) => s.slug === fault.service);
+				if (!service) continue;
+				const { status, count } = faultPlan(fault);
+				// The service's own flag answers in the vendor's error format, but it cannot pick one call.
+				const flag =
+					fault.contains || fault.type === 'revoke_tokens'
+						? undefined
+						: service.faultFlags.find((f) => f.status === status);
+				if (flag) await context.admin.setFault(seeded.tenant, flag.name, count);
+				else {
+					guardFaults.push({
+						hosts: service.hosts,
+						status,
+						count,
+						...(fault.contains ? { contains: fault.contains } : {}),
+					});
+				}
+			}
+		};
+		// Any other trigger finds the arrived records in place when it fires.
+		if (!pollTrigger) await sendArrivals();
+
+		// The credentials the AI Gym issued, one per type; the eval instance stores them for the run.
+		const nodes = structuredClone(workflow.nodes);
+		const issuedByType = new Map<string, Record<string, unknown>>();
+		const runCredentials: Array<{ nodeName: string; type: string; data: Record<string, unknown> }> =
+			[];
+		for (const node of nodes) {
+			const c = coverage.get(node.name);
+			if (c?.kind !== 'service' || !c.credentialType || !simulated(node.name)) continue;
+			let issued = issuedByType.get(c.credentialType);
+			if (!issued) {
+				const source = context.catalog.credentialSource(c.credentialType);
+				if (!source) throw new Error(`no source for ${c.credentialType}`);
+				issued = (await context.admin.issueCredential(seeded.tenant, source.request)).data;
+				issuedByType.set(c.credentialType, issued);
+			}
+			runCredentials.push({ nodeName: node.name, type: c.credentialType, data: issued });
+			if (c.authValue) node.parameters = { ...node.parameters, authentication: c.authValue };
+		}
+
+		// The scenario's failures hit the run, not a polling trigger's first poll.
+		if (!pollTrigger) await applyFaults();
+
+		// A field the build left for the user to fill stays as built: the harness sets no value.
+		const emptyFields = emptySetupFields(nodes.filter((n) => simulated(n.name)));
+		const llmMocked = enabled
+			.filter((n) => coverage.get(n.name)?.kind !== 'internal' && !simulated(n.name))
+			.map((n) => n.name);
+		logger.verbose(`    [${scenario.name}] sim worlds: ${JSON.stringify(worlds)}`);
+		logger.info(
+			`    [${scenario.name}] sim: ${[
+				withData.map((s) => s.slug).join(', '),
+				...(emptySlugs.length > 0 ? [`empty account: ${emptySlugs.join(', ')}`] : []),
+				...(llmMocked.length > 0 ? [`LLM mock: ${llmMocked.join(', ')}`] : []),
+				...(emptyFields.length > 0 ? [`setup fields left empty: ${emptyFields.join(', ')}`] : []),
+			]
+				.filter((part) => part !== '')
+				.join('; ')}`,
+		);
+		// An id the case names that its service did not keep: the same record has the service's id.
+		const substitutions = data.ids.flatMap((id) => {
+			const native = seeded.refs[id.ref];
+			return native === undefined ? [] : [{ from: id.text, to: bareId(native) }];
+		});
+		const substitute = (text: string) =>
+			substitutions.reduce((t, s) => replaceWholeId(t, s.from, s.to), text);
+		for (const node of nodes) {
+			// An id the build looked up belongs to the build's tenant: the same record has another id here.
+			if (input.buildRefs) repoint(node.parameters, input.buildRefs, seeded.refsByService);
+			substituteStrings(node.parameters, substitute);
+		}
+
+		// Only what changed travels: the run uses the stored workflow for everything else.
+		const original = new Map(
+			workflow.nodes.map((n) => [n.name, JSON.stringify(n.parameters ?? {})]),
+		);
+		const nodeParameters = Object.fromEntries(
+			nodes
+				.filter((n) => JSON.stringify(n.parameters ?? {}) !== original.get(n.name))
+				.map((n) => [n.name, n.parameters ?? {}]),
+		);
+
+		// Only the seeded services: the LLM mock answers a request to any other host.
+		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
+		// A node of a service with no data can share a host with a seeded service.
+		const mockNodes = nodes
+			.filter((n) => coverage.get(n.name)?.kind === 'service' && !simulated(n.name))
+			.map((n) => n.name);
+
+		let trigger: TriggerInput;
+		let pollState: Record<string, unknown> | undefined;
+		if (pollTrigger) {
+			const firstPoll = await input.buildClient.pollWithSim(workflow.id, {
+				startNodeName: pollTrigger,
+				nodeParameters,
+				credentials: runCredentials,
+				simHosts,
+				simTenant: seeded.tenant,
+			});
+			if (firstPoll.error) throw new Error(`sim first poll failed: ${firstPoll.error}`);
+			// A service stamps an arriving record with a whole second, and the next poll asks for
+			// records from the time of this poll. So the records arrive in the second after it.
+			await sleep(1050 - (Date.now() % 1000));
+			await sendArrivals();
+			await applyFaults();
+			trigger = { startNode: pollTrigger, items: [] };
+			pollState = firstPoll.pollState;
+		} else {
+			const state: Record<string, unknown> = {};
+			for (const service of services) {
+				state[service.slug] = await context.admin
+					.state(seeded.tenant, service.slug)
+					.catch(() => ({}));
+			}
+			trigger = await writeTriggerInput({
+				workflow: { ...workflow, nodes },
+				triggerNodes: triggers,
+				scenario: {
+					...scenario,
+					dataSetup: substitute(scenario.dataSetup),
+					successCriteria: substitute(scenario.successCriteria),
+				},
+				refs: seeded.refs,
+				state,
+			});
+		}
+		const startNode = trigger.startNode;
+
+		const dataSetup = substitute(scenario.dataSetup);
+		// A mock run with the `sim` option: the AI Gym answers the seeded services, and the run
+		// treats everything else as a plain mock run does.
+		const result = await input.buildClient.executeWithLlmMock(
+			workflow.id,
+			// The route takes 2,000 characters of hints. The services' data travels whole, in `dataContext`.
+			dataSetup.slice(0, HINTS_LIMIT),
+			input.timeoutMs,
+			undefined,
+			input.seededDataTableIds,
+			scenario.description,
+			{
+				startNodeName: startNode,
+				...(pollState ? {} : { triggerItems: trigger.items }),
+				sim: {
+					nodeParameters,
+					credentials: runCredentials,
+					simHosts,
+					...(mockNodes.length > 0 ? { mockNodes } : {}),
+					simTenant: seeded.tenant,
+					...(pollState ? { pollState } : {}),
+					...(guardFaults.length > 0
+						? {
+								// The text names a record by the case's id; the request holds the service's id.
+								faults: guardFaults.map((fault) => ({
+									...fault,
+									...(fault.contains ? { contains: substitute(fault.contains) } : {}),
+								})),
+							}
+						: {}),
+					dataContext: [
+						// What the hints above cut off.
+						...(dataSetup.length > HINTS_LIMIT ? [`Data setup: ${dataSetup}`] : []),
+						JSON.stringify(worlds),
+						...(emptySlugs.length > 0 ? [emptyAccountNote(emptySlugs)] : []),
+					]
+						.join('\n\n')
+						.slice(0, 20_000),
+				},
+			},
+		);
+		// The run filled these fields itself: the user's account has one option for each.
+		const pickedFields = new Set(
+			result.hints.warnings
+				.filter((w) => w.startsWith(SETUP_FIELD_PICKED))
+				.map((w) => w.slice(SETUP_FIELD_PICKED.length).split(' = ')[0].trim()),
+		);
+		const leftEmpty = emptyFields.filter((field) => !pickedFields.has(field));
+		const notCovered = result.hints.warnings
+			.filter((w) => w.startsWith(SIM_NOT_COVERED))
+			.map((w) => w.slice(SIM_NOT_COVERED.length).trim());
+		if (notCovered.length > 0) return { kind: 'not-covered', reasons: notCovered };
+
+		// A failed read would pass for "no calls, no writes": let it fail the run as a framework issue.
+		const log = await context.admin.events(seeded.tenant);
+		const events: ServiceEvent[] = log.map((e) => ({ ...e, service: e.service ?? '' }));
+		const finalState: Record<string, unknown> = {};
+		for (const service of services) {
+			finalState[service.slug] = await context.admin
+				.state(seeded.tenant, service.slug)
+				.catch((error: unknown) => {
+					// The AI Gym caps an answer's size. The requests still show what the run wrote.
+					if (!getErrorMessage(error).includes('response_too_large')) throw error;
+					return { note: 'This state is too large to read. Use the requests in the trace.' };
+				});
+		}
+		const typesByName = Object.fromEntries(nodes.map((n) => [n.name, n.type]));
+		const unattributed = attachSimEvents(result.nodeResults, typesByName, events);
+		const flags = flagSimRun(events);
+		const triggerContent = pollState ? result.hints.triggerContent : (trigger.items[0] ?? {});
+		const nothing = pollState
+			? 'polled the simulated service and got no record'
+			: trigger.items.length === 0 && 'fires with no item in this scenario';
+		const emptyTrigger =
+			nothing && Object.keys(triggerContent).length === 0
+				? [`${TRIGGER_FOUND_NOTHING} "${startNode}" ${nothing}, so the run stopped at the trigger`]
+				: [];
+
+		return {
+			kind: 'ran',
+			evalResult: {
+				...result,
+				hints: {
+					...result.hints,
+					triggerContent,
+					warnings: [
+						...result.hints.warnings,
+						...emptyTrigger,
+						...flags.gaps.map((g) => `SIMULATION GAP: ${g}`),
+						...(emptySlugs.length > 0 ? [`EMPTY ACCOUNT: ${emptyAccountNote(emptySlugs)}`] : []),
+						...leftEmpty.map(
+							(f) => `SETUP FIELD LEFT EMPTY: ${f} (the build left it for the user to fill)`,
+						),
+					],
+				},
+			},
+			report: {
+				services: services.map((s) => s.slug),
+				worldNotes: data.notes,
+				startingWorlds: worlds,
+				arrivals,
+				arrivalsAfterFirstPoll: pollTrigger !== undefined,
+				finalState,
+				unattributed,
+			},
+		};
+	} finally {
+		if (!input.options.keepArtifacts) await dropTenant(context.admin, seeded);
+	}
+}

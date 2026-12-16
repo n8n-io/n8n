@@ -3,16 +3,19 @@ import CopyInput from '@/app/components/CopyInput.vue';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
+import { I18nT } from 'vue-i18n';
 
-import { N8nInput, N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nInput, N8nSelect2, type SelectOptionBase, type SelectValue } from '@n8n/design-system';
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
 import { useUserRoleProvisioningForm } from '../provisioning/composables/useUserRoleProvisioningForm';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { type OidcConfigDto } from '@n8n/api-types';
 import ConfirmProvisioningDialog from '../provisioning/components/ConfirmProvisioningDialog.vue';
+import EnabledStateDot from './EnabledStateDot.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
@@ -51,9 +54,16 @@ type PromptType = 'login' | 'none' | 'consent' | 'select_account' | 'create';
 
 const prompt = ref<PromptType>('select_account');
 
-const handlePromptChange = (value: PromptType) => {
-	prompt.value = value;
-};
+const enabledDisabledItems = [
+	{ value: 'enabled', label: i18n.baseText('settings.sso.settings.ssoToggle.enabled') },
+	{ value: 'disabled', label: i18n.baseText('settings.sso.settings.ssoToggle.disabled') },
+] satisfies Array<SelectOptionBase<'enabled' | 'disabled'>>;
+
+const [enabledItem, disabledItem] = enabledDisabledItems;
+
+function onEnabledToggle(value: SelectValue | undefined, assign: (enabled: boolean) => void) {
+	assign(value === enabledItem.value);
+}
 
 type PromptDescription = {
 	label: string;
@@ -234,13 +244,12 @@ async function onOidcSettingsSave(provisioningChangesConfirmed: boolean = false)
 }
 
 function sendTrackingEvent(config: OidcConfigDto) {
-	const trackingMetadata = {
+	telemetry.track(TELEMETRY_EVENT.SSO.USER_UPDATED_SSO_SETTINGS, {
 		instance_id: useRootStore().instanceId,
 		authentication_method: SupportedProtocols.OIDC,
 		discovery_endpoint: config.discoveryEndpoint,
 		is_active: config.loginEnabled,
-	};
-	telemetry.track('User updated single sign on settings', trackingMetadata);
+	});
 }
 
 const isTestEnabled = computed(
@@ -288,16 +297,16 @@ onMounted(async () => {
 		<div :class="[$style.card, $style.firstCard]">
 			<slot name="protocol-select" />
 			<div :class="$style.group">
-				<label>Redirect URL</label>
+				<label>{{ i18n.baseText('settings.sso.settings.redirectUrl.label') }}</label>
 				<CopyInput
 					:value="ssoStore.oidc.callbackUrl"
 					:copy-button-text="i18n.baseText('generic.clickToCopy')"
-					toast-title="Redirect URL copied to clipboard"
+					:toast-title="i18n.baseText('settings.sso.settings.redirectUrl.copied')"
 				/>
-				<small>Copy the Redirect URL to configure your OIDC provider </small>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.redirectUrl.help') }}</small>
 			</div>
 			<div :class="$style.group">
-				<label>Discovery Endpoint</label>
+				<label>{{ i18n.baseText('settings.sso.settings.oidc.discoveryEndpoint.label') }}</label>
 				<N8nInput
 					:model-value="discoveryEndpoint"
 					:disabled="isSsoManagedByEnv"
@@ -306,10 +315,10 @@ onMounted(async () => {
 					placeholder="https://accounts.google.com/.well-known/openid-configuration"
 					@update:model-value="(v: string) => (discoveryEndpoint = v)"
 				/>
-				<small>Paste here your discovery endpoint</small>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.discoveryEndpoint.help') }}</small>
 			</div>
 			<div :class="$style.group">
-				<label>Client ID</label>
+				<label>{{ i18n.baseText('settings.sso.settings.oidc.clientId.label') }}</label>
 				<N8nInput
 					:model-value="clientId"
 					:disabled="isSsoManagedByEnv"
@@ -317,12 +326,10 @@ onMounted(async () => {
 					data-test-id="oidc-client-id"
 					@update:model-value="(v: string) => (clientId = v)"
 				/>
-				<small
-					>The client ID you received when registering your application with your provider</small
-				>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.clientId.help') }}</small>
 			</div>
 			<div :class="$style.group">
-				<label>Client Secret</label>
+				<label>{{ i18n.baseText('settings.sso.settings.oidc.clientSecret.label') }}</label>
 				<N8nInput
 					:model-value="clientSecret"
 					:disabled="isSsoManagedByEnv"
@@ -330,28 +337,18 @@ onMounted(async () => {
 					data-test-id="oidc-client-secret"
 					@update:model-value="(v: string) => (clientSecret = v)"
 				/>
-				<small
-					>The client Secret you received when registering your application with your
-					provider</small
-				>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.clientSecret.help') }}</small>
 			</div>
 			<div :class="$style.group">
-				<label>Prompt</label>
-				<N8nSelect
-					:model-value="prompt"
+				<label>{{ i18n.baseText('settings.sso.settings.oidc.prompt.label') }}</label>
+				<N8nSelect2
+					v-model="prompt"
+					:items="promptDescriptions"
+					size="large"
 					:disabled="isSsoManagedByEnv"
 					data-test-id="oidc-prompt"
-					@update:model-value="handlePromptChange"
-				>
-					<N8nOption
-						v-for="option in promptDescriptions"
-						:key="option.value"
-						:label="option.label"
-						data-test-id="oidc-prompt-filter-option"
-						:value="option.value"
-					/>
-				</N8nSelect>
-				<small>The prompt parameter to use when authenticating with the OIDC provider</small>
+				/>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.prompt.help') }}</small>
 			</div>
 		</div>
 		<div :class="$style.card">
@@ -381,7 +378,7 @@ onMounted(async () => {
 				"
 			/>
 			<div :class="$style.group">
-				<label>Authentication Context Class Reference</label>
+				<label>{{ i18n.baseText('settings.sso.settings.oidc.acr.label') }}</label>
 				<N8nInput
 					:model-value="authenticationContextClassReference"
 					type="textarea"
@@ -390,74 +387,82 @@ onMounted(async () => {
 					placeholder="mfa, phrh, pwd"
 					@update:model-value="(v: string) => (authenticationContextClassReference = v)"
 				/>
-				<small
-					>ACR values to include in the authorization request (acr_values parameter), separated by
-					commas in order of preference.</small
-				>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.acr.help') }}</small>
 			</div>
 			<div :class="$style.group">
 				<label
-					>Additional scopes
-					<span :class="$style.optional">(Optional)</span>
+					>{{ i18n.baseText('settings.sso.settings.oidc.additionalScopes.label') }}
+					<span :class="$style.optional">{{
+						i18n.baseText('settings.sso.settings.oidc.additionalScopes.optional')
+					}}</span>
 				</label>
 				<N8nInput
 					:model-value="additionalScopes"
 					:disabled="isSsoManagedByEnv"
 					type="text"
 					data-test-id="oidc-additional-scopes"
-					placeholder="e.g. groups roles"
+					:placeholder="i18n.baseText('settings.sso.settings.oidc.additionalScopes.placeholder')"
 					@update:model-value="(v: string) => (additionalScopes = v)"
 				/>
-				<small v-if="isAdditionalScopesInvalid" :class="$style.fieldError"
-					>Use spaces to separate scopes. Commas and semicolons are not allowed.</small
-				>
-				<small v-else
-					>By default n8n requests <code>openid</code>, <code>profile</code> and <code>email</code>.
-					If you need other scopes, define them here space separated.</small
-				>
+				<small v-if="isAdditionalScopesInvalid" :class="$style.fieldError">{{
+					i18n.baseText('settings.sso.settings.oidc.additionalScopes.invalid')
+				}}</small>
+				<small v-else>
+					<I18nT
+						keypath="settings.sso.settings.oidc.additionalScopes.help"
+						tag="span"
+						scope="global"
+					>
+						<template #openid><code>openid</code></template>
+						<template #profile><code>profile</code></template>
+						<template #email><code>email</code></template>
+					</I18nT>
+				</small>
 			</div>
 		</div>
 		<div :class="$style.card">
 			<div :class="$style.settingsItem">
 				<div :class="$style.settingsItemLabel">
-					<label>Single sign-on (SSO)</label>
-					<small>Allow users to sign in through your identity provider</small>
+					<label>{{ i18n.baseText('settings.sso.settings.ssoToggle.label') }}</label>
+					<small>{{ i18n.baseText('settings.sso.settings.ssoToggle.description') }}</small>
 				</div>
 				<div :class="$style.settingsItemControl">
-					<N8nSelect
-						:model-value="ssoStore.isOidcLoginEnabled ? 'enabled' : 'disabled'"
+					<N8nSelect2
+						:model-value="ssoStore.isOidcLoginEnabled ? enabledItem.value : disabledItem.value"
+						:items="enabledDisabledItems"
 						size="medium"
 						data-test-id="sso-oidc-toggle"
 						:disabled="isSsoManagedByEnv"
-						@update:model-value="ssoStore.isOidcLoginEnabled = $event === 'enabled'"
+						@update:model-value="
+							onEnabledToggle($event, (enabled) => (ssoStore.isOidcLoginEnabled = enabled))
+						"
 					>
-						<template #prefix>
-							<span v-if="ssoStore.isOidcLoginEnabled" :class="$style.greenDot" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
-						<N8nOption value="enabled" label="Enabled" data-test-id="sso-oidc-toggle-option" />
-						<N8nOption value="disabled" label="Disabled" data-test-id="sso-oidc-toggle-option" />
-					</N8nSelect>
+					</N8nSelect2>
 				</div>
 			</div>
 			<div :class="$style.settingsItem">
 				<div :class="$style.settingsItemLabel">
-					<label>Log out from identity provider</label>
-					<small>Also end your session at the identity provider when signing out of n8n</small>
+					<label>{{ i18n.baseText('settings.sso.settings.oidc.logoutToggle.label') }}</label>
+					<small>{{ i18n.baseText('settings.sso.settings.oidc.logoutToggle.description') }}</small>
 				</div>
 				<div :class="$style.settingsItemControl">
-					<N8nSelect
-						:model-value="rpInitiatedLogoutEnabled ? 'enabled' : 'disabled'"
+					<N8nSelect2
+						:model-value="rpInitiatedLogoutEnabled ? enabledItem.value : disabledItem.value"
+						:items="enabledDisabledItems"
 						size="medium"
 						data-test-id="sso-oidc-logout-toggle"
 						:disabled="isSsoManagedByEnv"
-						@update:model-value="rpInitiatedLogoutEnabled = $event === 'enabled'"
+						@update:model-value="
+							onEnabledToggle($event, (enabled) => (rpInitiatedLogoutEnabled = enabled))
+						"
 					>
-						<template #prefix>
-							<span v-if="rpInitiatedLogoutEnabled" :class="$style.greenDot" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
-						<N8nOption value="enabled" label="Enabled" />
-						<N8nOption value="disabled" label="Disabled" />
-					</N8nSelect>
+					</N8nSelect2>
 				</div>
 			</div>
 		</div>

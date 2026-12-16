@@ -8,6 +8,12 @@ import { ref } from 'vue';
 
 import type { PathItem } from '@n8n/design-system';
 import type { AgentResource } from '../types';
+import {
+	setupTaskDefinitions,
+	type SetupTask,
+	type SetupTaskId,
+} from '../components/AgentSetupTasks/agentSetupTasks.registry';
+import AgentSetupTasks from '../components/AgentSetupTasks/AgentSetupTasks.vue';
 import { AGENT_BUILDER_VIEW, PENDING_AGENT_ID_STATE } from '../constants';
 
 const folderBreadcrumbs = ref<PathItem[]>([]);
@@ -65,12 +71,6 @@ vi.mock('@n8n/design-system', async () => ({
 			'<button v-bind="$attrs" :data-variant="variant" :data-icon="icon" :disabled="disabled" :aria-label="label" :aria-pressed="modelValue" @click="$emit(\'click\', $event)" />',
 		props: ['modelValue', 'variant', 'size', 'icon', 'label', 'disabled'],
 		emits: ['click'],
-	},
-	N8nDropdownMenuItem: {
-		name: 'N8nDropdownMenuItem',
-		template: '<button :data-testid="testId" @click="$emit(\'select\', id)">{{ label }}</button>',
-		props: ['id', 'label', 'icon', 'testId'],
-		emits: ['select'],
 	},
 	N8nHoverCard: {
 		name: 'N8nHoverCard',
@@ -134,6 +134,12 @@ const baseAgent = {
 } as unknown as AgentResource;
 
 const globalStubs = {
+	AgentSetupTasks: {
+		name: 'AgentSetupTasks',
+		template: '<button />',
+		props: ['agentId', 'tasks'],
+		emits: ['action'],
+	},
 	AgentPublishButton: {
 		name: 'AgentPublishButton',
 		template: '<div data-testid="stub-publish" />',
@@ -194,6 +200,25 @@ describe('AgentBuilderHeader', () => {
 		routerResolve.mockClear();
 		trackClickedNewAgentMock.mockReset();
 		agentsListRef.value = null;
+	});
+
+	it('shows setup tasks and forwards their actions in the top bar', async () => {
+		const wrapper = mountHeader();
+		expect(wrapper.findComponent(AgentSetupTasks).exists()).toBe(false);
+		const task: SetupTask<SetupTaskId> = {
+			...setupTaskDefinitions['test-agent'],
+			id: 'test-agent',
+			state: 'todo',
+			visible: true,
+		};
+		await wrapper.setProps({ tasks: [task] });
+		const checklist = wrapper.getComponent(AgentSetupTasks);
+		expect(checklist.props('agentId')).toBe('a1');
+		expect(checklist.props('tasks')).toEqual([task]);
+		checklist.vm.$emit('action', task);
+		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
+		await wrapper.setProps({ tasks: [] });
+		expect(wrapper.findComponent(AgentSetupTasks).exists()).toBe(false);
 	});
 
 	it('renders breadcrumbs, publish and action dropdown', () => {
@@ -342,7 +367,7 @@ describe('AgentBuilderHeader', () => {
 		const wrapper = mountHeader();
 		await flushPromises();
 		const options = getSwitcherOptions(wrapper);
-		expect(options.map((option) => option.id)).toEqual(['a2']);
+		expect(options.map((option) => option.id)).toEqual(['a2', '__new_agent__']);
 	});
 
 	it('filters agents by name and keeps agent creation available when no agents match', async () => {
@@ -356,18 +381,21 @@ describe('AgentBuilderHeader', () => {
 
 		switcher.vm.$emit('search', ' SUPPORT ');
 		await flushPromises();
-		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['a2']);
+		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['a2', '__new_agent__']);
 		switcher.vm.$emit('select', 'a2');
 		expect(wrapper.emitted('switch-agent')).toEqual([['a2']]);
 
 		switcher.vm.$emit('search', 'no match');
 		await flushPromises();
-		expect(getSwitcherOptions(wrapper)).toEqual([]);
-		expect(wrapper.find('[data-testid="agent-header-new-agent"]').exists()).toBe(true);
+		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['__new_agent__']);
 
 		switcher.vm.$emit('search', '');
 		await flushPromises();
-		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['a2', 'a3']);
+		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual([
+			'a2',
+			'a3',
+			'__new_agent__',
+		]);
 	});
 
 	it('shows a disabled "No other agents" entry when the project has only this agent', async () => {
@@ -376,7 +404,7 @@ describe('AgentBuilderHeader', () => {
 		const wrapper = mountHeader();
 		await flushPromises();
 		const options = getSwitcherOptions(wrapper);
-		expect(options).toHaveLength(1);
+		expect(options).toHaveLength(2);
 		expect(options[0].disabled).toBe(true);
 		expect(options[0].label).toBe('agents.builder.header.switcher.empty');
 	});
@@ -421,10 +449,11 @@ describe('AgentBuilderHeader', () => {
 		expect(wrapper.emitted('switch-agent')).toEqual([['a2']]);
 	});
 
-	it('navigates to the builder with a pending agent for agent creation from the switcher footer', async () => {
+	it('navigates to the builder with a pending agent for agent creation from the switcher', async () => {
 		const wrapper = mountHeader();
 
-		await wrapper.find('[data-testid="agent-header-new-agent"]').trigger('click');
+		getDropdown(wrapper, 'agent-header-switcher').vm.$emit('select', '__new_agent__');
+		expect(wrapper.emitted('switch-agent')).toBeUndefined();
 
 		// Goes through `useCreateAgent` like every other entry point: the same
 		// minted id is tracked and carried into the route/pending-agent state.

@@ -43,10 +43,14 @@ const PLAYWRIGHT_WORKFLOWS_DIR = join(
  */
 export const playwrightCorpus = [
 	'Check_manual_node_run_for_pinned_and_rundata.json',
+	'Execute_once.json',
+	'Execute_once_continue_on_fail.json',
 	'Manual_long_wait_set.json',
 	'Manual_wait_set.json',
 	'Multiple_trigger_node_rerun.json',
 	'NDV-debug-generate-data.json',
+	'Same_slot_convergence.json',
+	'Same_slot_convergence_one_branch.json',
 	'Test_Workflow_pairedItem_incomplete_manual_bug.json',
 	'Test_workflow_partial_execution_v2.json',
 	'Test_workflow_partial_execution_with_missing_credentials.json',

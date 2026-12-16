@@ -12,11 +12,39 @@ import { ErrorReporter, FsByteStoreService, StorageConfig } from 'n8n-core';
 import type { Readable } from 'node:stream';
 import { v4 as uuid } from 'uuid';
 
-/** Where a knowledge file's bytes live, as recorded on its `agent_files` row. */
+/** Where a knowledge file's bytes live, as recorded on its `agent_files` or `knowledge_file` row. */
 export type KnowledgeFileStorageReference = {
 	storedAt: ExecutionDataStorageLocation;
 	storageKey: string;
 };
+
+export type SeparatedDatabaseContent = {
+	/** Keys of the `binary_data` rows that hold content in the database. */
+	databaseKeys: string[];
+	/** Files whose content is in a byte store: `fs`, `s3` or `az`. */
+	filesStoredOutsideDatabase: KnowledgeFileStorageReference[];
+};
+
+/**
+ * Separates the content that the database stores, which a transaction can delete
+ * with the file rows, from the content in a byte store, which goes after the commit.
+ */
+export function separateDatabaseContent(
+	files: KnowledgeFileStorageReference[],
+): SeparatedDatabaseContent {
+	return {
+		databaseKeys: files.filter((file) => file.storedAt === 'db').map((file) => file.storageKey),
+		filesStoredOutsideDatabase: files
+			.filter((file) => file.storedAt !== 'db')
+			.map(({ storedAt, storageKey }) => ({ storedAt, storageKey })),
+	};
+}
+
+/** A new knowledge file and its owner: an agent, or a collection, never both. */
+type KnowledgeFileOwnerReference = { fileId: string } & (
+	| { agentId: string; collectionId?: never }
+	| { collectionId: string; agentId?: never }
+);
 
 /**
  * Marks a key written by the former BinaryDataService layout. On `fs` those
@@ -25,10 +53,10 @@ export type KnowledgeFileStorageReference = {
 const LEGACY_KEY_SEGMENT = '/binary_data/';
 
 /**
- * Stores agent knowledge file bytes wherever the execution data storage mode
+ * Stores knowledge file bytes wherever the execution data storage mode
  * points: in `db` mode the bytes go into the `binary_data` table keyed by a
  * uuid, otherwise into a byte store keyed by a path. The `fs` byte store is
- * always available; `s3` and `az` are registered at module init when configured.
+ * always available; `s3` and `az` require registration through `registerByteStore`.
  *
  * Keys are generated on write and persisted, so files written by the former
  * BinaryDataService layout keep resolving under their original key.
@@ -51,7 +79,7 @@ export class KnowledgeFileStore {
 	}
 
 	async write(
-		ref: { agentId: string; fileId: string },
+		ref: KnowledgeFileOwnerReference,
 		body: Buffer | Readable,
 		metadata: PreWriteBlobMetadata,
 	): Promise<KnowledgeFileStorageReference> {
@@ -85,8 +113,32 @@ export class KnowledgeFileStore {
 		return await this.byteStoreRegistry.get(file.storedAt).read(file.storageKey);
 	}
 
+	/** Reads at most `maxBytes` from the start, so a large file never loads whole into memory. */
+	async readHead(file: KnowledgeFileStorageReference, maxBytes: number): Promise<Buffer | null> {
+		if (file.storedAt === 'db') {
+			return await this.binaryDataRepository.findContentHeadByFileId(file.storageKey, maxBytes);
+		}
+
+		const stream = await this.byteStoreRegistry.get(file.storedAt).readStream(file.storageKey);
+		if (!stream) return null;
+
+		const chunks: Buffer[] = [];
+		let length = 0;
+		for await (const chunk of stream) {
+			const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+			chunks.push(bytes);
+			length += bytes.byteLength;
+			// The break destroys the stream, which closes the file or aborts the S3 or Azure download.
+			if (length >= maxBytes) break;
+		}
+
+		return Buffer.concat(chunks, length).subarray(0, maxBytes);
+	}
+
 	async delete(files: KnowledgeFileStorageReference[]): Promise<void> {
-		if (files.length === 0) return;
+		if (files.length === 0) {
+			return;
+		}
 
 		const groups = new Map<ExecutionDataStorageLocation, KnowledgeFileStorageReference[]>();
 		for (const file of files) {
@@ -107,6 +159,7 @@ export class KnowledgeFileStore {
 					this.errorReporter.error(new SkippedEntryDeletionError(loc, group.length));
 					return;
 				}
+
 				await store.delete(this.keysToDelete(loc, group));
 			}),
 		);
@@ -123,13 +176,12 @@ export class KnowledgeFileStore {
 		);
 	}
 
-	private newKeyFor(ref: { agentId: string; fileId: string }) {
-		return [
-			'agents',
-			encodeURIComponent(ref.agentId),
-			'knowledge-files',
-			encodeURIComponent(ref.fileId),
-			'content',
-		].join('/');
+	private newKeyFor(ref: KnowledgeFileOwnerReference) {
+		const ownerSegments =
+			ref.agentId !== undefined
+				? ['agents', encodeURIComponent(ref.agentId), 'knowledge-files']
+				: ['knowledge-collections', encodeURIComponent(ref.collectionId), 'files'];
+
+		return [...ownerSegments, encodeURIComponent(ref.fileId), 'content'].join('/');
 	}
 }

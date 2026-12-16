@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, useTemplateRef, watch, type Ref } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch, type Ref } from 'vue';
 import {
 	base64EncodedSize,
 	exceedsAttachmentSizeLimit,
@@ -8,7 +8,15 @@ import {
 	MAX_TOTAL_ATTACHMENT_BASE64_BYTES,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nIconButton, N8nChatInput, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nIconButton,
+	N8nChatInput,
+	N8nText,
+	N8nTooltip,
+	N8nVisuallyHidden,
+	type ChatInputTokenQueryEnd,
+	type N8nChatInputTokenOptions,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSpeechRecognition } from '@vueuse/core';
 import { useFileDrop } from '@/features/ai/shared/composables/useFileDrop';
@@ -28,6 +36,8 @@ const props = withDefaults(
 		canSubmit: boolean;
 		disabled?: boolean;
 		showVoice?: boolean;
+		/** Tab in the input emits `tab` instead of moving focus. Set it only when Tab has something to accept. */
+		acceptsTab?: boolean;
 		showAttach?: boolean;
 		/**
 		 * Shows the built-in attach button. A host that renders its own attach
@@ -50,6 +60,8 @@ const props = withDefaults(
 		/** Keeps the composer at this CSS height, including its attachment row. */
 		composerHeight?: string;
 		maxLength?: number;
+		/** Turns on inline tokens, such as @-mentions, in the composer text. */
+		tokens?: N8nChatInputTokenOptions;
 	}>(),
 	{
 		blockCanvasShortcuts: true,
@@ -60,6 +72,7 @@ const props = withDefaults(
 		attachedEncodedBytes: 0,
 		autosize: () => ({ minRows: 2, maxRows: 6 }),
 		maxLength: undefined,
+		tokens: undefined,
 	},
 );
 
@@ -71,9 +84,12 @@ const emit = defineEmits<{
 	'files-selected': [files: File[]];
 	/** Files dropped, pasted or picked whose type `acceptedMimeTypes` does not allow. */
 	'files-rejected': [files: File[]];
+	/** With `tokens`: the query after `@`, or `undefined` with the reason when it ends without a pick. */
+	'token-query': [query: string | undefined, end?: ChatInputTokenQueryEnd];
 }>();
 
 const i18n = useI18n();
+const voiceReasonId = useId();
 const toast = useToast();
 const inputRef = useTemplateRef<InstanceType<typeof N8nChatInput>>('inputRef');
 const fileInputRef = useTemplateRef<HTMLInputElement>('fileInputRef');
@@ -142,6 +158,16 @@ function focusInput(options?: FocusOptions) {
 /** Returns the native textarea while the component is mounted. */
 function getInputElement(): HTMLTextAreaElement | undefined {
 	return inputRef.value?.getInputElement();
+}
+
+/** Returns the element that takes the text: the textarea, or the rich editor with `tokens`. */
+function getEditorElement(): HTMLElement | undefined {
+	return inputRef.value?.getEditorElement();
+}
+
+/** The token commands of the composer, while `tokens` is set. */
+function getTokenEditor() {
+	return inputRef.value?.getTokenEditor();
 }
 
 /** Returns the element around the send and stop button while the component is mounted. */
@@ -226,8 +252,9 @@ function handleFileSelect(e: Event) {
 function handleKeydown(e: KeyboardEvent) {
 	// Only the textarea gets tab-to-autocomplete; other focusable children
 	// (attach/mic buttons, leading-slot chips) must keep normal Tab navigation.
-	const isTextareaFocused = (e.target as HTMLElement)?.tagName === 'TEXTAREA';
-	if (e.key === 'Tab' && !e.shiftKey && isTextareaFocused) {
+	const isTextareaFocused =
+		(e.target as HTMLElement)?.tagName === 'TEXTAREA' || e.target === getEditorElement();
+	if (props.acceptsTab && e.key === 'Tab' && !e.shiftKey && isTextareaFocused) {
 		e.preventDefault();
 		emit('tab');
 	}
@@ -245,6 +272,8 @@ function handleSubmit() {
 defineExpose({
 	focus: focusInput,
 	getInputElement,
+	getEditorElement,
+	getTokenEditor,
 	getSendStopButtonElement,
 	openFilePicker: handleAttach,
 });
@@ -295,7 +324,9 @@ defineExpose({
 			:autosize="composerHeight ? false : autosize"
 			:layout="composerHeight || autosize !== false ? 'multiline' : 'single-line'"
 			:max-length="maxLength"
+			:tokens="tokens"
 			@update:model-value="emit('update:modelValue', $event)"
+			@token-query="(query, end) => emit('token-query', query, end)"
 			@submit="handleSubmit"
 			@stop="emit('stop')"
 		>
@@ -316,12 +347,14 @@ defineExpose({
 				<slot name="right-actions" />
 				<N8nTooltip
 					v-if="showAttach && showAttachButton && acceptedMimeTypes !== undefined"
+					as-child
 					:content="i18n.baseText('chatInputBase.button.attach')"
 					placement="top"
 				>
 					<N8nIconButton
 						variant="ghost"
 						:disabled="disabled || isStreaming"
+						focusable-when-disabled
 						icon="paperclip"
 						icon-size="large"
 						:aria-label="i18n.baseText('chatInputBase.button.attach')"
@@ -329,20 +362,19 @@ defineExpose({
 						@click.stop="handleAttach"
 					/>
 				</N8nTooltip>
-				<N8nTooltip
-					v-if="showVoice && speechInput.isSupported"
-					:content="
+				<N8nTooltip v-if="showVoice && speechInput.isSupported" as-child placement="top">
+					<template #content>{{
 						i18n.baseText(
 							isStreaming
 								? 'chatInputBase.button.dictate.stopResponse'
 								: 'chatInputBase.button.dictate',
 						)
-					"
-					placement="top"
-				>
+					}}</template>
 					<N8nIconButton
 						variant="ghost"
 						:disabled="disabled || isStreaming"
+						:focusable-when-disabled="isStreaming"
+						:aria-describedby="isStreaming ? voiceReasonId : undefined"
 						:icon="speechInput.isListening.value ? 'square' : 'mic'"
 						:class="{ [$style.recording]: speechInput.isListening.value }"
 						icon-size="large"
@@ -353,6 +385,12 @@ defineExpose({
 				</N8nTooltip>
 			</template>
 		</N8nChatInput>
+		<!-- Screen readers do not always open the tooltip, e.g. swipe navigation on touch. -->
+		<N8nVisuallyHidden
+			v-if="showVoice && speechInput.isSupported && isStreaming"
+			:id="voiceReasonId"
+			>{{ i18n.baseText('chatInputBase.button.dictate.stopResponse') }}</N8nVisuallyHidden
+		>
 	</div>
 </template>
 
@@ -362,7 +400,8 @@ defineExpose({
 	width: 100%;
 }
 
-.fixedHeightInput > div:has(> textarea) {
+/* The input container of `N8nChatInput`, with a textarea or the rich editor of inline tokens. */
+.fixedHeightInput > div:first-child {
 	height: var(--chat-input-height);
 
 	> textarea {

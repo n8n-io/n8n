@@ -10,9 +10,13 @@ import type {
 } from '@n8n/api-types';
 import type { ILogInStatus } from '@/features/settings/users/users.types';
 import type { NodeViewItemSection } from '@/features/shared/nodeCreator/views/viewsData';
-import type { CredentialPayload, IUsedCredential } from '@/features/credentials/credentials.types';
+import type {
+	CredentialPayload,
+	CredentialTypeUsability,
+	IUsedCredential,
+} from '@/features/credentials/credentials.types';
 import type { Scope, WorkflowSharingRole } from '@n8n/permissions';
-import type { NodeCreatorTag, IconName, BinaryMetadata } from '@n8n/design-system';
+import type { NodeCreatorTag, IconName, IconColor, BinaryMetadata } from '@n8n/design-system';
 import type { DisplayMode, ModalState, SlotResourcesListFilters } from '@n8n/frontend-module-sdk';
 import type {
 	GenericValue,
@@ -28,8 +32,6 @@ import type {
 	INodeListSearchItems,
 	NodeParameterValueType,
 	IDisplayOptions,
-	FeatureFlags,
-	FeatureFlagPayloads,
 	ITelemetryTrackProperties,
 	WorkflowSettings,
 	WorkflowSettingsBinaryMode,
@@ -100,65 +102,10 @@ export type {
 
 declare global {
 	interface Window {
-		posthog?: {
-			init(
-				key: string,
-				options?: {
-					api_host?: string;
-					tracing_headers?: string[];
-					autocapture?: boolean | { element_attribute_ignorelist?: string[] };
-					mask_all_text?: boolean;
-					disable_session_recording?: boolean;
-					advanced_disable_feature_flags?: boolean;
-					debug?: boolean;
-					bootstrap?: {
-						distinctID?: string;
-						isIdentifiedID?: boolean;
-						featureFlags: FeatureFlags;
-						featureFlagPayloads?: FeatureFlagPayloads;
-					};
-					session_recording?: {
-						maskAllInputs?: boolean;
-						maskInputFn?: ((text: string, element?: HTMLElement) => string) | null;
-					};
-					loaded?: () => void;
-				},
-			): void;
-			isFeatureEnabled?(flagName: string): boolean;
-			getFeatureFlag?(flagName: string): boolean | string;
-			getFeatureFlagPayload?(flagName: string): FeatureFlagPayloads[string] | undefined;
-			identify?(
-				id: string,
-				userProperties?: Record<string, string | number>,
-				userPropertiesOnce?: Record<string, string>,
-			): void;
-			reset?(resetDeviceId?: boolean): void;
-			group?(groupType: string, groupKey: string, groupPropertiesToSet?: IDataObject): void;
-			onFeatureFlags?(callback: (keys: string[], map: FeatureFlags) => void): void;
-			reloadFeatureFlags?(): void;
-			capture?(event: string, properties: IDataObject): void;
-			register?(metadata: IDataObject): void;
-			people?: {
-				set?(metadata: IDataObject): void;
-			};
-			debug?(): void;
-			get_session_id?(): string | null;
-			/** Set by posthog-js once init() has run; further init() calls are no-ops. */
-			__loaded?: boolean;
-		};
 		analytics?: {
 			identify(userId: string): void;
 			track(event: string, properties?: ITelemetryTrackProperties): void;
 			page(category: string, name: string, properties?: ITelemetryTrackProperties): void;
-		};
-		featureFlags?: {
-			getAll: () => FeatureFlags;
-			getVariant: (name: string) => string | boolean | undefined;
-			override: (
-				name: string,
-				value: string | boolean,
-				payload?: FeatureFlagPayloads[string],
-			) => void;
 		};
 	}
 }
@@ -362,6 +309,10 @@ export type CredentialsResource = BaseResource & {
 	sharedWithProjects?: ProjectSharingData[];
 	readOnly: boolean;
 	needsSetup: boolean;
+	/** Why workflows cannot use this credential, when a policy restricts its type or its nodes. */
+	restriction?: CredentialTypeUsability;
+	/** The project whose policy set the restriction: the listed project, or else the home project. */
+	restrictionProject?: { id: string; type?: ProjectSharingData['type'] };
 	isGlobal?: boolean;
 	isResolvable?: boolean;
 	connectedByMe?: boolean;
@@ -870,9 +821,11 @@ export interface IBounds {
 
 export interface ITab<Value extends string | number = string | number> {
 	value: Value;
-	label?: string;
+	label: string;
 	href?: string;
 	icon?: IconName;
+	iconPosition?: 'left' | 'right';
+	iconColor?: IconColor;
 	align?: 'right';
 	tooltip?: string;
 	notification?: boolean;

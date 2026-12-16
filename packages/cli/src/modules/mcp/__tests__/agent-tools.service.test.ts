@@ -1,5 +1,6 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
+import { z } from 'zod';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import type { AgentJsonConfig, AgentPublishHistoryItemDto } from '@n8n/api-types';
 import {
@@ -14,6 +15,7 @@ import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
 	GLOBAL_MEMBER_ROLE,
+	type CredentialsRepository,
 	type OperationContext,
 	User,
 	type WorkflowRepository,
@@ -58,6 +60,7 @@ import { AgentModelCatalogService } from '@/modules/agents/agent-model-catalog.s
 import { AgentModificationTelemetryService } from '@/modules/agents/agent-modification-telemetry.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
 import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
@@ -77,7 +80,7 @@ import type { NodeToolAiGatewayService } from '@/modules/agents/json-config/node
 import type { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtime';
-import { getAgentConfigHash } from '@/modules/agents/utils/agent-config-hash';
+import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import type { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import type { RegisterToolFn } from '@/modules/mcp/mcp.types';
@@ -104,7 +107,11 @@ type ToolResult = {
 };
 
 type RegisteredTool = {
-	config: { description?: string; annotations?: Record<string, unknown> };
+	config: {
+		description?: string;
+		annotations?: Record<string, unknown>;
+		inputSchema?: z.ZodType | z.ZodRawShape;
+	};
 	handler: (input: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<ToolResult>;
 };
 
@@ -256,6 +263,7 @@ describe('McpAgentToolsService', () => {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			mock<EventService>(),
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		);
 		const localCredentialsService = mock<CredentialsService>();
 		const workflowRepository = mock<WorkflowRepository>();
@@ -271,10 +279,12 @@ describe('McpAgentToolsService', () => {
 		agentsService.findByIdForUser.mockResolvedValue(agent);
 
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
+		const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		const saveCompletion = new AgentSaveCompletionService(
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			skillVersionTelemetry,
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
@@ -309,6 +319,7 @@ describe('McpAgentToolsService', () => {
 			agentSkillRefs,
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 		agentCustomToolsService.buildCustomTool.mockImplementation(
 			async (agentId, projectId, code, descriptor, context, options) =>
@@ -365,6 +376,15 @@ describe('McpAgentToolsService', () => {
 
 		it('matches AGENT_TOOLS in the scope map (drift guard)', () => {
 			expect(new Set(tools.keys())).toEqual(new Set(AGENT_TOOLS));
+		});
+
+		it('tells the client how to find and attach an existing skill', async () => {
+			const result = await callTool('get_agent_builder_reference', {});
+			const { guide } = result.structuredContent as { guide: string };
+
+			expect(guide).toContain('search_n8n_skills');
+			expect(TOOLS_BY_SCOPE['skill:read']).toContain('search_n8n_skills');
+			expect(guide).toContain('## Reuse existing skills');
 		});
 
 		const registerFiltered = (allowedToolNames?: Set<string>) => {
@@ -1294,6 +1314,25 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('call_agent', () => {
+		it('validates an approval request and builds its JSON Schema, as the MCP SDK does', () => {
+			const shape = tools.get('call_agent')?.config.inputSchema;
+			expect(shape).toBeDefined();
+			if (!shape) return;
+			const schema = shape instanceof z.ZodType ? shape : z.object(shape);
+
+			const result = schema.safeParse({
+				agentId: 'agent-1',
+				request: {
+					type: 'approval',
+					approved: true,
+					continuation: { runId: 'run-1', toolCallId: 'call-1', sessionId: 's-1', response: 'Ok' },
+				},
+			});
+
+			expect(result.success).toBe(true);
+			expect(() => z.toJSONSchema(schema, { io: 'input' })).not.toThrow();
+		});
+
 		it('starts a new session when the sessionId is not found', async () => {
 			userHasScopesMock.mockImplementation(async (_user, scopes) =>
 				scopes.includes('agent:execute'),
@@ -2063,7 +2102,7 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('discover_agent_assets', () => {
-		it('returns a provider summary for kind=models without a provider', async () => {
+		it('lists Ollama as a provider that needs a credential, without a static model count', async () => {
 			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
 			const result = await callTool('discover_agent_assets', {
 				projectId: 'project-1',
@@ -2074,8 +2113,16 @@ describe('McpAgentToolsService', () => {
 				ok: true,
 				kind: 'models',
 				data: {
-					providers: [{ provider: 'openai', name: 'OpenAI', modelCount: 2 }],
-					hint: expect.stringContaining('provider'),
+					providers: [
+						{ provider: 'openai', name: 'OpenAI', modelCount: 2 },
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: 'ollamaApi',
+						},
+					],
+					hint: expect.stringContaining('list_credentials'),
 				},
 			});
 		});
@@ -2436,7 +2483,17 @@ describe('McpAgentToolsService', () => {
 			agentValidationService.validateAgentIsRunnable.mockResolvedValue({
 				missing: ['credential:model'],
 			} as never);
-			agentSkillsService.listSkills.mockResolvedValue([{ id: 'skill-1' }] as never);
+			agentSkillsService.listSkills.mockResolvedValue({
+				'skill-1': {
+					name: 'Skill',
+					description: 'Use for tests',
+					instructions: 'Read the guide.',
+					references: [
+						{ path: 'references/guide.md', content: 'Guide text.' },
+						{ path: 'assets/logo.png', content: 'AP8=', isBinary: true },
+					],
+				},
+			});
 			agentTaskService.list.mockResolvedValue([
 				{ id: 'task-1', name: 'Daily' },
 				{ id: 'task-2', name: 'Detached' },
@@ -2450,13 +2507,26 @@ describe('McpAgentToolsService', () => {
 				configHash: getAgentConfigHash({ ...config, integrations: [] }),
 				isRunnable: false,
 				missing: ['credential:model'],
-				skills: [{ id: 'skill-1' }],
+				// A file shows its path and size. The content stays out of the result.
+				skills: {
+					'skill-1': {
+						name: 'Skill',
+						instructions: 'Read the guide.',
+						references: [
+							{ path: 'references/guide.md', characterCount: 11 },
+							{ path: 'assets/logo.png', characterCount: 4, isBinary: true },
+						],
+					},
+				},
 				tasks: [
 					{ id: 'task-1', name: 'Daily', enabled: true },
 					{ id: 'task-2', name: 'Detached', enabled: false },
 				],
 				customTools: [{ id: 'my_tool', descriptor: { name: 'my_tool' } }],
 			});
+			expect(JSON.stringify(result.structuredContent)).not.toContain('Guide text.');
+			expect(JSON.stringify(result.structuredContent)).not.toContain('AP8=');
+			expect(result.structuredContent).toHaveProperty('skillHashes.skill-1');
 		});
 
 		it('reports integrations separately and omits them from the editable config', async () => {
@@ -2612,6 +2682,150 @@ describe('McpAgentToolsService', () => {
 			expect(result.isError).toBe(true);
 			expect(result.structuredContent).toMatchObject({
 				error: 'Version "v9" not found for agent "agent-1"',
+			});
+		});
+
+		it('reads bounded reference text from an attached draft skill under agent:read without requiring skill scopes', async () => {
+			const fullContent = `${'x'.repeat(50 * 1024)}End`;
+			const skill = {
+				name: 'Skill',
+				description: 'Use for tests',
+				instructions: 'Read the guide.',
+				references: [
+					{ path: 'references/guide.md', content: fullContent },
+					{ path: 'references/other.md', content: 'Other text.' },
+					{ path: 'assets/logo.png', content: 'AP8=', isBinary: true as const },
+				],
+			};
+			agentsService.findByIdForUser.mockResolvedValue(agentEntity());
+			agentSkillsService.getSkill.mockResolvedValue(skill);
+
+			const initial = await callTool('get_agent', { agentId: 'agent-1', skillId: 'skill-1' });
+			expect(initial.isError).toBeFalsy();
+			expect(agentSkillsService.getSkill).toHaveBeenCalledWith('agent-1', 'project-1', 'skill-1');
+			expect(userHasScopesMock).toHaveBeenCalledWith(user, ['agent:read'], false, {
+				projectId: 'project-1',
+			});
+			expect(initial.structuredContent).toMatchObject({
+				ok: true,
+				agentId: 'agent-1',
+				skillId: 'skill-1',
+				skillHash: getAgentSkillHash(skill),
+				omittedReferencePaths: ['references/other.md'],
+			});
+			expect(JSON.stringify(initial.structuredContent)).not.toContain('AP8=');
+
+			const firstRef = (
+				initial.structuredContent.skill as {
+					references: Array<{ content?: string; nextOffset?: number; contentTruncated?: boolean }>;
+				}
+			).references[0];
+			expect(firstRef.contentTruncated).toBe(true);
+			expect(firstRef.nextOffset).toBeGreaterThan(0);
+
+			const next = await callTool('get_agent', {
+				agentId: 'agent-1',
+				skillId: 'skill-1',
+				referencePath: 'references/guide.md',
+				referenceOffset: firstRef.nextOffset,
+			});
+			expect(next.isError).toBeFalsy();
+			expect(next.structuredContent).toMatchObject({
+				ok: true,
+				skill: {
+					references: [
+						{ path: 'references/guide.md', content: fullContent.slice(firstRef.nextOffset) },
+						{ path: 'references/other.md', characterCount: 11 },
+						{ path: 'assets/logo.png', characterCount: 4, isBinary: true },
+					],
+				},
+			});
+		});
+
+		it('reads reference text from the skill version used by a published Agent versionId', async () => {
+			agentsService.findByIdForUser.mockResolvedValue(agentEntity({ activeVersionId: 'v0' }));
+			agentPublishService.getVersion.mockResolvedValue({
+				agent: agentEntity({ activeVersionId: 'v0' }),
+				version: {
+					versionId: 'v0',
+					agentId: 'agent-1',
+					author: 'Ada Lovelace',
+					createdAt: new Date('2026-01-01T00:00:00.000Z'),
+				},
+				definition: {
+					schema: baseConfig,
+					tools: {},
+					skills: {
+						'skill-1': {
+							name: 'Skill v1',
+							description: 'Published skill',
+							instructions: 'Use v1 guide.',
+							references: [{ path: 'references/v1-only.md', content: 'Version 1 text.' }],
+						},
+					},
+					tasks: new Map(),
+				},
+			} as never);
+
+			const result = await callTool('get_agent', {
+				agentId: 'agent-1',
+				versionId: 'v0',
+				skillId: 'skill-1',
+				referencePath: 'references/v1-only.md',
+			});
+
+			expect(result.isError).toBeFalsy();
+			expect(agentPublishService.getVersion).toHaveBeenCalledWith('agent-1', 'project-1', 'v0');
+			expect(agentSkillsService.getSkill).not.toHaveBeenCalled();
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				agentId: 'agent-1',
+				versionId: 'v0',
+				skillId: 'skill-1',
+				skill: {
+					name: 'Skill v1',
+					references: [{ path: 'references/v1-only.md', content: 'Version 1 text.' }],
+				},
+			});
+			expect(result.structuredContent).not.toHaveProperty('skillHash');
+		});
+
+		it('refuses invalid attached-skill reference reads in get_agent', async () => {
+			agentsService.findByIdForUser.mockResolvedValue(agentEntity());
+
+			const missingSkillId = await callTool('get_agent', {
+				agentId: 'agent-1',
+				referencePath: 'references/guide.md',
+			});
+			expect(missingSkillId.isError).toBe(true);
+			expect(missingSkillId.structuredContent).toMatchObject({
+				error: 'Pass skillId with referencePath or referenceOffset.',
+			});
+
+			const missingPath = await callTool('get_agent', {
+				agentId: 'agent-1',
+				skillId: 'skill-1',
+				referenceOffset: 10,
+			});
+			expect(missingPath.isError).toBe(true);
+			expect(missingPath.structuredContent).toMatchObject({
+				error: 'Pass referencePath with referenceOffset.',
+			});
+
+			agentSkillsService.getSkill.mockResolvedValue({
+				name: 'Skill',
+				description: 'Use for tests',
+				instructions: 'Read the guide.',
+				references: [{ path: 'references/guide.md', content: 'Guide.' }],
+			});
+			const missingRef = await callTool('get_agent', {
+				agentId: 'agent-1',
+				skillId: 'skill-1',
+				referencePath: 'references/missing.md',
+			});
+			expect(missingRef.isError).toBe(true);
+			expect(missingRef.structuredContent).toMatchObject({
+				error: 'Skill reference not found: references/missing.md',
 			});
 		});
 	});

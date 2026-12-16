@@ -3,11 +3,13 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import {
+	SKILL_CATALOG,
 	SKILL_NAME_TAKEN_MESSAGE,
-	SKILL_SYNC_FLAG,
 	type SkillDetail,
 	type SkillListItem,
+	type SkillNewUpdate,
 	type SkillSourceCheckResponse,
+	type SkillSourceListItem,
 	type SkillUserDto,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -15,23 +17,33 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
+import { strToU8, zipSync } from 'fflate';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
+import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
-import { nextTick, ref } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 
-import { getDropdownItems } from '@/__tests__/utils';
+import { clickDropdownItem, getDropdownItems } from '@/__tests__/utils';
 import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalData } from '@/features/agents/components/AgentSkillModal.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import {
+	CHILD_CONFIG_SOURCE,
+	CHILD_LIFECYCLE_SOURCE,
+	OVERLAPPING_SOURCE_CASES,
+} from '@/features/settings/context/__tests__/skillSourceOverlap.fixtures';
 
 import SettingsSkillsView from './SettingsSkillsView.vue';
+import * as skillsApi from '../skills.api';
 import { useSkillsStore } from '../skills.store';
 
 const push = vi.fn();
-const routeQuery: Record<string, string> = {};
+const routeQuery = reactive<Record<string, string>>({});
 const confirmMock = vi.fn().mockResolvedValue('confirm');
 const showMessageMock = vi.fn();
 const showErrorMock = vi.fn();
@@ -53,7 +65,13 @@ vi.mock('@n8n/composables/useToast', () => ({
 }));
 
 vi.mock('vue-router', () => ({
-	useRouter: () => ({ push }),
+	useRouter: () => ({
+		push,
+		replace: push,
+		resolve: ({ query }: { query: Record<string, string> }) => ({
+			href: '?' + new URLSearchParams(query).toString(),
+		}),
+	}),
 	useRoute: () => ({ params: {}, query: routeQuery }),
 	RouterLink: vi.fn(),
 }));
@@ -99,6 +117,12 @@ function detail(overrides: Partial<SkillDetail> = {}): SkillDetail {
 	};
 }
 
+function assignVariant(variant: string | undefined) {
+	mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
+		String(flag) === RECOMMENDED_SKILLS_EXPERIMENT.name ? variant : undefined,
+	);
+}
+
 const renderView = createComponentRenderer(SettingsSkillsView);
 
 let skillsStore: MockedStore<typeof useSkillsStore>;
@@ -127,23 +151,39 @@ function skillFile(content = '---\nname: brand-voice\ndescription: Write copy.\n
 	return new File([content], 'SKILL.md', { type: 'text/markdown' });
 }
 
+function skillMarkdown(name: string) {
+	return `---\nname: ${name}\ndescription: Write copy.\n---\nBe brief.`;
+}
+
+function zipFile(entries: Record<string, string>) {
+	const files = Object.fromEntries(
+		Object.entries(entries).map(([path, content]) => [path, strToU8(content)]),
+	);
+	return new File([zipSync(files)], 'skills.zip', { type: 'application/zip' });
+}
+
 function setPermissions({
 	instance = false,
 	projects = [] as Array<Partial<ProjectListItem>>,
 }: { instance?: boolean; projects?: Array<Partial<ProjectListItem>> } = {}) {
 	mockedStore(useUsersStore).currentUser = mock<IUser>({
 		id: 'user-1',
-		globalScopes: instance ? ['skill:create'] : [],
+		globalScopes: instance ? ['skill:read', 'skill:create'] : [],
 	});
 	const projectsStore = mockedStore(useProjectsStore);
 	projectsStore.personalProject = {
 		id: 'personal-1',
 		name: 'Me <me@n8n.io>',
 		type: 'personal',
-		scopes: ['projectSkill:create'],
+		scopes: ['projectSkill:read', 'projectSkill:create'],
 	} as never;
 	projectsStore.myProjects = [
-		{ id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal', scopes: ['projectSkill:create'] },
+		{
+			id: 'personal-1',
+			name: 'Me <me@n8n.io>',
+			type: 'personal',
+			scopes: ['projectSkill:read', 'projectSkill:create'],
+		},
 		...projects,
 	] as ProjectListItem[];
 	projectsStore.getMyProjects.mockResolvedValue(undefined);
@@ -161,6 +201,13 @@ describe('SettingsSkillsView', () => {
 		setPermissions();
 		for (const key of Object.keys(routeQuery)) delete routeQuery[key];
 		push.mockClear();
+		push.mockImplementation(({ query }: { query?: Record<string, string> }) => {
+			if (!query) return;
+			for (const key of Object.keys(routeQuery)) delete routeQuery[key];
+			for (const [key, value] of Object.entries(query)) {
+				if (value !== undefined) routeQuery[key] = value;
+			}
+		});
 		confirmMock.mockClear();
 		confirmMock.mockResolvedValue('confirm');
 		showMessageMock.mockClear();
@@ -187,6 +234,17 @@ describe('SettingsSkillsView', () => {
 		await userEvent.click(await screen.findByRole('option', { name: optionText }));
 	}
 
+	it.each([true, false])(
+		'shows the enterprise readiness badge only on the enterprise plan (%s)',
+		async (enterprise) => {
+			mockedStore(useSettingsStore).isEnterprisePlan = enterprise;
+			const view = renderView();
+			await new Promise(process.nextTick);
+
+			expect(!!view.queryByTestId('skills-enterprise-readiness-badge')).toBe(enterprise);
+		},
+	);
+
 	it('loads the first page of 10 skills on mount', async () => {
 		renderView();
 		await new Promise(process.nextTick);
@@ -195,6 +253,148 @@ describe('SettingsSkillsView', () => {
 			skip: 0,
 			take: 10,
 			sortBy: 'updatedAt:desc',
+		});
+	});
+
+	it.each([false, true])(
+		'hides creation on a protected instance with skills=%s',
+		async (hasSkills) => {
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
+			setPermissions({ instance: true });
+			routeQuery.create = 'true';
+			if (hasSkills) {
+				skillsStore.skills = [skill({ canEdit: false, canDelete: false })];
+				skillsStore.count = 1;
+				skillsStore.fetchSkill.mockResolvedValue(detail({ canEdit: false, canDelete: false }));
+			}
+			const view = renderView();
+			await new Promise(process.nextTick);
+
+			expect(view.queryByTestId('skills-create-menu')).not.toBeInTheDocument();
+			expect(view.queryByTestId('skills-empty-create-menu')).not.toBeInTheDocument();
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+			if (hasSkills) {
+				await userEvent.click(view.getByText('research-search'));
+				await waitFor(() => expect(lastModalData().readOnly).toBe(true));
+			}
+		},
+	);
+
+	describe('pagination preferences', () => {
+		const key = 'n8n-skills-pagination:alice';
+
+		beforeEach(() => {
+			mockedStore(useUsersStore).currentUserId = 'alice';
+			skillsStore.skills = [skill()];
+			skillsStore.count = 200;
+		});
+
+		it('restores page and page size with a fresh store after changing the controls', async () => {
+			const view = renderView();
+			await userEvent.click(await view.findByTestId('pagination-sizes'));
+			await userEvent.click(await screen.findByRole('option', { name: /25/ }));
+			await userEvent.click(view.getByTestId('pagination-next'));
+			await userEvent.click(view.getByTestId('pagination-next'));
+			await waitFor(() =>
+				expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ page: 2, itemsPerPage: 25 }),
+			);
+			view.unmount();
+
+			createTestingPinia();
+			setPermissions();
+			mockedStore(useUsersStore).currentUserId = 'alice';
+			skillsStore = mockedStore(useSkillsStore);
+			skillsStore.count = 200;
+			skillsStore.skills = [skill()];
+			renderView();
+			await waitFor(() =>
+				expect(skillsStore.fetchSkills).toHaveBeenCalledWith({
+					skip: 50,
+					take: 25,
+					sortBy: 'updatedAt:desc',
+				}),
+			);
+		});
+
+		it.each([false, true])('clamps and saves an invalid page with grouping=%s', async (grouped) => {
+			localStorage.setItem(key, JSON.stringify({ page: 99, itemsPerPage: 10 }));
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: grouped,
+				skillSyncManagedByEnv: false,
+			};
+			skillsStore.fetchSources.mockResolvedValue([]);
+			skillsStore.fetchSkills.mockImplementation(async () => {
+				skillsStore.count = 23;
+				if (grouped) {
+					skillsStore.page = 2;
+					skillsStore.pageCount = 3;
+				}
+				return {
+					data: skillsStore.skills,
+					count: 23,
+					...(grouped ? { page: 2, pageCount: 3 } : {}),
+				};
+			});
+			renderView();
+			await waitFor(() =>
+				expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ page: 2, itemsPerPage: 10 }),
+			);
+			if (!grouped) {
+				expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
+					expect.objectContaining({ skip: 20, take: 10 }),
+				);
+			}
+		});
+
+		it('keeps pagination preferences separate for each user', async () => {
+			localStorage.setItem(key, JSON.stringify({ page: 2, itemsPerPage: 25 }));
+			mockedStore(useUsersStore).currentUserId = 'bob';
+			const view = renderView();
+			await waitFor(() =>
+				expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+					expect.objectContaining({ skip: 0, take: 10 }),
+				),
+			);
+			await userEvent.click(view.getByTestId('pagination-next'));
+			await waitFor(() =>
+				expect(JSON.parse(localStorage.getItem('n8n-skills-pagination:bob')!)).toEqual({
+					page: 1,
+					itemsPerPage: 10,
+				}),
+			);
+			expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ page: 2, itemsPerPage: 25 });
+		});
+
+		it.each([
+			{ page: -1, itemsPerPage: 0 },
+			{ page: '2', itemsPerPage: 123 },
+		])('uses defaults for invalid saved values %j', async (saved) => {
+			localStorage.setItem(key, JSON.stringify(saved));
+			renderView();
+			await waitFor(() =>
+				expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+					expect.objectContaining({ skip: 0, take: 10 }),
+				),
+			);
+		});
+
+		it('resets a restored page when the filter changes and keeps the page size', async () => {
+			localStorage.setItem(key, JSON.stringify({ page: 2, itemsPerPage: 25 }));
+			const view = renderView();
+			await waitFor(() =>
+				expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+					expect.objectContaining({ skip: 50, take: 25 }),
+				),
+			);
+			await pickFilter(view, 'skills-filter-scope', 'Projects');
+			await waitFor(() =>
+				expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
+					expect.objectContaining({ skip: 0, take: 25, scope: 'project' }),
+				),
+			);
+			await waitFor(() =>
+				expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ page: 0, itemsPerPage: 25 }),
+			);
 		});
 	});
 
@@ -469,6 +669,42 @@ describe('SettingsSkillsView', () => {
 		);
 	});
 
+	it('forgets the picked agent when the filters are reset', async () => {
+		const view = renderView();
+		await new Promise(process.nextTick);
+		await pickFilter(view, 'skills-filter-agent', 'Support bot');
+
+		await userEvent.click(
+			within(view.getByTestId('resources-list-filters-dropdown')).getByText('Reset all'),
+		);
+		await waitFor(() =>
+			expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
+				expect.not.objectContaining({ agentId: expect.anything() }),
+			),
+		);
+
+		skillsStore.fetchAgents.mockResolvedValue([{ id: 'agent-2', name: 'Sales bot' }]);
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		await userEvent.type(
+			within(view.getByTestId('skills-filter-agent')).getByRole('combobox'),
+			'sal',
+		);
+		await vi.runAllTimersAsync();
+		vi.useRealTimers();
+
+		const trigger = view
+			.getByTestId('skills-filter-agent')
+			.querySelector('.select-trigger[aria-describedby]');
+		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
+		await waitFor(() =>
+			expect(
+				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
+					item.textContent?.trim(),
+				),
+			).toEqual(['Sales bot']),
+		);
+	});
+
 	it('still loads the list when the filter options fail to load', async () => {
 		skillsStore.fetchAgents.mockRejectedValue(new Error('offline'));
 		skillsStore.fetchCreators.mockRejectedValue(new Error('offline'));
@@ -483,10 +719,9 @@ describe('SettingsSkillsView', () => {
 	it('sorts on the server and turns the order around instead of clearing it', async () => {
 		skillsStore.skills = [skill()];
 		skillsStore.count = 1;
-		const { container } = renderView();
+		const { getByRole } = renderView();
 		await new Promise(process.nextTick);
-		const header = (title: string) =>
-			[...container.querySelectorAll('thead th')].find((th) => th.textContent?.includes(title))!;
+		const header = (title: string) => getByRole('button', { name: title });
 
 		await userEvent.click(header('Skill'));
 		await waitFor(() =>
@@ -516,7 +751,12 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(view.getByTestId('skills-create-menu-button'));
 
 			await view.findByTestId('skills-create-manual');
-			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
+			expect(createMenuLabels()).toEqual([
+				'Upload folder',
+				'Upload SKILL.md',
+				'Upload ZIP',
+				'Create manually',
+			]);
 			expect(view.queryByTestId('skills-create-github')).not.toBeInTheDocument();
 		});
 
@@ -703,6 +943,195 @@ describe('SettingsSkillsView', () => {
 			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
 		});
 
+		it('opens the zip picker from "Upload ZIP" and fills the modal with its only skill', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			const input = view.getByTestId<HTMLInputElement>('skills-upload-zip-input');
+			const pick = vi.spyOn(input, 'click');
+			expect(input).toHaveAttribute('accept', '.zip,application/zip');
+
+			await pickCreateItem(view, 'skills-create-upload-zip');
+			expect(pick).toHaveBeenCalled();
+			await fireEvent.change(input, {
+				target: { files: [zipFile({ 'brand-voice/SKILL.md': skillMarkdown('brand-voice') })] },
+			});
+
+			await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
+			expect(lastModalData().skill).toEqual({
+				name: 'brand-voice',
+				description: 'Write copy.',
+				instructions: 'Be brief.',
+				references: undefined,
+			});
+			expect(lastModalData().initialMethod).toBe('upload');
+			expect(view.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument();
+		});
+
+		it('reviews ZIP files without scan results and imports only selected skills', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'writing/brand/SKILL.md': skillMarkdown('brand-voice'),
+							'writing/brand/references/tone.md': 'Be warm.',
+							'writing/brand/scripts/check.py': 'print(42)',
+							'writing/research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = within(await screen.findByTestId('skill-zip-import-dialog'));
+			expect(dialog.getByRole('checkbox', { name: 'writing' })).toBeChecked();
+			expect(dialog.getByText('Be brief.')).toBeInTheDocument();
+			expect(dialog.getByText(/tone.md/)).toBeInTheDocument();
+			expect(dialog.getByText(/check.py/)).toBeInTheDocument();
+			expect(dialog.queryByTestId('skill-source-tabs')).not.toBeInTheDocument();
+			expect(dialog.queryByTestId('skill-source-file-link')).not.toBeInTheDocument();
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all' }));
+			const submit = dialog.getByTestId('skill-zip-import-submit');
+			await userEvent.click(submit);
+			const selection = dialog.getByRole('group', { name: 'Skills' });
+			expect(selection).toHaveAccessibleDescription('Select at least one skill to import');
+			expect(selection).toHaveFocus();
+			expect(selection).toHaveAttribute('aria-invalid', 'true');
+			expect(skillsStore.createSkill).not.toHaveBeenCalled();
+
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'brand-voice' }));
+			expect(dialog.queryByText('Select at least one skill to import')).not.toBeInTheDocument();
+			expect(selection).not.toHaveAttribute('aria-invalid');
+			await userEvent.click(submit);
+			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload.skill.name)).toEqual([
+				'brand-voice',
+			]);
+			expect(skillsStore.createSkill.mock.calls[0][0].skill.references).toContainEqual({
+				path: 'scripts/check.py',
+				content: 'print(42)',
+			});
+		});
+
+		it('imports every skill of a ZIP into the chosen scope', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			skillsStore.fetchSkills.mockClear();
+
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'plugin/skills/brand-voice/SKILL.md': skillMarkdown('brand-voice'),
+							'plugin/skills/research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = await screen.findByTestId('skill-zip-import-dialog');
+			expect(within(dialog).getByText('brand-voice')).toBeInTheDocument();
+			expect(within(dialog).getByText('research')).toBeInTheDocument();
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument(),
+			);
+			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload)).toEqual(
+				['brand-voice', 'research'].map((name) => ({
+					scope: 'project',
+					projectId: 'personal-1',
+					skill: expect.objectContaining({ name }),
+					method: 'upload',
+					telemetry: undefined,
+				})),
+			);
+			expect(showMessageMock).toHaveBeenCalledWith({
+				title: 'Imported 2 skills',
+				type: 'success',
+			});
+			expect(skillsStore.fetchSkills).toHaveBeenCalled();
+		});
+
+		it('shows the reason and retries only failed skills in the new project', async () => {
+			setPermissions({
+				projects: [
+					{ id: 'team-1', name: 'Marketing', type: 'team', scopes: ['projectSkill:create'] },
+				],
+			});
+			skillsStore.createSkill
+				.mockResolvedValueOnce(detail({ id: 's-new' }))
+				.mockRejectedValueOnce(
+					new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+				);
+			skillsStore.createSkill.mockResolvedValueOnce(detail({ id: 's-retry' }));
+			const view = renderView();
+			await new Promise(process.nextTick);
+
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'brand-voice/SKILL.md': skillMarkdown('brand-voice'),
+							'research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = await screen.findByTestId('skill-zip-import-dialog');
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+
+			expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+				'Could not import research (That name is taken, choose another).',
+			);
+			expect(within(dialog).queryByText('brand-voice')).not.toBeInTheDocument();
+			expect(within(dialog).getByText('research')).toBeInTheDocument();
+			expect(showMessageMock).toHaveBeenCalledWith({
+				title: 'Imported 1 skill',
+				type: 'success',
+			});
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-scope'));
+			await userEvent.click(await screen.findByRole('option', { name: 'Marketing' }));
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+			await waitFor(() =>
+				expect(screen.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument(),
+			);
+			expect(
+				skillsStore.createSkill.mock.calls.map(([{ projectId, skill }]) => [projectId, skill.name]),
+			).toEqual([
+				['personal-1', 'brand-voice'],
+				['personal-1', 'research'],
+				['team-1', 'research'],
+			]);
+		});
+
+		it.each([
+			[
+				'names the SKILL.md of a skill in the ZIP that cannot be read',
+				zipFile({
+					'skills/ok/SKILL.md': skillMarkdown('ok'),
+					'skills/broken/SKILL.md': '---\ndescription: d\n---\nBe brief.',
+				}),
+				'skills/broken/SKILL.md: SKILL.md is missing a name.',
+			],
+			[
+				'explains how to fix a ZIP without skills',
+				zipFile({ 'readme.md': 'No skills.' }),
+				'The ZIP file has no SKILL.md. Put a SKILL.md file in each skill folder, then upload the ZIP again.',
+			],
+		])('%s', async (_, zip, message) => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: { files: [zip] },
+			});
+
+			await waitFor(() => expect(showErrorMock).toHaveBeenCalled());
+			expect(showErrorMock).toHaveBeenCalledWith(new Error(message), 'Could not upload the skill');
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+			expect(view.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument();
+		});
+
 		it('offers the personal project and the team projects the user can write to', async () => {
 			setPermissions({
 				projects: [
@@ -763,6 +1192,7 @@ describe('SettingsSkillsView', () => {
 		});
 
 		it('creates the skill in the chosen scope', async () => {
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 			skillsStore.createSkill.mockResolvedValue(detail({ id: 's-new' }));
 			// The reloaded list holds the new skill.
 			skillsStore.fetchSkills.mockImplementation(async () => {
@@ -791,6 +1221,10 @@ describe('SettingsSkillsView', () => {
 				projectId: 'personal-1',
 				skill: content,
 				method: 'upload',
+				telemetry: expect.objectContaining({
+					navigation_source: 'direct_or_unknown',
+					add_entry_point: 'skills_create_menu',
+				}),
 			});
 			// The new row is the feedback, as on the preferences page.
 			expect(showMessageMock).not.toHaveBeenCalled();
@@ -875,15 +1309,6 @@ describe('SettingsSkillsView', () => {
 			'$feature/143_recommended_skills': 'variant',
 		};
 
-		function assignVariant(variant: string | undefined) {
-			mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
-				String(flag) === RECOMMENDED_SKILLS_EXPERIMENT.name ? variant : undefined,
-			);
-			mockedStore(usePostHog).isVariantEnabled.mockImplementation(
-				(flag, expected) => flag === RECOMMENDED_SKILLS_EXPERIMENT.name && expected === variant,
-			);
-		}
-
 		function addedEvents() {
 			return trackMock.mock.calls.filter(
 				([event]) => event === TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL,
@@ -912,7 +1337,12 @@ describe('SettingsSkillsView', () => {
 
 			await userEvent.click(view.getByTestId('skills-create-menu-button'));
 			await view.findByTestId('skills-create-manual');
-			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
+			expect(createMenuLabels()).toEqual([
+				'Upload folder',
+				'Upload SKILL.md',
+				'Upload ZIP',
+				'Create manually',
+			]);
 		});
 
 		it('shows the recommended skills instead of the table in the empty state of the treatment', async () => {
@@ -935,8 +1365,50 @@ describe('SettingsSkillsView', () => {
 
 			await userEvent.click(within(emptyState).getByTestId('skills-empty-create-button'));
 			await view.findByTestId('skills-create-manual');
-			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
+			expect(createMenuLabels()).toEqual([
+				'Upload folder',
+				'Upload SKILL.md',
+				'Upload ZIP',
+				'Create manually',
+			]);
 		});
+
+		it.each([
+			{ variant: undefined, recommendations: false, discovery: false },
+			{ variant: 'control', recommendations: false, discovery: false },
+			{ variant: 'variant', recommendations: true, discovery: false },
+			{ variant: RECOMMENDED_SKILLS_EXPERIMENT.discovery, recommendations: true, discovery: true },
+		])(
+			'shows the assigned skills experience with Skill Sync enabled ($variant)',
+			async ({ variant, recommendations, discovery }) => {
+				assignVariant(variant);
+				mockedStore(useSettingsStore).moduleSettings.skills = {
+					skillSyncEnabled: true,
+					skillSyncManagedByEnv: false,
+				};
+				const view = renderView();
+				const emptyState = await view.findByTestId(
+					recommendations ? 'skills-recommended-empty-state' : 'skills-empty-state',
+				);
+				expect(emptyState).toBeVisible();
+
+				if (variant) {
+					expect(mockedStore(usePostHog).trackExposure).toHaveBeenCalledWith(
+						RECOMMENDED_SKILLS_EXPERIMENT.name,
+					);
+				} else {
+					expect(mockedStore(usePostHog).trackExposure).not.toHaveBeenCalled();
+				}
+				if (discovery) {
+					await userEvent.click(view.getByRole('tab', { name: 'Discover' }));
+					expect(await view.findByTestId('skill-catalog')).toBeVisible();
+					expect(view.queryByTestId('recommended-skill-cards')).not.toBeInTheDocument();
+				} else {
+					expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
+					expect(skillsStore.fetchSources).not.toHaveBeenCalledWith({ includeCatalogSkills: true });
+				}
+			},
+		);
 
 		it('tracks no exposure when the user has skills', async () => {
 			assignVariant('variant');
@@ -1041,6 +1513,10 @@ describe('SettingsSkillsView', () => {
 				projectId: 'personal-1',
 				skill: data.skill,
 				method: 'manual',
+				telemetry: expect.objectContaining({
+					add_entry_point: 'recommended_empty_state',
+					recommended_skill_id: 'cold-email',
+				}),
 			});
 			expect(addedEvents()).toEqual([
 				[
@@ -1068,19 +1544,25 @@ describe('SettingsSkillsView', () => {
 			expect(addedEvents()).toHaveLength(0);
 		});
 
-		it('offers "Recommended skills" last in the menu and shows the cards in a dialog', async () => {
+		it('offers "Recommended skills" in the menu with Skill Sync enabled and shows the cards in a dialog', async () => {
 			assignVariant('variant');
 			skillsStore.skills = [skill()];
 			skillsStore.count = 1;
 			skillsStore.createSkill.mockResolvedValue(detail({ id: 's-new' }));
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: true,
+				skillSyncManagedByEnv: false,
+			};
 			const view = renderView();
 			await new Promise(process.nextTick);
 
 			await userEvent.click(view.getByTestId('skills-create-menu-button'));
 			await view.findByTestId('skills-create-manual');
 			expect(createMenuLabels()).toEqual([
+				'Connect to GitHub',
 				'Upload folder',
 				'Upload SKILL.md',
+				'Upload ZIP',
 				'Create manually',
 				'Recommended skills',
 			]);
@@ -1121,18 +1603,55 @@ describe('SettingsSkillsView', () => {
 			).toHaveTextContent('Added');
 			expect(within(reopened).getAllByTestId('recommended-skill-added')).toHaveLength(1);
 		});
+
+		it('drops the "Added" badge when the user deletes the skill they added from a card', async () => {
+			assignVariant('variant');
+			let serverSkills = [skill()];
+			skillsStore.fetchSkills.mockImplementation(async () => {
+				skillsStore.skills = serverSkills;
+				skillsStore.count = serverSkills.length;
+				return { count: serverSkills.length, data: serverSkills };
+			});
+			skillsStore.createSkill.mockImplementation(async () => {
+				serverSkills = [skill({ id: 's-new', name: 'research' }), ...serverSkills];
+				return detail({ id: 's-new' });
+			});
+			skillsStore.deleteSkill.mockImplementation(async (id: string) => {
+				serverSkills = serverSkills.filter((item) => item.id !== id);
+			});
+			const view = renderView();
+			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(1));
+
+			await pickCreateItem(view, 'skills-create-recommended');
+			await pickCard(await screen.findByTestId('recommended-skills-dialog'), 'research');
+			const data = lastModalData();
+			await data.onConfirm({ skill: data.skill!, scope: 'project:personal-1' });
+			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(2));
+
+			await userEvent.click(view.getAllByTestId('skill-actions')[0].querySelector('button')!);
+			await waitFor(() =>
+				expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
+			);
+			await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
+			await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s-new'));
+			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(1));
+
+			await pickCreateItem(view, 'skills-create-recommended');
+			const reopened = await screen.findByTestId('recommended-skills-dialog');
+			expect(within(reopened).getByTestId('recommended-skill-research')).toBeInTheDocument();
+			expect(within(reopened).queryByTestId('recommended-skill-added')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('edit', () => {
 		it.each([
-			['instance', true, true, false, false],
-			['project', true, true, true, true],
-			['instance', false, true, true, undefined],
-			['project', true, false, true, undefined],
+			['instance', true, false, false],
+			['instance', true, true, true],
+			['project', true, true, true],
+			['project', false, true, undefined],
 		] as const)(
-			'shows availability in the table and modal behind the Assistant flag (%s, flag %s, Assistant on %s)',
-			async (scope, enabled, assistantOn, availableToAssistant, expected) => {
-				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(enabled);
+			'shows availability in the table and modal while the Assistant is on (%s, Assistant on %s)',
+			async (scope, assistantOn, availableToAssistant, expected) => {
 				mockedStore(useSettingsStore).moduleSettings = {
 					'instance-ai': { enabled: assistantOn },
 				} as never;
@@ -1171,6 +1690,58 @@ describe('SettingsSkillsView', () => {
 			);
 			expect(skillsStore.fetchSkills).toHaveBeenCalled();
 			expect(showMessageMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+		});
+
+		describe('move from the editor', () => {
+			async function openEditor() {
+				skillsStore.skills = [skill()];
+				skillsStore.count = 1;
+				skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+				const { getByText } = renderView();
+				await userEvent.click(getByText('research-search'));
+				await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
+				return lastModalData();
+			}
+
+			it('saves only the scope, and later saves send no move', async () => {
+				skillsStore.saveSkill.mockResolvedValue({
+					id: 's1',
+					versionId: 'v1',
+					version: 1,
+					created: false,
+					skill: detail().skill,
+					skillHash: 'hash-2',
+				});
+				const data = await openEditor();
+
+				await expect(data.onMove!('project:personal-1')).resolves.toEqual({ moved: true });
+				const [, payload] = skillsStore.saveSkill.mock.calls[0];
+				expect(payload).toEqual(
+					expect.objectContaining({ scope: 'project', projectId: 'personal-1' }),
+				);
+				expect(payload).not.toHaveProperty('name');
+				expect(payload).not.toHaveProperty('instructions');
+
+				// The editor now holds the new scope, so its next save does not move the skill again.
+				await data.onConfirm({ skill: detail().skill, scope: 'project:personal-1' });
+				const [, next] = skillsStore.saveSkill.mock.calls[1];
+				expect(next).not.toHaveProperty('scope');
+				expect(next).toEqual(expect.objectContaining({ baseSkillHash: 'hash-2' }));
+			});
+
+			it('gives the reason when the destination already has the name', async () => {
+				skillsStore.saveSkill.mockRejectedValue(
+					new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+				);
+				const data = await openEditor();
+
+				await expect(data.onMove!('project:personal-1')).resolves.toEqual({
+					moved: false,
+					reason:
+						'Personal project already has a skill with this name. Rename one of the skills, then move this skill again.',
+				});
+				expect(showErrorMock).not.toHaveBeenCalled();
+			});
 		});
 
 		it('opens a skill read-only when the user cannot change it', async () => {
@@ -1442,6 +2013,93 @@ describe('SettingsSkillsView', () => {
 		expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1');
 	});
 
+	describe('move from the row menu', () => {
+		async function openMove() {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
+			await waitFor(() =>
+				expect(document.querySelector('[data-test-id="action-move"]')).toBeInTheDocument(),
+			);
+			await userEvent.click(document.querySelector('[data-test-id="action-move"]')!);
+			await waitFor(() => expect(view.getByTestId('skill-move-dialog')).toBeInTheDocument());
+			return view;
+		}
+
+		/** The move picker is the project picker of the workflow move modal. */
+		async function pickPersonalProject(view: Awaited<ReturnType<typeof openMove>>) {
+			const picker = view.getByTestId('project-sharing-select');
+			const items = await getDropdownItems(picker);
+			const item = [...items].find(
+				(el) => el.querySelector('p')?.textContent?.trim() === 'Personal project',
+			);
+			expect(item).toBeDefined();
+			await clickDropdownItem(item as Element);
+		}
+
+		beforeEach(() => {
+			skillsStore.skills = [skill()];
+			skillsStore.count = 1;
+		});
+
+		it('moves the skill in its move dialog without the editor and keeps its content', async () => {
+			skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+			skillsStore.saveSkill.mockResolvedValue({
+				id: 's1',
+				versionId: 'v1',
+				version: 1,
+				created: false,
+				skill: detail().skill,
+				skillHash: 'hash-1',
+			});
+			const view = await openMove();
+
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+			await pickPersonalProject(view);
+			await userEvent.click(view.getByTestId('skill-move-submit'));
+
+			await waitFor(() => expect(view.queryByTestId('skill-move-dialog')).not.toBeInTheDocument());
+			const [, payload] = skillsStore.saveSkill.mock.calls[0];
+			expect(payload).toEqual(
+				expect.objectContaining({ scope: 'project', projectId: 'personal-1' }),
+			);
+			expect(payload).not.toHaveProperty('instructions');
+			expect(showMessageMock).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Skill moved', type: 'success' }),
+			);
+		});
+
+		it('keeps the dialog open when the move fails', async () => {
+			skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+			skillsStore.saveSkill.mockRejectedValue(new Error('conflict'));
+			const view = await openMove();
+
+			await pickPersonalProject(view);
+			await userEvent.click(view.getByTestId('skill-move-submit'));
+
+			await waitFor(() => expect(showErrorMock).toHaveBeenCalled());
+			expect(view.getByTestId('skill-move-dialog')).toBeInTheDocument();
+		});
+
+		it('says why and blocks the destination when it already has a skill with the name', async () => {
+			skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+			skillsStore.saveSkill.mockRejectedValue(
+				new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+			);
+			const view = await openMove();
+
+			await pickPersonalProject(view);
+			await userEvent.click(view.getByTestId('skill-move-submit'));
+
+			// The dialog has no name field, so the reason shows in the dialog itself.
+			expect(await view.findByTestId('skill-move-blocked')).toHaveTextContent(
+				'Personal project already has a skill with this name.',
+			);
+			expect(view.getByTestId('skill-move-submit')).toBeDisabled();
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('download', () => {
 		async function clickDownload() {
 			const { getByTestId } = renderView();
@@ -1538,6 +2196,11 @@ describe('SettingsSkillsView', () => {
 	});
 
 	describe('Skill Sync', () => {
+		beforeEach(() => {
+			const read = vi.spyOn(skillsApi, 'getCatalogSkillFile').mockResolvedValue('# Instructions');
+			return () => read.mockRestore();
+		});
+
 		/** Stands in for the connect dialog, which has its own tests. */
 		const connected = {
 			response: {
@@ -1553,25 +2216,205 @@ describe('SettingsSkillsView', () => {
 		};
 		const ConnectDialogStub = {
 			name: 'SkillSourceConnectDialog',
-			props: ['open', 'scopeOptions'],
+			props: ['open', 'scopeOptions', 'telemetryContext'],
 			emits: ['update:open', 'connected', 'openSource'],
 			setup: () => ({ connected }),
 			template: `
-				<div v-if="open" data-test-id="connect-dialog-stub" />
+				<div v-if="open" data-test-id="connect-dialog-stub">{{ JSON.stringify(telemetryContext) }}</div>
 				<button data-test-id="connect-dialog-open-source" @click="$emit('openSource', 'src-1')" />
 				<button data-test-id="connect-dialog-done" @click="$emit('connected', connected)" />
 			`,
 		};
 
-		function enableSkillSync() {
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => String(flag) === SKILL_SYNC_FLAG,
+		function enableSkillSync({ switchOn = true, managedByEnv = false } = {}) {
+			mockedStore(useSettingsStore).moduleSettings = {
+				skills: { skillSyncEnabled: switchOn, skillSyncManagedByEnv: managedByEnv },
+			};
+		}
+
+		async function openSkillSyncSettings(view: ReturnType<typeof renderView>) {
+			await userEvent.click(view.getByTestId('skill-sync-settings-button'));
+			return await view.findByTestId('skill-sync-settings');
+		}
+
+		function allowSkillSyncManage(allowed = true) {
+			mockedStore(useRBACStore).hasScope.mockImplementation(
+				(scope) => allowed && scope === 'skill:manage',
 			);
 		}
 
 		function renderWithDialogStub() {
 			return renderView({ global: { stubs: { SkillSourceConnectDialog: ConnectDialogStub } } });
 		}
+
+		it('opens the detail page before the GitHub import dialog', async () => {
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			enableSkillSync();
+			mockedStore(useProjectsStore).myProjects = [];
+			routeQuery.skillsFrom = 'assistant_menu';
+			routeQuery.create = 'true';
+			const view = renderWithDialogStub();
+			await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
+			expect(skillsStore.fetchSources).not.toHaveBeenCalledWith({ includeCatalogSkills: true });
+			trackMock.mockClear();
+			const sources = Promise.withResolvers<SkillSourceListItem[]>();
+			skillsStore.fetchSources.mockReturnValueOnce(sources.promise);
+			await userEvent.click(view.getByRole('tab', { name: 'Discover' }));
+			await view.findByTestId('skill-catalog');
+			expect(routeQuery.create).toBeUndefined();
+			expect(skillsStore.fetchSources).toHaveBeenCalledWith({ includeCatalogSkills: true });
+			await userEvent.click(view.getAllByTestId('skill-catalog-details')[0]);
+			expect(await view.findByTestId('skill-catalog-detail')).toBeVisible();
+			expect(routeQuery).toEqual({
+				view: 'discover',
+				catalogSkill: expect.any(String),
+			});
+			expect(skillsApi.getCatalogSkillFile).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ path: 'SKILL.md' }),
+				'personal-1',
+			);
+			expect(view.queryByTestId('connect-dialog-stub')).not.toBeInTheDocument();
+			expect(
+				trackMock.mock.calls.filter(
+					([event]) => event === TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL,
+				),
+			).toHaveLength(0);
+			expect(view.queryByRole('button', { name: 'Add skill' })).not.toBeInTheDocument();
+			sources.resolve([]);
+			await userEvent.click(await view.findByRole('button', { name: 'Add skill' }));
+			const started = trackMock.mock.calls.filter(
+				([event]) => event === TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL,
+			);
+			expect(started).toHaveLength(1);
+			expect(started[0][1]).toMatchObject({
+				navigation_source: 'assistant_menu',
+				add_entry_point: 'discover_detail',
+				catalog_skill_id: expect.any(String),
+			});
+			expect(view.getByTestId('connect-dialog-stub')).toHaveTextContent(started[0][1].flow_id);
+			expect(trackMock).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL,
+				expect.objectContaining({ flow_id: started[0][1].flow_id }),
+			);
+		});
+
+		it.each([
+			{ read: true, create: false },
+			{ read: false, create: true },
+			{ read: true, create: true },
+		])(
+			'requires read and create in the same destination for deep links (%o)',
+			async ({ read, create }) => {
+				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+				enableSkillSync();
+				mockedStore(useProjectsStore).personalProject = null;
+				mockedStore(useProjectsStore).myProjects = [
+					{ id: 'read-project', type: 'team', scopes: read ? ['projectSkill:read'] : [] },
+					{ id: 'create-project', type: 'team', scopes: create ? ['projectSkill:create'] : [] },
+				] as ProjectListItem[];
+				routeQuery.catalogSkill = SKILL_CATALOG[0].id;
+				const view = renderView();
+				await view.findByRole('heading', { name: 'Skills' });
+				expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
+				expect(view.queryByTestId('skill-catalog')).not.toBeInTheDocument();
+				expect(skillsApi.getCatalogSkillFile).not.toHaveBeenCalled();
+			},
+		);
+
+		it('opens Discover from the agent picker link on an instance with skills', async () => {
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			enableSkillSync();
+			skillsStore.count = 1;
+			routeQuery.view = 'discover';
+			routeQuery.skillsFrom = 'agent_picker_discover';
+			const view = renderWithDialogStub();
+			expect(await view.findByRole('tab', { name: 'Discover' })).toHaveAttribute(
+				'aria-selected',
+				'true',
+			);
+			expect(routeQuery).toEqual({ view: 'discover' });
+			expect(skillsStore.fetchAgents).not.toHaveBeenCalled();
+			expect(skillsStore.fetchCreators).not.toHaveBeenCalled();
+			routeQuery.view = 'installed';
+			await waitFor(() =>
+				expect(view.getByRole('tab', { name: 'Your skills' })).toHaveAttribute(
+					'aria-selected',
+					'true',
+				),
+			);
+			routeQuery.view = 'discover';
+			await waitFor(() =>
+				expect(view.getByRole('tab', { name: 'Discover' })).toHaveAttribute(
+					'aria-selected',
+					'true',
+				),
+			);
+			expect(skillsStore.fetchAgents).toHaveBeenCalledTimes(1);
+			expect(skillsStore.fetchCreators).toHaveBeenCalledTimes(1);
+		});
+
+		it.each(['control', 'variant', undefined])(
+			'ignores catalog deep links without the Discover treatment (%s)',
+			async (variant) => {
+				enableSkillSync();
+				assignVariant(variant);
+				routeQuery.catalogSkill = SKILL_CATALOG[0].id;
+				routeQuery.view = 'discover';
+				const view = renderWithDialogStub();
+				const hasRecommendations = variant === 'variant';
+				await view.findByTestId(
+					hasRecommendations ? 'skills-recommended-empty-state' : 'skills-empty-state',
+				);
+				expect(view.queryByTestId('skill-catalog')).not.toBeInTheDocument();
+				expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
+				expect(skillsApi.getCatalogSkillFile).not.toHaveBeenCalled();
+				expect(trackMock).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS,
+					hasRecommendations
+						? expect.objectContaining({ count: 0, view: 'installed', variant })
+						: { count: 0 },
+				);
+				await userEvent.click(
+					view.getByTestId(
+						hasRecommendations ? 'skills-empty-create-button' : 'skills-create-menu-button',
+					),
+				);
+				await userEvent.click(await view.findByTestId('skills-create-github'));
+				expect(await view.findByTestId('connect-dialog-stub')).toBeInTheDocument();
+			},
+		);
+
+		it('hides Discover when Skill Sync is disabled', async () => {
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			const view = renderWithDialogStub();
+			await view.findByTestId('skills-recommended-empty-state');
+			expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
+		});
+
+		it('allows Skill Sync settings on a protected instance', async () => {
+			enableSkillSync();
+			allowSkillSyncManage();
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
+			const view = renderWithDialogStub();
+			await new Promise(process.nextTick);
+
+			const settings = await openSkillSyncSettings(view);
+			expect(within(settings).getByTestId('skill-sync-enable-toggle')).toBeEnabled();
+		});
+
+		it('shows only the settings button above the recommended-skills empty state', async () => {
+			enableSkillSync({ switchOn: false });
+			allowSkillSyncManage();
+			assignVariant('variant');
+			const view = renderWithDialogStub();
+
+			await view.findByTestId('skills-recommended-empty-state');
+			expect(view.queryByTestId('skills-search')).not.toBeInTheDocument();
+			expect(view.queryByTestId('skills-create-menu-button')).not.toBeInTheDocument();
+			const settings = await openSkillSyncSettings(view);
+			expect(within(settings).getByTestId('skill-sync-enable-toggle')).toBeEnabled();
+		});
 
 		it('offers "Connect to GitHub" first in the "Create skills" menu when the flag is on', async () => {
 			enableSkillSync();
@@ -1584,10 +2427,123 @@ describe('SettingsSkillsView', () => {
 				'Connect to GitHub',
 				'Upload folder',
 				'Upload SKILL.md',
+				'Upload ZIP',
 				'Create manually',
 			]);
 			await userEvent.click(await view.findByTestId('skills-create-github'));
 			expect(await view.findByTestId('connect-dialog-stub')).toBeInTheDocument();
+		});
+
+		describe('switch', () => {
+			it('shows the switch to an admin', async () => {
+				enableSkillSync();
+				allowSkillSyncManage();
+				const view = renderWithDialogStub();
+				await new Promise(process.nextTick);
+
+				expect(view.getByTestId('skill-sync-settings-button')).toHaveAttribute(
+					'aria-label',
+					'Skill settings',
+				);
+				expect(view.queryByTestId('skill-sync-settings')).not.toBeInTheDocument();
+
+				const settings = await openSkillSyncSettings(view);
+
+				expect(settings).toHaveTextContent('Skill Sync');
+				expect(view.getByTestId('skill-sync-enable-toggle')).not.toBeDisabled();
+			});
+
+			it('hides the switch from a user without the manage scope', async () => {
+				enableSkillSync();
+				allowSkillSyncManage(false);
+				const view = renderWithDialogStub();
+				await new Promise(process.nextTick);
+
+				expect(view.queryByTestId('skill-sync-settings-button')).not.toBeInTheDocument();
+			});
+
+			it('hides "Connect to GitHub" and the sources while the switch is off', async () => {
+				enableSkillSync({ switchOn: false });
+				allowSkillSyncManage();
+				const view = renderWithDialogStub();
+				await new Promise(process.nextTick);
+
+				await userEvent.click(view.getByTestId('skills-create-menu-button'));
+
+				await view.findByTestId('skills-create-manual');
+				expect(view.queryByTestId('skills-create-github')).not.toBeInTheDocument();
+				expect(skillsStore.fetchSources).not.toHaveBeenCalled();
+				expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+					expect.not.objectContaining({ groupBy: 'source' }),
+				);
+			});
+
+			it('saves the switch', async () => {
+				enableSkillSync();
+				allowSkillSyncManage();
+				const view = renderWithDialogStub();
+				await new Promise(process.nextTick);
+
+				await openSkillSyncSettings(view);
+				await userEvent.click(view.getByTestId('skill-sync-enable-toggle'));
+
+				expect(skillsStore.setSkillSyncEnabled).toHaveBeenCalledWith(false);
+			});
+
+			it('shows an error when the save fails', async () => {
+				enableSkillSync();
+				allowSkillSyncManage();
+				const error = new Error('nope');
+				skillsStore.setSkillSyncEnabled.mockRejectedValue(error);
+				const view = renderWithDialogStub();
+				await new Promise(process.nextTick);
+
+				await openSkillSyncSettings(view);
+				await userEvent.click(view.getByTestId('skill-sync-enable-toggle'));
+
+				await waitFor(() =>
+					expect(showErrorMock).toHaveBeenCalledWith(
+						error,
+						'Could not save the Skill Sync setting',
+					),
+				);
+				expect(view.getByTestId('skill-sync-enable-toggle')).not.toBeDisabled();
+			});
+
+			it('falls back to the plain list when another admin turned Skill Sync off', async () => {
+				enableSkillSync();
+				const settingsStore = mockedStore(useSettingsStore);
+				settingsStore.getModuleSettings.mockImplementation(async () => {
+					settingsStore.moduleSettings = {
+						skills: { skillSyncEnabled: false, skillSyncManagedByEnv: false },
+					};
+				});
+				skillsStore.fetchSkills.mockImplementation(async (query) => {
+					if (query?.groupBy === 'source') throw new Error('Not found');
+					return { data: [], count: 0, page: 1, pageCount: 1 };
+				});
+				skillsStore.fetchSources.mockRejectedValue(new Error('Not found'));
+				renderWithDialogStub();
+
+				await waitFor(() =>
+					expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
+						expect.not.objectContaining({ groupBy: 'source' }),
+					),
+				);
+				expect(showErrorMock).not.toHaveBeenCalled();
+			});
+
+			it('locks the switch while env manages it', async () => {
+				enableSkillSync({ managedByEnv: true });
+				allowSkillSyncManage();
+				const view = renderWithDialogStub();
+				await new Promise(process.nextTick);
+
+				await openSkillSyncSettings(view);
+
+				expect(view.getByTestId('skill-sync-enable-toggle')).toBeDisabled();
+				expect(view.getByText('Managed via environment variables')).toBeInTheDocument();
+			});
 		});
 
 		it('reloads the list and names the imported and failed skills', async () => {
@@ -1669,6 +2625,119 @@ describe('SettingsSkillsView', () => {
 				return view;
 			}
 
+			it('retries saved scopes and offers only destinations where the skill can still be added', async () => {
+				enableSkillSync();
+				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+				setPermissions({
+					instance: true,
+					projects: [
+						{
+							id: 'team',
+							name: 'Support',
+							type: 'team',
+							scopes: ['projectSkill:read', 'projectSkill:create'],
+						},
+					],
+				});
+				mockedStore(useSettingsStore).getModuleSettings.mockResolvedValue(undefined);
+				const entry = SKILL_CATALOG[0];
+				routeQuery.catalogSkill = entry.id;
+				const installed = {
+					...source,
+					projectId: 'personal-1',
+					projectType: 'personal' as const,
+					catalogSkills: [{ id: 'saved', catalogSkillId: entry.id }],
+				};
+				skillsStore.fetchSources
+					.mockRejectedValueOnce(new Error('offline'))
+					.mockImplementation(async () => {
+						skillsStore.sources = [installed];
+						return [installed];
+					});
+				const view = renderView();
+				await view.findByText('Couldn’t check where skills have been added');
+				expect(view.queryByTestId('skill-catalog-add')).not.toBeInTheDocument();
+				await userEvent.click(view.getByRole('button', { name: 'Retry' }));
+				expect(await view.findByText('Added to Personal project')).toBeVisible();
+				expect(view.queryByRole('button', { name: 'Add skill' })).not.toBeInTheDocument();
+				await userEvent.click(view.getByRole('button', { name: 'View Skill' }));
+				expect(await view.findByRole('menuitem', { name: 'Personal project' })).toBeVisible();
+				await userEvent.click(view.getByRole('menuitem', { name: 'Add to…' }));
+				await userEvent.click(await view.findByTestId('skill-source-scope-select'));
+				expect(view.getAllByRole('option')).toHaveLength(2);
+				expect(view.getByRole('option', { name: 'Global' })).toBeVisible();
+				expect(view.getByRole('option', { name: 'Support' })).toBeVisible();
+			});
+
+			it.each([null, 'personal-1'])(
+				'omits Add when the installation in %s covers all eligible destinations',
+				async (projectId) => {
+					enableSkillSync();
+					assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+					routeQuery.catalogSkill = SKILL_CATALOG[0].id;
+					const installed = {
+						...source,
+						projectId,
+						catalogSkills: [{ id: 'saved', catalogSkillId: SKILL_CATALOG[0].id }],
+					};
+					skillsStore.sources = [installed];
+					skillsStore.fetchSources.mockResolvedValue([installed]);
+					const view = renderView();
+					expect(await view.findByRole('button', { name: 'View Skill' })).toBeVisible();
+					expect(view.queryByTestId('skill-catalog-add')).not.toBeInTheDocument();
+				},
+			);
+
+			it('opens the connected repository review for a skill from Discover', async () => {
+				enableSkillSync();
+				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+				const entry = SKILL_CATALOG[0];
+				routeQuery.catalogSkill = entry.id;
+				const existing = { ...source, label: entry.repository };
+				skillsStore.sources = [existing];
+				skillsStore.fetchSources.mockResolvedValue([existing]);
+				const pending: SkillNewUpdate = {
+					key: entry.location,
+					location: entry.location,
+					name: entry.name,
+					description: null,
+					nameTaken: false,
+					skipped: false,
+					skippedFiles: [],
+					previewFiles: [],
+					previewTruncated: false,
+					webUrl: entry.url,
+					check: { verdict: 'pass', findings: [] },
+					error: null,
+					revision: entry.reviewedRevision,
+					contentHash: 'hash',
+				};
+				skillsStore.discoverSource.mockResolvedValue({
+					source: existing,
+					duplicate: { kind: 'blocked', where: 'global', sourceId: existing.id },
+					skills: [pending],
+					truncated: false,
+				});
+				skillsStore.fetchSourceUpdates.mockResolvedValue({
+					updates: [],
+					newSkills: [pending],
+					commit: null,
+				});
+				const view = renderView();
+				await userEvent.click(await view.findByRole('button', { name: 'Add skill' }));
+				await userEvent.click(await view.findByRole('button', { name: 'Review skill' }));
+				expect(await view.findByText(/already connected in Global.*add this skill/)).toBeVisible();
+				await userEvent.click(view.getByRole('button', { name: 'Review skills' }));
+
+				expect(skillsStore.fetchSourceUpdates).toHaveBeenCalledWith(existing.id);
+				const checkbox = await view.findByRole('checkbox', { name: entry.name });
+				expect(checkbox).not.toBeChecked();
+				await userEvent.click(checkbox);
+				expect(view.getByRole('button', { name: 'Import 1 skill to Global' })).toBeEnabled();
+				expect(view.queryByRole('button', { name: 'Review skills' })).not.toBeInTheDocument();
+				expect(skillsStore.connectSource).not.toHaveBeenCalled();
+			});
+
 			async function clickCheck(view: Awaited<ReturnType<typeof renderWithSource>>) {
 				skillsStore.fetchSkills.mockClear();
 				skillsStore.fetchSources.mockClear();
@@ -1678,6 +2747,38 @@ describe('SettingsSkillsView', () => {
 				);
 				await userEvent.click(document.querySelector('[data-test-id="action-checkNow"]')!);
 			}
+
+			it.each([
+				['skill-group-review-new', 'review-new', 'review-updates'],
+				['skill-group-review-updates', 'review-updates', 'review-new'],
+			])('opens only its own dialog from %s', async (badge, opened, closed) => {
+				enableSkillSync();
+				const pending = { ...source, newSkillsAvailable: 2, updatesAvailable: 3 };
+				skillsStore.fetchSources.mockImplementation(async () => {
+					skillsStore.sources = [pending];
+					return [pending];
+				});
+				skillsStore.skills = [skill({ source: 'github', canEdit: false, sourceId: 'src-1' })];
+				skillsStore.count = 1;
+				const view = renderView({
+					global: {
+						stubs: {
+							SkillSourceUpdatesDialog: {
+								name: 'SkillSourceUpdatesDialog',
+								props: ['source', 'mode'],
+								template:
+									'<div :data-test-id="`review-${mode ?? \'updates\'}`">{{ source.id }}</div>',
+							},
+						},
+					},
+				});
+				await waitFor(() => expect(view.getByTestId('skill-group-title')).toBeInTheDocument());
+
+				await userEvent.click(view.getByTestId(badge));
+
+				expect(view.getByTestId(opened)).toHaveTextContent('src-1');
+				expect(view.queryByTestId(closed)).toBeNull();
+			});
 
 			it('asks for the list grouped by source and heads the skills with their source', async () => {
 				const view = await renderWithSource();
@@ -1795,7 +2896,7 @@ describe('SettingsSkillsView', () => {
 				skillsStore.fetchSkills.mockClear();
 				skillsStore.fetchSources.mockClear();
 				skillsStore.fetchCreators.mockClear();
-				await userEvent.click(within(dialog).getByRole('button', { name: 'Delete source' }));
+				await userEvent.click(within(dialog).getByRole('button', { name: 'Delete skills' }));
 				await waitFor(() => expect(skillsStore.deleteSource).toHaveBeenCalledWith('src-1'));
 				await waitFor(() => expect(skillsStore.fetchSkills).toHaveBeenCalled());
 				expect(skillsStore.fetchSources).toHaveBeenCalled();
@@ -1803,10 +2904,97 @@ describe('SettingsSkillsView', () => {
 				await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 			});
 
+			it.each([false, true])(
+				'offers optional source removal for the last skill with checked=%s',
+				async (checked) => {
+					const view = await renderWithSource();
+					confirmMock.mockImplementationOnce(async (content: VNode) => {
+						const confirmation = render({ render: () => content });
+						const checkbox = confirmation.getByRole('checkbox', {
+							name: 'Also remove acme/skills. This is its last synced skill.',
+						});
+						expect(checkbox).not.toBeChecked();
+						if (checked) await userEvent.click(checkbox);
+						return 'confirm';
+					});
+
+					await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
+					await userEvent.click(await screen.findByTestId('action-delete'));
+					await waitFor(() => {
+						if (checked)
+							expect(skillsStore.deleteSource).toHaveBeenCalledWith('src-1', { onlySkillId: 's1' });
+						else expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1');
+					});
+					if (checked) expect(skillsStore.deleteSkill).not.toHaveBeenCalled();
+					else expect(skillsStore.deleteSource).not.toHaveBeenCalled();
+				},
+			);
+
+			it('counts the blocking agents when agent use blocks the last-skill source removal', async () => {
+				const view = await renderWithSource();
+				confirmMock.mockImplementationOnce(async (content: VNode) => {
+					const confirmation = render({ render: () => content });
+					await userEvent.click(confirmation.getByRole('checkbox'));
+					return 'confirm';
+				});
+				skillsStore.deleteSource.mockRejectedValue(
+					new ResponseError('Remove the skills from these agents first.', {
+						httpStatusCode: 409,
+						meta: {
+							reason: 'skills_in_use',
+							agents: [
+								{ agentId: 'a1', agentName: 'Research', projectId: 'p1', projectName: 'Marketing' },
+							],
+							hiddenAgents: 1,
+						},
+					}),
+				);
+
+				await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
+				await userEvent.click(await screen.findByTestId('action-delete'));
+
+				await waitFor(() =>
+					expect(showMessageMock).toHaveBeenCalledWith({
+						title: 'Could not delete the skill',
+						message: 'Used by 2 agents. Remove the skill from each agent first.',
+						type: 'error',
+						duration: 0,
+					}),
+				);
+				expect(showErrorMock).not.toHaveBeenCalled();
+			});
+
+			it('omits source removal for a skill that is not from the single-skill source', async () => {
+				const view = await renderWithSource();
+				skillsStore.skills = [skill()];
+				await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
+				await userEvent.click(await screen.findByTestId('action-delete'));
+				await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1'));
+				expect(confirmMock.mock.calls[0][0]).toBe(
+					"This will permanently delete the skill and all its versions. This can't be undone.",
+				);
+				expect(skillsStore.deleteSource).not.toHaveBeenCalled();
+			});
+
+			it.each([{ skillCount: 2 }, { canDelete: false }])(
+				'omits source removal when the source is not eligible: %j',
+				async (overrides) => {
+					const view = await renderWithSource();
+					skillsStore.sources = [{ ...source, ...overrides }];
+					await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
+					await userEvent.click(await screen.findByTestId('action-delete'));
+					await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+					expect(confirmMock.mock.calls[0][0]).toBe(
+						"This will permanently delete the skill and all its versions. This can't be undone.",
+					);
+				},
+			);
+
 			it('opens and focuses the page of a duplicate source', async () => {
 				enableSkillSync();
 				localStorage.setItem('n8n-skills-collapsed-sources:anonymous', JSON.stringify(['src-1']));
 				skillsStore.skills = [skill({ sourceId: 'src-1' })];
+				skillsStore.count = 21;
 				skillsStore.sources = [source];
 				skillsStore.fetchSources.mockResolvedValue([source]);
 				skillsStore.fetchSkills.mockImplementation(async (query) => {
@@ -1825,8 +3013,100 @@ describe('SettingsSkillsView', () => {
 				expect(
 					JSON.parse(localStorage.getItem('n8n-skills-collapsed-sources:anonymous') ?? '[]'),
 				).toEqual([]);
-				await waitFor(() => expect(view.getByTestId('skill-group-header')).toHaveFocus());
+				const header = view.getByTestId('skill-group-header');
+				await waitFor(() => expect(header).toHaveFocus());
+				expect(header.className).toMatch(/groupFocused/);
 			});
+
+			// CONTEXT-598: Overlapping parent-folder and repository-root imports must identify an
+			// actual connected child source instead of the entered parent/root, and View source
+			// must close the dialog and focus that connected source.
+			it.each(OVERLAPPING_SOURCE_CASES)(
+				'identifies the connected child source and focuses it from View source for an overlapping $kind (CONTEXT-598)',
+				async ({ url, label, path, unconnectedClaim }) => {
+					enableSkillSync();
+					setPermissions({ instance: true });
+					skillsStore.sources = [CHILD_LIFECYCLE_SOURCE, CHILD_CONFIG_SOURCE];
+					skillsStore.fetchSources.mockResolvedValue([CHILD_LIFECYCLE_SOURCE, CHILD_CONFIG_SOURCE]);
+					skillsStore.fetchSourceCredentials.mockResolvedValue([]);
+					skillsStore.skills = [
+						skill({
+							id: 's1',
+							name: 'n8n-workflow-lifecycle-official',
+							sourceId: CHILD_LIFECYCLE_SOURCE.id,
+						}),
+						skill({
+							id: 's2',
+							name: 'n8n-node-configuration-official',
+							sourceId: CHILD_CONFIG_SOURCE.id,
+						}),
+					];
+					skillsStore.count = 2;
+					skillsStore.fetchSkills.mockResolvedValue({
+						data: skillsStore.skills,
+						count: 2,
+						page: 0,
+						pageCount: 1,
+					});
+					skillsStore.discoverSource.mockResolvedValue({
+						source: {
+							type: 'github',
+							label,
+							ref: 'main',
+							path,
+							webUrl: url,
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: CHILD_LIFECYCLE_SOURCE.id,
+							overlap: true,
+							existingSource: {
+								label: CHILD_LIFECYCLE_SOURCE.label,
+								ref: CHILD_LIFECYCLE_SOURCE.ref,
+								path: CHILD_LIFECYCLE_SOURCE.path,
+							},
+						},
+						skills: [],
+						truncated: false,
+					});
+
+					const view = renderView();
+					await waitFor(() => expect(view.getAllByTestId('skill-group-header')).toHaveLength(2));
+
+					await pickCreateItem(view, 'skills-create-github');
+					const repoInput = await screen.findByPlaceholderText(
+						'Paste a link to a public repository',
+					);
+					await userEvent.type(repoInput, url);
+					await userEvent.click(screen.getByTestId('skill-source-next'));
+
+					const message = await screen.findByTestId('skill-source-duplicate');
+					expect(screen.getByTestId('skill-source-next')).toBeDisabled();
+					expect(message).not.toHaveTextContent(unconnectedClaim);
+					expect(message).toHaveTextContent('skills/n8n-workflow-lifecycle-official');
+
+					skillsStore.fetchSkills.mockClear();
+					await userEvent.click(screen.getByTestId('skill-source-view-existing'));
+
+					await waitFor(() =>
+						expect(screen.queryByTestId('skill-source-connect-dialog')).not.toBeInTheDocument(),
+					);
+					await waitFor(() =>
+						expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+							expect.objectContaining({ focusSourceId: CHILD_LIFECYCLE_SOURCE.id }),
+						),
+					);
+					const targetHeader = document.getElementById(`skill-source-${CHILD_LIFECYCLE_SOURCE.id}`);
+					const siblingHeader = document.getElementById(`skill-source-${CHILD_CONFIG_SOURCE.id}`);
+					await waitFor(() => expect(targetHeader).toHaveFocus());
+					expect(targetHeader?.className).toMatch(/groupFocused/);
+					expect(siblingHeader?.className).not.toMatch(/groupFocused/);
+
+					targetHeader?.blur();
+					await waitFor(() => expect(targetHeader?.className).not.toMatch(/groupFocused/));
+				},
+			);
 
 			it('opens the page of the source named by ?sourceId', async () => {
 				const sourceId = '01a1c9d1-fddc-739b-843c-6b8061befdbb';
@@ -1909,6 +3189,34 @@ describe('SettingsSkillsView', () => {
 					JSON.parse(localStorage.getItem('n8n-skills-collapsed-sources:anonymous') ?? '[]'),
 				).toEqual(['src-1']);
 				localStorage.removeItem('n8n-skills-collapsed-sources:anonymous');
+			});
+
+			it('keeps the current page when folding and unfolding a source on a later page', async () => {
+				mockedStore(useUsersStore).currentUserId = 'alice';
+				localStorage.setItem(
+					'n8n-skills-pagination:alice',
+					JSON.stringify({ page: 2, itemsPerPage: 10 }),
+				);
+				skillsStore.fetchSkills.mockImplementation(async () => {
+					skillsStore.page = 2;
+					skillsStore.pageCount = 3;
+					skillsStore.count = 23;
+					return { data: skillsStore.skills, count: 23, page: 2, pageCount: 3 };
+				});
+				const view = await renderWithSource();
+				for (const expanded of ['false', 'true']) {
+					skillsStore.fetchSkills.mockClear();
+					await userEvent.click(view.getByTestId('skill-group-toggle'));
+					await waitFor(() =>
+						expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+							expect.objectContaining({ page: 2 }),
+						),
+					);
+					expect(skillsStore.fetchSkills).not.toHaveBeenCalledWith(
+						expect.objectContaining({ focusSourceId: expect.anything() }),
+					);
+					expect(view.getByTestId('skill-group-toggle')).toHaveAttribute('aria-expanded', expanded);
+				}
 			});
 
 			it('forgets the folds of sources that are gone', async () => {
@@ -2037,7 +3345,7 @@ describe('SettingsSkillsView', () => {
 			it.each([
 				{
 					reason: 'credential_missing',
-					text: 'The credential of this source no longer exists, or this scope can no longer use it.',
+					text: 'The credential of this source no longer exists, or this location can no longer use it.',
 				},
 			])('shows the text of $reason when the check fails', async ({ reason, text }) => {
 				skillsStore.checkSource.mockRejectedValue(
@@ -2141,13 +3449,13 @@ describe('SettingsSkillsView', () => {
 				await waitFor(() => expect(skillsStore.fetchSkills).toHaveBeenCalled());
 
 				expect(confirmMock).toHaveBeenCalledWith(
-					expect.stringContaining('You cannot undo this.'),
+					expect.objectContaining({ type: 'div' }),
 					'Stop syncing research-search?',
 					expect.anything(),
 				);
 				expect(skillsStore.stopSyncingSkill).toHaveBeenCalledWith('s1');
 				expect(showMessageMock).toHaveBeenCalledWith({
-					title: 'research-search stopped syncing. You can edit it now.',
+					title: 'research-search stopped syncing',
 					type: 'success',
 				});
 			});
@@ -2156,8 +3464,34 @@ describe('SettingsSkillsView', () => {
 				await openSynced();
 
 				expect(lastModalData().scopeLockedReason).toBe(
-					'Set by the source acme/skills. To move all its skills, select Change scope in the source menu. To move only this skill, stop syncing it first.',
+					'Set by the source acme/skills. To move all its skills, select Move in the source menu. To move only this skill, stop syncing it first.',
 				);
+			});
+
+			it('saves only the availability of a synced skill and reloads the list', async () => {
+				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+				skillsStore.saveSkill.mockResolvedValue({
+					id: 's1',
+					versionId: 'v1',
+					version: 3,
+					created: false,
+					skill: detail().skill,
+					skillHash: 'hash-1',
+				});
+				await openSynced({ availableToMCP: false });
+
+				expect(lastModalData().availableToMCP).toBe(false);
+				await lastModalData().onConfirm({
+					id: 's1',
+					skill: detail().skill,
+					availableToMCP: true,
+				});
+
+				expect(skillsStore.saveSkill).toHaveBeenCalledWith('s1', {
+					baseSkillHash: 'hash-1',
+					availableToMCP: true,
+				});
+				expect(skillsStore.fetchSkills).toHaveBeenCalled();
 			});
 
 			it('offers Stop syncing only when the user may stop syncing the skill', async () => {
@@ -2166,20 +3500,30 @@ describe('SettingsSkillsView', () => {
 				expect(lastModalData().onStopSyncing).toBeUndefined();
 			});
 
-			it('asks first and says the action cannot be undone', async () => {
+			it('uses short paragraphs that explain local editing and stopped updates', async () => {
 				await openSynced();
 				confirmMock.mockResolvedValue('cancel');
 
 				await lastModalData().onStopSyncing?.('s1');
 
 				expect(confirmMock).toHaveBeenCalledWith(
-					'The skill stays in Global with all 3 versions. Agents keep using it. You can edit it in n8n after this, and move it to another scope on its own. It no longer gets updates from GitHub. You cannot undo this.',
+					expect.objectContaining({ type: 'div' }),
 					'Stop syncing research-search?',
 					expect.objectContaining({
 						confirmButtonText: 'Stop syncing',
 						cancelButtonText: 'Cancel',
 					}),
 				);
+				const confirmation = render({ render: () => confirmMock.mock.calls[0][0] });
+				expect(confirmation.container.querySelectorAll('p')).toHaveLength(3);
+				expect(confirmation.container).toHaveTextContent(
+					'The skill stays in Global with its version history.',
+				);
+				expect(confirmation.container).toHaveTextContent(
+					'Agents can still use the skill. Users with edit access can edit it in n8n.',
+				);
+				expect(confirmation.container).toHaveTextContent('GitHub updates stop.');
+				expect(confirmation.container).not.toHaveTextContent('cannot undo');
 				expect(skillsStore.stopSyncingSkill).not.toHaveBeenCalled();
 				expect(uiStore.closeModal).not.toHaveBeenCalled();
 				expect(skillsStore.fetchSkills).not.toHaveBeenCalled();
@@ -2194,7 +3538,7 @@ describe('SettingsSkillsView', () => {
 				expect(skillsStore.stopSyncingSkill).toHaveBeenCalledWith('s1');
 				expect(uiStore.closeModal).toHaveBeenCalled();
 				expect(showMessageMock).toHaveBeenCalledWith({
-					title: 'research-search stopped syncing. You can edit it now.',
+					title: 'research-search stopped syncing',
 					type: 'success',
 				});
 				expect(skillsStore.fetchSkills).toHaveBeenCalled();

@@ -9,7 +9,7 @@ import {
 	ModulesConfig,
 } from '@n8n/backend-common';
 import { installGlobalProxyAgent } from '@n8n/backend-network';
-import { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
+import { NodeTypesProxy, PostHogClient, ExecutionDataJsonStore } from '@n8n/backend-services';
 import { AzureBlobConfig, AzureByteStore, ObjectStoreConfig, S3ByteStore } from '@n8n/blob-storage';
 import { GlobalConfig } from '@n8n/config';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -17,6 +17,7 @@ import { DbConnection, DeploymentKeyRepository } from '@n8n/db';
 import { SystemTaskMetadata } from '@n8n/decorators';
 import type { SystemTaskClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	BinaryDataBlobManager,
@@ -42,7 +43,6 @@ import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus'
 import { ActivityEventRelay } from '@/events/relays/activity.event-relay';
 import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
 import { WorkflowFailureNotificationEventRelay } from '@/events/relays/workflow-failure-notification.event-relay';
-import { ExecutionDataJsonStore } from '@/executions/execution-data/execution-data-json-store';
 import { ExpressionObservabilityProvider } from '@/expression-observability/expression-observability.provider';
 import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
@@ -104,6 +104,9 @@ export abstract class BaseCommand<F = never> {
 	/** Whether to init the expression engine. Only commands that evaluate workflow expressions need it. */
 	protected needsExpressionEngine = false;
 
+	/** Whether to load the node and credential types. */
+	protected needsNodeTypes = true;
+
 	/**
 	 * Whether to seed missing `instance.id` / `signing.hmac` deployment-key rows.
 	 * Only server processes hold the encryption key these are derived from.
@@ -127,7 +130,7 @@ export abstract class BaseCommand<F = never> {
 
 		this.nodeTypes = Container.get(NodeTypes);
 
-		await Container.get(LoadNodesAndCredentials).init();
+		if (this.needsNodeTypes) await Container.get(LoadNodesAndCredentials).init();
 		Container.get(NodeTypesProxy).registerProvider(this.nodeTypes);
 
 		const useRedisForLocking =
@@ -210,6 +213,10 @@ export abstract class BaseCommand<F = never> {
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();
+
+		// On every engine: `Expression.resolveWithoutWorkflow` always uses the
+		// legacy evaluator.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		if (this.needsExpressionEngine) {
 			const {
@@ -414,6 +421,12 @@ export abstract class BaseCommand<F = never> {
 				);
 				process.exit(1);
 			}
+			if (Container.get(ObjectStoreConfig).bucket.name === '') {
+				this.logger.error(
+					'S3 binary data storage requires `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` to be set.',
+				);
+				process.exit(1);
+			}
 		}
 
 		if (isAzureWriteMode) {
@@ -593,9 +606,32 @@ export abstract class BaseCommand<F = never> {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, POLICY_MODULES);
 	}
 
+	/**
+	 * Registers the workflow review rules, so a one-off command that publishes is refused what the
+	 * server refuses. Call after `initLicense()`: the module is license-gated. Call it once per
+	 * process: a second init of the module throws.
+	 */
+	async initWorkflowReviews() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['workflow-reviews']);
+	}
+
 	/** One-off commands that run workflows init only the modules they need. */
 	async initExecutionLedger() {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-ledger']);
+	}
+
+	async initExecutionLimits() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-limits']);
+	}
+
+	/** Registers core and module fold steps, so server startup and replay see the same set. */
+	protected async registerFoldSteps(): Promise<void> {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { WorkflowStatisticsFoldStep } = await import(
+			'@/services/workflow-statistics.fold-step.js'
+		);
+		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+		await this.moduleRegistry.registerFoldSteps?.();
 	}
 
 	/** Starts one code execution backend. An instance never loads both. */

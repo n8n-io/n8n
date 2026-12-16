@@ -1,5 +1,6 @@
 import {
 	activeLifecycleState,
+	observationCursorPosition,
 	prepareObservationLogBatchCursor,
 	type ObservationCursor,
 	type ObservationLogBatch,
@@ -7,7 +8,7 @@ import {
 } from '@n8n/agents';
 import { BaseRepository, TransactionRunner, isUniqueConstraintError } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, type EntityManager } from '@n8n/typeorm';
+import { DataSource, In, type EntityManager } from '@n8n/typeorm';
 
 import { AgentObservationCursorEntity } from '../entities/agent-observation-cursor.entity';
 import { AgentObservationEntity } from '../entities/agent-observation.entity';
@@ -18,6 +19,17 @@ class ObservationCursorInsertConflict extends Error {}
 export class AgentObservationRepository extends BaseRepository<AgentObservationEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(AgentObservationEntity, dataSource.manager, transactionRunner);
+	}
+
+	/** Active observations of the given scopes (threads), oldest first. */
+	async findActiveForScopes(
+		agentId: string,
+		observationScopeIds: string[],
+	): Promise<AgentObservationEntity[]> {
+		return await this.find({
+			where: { agentId, observationScopeId: In(observationScopeIds), status: 'active' },
+			order: { createdAt: 'ASC', id: 'ASC' },
+		});
 	}
 
 	async commitObservationLogBatch(
@@ -49,7 +61,7 @@ export class AgentObservationRepository extends BaseRepository<AgentObservationE
 		if (expected) {
 			const result = await manager.update(
 				AgentObservationCursorEntity,
-				{ agentId, ...expected },
+				{ agentId, ...observationCursorPosition(expected) },
 				cursor,
 			);
 			return result.affected === 1;

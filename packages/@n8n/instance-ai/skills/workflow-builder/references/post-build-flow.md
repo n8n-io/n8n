@@ -109,7 +109,7 @@ setup returns `announced: true`, or the current user input contains
 - Verify what can be simulated before asking the user to finish setup. Missing
   credentials do not block this. A simulated result is not a live connection.
 - After `announced: true`, summarize open items and validation warnings, then
-  end the turn. Do not wait, poll, or open a trigger-test card.
+  end the turn. Do not wait or poll.
 - On a later turn, trust `<workflow-setup-state>` over earlier results. When
   nothing is open and there are no warnings, verify the saved configuration
   again with `workflow_builder_verify_built_workflow`.
@@ -119,8 +119,7 @@ setup returns `announced: true`, or the current user input contains
   output; for failures, use `debug_execution` and fix the same workflow from the
   current saved source, check artifacts from the failed run, then test again.
 
-A setup card that was already open keeps its apply and trigger-test resume
-flow.
+A setup card that was already open keeps its apply resume flow.
 
 ## Mocked verification live-test follow-up
 

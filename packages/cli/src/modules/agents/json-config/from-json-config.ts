@@ -7,6 +7,7 @@ import type {
 	CredentialProvider,
 	FetchFn,
 	McpClient,
+	MemoryClock,
 	ModelConfig,
 	ToolDescriptor,
 	JSONObject,
@@ -37,7 +38,7 @@ import {
 } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	resolveEpisodicMemoryEmbeddingProviderOptions,
@@ -65,7 +66,11 @@ const WEB_SEARCH_PLAN_INSTRUCTION =
 	'Before using web_search, choose the smallest search plan that can answer the user. Default to one broad, high-signal query. After each search, stop if the results already contain enough credible sources to answer. Use a second search only when the first result set is insufficient or the user asked for comparison across independent source categories. Do not fan out variations of the same query, and do not search for confirmation only. Use more than two searches only when the user explicitly asks for deep research, exhaustive coverage, or multiple independent topics.';
 
 export type FallbackWebSearchArgs = z.infer<typeof WEB_SEARCH_INPUT_SCHEMA>;
-export type FallbackWebSearchHandler = (args: FallbackWebSearchArgs) => Promise<unknown>;
+export type FallbackWebSearchHandler = (
+	args: FallbackWebSearchArgs,
+	/** Aborts when the run stops. */
+	options?: { signal?: AbortSignal },
+) => Promise<unknown>;
 
 const WEB_SEARCH_POLICY_INSTRUCTION =
 	'### Web search policy\n' +
@@ -79,7 +84,7 @@ const WEB_SEARCH_POLICY_INSTRUCTION =
 const PREVIEW_SELF_MODIFICATION_POLICY =
 	'### Preview chat policy\n' +
 	'This conversation only runs you. You can change things in n8n, including your own setup, only through your tools. Your setup is your instructions, model, tools, skills, knowledge, channels, integrations, schedules, name and any other part of your configuration. A request that names no other owner, such as "add a tool" or "connect a Slack channel", is about your setup.\n' +
-	'If none of your tools can make a change that the user asks for, say plainly that you cannot make it here, and tell them to ask the n8n Assistant, which edits the agent for them.\n' +
+	'If none of your tools can make a requested change, say plainly that you cannot make it here and suggest asking the n8n Assistant. If asked how to edit your setup, also mention the n8n editor and MCP.\n' +
 	'Never claim that a change was applied unless a tool result confirms it.';
 
 /** `null` drops the tool from the agent; `undefined` falls back to the inert marker tool. */
@@ -104,9 +109,13 @@ export type MemoryFactory = (params: AgentJsonMemoryConfig) => BuiltMemory | Pro
 export type McpClientBuilder = (server: AgentJsonMcpServerConfig) => Promise<McpClient>;
 
 export interface BuildFromJsonOptions {
+	/** Routes a gated tool through the configured approval destination. */
+	wrapApproval?: (tool: BuiltTool, ref: AgentJsonToolConfig) => BuiltTool;
 	/** Executes custom tool handlers inside isolates. */
 	toolExecutor: ToolExecutor;
 	credentialProvider: CredentialProvider;
+	/** The model of the agent. It replaces the model that the config and its credential give. */
+	model?: ModelConfig;
 	/** Resolves workflow/node tool refs into BuiltTool instances. */
 	resolveTool?: ToolResolver;
 	/** Stored skill bodies keyed by skill id. Only refs present in config.skills are attached. */
@@ -133,6 +142,17 @@ export interface BuildFromJsonOptions {
 	 * or credential in the config (eval instrumentation only).
 	 */
 	fallbackWebSearch?: FallbackWebSearchHandler;
+	/**
+	 * Leave out the provider's own tools (native web search and configured
+	 * `providerTools`) and attach the fallback `web_search` tool instead, so
+	 * every call goes through a tool handler.
+	 */
+	disableProviderTools?: boolean;
+	/**
+	 * Dates memory instead of the real clock. Give `memoryFactory` the same
+	 * clock. Set by eval runs that pin the date.
+	 */
+	memoryClock?: MemoryClock;
 	/**
 	 * Attach MCP servers whose credential is still pending instead of skipping
 	 * them. Only safe when MCP traffic cannot reach the real server — set by
@@ -195,6 +215,27 @@ function wrapVectorStoreSearch(
  * there are no source strings to evaluate. Custom tool handlers are dispatched
  * individually per tool-id via the ToolExecutor.
  */
+const USER_TOOL_GROUPS: Record<
+	AgentJsonToolConfig['type'],
+	{ group: string; groupDescription: string; includeDescriptions: true }
+> = {
+	workflow: {
+		group: 'workflows',
+		groupDescription: 'Workflow tools configured for this agent',
+		includeDescriptions: true,
+	},
+	node: {
+		group: 'nodes',
+		groupDescription: 'Node tools configured for this agent',
+		includeDescriptions: true,
+	},
+	custom: {
+		group: 'custom',
+		groupDescription: 'Custom tools configured for this agent',
+		includeDescriptions: true,
+	},
+};
+
 export async function buildFromJson(
 	config: AgentJsonConfig,
 	toolDescriptors: Record<string, ToolDescriptor>,
@@ -203,7 +244,8 @@ export async function buildFromJson(
 	const { Agent, createRuntimeSkillRegistry } = await import('@n8n/agents');
 	const agent = new Agent(config.name);
 
-	const resolvedModelConfig = await resolveModelConfig(config, options.credentialProvider);
+	const resolvedModelConfig =
+		options.model ?? (await resolveModelConfig(config, options.credentialProvider));
 	agent.model(resolvedModelConfig);
 	if (options.modelFetch) {
 		agent.modelFetch(options.modelFetch);
@@ -222,7 +264,7 @@ export async function buildFromJson(
 			if (ref.enabled === false) continue;
 			const built = await resolveToolRef(ref, toolDescriptors, options);
 			if (built) {
-				agent.tool(built);
+				agent.deferredTool(built, USER_TOOL_GROUPS[ref.type]);
 			}
 		}
 	}
@@ -243,7 +285,11 @@ export async function buildFromJson(
 				continue;
 
 			const client = await options.buildMcpClient(server);
-			agent.mcp(client);
+			const serverDescription = server.description?.trim();
+			agent.mcp(client, {
+				deferred: true,
+				...(serverDescription ? { groupDescription: serverDescription } : {}),
+			});
 		}
 	}
 
@@ -259,8 +305,13 @@ export async function buildFromJson(
 			try {
 				const vectorStore = await buildVectorStore(vectorStoreConfig, sanitizer.credentialProvider);
 				const searchTool = vectorStore.asTool({ description: vectorStoreConfig.useWhen }).build();
-				agent.tool(
+				agent.deferredTool(
 					wrapVectorStoreSearch(searchTool, sanitizer.sanitize, options.onVectorStoreSearch),
+					{
+						group: 'vector_stores',
+						groupDescription: 'Vector store search tools',
+						includeDescriptions: true,
+					},
 				);
 			} catch (error) {
 				throw sanitizer.sanitize(error);
@@ -271,7 +322,9 @@ export async function buildFromJson(
 	agent.skills(configuredSkillSource);
 
 	// Provider tools
-	const providerTools = getNativeWebSearchProviderTools(config, { includeDefaultArgs: false });
+	const providerTools = options.disableProviderTools
+		? undefined
+		: getNativeWebSearchProviderTools(config, { includeDefaultArgs: false });
 	if (providerTools) {
 		for (const [name, args] of Object.entries(providerTools)) {
 			const resolved = resolveProviderToolName(name);
@@ -283,9 +336,13 @@ export async function buildFromJson(
 		options.credentialProvider,
 		options.webSearchFetch,
 		options.fallbackWebSearch,
+		options.disableProviderTools,
 	);
 	if (fallbackWebSearchTool) {
-		agent.tool(fallbackWebSearchTool);
+		agent.deferredTool(fallbackWebSearchTool, {
+			group: 'web_search',
+			groupDescription: 'Web search tools',
+		});
 	}
 
 	// Memory
@@ -313,6 +370,8 @@ export async function buildFromJson(
 		agent.promptCaching({ enabled: true });
 	}
 
+	agent.toolDeferral({ mode: 'tool-catalog' });
+
 	return agent;
 }
 
@@ -322,12 +381,15 @@ function getProviderToolPrefix(toolName: string): string | undefined {
 }
 
 function buildInstructions(config: AgentJsonConfig, options: BuildFromJsonOptions): string {
-	const policies = [
+	const name = config.name.trim();
+	return [
+		name ? `Your name is ${JSON.stringify(name)}.` : undefined,
+		config.instructions.trimEnd(),
 		config.config?.webSearch?.enabled === true ? WEB_SEARCH_POLICY_INSTRUCTION : undefined,
 		options.previewChat === true ? PREVIEW_SELF_MODIFICATION_POLICY : undefined,
-	].filter((policy) => policy !== undefined);
-	if (policies.length === 0) return config.instructions;
-	return [config.instructions.trimEnd(), ...policies].join('\n\n');
+	]
+		.filter(Boolean)
+		.join('\n\n');
 }
 
 /**
@@ -362,18 +424,32 @@ function buildFallbackWebSearchTool(
 	credentialProvider: CredentialProvider & Partial<AiGatewaySearchCredentialResolver>,
 	webSearchFetch?: FetchFn,
 	fallbackWebSearch?: FallbackWebSearchHandler,
+	disableProviderTools = false,
 ): BuiltTool | null {
 	const webSearchConfig = config.config?.webSearch;
 
 	if (!webSearchConfig?.enabled) return null;
-	if (isNativeWebSearchRequested(config) && hasNativeWebSearchProvider(config.model)) return null;
+	if (
+		!disableProviderTools &&
+		isNativeWebSearchRequested(config) &&
+		hasNativeWebSearchProvider(config.model)
+	) {
+		return null;
+	}
+	// Provider tools are disabled so that every search goes through a handler the caller owns.
+	// Without that handler, the live search below would run for real, so there is no web search.
+	if (disableProviderTools && !fallbackWebSearch) return null;
 	if (fallbackWebSearch) {
 		return {
 			name: WEB_SEARCH_TOOL_NAME,
 			description: 'Search the web for current information.',
 			systemInstruction: WEB_SEARCH_PLAN_INSTRUCTION,
 			inputSchema: WEB_SEARCH_INPUT_SCHEMA,
-			handler: async (input) => await fallbackWebSearch(WEB_SEARCH_INPUT_SCHEMA.parse(input)),
+			handler: async (input, ctx) =>
+				await fallbackWebSearch(
+					WEB_SEARCH_INPUT_SCHEMA.parse(input),
+					ctx?.abortSignal ? { signal: ctx.abortSignal } : undefined,
+				),
 		};
 	}
 	if (webSearchConfig.provider !== 'brave' && webSearchConfig.provider !== 'searxng') {
@@ -445,10 +521,11 @@ function getConfiguredSkillSource(
 		seen.add(ref.id);
 		const skill = skills[ref.id];
 		if (!skill) throw new Error(`Skill "${ref.id}" not found in stored skill bodies`);
-		const linkedFiles = linkedFilesForSkill(skill);
+		const textFiles = (skill.references ?? []).filter((file) => !file.isBinary);
+		const linkedFiles = linkedFilesForSkill(textFiles);
 		referencesBySkillId.set(
 			ref.id,
-			new Map((skill.references ?? []).map((reference) => [reference.path, reference])),
+			new Map(textFiles.map((reference) => [reference.path, reference])),
 		);
 		configured.push({
 			id: ref.id,
@@ -477,9 +554,11 @@ function getConfiguredSkillSource(
 	};
 }
 
-function linkedFilesForSkill(skill: AgentSkill): RuntimeSkillLinkedFiles {
+function linkedFilesForSkill(
+	files: NonNullable<AgentSkill['references']>,
+): RuntimeSkillLinkedFiles {
 	return {
-		references: (skill.references ?? []).map((reference) => ({
+		references: files.map((reference) => ({
 			path: reference.path,
 			bytes: Buffer.byteLength(reference.content, 'utf8'),
 			sha256: createHash('sha256').update(reference.content).digest('hex'),
@@ -509,6 +588,8 @@ async function resolveToolRef(
 				systemInstruction: descriptor.systemInstruction ?? undefined,
 				inputSchema: descriptor.inputSchema ?? undefined,
 				outputTrust: descriptor.outputTrust === 'untrusted' ? 'untrusted' : undefined,
+				// Lets a test run block custom code even when its name matches a built-in tool.
+				metadata: { customTool: true },
 				handler: async (input, ctx) => {
 					return await options.toolExecutor.executeTool(descriptor.name, input, {
 						resumeData: 'resumeData' in ctx ? ctx.resumeData : undefined,
@@ -525,7 +606,10 @@ async function resolveToolRef(
 			};
 
 			if (ref.requireApproval) {
-				return wrapToolForApproval(builtTool, { requireApproval: true });
+				return (
+					options.wrapApproval?.(builtTool, ref) ??
+					wrapToolForApproval(builtTool, { requireApproval: true })
+				);
 			}
 			return builtTool;
 		}
@@ -545,7 +629,9 @@ async function resolveToolRef(
 			if (resolved === null) return null;
 			const tool = resolved ?? marker;
 			if (ref.requireApproval) {
-				return wrapToolForApproval(tool, { requireApproval: true });
+				return (
+					options.wrapApproval?.(tool, ref) ?? wrapToolForApproval(tool, { requireApproval: true })
+				);
 			}
 			return tool;
 		}
@@ -561,7 +647,9 @@ async function resolveToolRef(
 			if (resolved === null) return null;
 			const tool = resolved ?? marker;
 			if (ref.requireApproval) {
-				return wrapToolForApproval(tool, { requireApproval: true });
+				return (
+					options.wrapApproval?.(tool, ref) ?? wrapToolForApproval(tool, { requireApproval: true })
+				);
 			}
 			return tool;
 		}
@@ -576,10 +664,12 @@ async function applyMemoryFromConfig(
 		credentialProvider,
 		resolveManagedEmbeddingProviderOptions,
 		modelFetch,
+		memoryClock,
 	}: BuildFromJsonOptions,
 ) {
 	const { Memory } = await import('@n8n/agents');
 	const memory = new Memory();
+	if (memoryClock) memory.clock(memoryClock);
 
 	const builtMemory = memoryFactory(memoryConfig);
 	memory.storage(await Promise.resolve(builtMemory));
@@ -641,7 +731,8 @@ async function applyMemoryFromConfig(
 		});
 	}
 
-	memory.titleGeneration({ sync: true });
+	// The run does not wait for the title: the host stores and pushes it through `onThreadTitle`.
+	memory.titleGeneration(true);
 
 	agent.memory(memory);
 }
@@ -682,7 +773,7 @@ async function resolveEpisodicMemoryJsonConfig(
 	};
 }
 
-async function resolveModelConfig(
+export async function resolveModelConfig(
 	config: AgentJsonConfig,
 	credentialProvider: CredentialProvider,
 ): Promise<ModelConfig> {
@@ -692,6 +783,7 @@ async function resolveModelConfig(
 		config.model,
 		config.credential,
 		credentialProvider,
+		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 }
 

@@ -39,7 +39,7 @@ const outputs = (...slots: Array<Array<ReturnType<typeof to>>>) => ({ main: slot
 /** The trigger feeds `first`. */
 const fromTrigger = (
 	first: string,
-	nodes: Array<ReturnType<typeof node>>,
+	nodes: Parameters<typeof v1Workflow>[0],
 	connections: Record<string, ReturnType<typeof outputs>> = {},
 ) => v1Workflow([TRIGGER, ...nodes], { [TRIGGER.name]: mainTo(first), ...connections });
 
@@ -55,6 +55,18 @@ export const engineRefusals: EngineRefusal[] = [
 		}),
 		engineError: 'onError=continueErrorOutput',
 		check: { code: 'CONTINUE_ERROR_OUTPUT' },
+	},
+	{
+		name: 'a node has Retry On Fail on',
+		workflow: fromTrigger('Node', [{ ...noOp('Node'), retryOnFail: true }]),
+		engineError: 'Retry On Fail',
+		check: { code: 'RETRY_ON_FAIL' },
+	},
+	{
+		name: 'a Split In Batches node has Execute Once on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), executeOnce: true }]),
+		engineError: 'Split In Batches node with Execute Once',
+		check: { code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE' },
 	},
 	{
 		name: 'a Merge node uses mode chooseBranch',
@@ -93,20 +105,24 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'SPLIT_IN_BATCHES_BATCH_SIZE' },
 	},
 	{
+		name: 'a Split In Batches node has Always Output Data on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), alwaysOutputData: true }]),
+		engineError: 'Split In Batches node with Always Output Data',
+		check: { code: 'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA' },
+	},
+	{
 		name: 'a Split In Batches node has a batch size below 1',
 		workflow: batchNode({ batchSize: 0 }),
 		engineError: 'must be a whole number of at least 1',
 		check: { code: 'SPLIT_IN_BATCHES_BATCH_SIZE' },
 	},
 	{
-		// The converter checks only connections that leave a node the trigger reaches.
-		// An AI sub-node is not reached, so its connection is dropped, not refused.
 		name: 'a node the trigger reaches has a connection other than main',
 		workflow: v1Workflow([TRIGGER, noOp('Tool'), node('Agent', '@n8n/n8n-nodes-langchain.agent')], {
 			[TRIGGER.name]: mainTo('Tool'),
 			Tool: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
 		}),
-		engineError: 'connection, which is not supported yet',
+		engineError: 'A node reached over a "main" connection cannot also be a sub-node',
 		check: { code: 'NON_MAIN_CONNECTION' },
 	},
 	{
@@ -193,15 +209,6 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'LOOP_EXITS_MID_BODY' },
 	},
 	{
-		name: 'two edges feed the same input of a node',
-		workflow: fromTrigger('A', [noOp('A'), noOp('B'), noOp('C')], {
-			A: outputs([to('B'), to('C')]),
-			B: outputs([to('C')]),
-		}),
-		engineError: 'more than one edge into input slot 0',
-		check: { code: 'INPUT_SLOT_CONVERGENCE' },
-	},
-	{
 		name: 'a Split In Batches node has no return edge',
 		workflow: fromTrigger('Loop', [splitInBatches('Loop'), noOp('Body'), noOp('After')], {
 			Loop: outputs([to('After')], [to('Body')]),
@@ -283,7 +290,6 @@ export const engineRefusals: EngineRefusal[] = [
  * error can pin their check rules. The rules stay until engine v2 supports the
  * setting.
  *
- * - ERROR_WORKFLOW: engine v2 runs the workflow but never starts its error workflow.
  * - REDACTION_POLICY (a warning): the cli redacts a v2 execution when it is read,
  *   but engine v2 is not fully tested with redaction.
  * - END_USER_CREDENTIALS: engine v2 runs the workflow without the credential

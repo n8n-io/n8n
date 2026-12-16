@@ -1,5 +1,4 @@
 import type { Scope } from '@n8n/permissions';
-import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -10,14 +9,16 @@ import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
-	saveInstancePolicy: vi.fn(),
+	fetchInstanceAccess: vi.fn(),
+	setInstanceTypeAccess: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
 }));
 
 vi.mock('../type-availability-policies.api', () => ({
 	fetchInstancePolicy: mocks.fetchInstancePolicy,
-	saveInstancePolicy: mocks.saveInstancePolicy,
+	fetchInstanceAccess: mocks.fetchInstanceAccess,
+	setInstanceTypeAccess: mocks.setInstanceTypeAccess,
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
@@ -29,6 +30,7 @@ const policy = (version: number): InstancePolicy<'node'> => ({
 	rules: [],
 	defaultAction: 'allow',
 	version,
+	warnings: [],
 });
 
 const setup = (scopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) => {
@@ -42,6 +44,12 @@ describe('useInstancePolicy', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.fetchInstancePolicy.mockResolvedValue(policy(1));
+		mocks.fetchInstanceAccess.mockResolvedValue({
+			scopeId: 'scope-1',
+			version: 1,
+			defaultAction: 'allow',
+			types: [],
+		});
 	});
 
 	it('loads both kinds for a user with both policy scopes', async () => {
@@ -72,100 +80,34 @@ describe('useInstancePolicy', () => {
 		expect(mocks.showError).toHaveBeenCalledWith(error, 'Could not load the policy');
 	});
 
-	it('says that the policy changed when it changed after the load', async () => {
+	it('shows an access error, not a policy error, when only the access fails to load', async () => {
 		const instancePolicy = setup(['nodeTypePolicy:manage']);
+		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+
 		await instancePolicy.load();
-		mocks.saveInstancePolicy.mockRejectedValue(
-			new ResponseError('Policy scope has changed', { httpStatusCode: 409 }),
-		);
-		mocks.fetchInstancePolicy.mockResolvedValue(policy(2));
 
-		const result = await instancePolicy.save('node', (current) => current);
-
-		expect(result.status).toBe('changed');
-		expect(mocks.showMessage).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
+		expect(mocks.showError).toHaveBeenCalledTimes(1);
+		expect(mocks.showError).toHaveBeenCalledWith(
+			new Error('offline'),
+			'Could not load the access of the types',
 		);
-		expect(instancePolicy.policies.node?.version).toBe(2);
 	});
 
-	it('says once that the policy changed when several saves were queued', async () => {
-		const instancePolicy = setup(['nodeTypePolicy:manage']);
-		await instancePolicy.load();
-		mocks.saveInstancePolicy.mockRejectedValue(
-			new ResponseError('Policy scope has changed', { httpStatusCode: 409 }),
+	it('shows the policy error and the access error when one kind fails each way', async () => {
+		const instancePolicy = setup();
+		const policyError = new Error('Network');
+		const accessError = new Error('offline');
+		mocks.fetchInstancePolicy.mockImplementation(async (_context: unknown, kind: string) =>
+			kind === 'node' ? await Promise.reject(policyError) : policy(1),
 		);
-		mocks.fetchInstancePolicy.mockResolvedValue(policy(2));
+		mocks.fetchInstanceAccess.mockRejectedValue(accessError);
 
-		await Promise.all([
-			instancePolicy.save('node', (current) => current),
-			instancePolicy.save('node', (current) => current),
-		]);
-
-		expect(mocks.showMessage).toHaveBeenCalledTimes(1);
-		expect(mocks.showError).not.toHaveBeenCalled();
-	});
-
-	it('explains a policy that the page cannot edit, without the server message', async () => {
-		const instancePolicy = setup(['nodeTypePolicy:manage']);
 		await instancePolicy.load();
-		mocks.saveInstancePolicy.mockRejectedValue(
-			new ResponseError('Cannot replace the policy of a scope with 2 attached documents', {
-				httpStatusCode: 409,
-			}),
+
+		expect(mocks.showError).toHaveBeenCalledWith(policyError, 'Could not load the policy');
+		expect(mocks.showError).toHaveBeenCalledWith(
+			accessError,
+			'Could not load the access of the types',
 		);
-
-		const result = await instancePolicy.save('node', (current) => current);
-
-		expect(result.status).toBe('notEditable');
-		expect(mocks.showMessage).toHaveBeenCalledWith(
-			expect.objectContaining({
-				type: 'error',
-				title: 'Could not save the policy',
-				message:
-					'This page cannot change this policy, because it uses several policy documents or a document that other scopes share. Use the API to change it.',
-			}),
-		);
-		expect(mocks.showError).not.toHaveBeenCalled();
-	});
-
-	it('explains a policy that the page cannot edit only once', async () => {
-		const instancePolicy = setup(['nodeTypePolicy:manage']);
-		await instancePolicy.load();
-		mocks.saveInstancePolicy.mockRejectedValue(
-			new ResponseError('Cannot replace the policy', { httpStatusCode: 409 }),
-		);
-
-		await Promise.all([
-			instancePolicy.save('node', (current) => current),
-			instancePolicy.save('node', (current) => current),
-		]);
-		await instancePolicy.save('node', (current) => current);
-
-		expect(mocks.showMessage).toHaveBeenCalledTimes(1);
-		expect(instancePolicy.notEditable.node).toBe(true);
-	});
-
-	it('shows an error when a save fails', async () => {
-		const error = new ResponseError('Invalid rule', { httpStatusCode: 400 });
-		const instancePolicy = setup(['nodeTypePolicy:manage']);
-		await instancePolicy.load();
-		mocks.saveInstancePolicy.mockRejectedValue(error);
-
-		await instancePolicy.save('node', (current) => current);
-
-		expect(mocks.showError).toHaveBeenCalledWith(error, 'Could not save the policy');
-		expect(mocks.showMessage).not.toHaveBeenCalled();
-	});
-
-	it('shows nothing after a successful save', async () => {
-		const instancePolicy = setup(['nodeTypePolicy:manage']);
-		await instancePolicy.load();
-		mocks.saveInstancePolicy.mockResolvedValue({ ...policy(2), warnings: [] });
-
-		await instancePolicy.save('node', (current) => current);
-
-		expect(mocks.showError).not.toHaveBeenCalled();
-		expect(mocks.showMessage).not.toHaveBeenCalled();
 	});
 });

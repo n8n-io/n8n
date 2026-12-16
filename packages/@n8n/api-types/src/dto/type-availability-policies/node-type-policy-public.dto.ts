@@ -1,4 +1,7 @@
+import '../../openapi-extend';
+
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	credentialTypePolicyRuleSchemas,
@@ -18,14 +21,25 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
  * A saved rule worth a second look: `shadowed` when an earlier rule in the same list already
  * covers it, so it never matches. `notLoaded` when it names a package or type this instance
  * has not loaded, so nothing here uses it yet. `NODES_EXCLUDE` and `NODES_INCLUDE` count too.
+ * `blockedByInstance` when a project `allow` rule is denied by the instance policy for every
+ * type it is the first match for, so it changes nothing. The instance policy is not readable
+ * by a project admin, so the warning carries no instance rule id. Only project-scope responses
+ * return it. A policy document write never does, but this schema is shared with it.
  */
 const ruleWarningSchema = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() }),
-	z.object({ kind: z.literal('notLoaded'), ruleId: z.string() }),
+	z
+		.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() })
+		.openapi('PolicyRuleShadowedWarning'),
+	z
+		.object({ kind: z.literal('notLoaded'), ruleId: z.string() })
+		.openapi('PolicyRuleNotLoadedWarning'),
+	z
+		.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() })
+		.openapi('PolicyRuleBlockedByInstanceWarning'),
 ]);
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */
-function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
+function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
 	const rules = z.array(rule);
 
 	const effectivePolicy = z.object({
@@ -34,6 +48,7 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		rules,
 		defaultAction: policyActionSchema,
 		version: z.number().int().nonnegative(),
+		warnings: z.array(ruleWarningSchema),
 	});
 
 	const policyDocument = z.object({
@@ -43,8 +58,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		version: z.number().int().positive(),
 		/** A user id, or the literal `environment` for env-bootstrap writes. */
 		updatedBy: z.string(),
-		createdAt: z.string().datetime(),
-		updatedAt: z.string().datetime(),
+		createdAt: isoDateTime(),
+		updatedAt: isoDateTime(),
 	});
 
 	const attachment = z.object({
@@ -56,7 +71,6 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 
 	return {
 		effective: effectivePolicy.shape,
-		effectiveWriteResult: { ...effectivePolicy.shape, warnings: z.array(ruleWarningSchema) },
 		document: policyDocument.shape,
 		documentWriteResult: { policy: policyDocument, warnings: z.array(ruleWarningSchema) },
 		documentList: { data: z.array(policyDocument), nextCursor: z.string().nullable() },
@@ -68,11 +82,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 const nodeType = publicSchemasFor(nodeTypePolicyRuleSchemas.rule);
 const credentialType = publicSchemasFor(credentialTypePolicyRuleSchemas.rule);
 
-/** `GET` of a scope's composed node type policy. */
+/** `GET` and `PUT` of a scope's composed node type policy, plus rule warnings. */
 export class PolicyEffectivePublicDto extends Z.class(nodeType.effective) {}
-
-/** `PUT` of a scope's composed node type policy: the new state plus rule warnings. */
-export class PolicyEffectiveWriteResultPublicDto extends Z.class(nodeType.effectiveWriteResult) {}
 
 /** One reusable node type policy document. */
 export class PolicyDocumentPublicDto extends Z.class(nodeType.document) {}
@@ -86,10 +97,6 @@ export class PolicyDocumentListPublicDto extends Z.class(nodeType.documentList) 
 export class PolicyAttachmentsPublicDto extends Z.class(nodeType.attachments) {}
 
 export class CredentialTypePolicyEffectivePublicDto extends Z.class(credentialType.effective) {}
-
-export class CredentialTypePolicyEffectiveWriteResultPublicDto extends Z.class(
-	credentialType.effectiveWriteResult,
-) {}
 
 export class CredentialTypePolicyDocumentPublicDto extends Z.class(credentialType.document) {}
 

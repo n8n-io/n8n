@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { mock } from 'vitest-mock-extended';
 
 import type { SsrfBridge } from '../../../ssrf';
+import { startRecordingProxy, type RecordingProxy } from '../../__tests__/fixtures/recording-proxy';
 import { configureGlobalAxiosDefaults } from '../config';
 import { convertN8nRequestToAxios, httpRequest, removeEmptyBody } from '../request';
 import { HttpResponseSizeLimitError } from '../../response-size-limit.error';
@@ -670,6 +671,60 @@ describe('SSRF protection', () => {
 		nock.cleanAll();
 	});
 
+	describe('httpRequest with an absolute url and a malformed baseURL', () => {
+		test.each(['http:///', 'https://'])(
+			'should ignore baseURL %s and validate the absolute url',
+			async (baseURL) => {
+				const ssrfBridge = createSsrfBridge();
+				nock(baseUrl).get('/data').reply(200, 'ok');
+
+				await expect(
+					httpRequest({ url: `${baseUrl}/data`, baseURL, method: 'GET' }, ssrfBridge),
+				).resolves.toEqual('ok');
+				expect(ssrfBridge.validateUrl).toHaveBeenCalledWith(new URL(`${baseUrl}/data`));
+				expect(ssrfBridge.createSecureLookup).toHaveBeenCalled();
+			},
+		);
+	});
+
+	describe('httpRequest with an unresolvable target', () => {
+		test('should reject a target that cannot be resolved before sending the request', async () => {
+			const ssrfBridge = createSsrfBridge();
+
+			await expect(
+				httpRequest({ url: '/check', baseURL: 'http://[', method: 'GET' }, ssrfBridge),
+			).rejects.toThrow('The request target is not a valid URL');
+		});
+
+		test('should reject a relative url without a baseURL before sending the request', async () => {
+			const ssrfBridge = createSsrfBridge();
+
+			await expect(httpRequest({ url: '/check', method: 'GET' }, ssrfBridge)).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+			expect(ssrfBridge.validateUrl).not.toHaveBeenCalled();
+		});
+
+		test.each([
+			['http:///', 'http'],
+			['http://', 'http'],
+			['https://', 'https'],
+		])('should validate the target that baseURL %s resolves to', async (baseURL, scheme) => {
+			const ssrfBridge = createSsrfBridge({
+				validateUrl: vi.fn().mockResolvedValue({ ok: false, error: new Error('Blocked') }),
+			});
+			const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+
+			await expect(
+				httpRequest({ url: '/127.0.0.1:9777/check', baseURL, method: 'GET' }, ssrfBridge),
+			).rejects.toThrow('Blocked');
+			expect(ssrfBridge.validateUrl).toHaveBeenCalledWith(
+				new URL(`${scheme}://127.0.0.1:9777/check`),
+			);
+			expect(scope.isDone()).toBe(false);
+		});
+	});
+
 	describe('convertN8nRequestToAxios with ssrfBridge', () => {
 		test('should inject secureLookup into agent options when no proxy', () => {
 			const lookupFn = vi.fn();
@@ -790,6 +845,49 @@ describe('SSRF protection', () => {
 						allowedDomains: '*.example.com',
 					}),
 				).rejects.toThrow('Domain not allowed');
+			});
+
+			describe('with a proxy', () => {
+				let proxy: RecordingProxy;
+
+				beforeEach(async () => {
+					nock.restore();
+					proxy = await startRecordingProxy();
+				});
+
+				afterEach(async () => {
+					await proxy.close();
+					nock.activate();
+				});
+
+				test('should block a proxy that is not in allowedDomains', async () => {
+					await expect(
+						httpRequest({
+							method: 'GET',
+							url: 'http://example.com/data',
+							headers: { Authorization: 'Bearer token' },
+							proxy: { host: proxy.host, port: proxy.port },
+							allowedDomains: 'example.com',
+						}),
+					).rejects.toThrow('Domain not allowed');
+
+					expect(proxy.received).toHaveLength(0);
+				});
+
+				test.each([['example.com, 127.0.0.1'], [undefined]])(
+					'should use the proxy when allowedDomains is %s',
+					async (allowedDomains) => {
+						const response = await httpRequest({
+							method: 'GET',
+							url: 'http://example.com/data',
+							proxy: { host: proxy.host, port: proxy.port },
+							allowedDomains,
+						});
+
+						expect(response).toEqual('ok');
+						expect(proxy.received).toHaveLength(1);
+					},
+				);
 			});
 		});
 

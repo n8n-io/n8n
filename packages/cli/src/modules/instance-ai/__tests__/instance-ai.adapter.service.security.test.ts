@@ -17,16 +17,7 @@ vi.mock('@n8n/instance-ai', async () => {
 			const safeContent = content.replace(/<\/untrusted_data/gi, '&lt;/untrusted_data');
 			return `<untrusted_data source="${esc(source)}"${safeLabel}>\n${safeContent}\n</untrusted_data>`;
 		},
-		builderTemplatesOptionsFromEnv: () => ({}),
 		RESOURCE_EXPLORATION_UNAVAILABLE: 'Resource exploration is not available.',
-		BuilderTemplatesService: class {
-			async getBundle() {
-				return { files: [], indexTxt: '', version: null };
-			}
-			getVersion() {
-				return null;
-			}
-		},
 	};
 });
 
@@ -81,8 +72,6 @@ import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { NodeTypes } from '@/node-types';
 import { type DataTableRepository, type DataTableService } from '@n8n/backend-module-data-table';
 
-import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
-
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { WorkflowTemplatesService } from '../workflow-templates.service';
@@ -100,6 +89,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 import { userHasScopes } from '@/permissions.ee/check-access';
+import type { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
@@ -151,8 +141,7 @@ const nodeResourceExplorerService = new NodeResourceExplorerService(
 	nodeTypes as unknown as NodeTypes,
 );
 
-const policyEnforcementService = mock<PolicyEnforcementService>();
-policyEnforcementService.enforceWorkflowSave.mockResolvedValue(mock());
+const workflowCreationService = mock<WorkflowCreationService>();
 
 const service = new InstanceAiAdapterService(
 	logger,
@@ -190,7 +179,7 @@ const service = new InstanceAiAdapterService(
 	mock<AiGatewayService>(),
 	mock<WorkflowTemplatesService>(),
 	mock<CollaborationService>(),
-	policyEnforcementService,
+	workflowCreationService,
 );
 
 const person = Object.assign(new Person(), {

@@ -57,6 +57,15 @@ exports[`ArtifactCard > shows the agent identity icon instead of the normal arti
         class="body"
       >
         
+        <span
+          class="n8n-text text-light size-medium regular metadata metadata"
+        >
+          
+          
+          Last updated just now
+          
+          
+        </span>
         
       </div>
       <!--v-if-->

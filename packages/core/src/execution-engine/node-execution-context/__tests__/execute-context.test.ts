@@ -138,6 +138,26 @@ describe('ExecuteContext', () => {
 			expect(executeContext.getInputData(inputIndex, connectionType)).toEqual(expectedData);
 		});
 
+		it('should read input data from a map without a prototype', () => {
+			const inputDataWithoutPrototype = { ...inputData };
+			Object.setPrototypeOf(inputDataWithoutPrototype, null);
+			const context = new ExecuteContext(
+				workflow,
+				node,
+				additionalData,
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputDataWithoutPrototype,
+				executeData,
+				[closeFn],
+				abortSignal,
+			);
+
+			expect(context.getInputData(inputIndex, connectionType)).toEqual(inputData.main[inputIndex]);
+		});
+
 		it('should return an empty array if the input name does not exist', () => {
 			const connectionType = 'nonExistent' as typeof NodeConnectionTypes.Main;
 			expect(executeContext.getInputData(inputIndex, connectionType)).toEqual([]);
@@ -1240,7 +1260,9 @@ describe('ExecuteContext', () => {
 	describe('getApprovalCallbackReference', () => {
 		const instanceSettings = Container.get(InstanceSettings);
 
-		const approvalContext = () =>
+		const waitingEntry = (): IExecuteData => ({ node, data: {}, source: null });
+
+		const approvalContext = (entry = waitingEntry()) =>
 			new ExecuteContext(
 				workflow,
 				node,
@@ -1250,26 +1272,55 @@ describe('ExecuteContext', () => {
 				runIndex,
 				connectionInputData,
 				inputData,
-				executeData,
+				entry,
 				[],
+			);
+
+		const verifies = (reference: string, waitId: string | undefined) =>
+			verifyHitlCallbackReference(
+				parseHitlCallbackReference(reference)!,
+				waitId ?? '',
+				instanceSettings.hmacSignatureSecret,
 			);
 
 		it.each([
 			['approve', 'a'],
 			['decline', 'd'],
 		] as const)(
-			'names the execution and the decision to %s, signed with the instance secret',
+			'names the execution and the decision to %s, signed for this wait with the instance secret',
 			(decision, encoded) => {
-				const parsed = parseHitlCallbackReference(
-					approvalContext().getApprovalCallbackReference(decision),
-				);
+				const entry = waitingEntry();
+				const reference = approvalContext(entry).getApprovalCallbackReference(decision);
 
-				expect(parsed).toMatchObject({ executionId: '123', decision: encoded });
-				expect(verifyHitlCallbackReference(parsed!, instanceSettings.hmacSignatureSecret)).toBe(
-					true,
-				);
+				expect(parseHitlCallbackReference(reference)).toMatchObject({
+					executionId: '123',
+					decision: encoded,
+				});
+				expect(verifies(reference, entry.metadata?.approvalWaitId)).toBe(true);
 			},
 		);
+
+		it('signs both buttons of one wait for the same wait id', () => {
+			const entry = waitingEntry();
+			const context = approvalContext(entry);
+
+			const approve = context.getApprovalCallbackReference('approve');
+			const decline = context.getApprovalCallbackReference('decline');
+
+			expect(verifies(approve, entry.metadata?.approvalWaitId)).toBe(true);
+			expect(verifies(decline, entry.metadata?.approvalWaitId)).toBe(true);
+		});
+
+		it('gives each wait of the same node a different wait id', () => {
+			const first = waitingEntry();
+			const second = waitingEntry();
+
+			const reference = approvalContext(first).getApprovalCallbackReference('approve');
+			approvalContext(second).getApprovalCallbackReference('approve');
+
+			expect(second.metadata?.approvalWaitId).not.toBe(first.metadata?.approvalWaitId);
+			expect(verifies(reference, second.metadata?.approvalWaitId)).toBe(false);
+		});
 
 		it('rejects approval callbacks in the engine process', () => {
 			const previousInstanceType = instanceSettings.instanceType;

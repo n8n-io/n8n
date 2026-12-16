@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { ActivityLogConfig } from './configs/activity-log.config';
 import { AgentsConfig } from './configs/agents.config';
@@ -34,6 +34,7 @@ import { InstanceAiConfig } from './configs/instance-ai.config';
 import { InstanceSettingsLoaderConfig } from './configs/instance-settings-loader.config';
 import { LeasesConfig } from './configs/leases.config';
 import { LicenseConfig } from './configs/license.config';
+import { LocalizationConfig } from './configs/localization.config';
 import { LoggingConfig } from './configs/logging.config';
 import { MemoryGuardConfig } from './configs/memory-guard.config';
 import { McpClientConfig } from './configs/mcp-client.config';
@@ -52,7 +53,6 @@ import { SecurityConfig } from './configs/security.config';
 import { SentryConfig } from './configs/sentry.config';
 import { SsoConfig } from './configs/sso.config';
 import { SsrfProtectionConfig } from './configs/ssrf-protection.config';
-import { TagsConfig } from './configs/tags.config';
 import { TemplatesConfig } from './configs/templates.config';
 import { UserManagementConfig } from './configs/user-management.config';
 import { VersionNotificationsConfig } from './configs/version-notifications.config';
@@ -61,7 +61,7 @@ import { WorkflowHistoryConfig } from './configs/workflow-history.config';
 import { WorkflowsConfig } from './configs/workflows.config';
 import { Config, Env, Nested } from './decorators';
 
-export { Config, Env, Nested } from './decorators';
+export { Config, Env, Nested, readEnvValue } from './decorators';
 export { AiConfig } from './configs/ai.config';
 export { DatabaseConfig, SqliteConfig, statementTimeoutSeconds } from './configs/database.config';
 export { InstanceSettingsConfig } from './configs/instance-settings-config';
@@ -107,6 +107,7 @@ export {
 	type CanvasOnlyPersonalSpaceDeniableScope,
 } from './configs/canvas-only.config';
 export { HttpRequestConfig } from './configs/http-request.config';
+export { LocalizationConfig } from './configs/localization.config';
 export { PersonalizationConfig } from './configs/personalization.config';
 export { NodesConfig } from './configs/nodes.config';
 export { CronLoggingConfig } from './configs/logging.config';
@@ -119,6 +120,7 @@ export { ExpressionEngineConfig } from './configs/expression-engine.config';
 export { TracingSourcesConfig } from './configs/tracing-sources.config';
 export { PasswordConfig } from './configs/password.config';
 export { AgentsConfig } from './configs/agents.config';
+export { isHumanReviewEnabled, setHumanReviewFlagResolver } from './configs/agents-human-review';
 export { CompressionNodeConfig } from './configs/compression.config';
 export { RedisConfig } from './configs/redis.config';
 export { SchedulerConfig } from './configs/scheduler.config';
@@ -245,9 +247,6 @@ export class GlobalConfig {
 	aiBuilder: AiBuilderConfig;
 
 	@Nested
-	tags: TagsConfig;
-
-	@Nested
 	workflowHistory: WorkflowHistoryConfig;
 
 	@Nested
@@ -274,9 +273,8 @@ export class GlobalConfig {
 	@Nested
 	outboundProxy: OutboundProxyConfig;
 
-	/** Default locale for the UI. */
-	@Env('N8N_DEFAULT_LOCALE')
-	defaultLocale: string = 'en';
+	@Nested
+	localization: LocalizationConfig;
 
 	/** Whether to hide the page that shows active workflows and executions count. */
 	@Env('N8N_HIDE_USAGE_PAGE')

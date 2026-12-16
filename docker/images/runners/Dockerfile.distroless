@@ -29,14 +29,14 @@ ARG PNPM_VERSION=12.4.2
 # STAGE 1: JavaScript runner (@n8n/task-runner) artifact from CI
 # ==============================================================================
 FROM ${NODE_IMAGE} AS javascript-runner-builder
-COPY ./dist/task-runner-javascript /app/task-runner-javascript
-
-WORKDIR /app/task-runner-javascript
 
 # Pin pnpm to the repo's packageManager version. `pnpm deploy` drops the
 # packageManager field from the deployed package.json, so nothing else here pins it.
 ARG PNPM_VERSION
 RUN npm i -g "pnpm@${PNPM_VERSION}"
+
+COPY ./dist/task-runner-javascript /app/task-runner-javascript
+WORKDIR /app/task-runner-javascript
 
 # Remove `catalog` and `workspace` references from package.json to allow `pnpm add`
 RUN node -e "const pkg = require('./package.json'); \
@@ -123,12 +123,15 @@ RUN uv sync \
 # Install the python runner package itself into site packages. We can remove the src directory then
 RUN uv pip install . && rm -rf /app/task-runner-python/src
 
+# The runtime copies this interpreter. It does not need a package manager.
+RUN python -m pip uninstall --yes pip
+
 # ==============================================================================
 # STAGE 3: Task Runner Launcher download
 # ==============================================================================
 FROM ${ALPINE_IMAGE} AS launcher-downloader
 ARG TARGETPLATFORM
-ARG LAUNCHER_VERSION=1.6.0
+ARG LAUNCHER_VERSION=1.6.2
 
 RUN set -e; \
     case "$TARGETPLATFORM" in \

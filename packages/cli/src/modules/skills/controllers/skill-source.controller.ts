@@ -1,5 +1,7 @@
 import {
 	AcceptSkillSourceUpdatesDto,
+	CatalogSkillFileQueryDto,
+	ListSkillSourcesQueryDto,
 	ReviewSkillSourceUpdateQueryDto,
 	SkillSourceCommitQueryDto,
 	ConnectSkillSourceDto,
@@ -8,39 +10,61 @@ import {
 	ListSkillSourceCredentialsQueryDto,
 	ListSkillSourceRepositoriesQueryDto,
 	ReplaceSkillSourceCredentialDto,
+	DeleteSkillSourceQueryDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Middleware, Param, Post, Query, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Delete,
+	Get,
+	GlobalScope,
+	Middleware,
+	Param,
+	Post,
+	ProjectScope,
+	Query,
+	RestController,
+} from '@n8n/decorators';
 import type { NextFunction, Response } from 'express';
 
 import { SkillSourceService } from '../services/skill-source.service';
-import { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
+import { SkillSyncGate } from '../services/skill-sync-gate';
 import { SkillSyncService } from '../services/skill-sync.service';
 
 /**
  * Skill Sync: connect, import, check, review updates and stop syncing.
- * The services also check the per-user flag for callers outside this controller.
- * The source's scope decides access after the flag gate answers 404 when disabled.
+ * The services also check the Skill Sync gate for callers outside this controller.
+ * The source's scope decides access after the gate answers 404 when disabled.
  */
 @RestController('/skill-sources')
 export class SkillSourceController {
 	constructor(
 		private readonly skillSourceService: SkillSourceService,
 		private readonly skillSyncService: SkillSyncService,
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 	) {}
 
 	/**
 	 * Runs before the request is validated, so every request answers 404 while skills or the
-	 * Skill Sync flag of the user are off.
+	 * Skill Sync switch are off.
 	 */
 	@Middleware()
-	async requireSkillSyncEnabled(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-		if (!(await this.flagGate.isEnabled(req.user))) {
+	requireSkillSyncEnabled(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+		if (!this.skillSyncGate.isEnabled) {
 			res.status(404).send('Not found');
 			return;
 		}
 		next();
+	}
+
+	@Get('/catalog/file')
+	@GlobalScope('skill:read')
+	async catalogFile(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: CatalogSkillFileQueryDto,
+	) {
+		return await this.skillSourceService.readCatalogFile(req.user, query, null);
 	}
 
 	/** The credentials that can read a private source in the scope, for the credential select. */
@@ -76,8 +100,7 @@ export class SkillSourceController {
 	}
 
 	/**
-	 * Stop syncing one skill: it becomes a normal skill that n8n can edit, and keeps its
-	 * versions. It cannot be undone.
+	 * Stop syncing one skill: it becomes a normal skill that n8n can edit and keeps its versions.
 	 */
 	@Post('/skills/:skillId/stop-syncing')
 	async stopSyncing(req: AuthenticatedRequest, _res: Response, @Param('skillId') skillId: string) {
@@ -87,8 +110,8 @@ export class SkillSourceController {
 
 	/** The sources that the user can see, each with its counts, for its row in the skills table. */
 	@Get('/')
-	async list(req: AuthenticatedRequest) {
-		return await this.skillSourceService.list(req.user);
+	async list(req: AuthenticatedRequest, _res: Response, @Query query: ListSkillSourcesQueryDto) {
+		return await this.skillSourceService.list(req.user, query);
 	}
 
 	// Resource-dependent scope checks run in the service. GlobalScope would exclude project roles.
@@ -114,8 +137,13 @@ export class SkillSourceController {
 
 	/** The source's scope decides access. The service checks its delete permission. */
 	@Delete('/:sourceId')
-	async delete(req: AuthenticatedRequest, _res: Response, @Param('sourceId') sourceId: string) {
-		await this.skillSourceService.delete(req.user, sourceId);
+	async delete(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('sourceId') sourceId: string,
+		@Query query: DeleteSkillSourceQueryDto,
+	) {
+		await this.skillSourceService.delete(req.user, sourceId, query);
 		return { ok: true };
 	}
 
@@ -185,21 +213,31 @@ export class SkillSourceController {
 	}
 }
 
-/** Project credential routes. The service checks that the source belongs to the project in the URL. */
 @RestController('/projects/:projectId/skill-sources')
-export class ProjectSkillSourceCredentialController {
+export class ProjectSkillSourceController {
 	constructor(
 		private readonly skillSourceService: SkillSourceService,
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 	) {}
 
 	@Middleware()
-	async requireSkillSyncEnabled(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-		if (!(await this.flagGate.isEnabled(req.user))) {
+	requireSkillSyncEnabled(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+		if (!this.skillSyncGate.isEnabled) {
 			res.status(404).send('Not found');
 			return;
 		}
 		next();
+	}
+
+	@Get('/catalog/file')
+	@ProjectScope('projectSkill:read')
+	async catalogFile(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Query query: CatalogSkillFileQueryDto,
+	) {
+		return await this.skillSourceService.readCatalogFile(req.user, query, projectId);
 	}
 
 	@Get('/:sourceId/credentials')

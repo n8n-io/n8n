@@ -57,8 +57,13 @@ export interface IAbstractEventMessage {
 // Event Destination Zod Schemas
 // ===============================
 
-const ipv4Schema = z.string().ip({ version: 'v4' });
-const ipv6Schema = z.string().ip({ version: 'v6' });
+const ipv4Schema = z.ipv4();
+// Keeps the zod 3 `.ip()` behavior: it accepted a link-local address with a zone ID, such as
+// `fe80::1%eth0`. `z.ipv6()` rejects it.
+const ipv6Schema = z.union([
+	z.ipv6(),
+	z.string().regex(/^fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]+$/),
+]);
 
 const isValidHostname = (value: string) => {
 	const hostname = value.replace(/\.$/, '');
@@ -80,19 +85,14 @@ const isValidHost = (value: string) =>
 	ipv4Schema.safeParse(value).success ||
 	ipv6Schema.safeParse(value).success;
 
-const destinationUrlSchema = z
-	.string()
-	.url()
-	.refine((value) => {
-		try {
-			const { hostname, protocol } = new URL(value);
-			return (
-				['http:', 'https:'].includes(protocol) && isValidHost(hostname.replace(/^\[|\]$/g, ''))
-			);
-		} catch {
-			return false;
-		}
-	}, 'Invalid URL');
+const destinationUrlSchema = z.url().refine((value) => {
+	try {
+		const { hostname, protocol } = new URL(value);
+		return ['http:', 'https:'].includes(protocol) && isValidHost(hostname.replace(/^\[|\]$/g, ''));
+	} catch {
+		return false;
+	}
+}, 'Invalid URL');
 
 const HOST_MESSAGE = 'Enter a host name or IP address, without brackets or a scheme';
 
@@ -100,7 +100,7 @@ const syslogHostSchema = z.string().min(1, HOST_MESSAGE).refine(isValidHost, HOS
 
 /** The earlier, looser host checks, for destinations that may already be stored or deployed. */
 export const storedDestinationHostSchemas = {
-	url: z.string().url(),
+	url: z.url(),
 	host: z.string().min(1),
 };
 
@@ -190,7 +190,7 @@ export const MessageEventBusDestinationOptionsSchema = z.object({
 	label: z.string().min(1).optional(),
 	enabled: z.boolean().optional(),
 	subscribedEvents: z.array(z.string()).optional(),
-	credentials: z.record(z.unknown()).optional(),
+	credentials: z.record(z.string(), z.unknown()).optional(),
 	anonymizeAuditMessages: z.boolean().optional(),
 	circuitBreaker: circuitBreakerSchema,
 });

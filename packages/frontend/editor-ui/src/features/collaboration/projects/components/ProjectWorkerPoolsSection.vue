@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 
 const i18n = useI18n();
