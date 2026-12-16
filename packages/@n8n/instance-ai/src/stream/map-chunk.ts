@@ -152,13 +152,13 @@ const RESPONSE_INTERRUPTED_ERROR_CODE = 'response_interrupted' satisfies Instanc
 
 /**
  * Shown when the model reply stops after the provider accepted the request. The cause is
- * the connection or the reply, not the user's message. Tool calls before the stop can be
- * complete, so the text tells the user to review the changes before they continue.
+ * the connection or the reply, not the user's message, so the text tells the user to send
+ * another message to continue.
  * Keep in sync with the FE i18n copy `instanceAi.error.responseInterrupted.*`.
  */
 const RESPONSE_INTERRUPTED_USER_MESSAGE =
 	"The AI model's response was interrupted. This isn't a problem with your message. " +
-	'Some changes might already be saved, so review them before you ask the Assistant to continue.';
+	'Send another message to continue.';
 
 /**
  * The ai-sdk sets a 2xx `statusCode` on an `APICallError` only when it cannot read the body

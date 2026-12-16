@@ -348,7 +348,7 @@ describe('InstanceAiMessage', () => {
 		expect(getByTestId('instance-ai-out-of-credits-upgrade')).toBeInTheDocument();
 	});
 
-	it('should tell the user to review changes and continue when the model response was interrupted', () => {
+	it('should tell the user to send another message when the model response was interrupted', () => {
 		const { getByText, container } = renderComponent({
 			props: {
 				message: makeMessage({
@@ -356,7 +356,7 @@ describe('InstanceAiMessage', () => {
 						status: 'error',
 						error:
 							"The AI model's response was interrupted. This isn't a problem with your message. " +
-							'Some changes might already be saved, so review them before you ask the Assistant to continue.',
+							'Send another message to continue.',
 						errorDetails: {
 							code: 'response_interrupted',
 							technicalDetails: 'HTTP 200: Failed to process successful response: terminated',
@@ -368,9 +368,7 @@ describe('InstanceAiMessage', () => {
 
 		expect(getByText("The AI model's response was interrupted")).toBeInTheDocument();
 		expect(
-			getByText(
-				"This isn't a problem with your message. Some changes might already be saved, so review them before you ask the Assistant to continue.",
-			),
+			getByText("This isn't a problem with your message. Send another message to continue."),
 		).toBeInTheDocument();
 		expect(container.querySelector('pre')?.textContent).toBe(
 			'HTTP 200: Failed to process successful response: terminated',

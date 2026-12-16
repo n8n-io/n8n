@@ -974,7 +974,7 @@ describe('mapAgentChunkToEvent', () => {
 			payload: {
 				content:
 					"The AI model's response was interrupted. This isn't a problem with your message. " +
-					'Some changes might already be saved, so review them before you ask the Assistant to continue.',
+					'Send another message to continue.',
 				code: 'response_interrupted',
 				technicalDetails:
 					'HTTP 200: Failed to process successful response: terminated: other side closed',
