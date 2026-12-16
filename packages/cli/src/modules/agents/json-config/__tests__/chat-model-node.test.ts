@@ -480,7 +480,7 @@ describe('listChatModelNodeModels', () => {
 		const service = givenNodeParameters();
 		service.getOptionsViaLoadOptionsByPath.mockResolvedValue([
 			{ name: 'Llama 3 70B', value: 'Llama 3 70B' },
-			{ name: 'mistral-small-4', value: 'mistral-small-4' },
+			{ name: 'Broken', value: 'Llama\n3' },
 		]);
 
 		const models = await listChatModelNodeModels({
@@ -489,8 +489,8 @@ describe('listChatModelNodeModels', () => {
 			credential,
 		});
 
-		expect(models, '`community/Llama 3 70B` fails the model string check of the agent').toEqual([
-			{ name: 'mistral-small-4', value: 'mistral-small-4' },
+		expect(models, 'a line break fails the model string check of the agent').toEqual([
+			{ name: 'Llama 3 70B', value: 'Llama 3 70B' },
 		]);
 	});
 

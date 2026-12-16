@@ -83,6 +83,23 @@ describe('AgentJsonConfigSchema — model', () => {
 		expect(result.success).toBe(false);
 	});
 
+	it.each(['community/Llama 3 70B', 'community/gpt-4o+tools', 'community/Modèle français'])(
+		'accepts the model id %s that an installed chat model node returns',
+		(model) => {
+			expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(true);
+		},
+	);
+
+	it.each([
+		{ model: 'openai/Llama 3 70B', reason: 'other providers keep the strict format' },
+		{ model: 'community/', reason: 'the model id is empty' },
+		{ model: 'community/ Llama', reason: 'the model id starts with whitespace' },
+		{ model: 'community/Llama ', reason: 'the model id ends with whitespace' },
+		{ model: 'community/Llama\n3', reason: 'the model id has a control character' },
+	])('rejects $model because $reason', ({ model }) => {
+		expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(false);
+	});
+
 	it('rejects a model without a provider', () => {
 		const result = AgentJsonConfigSchema.safeParse({ ...minimalConfig, model: 'gpt-5-mini' });
 

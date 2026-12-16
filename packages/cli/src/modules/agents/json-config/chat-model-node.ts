@@ -1,5 +1,9 @@
 import type { ModelConfig } from '@n8n/agents';
-import { AGENT_MODEL_STRING_REGEX, type AgentChatModelNode } from '@n8n/api-types';
+import {
+	AGENT_MODEL_STRING_REGEX,
+	CHAT_MODEL_NODE_PROVIDER,
+	type AgentChatModelNode,
+} from '@n8n/api-types';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { Container } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -22,7 +26,7 @@ import { NodeTypes } from '@/node-types';
 import type { ModelChoice } from '../builder/model-lookup.types';
 
 /** The credential of the agent selects the node, so the agent config needs no field for it. */
-export const CHAT_MODEL_NODE_PROVIDER = 'community';
+export { CHAT_MODEL_NODE_PROVIDER };
 
 const MODEL_PARAMETER_NAMES = ['model', 'modelName'];
 
