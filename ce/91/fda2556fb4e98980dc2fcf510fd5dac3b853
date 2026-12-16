@@ -1,0 +1,24 @@
+packages/@n8n/telemetry/src/events/agents.ts
+  h_23d60aac2fe72e 1491
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineChart.vue
+  h_23d60aac2fe72e 124-125,159-160
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionWakeupItem.vue
+  h_23d60aac2fe72e 2-4,17-19,27,49-55,153
+packages/frontend/editor-ui/src/features/agents/composables/useAgentBackgroundJobs.ts
+  h_23d60aac2fe72e 63,200-201,212-214,216-218,220,244,246,259,261
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatTaskControls.ts
+  h_23d60aac2fe72e 96-102
+packages/frontend/editor-ui/src/features/agents/session-timeline.types.ts
+  h_23d60aac2fe72e 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce91fda2556fb4e98980dc2fcf510fd5dac3b853",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
