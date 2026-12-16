@@ -3065,6 +3065,63 @@ describe('Execution Lifecycle Hooks', () => {
 			}
 		};
 
+		/** A webhook run as it starts: the trigger item is on the stack, the run data is empty. */
+		const createStartData = (binaryDataId: string) => {
+			const item = {
+				json: {},
+				binary: {
+					attachment_0: { id: binaryDataId, data: '', mimeType: 'application/pdf' },
+				},
+			};
+			const runData = createRunExecutionData({
+				executionData: {
+					nodeExecutionStack: [{ node: triggerNode, data: { main: [[item]] }, source: null }],
+				},
+				resultData: { runData: {} },
+				binaryDataAccess: [binaryDataId],
+			});
+			return { item, runData };
+		};
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain },
+			{ hooksType: 'scaling worker', createHooks: getLifecycleHooksForScalingWorker },
+		])(
+			'does not save the execution when the run holds no temporary file ($hooksType)',
+			async ({ createHooks }) => {
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+				const { runData } = createStartData(
+					`filesystem-v2:workflows/${workflowId}/executions/${parentExecutionId}/binary_data/5f1c3a7e`,
+				);
+
+				await fireStartHooks(hooks, runData, false);
+
+				expect(binaryDataService.rename).not.toHaveBeenCalled();
+				expect(executionPersistence.updateExistingExecution).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain },
+			{ hooksType: 'scaling worker', createHooks: getLifecycleHooksForScalingWorker },
+		])(
+			'starts the run when the save after the move fails ($hooksType)',
+			async ({ createHooks }) => {
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+				const { item, runData } = createStartData(tempBinaryDataId);
+				executionPersistence.updateExistingExecution.mockRejectedValueOnce(
+					new Error('connection lost'),
+				);
+
+				await expect(fireStartHooks(hooks, runData, false)).resolves.toBeUndefined();
+
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+				expect(item.binary.attachment_0.id).toBe(
+					tempBinaryDataId.replace('/executions/temp/', `/executions/${parentExecutionId}/`),
+				);
+			},
+		);
+
 		it.each([
 			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: false },
 			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: true },
@@ -3084,28 +3141,20 @@ describe('Execution Lifecycle Hooks', () => {
 				mockInstance(BinaryDataConfig, { mode: 'filesystem' });
 				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
 
-				const item = {
-					json: {},
-					binary: {
-						attachment_0: { id: tempBinaryDataId, data: '', mimeType: 'application/pdf' },
-					},
-				};
-				const runData = createRunExecutionData({
-					executionData: {
-						nodeExecutionStack: [{ node: triggerNode, data: { main: [[item]] }, source: null }],
-					},
-					resultData: { runData: {} },
-					binaryDataAccess: [tempBinaryDataId],
-				});
+				const { item, runData } = createStartData(tempBinaryDataId);
 
 				await fireStartHooks(hooks, runData, isResume);
 
-				// The stored execution holds the moved ids, for a crash and retry.
+				const tempFileId = tempBinaryDataId.slice('filesystem-v2:'.length);
+				expect(binaryDataService.rename).toHaveBeenCalledWith(
+					tempFileId,
+					tempFileId.replace('/executions/temp/', `/executions/${parentExecutionId}/`),
+				);
 				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
 				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
 					parentExecutionId,
-					{ data: runData, status: 'running' },
-					{ requireNotFinished: true, requireNotCanceled: true },
+					{ data: runData },
+					{ requireNotFinished: true, requireStatus: 'running' },
 				);
 
 				// The engine passes the webhook items through to the trigger's run data.

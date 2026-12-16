@@ -31,8 +31,8 @@ export type ExecutionLifecycleHookHandlers = {
 	>;
 
 	/**
-	 * Fired at every start of a run, new or resumed, before `workflowExecuteBefore`
-	 * and `workflowExecuteResume`. Internal: modules cannot subscribe to it.
+	 * `WorkflowExecute` fires it when a run starts or resumes, before `workflowExecuteBefore`
+	 * or `workflowExecuteResume`. Internal: modules cannot subscribe to it.
 	 */
 	workflowExecuteStart: Array<
 		(

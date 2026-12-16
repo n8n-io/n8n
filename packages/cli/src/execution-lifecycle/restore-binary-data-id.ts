@@ -56,11 +56,14 @@ function collectRenameEntries(outputsList: Outputs[], executionId: string): Rena
 		for (const items of outputs) {
 			for (const item of items ?? []) {
 				for (const binaryData of Object.values(item?.binary ?? {})) {
-					const binaryDataId = binaryData?.id;
-					if (!binaryDataId) continue;
+					const binaryDataId: unknown = binaryData?.id;
+					if (typeof binaryDataId !== 'string') continue;
 
-					const [mode, fileId] = binaryDataId.split(':') as [BinaryData.StoredMode, string];
-					if (!fileId.includes(`/${TEMP_EXECUTION_ID}/`)) continue;
+					const [mode, fileId] = binaryDataId.split(':') as [
+						BinaryData.StoredMode,
+						string | undefined,
+					];
+					if (!fileId?.includes(`/${TEMP_EXECUTION_ID}/`)) continue;
 
 					const existing = entriesByFileId.get(fileId);
 					if (existing) {
@@ -81,7 +84,6 @@ function collectRenameEntries(outputsList: Outputs[], executionId: string): Rena
 	return [...entriesByFileId.values()];
 }
 
-/** Points the references and the grants of a run at the new location of a moved file. */
 function applyMove(
 	{ binaryDataRefs, mode, fileId, correctFileId }: RenameEntry,
 	grantedIds: string[] | undefined,
@@ -89,7 +91,7 @@ function applyMove(
 	const newId = `${mode}:${correctFileId}`;
 	for (const binaryData of binaryDataRefs) binaryData.id = newId;
 
-	// In place: the runner holds the same array.
+	// In place: the webhook handler can hold this array.
 	const oldId = `${mode}:${fileId}`;
 	grantedIds?.forEach((id, index) => {
 		if (id === oldId) grantedIds[index] = newId;
@@ -137,8 +139,7 @@ const storesFilesBeforeItsExecution = (mode: WorkflowExecuteMode) =>
 
 /**
  * Moves the files that a webhook or trigger stored under the temporary path to
- * the path of the execution, before any node after the trigger runs. Then a
- * sub-workflow never gets a temporary id, which the end of the run would change.
+ * the path of the execution.
  * A file whose move fails keeps its temporary id.
  *
  * @returns `true` when at least one file moved.

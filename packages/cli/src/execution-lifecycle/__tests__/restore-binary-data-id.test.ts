@@ -359,8 +359,71 @@ describe('moveTriggerFilesToExecution', () => {
 
 		await expect(moveTriggerFilesToExecution(data, executionId, 'trigger')).resolves.toBe(false);
 
+		expect(binaryDataService.rename).toHaveBeenCalled();
 		expect(stackBinaryId(data)).toBe(`s3:${failedFileId}`);
 		expect(data.binaryDataAccess).toEqual([`s3:${failedFileId}`]);
+	});
+
+	it('should move the other files when the move of one file fails', async () => {
+		const data = createRunExecutionData({
+			executionData: {
+				nodeExecutionStack: [
+					{
+						node: mock<INode>(),
+						data: {
+							main: [
+								[
+									{
+										json: {},
+										binary: {
+											failed: { id: `s3:${failedFileId}`, data: '', mimeType: '' },
+											moved: { id: `s3:${movedFileId}`, data: '', mimeType: '' },
+										},
+									},
+								],
+							],
+						},
+						source: null,
+					},
+				],
+			},
+			resultData: { runData: {} },
+			binaryDataAccess: [`s3:${failedFileId}`, `s3:${movedFileId}`],
+		});
+		binaryDataService.rename.mockRejectedValueOnce(new Error('connection lost'));
+
+		await expect(moveTriggerFilesToExecution(data, executionId, 'webhook')).resolves.toBe(true);
+
+		const newId = `s3:${movedFileId.replace('temp', executionId)}`;
+		const binary = data.executionData!.nodeExecutionStack[0].data.main[0]![0].binary!;
+		expect(binaryDataService.rename).toHaveBeenCalledTimes(2);
+		expect(binary.failed.id).toBe(`s3:${failedFileId}`);
+		expect(binary.moved.id).toBe(newId);
+		expect(data.binaryDataAccess).toEqual([`s3:${failedFileId}`, newId]);
+	});
+
+	it('should skip a binary id that has no mode prefix', async () => {
+		const data = createRunExecutionData({
+			resultData: {
+				runData: {
+					myNode: [
+						{
+							startTime: 1,
+							executionIndex: 0,
+							executionTime: 1,
+							source: [],
+							data: {
+								main: [[{ json: {}, binary: { x: { id: 'abc', data: '', mimeType: '' } } }]],
+							},
+						},
+					],
+				},
+			},
+		});
+
+		await expect(moveTriggerFilesToExecution(data, executionId, 'webhook')).resolves.toBe(false);
+
+		expect(binaryDataService.rename).not.toHaveBeenCalled();
 	});
 
 	it.each(['integrated', 'manual', 'retry'] as const)(

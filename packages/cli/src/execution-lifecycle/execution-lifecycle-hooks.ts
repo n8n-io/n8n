@@ -660,7 +660,7 @@ async function duplicateBinaryDataToParent(
 
 /**
  * Moves the files that a webhook or trigger stored before the execution existed,
- * at the start of the run, so the run never hands a temporary id to a sub-workflow.
+ * at the start of the run, so that a sub-workflow gets their final ids.
  */
 function hookFunctionsMoveTriggerFiles(hooks: ExecutionLifecycleHooks) {
 	hooks.addHandler('workflowExecuteStart', async function (_workflow, data) {
@@ -670,8 +670,10 @@ function hookFunctionsMoveTriggerFiles(hooks: ExecutionLifecycleHooks) {
 		try {
 			await Container.get(ExecutionPersistence).updateExistingExecution(
 				this.executionId,
-				{ data, status: 'running' },
-				{ requireNotFinished: true, requireNotCanceled: true },
+				{ data },
+				// With the memory guard on, a stop leaves the row `error` and removes its run
+				// data. `requireNotCanceled` does not catch that status, so require `running`.
+				{ requireNotFinished: true, requireStatus: 'running' },
 			);
 		} catch (error) {
 			Container.get(Logger).error('Failed to save the execution after moving its trigger files', {

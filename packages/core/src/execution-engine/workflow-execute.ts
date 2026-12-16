@@ -1732,8 +1732,8 @@ export class WorkflowExecute {
 	}
 
 	/**
-	 * Acquire the expression isolate, establish the execution context and run the first
-	 * lifecycle hook. If any of that fails, record the error on the first node of the
+	 * Acquire the expression isolate, establish the execution context and run the start
+	 * lifecycle hooks. If any of that fails, record the error on the first node of the
 	 * stack so it is saved correctly, then rethrow.
 	 */
 	private async initializeExecution(
