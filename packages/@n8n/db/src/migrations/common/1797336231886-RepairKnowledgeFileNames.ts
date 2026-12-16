@@ -11,7 +11,7 @@ const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
 
 /** The name as uploaded, or undefined when the stored name was not read as Latin-1. */
 function repairName(stored: string): string | undefined {
-	if (!/[\u0080-ÿ]/.test(stored) || /[Ā-￿]/.test(stored)) return undefined;
+	if (!/[\u0080-\u00FF]/.test(stored) || /[\u0100-\uFFFF]/.test(stored)) return undefined;
 	try {
 		return strictUtf8.decode(Buffer.from(stored, 'latin1'));
 	} catch {
