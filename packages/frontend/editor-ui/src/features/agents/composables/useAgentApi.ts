@@ -717,7 +717,7 @@ export const getChatModelNodes = async (
 	return await makeRestApiRequest<AgentChatModelNode[]>(
 		context,
 		'GET',
-		`/projects/${projectId}/agents/v2/catalog/chat-model-nodes`,
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/catalog/chat-model-nodes`,
 	);
 };
 

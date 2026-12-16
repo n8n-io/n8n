@@ -201,17 +201,20 @@ vi.mock('../composables/useModelCatalog', () => ({
 	}),
 }));
 
-const gatewayGroup = {
-	nodeType: 'CUSTOM.gatewayChatModel',
-	displayName: 'Gateway Chat Model',
-	credentialTypes: ['gatewayApi'],
-	credentialId: 'gateway-cred',
-	credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
-	models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
-	isLoading: false,
-	unavailable: false,
-};
-const selectInstalledCredentialMock = vi.fn<(nodeType: string, credentialId: string) => void>();
+// The mock factory below reads these, so they must exist before the mocked module loads.
+const { gatewayGroup, selectInstalledCredentialMock } = vi.hoisted(() => ({
+	gatewayGroup: {
+		nodeType: 'CUSTOM.gatewayChatModel',
+		displayName: 'Gateway Chat Model',
+		credentialTypes: ['gatewayApi'],
+		credentialId: 'gateway-cred',
+		credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+		models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
+		isLoading: false,
+		unavailable: false,
+	},
+	selectInstalledCredentialMock: vi.fn<(nodeType: string, credentialId: string) => void>(),
+}));
 
 vi.mock('@/features/agents/composables/useInstalledChatModels', () => ({
 	useInstalledChatModels: () => ({
