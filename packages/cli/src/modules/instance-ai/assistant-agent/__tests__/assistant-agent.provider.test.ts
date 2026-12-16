@@ -885,6 +885,16 @@ describe('AssistantAgentProvider', () => {
 	});
 
 	describe('prepareTurn', () => {
+		it('tells the turn that its chat shows the node version change list', async () => {
+			const { provider, turnEnvironment } = setup();
+			await provider.prepareTurn(startTurn());
+
+			expect(turnEnvironment.create).toHaveBeenCalledWith(
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
+				expect.anything(),
+			);
+		});
+
 		it('stores the tab of an artifact that the turn changes', async () => {
 			const { provider, turnEnvironment, threadTabs } = setup();
 			const turn = startTurn();

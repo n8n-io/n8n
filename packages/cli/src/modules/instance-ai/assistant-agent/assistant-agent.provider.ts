@@ -201,6 +201,8 @@ function openRequestIdsOf(turn: SystemAgentTurn<AssistantSandboxLease>): Set<str
  */
 @Service()
 export class AssistantAgentProvider implements SystemAgentProvider<AssistantSandboxLease> {
+	readonly visibility = 'user';
+
 	readonly agentId = ASSISTANT_AGENT_ID;
 
 	readonly name = ASSISTANT_AGENT_NAME;
@@ -593,6 +595,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				proxyRunConfig,
 				experimentGates,
 				...(trace ? { tracing: trace.context } : {}),
+				// This chat shows the node version change list under the save step.
+				nodeVersionChangesShownInChat: true,
 			},
 			runtime,
 		);

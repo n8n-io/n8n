@@ -188,14 +188,53 @@ describe('AgentTriggersList', () => {
 	});
 
 	describe('schedules', () => {
-		it('loads tasks and summarizes their schedule', async () => {
-			getAgentTasksSpy.mockResolvedValue([makeTask()]);
+		it('loads tasks and shows the schedule name when non-empty and not New schedule', async () => {
+			getAgentTasksSpy.mockResolvedValue([makeTask({ name: 'Daily summary' })]);
 			const wrapper = mountList();
 			await flushPromises();
 
 			expect(getAgentTasksSpy).toHaveBeenCalledWith({}, 'project-id', 'agent-id');
+			const text = wrapper.get('[data-testid="agent-triggers-schedule"]').text();
+			expect(text).toContain('Daily summary');
+			expect(text).not.toContain('agents.builder.triggers.schedule.hourly');
+		});
+
+		it.each([
+			{ label: 'empty', name: '' },
+			{ label: 'whitespace', name: '   ' },
+			{ label: 'New schedule', name: 'New schedule' },
+			{ label: 'localized default name', name: 'agents.builder.tasks.defaultName' },
+		])('falls back to the schedule interval when the name is $label', async ({ name }) => {
+			getAgentTasksSpy.mockResolvedValue([makeTask({ name, cronExpression: '0 * * * *' })]);
+			const wrapper = mountList();
+			await flushPromises();
+
 			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toContain(
 				'agents.builder.triggers.schedule.hourly',
+			);
+		});
+
+		it('falls back to the custom cron description when the name is New schedule', async () => {
+			getAgentTasksSpy.mockResolvedValue([
+				makeTask({ name: 'New schedule', cronExpression: '*/15 * * * *' }),
+			]);
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toContain(
+				'Every 15 minutes',
+			);
+		});
+
+		it('falls back to the task name when the cron cannot be described', async () => {
+			getAgentTasksSpy.mockResolvedValue([
+				makeTask({ name: 'New schedule', cronExpression: 'not a cron' }),
+			]);
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toContain(
+				'New schedule',
 			);
 		});
 

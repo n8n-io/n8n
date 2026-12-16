@@ -21,7 +21,7 @@ var is unset, such a saved value still applies.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the choice in Settings > Assistant applies, and without one, it's off on the Enterprise plan and on for all other plans. |
-| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. Microsoft Foundry models: `azure-openai/<deployment name>`, or `azure-openai/anthropic/<deployment name>` for a Claude deployment with a name that does not start with `claude-`. |
+| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-sonnet-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 5.5: `anthropic/claude-opus-5-5`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-sonnet-5-5`, or `google-vertex-anthropic/claude-sonnet-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. Microsoft Foundry models: `azure-openai/<deployment name>`, or `azure-openai/anthropic/<deployment name>` for a Claude deployment with a name that does not start with `claude-`. |
 | `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. For an `azure-openai/*` model, this is the Microsoft Foundry endpoint, `https://<resource>.services.ai.azure.com/openai/v1`. |
 | `N8N_INSTANCE_AI_MODEL_API_KEY` | string | `''` | Explicit API key for the environment-selected model. It works with built-in providers and custom endpoints. When it is empty, built-in providers can use their standard API-key environment variable. Some local endpoints do not require a key. |
 | `N8N_INSTANCE_AI_MODEL_HEADERS` | string | `''` | JSON object of extra HTTP headers for the environment-selected model, for example `{"x-team":"platform"}`. n8n sends them on every model request, the Settings check included. Google Vertex, Amazon Bedrock, Microsoft Foundry, and OpenRouter models do not use them. An `openai/` model still sends a bearer key; to send a key in a named header with no bearer key, use a bare model name or a Custom Model Endpoint credential. A value that is not a JSON object is ignored, and so is an entry that is not a valid HTTP header. |
@@ -297,7 +297,7 @@ in Instance AI settings.
 
 ```bash
 # Configure the model. The instance-ai module is enabled by default.
-N8N_INSTANCE_AI_MODEL=anthropic/claude-opus-5-5
+N8N_INSTANCE_AI_MODEL=anthropic/claude-sonnet-5-5
 N8N_INSTANCE_AI_MODEL_API_KEY="$ANTHROPIC_API_KEY"
 
 # With MCP servers
@@ -371,7 +371,7 @@ services:
       - "8888:8080"  # optional: expose to host
   n8n:
     environment:
-      N8N_INSTANCE_AI_MODEL: anthropic/claude-opus-5-5
+      N8N_INSTANCE_AI_MODEL: anthropic/claude-sonnet-5-5
       N8N_INSTANCE_AI_SEARXNG_URL: http://searxng:8080
 ```
 
