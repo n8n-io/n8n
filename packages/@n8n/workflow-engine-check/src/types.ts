@@ -50,6 +50,7 @@ export type EngineV2ReasonCode =
 	| 'AI_WORKFLOW_TOOL'
 	| 'AI_TOOL_ERROR_SETTING'
 	| 'SUB_NODE_EXECUTE_ONCE'
+	| 'SUB_NODE_RETRY_ON_FAIL'
 	| 'SUB_NODE_INVALID';
 
 /**

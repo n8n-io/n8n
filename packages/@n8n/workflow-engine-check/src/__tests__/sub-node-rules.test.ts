@@ -150,7 +150,7 @@ describe('sub-node rules', () => {
 	});
 
 	it.each<[string, Partial<INode>, string, EngineV2Reason['code']]>([
-		['Retry On Fail on a chat model', { retryOnFail: true }, 'Model', 'RETRY_ON_FAIL'],
+		['Retry On Fail on a chat model', { retryOnFail: true }, 'Model', 'SUB_NODE_RETRY_ON_FAIL'],
 		['Execute Once on a chat model', { executeOnce: true }, 'Model', 'SUB_NODE_EXECUTE_ONCE'],
 	])('refuses %s', (_case, settings, nodeName, code) => {
 		const workflow = agentWorkflow([[chatModel('Model', settings), 'ai_languageModel']]);

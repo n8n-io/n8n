@@ -85,7 +85,10 @@ function findLinkReasons(link: SubNodeLink): EngineV2Reason[] {
 
 	const reasons: EngineV2Reason[] = [];
 	if (subNode.retryOnFail === true) {
-		reasons.push(temporaryReason(subNode, 'RETRY_ON_FAIL', 'it uses Retry On Fail'));
+		// Not RETRY_ON_FAIL: its advice is an error setting, which a tool can't have either.
+		reasons.push(
+			temporaryReason(subNode, 'SUB_NODE_RETRY_ON_FAIL', 'it is a sub-node with Retry On Fail'),
+		);
 	}
 	if (subNode.executeOnce === true) {
 		reasons.push(
