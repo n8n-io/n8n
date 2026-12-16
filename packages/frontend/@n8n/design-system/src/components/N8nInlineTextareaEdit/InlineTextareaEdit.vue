@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { EditableArea, EditableInput, EditablePreview, EditableRoot } from 'reka-ui';
-import { ref, useId, useTemplateRef, watch } from 'vue';
+import { nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import N8nText from '../N8nText';
 
@@ -26,6 +26,7 @@ const emit = defineEmits<{
 }>();
 
 const editableRoot = useTemplateRef('editableRoot');
+const editableInput = useTemplateRef('editableInput');
 const hintId = useId();
 
 const draft = ref(props.modelValue);
@@ -48,11 +49,18 @@ function onStateChange(state: string) {
 
 	if (state === 'edit') {
 		typedLength.value = draft.value.length;
+		void nextTick(placeCaretAtEnd);
 	}
 
 	if (state === 'cancel') {
 		draft.value = props.modelValue;
 	}
+}
+
+// Make sure a click to edit puts the caret after the text, so one key does not replace all of it.
+function placeCaretAtEnd() {
+	const textarea = editableInput.value?.$el as HTMLTextAreaElement | undefined;
+	textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
 }
 
 function onSubmit() {
@@ -116,7 +124,6 @@ defineExpose({ forceFocus, forceCancel });
 		:max-length="maxLength"
 		:disabled="disabled"
 		submit-mode="both"
-		select-on-focus
 		:class="$style.root"
 		@submit="onSubmit"
 		@update:state="onStateChange"
@@ -132,6 +139,7 @@ defineExpose({ forceFocus, forceCancel });
 				<span v-else :class="$style.placeholder">{{ placeholder }}</span>
 			</EditablePreview>
 			<EditableInput
+				ref="editableInput"
 				as="textarea"
 				rows="2"
 				:aria-label="label"
@@ -146,7 +154,7 @@ defineExpose({ forceFocus, forceCancel });
 			<N8nText
 				v-if="hint"
 				:id="hintId"
-				size="small"
+				step="2xs"
 				color="text-light"
 				data-test-id="inline-textarea-edit-hint"
 			>
@@ -155,7 +163,7 @@ defineExpose({ forceFocus, forceCancel });
 			<N8nText
 				v-if="maxLength"
 				:class="$style.counter"
-				size="small"
+				step="2xs"
 				color="text-light"
 				data-test-id="inline-textarea-edit-counter"
 			>
@@ -211,10 +219,10 @@ defineExpose({ forceFocus, forceCancel });
 }
 
 // reka shows one part at a time with the `hidden` attribute, so `display` must not override it.
-// Keep the line breaks of a saved text.
+// Keep the line breaks and spaces of a saved text.
 .preview:not([hidden]) {
 	display: block;
-	white-space: pre-line;
+	white-space: pre-wrap;
 }
 
 // Cut a long text to `previewLines` lines. The title shows all of it on hover.
@@ -232,8 +240,9 @@ defineExpose({ forceFocus, forceCancel });
 }
 
 .counter {
-	margin-left: auto;
+	margin-inline-start: auto;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
 .placeholder {
@@ -254,5 +263,10 @@ defineExpose({ forceFocus, forceCancel });
 	color: inherit;
 	font: inherit;
 	line-height: inherit;
+
+	// Without `field-sizing`, the box does not grow, so the user can enlarge it.
+	@supports not (field-sizing: content) {
+		resize: vertical;
+	}
 }
 </style>

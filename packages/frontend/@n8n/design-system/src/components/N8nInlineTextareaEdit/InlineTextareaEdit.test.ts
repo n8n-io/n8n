@@ -32,6 +32,14 @@ describe('N8nInlineTextareaEdit', () => {
 		expect(wrapper.emitted('update:model-value')).toEqual([['Refunds only']]);
 	});
 
+	it('puts the caret after the text when the edit starts, so a key adds to the text', async () => {
+		const { wrapper } = await startEdit();
+
+		await userEvent.keyboard(' and returns{Enter}');
+
+		expect(wrapper.emitted('update:model-value')).toEqual([['Refunds and pricing and returns']]);
+	});
+
 	it('adds a line break with Shift+Enter and keeps it in the preview', async () => {
 		const { wrapper, input } = await startEdit('');
 
