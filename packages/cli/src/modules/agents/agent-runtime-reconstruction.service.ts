@@ -1999,7 +1999,7 @@ export class AgentRuntimeReconstructionService {
 			abortSignal,
 		);
 		throwIfAborted(abortSignal);
-		agent.tool(
+		agent.deferredTool(
 			createN8nDelegateSubAgentTool({
 				runner: Container.get(SubAgentRunner),
 				...delegation,
@@ -2027,6 +2027,10 @@ export class AgentRuntimeReconstructionService {
 								buildProviderToolsForModel(config, modelConfig),
 						}),
 			}),
+			{
+				group: 'sub_agents',
+				groupDescription: 'Delegate focused or parallel subtasks to sub-agents',
+			},
 		);
 		this.logger.debug('Injected delegate_subagent tool', { agentId: parentAgentId });
 	}
@@ -2058,7 +2062,10 @@ export class AgentRuntimeReconstructionService {
 	}
 
 	private attachWriteTodosTool(agent: RuntimeAgent, agentId: string): void {
-		agent.tool(createWriteTodosTool());
+		agent.deferredTool(createWriteTodosTool(), {
+			group: 'planning',
+			groupDescription: 'Track multi-step task progress with a todo list',
+		});
 		this.logger.debug('Injected write_todos tool', { agentId });
 	}
 

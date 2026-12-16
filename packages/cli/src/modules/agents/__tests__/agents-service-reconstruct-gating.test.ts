@@ -818,13 +818,13 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 			'production',
 		);
 
-		const toolNames = getInjectedToolNames();
-		expect(toolNames).toContain(DELEGATE_SUB_AGENT_TOOL_NAME);
-		expect(toolNames).toContain(WRITE_TODOS_TOOL_NAME);
+		const deferredToolNames = getInjectedDeferredToolNames();
+		expect(deferredToolNames).toContain(DELEGATE_SUB_AGENT_TOOL_NAME);
+		expect(deferredToolNames).toContain(WRITE_TODOS_TOOL_NAME);
 	});
 
 	function getInjectedDelegatePolicy() {
-		for (const call of builtAgent.tool.mock.calls) {
+		for (const call of builtAgent.deferredTool.mock.calls) {
 			for (const item of Array.isArray(call[0]) ? call[0] : [call[0]]) {
 				const tool = item as BuiltTool;
 				if (tool.name === DELEGATE_SUB_AGENT_TOOL_NAME) {
@@ -836,7 +836,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 	}
 
 	function getInjectedDelegateTool() {
-		for (const call of builtAgent.tool.mock.calls) {
+		for (const call of builtAgent.deferredTool.mock.calls) {
 			for (const item of Array.isArray(call[0]) ? call[0] : [call[0]]) {
 				const tool = item as BuiltTool;
 				if (tool.name === DELEGATE_SUB_AGENT_TOOL_NAME) return tool;
@@ -846,7 +846,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 	}
 
 	function getInjectedAvailableSubAgents() {
-		for (const call of builtAgent.tool.mock.calls) {
+		for (const call of builtAgent.deferredTool.mock.calls) {
 			for (const item of Array.isArray(call[0]) ? call[0] : [call[0]]) {
 				const tool = item as BuiltTool;
 				if (tool.name === DELEGATE_SUB_AGENT_TOOL_NAME) {
@@ -858,7 +858,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 	}
 
 	function getInjectedInlineSubAgentModelsByDifficulty() {
-		for (const call of builtAgent.tool.mock.calls) {
+		for (const call of builtAgent.deferredTool.mock.calls) {
 			for (const item of Array.isArray(call[0]) ? call[0] : [call[0]]) {
 				const tool = item as BuiltTool;
 				if (tool.name === DELEGATE_SUB_AGENT_TOOL_NAME) {
@@ -870,7 +870,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 	}
 
 	function getInjectedResolveInlineSubAgentProviderTools() {
-		for (const call of builtAgent.tool.mock.calls) {
+		for (const call of builtAgent.deferredTool.mock.calls) {
 			for (const item of Array.isArray(call[0]) ? call[0] : [call[0]]) {
 				const tool = item as BuiltTool;
 				if (tool.name === DELEGATE_SUB_AGENT_TOOL_NAME) {
@@ -1370,7 +1370,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 			mock<CredentialProvider>(),
 			'production',
 		);
-		expect(getInjectedToolNames()).toContain(WRITE_TODOS_TOOL_NAME);
+		expect(getInjectedDeferredToolNames()).toContain(WRITE_TODOS_TOOL_NAME);
 		for (const name of planToolNames) expect(getInjectedToolNames()).not.toContain(name);
 		expect(builtAgent.contextCueProvider).not.toHaveBeenCalled();
 		expect(builtAgent.volatileInstructionsProvider).not.toHaveBeenCalled();
@@ -1403,6 +1403,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(planToolNames));
 			expect(getInjectedToolNames()).toContain('background_jobs');
 			expect(getInjectedToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
+			expect(getInjectedDeferredToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
 		} finally {
 			Container.set(AgentGoalBasedFlagGate, previousFlagService);
 		}
@@ -1420,6 +1421,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 			);
 			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(planToolNames));
 			expect(getInjectedToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
+			expect(getInjectedDeferredToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
 			expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 			expect(builtAgent.volatileInstructionsProvider).not.toHaveBeenCalled();
 			if (backgroundTasksEnabled) {
@@ -1465,7 +1467,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 			undefined,
 			{ allowPlanTools: false },
 		);
-		expect(getInjectedToolNames()).toContain(WRITE_TODOS_TOOL_NAME);
+		expect(getInjectedDeferredToolNames()).toContain(WRITE_TODOS_TOOL_NAME);
 		for (const name of planToolNames) expect(getInjectedToolNames()).not.toContain(name);
 	});
 
@@ -1551,7 +1553,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		expect(getInjectedToolNames()).toEqual(expect.arrayContaining(BACKGROUND_TOOL_NAMES));
 		expect(getInjectedToolNames()).not.toContain('spawn_background_subagent');
 		expect(
-			getInjectedToolNames().filter((name) => name === DELEGATE_SUB_AGENT_TOOL_NAME),
+			getInjectedDeferredToolNames().filter((name) => name === DELEGATE_SUB_AGENT_TOOL_NAME),
 		).toHaveLength(1);
 	});
 
@@ -1629,7 +1631,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			'production',
 		);
 
-		const tools = builtAgent.tool.mock.calls.flatMap(([tool]) =>
+		const tools = builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
 			Array.isArray(tool) ? tool : [tool],
 		) as BuiltTool[];
 		const delegate = tools.find((tool) => tool.name === DELEGATE_SUB_AGENT_TOOL_NAME);
@@ -1672,7 +1674,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 	});
 
 	function getInjectedDelegateTool() {
-		for (const call of builtAgent.tool.mock.calls) {
+		for (const call of builtAgent.deferredTool.mock.calls) {
 			for (const item of Array.isArray(call[0]) ? call[0] : [call[0]]) {
 				const tool = item as BuiltTool;
 				if (tool.name === DELEGATE_SUB_AGENT_TOOL_NAME) return tool;
