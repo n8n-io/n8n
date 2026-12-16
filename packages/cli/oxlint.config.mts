@@ -298,8 +298,6 @@ export default defineConfig({
 			files: [
 				// Bearer tokens, with the JWKS discovered for a trusted source.
 				'./src/modules/inbound-auth-core/oauth2-bearer.driver.ts',
-				// ID tokens of the OIDC SSO login, with the provider's JWKS or the client secret.
-				'./src/modules/inbound-auth-core/oidc-id-token.verifier.ts',
 				// Webhook channel callers, with the secret or public key of the channel's JWT credential.
 				'./src/modules/agents/integrations/platforms/webhook/webhook-auth.ts',
 			],
