@@ -1104,11 +1104,15 @@ $form-fade-clearance: var(--spacing--xl);
 	min-height: 0;
 }
 
-/* A rail of icons, or wide enough for the provider names when the toggle opens it. */
+/*
+ * A rail of icons, or wide enough for the provider names when the toggle opens it.
+ * The width is the rows' own: the line and its gap sit outside it, so a rail row fits its icon.
+ */
 .sidebar {
 	display: flex;
 	flex: none;
 	flex-direction: column;
+	box-sizing: content-box;
 	width: calc(var(--spacing--xl) * 5.25);
 	min-height: 0;
 	padding-right: var(--spacing--xs);
