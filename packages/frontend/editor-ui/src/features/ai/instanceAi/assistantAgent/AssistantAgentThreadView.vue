@@ -630,7 +630,7 @@ provideAssistantSessionFiles(
 		projectId: () => props.projectId,
 		threadId: () => props.threadId,
 		enabled: sessionFilesEnabled,
-		isNewSession: isNewSession,
+		isNewSession,
 		isStreaming: () => panel.value?.isStreaming ?? false,
 	}),
 );

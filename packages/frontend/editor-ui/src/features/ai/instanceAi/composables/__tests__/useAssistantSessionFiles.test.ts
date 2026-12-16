@@ -3,7 +3,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { flushPromises } from '@vue/test-utils';
 import { effectScope, nextTick, ref } from 'vue';
 
-import { useAssistantSessionFiles } from '../useAssistantSessionFiles';
+import { useAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 const getSessionFilesMock = vi.hoisted(() => vi.fn());
 
