@@ -4,8 +4,8 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { FORCE_FIRST_WORKFLOW_EXPERIMENT } from '@/app/constants/experiments';
 
-import { FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT } from '../constants';
-import { SAMPLE_MODE_STORAGE_KEY } from '../workflows/sampleMode';
+import { FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT } from '@/experiments/forceFirstWorkflow/constants';
+import { SAMPLE_MODE_STORAGE_KEY } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 
 const { track, getVariant, updateCurrentUserSettings } = vi.hoisted(() => ({
 	track: vi.fn(),
@@ -19,7 +19,10 @@ const usersStore = reactive({
 	currentUser: {
 		createdAt: daysAgo(1),
 		settings: { userActivated: false, dismissedCallouts: {} as Record<string, boolean> },
-	} as { createdAt?: string; settings?: Record<string, unknown> } | null,
+	} as {
+		createdAt?: string;
+		settings?: { userActivated: boolean; dismissedCallouts: Record<string, boolean> };
+	} | null,
 	isInstanceOwner: true,
 	isCalloutDismissed: (callout: string) =>
 		usersStore.currentUser?.settings?.dismissedCallouts?.[callout] === true,

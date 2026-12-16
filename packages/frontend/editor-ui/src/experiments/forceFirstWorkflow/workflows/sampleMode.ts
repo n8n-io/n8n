@@ -1,3 +1,5 @@
+import { useStorage } from '@n8n/composables/useStorage';
+
 /** The local storage key that turns the sample mode on. */
 export const SAMPLE_MODE_STORAGE_KEY = 'N8N_FORCE_FIRST_WORKFLOW_SAMPLE';
 
@@ -12,9 +14,5 @@ export const SAMPLE_CREDENTIAL = { id: 'sample-credential', name: 'Sample accoun
 export function isSampleMode(): boolean {
 	if (!import.meta.env.DEV) return false;
 
-	try {
-		return localStorage.getItem(SAMPLE_MODE_STORAGE_KEY) === 'true';
-	} catch {
-		return false;
-	}
+	return useStorage(SAMPLE_MODE_STORAGE_KEY).value === 'true';
 }

@@ -4,7 +4,7 @@ import { fireEvent, waitFor } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
-import type { SlackTarget } from '../workflows/dailyInboxDigest';
+import type { SlackTarget } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 
 const renderComponent = createComponentRenderer(FirstWorkflowChannelCard);

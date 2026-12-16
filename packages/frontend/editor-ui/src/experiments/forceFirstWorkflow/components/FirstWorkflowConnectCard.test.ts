@@ -3,7 +3,7 @@ import { fireEvent } from '@testing-library/vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import type { DigestProvider } from '../workflows/dailyInboxDigest';
+import type { DigestProvider } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
 
 type Service = DigestProvider | 'slack';

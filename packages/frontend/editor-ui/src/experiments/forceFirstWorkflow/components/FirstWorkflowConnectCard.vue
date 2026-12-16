@@ -4,12 +4,12 @@ import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { PROVIDER_OPTIONS } from '../questions';
+import { PROVIDER_OPTIONS } from '@/experiments/forceFirstWorkflow/questions';
 import {
 	MAILBOX_NODE_TYPE,
 	SLACK_NODE_TYPE,
 	type DigestProvider,
-} from '../workflows/dailyInboxDigest';
+} from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 
 const props = defineProps<{
 	service: DigestProvider | 'slack';

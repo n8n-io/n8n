@@ -4,7 +4,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
-import { useFirstWorkflowTest } from '../composables/useFirstWorkflowTest';
+import { useFirstWorkflowTest } from '@/experiments/forceFirstWorkflow/composables/useFirstWorkflowTest';
 
 const props = defineProps<{
 	workflowId: string;

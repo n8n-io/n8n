@@ -8,10 +8,13 @@ import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 
-import { useForceFirstWorkflowStore } from '../stores/forceFirstWorkflow.store';
-import { AI_NODE_TYPE } from '../workflows/dailyInboxDigest';
-import { readDraftId, rememberDraftId } from '../workflows/draftWorkflow';
-import { SAMPLE_MODE_STORAGE_KEY } from '../workflows/sampleMode';
+import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
+import { AI_NODE_TYPE } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
+import {
+	readDraftId,
+	rememberDraftId,
+} from '@/experiments/forceFirstWorkflow/workflows/draftWorkflow';
+import { SAMPLE_MODE_STORAGE_KEY } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 import FirstWorkflowView from './FirstWorkflowView.vue';
 
 vi.mock('vue-router', async (importOriginal) => ({

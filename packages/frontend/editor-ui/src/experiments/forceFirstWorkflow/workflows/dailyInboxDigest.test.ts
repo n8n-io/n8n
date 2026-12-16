@@ -148,6 +148,16 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		expect(send?.parameters).toMatchObject({ operation: 'send', sendTo: 'me@example.com' });
 	});
 
+	it('reads only the unread emails of Outlook, and sends the digest as plain text', () => {
+		const [, read] = build({ provider: 'outlook' }).nodes ?? [];
+		const send = build({ provider: 'outlook' }).nodes?.at(-1);
+
+		expect(read?.parameters).toMatchObject({
+			filtersUI: { values: { filterBy: 'filters', filters: { readStatus: 'unread' } } },
+		});
+		expect(send?.parameters).toMatchObject({ additionalFields: { bodyContentType: 'Text' } });
+	});
+
 	describe('with an empty inbox', () => {
 		it('lets the run go on, because the read step still passes one item', () => {
 			const [, read] = build().nodes ?? [];
@@ -394,9 +404,13 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		});
 
 		it('sends the plain list when the AI step fails, so the digest is never empty', () => {
-			expect(aiNode(withAi())?.onError).toBe('continueRegularOutput');
-			expect(withAi().nodes?.at(-1)?.parameters).toMatchObject({
-				message: '={{ $json.mergedResponse ?? $json.digest }}',
+			const workflow = withAi();
+			const buildName = JSON.stringify(workflow.nodes?.[2]?.name);
+
+			expect(aiNode(workflow)?.onError).toBe('continueRegularOutput');
+			// An error item has no `digest`, and an empty answer has no text: both use the plain list.
+			expect(workflow.nodes?.at(-1)?.parameters).toMatchObject({
+				message: `={{ $json.mergedResponse || $(${buildName}).first().json.digest }}`,
 			});
 		});
 
@@ -437,7 +451,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 				],
 			});
 			expect(workflow.nodes?.at(-1)?.parameters).toMatchObject({
-				text: '={{ $json.mergedResponse ?? $json.digest }}',
+				text: `={{ $json.mergedResponse || $(${JSON.stringify(workflow.nodes?.[2]?.name)}).first().json.digest }}`,
 			});
 		});
 

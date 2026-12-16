@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { N8nIcon } from '@n8n/design-system';
-import type { DigestFormat } from '../workflows/dailyInboxDigest';
+import type { DigestFormat } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 
 defineProps<{ format: DigestFormat }>();
 </script>

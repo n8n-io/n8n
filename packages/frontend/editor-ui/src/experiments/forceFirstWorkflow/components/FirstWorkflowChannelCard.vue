@@ -9,7 +9,7 @@ import {
 	SLACK_NODE_VERSION,
 	type DigestCredential,
 	type SlackTarget,
-} from '../workflows/dailyInboxDigest';
+} from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 
 const props = defineProps<{
 	/** The list to load: the channels, or the people. The other list is never requested. */

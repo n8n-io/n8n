@@ -4,7 +4,7 @@ import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useNumberKeyChoice } from '../composables/useNumberKeyChoice';
+import { useNumberKeyChoice } from '@/experiments/forceFirstWorkflow/composables/useNumberKeyChoice';
 import {
 	FORMAT_OPTIONS,
 	PROVIDER_OPTIONS,
@@ -13,8 +13,8 @@ import {
 	type ChoiceOption,
 	type QuestionAnswer,
 	type QuestionId,
-} from '../questions';
-import type { DigestFormat } from '../workflows/dailyInboxDigest';
+} from '@/experiments/forceFirstWorkflow/questions';
+import type { DigestFormat } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 import FirstWorkflowFormatPreview from './FirstWorkflowFormatPreview.vue';
 
 interface Choice {

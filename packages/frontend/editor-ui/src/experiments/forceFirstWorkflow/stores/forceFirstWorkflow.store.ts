@@ -16,8 +16,8 @@ import {
 	FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT,
 	FORCE_FIRST_WORKFLOW_NEW_USER_DAYS,
 	type ForceFirstWorkflowStep,
-} from '../constants';
-import { isSampleMode } from '../workflows/sampleMode';
+} from '@/experiments/forceFirstWorkflow/constants';
+import { isSampleMode } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 
 type ExperimentVariant =
 	| typeof FORCE_FIRST_WORKFLOW_EXPERIMENT.control

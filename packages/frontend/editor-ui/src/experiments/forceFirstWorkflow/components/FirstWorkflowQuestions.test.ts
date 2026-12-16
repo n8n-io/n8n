@@ -3,7 +3,7 @@ import { fireEvent, waitFor } from '@testing-library/vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import type { QuestionAnswer, QuestionId } from '../questions';
+import type { QuestionAnswer, QuestionId } from '@/experiments/forceFirstWorkflow/questions';
 import FirstWorkflowQuestions from './FirstWorkflowQuestions.vue';
 
 const renderComponent = createComponentRenderer(FirstWorkflowQuestions);

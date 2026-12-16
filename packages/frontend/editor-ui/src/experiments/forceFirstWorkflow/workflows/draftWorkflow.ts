@@ -1,3 +1,5 @@
+import { useStorage } from '@vueuse/core';
+
 import type { IWorkflowDb } from '@/Interface';
 
 /**
@@ -8,25 +10,24 @@ const STORAGE_KEY_PREFIX = 'N8N_FORCE_FIRST_WORKFLOW_DRAFT';
 
 const storageKey = (userId: string) => `${STORAGE_KEY_PREFIX}:${userId}`;
 
+// The writes are synchronous, so a read right after a write sees the new id.
+const draftStorage = (userId: string) =>
+	useStorage<string | null>(storageKey(userId), null, undefined, {
+		flush: 'sync',
+		writeDefaults: false,
+	});
+
 export function readDraftId(userId: string): string | undefined {
-	try {
-		return localStorage.getItem(storageKey(userId)) ?? undefined;
-	} catch {
-		return undefined;
-	}
+	return draftStorage(userId).value ?? undefined;
 }
 
 export function rememberDraftId(userId: string, workflowId: string) {
-	try {
-		localStorage.setItem(storageKey(userId), workflowId);
-	} catch {}
+	draftStorage(userId).value = workflowId;
 }
 
 /** Called when the draft is published. A published workflow is the user's, and it is not a draft. */
 export function forgetDraftId(userId: string) {
-	try {
-		localStorage.removeItem(storageKey(userId));
-	} catch {}
+	draftStorage(userId).value = null;
 }
 
 export type DraftWorkflow = Pick<IWorkflowDb, 'id' | 'versionId'>;

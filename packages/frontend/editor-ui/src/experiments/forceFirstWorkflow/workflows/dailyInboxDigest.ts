@@ -153,10 +153,14 @@ const deliveryColumn = (withAi: boolean) => (withAi ? 4 : 3) * COLUMN_WIDTH;
 
 /**
  * The text that the delivery steps send. The AI step puts it in `mergedResponse`. If that step
- * fails, for example when the credits are used up, the digest goes out as the plain list.
+ * fails, for example when the credits are used up, or it answers with no text, the digest goes
+ * out as the plain list. A failed step passes on an error item, so the list comes from the step
+ * that builds it.
  */
-const deliveredText = (withAi: boolean) =>
-	withAi ? '={{ $json.mergedResponse ?? $json.digest }}' : '={{ $json.digest }}';
+const deliveredText = (withAi: boolean, buildName: string) =>
+	withAi
+		? `={{ $json.mergedResponse || $(${JSON.stringify(buildName)}).first().json.digest }}`
+		: '={{ $json.digest }}';
 
 const SUBJECT = 'Your daily inbox digest';
 
@@ -170,7 +174,13 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 			type: 'n8n-nodes-base.microsoftOutlook',
 			typeVersion: 2,
 			position: [240, 0],
-			parameters: { resource: 'message', operation: 'getAll', returnAll: false, limit: 10 },
+			parameters: {
+				resource: 'message',
+				operation: 'getAll',
+				returnAll: false,
+				limit: 10,
+				filtersUI: { values: { filterBy: 'filters', filters: { readStatus: 'unread' } } },
+			},
 			// An empty inbox still passes one empty item on. Without it, the run stops here.
 			alwaysOutputData: true,
 		};
@@ -337,6 +347,7 @@ function slackTargetParameters(target?: SlackTarget) {
 function buildSlackNode(
 	{ slackCredential, slackTarget, format }: DailyInboxDigestOptions,
 	name: string,
+	buildName: string,
 ): WorkflowNode {
 	const withAi = usesAi(format);
 
@@ -351,7 +362,7 @@ function buildSlackNode(
 			resource: 'message',
 			operation: 'post',
 			...slackTargetParameters(slackTarget),
-			text: deliveredText(withAi),
+			text: deliveredText(withAi, buildName),
 			otherOptions: {},
 		},
 		...(slackCredential ? { credentials: { [SLACK_CREDENTIAL_TYPE]: slackCredential } } : {}),
@@ -361,6 +372,7 @@ function buildSlackNode(
 function buildSendNode(
 	{ provider, recipientEmail, format }: DailyInboxDigestOptions,
 	name: string,
+	buildName: string,
 ): WorkflowNode {
 	const withAi = usesAi(format);
 	const base = {
@@ -379,7 +391,9 @@ function buildSendNode(
 				operation: 'send',
 				toRecipients: recipientEmail,
 				subject: SUBJECT,
-				bodyContent: deliveredText(withAi),
+				bodyContent: deliveredText(withAi, buildName),
+				// The digest is plain text with line breaks. The node sends HTML otherwise.
+				additionalFields: { bodyContentType: 'Text' },
 			},
 		};
 	}
@@ -394,7 +408,7 @@ function buildSendNode(
 			sendTo: recipientEmail,
 			subject: SUBJECT,
 			emailType: 'text',
-			message: deliveredText(withAi),
+			message: deliveredText(withAi, buildName),
 		},
 	};
 }
@@ -458,10 +472,10 @@ function buildNodes(
 		options.useSampleNodes ? buildSampleAiNode(format, names.ai) : buildAiNode(format, names.ai),
 		options.useSampleNodes
 			? buildSampleDeliveryNode(NODE_IDS.send, names.send, [deliveryX, 0])
-			: withMailboxCredential(buildSendNode(options, names.send), options),
+			: withMailboxCredential(buildSendNode(options, names.send, names.build), options),
 		options.useSampleNodes
 			? buildSampleDeliveryNode(NODE_IDS.slack, names.slack, [deliveryX, 200])
-			: buildSlackNode(options, names.slack),
+			: buildSlackNode(options, names.slack, names.build),
 	];
 }
 

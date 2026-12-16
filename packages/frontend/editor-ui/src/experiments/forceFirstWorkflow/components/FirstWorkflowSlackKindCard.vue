@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import type { SlackTarget } from '../workflows/dailyInboxDigest';
+import type { SlackTarget } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 
 const emit = defineEmits<{ select: [kind: SlackTarget['kind']]; skip: [] }>();
 

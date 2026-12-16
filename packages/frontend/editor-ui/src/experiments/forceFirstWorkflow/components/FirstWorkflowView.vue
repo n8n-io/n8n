@@ -22,7 +22,7 @@ import { useCredentialOAuth } from '@/features/credentials/composables/useCreden
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
-import type { ForceFirstWorkflowStep } from '../constants';
+import type { ForceFirstWorkflowStep } from '@/experiments/forceFirstWorkflow/constants';
 import {
 	FORMAT_OPTIONS,
 	PROVIDER_OPTIONS,
@@ -30,9 +30,9 @@ import {
 	formatTime,
 	type QuestionAnswer,
 	type QuestionId,
-} from '../questions';
-import { useSkipPublishModal } from '../composables/useSkipPublishModal';
-import { useForceFirstWorkflowStore } from '../stores/forceFirstWorkflow.store';
+} from '@/experiments/forceFirstWorkflow/questions';
+import { useSkipPublishModal } from '@/experiments/forceFirstWorkflow/composables/useSkipPublishModal';
+import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
 import {
 	buildDailyInboxDigestWorkflow,
 	DEFAULT_DIGEST_OPTIONS,
@@ -45,9 +45,12 @@ import {
 	type DigestNodeNames,
 	type DigestStep,
 	usesAi,
-} from '../workflows/dailyInboxDigest';
-import { forgetDraftId, openDraft } from '../workflows/draftWorkflow';
-import { isSampleMode, SAMPLE_CREDENTIAL } from '../workflows/sampleMode';
+} from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
+import { forgetDraftId, openDraft } from '@/experiments/forceFirstWorkflow/workflows/draftWorkflow';
+import {
+	isSampleMode,
+	SAMPLE_CREDENTIAL,
+} from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
@@ -474,10 +477,6 @@ let hasTrackedConnect = false;
 const connectService = computed(() =>
 	connectTarget.value === 'slack' ? 'slack' : digestOptions.value.provider,
 );
-const connectLabel = () =>
-	connectTarget.value === 'slack'
-		? i18n.baseText('experiments.forceFirstWorkflow.destination.slack')
-		: providerLabel();
 const connectCredentialType = () =>
 	connectTarget.value === 'slack'
 		? SLACK_CREDENTIAL_TYPE
