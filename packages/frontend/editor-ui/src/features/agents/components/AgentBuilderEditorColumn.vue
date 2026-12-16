@@ -156,7 +156,7 @@ const emit = defineEmits<{
 	'remove-tool': [index: number];
 	'remove-skill': [id: string];
 	'upload-files': [files: File[]];
-	'delete-file': [file: AgentFileDto, options?: { confirmed: boolean }];
+	'delete-file': [file: AgentFileDto];
 	'add-vector-store': [];
 	'edit-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
@@ -578,7 +578,7 @@ defineExpose({ onSetupTaskAction });
 							:deleting-file-id="deletingAgentFileId"
 							data-testid="agent-files-card"
 							@upload-files="emit('upload-files', $event)"
-							@delete-file="(file, options) => emit('delete-file', file, options)"
+							@delete-file="(file) => emit('delete-file', file)"
 						/>
 					</AgentPanel>
 					<AgentKnowledgeCollectionsPanel

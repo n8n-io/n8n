@@ -28,7 +28,7 @@ import {
 	logStreamingWebhookOptionsFieldDocs,
 } from './log-streaming-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const logStreamingEventTypesPublicSchema = z
 	.object({
@@ -247,8 +247,8 @@ export type LogStreamingDestinationPublicType = LogStreamingDestinationPublic['t
 export class LogStreamingDestinationPublicDto {
 	static schema = logStreamingDestinationPublicSchema;
 
-	static safeParse(data: unknown) {
-		return logStreamingDestinationPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return logStreamingDestinationPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): LogStreamingDestinationPublic {
@@ -260,8 +260,8 @@ export type CreateLogStreamingDestinationPublicDto = CreateLogStreamingDestinati
 export const CreateLogStreamingDestinationPublicDto = class {
 	static schema = createLogStreamingDestinationPublicSchema;
 
-	static safeParse(data: unknown) {
-		return createLogStreamingDestinationPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createLogStreamingDestinationPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): CreateLogStreamingDestinationPublic {
@@ -273,8 +273,8 @@ export type UpdateLogStreamingDestinationPublicDto = UpdateLogStreamingDestinati
 export const UpdateLogStreamingDestinationPublicDto = class {
 	static schema = updateLogStreamingDestinationPublicSchema;
 
-	static safeParse(data: unknown) {
-		return updateLogStreamingDestinationPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateLogStreamingDestinationPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): UpdateLogStreamingDestinationPublic {

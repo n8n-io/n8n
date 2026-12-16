@@ -87,4 +87,24 @@ export class RefreshTokenRepository {
 	async insertToken(token: NewRefreshToken, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).insert(RefreshToken, token);
 	}
+
+	/** Deletes up to `limit` tokens that expired before `cutoff`. Returns the rows affected. */
+	async deleteExpiredBatch(cutoff: number, limit: number, ctx: OperationContext): Promise<number> {
+		const manager = this.table.managerFor(ctx);
+		const batch = manager
+			.createQueryBuilder(RefreshToken, 'refreshToken')
+			.select('refreshToken.token')
+			.where('refreshToken.expiresAt < :cutoff', { cutoff })
+			.orderBy('refreshToken.expiresAt', 'ASC')
+			.limit(limit);
+
+		const result = await manager
+			.createQueryBuilder()
+			.delete()
+			.from(RefreshToken)
+			.where(`token IN (${batch.getQuery()})`)
+			.setParameters(batch.getParameters())
+			.execute();
+		return result.affected ?? 0;
+	}
 }

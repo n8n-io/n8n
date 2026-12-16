@@ -6,6 +6,7 @@ import {
 	type OAuthError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
@@ -145,6 +146,8 @@ export class OAuthClientCredentialsService {
 						userId: serviceAccountId,
 						resource: audience,
 						credentialId,
+						expiresAt:
+							Date.now() + Time.seconds.toMilliseconds * this.tokens.getAccessTokenExpirySeconds(),
 					},
 					ctx,
 				);

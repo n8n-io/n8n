@@ -267,5 +267,21 @@ describe('InboundResourceAdmission', () => {
 			});
 			expect(JSON.stringify(refused)).not.toContain('the-token');
 		});
+
+		it('names the login of a service account in the denial line', () => {
+			const inbound = {
+				surface: 'trigger' as const,
+				resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
+				request: { ...REQUEST, headers: {} },
+				receivedAt: new Date(),
+			};
+
+			admission.refuse(inbound, 'insufficient_scope', { ...context, subIdentityId: 'token-1' });
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Inbound authentication denied',
+				expect.objectContaining({ loginId: 'token-1' }),
+			);
+		});
 	});
 });

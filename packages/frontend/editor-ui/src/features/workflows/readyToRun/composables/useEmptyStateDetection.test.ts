@@ -58,11 +58,10 @@ vi.mock('@/features/core/dataTable/dataTable.store', () => ({
 	useDataTableStore: () => dataTableStoreState,
 }));
 
+const projectPagesState = { isOverviewSubPage: true, isSharedSubPage: false };
+
 vi.mock('@/features/collaboration/projects/composables/useProjectPages', () => ({
-	useProjectPages: () => ({
-		isOverviewSubPage: true,
-		isSharedSubPage: false,
-	}),
+	useProjectPages: () => projectPagesState,
 }));
 
 vi.mock('vue-router', () => ({
@@ -77,6 +76,7 @@ beforeEach(() => {
 	dataTableStoreState.totalCount = 0;
 	agentListStoreState.totalCount = 0;
 	settingsStoreState.isAgentsEnabled = true;
+	projectPagesState.isSharedSubPage = false;
 });
 
 describe('useEmptyStateDetection', () => {
@@ -111,6 +111,13 @@ describe('useEmptyStateDetection', () => {
 			const route = mockRoute();
 
 			expect(isTrulyEmpty(route)).toBe(true);
+		});
+
+		it('should return false on the shared page', () => {
+			projectPagesState.isSharedSubPage = true;
+			const { isTrulyEmpty } = useEmptyStateDetection();
+
+			expect(isTrulyEmpty(mockRoute())).toBe(false);
 		});
 
 		it('should return false when in a specific folder', () => {
