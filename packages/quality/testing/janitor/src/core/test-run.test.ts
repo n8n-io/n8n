@@ -178,6 +178,10 @@ describe('test-run', () => {
 		const files = [
 			'packages/scoped/src/file.ts',
 			'packages/covered/src/file.ts',
+			'packages/covered/README.md',
+			'packages/covered/src/file.test.ts',
+			'packages/covered/src/[id].ts',
+			'packages/covered/src/file.ts',
 			'packages/other/file.test.ts',
 		];
 		const env = {
@@ -200,9 +204,8 @@ describe('test-run', () => {
 						task('scoped', args.fullTask, 'HIT'),
 					),
 				)
-				.mockReturnValueOnce(
-					plan(task('covered', args.fullTask, 'HIT'), task('scoped', args.fullTask)),
-				)
+				.mockReturnValueOnce(plan(task('covered', args.fullTask, 'HIT')))
+				.mockReturnValueOnce(plan(task('scoped', args.fullTask)))
 				.mockReturnValueOnce(plan(task('scoped', 'test:unit:changed')))
 				.mockReturnValueOnce({ status: 0 } as never)
 				.mockReturnValueOnce({ status: 7 } as never)
@@ -213,7 +216,7 @@ describe('test-run', () => {
 			expect(decide).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({ package: 'scoped' }),
 			);
-			const sorted = [...files].sort().join('\n');
+			const coveredFiles = 'packages/covered/src/[id].ts\npackages/covered/src/file.ts';
 			expect(
 				spawn.mock.calls.map(([, argv, options]) => [
 					argv?.filter((arg) => arg.startsWith('--filter=')),
@@ -221,10 +224,11 @@ describe('test-run', () => {
 				]),
 			).toEqual([
 				[args.filters, '.github/cache-warm'],
-				[['--filter=covered', '--filter=scoped'], sorted],
+				[['--filter=covered'], coveredFiles],
+				[['--filter=scoped'], 'packages/scoped/src/file.ts'],
 				[args.filters, env.CHANGED_FILES],
 				[['--filter=other'], '.github/cache-warm'],
-				[['--filter=covered'], sorted],
+				[['--filter=covered'], coveredFiles],
 				[['--filter=scoped'], env.CHANGED_FILES],
 			]);
 		});
@@ -237,7 +241,9 @@ describe('test-run', () => {
 				.mockReturnValueOnce({ status: 11 } as never);
 			expect(runTestRun(args, { ...commands, decide: vi.fn(), log: vi.fn() })).toBe(11);
 			expect(spawn.mock.calls.at(-1)?.[1]).toContain(args.filters[0]);
-			expect(spawn.mock.calls.at(-1)?.[2]?.env?.CHANGED_FILES).toBe([...files].sort().join('\n'));
+			expect(spawn.mock.calls.at(-1)?.[2]?.env?.CHANGED_FILES).toBe(
+				[...new Set(files)].sort().join('\n'),
+			);
 		});
 
 		it.each([

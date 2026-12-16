@@ -139,7 +139,10 @@ interface TestCommands {
 }
 
 export interface TestRunDeps extends TestCommands {
-	coverage?: TestCommands & { needsReport(task: DryRunTask): boolean };
+	coverage?: {
+		fallback: TestCommands;
+		forPackage(task: DryRunTask): TestCommands | undefined;
+	};
 	decide(task: DryRunTask): ScopeResult;
 	log(message: string): void;
 }
@@ -154,20 +157,17 @@ function applyCoveragePlan(
 	coverage: NonNullable<TestRunDeps['coverage']>,
 	args: TestRunArgs,
 	flags: string[],
-): Set<string> {
-	const reports = new Set(fullTasks.filter(coverage.needsReport).map((entry) => entry.package));
-	if (reports.size === 0) return reports;
-	const filters = Array.from(reports, (name) => `--filter=${name}`);
-	const covered = tasksFor(
-		args.fullTask,
-		coverage.dryRun(args.fullTask, flags, filters, args.taskArgs),
-	);
-	const byPackage = new Map(covered.map((entry) => [entry.package, entry.cache]));
+): Map<string, TestCommands> {
+	const reports = new Map<string, TestCommands>();
 	for (const entry of fullTasks) {
-		if (!reports.has(entry.package)) continue;
-		const cache = byPackage.get(entry.package);
-		if (!cache) throw new Error(`Missing coverage plan for ${entry.package}`);
-		entry.cache = cache;
+		const commands = coverage.forPackage(entry);
+		if (!commands) continue;
+		const filters = [`--filter=${entry.package}`];
+		const tasks = commands.dryRun(args.fullTask, flags, filters, args.taskArgs);
+		const covered = tasksFor(args.fullTask, tasks).find((task) => task.package === entry.package);
+		if (!covered) throw new Error(`Missing coverage plan for ${entry.package}`);
+		entry.cache = covered.cache;
+		reports.set(entry.package, commands);
 	}
 	return reports;
 }
@@ -177,7 +177,7 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 	// A dry run writes no summary; keep `--summarize` for the real runs only.
 	const dry = (flags: string[]) => flags.filter((flag) => !isSummarize(flag));
 	let plan: PlannedPackage[];
-	let reports: Set<string>;
+	let reports: Map<string, TestCommands>;
 	try {
 		const fullTasks = tasksFor(
 			args.fullTask,
@@ -191,7 +191,7 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 		}
 		reports = deps.coverage
 			? applyCoveragePlan(fullTasks, deps.coverage, args, dry(fullFlags))
-			: new Set();
+			: new Map();
 		const scopedPackages = new Set(
 			args.scopedTask
 				? tasksFor(
@@ -203,29 +203,36 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 		plan = planTestRun(fullTasks, scopedPackages, deps.decide, args.scopedTask !== undefined);
 	} catch (error) {
 		deps.log(`[janitor:test-run] could not plan (${(error as Error).message}), running full task`);
-		return (deps.coverage ?? deps).run(args.fullTask, fullFlags, args.filters, args.taskArgs);
+		const fallback = deps.coverage?.fallback ?? deps;
+		return fallback.run(args.fullTask, fullFlags, args.filters, args.taskArgs);
 	}
 	deps.log(formatPlan(plan));
 
-	const full: string[] = [];
-	const covered: string[] = [];
+	const batches = new Map<TestCommands, string[]>();
 	const scoped: string[] = [];
 	for (const { name, decision } of plan) {
 		if (decision === 'skip') continue;
-		const batch = decision === 'scoped' ? scoped : reports.has(name) ? covered : full;
-		batch.push(`--filter=${name}`);
+		const filter = `--filter=${name}`;
+		if (decision === 'scoped') {
+			scoped.push(filter);
+			continue;
+		}
+		const commands = reports.get(name) ?? deps;
+		const batch = batches.get(commands);
+		if (batch) batch.push(filter);
+		else batches.set(commands, [filter]);
 	}
 
-	const fullExit = full.length > 0 ? deps.run(args.fullTask, fullFlags, full, args.taskArgs) : 0;
-	const coverageExit =
-		covered.length > 0 && deps.coverage
-			? deps.coverage.run(args.fullTask, fullFlags, covered, args.taskArgs)
-			: 0;
+	let fullExit = 0;
+	for (const [commands, filters] of batches) {
+		const exit = commands.run(args.fullTask, fullFlags, filters, args.taskArgs);
+		fullExit ||= exit;
+	}
 	const scopedExit =
 		scoped.length > 0 && args.scopedTask
 			? deps.run(args.scopedTask, args.turboFlags, scoped, args.taskArgs)
 			: 0;
-	return fullExit || coverageExit || scopedExit;
+	return fullExit || scopedExit;
 }
 
 function turboArgs(task: string, flags: string[], filters: string[], taskArgs: string[]) {
@@ -252,12 +259,17 @@ export function testCommands(
 	if (env.COVERAGE_ENABLED !== 'true' || env.COVERAGE_SCOPE !== 'changed-files' || !changedFiles) {
 		return commands();
 	}
+	const files = [...new Set(changedFiles)].sort();
 	return {
 		...commands('.github/cache-warm'),
 		coverage: {
-			...commands([...new Set(changedFiles)].sort().join('\n')),
-			needsReport: (entry) =>
-				changedCoverageIncludes(changedFiles, entry.directory, cwd).length > 0,
+			fallback: commands(files.join('\n')),
+			forPackage(entry) {
+				const sources = files.filter(
+					(file) => changedCoverageIncludes([file], entry.directory, cwd).length > 0,
+				);
+				return sources.length > 0 ? commands(sources.join('\n')) : undefined;
+			},
 		},
 	};
 }
