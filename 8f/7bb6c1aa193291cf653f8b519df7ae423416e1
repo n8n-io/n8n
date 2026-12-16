@@ -1,0 +1,14 @@
+packages/cli/test/integration/public-api/ai-preferences.test.ts
+  h_5d40c27a8fdfd1 447,470
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f7bb6c1aa193291cf653f8b519df7ae423416e1",
+  "prompts": {},
+  "humans": {
+    "h_5d40c27a8fdfd1": {
+      "author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
