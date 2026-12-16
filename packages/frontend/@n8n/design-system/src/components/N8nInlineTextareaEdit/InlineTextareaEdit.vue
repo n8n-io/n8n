@@ -8,13 +8,13 @@ import N8nText from '../N8nText';
  * A text of several lines, edited in place. Enter or a click outside saves,
  * Shift+Enter adds a line break, and Esc cancels. The component emits
  * `update:model-value` once for each saved edit, and never for an empty or unchanged text.
- * `hint`, and a counter when `maxLength` is set, show under the text box while the user edits. `ariaLabel` names the text box.
+ * `hint`, and a counter when `maxLength` is set, show under the text box while the user edits. `label` names the text box for screen readers.
  * `previewLines` cuts the shown text to that number of lines. The edit always shows all of it.
  */
 const props = defineProps<{
 	modelValue: string;
 	placeholder: string;
-	ariaLabel: string;
+	label: string;
 	maxLength?: number;
 	disabled?: boolean;
 	hint?: string;
@@ -65,14 +65,22 @@ function onSubmit() {
 	emit('update:model-value', trimmed);
 }
 
-// Make sure the Enter or Esc that confirms or drops a word of an IME keyboard does not save or cancel.
+// Some browsers send this key code, without `isComposing`, while an IME keyboard composes a word.
+const IME_COMPOSITION_KEYCODE = 229;
+
 // Make sure the Enter that saves does not add a line break to the text.
 function onKeydownCapture(event: KeyboardEvent) {
 	if (event.key !== 'Enter' && event.key !== 'Escape') {
 		return;
 	}
 
-	if (event.isComposing || event.keyCode === 229) {
+	/**
+	 * Make sure the Enter or Esc that confirms or drops a word of an IME keyboard
+	 * does not save or cancel. For the IME Composing event, there is no `event.code`
+	 * available yet, so we need to keep the deprecated keyCode check for now.
+	 */
+	const isImeComposing = event.isComposing || event.keyCode === IME_COMPOSITION_KEYCODE;
+	if (isImeComposing) {
 		event.stopPropagation();
 		return;
 	}
@@ -126,7 +134,7 @@ defineExpose({ forceFocus, forceCancel });
 			<EditableInput
 				as="textarea"
 				rows="2"
-				:aria-label="ariaLabel"
+				:aria-label="label"
 				:aria-describedby="hint ? hintId : undefined"
 				:class="$style.input"
 				data-test-id="inline-textarea-edit-input"

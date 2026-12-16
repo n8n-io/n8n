@@ -83,8 +83,11 @@ const uploadDisabledReason = computed(() =>
 const nameEdit = useTemplateRef<InstanceType<typeof N8nInlineTextEdit>>('nameEdit');
 const descriptionEdit =
 	useTemplateRef<InstanceType<typeof N8nInlineTextareaEdit>>('descriptionEdit');
-/** True while a save of the name or the description runs. Both edits and the menu wait for it. */
-const saving = ref(false);
+// Each edit waits only for its own save, so the user can move from one to the other.
+const renaming = ref(false);
+const savingDescription = ref(false);
+/** True while a save of the name or the description runs. The menu waits for it. */
+const saving = computed(() => renaming.value || savingDescription.value);
 const renameError = ref('');
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
 const movingCollection = ref<KnowledgeCollectionDto | null>(null);
@@ -161,7 +164,8 @@ watch(
 	async ([projectId, collectionId]) => {
 		collection.value = null;
 		// A save of the previous collection must not lock the edits of this one.
-		saving.value = false;
+		renaming.value = false;
+		savingDescription.value = false;
 		deletingCollection.value = null;
 		movingCollection.value = null;
 		try {
@@ -201,7 +205,7 @@ async function onRename(name: string) {
 	}
 
 	const { projectId, collectionId } = props;
-	saving.value = true;
+	renaming.value = true;
 
 	try {
 		const updated = await collectionsStore.updateCollection(projectId, collectionId, { name });
@@ -235,9 +239,15 @@ async function onRename(name: string) {
 		renameError.value = '';
 	} finally {
 		if (isCurrent(projectId, collectionId)) {
-			saving.value = false;
+			renaming.value = false;
 		}
 	}
+}
+
+// Make sure an open name edit saves and closes when the user starts the description edit.
+// A click on the description does not close the name edit by itself, so close it here.
+function onDescriptionFocus() {
+	nameEdit.value?.forceSubmit();
 }
 
 async function onDescriptionSave(description: string) {
@@ -246,12 +256,13 @@ async function onDescriptionSave(description: string) {
 	}
 
 	const { projectId, collectionId } = props;
-	saving.value = true;
+	savingDescription.value = true;
 
 	try {
 		const updated = await collectionsStore.updateCollection(projectId, collectionId, {
 			description,
 		});
+
 		if (!isCurrent(projectId, collectionId)) {
 			return;
 		}
@@ -267,7 +278,7 @@ async function onDescriptionSave(description: string) {
 		}
 	} finally {
 		if (isCurrent(projectId, collectionId)) {
-			saving.value = false;
+			savingDescription.value = false;
 		}
 	}
 }
@@ -552,7 +563,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 							v-if="canEdit"
 							ref="nameEdit"
 							:model-value="collection.name"
-							:disabled="saving"
+							:disabled="renaming"
 							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
 							max-width="100%"
 							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
@@ -609,17 +620,18 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 					v-if="canEdit"
 					ref="descriptionEdit"
 					:model-value="collection.description"
-					:disabled="saving"
+					:disabled="savingDescription"
 					:max-length="KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH"
 					:placeholder="
 						i18n.baseText('settings.context.collections.collection.descriptionPlaceholder')
 					"
-					:aria-label="i18n.baseText('settings.context.collections.modal.description.label')"
+					:label="i18n.baseText('settings.context.collections.modal.description.label')"
 					:hint="i18n.baseText('settings.context.collections.modal.description.hint')"
 					:preview-lines="2"
 					:class="$style.descriptionEdit"
 					data-test-id="collection-description"
 					@update:model-value="onDescriptionSave"
+					@focusin="onDescriptionFocus"
 				/>
 				<N8nText
 					v-else-if="collection.description"
@@ -707,7 +719,8 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 .heading {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--4xs);
+	// Keep the edit boxes of the name and the description apart.
+	gap: var(--spacing--md);
 	overflow-wrap: anywhere;
 }
 

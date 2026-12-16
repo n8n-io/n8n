@@ -1045,7 +1045,7 @@ describe('CollectionView', () => {
 			expect(screen.queryByRole('alert')).toBeNull();
 		});
 
-		it('disables the title and the menu until the rename request ends', async () => {
+		it('disables the title and the menu, but not the description, until the rename request ends', async () => {
 			await setup();
 			const rename = Promise.withResolvers<KnowledgeCollectionDto>();
 			collectionsStore.updateCollection.mockReturnValue(rename.promise);
@@ -1053,15 +1053,30 @@ describe('CollectionView', () => {
 			await typeTitle('Support handbook');
 
 			expect(titleInput()).toBeDisabled();
-			expect(descriptionInput()).toBeDisabled();
+			expect(descriptionInput()).toBeEnabled();
 			expect(moreActionsButton()).toBeDisabled();
 
 			rename.resolve(collectionDto({ name: 'Support handbook' }));
 			await flushPromises();
 
 			expect(titleInput()).toBeEnabled();
-			expect(descriptionInput()).toBeEnabled();
 			expect(moreActionsButton()).toBeEnabled();
+		});
+
+		it('saves and closes an open name edit when the user starts the description edit', async () => {
+			await setup();
+			collectionsStore.updateCollection.mockResolvedValue(
+				collectionDto({ name: 'Support handbook' }),
+			);
+
+			await typeTitle('Support handbook', '');
+			await userEvent.click(descriptionPreview());
+
+			expect(collectionsStore.updateCollection).toHaveBeenCalledExactlyOnceWith('p1', 'c1', {
+				name: 'Support handbook',
+			});
+			await waitFor(() => expect(descriptionInput()).toHaveFocus());
+			expect(titleInput()).not.toBeVisible();
 		});
 
 		it('does not change the document title when a rename ends after the page closes', async () => {
@@ -1153,7 +1168,7 @@ describe('CollectionView', () => {
 			expect(descriptionPreview()).toHaveTextContent('Customer support: refunds and pricing');
 		});
 
-		it('disables both edits and the menu until the description save ends', async () => {
+		it('disables the description and the menu, but not the title, until the description save ends', async () => {
 			await setup();
 			const save = Promise.withResolvers<KnowledgeCollectionDto>();
 			collectionsStore.updateCollection.mockReturnValue(save.promise);
@@ -1161,14 +1176,13 @@ describe('CollectionView', () => {
 			await typeDescription('Refunds only');
 
 			expect(descriptionInput()).toBeDisabled();
-			expect(titleInput()).toBeDisabled();
+			expect(titleInput()).toBeEnabled();
 			expect(moreActionsButton()).toBeDisabled();
 
 			save.resolve(collectionDto({ description: 'Refunds only' }));
 			await flushPromises();
 
 			expect(descriptionInput()).toBeEnabled();
-			expect(titleInput()).toBeEnabled();
 			expect(moreActionsButton()).toBeEnabled();
 		});
 

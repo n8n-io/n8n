@@ -29,7 +29,7 @@ export const Default = Template.bind({});
 Default.args = {
 	modelValue: 'Customer support: refunds and pricing.\nAgents search it for refund questions.',
 	placeholder: 'Add a description',
-	ariaLabel: 'Description',
+	label: 'Description',
 	hint: 'Agents read this to decide when to search the collection.',
 };
 
@@ -37,5 +37,5 @@ export const Placeholder = Template.bind({});
 Placeholder.args = {
 	modelValue: '',
 	placeholder: 'Add a description',
-	ariaLabel: 'Description',
+	label: 'Description',
 };

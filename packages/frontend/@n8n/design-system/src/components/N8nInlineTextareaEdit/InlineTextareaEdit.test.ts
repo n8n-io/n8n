@@ -8,7 +8,12 @@ const renderComponent = createComponentRenderer(N8nInlineTextareaEdit);
 
 async function startEdit(modelValue = 'Refunds and pricing', props = {}) {
 	const wrapper = renderComponent({
-		props: { modelValue, placeholder: 'Add a description', ariaLabel: 'Description', ...props },
+		props: {
+			modelValue,
+			placeholder: 'Add a description',
+			label: 'Description',
+			...props,
+		},
 	});
 	await userEvent.click(wrapper.getByTestId('inline-textarea-edit-preview'));
 	const input = wrapper.getByTestId('inline-textarea-edit-input');
@@ -75,7 +80,7 @@ describe('N8nInlineTextareaEdit', () => {
 			props: {
 				modelValue: '',
 				placeholder: 'Add a description',
-				ariaLabel: 'Description',
+				label: 'Description',
 				hint: 'Agents read this.',
 			},
 		});
@@ -104,7 +109,7 @@ describe('N8nInlineTextareaEdit', () => {
 			props: {
 				modelValue: 'Refunds',
 				placeholder: 'Add a description',
-				ariaLabel: 'Description',
+				label: 'Description',
 				hint: 'Agents read this.',
 				disabled: true,
 			},
