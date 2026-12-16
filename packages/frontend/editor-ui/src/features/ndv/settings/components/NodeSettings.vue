@@ -216,7 +216,13 @@ const replacementNodeType = computed(() =>
 );
 
 const deprecatedNotice = computed(() => {
-	if (hasNewerVersion.value) {
+	// Leaves out the saving state, so the text does not change while a move saves.
+	if (
+		showVersionPicker.value &&
+		!isEditBlocked.value &&
+		!isRestrictedByPolicy.value &&
+		hasSupportedNewerVersion.value
+	) {
 		return i18n.baseText('node.deprecatedVersion');
 	}
 	return replacementNodeType.value
