@@ -10,7 +10,7 @@ import { DataSource } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'RepairKnowledgeFileNames1797336231886';
+const MIGRATION_NAME = 'RepairKnowledgeFileNames1797414509393';
 const PROJECT_ID = generateNanoId();
 const COLLECTION_ID = generateNanoId();
 const AGENT_ID = generateNanoId();

@@ -25,7 +25,7 @@ function repairName(stored: string): string | undefined {
  *
  * Irreversible: a repaired name cannot be told apart from a name that was correct.
  */
-export class RepairKnowledgeFileNames1797336231886 implements IrreversibleMigration {
+export class RepairKnowledgeFileNames1797414509393 implements IrreversibleMigration {
 	async up({ escape, runQuery, runInBatches, logger }: MigrationContext) {
 		for (const { table, ownerColumn, nameColumn } of tables) {
 			const tableName = escape.tableName(table);
