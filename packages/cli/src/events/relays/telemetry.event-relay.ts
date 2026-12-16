@@ -2310,6 +2310,7 @@ export class TelemetryEventRelay extends EventRelay {
 		publicApi,
 		deactivatedVersionId,
 		source = 'ui',
+		reason,
 	}: RelayEventMap['workflow-deactivated']) {
 		this.telemetry.track('User deactivated workflow', {
 			user_id: user.id,
@@ -2317,6 +2318,7 @@ export class TelemetryEventRelay extends EventRelay {
 			...toPublicApiProperties(publicApi),
 			deactivated_version_id: deactivatedVersionId,
 			source,
+			...(reason !== undefined && { reason }),
 		});
 	}
 

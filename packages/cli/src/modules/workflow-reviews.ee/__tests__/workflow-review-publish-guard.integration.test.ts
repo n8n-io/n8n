@@ -819,29 +819,6 @@ describe('changing the project review settings', () => {
 		},
 	);
 
-	test('keeps the live version of a moved workflow and requires a review for its next version', async () => {
-		const { workflow, versionId: liveVersionId } = await createReviewableWorkflow(owner);
-		await ownerAgent
-			.post(`/workflows/${workflow.id}/activate`)
-			.send({ versionId: liveVersionId })
-			.expect(200);
-		await requireProjectApproval();
-
-		await ownerAgent
-			.put(`/workflows/${workflow.id}/transfer`)
-			.send({ destinationProjectId: teamProject.id })
-			.expect(200);
-		expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
-
-		const newVersionId = uuid();
-		await createWorkflowHistoryItem(workflow.id, { versionId: newVersionId });
-		const response = await ownerAgent
-			.post(`/workflows/${workflow.id}/activate`)
-			.send({ versionId: newVersionId })
-			.expect(409);
-		expect(response.body.meta.reason).toBe('review_required');
-	});
-
 	test('records one audit event when Require approval changes for a project', async () => {
 		const eventService = Container.get(EventService);
 		const events: unknown[] = [];

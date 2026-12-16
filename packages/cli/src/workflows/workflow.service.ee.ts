@@ -10,8 +10,8 @@ import { Logger } from '@n8n/backend-common';
 import type {
 	CredentialUsedByWorkflow,
 	ListQueryDb,
+	OperationContext,
 	User,
-	WorkflowEntity,
 	WorkflowWithSharingsAndCredentials,
 	WorkflowWithSharingsMetaDataAndCredentials,
 } from '@n8n/db';
@@ -24,6 +24,7 @@ import {
 	SharedWorkflowRepository,
 	WorkflowRepository,
 	WorkflowHistoryRepository,
+	WorkflowEntity,
 	WorkflowPublishHistoryRepository,
 } from '@n8n/db';
 import type { PolicyDecision } from '@n8n/decorators';
@@ -47,11 +48,18 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
-import { CredentialsFinderService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	EventService,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+	loginIdOf,
+} from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { EnterpriseCredentialsService } from '@/credentials/credentials.service.ee';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { FolderNotFoundError } from '@/errors/folder-not-found.error';
+import type { RelayEventMap, WorkflowActionSource } from '@/events/maps/relay.event-map';
 import { BadRequestError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { TransferWorkflowError } from '@/errors/response-errors/transfer-workflow.error';
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
@@ -65,6 +73,7 @@ import {
 } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
+import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 import { stripToolSuffix } from '@/utils';
 
@@ -121,6 +130,14 @@ function restrictedTypeKey({ kind, subjectType, subject, message }: PolicyViolat
 	return JSON.stringify([kind, subjectType, subject ?? message]);
 }
 
+/** A workflow the destination already owns moves to another folder, not to another project. */
+function isOwnedBy(workflow: WorkflowEntity, project: Project): boolean {
+	return workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id === project.id;
+}
+
+/** The event fields that name who moved the workflows. */
+type MoveCaller = Pick<RelayEventMap['workflow-deactivated'], 'publicApi' | 'source' | 'loginId'>;
+
 /** A project move refuses workflows the destination already owns. The preview refuses them too. */
 function assertNoneOwnedBy(workflows: WorkflowEntity[], destinationProject: Project) {
 	for (const workflow of workflows) {
@@ -158,6 +175,8 @@ export class EnterpriseWorkflowService {
 		private readonly nodeTypes: NodeTypes,
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
+		private readonly workflowPublishGuard: WorkflowPublishGuardProxy,
+		private readonly eventService: EventService,
 	) {}
 
 	async shareWithProjects(
@@ -847,6 +866,8 @@ export class EnterpriseWorkflowService {
 		destinationProjectId: string,
 		shareCredentials: string[] = [],
 		destinationParentFolderId?: string,
+		options?: { publicApi?: PublicApiCaller; source?: WorkflowActionSource },
+		ctx: OperationContext = {},
 	): Promise<WorkflowTransferResult | undefined> {
 		// 1. get workflow
 		const workflow = await this.workflowFinderService.findWorkflowForUser(
@@ -917,13 +938,21 @@ export class EnterpriseWorkflowService {
 		}
 
 		// 7. transfer the workflow
-		await this.transferWorkflowOwnership(user, [workflow], destinationProject);
+		const unpublishedWorkflowIds = await this.transferOwnershipWithReviewRule(
+			user,
+			[workflow],
+			wasActive ? [workflowId] : [],
+			destinationProject,
+			{ publicApi: options?.publicApi ?? false, source: options?.source, loginId: loginIdOf(ctx) },
+		);
 
 		// 8. share credentials into the destination project
 		await this.shareCredentialsWithProject(user, shareCredentials, destinationProject.id);
 
 		// 9. Move workflow to the right folder if any
 		await this.workflowRepository.update({ id: workflow.id }, { parentFolder });
+
+		if (unpublishedWorkflowIds.has(workflowId)) return { reviewRequired: true };
 
 		// 10. try to activate it again if it was active. The destination's policy can refuse
 		// the republish, and then the move unpublishes the workflow.
@@ -960,11 +989,16 @@ export class EnterpriseWorkflowService {
 		assertNoneOwnedBy([workflow], destinationProject);
 
 		const { transfer, publish } = await this.evaluateTransferInto(workflow, destinationProject.id);
+		const requiringReview = await this.findWorkflowsRequiringReviewForPreview(
+			[workflow],
+			destinationProject,
+		);
 
 		return {
 			restricted: transfer.violations,
 			unpublishReasons: publish.violations,
-			checkFailed: hasCheckErrors(transfer) || hasCheckErrors(publish),
+			...(requiringReview?.has(workflow.id) && { reviewRequired: true }),
+			checkFailed: hasCheckErrors(transfer) || hasCheckErrors(publish) || requiringReview === null,
 		};
 	}
 
@@ -1013,32 +1047,58 @@ export class EnterpriseWorkflowService {
 
 		await this.assertCanMoveAll(user, workflows);
 		assertNoneOwnedBy(workflows, destinationProject);
-		if (!checksAnything) return preview;
+
+		const requiringReview = await this.findWorkflowsRequiringReviewForPreview(
+			workflows,
+			destinationProject,
+		);
+		preview.checkFailed = requiringReview === null;
 
 		const limit = pLimit(TRANSFER_PREVIEW_CONCURRENCY);
-		const decisions = await Promise.all(
-			workflows.map(
-				async (workflow) =>
-					await limit(async () => await this.evaluateTransferInto(workflow, destinationProject.id)),
-			),
-		);
+		const decisions = checksAnything
+			? await Promise.all(
+					workflows.map(
+						async (workflow) =>
+							await limit(
+								async () => await this.evaluateTransferInto(workflow, destinationProject.id),
+							),
+					),
+				)
+			: [];
 
 		const restricted = new Map<string, PolicyViolation>();
-		for (const [index, { transfer, publish }] of decisions.entries()) {
-			const workflow = workflows[index];
-
+		for (const { transfer, publish } of decisions) {
 			for (const violation of transfer.violations) {
 				const key = restrictedTypeKey(violation);
 				if (!restricted.has(key)) restricted.set(key, violation);
-			}
-			if (publish.violations.length > 0) {
-				preview.workflowsToUnpublish.push({ id: workflow.id, name: workflow.name });
 			}
 			preview.checkFailed ||= hasCheckErrors(transfer) || hasCheckErrors(publish);
 		}
 
 		preview.restricted = [...restricted.values()];
+		preview.workflowsToUnpublish = workflows.flatMap(({ id, name }, index) => {
+			if (requiringReview?.has(id)) return [{ id, name, reviewRequired: true as const }];
+			return decisions[index]?.publish.violations.length ? [{ id, name }] : [];
+		});
 		return preview;
+	}
+
+	/** Advisory: a failed lookup returns `null`, so the preview says that it is incomplete. */
+	private async findWorkflowsRequiringReviewForPreview(
+		workflows: WorkflowEntity[],
+		destinationProject: Project,
+	): Promise<Set<string> | null> {
+		try {
+			return await this.workflowPublishGuard.findWorkflowsRequiringReviewAfterMove(
+				workflows.flatMap(({ id, activeVersionId }) =>
+					activeVersionId ? [{ workflowId: id, versionId: activeVersionId }] : [],
+				),
+				destinationProject,
+			);
+		} catch (error) {
+			this.logger.error('Failed to check the review requirement of a move', { error });
+			return null;
+		}
 	}
 
 	/** A move republishes the published version, so that version is judged at the publish point. */
@@ -1121,6 +1181,7 @@ export class EnterpriseWorkflowService {
 		return [...usedCredentials.values()];
 	}
 
+	/** A changed published version or a failed unpublish write fails the move of all workflows. */
 	async transferFolder(
 		user: User,
 		sourceProjectId: string,
@@ -1181,7 +1242,13 @@ export class EnterpriseWorkflowService {
 		await Promise.all(deactivateWorkflowsPromises);
 
 		// 6. transfer the workflows
-		await this.transferWorkflowOwnership(user, workflows, destinationProject);
+		const unpublishedWorkflowIds = await this.transferOwnershipWithReviewRule(
+			user,
+			workflows,
+			activeWorkflows.map((workflow) => workflow.id),
+			destinationProject,
+			{ publicApi: false },
+		);
 
 		// 7. share credentials into the destination project
 		await this.shareCredentialsWithProject(user, shareCredentials, destinationProject.id);
@@ -1198,6 +1265,10 @@ export class EnterpriseWorkflowService {
 
 		const unpublishedWorkflows: UnpublishedWorkflow[] = [];
 		for (const workflow of activeWorkflows) {
+			if (unpublishedWorkflowIds.has(workflow.id)) {
+				unpublishedWorkflows.push({ id: workflow.id, name: workflow.name, reviewRequired: true });
+				continue;
+			}
 			const result = await this.attemptWorkflowReactivation(
 				workflow.id,
 				workflow.activeVersionId,
@@ -1273,19 +1344,100 @@ export class EnterpriseWorkflowService {
 		}
 	}
 
+	/**
+	 * Moves the workflows and unpublishes each one whose published version needs an approved
+	 * review in the destination. A changed published version or a failed write fails the whole
+	 * move, and the triggers in `removedWorkflowIds` are registered again.
+	 * @returns The ids of the workflows the move unpublished.
+	 */
+	private async transferOwnershipWithReviewRule(
+		user: User,
+		workflows: WorkflowEntity[],
+		removedWorkflowIds: string[],
+		destinationProject: Project,
+		caller: MoveCaller,
+	): Promise<Set<string>> {
+		const toUnpublish = new Map<string, WorkflowEntity>();
+		try {
+			const movedWorkflows = workflows.filter(
+				(workflow) => !isOwnedBy(workflow, destinationProject),
+			);
+			const current = await this.workflowRepository.findByIds(
+				movedWorkflows.map((workflow) => workflow.id),
+				{ fields: ['activeVersionId'] },
+			);
+			const requiringReview = await this.workflowPublishGuard.findWorkflowsRequiringReviewAfterMove(
+				current.flatMap(({ id, activeVersionId }) =>
+					activeVersionId ? [{ workflowId: id, versionId: activeVersionId }] : [],
+				),
+				destinationProject,
+			);
+
+			for (const workflow of movedWorkflows) {
+				if (!requiringReview.has(workflow.id)) continue;
+				const currentVersionId = current.find(({ id }) => id === workflow.id)?.activeVersionId;
+				if (currentVersionId !== workflow.activeVersionId) {
+					throw new TransferWorkflowError(
+						`The published version of workflow "${workflow.name}" changed during the move. Try again.`,
+					);
+				}
+			}
+
+			for (const workflow of await this.workflowRepository.findByIds([...requiringReview])) {
+				toUnpublish.set(workflow.id, workflow);
+			}
+
+			await this.transferWorkflowOwnership(user, workflows, destinationProject, toUnpublish);
+		} catch (error) {
+			// `transferWorkflowOwnership` does not throw after its commit, so nothing moved.
+			await this.restoreTriggersAfterFailedMove(removedWorkflowIds);
+			throw error;
+		}
+
+		for (const { id, activeVersionId } of workflows) {
+			const workflow = toUnpublish.get(id);
+			if (!workflow) continue;
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active field in sync for event consumers.
+			workflow.active = false;
+			workflow.activeVersionId = null;
+			workflow.activeVersion = null;
+			this.eventService.emit('workflow-deactivated', {
+				user,
+				workflowId: id,
+				workflow,
+				deactivatedVersionId: activeVersionId,
+				reason: 'review-required',
+				projectId: destinationProject.id,
+				...caller,
+			});
+		}
+
+		return new Set(toUnpublish.keys());
+	}
+
+	/** Logs each failure, so the error of the failed move still reaches the caller. */
+	private async restoreTriggersAfterFailedMove(workflowIds: string[]) {
+		for (const workflowId of workflowIds) {
+			try {
+				await this.activeWorkflowManager.add(workflowId, 'update');
+			} catch (error) {
+				this.logger.error(
+					`Failed to register the triggers of workflow "${workflowId}" again after a failed move`,
+					{ workflowId, error },
+				);
+			}
+		}
+	}
+
 	private async transferWorkflowOwnership(
 		user: User,
 		workflows: WorkflowEntity[],
 		destinationProject: Project,
+		toUnpublish: Map<string, WorkflowEntity> = new Map(),
 	) {
-		// Resolved before the transaction rewrites the sharings. Workflows already
-		// owned by the destination are folder moves, not project transfers.
+		// Resolved before the transaction rewrites the sharings.
 		const movedWorkflowIds = workflows
-			.filter(
-				(workflow) =>
-					workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id !==
-					destinationProject.id,
-			)
+			.filter((workflow) => !isOwnedBy(workflow, destinationProject))
 			.map((workflow) => workflow.id);
 
 		await this.workflowRepository.manager.transaction(async (trx) => {
@@ -1300,6 +1452,35 @@ export class EnterpriseWorkflowService {
 						projectId: destinationProject.id,
 						role: 'workflow:owner',
 					}),
+				);
+
+				const loaded = toUnpublish.get(workflow.id);
+				if (!loaded || !this.isActiveWorkflow(workflow)) continue;
+
+				const { affected } = await trx.update(
+					WorkflowEntity,
+					{ id: workflow.id, activeVersionId: workflow.activeVersionId },
+					{
+						// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+						active: false,
+						activeVersionId: null,
+						// workflow content did not change, so we keep updatedAt as is
+						updatedAt: loaded.updatedAt,
+					},
+				);
+				if (!affected) {
+					throw new TransferWorkflowError(
+						`The published version of workflow "${workflow.name}" changed during the move. Try again.`,
+					);
+				}
+				await this.workflowPublishHistoryRepository.addRecord(
+					{
+						workflowId: workflow.id,
+						versionId: workflow.activeVersionId,
+						event: 'deactivated',
+						userId: user.id,
+					},
+					trx,
 				);
 			}
 		});

@@ -1,4 +1,5 @@
 import type { WorkflowPublishBlockedReason } from '@n8n/api-types';
+import type { Project } from '@n8n/db';
 import { WorkflowReviewRequestRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -53,5 +54,32 @@ export class WorkflowReviewPublishGuard implements WorkflowPublishGuard {
 			reason: 'review_required',
 			versionId: target.versionId,
 		});
+	}
+
+	/**
+	 * A move keeps a workflow published only when the destination requires no review, or when
+	 * the published version has an approved review from the destination. The publish check reads
+	 * the owning project in SQL, but a move decides before the owner changes, so it has its own query.
+	 */
+	async findWorkflowsRequiringReviewAfterMove(
+		versions: Array<{ workflowId: string; versionId: string }>,
+		project: Pick<Project, 'id' | 'type'>,
+	): Promise<Set<string>> {
+		if (versions.length === 0) return new Set();
+		if ((await this.requirementService.getProjectReviewRequirement(project)) === null) {
+			return new Set();
+		}
+
+		const approved =
+			await this.workflowReviewRequestRepository.findWorkflowIdsWithApprovedVersionInProject(
+				versions,
+				project.id,
+				{},
+			);
+		return new Set(
+			versions
+				.map(({ workflowId }) => workflowId)
+				.filter((workflowId) => !approved.has(workflowId)),
+		);
 	}
 }

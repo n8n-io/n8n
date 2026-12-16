@@ -1,4 +1,5 @@
-import type { WorkflowReviewRequirementLevel } from '@n8n/api-types';
+import type { WorkflowReviewRequirementLevel, WorkflowReviewsPolicy } from '@n8n/api-types';
+import type { Project } from '@n8n/db';
 import { ProjectWorkflowReviewSettingsRepository, SharedWorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -21,6 +22,23 @@ export class WorkflowReviewRequirementService {
 		if (!policy) return null;
 
 		const project = await this.sharedWorkflowRepository.getWorkflowOwningProject(workflowId);
+		return await this.getRequirementFor(policy, project);
+	}
+
+	/** The same rule for a project that does not own the workflow yet, such as the destination of a move. */
+	async getProjectReviewRequirement(
+		project: Pick<Project, 'id' | 'type'>,
+	): Promise<WorkflowReviewRequirementLevel | null> {
+		const policy = await this.featureGate.getAvailablePolicy();
+		if (!policy) return null;
+
+		return await this.getRequirementFor(policy, project);
+	}
+
+	private async getRequirementFor(
+		policy: WorkflowReviewsPolicy,
+		project: Pick<Project, 'id' | 'type'> | undefined,
+	): Promise<WorkflowReviewRequirementLevel | null> {
 		if (project?.type === 'personal') return null;
 
 		// An unknown owner counts as a team project, so the instance rule fails closed.

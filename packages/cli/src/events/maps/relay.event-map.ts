@@ -341,6 +341,10 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Why a move unpublished the workflow. Absent when a user unpublished it. */
+		reason?: 'review-required';
+		/** The project the move put the workflow in. Present only with `reason`. */
+		projectId?: string;
 	};
 
 	'workflow-deactivated-by-system': {

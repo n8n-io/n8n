@@ -18,7 +18,11 @@ import { WorkflowActivationError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
-import type { CredentialsFinderService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import type {
+	CredentialsFinderService,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+} from '@n8n/backend-services';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { TransferWorkflowError } from '@/errors/response-errors/transfer-workflow.error';
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
@@ -52,9 +56,12 @@ describe('EnterpriseWorkflowService', () => {
 	const nodeTypes = mock<NodeTypes>();
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+	const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		workflowRepository.findByIds.mockResolvedValue([]);
+		workflowPublishGuard.findWorkflowsRequiringReviewAfterMove.mockResolvedValue(new Set());
 		folderRepository.findOneOrFailFolderInProject.mockResolvedValue(
 			mock<Folder>({ resourceType: 'workflow' }),
 		);
@@ -78,6 +85,8 @@ describe('EnterpriseWorkflowService', () => {
 			nodeTypes,
 			credentialsPermissionChecker,
 			workflowHistoryRepository,
+			workflowPublishGuard,
+			mock(), // eventService
 		);
 	});
 
@@ -1918,9 +1927,14 @@ describe('EnterpriseWorkflowService', () => {
 	describe('transferWorkflowOwnership', () => {
 		const destinationProject = mock<Project>({ id: 'proj-dest' });
 
-		const makeWorkflow = (id: string, ownerProjectId: string) =>
+		const makeWorkflow = (
+			id: string,
+			ownerProjectId: string,
+			activeVersionId: string | null = null,
+		) =>
 			mock<WorkflowEntity>({
 				id,
+				activeVersionId,
 				shared: [
 					mock<SharedWorkflow>({
 						role: 'workflow:owner',
@@ -1955,6 +1969,27 @@ describe('EnterpriseWorkflowService', () => {
 				['wf-moved'],
 				'user-1',
 			);
+		});
+
+		it('fails the move when the published version changed after the review decision', async () => {
+			const trx = mock<EntityManager>();
+			trx.update.mockResolvedValue({ affected: 0 } as UpdateResult);
+			vi.mocked(workflowRepository.manager.transaction).mockImplementation(
+				// @ts-expect-error transaction() has multiple overloads; tests use the single-callback one
+				async (cb: (trx: EntityManager) => Promise<void>) => await cb(trx),
+			);
+			const moved = makeWorkflow('wf-moved', 'proj-source', 'version-1');
+
+			await expect(
+				service['transferWorkflowOwnership'](
+					mock<User>({ id: 'user-1' }),
+					[moved],
+					destinationProject,
+					new Map([['wf-moved', mock<WorkflowEntity>({ id: 'wf-moved' })]]),
+				),
+			).rejects.toThrow(TransferWorkflowError);
+			expect(workflowPublishHistoryRepository.addRecord).not.toHaveBeenCalled();
+			expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
 		});
 
 		it('does not notify the mutation hook for a same-project folder move', async () => {
