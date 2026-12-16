@@ -10,7 +10,9 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
+import { usePostHog } from '@/app/stores/posthog.store';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
+import { injectAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 import {
 	clearPendingComposerDraft,
@@ -83,8 +85,15 @@ vi.mock('../../composables/useAgentMutationRefresh', () => ({ useAgentMutationRe
 vi.mock('@/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue', () => ({
 	default: defineComponent({
 		props: { variant: { type: String, default: undefined } },
-		setup: (props) => () =>
-			h('div', { 'data-test-id': 'artifacts-panel-stub', 'data-variant': props.variant }),
+		setup(props) {
+			const sessionFiles = injectAssistantSessionFiles();
+			return () =>
+				h('div', {
+					'data-test-id': 'artifacts-panel-stub',
+					'data-variant': props.variant,
+					'data-session-files-enabled': String(sessionFiles?.enabled.value),
+				});
+		},
 	}),
 }));
 
@@ -172,6 +181,20 @@ describe('AssistantAgentPanelThread', () => {
 		expect(wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-variant')).toBe(
 			'embed',
 		);
+	});
+
+	it.each([
+		{ flag: '170_assistant_sandbox_files', enabled: 'true' },
+		{ flag: '137_agent_sandbox_files', enabled: 'false' },
+	])('provides session files only with the Assistant flag ($flag on)', async (input) => {
+		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation((flag) => flag === input.flag);
+		const wrapper = await render();
+
+		await wrapper.setProps({ showArtifactsPanel: true });
+
+		expect(
+			wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-session-files-enabled'),
+		).toBe(input.enabled);
 	});
 
 	it('keeps the composer from steering a card that waits for an answer', async () => {
