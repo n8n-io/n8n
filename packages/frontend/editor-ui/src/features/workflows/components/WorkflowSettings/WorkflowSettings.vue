@@ -916,6 +916,26 @@ async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]
 	return choices;
 }
 
+// The dialog does not wait for the list of error workflows, which can be slow on a large
+// instance. Load the selected workflow by its id, so the field shows its name from the start.
+async function fetchSelectedErrorWorkflow(
+	id: string | undefined,
+): Promise<ErrorWorkflowChoice | undefined> {
+	if (!id || id === 'DEFAULT') return undefined;
+	try {
+		const [workflow] = await workflowsListStore.searchWorkflows({
+			ids: [id],
+			select: ['id', 'name', 'active'],
+		});
+		if (workflow?.id !== id) return undefined;
+		return { id: workflow.id, name: workflow.name, active: workflow.active };
+	} catch (error) {
+		// The field then shows the raw id, as for a workflow that the user cannot see.
+		console.debug('Failed to load the selected error workflow', error);
+		return undefined;
+	}
+}
+
 function showErrorWorkflowsLoadError(error: unknown) {
 	toast.showError(error, i18n.baseText('workflowSettings.errorWorkflow.loadError.title'), {
 		message: i18n.baseText('workflowSettings.errorWorkflow.loadError.message'),
@@ -936,8 +956,6 @@ const {
 // and it shows the raw id when the selected item leaves `items`.
 const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
 let requestedErrorWorkflowQuery = '';
-// The dialog does not wait for the first list of error workflows.
-const firstErrorWorkflowsLoadDone = ref(false);
 
 watch([errorWorkflows, () => workflowSettings.value.errorWorkflow], ([workflows, id]) => {
 	selectedErrorWorkflow.value =
@@ -951,27 +969,11 @@ const errorWorkflowItems = computed(() => {
 		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
 			? [...errorWorkflows.value, selected]
 			: errorWorkflows.value;
-	const items = workflows.map((workflow) => ({
+	return workflows.map((workflow) => ({
 		value: workflow.id,
 		label: workflow.name ?? '',
 		disabled: workflow.active === false,
 	}));
-
-	// Until the first list arrives, the name of the selected workflow is not known.
-	// Show a loading label, not the raw id.
-	const selectedId = workflowSettings.value.errorWorkflow;
-	if (
-		!firstErrorWorkflowsLoadDone.value &&
-		selectedId &&
-		!items.some((item) => item.value === selectedId)
-	) {
-		items.push({
-			value: selectedId,
-			label: i18n.baseText('generic.loadingEllipsis'),
-			disabled: false,
-		});
-	}
-	return items;
 });
 
 function onErrorWorkflowSearchTerm(term: string) {
@@ -1298,14 +1300,19 @@ onMounted(async () => {
 	// The list of error workflows can be slow on a large instance. Do not make the
 	// dialog wait for it: the field shows its own loading state, and `load` reports
 	// a failure through `onError`.
-	void loadErrorWorkflows().finally(() => {
-		firstErrorWorkflowsLoadDone.value = true;
-	});
+	void loadErrorWorkflows();
+	const storedErrorWorkflowId = (
+		workflowDocumentStore.value.getSettingsSnapshot() as IWorkflowSettings
+	).errorWorkflow;
+	let storedErrorWorkflow: ErrorWorkflowChoice | undefined;
 
 	let resolversLoaded = false;
 	try {
 		const promises: Array<Promise<unknown>> = [
 			workflowsListStore.fetchWorkflow(workflowId.value),
+			fetchSelectedErrorWorkflow(storedErrorWorkflowId).then((choice) => {
+				storedErrorWorkflow = choice;
+			}),
 			loadSaveDataErrorExecutionOptions(),
 			loadSaveDataSuccessExecutionOptions(),
 			loadSaveExecutionProgressOptions(),
@@ -1384,6 +1391,9 @@ onMounted(async () => {
 
 	originalBinaryMode.value = workflowSettingsData.binaryMode;
 	workflowSettings.value = workflowSettingsData;
+	if (storedErrorWorkflow && storedErrorWorkflow.id === workflowSettingsData.errorWorkflow) {
+		selectedErrorWorkflow.value = storedErrorWorkflow;
+	}
 	// Capture the stored redaction policy before the floor-coercion watch can mutate it,
 	// so save can preserve the user's own value for floor-locked channels. (ENT-35)
 	originalRedactionPolicy.value = workflowSettingsData.redactionPolicy;

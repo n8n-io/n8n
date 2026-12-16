@@ -461,12 +461,10 @@ describe('WorkflowSettingsVue', () => {
 				callerPolicy: 'workflowsFromAList',
 				callerIds: '1234',
 			});
-			type Workflows = Awaited<ReturnType<(typeof workflowsListStore)['searchWorkflows']>>;
-			let resolveErrorWorkflows: (workflows: Workflows) => void = () => {};
-			searchWorkflowsSpy.mockReturnValue(
-				new Promise<Workflows>((resolve) => {
-					resolveErrorWorkflows = resolve;
-				}),
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			// The list of error workflows does not arrive. The lookup of the selected workflow does.
+			searchWorkflowsSpy.mockImplementation(async ({ ids }) =>
+				ids ? [selectedWorkflow] : await new Promise(() => {}),
 			);
 
 			const { getByTestId } = createComponent({ pinia });
@@ -474,15 +472,42 @@ describe('WorkflowSettingsVue', () => {
 
 			// The dialog fills this field only after it leaves its loading state.
 			expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue('1234');
-			// The name of the selected workflow is not known yet. The field must not show its id.
-			expect(within(getByTestId('error-workflow')).getByRole('combobox')).toHaveValue('Loading...');
-
-			resolveErrorWorkflows([createTestWorkflow({ id: '1', name: 'Test Workflow', active: true })]);
-			await flushPromises();
-
+			// The field shows the name of the selected workflow, not its id.
 			expect(within(getByTestId('error-workflow')).getByRole('combobox')).toHaveValue(
 				'Test Workflow',
 			);
+			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ ids: ['1'], select: ['id', 'name', 'active'] }),
+			);
+		});
+
+		it('should keep the selected workflow when a search result does not contain it', async () => {
+			workflowDocumentStore.setSettings({ executionOrder: 'v1', errorWorkflow: '1' });
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			const otherWorkflow = createTestWorkflow({ id: '2', name: 'Other Workflow', active: true });
+			// The first list does not arrive before the user types.
+			searchWorkflowsSpy.mockImplementation(async ({ ids, query }) => {
+				if (ids) return [selectedWorkflow];
+				if (query) return [otherWorkflow];
+				return await new Promise(() => {});
+			});
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const input = within(getByTestId('error-workflow')).getByRole('combobox');
+			await userEvent.type(input, 'Other');
+			await vi.waitFor(() =>
+				expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ query: 'Other' }),
+				),
+			);
+			await flushPromises();
+			// Abandon the search.
+			await userEvent.keyboard('{Escape}');
+			input.blur();
+
+			await vi.waitFor(() => expect(input).toHaveValue('Test Workflow'));
 		});
 
 		it('shows the placeholder when no error workflow is set and saves that as no workflow', async () => {

@@ -17,6 +17,8 @@ import {
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+
 import { createTestRun } from '../../shared/db/evaluation';
 
 // Test helper functions
@@ -805,6 +807,55 @@ describe('WorkflowRepository', () => {
 			});
 
 			expect(workflows.map((w) => w.id)).toEqual([notIndexedAsPublished.id]);
+		});
+
+		it('should not return a workflow that has no rows in the index', async () => {
+			// A known limit: the filter reads only the index, not the `nodes` of the workflow.
+			const workflowRepository = Container.get(WorkflowRepository);
+			const notIndexed = await createWorkflow({ nodes: [node(ERROR_TRIGGER)] });
+			await Container.get(WorkflowDependencyRepository).removeDependenciesForWorkflow(
+				notIndexed.id,
+				{},
+			);
+
+			const workflows = await workflowRepository.getMany([notIndexed.id], {
+				filter: { triggerNodeTypes: [ERROR_TRIGGER] },
+			});
+
+			expect(workflows).toEqual([]);
+		});
+
+		it('should match on the rows that the workflow index service writes', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflowIndexService = Container.get(WorkflowIndexService);
+			const publishAndReplaceDraft = async (publishedNodeType: string, draftNodeType: string) => {
+				const workflow = await createActiveWorkflow({ nodes: [node(publishedNodeType)] });
+				await workflowIndexService.updateIndexForPublished(
+					workflow,
+					workflow.versionId,
+					workflow.nodes,
+				);
+				await workflowRepository.update(workflow.id, { nodes: [node(draftNodeType)] });
+				await workflowIndexService.updateIndexForDraft(
+					await workflowRepository.findOneByOrFail({ id: workflow.id }),
+				);
+				return workflow;
+			};
+			const publishedWithTrigger = await publishAndReplaceDraft(
+				ERROR_TRIGGER,
+				'n8n-nodes-base.scheduleTrigger',
+			);
+			const draftWithTrigger = await publishAndReplaceDraft(
+				'n8n-nodes-base.scheduleTrigger',
+				ERROR_TRIGGER,
+			);
+
+			const workflows = await workflowRepository.getMany(
+				[publishedWithTrigger.id, draftWithTrigger.id],
+				{ filter: { triggerNodeTypes: [ERROR_TRIGGER] } },
+			);
+
+			expect(workflows.map((w) => w.id)).toEqual([publishedWithTrigger.id]);
 		});
 	});
 
