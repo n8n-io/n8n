@@ -1,4 +1,4 @@
-import type { BuiltTool } from '@n8n/agents';
+import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -31,7 +31,7 @@ import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
-import type { AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
+import type { AgentRuntime, AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
@@ -199,7 +199,7 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 			integrations: [],
 		} as unknown as ProjectAgent);
 		const skillRefs = mock<AgentSkillRefsService>();
-		skillRefs.refsForDraft.mockResolvedValue([] as never);
+		skillRefs.refsForDraft.mockResolvedValue([]);
 		const threadRepository = mock<AgentExecutionThreadRepository>();
 		threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
 		threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
@@ -228,14 +228,13 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		// The replay runs the real draft runtime. Here it is a Send_Slack tool that sends nothing.
 		const replay = vi.fn(async () => ({ ok: true }));
 		const runtimeCache = mock<AgentRuntimeCacheService>();
-		runtimeCache.getRuntime.mockResolvedValue({
-			agent: {
-				declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
-				listMcpTools: async () => [],
-			},
-			toolGuardrails: [],
-			toolRegistry: {},
-		} as never);
+		const agent = {
+			declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
+			listMcpTools: async () => [],
+		} as unknown as RuntimeAgent;
+		runtimeCache.getRuntime.mockResolvedValue(
+			mock<AgentRuntime>({ agent, toolGuardrails: [], toolRegistry: new Map() }),
+		);
 		const main = {
 			name,
 			gym,
