@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionListItem.spec.ts
+  h_23d60aac2fe72e 68-71,82,86
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_23d60aac2fe72e 2316,2330
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 65-66,245-248,260
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 56,606
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "677de59b710d244f59b5c983c6b299a19899b989",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

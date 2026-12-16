@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/agent-context.service.ts
+  h_23d60aac2fe72e 65
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 1132,1829,1831-1834
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  h_23d60aac2fe72e 31,503-508,510-515,519-528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9ac90b1503097a283c5c5aa0c6995642b15463f4",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
