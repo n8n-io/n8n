@@ -100,9 +100,12 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 						{
 							...attrs,
 							modelValue: props.modelValue,
-							items: props.items,
+							// The mock declares items as a plain array. N8nSelect2 expects its item type.
+							items: props.items as never,
 							disabled: props.disabled,
-							'onUpdate:modelValue': (value: string | number | undefined) => {
+							'onUpdate:modelValue': (
+								value: string | number | Array<string | number> | undefined,
+							) => {
 								emit('update:modelValue', value);
 							},
 						},
