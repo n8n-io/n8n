@@ -7,7 +7,7 @@ import {
 	executionLimitPolicyIdSchema,
 	type ExecutionLimitPeriodUnit,
 } from '../../schemas/execution-limit-settings.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const projectExecutionLimitShape = {
 	source: z.enum(['none', 'project', 'policy']).openapi({
@@ -71,8 +71,8 @@ export type PutProjectExecutionLimitDto = z.infer<typeof putProjectExecutionLimi
 export const PutProjectExecutionLimitDto = class {
 	static schema = putProjectExecutionLimitSchema;
 
-	static safeParse(data: unknown) {
-		return putProjectExecutionLimitSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return putProjectExecutionLimitSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): PutProjectExecutionLimitDto {

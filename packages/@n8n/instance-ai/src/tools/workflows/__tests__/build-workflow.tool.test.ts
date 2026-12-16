@@ -21,6 +21,7 @@ import {
 	createBuildWorkflowTool,
 } from '../build-workflow.tool';
 import { collectHostSdkValidatorWarnings } from '../host-sdk-validation';
+import { NODE_VERSION_CHANGES_NOTE } from '../node-version-changes';
 import { prepareWorkflowSetup } from '../prepare-workflow-setup';
 import {
 	buildCredentialMap,
@@ -643,9 +644,17 @@ describe('createBuildWorkflowTool', () => {
 		});
 
 		/** A stored Kafka node at version 1, and a build of the node at the given version. */
-		const buildKafka = (built: WorkflowJSON, nodeVersionChangesEnabled = true) => {
+		const buildKafka = (
+			built: WorkflowJSON,
+			nodeVersionChangesEnabled = true,
+			nodeVersionChangesShownInChat = true,
+		) => {
 			const { context, filePath } = makeContext({
-				overrides: { nodeTypesProvider: kafkaNodeTypes, nodeVersionChangesEnabled },
+				overrides: {
+					nodeTypesProvider: kafkaNodeTypes,
+					nodeVersionChangesEnabled,
+					nodeVersionChangesShownInChat,
+				},
 			});
 			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
 				kafkaWorkflow(1, true),
@@ -698,6 +707,23 @@ describe('createBuildWorkflowTool', () => {
 					],
 				},
 			]);
+			expect(tool.outputSchema.parse(result)).toHaveProperty(
+				'nodeVersionChangesNote',
+				NODE_VERSION_CHANGES_NOTE,
+			);
+			// The note names keys and a kind of the list, so it must follow their names.
+			for (const name of ['nodeVersionChanges', 'setAside', 'label', 'outcomesOmitted']) {
+				expect(NODE_VERSION_CHANGES_NOTE).toContain(`\`${name}\``);
+			}
+		});
+
+		it('returns the list without the reply note when the chat does not show the list', async () => {
+			const result = await buildKafka(kafkaWorkflow(2, 'gzip'), true, false).run();
+
+			expect(result).toHaveProperty('nodeVersionChanges', [
+				expect.objectContaining({ nodeName: 'Kafka', toVersion: 2 }),
+			]);
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 
 		it('returns no change list when the gate of the list is closed', async () => {
@@ -705,6 +731,7 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.success).toBe(true);
 			expect(result).not.toHaveProperty('nodeVersionChanges');
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 
 		it('returns no change list when no node changed version', async () => {
@@ -712,6 +739,7 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.success).toBe(true);
 			expect(result).not.toHaveProperty('nodeVersionChanges');
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 
 		it('returns no change list when the save fails', async () => {
@@ -724,6 +752,7 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.success).toBe(false);
 			expect(result).not.toHaveProperty('nodeVersionChanges');
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 	});
 

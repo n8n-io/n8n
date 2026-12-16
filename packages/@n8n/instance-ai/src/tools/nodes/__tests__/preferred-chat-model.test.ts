@@ -1,28 +1,39 @@
 import {
 	buildChatModelProviderHint,
 	buildChatModelProviderMismatchWarnings,
+	CHAT_MODEL_NODE_TYPES,
 	pickPreferredChatModelNode,
 } from '../preferred-chat-model';
 
 describe('pickPreferredChatModelNode', () => {
+	const allowed = new Set(CHAT_MODEL_NODE_TYPES);
+
 	it('returns the matching chat model for a single provider credential', () => {
-		expect(pickPreferredChatModelNode(['anthropicApi'])).toBe(
+		expect(pickPreferredChatModelNode(['anthropicApi'], allowed)).toBe(
 			'@n8n/n8n-nodes-langchain.lmChatAnthropic',
 		);
 	});
 
 	it('follows recommendation precedence when several providers are configured', () => {
-		expect(pickPreferredChatModelNode(['openAiApi', 'anthropicApi'])).toBe(
+		expect(pickPreferredChatModelNode(['openAiApi', 'anthropicApi'], allowed)).toBe(
 			'@n8n/n8n-nodes-langchain.lmChatAnthropic',
 		);
-		expect(pickPreferredChatModelNode(['xAiApi', 'mistralCloudApi'])).toBe(
+		expect(pickPreferredChatModelNode(['xAiApi', 'mistralCloudApi'], allowed)).toBe(
 			'@n8n/n8n-nodes-langchain.lmChatMistralCloud',
 		);
 	});
 
+	it('skips chat models that the project does not allow', () => {
+		const openAiOnly = new Set(['@n8n/n8n-nodes-langchain.lmChatOpenAi']);
+		expect(pickPreferredChatModelNode(['openAiApi', 'anthropicApi'], openAiOnly)).toBe(
+			'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+		);
+		expect(pickPreferredChatModelNode(['anthropicApi'], openAiOnly)).toBeUndefined();
+	});
+
 	it('returns undefined when no credential maps to a chat model', () => {
-		expect(pickPreferredChatModelNode([])).toBeUndefined();
-		expect(pickPreferredChatModelNode(['slackApi', 'notionApi'])).toBeUndefined();
+		expect(pickPreferredChatModelNode([], allowed)).toBeUndefined();
+		expect(pickPreferredChatModelNode(['slackApi', 'notionApi'], allowed)).toBeUndefined();
 	});
 });
 
