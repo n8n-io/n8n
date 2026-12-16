@@ -360,6 +360,21 @@ describe('parseProviderUsage', () => {
 				{ provider: 'openai', providerResponseId: 'resp_big', model: 'gpt-5', outputTokens: 1300 },
 			],
 			[
+				// Its first "type" is the one of a nested output item, as in an Anthropic message.
+				'an OpenAI Responses result whose first output item is a message',
+				{
+					id: 'resp_big',
+					object: 'response',
+					model: 'gpt-5',
+					output: [
+						{ type: 'message', content: [{ type: 'output_text', text: 'Here it is' }] },
+						{ type: 'image_generation_call', result: image },
+					],
+					usage: { input_tokens: 10, output_tokens: 1300 },
+				},
+				{ provider: 'openai', providerResponseId: 'resp_big', model: 'gpt-5', outputTokens: 1300 },
+			],
+			[
 				'a Gemini stream returned as one JSON array',
 				[
 					{ candidates: [{ content: { parts: [{ inlineData: { data: image } }] } }] },
