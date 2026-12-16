@@ -1,0 +1,24 @@
+packages/nodes-base/nodes/NextCloud/test/workflow/requests.workflow.json
+  s_a6c8318df7b864::t_7e10941c06a9b7 17,95
+packages/nodes-base/nodes/NextCloud/test/workflow/NextCloud.workflow.test.ts
+  s_a6c8318df7b864::t_7e10941c06a9b7 47,53
+packages/nodes-base/nodes/NextCloud/test/NextCloud.node.test.ts
+  s_a6c8318df7b864::t_7e10941c06a9b7 717-719,728-730,865-866,877-878,881-897
+  s_a6c8318df7b864::t_cd35e8317861e0 898
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a0ecfc0edce4a8ce69be6b62a633103dc0d6a91",
+  "prompts": {},
+  "sessions": {
+    "s_a6c8318df7b864": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7d2c502-ca2a-4b97-80ec-0ff0cfe20ea5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}
