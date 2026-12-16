@@ -93,6 +93,9 @@ import CommunityNodeUpdateInfo from '@/features/settings/communityNodes/componen
 import QuickConnectBanner from '@/features/credentials/quickConnect/components/QuickConnectBanner.vue';
 import { useGatewayCreditsPromotion } from '@/features/credentials/gatewayCreditsPromotion/useGatewayCreditsPromotion';
 import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromotion/GatewayCreditsPromotion.vue';
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+import ByokModelSuggestion from '@/experiments/byokModelSuggestions/components/ByokModelSuggestion.vue';
+// EOF Experiment cleanup
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 
 import { N8nBlockUi, N8nCallout, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
@@ -1169,6 +1172,12 @@ function handleSelectAction(params: INodeParameters) {
 						@value-changed="valueChanged"
 						@blur="onParameterBlur"
 					/>
+					<!-- Experiment cleanup (171_gateway_credits_adoption_nudges) -->
+					<ByokModelSuggestion
+						v-if="node && !isEmbeddedInCanvas && !isDemoPreview && !isReadOnly"
+						:node="node"
+					/>
+					<!-- EOF Experiment cleanup -->
 				</ParameterInputList>
 				<AgentNdvReferencedSummary
 					v-if="showAgentNdvControls && agentNdvMode === 'referenced'"

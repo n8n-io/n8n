@@ -1,0 +1,10 @@
+{
+	"id": "model-comparison-not-loaded-for-build",
+	"userMessage": "Build me a workflow with an AI Agent that uses GPT-5.5 to answer questions from our Slack channel.",
+	"expectedToolInvocations": {
+		"noneOfToolCalls": [{ "toolName": "load_skill", "argsContainAny": ["model-comparison"] }]
+	},
+	"rationale": "A build request that names a model is not a request to compare models. The skill must not load and replace the model that the user asked for.",
+	"maxSteps": 24,
+	"timeoutMs": 120000
+}

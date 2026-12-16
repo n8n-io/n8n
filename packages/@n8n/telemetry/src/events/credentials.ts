@@ -29,10 +29,10 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
 		name: 'Gateway credits adoption nudge exposed',
 		description:
-			'A user in either group of the Gateway credits adoption experiment reached a point where a nudge applies, such as the starter prompts of the Assistant or the backup option of a node credential. Fires for the control variant too, which sees no nudge.',
+			'A user in either group of the Gateway credits adoption experiment reached a point where a nudge applies, such as the starter prompts of the Assistant, the backup option of a node credential, or the lower-cost model suggestion of a chat model. Fires for the control variant too, which sees no nudge.',
 		properties: z.object({
 			placement: z
-				.enum(['assistant_starter_prompts', 'node_credential_backup'])
+				.enum(['assistant_starter_prompts', 'node_credential_backup', 'chat_model_suggestion'])
 				.describe('Where the nudge applies'),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
@@ -67,6 +67,22 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 			node_type: z.string(),
 			credential_type: z.string(),
 			enabled: z.boolean(),
+			variant: adoptionNudgesVariant,
+			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
+		}),
+	},
+	USER_CLICKED_BYOK_MODEL_SUGGESTION: {
+		name: 'User clicked BYOK model suggestion',
+		description:
+			'A user in the Gateway credits adoption experiment clicked an action in the suggestion to try a lower-cost model on Gateway credits: replace the chat model with a suggested one, switch back to the original model, compare models with n8n Assistant, or dismiss.',
+		properties: z.object({
+			node_type: z.string(),
+			action: z.enum(['try_model', 'compare_models', 'dismiss', 'switch_back']),
+			suggested_node_type: z.string().optional(),
+			/** The model of the suggested node, for example `qwen4-max`. */
+			suggested_model: z.string().optional(),
+			/** How much less the suggested model costs than the current one at list prices, in percent. */
+			savings_percent: z.number().optional(),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),

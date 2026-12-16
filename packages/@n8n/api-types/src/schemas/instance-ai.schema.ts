@@ -2253,6 +2253,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn
  * - `preferences_empty_state` — "Suggest preferences" on the empty AI preferences page
+ * - `byok_model_suggestion` — "Compare models" in the cheaper model suggestion of a chat model node (experiment 171)
  * - `empty_canvas_composer` — prompt sent from the composer on an empty canvas (experiment 158)
  * - `evals` — Instance AI evaluation harness / offline eval runners
  * - `playwright` — Playwright E2E helpers that create threads via the REST API
@@ -2283,6 +2284,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'assistant_page',
 	'onboarding',
 	'preferences_empty_state', // Experiment cleanup (127_preferences_empty_state)
+	'byok_model_suggestion', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 	'empty_canvas_composer', // Experiment cleanup (158_build_manually_by_default)
 	// Experiment cleanup: remove with openWorkflowInAssistant.
 	'workflow_list_auto',
@@ -2341,6 +2343,8 @@ export type InstanceAiThreadSourcePersisted =
  *   after a build, accepted with Tab; lands mid-thread
  * - `preferences_suggestion` — the "Suggest preferences" message from the empty
  *   AI preferences page, put in the composer for the user to send
+ * - `byok_model_comparison` — the "Compare models" message from the cheaper model
+ *   suggestion of a chat model node, put in the composer for the user to send
  * - `post_publish_error_notifications`: "Set up error notifications" in the card
  *   that the thread shows after the agent publishes a workflow; lands mid-thread
  */
@@ -2365,6 +2369,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'workflow_attachment_opener',
 	'contextual_followup',
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
+	'byok_model_comparison', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
 	'post_publish_error_notifications',

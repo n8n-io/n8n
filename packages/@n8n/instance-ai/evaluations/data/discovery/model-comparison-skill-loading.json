@@ -1,0 +1,9 @@
+{
+	"id": "model-comparison-skill-loading",
+	"userMessage": "Compare the AI models in this workflow. For each chat model node, suggest lower-cost models that can do the same task, such as Kimi or Qwen on Gateway credits. Show the cost, speed, and quality trade-offs in a short table, then offer to switch the model for me.",
+	"expectedToolInvocations": {
+		"allOfToolCalls": [{ "toolName": "load_skill", "argsContainAny": ["model-comparison"] }],
+		"noneOf": ["workflow_builder_build_workflow", "spawn_sub_agent:workflow-builder"]
+	},
+	"rationale": "The editor opens the thread with this exact message from the lower-cost model suggestion. It must load the model-comparison skill, and it must not change a workflow before the user picks a suggestion."
+}
