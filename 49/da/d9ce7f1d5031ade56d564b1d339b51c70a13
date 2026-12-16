@@ -1,0 +1,33 @@
+packages/@n8n/utils/src/view-bytes.test.ts
+  s_e6e0d99b23a352::t_af2c1e03222d49 396-408
+packages/@n8n/expression-runtime/src/bridge/__tests__/isolated-vm-bridge.test.ts
+  ai_agent 264-276
+packages/@n8n/utils/src/view-bytes.ts
+  s_e6e0d99b23a352::t_af2c1e03222d49 575-596
+  s_64cd85c2b41ce0::t_47259c04059b11 555-558,560-562,564-574
+  s_64cd85c2b41ce0::t_ead8669e01c4f2 481-491
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "49dad9ce7f1d5031ade56d564b1d339b51c70a13",
+  "prompts": {},
+  "sessions": {
+    "s_64cd85c2b41ce0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4cb5ccb-c8c2-4076-a2e7-1e009ff15a54",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_e6e0d99b23a352": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "486bd488-bbe6-423b-9987-0e2b0e0683ab",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
