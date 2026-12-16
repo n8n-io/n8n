@@ -2571,7 +2571,7 @@ describe('Inbox source reads', () => {
 			// A global role gives the enabler access without project membership, so only the
 			// shared member keeps the project group eligible.
 			const enablerRole = await createCustomRoleWithScopeSlugs(
-				['workflow:read', 'workflow:update', 'execution:read'],
+				['project:read', 'workflow:read', 'workflow:update', 'execution:read'],
 				{ roleType: 'global' },
 			);
 			const enabler = await createUser({ role: enablerRole });
