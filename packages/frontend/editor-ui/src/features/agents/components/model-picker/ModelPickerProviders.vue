@@ -139,7 +139,13 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 </script>
 
 <template>
-	<N8nDropdownMenu :items="items" placement="bottom-end" @select="onSelect">
+	<!-- One width for the menu and its sub-menus, so credential names do not resize them. -->
+	<N8nDropdownMenu
+		:items="items"
+		placement="bottom-end"
+		:extra-popper-class="$style.menu"
+		@select="onSelect"
+	>
 		<template #trigger>
 			<N8nButton variant="outline" data-testid="agent-model-picker-providers">
 				{{
@@ -248,8 +254,19 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 	pointer-events: none;
 }
 
+.menu.menu {
+	width: var(--n8n--dropdown-menu-width);
+}
+
 .label {
 	display: flex;
 	flex-direction: column;
+	min-width: 0;
+
+	> * {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 </style>
