@@ -413,10 +413,18 @@ STORE_RUNNER_ENV="      # Volume cache limit: 2 GiB (the default is 20 GiB), roo
 # Adds the volume store to a compose.yml from before stack definition v3, and
 # marks the file v3, which adds nothing else. Only when each line it goes below
 # is there exactly once in the place get-n8n.sh put it; otherwise compose.yml
-# stays as it is and the user gets the lines to add. Returns 0 when compose.yml
-# (or .env) sets up a volume store.
+# stays as it is and the user gets the lines to add. It also stays as it is when
+# it has some of the lines but sets no store: the user turned the store off, and
+# adding the lines again would repeat keys. Returns 0 when compose.yml (or .env)
+# sets up a volume store.
 migrate_compose_volume_store() {
 	grep -q '^[^#]*SANDBOX_API_VOLUME_STORE' "${N8N_DIR}/compose.yml" "${N8N_DIR}/.env" && return 0
+	if grep -Eq '^[^#]*(sandbox-api-data|SANDBOX_API_VOLUME_|SANDBOX_RUNNER_VOLUME_)' "${N8N_DIR}/compose.yml"; then
+		say ""
+		say "Note: compose.yml has some of the sandbox volume store lines, but"
+		say "SANDBOX_API_VOLUME_STORE is not set, so this upgrade left it as it is."
+		return 1
+	fi
 	if STORE_TOP_VOLUME="$STORE_TOP_VOLUME" STORE_API_ENV="$STORE_API_ENV" \
 		STORE_API_VOLUME="$STORE_API_VOLUME" STORE_RUNNER_ENV="$STORE_RUNNER_ENV" awk '
 		/^# compose-version: / { $0 = "# compose-version: 3" }

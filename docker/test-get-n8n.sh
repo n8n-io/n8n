@@ -351,6 +351,32 @@ echo "$edited_out" | grep -q 'SANDBOX_API_VOLUME_STORE: local' &&
 check_not "--upgrade adds no shared volume settings without the store" \
 	grep -q 'SHARED_VOLUME' "$WORK/edited/.env"
 
+# a compose.yml that has some of the volume store lines but sets no
+# SANDBOX_API_VOLUME_STORE was edited on purpose: the upgrade adds nothing, in
+# compose.yml or .env, and does not ask for the lines
+for nostore in store-off api-env-removed; do
+	env N8N_DIR="$WORK/$nostore" sh "$SCRIPT" --version 2.31.4 --no-start >/dev/null 2>&1
+	strip_shared_volume_env "$WORK/$nostore"
+	case "$nostore" in
+	store-off) sed -i.bak '/SANDBOX_API_VOLUME_STORE: local/d' "$WORK/$nostore/compose.yml" ;;
+	api-env-removed) sed -i.bak '/Shared volumes, such as/,/SANDBOX_API_VOLUME_LOCAL_URL/d' "$WORK/$nostore/compose.yml" ;;
+	esac
+	rm "$WORK/$nostore/compose.yml.bak"
+	cp "$WORK/$nostore/compose.yml" "$WORK/$nostore-compose-before"
+	nostore_out="$(env N8N_DIR="$WORK/$nostore" sh "$SCRIPT" --upgrade --version 2.32.0 --no-start 2>&1)" &&
+		pass "--upgrade of a compose.yml with no volume store setting (${nostore}) succeeds" ||
+		fail "--upgrade of a compose.yml with no volume store setting (${nostore}) succeeds"
+	cmp -s "$WORK/$nostore-compose-before" "$WORK/$nostore/compose.yml" &&
+		pass "--upgrade leaves a compose.yml with no volume store setting (${nostore}) unchanged" ||
+		fail "--upgrade leaves a compose.yml with no volume store setting (${nostore}) unchanged"
+	check "compose.yml with no volume store setting (${nostore}) still validates" \
+		docker compose -f "$WORK/$nostore/compose.yml" config -q
+	check_not "--upgrade adds no shared volume settings when the store is not set (${nostore})" \
+		grep -q 'SHARED_VOLUME' "$WORK/$nostore/.env"
+	echo "$nostore_out" | grep -q 'SANDBOX_API_VOLUME_STORE is not set' &&
+		pass "--upgrade says the store is not set (${nostore})" || fail "--upgrade says the store is not set (${nostore})"
+done
+
 # images the user pointed elsewhere are not the script's to move
 # shellcheck disable=SC2016
 sed 's|ghcr.io/n8n-io/n8n-sandbox-service-api:${N8N_SANDBOX_VERSION}|docker.io/n8nio/n8n-sandbox-service-api:1.3.0|' \
