@@ -28,7 +28,6 @@ import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import { AgentCheckpoint } from '../entities/agent-checkpoint.entity';
 import { AgentExecution } from '../entities/agent-execution.entity';
-import { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
@@ -501,30 +500,11 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		status: NonNullable<AgentSessionQueryFilters['status']>,
 	) {
 		const latestStatus = this.latestExecutionStatusSubquery(query);
-		const pendingWakeup = this.pendingWakeupExistsSubquery(query);
-		if (status === 'awaiting') {
-			query.andWhere(
-				`((${latestStatus}) = 'awaiting' OR (EXISTS ${pendingWakeup} AND COALESCE((${latestStatus}), '') NOT IN ('running', 'error')))`,
-			);
-		} else if (status === 'running' || status === 'error') {
-			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
-		} else if (status === 'succeeded') {
-			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS ${pendingWakeup}`);
+		if (status === 'succeeded') {
+			query.andWhere(`(${latestStatus}) = 'success'`);
 		} else {
-			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS ${pendingWakeup}`, {
-				sessionStatus: status,
-			});
+			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
 		}
-	}
-
-	private pendingWakeupExistsSubquery(query: SelectQueryBuilder<AgentExecutionThread>): string {
-		return query
-			.subQuery()
-			.select('1')
-			.from(AgentWakeupTimer, 'pendingWakeup')
-			.where('pendingWakeup.threadId = thread.id')
-			.andWhere("pendingWakeup.status = 'pending'")
-			.getQuery();
 	}
 
 	private applyPreviewFilter(query: SelectQueryBuilder<AgentExecutionThread>) {

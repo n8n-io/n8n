@@ -10,7 +10,7 @@ const TIMER_MODES = ['same_session', 'new_session'];
  * backs a durable one-off scheduler job and is shown as a waiting state in the
  * session view until it fires or is cancelled.
  */
-export class CreateAgentWakeupTimerTable1797354026548 implements ReversibleMigration {
+export class CreateAgentWakeupTimerTable1797440500000 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(WAKEUP_TIMER_TABLE)
 			.withColumns(
