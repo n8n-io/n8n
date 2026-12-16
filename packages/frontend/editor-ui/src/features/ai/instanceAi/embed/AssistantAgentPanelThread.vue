@@ -417,7 +417,7 @@ defineExpose({
 			:class="$style.artifactsPanelSlot"
 			data-test-id="instance-ai-embed-artifacts-panel"
 		>
-			<InstanceAiArtifactsPanel variant="embed" />
+			<InstanceAiArtifactsPanel hide-artifacts />
 		</div>
 	</div>
 </template>

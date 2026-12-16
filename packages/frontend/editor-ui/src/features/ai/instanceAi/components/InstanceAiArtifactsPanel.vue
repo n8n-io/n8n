@@ -31,10 +31,10 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 
 const props = withDefaults(
 	defineProps<{
-		/** `embed` leaves out the artifacts section, because the host page shows the artifact. */
-		variant?: 'full' | 'embed';
+		/** Hides the artifacts section, for hosts that already show the artifact. */
+		hideArtifacts?: boolean;
 	}>(),
-	{ variant: 'full' },
+	{ hideArtifacts: false },
 );
 
 const projectsStore = useProjectsStore();
@@ -387,7 +387,7 @@ async function dismissContext(key: string) {
 			</div>
 
 			<!-- Artifacts section -->
-			<div v-if="props.variant !== 'embed'" :class="$style.section">
+			<div v-if="!props.hideArtifacts" :class="$style.section">
 				<div :class="$style.sectionHeader">
 					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.title') }}

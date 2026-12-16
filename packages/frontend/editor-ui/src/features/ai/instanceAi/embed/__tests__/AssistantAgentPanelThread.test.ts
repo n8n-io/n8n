@@ -84,13 +84,13 @@ vi.mock('../../composables/useAgentMutationRefresh', () => ({ useAgentMutationRe
 
 vi.mock('@/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue', () => ({
 	default: defineComponent({
-		props: { variant: { type: String, default: undefined } },
+		props: { hideArtifacts: { type: Boolean, default: false } },
 		setup(props) {
 			const sessionFiles = injectAssistantSessionFiles();
 			return () =>
 				h('div', {
 					'data-test-id': 'artifacts-panel-stub',
-					'data-variant': props.variant,
+					'data-hide-artifacts': String(props.hideArtifacts),
 					'data-session-files-enabled': String(sessionFiles?.enabled.value),
 				});
 		},
@@ -178,9 +178,9 @@ describe('AssistantAgentPanelThread', () => {
 
 		await wrapper.setProps({ showArtifactsPanel: true });
 
-		expect(wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-variant')).toBe(
-			'embed',
-		);
+		expect(
+			wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-hide-artifacts'),
+		).toBe('true');
 	});
 
 	it.each([

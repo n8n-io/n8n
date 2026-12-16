@@ -108,7 +108,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		sessionFilesState.error.value = false;
 	});
 
-	it('hides the artifacts section in the embed variant and keeps the other sections', () => {
+	it('hides only the artifacts section when hideArtifacts is set', () => {
 		storeState.producedArtifacts = new Map<string, ResourceEntry>([
 			['wf-1', { type: 'workflow', id: 'wf-1', name: 'Sales follow-up workflow' }],
 		]);
@@ -116,7 +116,7 @@ describe('InstanceAiArtifactsPanel', () => {
 			tasks: [{ id: 'task-1', description: 'Build the workflow', status: 'done' }],
 		};
 
-		const { queryByText, getByText } = renderComponent({ props: { variant: 'embed' } });
+		const { queryByText, getByText } = renderComponent({ props: { hideArtifacts: true } });
 
 		expect(queryByText('Artifacts')).not.toBeInTheDocument();
 		expect(queryByText('Sales follow-up workflow')).not.toBeInTheDocument();
