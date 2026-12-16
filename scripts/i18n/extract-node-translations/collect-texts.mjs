@@ -11,15 +11,19 @@ export class TextCollector {
 	#textsByKey = new Map();
 
 	add(key, english) {
-		if (typeof english !== 'string') return;
+		if (typeof english !== 'string') {
+			return;
+		}
 
-		if (!this.#textsByKey.has(key)) this.#textsByKey.set(key, new Set());
+		if (!this.#textsByKey.has(key)) {
+			this.#textsByKey.set(key, new Set());
+		}
 		this.#textsByKey.get(key).add(english);
 	}
 
 	toSortedEntries() {
-		const entries = [...this.#textsByKey.keys()]
-			.sort()
+		const keys = [...this.#textsByKey.keys()].sort();
+		const entries = keys
 			.map((key) => [key, toEntryValue(this.#textsByKey.get(key))])
 			.filter(([, value]) => value !== undefined);
 
@@ -27,21 +31,26 @@ export class TextCollector {
 	}
 }
 
-/** A string applies to every English text of its key. An object maps each English text to itself. */
 function toEntryValue(texts) {
+	// Check for empty strings.
 	const nonEmptyTexts = [...texts].filter((text) => text !== '').sort();
-	if (nonEmptyTexts.length === 0) return undefined;
+	if (nonEmptyTexts.length === 0) {
+		return undefined;
+	}
 
+	// When there is only one text, use it as the value.
 	const hasSingleText = nonEmptyTexts.length === 1 && texts.size === 1;
-	if (hasSingleText) return nonEmptyTexts[0];
+	if (hasSingleText) {
+		return nonEmptyTexts[0];
+	}
 
-	// A string would also apply to the empty text, so the entry must be an object.
+	// There are multiple texts, so use an object that maps each text to itself.
 	return Object.fromEntries(nonEmptyTexts.map((text) => [text, text]));
 }
 
-export function collectPropertyTexts(properties, collector, keyPrefix = '') {
+export function collectPropertyTexts(properties, collector) {
 	for (const property of properties) {
-		collectProperty(property, collector, `${keyPrefix}${property.name}`);
+		collectProperty(property, collector, property.name);
 	}
 }
 
@@ -63,7 +72,9 @@ function collectOption(option, collector, parameterKey) {
 	if ('values' in option) {
 		const key = `${parameterKey}.options.${option.name}`;
 		collector.add(`${key}.displayName`, option.displayName);
-		collectPropertyTexts(option.values ?? [], collector, `${key}.values.`);
+		for (const value of option.values ?? []) {
+			collectProperty(value, collector, `${key}.values.${value.name}`);
+		}
 		return;
 	}
 
