@@ -48,38 +48,8 @@ export class WorkflowTriggerLeaseHolder
 	}
 
 	async hold(lease: Lease<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>): Promise<void> {
-		const [row] = await this.repository.findByPositions([lease.key]);
-		if (!row) {
-			throw new UnexpectedError('Workflow trigger registration no longer exists', {
-				extra: { ...lease.key },
-			});
-		}
-		if (row.registrationId !== lease.data.registrationId) {
-			throw new UnexpectedError('Workflow trigger registration was replaced', {
-				extra: { ...lease.key },
-			});
-		}
-		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.
-		const { workflowId, nodeId } = row;
+		const { dbWorkflow, workflow, workflowId, nodeId } = await this.loadLeasedTrigger(lease);
 		const extra = { workflowId, nodeId };
-
-		const published = await this.publishedDataService.getPublishedWorkflowData(workflowId);
-		if (!published) {
-			throw new UnexpectedError('Workflow has no published version', { extra });
-		}
-		const { workflow: dbWorkflow, publishedVersion } = published;
-		const workflow = createTriggerWorkflow(dbWorkflow, publishedVersion, this.nodeTypes);
-
-		const node = dbWorkflow.nodes.find((candidate) => candidate.id === nodeId);
-		if (!node) {
-			throw new UnexpectedError('Published version has no such trigger node', { extra });
-		}
-		if (node.disabled) {
-			throw new UnexpectedError('Trigger node is disabled in the published version', { extra });
-		}
-		if (!this.policy.isLeased(node)) {
-			throw new UnexpectedError('Trigger node is no longer a leased trigger', { extra });
-		}
 
 		let startRefused = false;
 		let refuseStart: () => void = () => {};
@@ -182,6 +152,46 @@ export class WorkflowTriggerLeaseHolder
 				clearTimeout(timer);
 			}
 		}
+	}
+
+	/** Loads the published workflow of the lease and checks that its node is still a leased trigger. */
+	private async loadLeasedTrigger(
+		lease: Lease<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>,
+	) {
+		const [row] = await this.repository.findByPositions([lease.key]);
+		if (!row) {
+			throw new UnexpectedError('Workflow trigger registration no longer exists', {
+				extra: { ...lease.key },
+			});
+		}
+		if (row.registrationId !== lease.data.registrationId) {
+			throw new UnexpectedError('Workflow trigger registration was replaced', {
+				extra: { ...lease.key },
+			});
+		}
+		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.
+		const { workflowId, nodeId } = row;
+		const extra = { workflowId, nodeId };
+
+		const published = await this.publishedDataService.getPublishedWorkflowData(workflowId);
+		if (!published) {
+			throw new UnexpectedError('Workflow has no published version', { extra });
+		}
+		const { workflow: dbWorkflow, publishedVersion } = published;
+		const workflow = createTriggerWorkflow(dbWorkflow, publishedVersion, this.nodeTypes);
+
+		const node = dbWorkflow.nodes.find((candidate) => candidate.id === nodeId);
+		if (!node) {
+			throw new UnexpectedError('Published version has no such trigger node', { extra });
+		}
+		if (node.disabled) {
+			throw new UnexpectedError('Trigger node is disabled in the published version', { extra });
+		}
+		if (!this.policy.isLeased(node)) {
+			throw new UnexpectedError('Trigger node is no longer a leased trigger', { extra });
+		}
+
+		return { dbWorkflow, workflow, workflowId, nodeId };
 	}
 
 	/** Returns `false` when `signal` aborts before the turn of the workflow comes, without running `run`. */
