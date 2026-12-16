@@ -12,6 +12,7 @@ import {
 	WorkflowStatisticsRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { InstanceSettings, BinaryDataConfig, ErrorReporter } from 'n8n-core';
 import http from 'node:http';
 import https from 'node:https';
@@ -24,6 +25,7 @@ import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { AbstractServer } from '@/abstract-server';
+import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -428,6 +430,33 @@ describe('Start - AuthRolesService initialization', () => {
 			selectedModule.start.mockRejectedValueOnce(failure);
 
 			await expect(start.init()).rejects.toThrow(failure);
+		});
+	});
+
+	describe('stopProcess', () => {
+		it('should wait for the last code sandbox group deletes after the executions ended and before the exit', async () => {
+			start['globalConfig'].codeExecution.backend = 'sandbox';
+			const activeExecutions = mockInstance(ActiveExecutions);
+			const executionsEnded = createDeferredPromise();
+			activeExecutions.shutdown.mockReturnValueOnce(executionsEnded.promise);
+			const lastGroupDeletes = createDeferredPromise();
+			codeSandboxModule.waitForLastGroupDeletes.mockReturnValueOnce(lastGroupDeletes.promise);
+			// @ts-expect-error - Accessing protected property for testing
+			start.activeWorkflowManager = mockInstance(ActiveWorkflowManager);
+			const exit = vi.spyOn(start, 'exitSuccessFully').mockResolvedValue(undefined);
+
+			const stopped = start.stopProcess();
+			await vi.waitFor(() => expect(activeExecutions.shutdown).toHaveBeenCalled());
+			await vi.dynamicImportSettled();
+			expect(codeSandboxModule.waitForLastGroupDeletes).not.toHaveBeenCalled();
+
+			executionsEnded.resolve();
+			await vi.waitFor(() => expect(codeSandboxModule.waitForLastGroupDeletes).toHaveBeenCalled());
+			expect(exit).not.toHaveBeenCalled();
+
+			lastGroupDeletes.resolve();
+			await stopped;
+			expect(exit).toHaveBeenCalledOnce();
 		});
 	});
 

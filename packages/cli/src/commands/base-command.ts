@@ -664,6 +664,17 @@ export abstract class BaseCommand<F = never> {
 		}
 	}
 
+	/**
+	 * Waits for the last deletes of code sandbox groups, within the time limit of the code
+	 * sandbox module. With a code backend other than the sandbox service, it does nothing.
+	 */
+	protected async waitForLastCodeSandboxGroupDeletes() {
+		if (this.globalConfig.codeExecution.backend === 'sandbox') {
+			const { CodeSandboxModule } = await import('@n8n/backend-module-code-sandbox');
+			await Container.get(CodeSandboxModule).waitForLastGroupDeletes();
+		}
+	}
+
 	async cleanupTestRunner() {
 		await Container.get(TestRunCleanupService).cleanupIncompleteRuns();
 	}

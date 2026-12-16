@@ -127,6 +127,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 			await Container.get(ActiveExecutions).shutdown();
 
+			// After the executions ended, so that the deletes of their code sandbox groups can leave.
+			await this.waitForLastCodeSandboxGroupDeletes();
+
 			// Finally shut down Event Bus
 			await Container.get(MessageEventBus).close();
 		} catch (error) {
