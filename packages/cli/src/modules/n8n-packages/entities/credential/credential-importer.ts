@@ -434,6 +434,20 @@ export class CredentialImporter {
 	}
 
 	/**
+	 * Tells if the user can share a credential that the import creates in the owner project.
+	 * The import makes the user admin of each project that it creates, so such a project needs no
+	 * scope check.
+	 */
+	async canShareFrom(
+		user: User,
+		owner: { projectId: string; pendingCreation: boolean },
+	): Promise<boolean> {
+		if (!this.licenseState.isSharingLicensed()) return false;
+		if (owner.pendingCreation) return true;
+		return await userHasScopes(user, ['credential:share'], false, { projectId: owner.projectId });
+	}
+
+	/**
 	 * Returns the source ids of the shared stubs that the import cannot share. A share needs the
 	 * sharing licence. The user must have `credential:share` in the project that creates the stub.
 	 * The user must also see the project that gets the share. The import makes the user admin of

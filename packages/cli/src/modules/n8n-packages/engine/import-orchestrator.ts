@@ -183,6 +183,11 @@ export interface ImportPlan {
 	folderRemovalPlan: FolderRemovalPlan;
 	missingNodeTypes: MissingNodeTypeRequirement[];
 	blockingIssues: BlockingIssue[];
+	/**
+	 * True when this scope shares a credential that a later scope creates.
+	 * Apply this scope after the scope that creates the credential.
+	 */
+	appliesAfterCreator?: boolean;
 }
 
 /** Coordinates entity planning and import across destination projects. */
@@ -452,12 +457,13 @@ export class ImportOrchestrator {
 	}
 
 	/**
-	 * A missing credential that several project scopes use is created once. The first scope that
-	 * plans it creates it. Each later scope binds to the same id and shares the credential with
-	 * its project. A share that the import cannot do blocks the later scope before any write.
+	 * A missing credential that several project scopes use is created once. The creator is the
+	 * first scope that plans it and from which the user can share. Each other scope binds to the
+	 * same id and shares the credential with its project. A share that the import cannot do blocks
+	 * the other scope before any write.
 	 */
 	private async reconcileCredentialStubs(plans: ImportPlan[]): Promise<void> {
-		const creators = new Map<string, ImportPlan>();
+		const creators = await this.pickCredentialCreators(plans);
 		for (const plan of plans) {
 			const { credentialPlan, input } = plan;
 			const shared: Array<{
@@ -467,13 +473,11 @@ export class ImportOrchestrator {
 			}> = [];
 			for (const [sourceId] of credentialPlan.stubIds) {
 				const creator = creators.get(sourceId);
-				if (creator === undefined) {
-					creators.set(sourceId, plan);
-					continue;
-				}
+				if (creator === undefined || creator === plan) continue;
 				const targetId = creator.credentialPlan.stubIds.get(sourceId);
 				if (targetId === undefined) continue;
 				credentialPlan.stubIds.set(sourceId, targetId);
+				if (plans.indexOf(creator) > plans.indexOf(plan)) plan.appliesAfterCreator = true;
 				shared.push({
 					sourceId,
 					ownerProjectId: creator.input.context.projectId,
@@ -500,6 +504,45 @@ export class ImportOrchestrator {
 				),
 			);
 		}
+	}
+
+	/**
+	 * Picks the scope that creates each missing credential. A scope that the user cannot share
+	 * from does not create a credential that another scope uses. If no scope qualifies, the first
+	 * scope creates it, and the share check reports the block.
+	 */
+	private async pickCredentialCreators(plans: ImportPlan[]): Promise<Map<string, ImportPlan>> {
+		const planners = new Map<string, ImportPlan[]>();
+		for (const plan of plans) {
+			for (const [sourceId] of plan.credentialPlan.stubIds) {
+				planners.set(sourceId, [...(planners.get(sourceId) ?? []), plan]);
+			}
+		}
+
+		const canShareFrom = new Map<ImportPlan, boolean>();
+		const creators = new Map<string, ImportPlan>();
+		for (const [sourceId, candidates] of planners) {
+			let creator = candidates[0];
+			if (candidates.length > 1) {
+				for (const candidate of candidates) {
+					if (!canShareFrom.has(candidate)) {
+						canShareFrom.set(
+							candidate,
+							await this.credentialImporter.canShareFrom(candidate.input.context.user, {
+								projectId: candidate.input.context.projectId,
+								pendingCreation: candidate.input.projectPendingCreation ?? false,
+							}),
+						);
+					}
+					if (canShareFrom.get(candidate) === true) {
+						creator = candidate;
+						break;
+					}
+				}
+			}
+			creators.set(sourceId, creator);
+		}
+		return creators;
 	}
 
 	/** Applies the skill checks that span the project scopes of one package. */

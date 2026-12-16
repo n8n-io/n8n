@@ -309,12 +309,21 @@ export class ProjectPackageImporter {
 			plan: ImportPlan;
 			content: ImportContentResult;
 		}> = [];
-		for (const { project, plan } of planned) {
-			applied.push({
-				project,
+		// A scope that shares a credential must follow the scope that creates it. The sort is stable.
+		const contents = new Map<ImportPlan, ImportContentResult>();
+		const applyOrder = [...planned].sort(
+			(a, b) =>
+				Number(a.plan.appliesAfterCreator === true) - Number(b.plan.appliesAfterCreator === true),
+		);
+		for (const { plan } of applyOrder) {
+			contents.set(
 				plan,
-				content: await this.importOrchestrator.apply(plan, packageWorkflowBindings, agentSkillRefs),
-			});
+				await this.importOrchestrator.apply(plan, packageWorkflowBindings, agentSkillRefs),
+			);
+		}
+		for (const { project, plan } of planned) {
+			const content = contents.get(plan);
+			if (content) applied.push({ project, plan, content });
 		}
 		skillOutcomes.push(...(await applySelectedSkills(request, skillPlan, [], 'removals')).outcomes);
 
