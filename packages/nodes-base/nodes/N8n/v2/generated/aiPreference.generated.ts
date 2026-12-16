@@ -112,6 +112,7 @@ export const properties: INodeProperties[] = [
 			}
 		],
 		description: "Where the preference applies: `user` for one user, `project` for one project, or `instance` for all users",
+		noDataExpression: true,
 		routing: {
 			send: {
 				type: "body",
@@ -470,6 +471,7 @@ export const properties: INodeProperties[] = [
 			}
 		],
 		description: "Where the preference applies: `user` for one user, `project` for one project, or `instance` for all users",
+		noDataExpression: true,
 		routing: {
 			send: {
 				type: "body",
