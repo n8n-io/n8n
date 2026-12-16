@@ -6,7 +6,7 @@
  * holds it, so an edit keeps its target.
  */
 import dateformat from 'dateformat';
-import { N8nCombobox2, N8nIconButton, N8nInput, N8nSelect2, N8nText } from '@n8n/design-system';
+import { N8nCombobox, N8nIconButton, N8nInput, N8nSelect2, N8nText } from '@n8n/design-system';
 import type { ComboboxItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
@@ -229,7 +229,7 @@ function openWorkflow() {
 				@update:model-value="onModeChange"
 			/>
 
-			<N8nCombobox2
+			<N8nCombobox
 				v-if="mode === 'list'"
 				:key="listFieldKey"
 				v-model:open="listOpen"
@@ -260,7 +260,7 @@ function openWorkflow() {
 					>
 					<template v-else>{{ item.label }}</template>
 				</template>
-			</N8nCombobox2>
+			</N8nCombobox>
 			<N8nInput
 				v-else
 				:model-value="enteredId"

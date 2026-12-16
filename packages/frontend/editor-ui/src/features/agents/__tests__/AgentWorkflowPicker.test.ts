@@ -80,7 +80,7 @@ vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
 
-/** Same text N8nCombobox2 gives Reka: the label, or textValue, plus keywords. */
+/** Same text N8nCombobox gives Reka: the label, or textValue, plus keywords. */
 function filterText(item: Record<string, unknown>): string {
 	const label = typeof item.label === 'string' ? item.label : '';
 	const textValue = typeof item.textValue === 'string' ? item.textValue : label;
@@ -195,7 +195,7 @@ function nativeItemsSelect(name: string, searchable = false) {
 				);
 				this.search = selected?.label ?? '';
 			},
-			// N8nCombobox2 hides every item whose label and keywords miss the query.
+			// N8nCombobox hides every item whose label and keywords miss the query.
 			// ignore-filter is the only way an action stays visible.
 			itemVisible(item: Record<string, unknown>) {
 				if (!searchable || this.ignoreFilter || this.search.trim() === '') return true;
@@ -210,7 +210,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	return {
 		...actual,
 		N8nSelect2: nativeItemsSelect('N8nSelect2'),
-		N8nCombobox2: nativeItemsSelect('N8nCombobox2', true),
+		N8nCombobox: nativeItemsSelect('N8nCombobox', true),
 		N8nInput: {
 			name: 'N8nInput',
 			props: ['modelValue', 'disabled', 'placeholder'],
@@ -260,7 +260,7 @@ function optionValues(wrapper: ReturnType<typeof mountPicker>, testId: string) {
 
 async function searchWorkflows(wrapper: ReturnType<typeof mountPicker>, query: string) {
 	await wrapper.get('[data-testid="agent-workflow-picker-search"]').setValue(query);
-	wrapper.getComponent({ name: 'N8nCombobox2' }).vm.$emit('update:open', true);
+	wrapper.getComponent({ name: 'N8nCombobox' }).vm.$emit('update:open', true);
 	await nextTick();
 }
 
@@ -415,7 +415,7 @@ describe('AgentWorkflowPicker', () => {
 						.value,
 				).toBe('My workflow');
 
-				wrapper.getComponent({ name: 'N8nCombobox2' }).vm.$emit('update:open', true);
+				wrapper.getComponent({ name: 'N8nCombobox' }).vm.$emit('update:open', true);
 				await nextTick();
 				expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual([
 					'wf-new',
