@@ -6,7 +6,7 @@ import {
 	withBuildScope,
 } from '@/app/workers/constants';
 import { createFakeLocks } from '@/app/workers/__tests__/fakeLocks';
-import { FakeDirectoryHandle } from '@/app/workers/__tests__/fakeOpfs';
+import { FakeDirectoryHandle, FakeFileHandle } from '@/app/workers/__tests__/fakeOpfs';
 import type { DataWorkerContext } from './types';
 
 const mocks = vi.hoisted(() => ({
@@ -400,6 +400,23 @@ describe('Data worker', () => {
 			mocks.vfsCreated.mockClear();
 		}
 
+		async function holdPoolFileForFirstOpen(busyErrorName: string) {
+			const pool = await opfs.getDirectoryHandle(`${DATA_VFS_PREFIX}-${BUILD}`);
+			const [, , handle] = [...pool.children.values()];
+			if (!(handle instanceof FakeFileHandle)) throw new Error('Expected a pool file');
+
+			handle.file.locked = true;
+			handle.file.busyErrorName = busyErrorName;
+			const open = handle.createSyncAccessHandle.bind(handle);
+			vi.spyOn(handle, 'createSyncAccessHandle').mockImplementationOnce(async () => {
+				try {
+					return await open();
+				} finally {
+					handle.file.locked = false;
+				}
+			});
+		}
+
 		it('should open the database only while it holds the database lock', async () => {
 			const first = await startWorker();
 			const second = await startWorker();
@@ -422,12 +439,7 @@ describe('Data worker', () => {
 
 		it('should open the database after one file of the pool was still held, with no handle left over', async () => {
 			await createDatabase();
-			// The previous owner frees its handles one by one. One file is still held at the first try.
-			const [, , heldFile] = poolFiles();
-			heldFile.locked = true;
-			setTimeout(() => {
-				heldFile.locked = false;
-			}, 50);
+			await holdPoolFileForFirstOpen('NoModificationAllowedError');
 			const worker = await startWorker();
 
 			await worker.whenOwner();
@@ -467,12 +479,7 @@ describe('Data worker', () => {
 
 		it('should take the OPFS handles again when Safari reports them as held', async () => {
 			await createDatabase();
-			const [, , heldFile] = poolFiles();
-			heldFile.locked = true;
-			heldFile.busyErrorName = 'InvalidStateError';
-			setTimeout(() => {
-				heldFile.locked = false;
-			}, 50);
+			await holdPoolFileForFirstOpen('InvalidStateError');
 			const worker = await startWorker();
 
 			await worker.whenOwner();
