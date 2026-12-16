@@ -192,6 +192,7 @@ import {
 	injectWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { serializeNode } from '@/app/utils/nodes/nodeTransforms';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 type AddNodeData = Partial<INodeUi> & {
 	type: string;
@@ -1232,7 +1233,12 @@ export function useCanvasOperations() {
 					newNode.placeholder = true;
 				}
 				addedNodes.push(newNode);
-				options.addedNodesByInputIndex?.set(index, newNode);
+				if (options.addedNodesByInputIndex) {
+					options.addedNodesByInputIndex.set(index, newNode);
+				} else if (!options.keepPristine && node.parameters === undefined) {
+					// The command bar adds a node by type. Its connection already exists here.
+					initializeAgentPrompt(newNode);
+				}
 			} catch (error) {
 				toast.showError(error, i18n.baseText('error'));
 				console.error(error);
@@ -1263,6 +1269,30 @@ export function useCanvasOperations() {
 		}
 
 		return addedNodes;
+	}
+
+	function initializeAgentPrompt(node: INodeUi, suppliedParameters?: INodeParameters) {
+		if (
+			node.type !== AGENT_NODE_TYPE ||
+			suppliedParameters?.promptType !== undefined ||
+			node.parameters.promptType !== 'auto'
+		) {
+			return;
+		}
+
+		const document = workflowDocumentStore.value;
+		if (
+			document.getParentNodes(node.name, NodeConnectionTypes.Main, 1).length === 0 ||
+			document.checkIfNodeHasChatParent(node.name)
+		) {
+			return;
+		}
+
+		// Start from the supplied parameters to exclude the default chat input expression.
+		const updatedNode = { ...node, parameters: { ...suppliedParameters, promptType: 'define' } };
+		resolveNodeParameters(updatedNode, requireNodeTypeDescription(node.type, node.typeVersion));
+		// AddNodeCommand holds the live node. A separate command would overwrite later edits on redo.
+		document.setNodeParameters({ name: node.name, value: updatedNode.parameters });
 	}
 
 	function updatePositionForNodeWithMultipleInputs(node: INodeUi) {
@@ -4001,11 +4031,11 @@ export function useCanvasOperations() {
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		const connectionCountBeforeFill =
 			emptyGroupAnchorId && replacementGroup ? getGroupConnectionCount(replacementGroup) : 0;
+		const initialization = createDeferredPromise();
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
-		const initialization = Promise.withResolvers<undefined>();
 		try {
 			const addedNodesByInputIndex = new Map<number, INodeUi>();
 			const addedNodes = await addNodes(nodes, {
@@ -4124,33 +4154,14 @@ export function useCanvasOperations() {
 			}
 
 			// Resolve the default after batch and replacement connections exist.
-			// Use the supplied parameters so the chat-only text default does not carry over.
 			for (const [index, node] of addedNodesByInputIndex) {
-				if (
-					node.type !== AGENT_NODE_TYPE ||
-					nodes[index].parameters?.promptType !== undefined ||
-					node.parameters.promptType !== 'auto' ||
-					workflowDocumentStore.value.checkIfNodeHasChatParent(node.name)
-				) {
-					continue;
-				}
-
-				const updatedNode = {
-					...node,
-					parameters: { ...nodes[index].parameters, promptType: 'define' },
-				};
-				resolveNodeParameters(updatedNode, requireNodeTypeDescription(node.type, node.typeVersion));
-				replaceNodeParameters(node.id, node.parameters, updatedNode.parameters, {
-					trackHistory,
-					trackBulk: false,
-				});
+				initializeAgentPrompt(node, nodes[index].parameters);
 			}
-
-			uiStore.resetLastInteractedWith();
 
 			return { addedNodes };
 		} finally {
-			initialization.resolve(undefined);
+			initialization.resolve();
+			uiStore.resetLastInteractedWith();
 			if (trackHistory && trackBulk) {
 				historyStore.stopRecordingUndo();
 			}

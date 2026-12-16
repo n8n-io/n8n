@@ -1702,13 +1702,7 @@ describe('useCanvasOperations', () => {
 						},
 					},
 				};
-				const addedNodes: INodeUi[] = [];
-				vi.mocked(workflowDocumentStoreInstance.addNode).mockImplementation((node) => {
-					addedNodes.push(node);
-				});
-				vi.mocked(workflowDocumentStoreInstance.getNodeById).mockImplementation((id) =>
-					addedNodes.find((node) => node.id === id),
-				);
+				vi.mocked(workflowDocumentStoreInstance.getParentNodes).mockReturnValue(['Manual Trigger']);
 				vi.mocked(workflowDocumentStoreInstance.checkIfNodeHasChatParent).mockReturnValue(false);
 			});
 
@@ -1716,7 +1710,7 @@ describe('useCanvasOperations', () => {
 				expect(useToast().showError).not.toHaveBeenCalled();
 			});
 
-			it('should initialize an editable prompt without the chat input expression when no chat trigger is connected', async () => {
+			it('should initialize a blank prompt after a non-chat trigger', async () => {
 				await useCanvasOperations().addNodesAndConnections([{ type: AGENT_NODE_TYPE }], [], {});
 
 				const historyStore = useHistoryStore();
@@ -1724,11 +1718,21 @@ describe('useCanvasOperations', () => {
 					name: expect.any(String),
 					value: { promptType: 'define', text: '' },
 				});
-				expect(historyStore.pushCommandToUndo).toHaveBeenCalledWith(
-					expect.any(ReplaceNodeParametersCommand),
-				);
 				expect(historyStore.startRecordingUndo).toHaveBeenCalledTimes(1);
 				expect(historyStore.stopRecordingUndo).toHaveBeenCalledTimes(1);
+			});
+
+			it('should keep the chat prompt default when the Agent has no input', async () => {
+				vi.mocked(workflowDocumentStoreInstance.getParentNodes).mockReturnValue([]);
+
+				const { addedNodes } = await useCanvasOperations().addNodesAndConnections(
+					[{ type: AGENT_NODE_TYPE }],
+					[],
+					{},
+				);
+
+				expect(addedNodes[0].parameters.promptType).toBe('auto');
+				expect(workflowDocumentStoreInstance.setNodeParameters).not.toHaveBeenCalled();
 			});
 
 			it('should keep the chat prompt default when a chat trigger is connected', async () => {
@@ -1795,6 +1799,7 @@ describe('useCanvasOperations', () => {
 					await nextTick();
 
 					const historyStore = useHistoryStore();
+					expect(useUIStore().resetLastInteractedWith).toHaveBeenCalledTimes(1);
 					expect(historyStore.startRecordingUndo).toHaveBeenCalledTimes(1);
 					expect(historyStore.stopRecordingUndo).toHaveBeenCalledTimes(1);
 					expect(historyStore.stopRecordingUndo).toHaveBeenCalledBefore(openEditor);
@@ -1856,13 +1861,23 @@ describe('useCanvasOperations', () => {
 				});
 			});
 
-			it('should keep imported Agent parameters', async () => {
-				const addedNodes = await useCanvasOperations().addNodes([{ type: AGENT_NODE_TYPE }]);
+			it('should initialize a blank prompt after a non-chat trigger from the command bar', async () => {
+				await useCanvasOperations().addNodes([{ type: AGENT_NODE_TYPE }]);
 
-				expect(addedNodes[0].parameters).toEqual({
-					promptType: 'auto',
-					text: '={{ $json.chatInput }}',
+				expect(workflowDocumentStoreInstance.setNodeParameters).toHaveBeenCalledWith({
+					name: expect.any(String),
+					value: { promptType: 'define', text: '' },
 				});
+			});
+
+			it('should keep saved Agent parameters when adding imported nodes', async () => {
+				const parameters = { promptType: 'auto', text: '={{ $json.message }}' };
+				const addedNodes = await useCanvasOperations().addNodes(
+					[{ type: AGENT_NODE_TYPE, parameters }],
+					{ keepPristine: true },
+				);
+
+				expect(addedNodes[0].parameters).toEqual(parameters);
 				expect(workflowDocumentStoreInstance.setNodeParameters).not.toHaveBeenCalled();
 			});
 		});
