@@ -1165,6 +1165,22 @@ describe('CollectionView', () => {
 			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
 		});
 
+		it.each([
+			['empties the text', ''],
+			['types the saved text again', 'Customer support: refunds and pricing'],
+			['adds only spaces around the saved text', '  Customer support: refunds and pricing  '],
+		])(
+			'sends nothing and shows the saved text when the user %s and leaves the text box',
+			async (_case, text) => {
+				await setup();
+
+				await typeDescription(text);
+
+				expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
+				expect(descriptionInput()).toHaveValue('Customer support: refunds and pricing');
+			},
+		);
+
 		it('drops the changes and sends nothing when the user presses Esc', async () => {
 			await setup();
 
