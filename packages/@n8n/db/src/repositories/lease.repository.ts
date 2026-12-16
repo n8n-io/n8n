@@ -820,19 +820,28 @@ export class LeaseRepository {
 		}
 		if (filter.excludedKeys.length > 0) {
 			// One bound parameter for the whole list, so its length is not limited by the driver.
-			// COALESCE compares an unused field as equal on both sides, and lets Postgres hash the anti-join.
-			const excludedField = this.isPostgres
-				? (column: LeaseKeyColumn) => `x."${column}"`
-				: (column: LeaseKeyColumn) => `json_extract(x.value, '$.${column}')`;
-			const matchesExcluded = LEASE_KEY_COLUMNS.map(
-				(column) => `COALESCE(${excludedField(column)}, '') = COALESCE(l.${column}, '')`,
-			).join(' AND ');
-			const excludedRows = this.isPostgres
-				? `json_to_recordset(CAST(:excludedKeys AS json)) AS x(${LEASE_KEY_COLUMNS.map((column) => `"${column}" text`).join(', ')})`
-				: 'json_each(:excludedKeys) AS x';
-			query.andWhere(`NOT EXISTS (SELECT 1 FROM ${excludedRows} WHERE ${matchesExcluded})`, {
+			const excluded = this.isPostgres ? this.postgresKeyExclusion() : this.sqliteKeyExclusion();
+			query.andWhere(excluded, {
 				excludedKeys: JSON.stringify(filter.excludedKeys.map(keyColumnValues)),
 			});
 		}
+	}
+
+	/** COALESCE compares an unused field as equal on both sides, and lets Postgres hash the anti-join. */
+	private postgresKeyExclusion(): string {
+		const fields = LEASE_KEY_COLUMNS.map((column) => `"${column}" text`).join(', ');
+		const matches = LEASE_KEY_COLUMNS.map(
+			(column) => `COALESCE(x."${column}", '') = COALESCE(l.${column}, '')`,
+		).join(' AND ');
+		return `NOT EXISTS (SELECT 1 FROM json_to_recordset(CAST(:excludedKeys AS json)) AS x(${fields}) WHERE ${matches})`;
+	}
+
+	/** A NOT IN over one expression lets SQLite index the list once, instead of a scan of the list for each row. */
+	private sqliteKeyExclusion(): string {
+		const stored = LEASE_KEY_COLUMNS.map((column) => `l.${column}`).join(', ');
+		const excluded = LEASE_KEY_COLUMNS.map((column) => `json_extract(x.value, '$.${column}')`).join(
+			', ',
+		);
+		return `json_array(${stored}) NOT IN (SELECT json_array(${excluded}) FROM json_each(:excludedKeys) AS x)`;
 	}
 }
