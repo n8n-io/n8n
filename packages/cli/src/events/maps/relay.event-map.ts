@@ -49,6 +49,9 @@ import type {
 	PackageFailureReason,
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
+import type { SsoLoginSourceChange } from '@/modules/inbound-auth-core/trusted-source.store';
+import type { OidcTrustedSourceSyncFailureReason } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
+import type { SamlStartupSyncFailure } from '@/modules/sso-saml/saml-trusted-source-sync.service';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
 import type { TimeSavedSummary } from '@/workflows/time-saved-summary';
 import type {
@@ -99,7 +102,44 @@ export type LoginFailureReason =
 	| 'access_denied'
 	| 'authentication_failed'
 	| 'provider_error'
+	| 'invalid_signature'
+	| 'invalid_audience_or_issuer'
+	| 'expired'
+	| 'sso_login_disabled'
 	| 'other';
+
+/**
+ * What decided an SSO sign-in. `trusted-source`: the trusted source that holds the SSO login.
+ * `settings`: the SSO settings, because the trusted source does not decide SSO sign-ins on this
+ * instance. `settings-fallback`: the SSO settings, because the start could not bring the trusted
+ * source in line with them.
+ */
+export type SsoLoginPath = 'trusted-source' | 'settings' | 'settings-fallback';
+
+/**
+ * What the startup step did to the trusted source of an SSO login. `skipped`: the trusted source
+ * module is not active. `superseded`: a save changed the settings during the start, and that save
+ * writes the source.
+ */
+export type SsoTrustedSourceStartupOutcome =
+	| 'created'
+	| 'updated'
+	| 'unchanged'
+	| 'removed'
+	| 'skipped'
+	| 'superseded'
+	| 'failed';
+
+/** Why the startup step could not bring the trusted source in line with the SSO settings. */
+export type SsoTrustedSourceStartupFailure =
+	| OidcTrustedSourceSyncFailureReason
+	| SamlStartupSyncFailure;
+
+/**
+ * Why discovery could not check a trusted source. `request_failed`: a request to the identity
+ * provider failed. `invalid_metadata`: a document is missing, or does not name what the source needs.
+ */
+export type TrustedSourceUnhealthyReason = 'request_failed' | 'invalid_metadata';
 
 /**
  * Why a gate refused a request that carried a session cookie or an API key. `licence` is a
@@ -512,6 +552,8 @@ export type RelayEventMap = ModuleEventMap & {
 		authenticationMethod: AuthenticationMethod;
 		/** True when n8n verified an MFA code or a recovery code. Absent for SSO, where the identity provider owns MFA. */
 		usedMfa?: boolean;
+		/** What decided an SSO sign-in. Absent for other methods, and for SSO methods that do not report it yet. */
+		ssoLoginPath?: SsoLoginPath;
 	};
 
 	'user-logged-out': {
@@ -540,6 +582,8 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user the credential resolved to. Absent when the credential never named a trusted user. */
 		user?: UserLike;
 		apiKeyId?: string;
+		/** Login of the service account that sent the request. Absent for people and when no credential was verified. */
+		loginId?: string;
 		method: string;
 		endpoint: string;
 		reason: AuthRequestRejectionReason;
@@ -1370,7 +1414,49 @@ export type RelayEventMap = ModuleEventMap & {
 		sourceId: string;
 	};
 
+	/** Discovery could not check a trusted source that was healthy or not checked before. */
+	'trusted-source-unhealthy': {
+		sourceId: string;
+		reason: TrustedSourceUnhealthyReason;
+	};
+
+	/**
+	 * The SSO settings changed a trusted source: a save created it, merged the login into it, or
+	 * removed the login from it. One event for each source. Never a token or a secret.
+	 */
+	'sso-trusted-source-changed': {
+		protocol: 'saml' | 'oidc';
+		/**
+		 * `sso-settings`: a save of the SSO settings, from the settings page or the public API.
+		 * `startup`: the startup step, which stores settings that an older version or environment
+		 * variables wrote, and removes the login of settings that the start deletes.
+		 */
+		origin: 'sso-settings' | 'startup';
+		sourceId: string;
+		issuer: string;
+		change: SsoLoginSourceChange['change'];
+	};
+
+	/** The startup step checked the trusted source of an SSO login against the SSO settings. */
+	'sso-trusted-source-startup-checked': {
+		protocol: 'saml' | 'oidc';
+		outcome: SsoTrustedSourceStartupOutcome;
+		/** Set only when the outcome is `failed`. */
+		reason?: SsoTrustedSourceStartupFailure;
+		/** Whether the SSO login is on in the settings. `null` when they cannot be read. */
+		loginEnabled: boolean | null;
+	};
+
 	'trusted-source-first-authenticated': { sourceId: string; surface: SurfaceId };
+
+	/** The startup check could not bring the OIDC trusted source in line with the OIDC settings. */
+	'oidc-trusted-source-sync-failed': {
+		reason: OidcTrustedSourceSyncFailureReason;
+		/** A trusted source held the OIDC login before the check. `null` when it failed before the lookup. */
+		hadSource: boolean | null;
+		/** OIDC login is on in the saved settings. `null` when they cannot be read. */
+		loginEnabled: boolean | null;
+	};
 
 	// #endregion
 
@@ -1729,6 +1815,8 @@ export type RelayEventMap = ModuleEventMap & {
 	'service-account-credential-created': ServiceAccountLifecycleEvent & {
 		credentialId: string;
 		credentialName: string;
+		/** True when the admin gave the credential an expiry date. */
+		hasExpiry: boolean;
 	};
 
 	/** An admin revoked a credential of a service account. */
@@ -1985,6 +2073,15 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
 		commitSha?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+	'promotion-environment-project-unlinked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
 		loginId?: string;
 	};
 

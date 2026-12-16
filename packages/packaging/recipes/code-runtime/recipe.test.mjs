@@ -8,11 +8,11 @@ import recipe from './index.mjs';
 const recipeDirectory = import.meta.dirname;
 const repositoryRoot = join(recipeDirectory, '../../../..');
 
-test('names the volume as the runtime volume contract says', () => {
-	assert.equal(recipe.name('3.6.0', 'amd64'), 'code-runtime-n8n-js-3.6.0-amd64');
+test('names the archive as n8n downloads it', () => {
+	assert.equal(recipe.name('3.6.0', 'amd64'), 'n8n-code-runtime-js-3.6.0-amd64');
 	assert.equal(
 		recipe.name('2.42.0-RC.1+build5', 'arm64'),
-		'code-runtime-n8n-js-2.42.0-rc.1_build5-arm64',
+		'n8n-code-runtime-js-2.42.0-rc.1_build5-arm64',
 	);
 });
 

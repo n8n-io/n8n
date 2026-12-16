@@ -558,10 +558,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.page.waitForTimeout(150);
 	}
 
-	getRunDataInfoCallout() {
-		return this.container.getByTestId('run-data-callout');
-	}
-
 	async checkParameterCheckboxInputByName(name: string): Promise<void> {
 		const checkbox = this.getParameterInput(name).locator('[role="switch"]');
 		await checkbox.click();

@@ -100,17 +100,17 @@ describe('useCanvasNode', () => {
 		vi.mocked(inject).mockReturnValue({
 			data: ref({ type: 'n8n-nodes-base.slack' }),
 		} as unknown as CanvasNodeInjectionData);
-		vi.spyOn(useTypeAvailabilityPoliciesStore(), 'getNodeTypeAvailability').mockReturnValue({
-			name: 'n8n-nodes-base.slack',
-			available: false,
-			scope: 'project',
-		});
+		const verdict = { name: 'n8n-nodes-base.slack', available: false, scope: 'project' as const };
+		vi.spyOn(useTypeAvailabilityPoliciesStore(), 'getNodeTypeAvailability').mockReturnValue(
+			verdict,
+		);
 
 		const result = useCanvasNode();
 
 		expect(result.isRestricted.value).toBe(true);
 		expect(result.restrictionHint.value).toBe(false);
 		expect(result.restrictionScope.value).toBe('project');
+		expect(result.restriction.value).toEqual(verdict);
 	});
 
 	describe('in a past run', () => {

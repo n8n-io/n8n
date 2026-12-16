@@ -188,6 +188,46 @@ describe('ContactAdminModal', () => {
 		});
 	});
 
+	describe('with no type name', () => {
+		it('uses the general copy and mail subject', async () => {
+			setup([owner]);
+			const { findByTestId, getByText } = renderComponent({
+				props: { open: true, typeName: undefined, audience: 'instance' },
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(
+				getByText(
+					'Instance admins manage which nodes and credential types are available. Contact one of them to lift a restriction.',
+				),
+			).toBeInTheDocument();
+			expect(getByText('ada@example.com').closest('a')).toHaveAttribute(
+				'href',
+				`mailto:ada@example.com?subject=${encodeURIComponent('Request to lift a restriction')}`,
+			);
+		});
+
+		it('reports that the request names no type', async () => {
+			setup([owner]);
+			const { findByTestId } = renderComponent({
+				props: {
+					open: true,
+					typeName: undefined,
+					audience: 'instance',
+					telemetrySource: 'workflow_list',
+				},
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG,
+				expect.objectContaining({ source: 'workflow_list', restricted_type_count: 0 }),
+			);
+		});
+	});
+
 	it('keeps loading until the latest owner lookup resolves after a reopen', async () => {
 		const lookups: Array<() => void> = [];
 		setup(
@@ -208,6 +248,20 @@ describe('ContactAdminModal', () => {
 
 		lookups[1]();
 		expect(await findByTestId('contact-admin-list')).toBeInTheDocument();
+	});
+
+	it('looks up the instance admins when the audience changes to instance while open', async () => {
+		const usersStore = setup([owner]);
+		track.mockClear();
+		const { rerender, findByTestId } = renderComponent({ props: { audience: 'project' } });
+		await waitAllPromises();
+		expect(usersStore.fetchUsers).not.toHaveBeenCalled();
+
+		await rerender({ audience: 'instance' });
+
+		expect(await findByTestId('contact-admin-list')).toHaveTextContent('Ada Lovelace');
+		expect(usersStore.fetchUsers).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledTimes(1);
 	});
 
 	it('falls back to a generic hint when the owner lookup yields nothing', async () => {
@@ -333,6 +387,19 @@ describe('ContactAdminModal', () => {
 				'href',
 				'mailto:grace@example.com?subject=Access%20request%20for%20the%20Slack%20node',
 			);
+		});
+
+		it('lists the project admins at once when the audience changes to project during an owner lookup', async () => {
+			setup(
+				[owner],
+				vi.fn(async () => await new Promise<IUser[]>(() => {})),
+			);
+			mockPolicyProject({ type: 'team', relations: [projectAdmin] });
+			const { rerender, findByTestId } = renderComponent();
+
+			await rerender({ audience: 'project' });
+
+			expect(await findByTestId('contact-admin-list')).toHaveTextContent('Grace Hopper');
 		});
 
 		it('lists the instance owners and admins as instance admins when the project has no admin of its own', async () => {

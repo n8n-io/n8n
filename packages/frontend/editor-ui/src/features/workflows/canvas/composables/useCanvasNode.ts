@@ -81,9 +81,8 @@ export function useCanvasNode() {
 			!useNodeTypesStore().getIsNodeInstalled(data.value.type),
 	);
 
-	const { isRestricted, restrictionHint, restrictionScope } = usePastRunNodeTypeRestriction(
-		() => data.value.type,
-	);
+	const { restriction, isRestricted, restrictionHint, restrictionScope } =
+		usePastRunNodeTypeRestriction(() => data.value.type);
 
 	return {
 		node,
@@ -111,6 +110,7 @@ export function useCanvasNode() {
 		deprecatedReplacementName,
 		eventBus,
 		isNotInstalledCommunityNode,
+		restriction,
 		isRestricted,
 		restrictionHint,
 		restrictionScope,

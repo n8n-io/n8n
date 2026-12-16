@@ -15,6 +15,7 @@ import { N8nIcon, N8nTooltip } from '@n8n/design-system';
 import {
 	describeSubWorkflowRestriction,
 	describeTypeRestriction,
+	useRestrictionContact,
 	useSubWorkflowRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
@@ -49,6 +50,7 @@ const {
 	isReadOnly,
 	render,
 	isNotInstalledCommunityNode,
+	restriction,
 	isRestricted,
 	restrictionHint,
 	restrictionScope,
@@ -124,6 +126,10 @@ const restrictionTitle = computed(() =>
 			: 'node.restricted.instance.title',
 	),
 );
+const { copy: restrictionContactCopy } = useRestrictionContact(restriction);
+const restrictionNextStep = computed(() =>
+	i18n.baseText(restrictionContactCopy.value.nextStep[isReadOnly.value ? 'contact' : 'replace']),
+);
 
 const hintItems = computed(() => [
 	...(restrictionHint.value
@@ -161,7 +167,12 @@ const groupedExecutionErrors = computed(() => {
 		data-test-id="node-restricted"
 	>
 		<N8nTooltip :show-after="500" placement="bottom">
-			<template #content>{{ restrictionTitle }}</template>
+			<template #content>
+				<div>
+					<div>{{ restrictionTitle }}</div>
+					<div>{{ restrictionNextStep }}</div>
+				</div>
+			</template>
 			<N8nIcon icon="lock" :size="size" />
 		</N8nTooltip>
 	</div>
