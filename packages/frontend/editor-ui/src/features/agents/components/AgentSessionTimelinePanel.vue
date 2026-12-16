@@ -53,7 +53,7 @@ import type {
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { useI18n } from '@n8n/i18n';
-import { N8nIcon, N8nInput, N8nSpinner, N8nText, type BadgeVariant } from '@n8n/design-system';
+import { N8nIcon, N8nInput, N8nText, type BadgeVariant } from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	computed,
@@ -603,7 +603,6 @@ useKeybindings({
 		>
 			<div :class="$style.waitingBannerContent">
 				<div :class="$style.waitingBannerHeader">
-					<N8nSpinner type="dots" size="small" aria-hidden="true" />
 					<N8nText step="sm" bold color="text-dark" data-test-id="agent-session-waiting-title">
 						{{ nextWakeupLabel }}
 					</N8nText>
