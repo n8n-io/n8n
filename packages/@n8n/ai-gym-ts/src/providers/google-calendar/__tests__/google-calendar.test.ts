@@ -178,6 +178,8 @@ describe('Google Calendar', () => {
 		['GET', `${C}/colors`],
 		['POST', `${EVENTS}/quickAdd?text=Lunch`],
 		['GET', `${EVENTS}/abc/instances`],
+		['POST', `${EVENTS}/watch`],
+		['GET', `${EVENTS}/watch`],
 		['POST', `${C}/calendars`],
 		['DELETE', `${C}/calendars/primary`],
 		['POST', `${C}/users/me/calendarList`],
@@ -282,6 +284,39 @@ describe('Google Calendar', () => {
 			const late = await api('PATCH', `${EVENTS}/sync1`, { end: { date: '2026-12-01' } });
 			expect(late?.statusCode).toBe(400);
 			expect((await api('PATCH', `${EVENTS}/nope`, { summary: 'x' }))?.statusCode).toBe(404);
+		});
+
+		it('sorts by update time, the oldest change first', async () => {
+			await api('PATCH', `${EVENTS}/talk1`, { summary: 'Interview 2' });
+			expect(await ids('?orderBy=updated')).toEqual(['hol1', 'sync1', 'talk1']);
+		});
+
+		it('keeps the events changed since updatedMin, deleted ones too', async () => {
+			const changed = bodyOf(await api('PATCH', `${EVENTS}/talk1`, { summary: 'Interview 2' }));
+			await api('DELETE', `${EVENTS}/sync1`);
+			const since = encodeURIComponent(String(changed.updated));
+			expect(await ids(`?updatedMin=${since}`)).toEqual(expect.arrayContaining(['talk1', 'sync1']));
+			expect(await ids('?updatedMin=2999-01-01T00:00:00Z')).toEqual([]);
+			expect((await api('GET', `${EVENTS}?updatedMin=soon`))?.statusCode).toBe(400);
+		});
+
+		it('searches the email and name of an attendee, not the JSON keys', async () => {
+			expect(await ids('?q=email')).toEqual([]);
+			expect(await ids('?q=bob')).toEqual(['talk1']);
+		});
+
+		it('refuses a page token that it did not make', async () => {
+			const reply = await api('GET', `${EVENTS}?pageToken=abc`);
+			expect(reply?.statusCode).toBe(400);
+			expect(bodyOf(reply).error).toMatchObject({ message: 'invalid pageToken' });
+		});
+
+		it('answers 410 for an event that is deleted already', async () => {
+			expect((await api('DELETE', `${EVENTS}/talk1`))?.statusCode).toBe(204);
+			const again = await api('DELETE', `${EVENTS}/talk1`);
+			expect(again?.statusCode).toBe(410);
+			expect(bodyOf(again).error).toMatchObject({ errors: [{ reason: 'deleted' }] });
+			expect(bodyOf(await api('GET', `${EVENTS}/talk1`))).toMatchObject({ sequence: 1 });
 		});
 
 		it('deletes an event as cancelled: a list shows it with showDeleted only', async () => {

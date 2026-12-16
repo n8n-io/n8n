@@ -51,8 +51,10 @@ export function events(
 		return methodNotAllowed();
 	}
 	const [rawId, ...rest] = tail.slice(1).split('/');
-	// quickAdd, import, move and instances come with repeating events in part 2.
-	if (rest.length > 0 || rawId === 'quickAdd' || rawId === 'import') return notServed(request.path);
+	// quickAdd, import, watch, move and instances come in part 2.
+	if (rest.length > 0 || ['quickAdd', 'import', 'watch'].includes(rawId)) {
+		return notServed(request.path);
+	}
 	const id = decoded(rawId);
 	if (id === undefined) return badRequest('invalid eventId', 'invalid');
 	if (method === 'GET') {
@@ -154,6 +156,7 @@ function patchEvent(
 function deleteEvent(context: ServiceContext, calendar: Calendar, id: string): ServiceReply {
 	const stored = findEvent(context, calendar, id);
 	if (!stored) return notFound('event');
+	if (stored.status === 'cancelled') return apiError(410, 'deleted', 'Resource has been deleted');
 	saveChange(context, calendar, { ...stored, status: 'cancelled' }, 'event.deleted');
 	return noContent('event.deleted');
 }
@@ -258,7 +261,7 @@ type ListOptions = Exclude<ReturnType<typeof listOptions>, string>;
 
 function listOptions(query: URLSearchParams) {
 	const singleEvents = flag(query, 'singleEvents');
-	const bound = (name: 'timeMin' | 'timeMax') => {
+	const bound = (name: 'timeMin' | 'timeMax' | 'updatedMin') => {
 		const raw = query.get(name);
 		return raw ? (parseTimestamp(raw) ?? `invalid ${name}`) : undefined;
 	};
@@ -266,6 +269,10 @@ function listOptions(query: URLSearchParams) {
 	if (typeof timeMin === 'string') return timeMin;
 	const timeMax = bound('timeMax');
 	if (typeof timeMax === 'string') return timeMax;
+	const updatedMin = bound('updatedMin');
+	if (typeof updatedMin === 'string') return updatedMin;
+	const offset = decodePageToken(query.get('pageToken'));
+	if (offset === undefined) return 'invalid pageToken';
 	if (timeMin !== undefined && timeMax !== undefined && timeMax <= timeMin) {
 		return 'timeMax must be later than timeMin';
 	}
@@ -278,14 +285,20 @@ function listOptions(query: URLSearchParams) {
 	return {
 		timeMin,
 		timeMax,
+		updatedMin,
 		query: (query.get('q') ?? '').trim().toLowerCase(),
 		iCalUID: query.get('iCalUID') ?? undefined,
-		byStart: orderBy === 'startTime',
-		showDeleted: flag(query, 'showDeleted'),
+		orderBy,
+		// As Google: with `updatedMin`, a list shows the deleted events too.
+		showDeleted: flag(query, 'showDeleted') || updatedMin !== undefined,
 		pageSize: size > 0 ? Math.min(size, MAX_PAGE) : DEFAULT_PAGE,
-		offset: decodePageToken(query.get('pageToken')),
+		offset,
 	};
 }
+
+/** The text of an attendee that `q` searches: the email and the name, not the JSON keys. */
+const attendeeText = (attendee: unknown) =>
+	isRecord(attendee) ? [attendee.email, attendee.displayName].map((value) => text(value)) : [];
 
 function matches(event: CalendarEvent, options: ListOptions): boolean {
 	if (event.status === 'cancelled' && !options.showDeleted) return false;
@@ -294,14 +307,11 @@ function matches(event: CalendarEvent, options: ListOptions): boolean {
 	if (start === undefined || end === undefined) return false;
 	if (options.timeMin !== undefined && end <= options.timeMin) return false;
 	if (options.timeMax !== undefined && start >= options.timeMax) return false;
+	if (options.updatedMin !== undefined && event.updated < options.updatedMin) return false;
 	if (options.iCalUID !== undefined && event.iCalUID !== options.iCalUID) return false;
 	if (!options.query) return true;
-	const haystack = [
-		event.summary,
-		event.description,
-		event.location,
-		JSON.stringify(event.attendees),
-	];
+	const haystack = [event.summary, event.description, event.location];
+	haystack.push(...(event.attendees ?? []).flatMap(attendeeText));
 	return haystack.some((field) => field?.toLowerCase().includes(options.query));
 }
 
@@ -314,8 +324,10 @@ function listEvents(
 	const options = listOptions(request.query);
 	if (typeof options === 'string') return badRequest(options);
 	const found = eventsOf(context, calendar).filter((event) => matches(event, options));
-	if (options.byStart) {
+	if (options.orderBy === 'startTime') {
 		found.sort((a, b) => (timeSeconds(a.start) ?? 0) - (timeSeconds(b.start) ?? 0));
+	} else if (options.orderBy === 'updated') {
+		found.sort((a, b) => a.updated - b.updated);
 	}
 	const page = found.slice(options.offset, options.offset + options.pageSize);
 	const next = options.offset + page.length;
@@ -335,8 +347,10 @@ function encodePageToken(offset: number): string {
 	return Buffer.from(`c:${offset}`).toString('base64url');
 }
 
-function decodePageToken(token: string | null): number {
-	if (!token || token.length > 24) return 0;
+/** The offset of a page token: 0 without a token, `undefined` for a token that it did not make. */
+function decodePageToken(token: string | null): number | undefined {
+	if (!token) return 0;
+	if (token.length > 24) return undefined;
 	const match = /^c:(\d+)$/.exec(Buffer.from(token, 'base64url').toString('utf8'));
-	return match ? Number(match[1]) : 0;
+	return match ? Number(match[1]) : undefined;
 }
