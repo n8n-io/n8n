@@ -313,7 +313,6 @@ export function keepsFullTriggerName(nodeTypeName: string): boolean {
 
 type IsRestricted = (nodeTypeName: string) => boolean;
 
-/** Drop restricted nodes and any section that ends up empty. */
 export function withoutRestrictedNodes(
 	items: INodeCreateElement[],
 	isRestricted: IsRestricted,

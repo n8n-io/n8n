@@ -114,6 +114,7 @@ export interface ViewStack {
 	connectionType?: NodeConnectionType;
 	sections?: string[] | NodeViewItemSection[];
 	communityNodeDetails?: CommunityNodeDetails;
+	/** List restricted nodes last and locked, instead of hiding them. Lists opened from this one inherit it. */
 	showRestrictedNodes?: boolean;
 }
 
@@ -725,7 +726,6 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		if (options.resetStacks) {
 			resetViewStacks();
 		}
-		// A sub-node slot shows restricted nodes in every list opened from it.
 		const inherited = getLastActiveStack()?.showRestrictedNodes;
 
 		if (activeViewStack.value.uuid) {
