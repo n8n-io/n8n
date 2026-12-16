@@ -438,6 +438,8 @@ defineExpose({
 	display: flex;
 	max-height: calc(100% - var(--spacing--sm));
 	overflow: hidden;
+	/* Keeps the transparent right padding of the panel off the chat scrollbar. */
+	clip-path: inset(0 var(--spacing--2xs) 0 0);
 }
 
 /* Matches the conversation column width and `InstanceAiConversation` message list padding. */
