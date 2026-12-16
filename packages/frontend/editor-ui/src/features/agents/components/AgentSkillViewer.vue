@@ -179,6 +179,14 @@ const instructionsCharacterCount = computed(() =>
 		},
 	}),
 );
+const panel = useTemplateRef<HTMLElement>('panel');
+watch(
+	() => props.selectedPath,
+	() => {
+		if (panel.value) panel.value.scrollTop = 0;
+	},
+);
+
 const isSkillFileSelected = computed(() => props.selectedPath === SKILL_FILE);
 const selectedReference = computed(() =>
 	(props.skill.references ?? []).find((reference) => reference.path === props.selectedPath),
@@ -399,7 +407,12 @@ defineExpose({ scrollToWorkflowMention });
 </script>
 
 <template>
-	<div :class="$style.panel" data-testid="agent-skill-viewer" @click="onEditorLinkClick">
+	<div
+		ref="panel"
+		:class="$style.panel"
+		data-testid="agent-skill-viewer"
+		@click="onEditorLinkClick"
+	>
 		<template v-if="props.readOnly && isSkillFileSelected">
 			<N8nInputLabel
 				:class="$style.readOnlyField"

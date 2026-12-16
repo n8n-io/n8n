@@ -371,6 +371,17 @@ describe('AgentSkillMarkdownEditor', () => {
 			expect(editor.state.selection.from).toBe(editor.state.doc.content.size - 1);
 		});
 
+		it('keeps text typed after a sidebar insertion outside the workflow link', async () => {
+			const { wrapper, editor } = await mountEditor({
+				modelValue: '[Archive](n8n://workflow/wf2)',
+			});
+
+			wrapper.vm.scrollToWorkflowMention('wf2');
+			typeText(editor, ' to export data');
+
+			expect(editor.getMarkdown()).toBe('[Archive](n8n://workflow/wf2) to export data');
+		});
+
 		it('scrolls to the latest occurrence when the workflow is mentioned more than once', async () => {
 			const scrolledTargets: Element[] = [];
 			Element.prototype.scrollIntoView = function (this: Element) {

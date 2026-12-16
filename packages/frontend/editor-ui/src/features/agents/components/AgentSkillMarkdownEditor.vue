@@ -177,7 +177,7 @@ function scrollToWorkflowMention(workflowId: string) {
 	if (!props.disabled) {
 		// Focus without instant browser scrolling, so smooth scrollIntoView moves the viewport.
 		target.view.dom.focus({ preventScroll: true });
-		target.commands.setTextSelection(target.state.doc.content.size);
+		target.chain().setTextSelection(target.state.doc.content.size).unsetMark('link').run();
 	}
 
 	const scrollTarget = mentionLink ?? target.view.dom.lastElementChild;
