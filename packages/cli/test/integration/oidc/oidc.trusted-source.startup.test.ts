@@ -15,6 +15,7 @@ import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
+import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { OIDC_PREFERENCES_DB_KEY } from '@/modules/sso-oidc/constants';
 import { OidcTrustedSourceSyncService } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
@@ -84,6 +85,8 @@ beforeEach(async () => {
 	await Container.get(CacheService).reset();
 	discoveryMock.mockReset();
 	discoveryMock.mockResolvedValue(new realClient.Configuration({ issuer: ISSUER }, 'sso-client'));
+	// The start refreshes a source with no OIDC discovery document. These tests make no network call.
+	vi.spyOn(Container.get(TrustedSourceDiscoveryService), 'refresh').mockResolvedValue();
 });
 
 afterAll(async () => {

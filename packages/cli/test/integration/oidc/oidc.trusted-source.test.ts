@@ -9,7 +9,8 @@ vi.mock('openid-client', async () => ({
 
 import type { OidcConfigDto } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { CacheService } from '@n8n/backend-services';
+import { type HttpTransport, OutboundHttp } from '@n8n/backend-network';
+import { CacheService, OAuthDiscoveryClient } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
 import { DbLockService, PersonRepository, SettingsRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -19,6 +20,8 @@ import { sign } from 'jsonwebtoken';
 import { Cipher } from 'n8n-core';
 import { generateKeyPairSync } from 'node:crypto';
 import type * as openidClient from 'openid-client';
+import type { Mock } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { AUTH_COOKIE_NAME } from '@/constants';
 import { SSO_LOGIN_FAILED_REDIRECT_PATH } from '@/modules/provisioning.ee/constants';
@@ -40,6 +43,8 @@ import { setupTestServer } from '@test-integration/utils';
 
 const ISSUER = 'https://idp.example.com/realms/n8n';
 const OTHER_ISSUER = 'https://other-idp.example.com';
+const ENTRA_ISSUER = 'https://login.microsoftonline.com/{tenantid}/v2.0';
+const TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
 const AUTHENTICATION_METHOD_KEY = 'userManagement.authenticationMethod';
 
 const testServer = setupTestServer({ endpointGroups: ['oidc'], modules: ['inbound-auth-core'] });
@@ -53,8 +58,9 @@ let owner: User;
 const settings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 	clientId: 'sso-client',
 	clientSecret: 'sso-secret',
-	// Not under the issuer's path, so the test fails if the issuer is guessed from the URL.
-	discoveryEndpoint: 'https://idp.example.com/discovery/openid-configuration',
+	// Not under the issuer's path, so the test fails if the issuer is guessed from the URL. With
+	// the well-known path, openid-client does not compare the issuer with the URL.
+	discoveryEndpoint: 'https://idp.example.com/discovery/.well-known/openid-configuration',
 	loginEnabled: true,
 	prompt: 'select_account',
 	authenticationContextClassReference: [],
@@ -113,6 +119,12 @@ beforeEach(async () => {
 	discoveryMock.mockReset();
 	authorizationCodeGrantMock.mockReset();
 	discoverIssuer(ISSUER);
+	// A save also refreshes the discovery of the source. No provider is reachable here.
+	const discoveryClient = Container.get(OAuthDiscoveryClient);
+	const offline = new OperationalError('No provider in this test');
+	vi.spyOn(discoveryClient, 'fetchOpenIdConfiguration').mockRejectedValue(offline);
+	vi.spyOn(discoveryClient, 'fetchOAuth2ServerMetadata').mockRejectedValue(offline);
+	vi.spyOn(discoveryClient, 'fetchJwks').mockRejectedValue(offline);
 });
 
 const ssoSource = async () => {
@@ -366,7 +378,7 @@ describe('OIDC settings as a trusted source', () => {
 		const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 		const jwk = {
 			...publicKey.export({ format: 'jwk' }),
-			kty: 'RSA',
+			kty: 'RSA' as const,
 			kid: 'k1',
 			alg: 'RS256',
 			use: 'sig',
@@ -395,8 +407,15 @@ describe('OIDC settings as a trusted source', () => {
 				},
 			);
 
+		const providerDocument = {
+			issuer: ISSUER,
+			authorization_endpoint: 'https://idp.example.com/authorize',
+			token_endpoint: 'https://idp.example.com/token',
+			jwks_uri: 'https://idp.example.com/jwks',
+		};
+
 		/** As a discovery run that read the provider: the source is healthy and has its documents. */
-		const discoverSource = async () => {
+		const discoverSource = async (document: typeof providerDocument = providerDocument) => {
 			const source = await ssoSource();
 			const token = await store.claimDiscovery(source);
 			expect(token).not.toBeNull();
@@ -406,21 +425,15 @@ describe('OIDC settings as a trusted source', () => {
 				metadata: {
 					version: 1,
 					documents: [
-						{
-							kind: 'openid-configuration',
-							fetchedAt,
-							document: {
-								issuer: ISSUER,
-								authorization_endpoint: 'https://idp.example.com/authorize',
-								token_endpoint: 'https://idp.example.com/token',
-								jwks_uri: 'https://idp.example.com/jwks',
-							},
-						},
-						{ kind: 'jwks', fetchedAt, url: 'https://idp.example.com/jwks', keys: [jwk] },
+						{ kind: 'openid-configuration', fetchedAt, document },
+						{ kind: 'jwks', fetchedAt, url: document.jwks_uri, keys: [jwk] },
 					],
 				},
 			});
 		};
+
+		/** The fetch of the token and userinfo calls. No call is expected unless a test sets one. */
+		let networkFetch: Mock;
 
 		const setCookies = (response: { headers: Record<string, unknown> }): string[] => {
 			const cookies = response.headers['set-cookie'];
@@ -453,14 +466,19 @@ describe('OIDC settings as a trusted source', () => {
 			await oidcService.updateConfig(settings());
 			await discoverSource();
 			providerIssuesIdToken();
-			discoveryMock.mockClear();
+			// The login reads the stored document with the discovery of openid-client.
+			discoveryMock.mockReset().mockImplementation(realClient.discovery);
+			networkFetch = vi.fn().mockRejectedValue(new Error('No network call in this test'));
+			vi.spyOn(Container.get(OutboundHttp), 'transport').mockReturnValue(
+				mock<HttpTransport>({ asCustomFetch: () => networkFetch }),
+			);
 		});
 
 		afterEach(() => {
 			vi.unstubAllEnvs();
 		});
 
-		it('logs the user in with the stored documents of the source, with no discovery', async () => {
+		it('logs the user in with the stored documents of the source, with no network call', async () => {
 			const cookies = await startLogin();
 
 			const response = await callback(cookies);
@@ -470,7 +488,85 @@ describe('OIDC settings as a trusted source', () => {
 			expect(await Container.get(PersonRepository).findByEmail(email)).toMatchObject({ email });
 			const [configuration] = authorizationCodeGrantMock.mock.calls[0];
 			expect(configuration.serverMetadata().token_endpoint).toBe('https://idp.example.com/token');
-			expect(discoveryMock).not.toHaveBeenCalled();
+			expect(networkFetch).not.toHaveBeenCalled();
+		});
+
+		it('logs the user in right after a save, with no wait for the background task', async () => {
+			// As a source that discovery has not read yet.
+			await rows.update({ id: (await ssoSource()).id }, { status: 'unchecked', metadata: null });
+			const discoveryClient = Container.get(OAuthDiscoveryClient);
+			vi.spyOn(discoveryClient, 'fetchOpenIdConfiguration').mockResolvedValue({
+				document: providerDocument,
+				ttlSeconds: 3600,
+			});
+			vi.spyOn(discoveryClient, 'fetchJwks').mockResolvedValue({
+				keys: [jwk],
+				skipped: [],
+				ttlSeconds: 3600,
+			});
+			// The live discovery of the save.
+			discoveryMock.mockResolvedValueOnce(
+				new realClient.Configuration({ issuer: ISSUER }, 'sso-client'),
+			);
+
+			await oidcService.updateConfig(settings());
+			const response = await callback(await startLogin());
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+		});
+
+		it('logs a user of a multi-tenant Microsoft Entra ID in with the tenant of the tid claim', async () => {
+			discoveryMock.mockResolvedValueOnce(
+				new realClient.Configuration({ issuer: ENTRA_ISSUER }, 'sso-client'),
+			);
+			// As live discovery, openid-client knows Entra ID only from an issuer-style endpoint.
+			await oidcService.updateConfig(
+				settings({ discoveryEndpoint: 'https://login.microsoftonline.com/common/v2.0' }),
+			);
+			const tokenEndpoint = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
+			await discoverSource({
+				issuer: ENTRA_ISSUER,
+				authorization_endpoint: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+				token_endpoint: tokenEndpoint,
+				jwks_uri: 'https://login.microsoftonline.com/common/discovery/v2.0/keys',
+			});
+			authorizationCodeGrantMock.mockImplementation(realClient.authorizationCodeGrant);
+			const start = await testServer.authlessAgent.get('/sso/oidc/login').expect(302);
+			const authorizeUrl = new URL(start.headers.location);
+			const claims = {
+				iss: `https://login.microsoftonline.com/${TENANT_ID}/v2.0`,
+				tid: TENANT_ID,
+				aud: 'sso-client',
+				sub: 'entra-user-1',
+				nonce: authorizeUrl.searchParams.get('nonce'),
+				email,
+				email_verified: true,
+			};
+			const idToken = sign(claims, privateKey, { algorithm: 'RS256', keyid: 'k1', expiresIn: 300 });
+			networkFetch.mockResolvedValue(
+				new Response(
+					JSON.stringify({ access_token: 'a', token_type: 'bearer', id_token: idToken }),
+					{
+						headers: { 'content-type': 'application/json' },
+					},
+				),
+			);
+
+			const response = await testServer.authlessAgent
+				.get(`/sso/oidc/callback?code=auth-code&state=${authorizeUrl.searchParams.get('state')}`)
+				.set(
+					'Cookie',
+					setCookies(start)
+						.map((cookie) => cookie.split(';')[0])
+						.join('; '),
+				)
+				.expect(302);
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+			expect(networkFetch).toHaveBeenCalledTimes(1);
+			expect(networkFetch).toHaveBeenCalledWith(tokenEndpoint, expect.anything());
 		});
 
 		it('logs the user in with the stored documents after a failed discovery run', async () => {

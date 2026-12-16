@@ -11,6 +11,7 @@ import {
 } from '@n8n/inbound-auth';
 import { mock } from 'vitest-mock-extended';
 
+import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import {
 	SsoTrustedSourceConflictError,
 	type SsoLoginSourceChange,
@@ -55,11 +56,27 @@ const holderOf = (held: OidcConfigDto, issuer = ISSUER): TrustedSource => ({
 	metadata: null,
 });
 
+/** As `holderOf`, with the documents that discovery stored. */
+const discoveredHolderOf = (held: OidcConfigDto): TrustedSource => ({
+	...holderOf(held),
+	metadata: {
+		version: 1,
+		documents: [
+			{
+				kind: 'openid-configuration',
+				fetchedAt: '2026-01-01T00:00:00.000Z',
+				document: { issuer: ISSUER },
+			},
+		],
+	},
+});
+
 describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 	const logger = mockLogger();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const eventService = mock<EventService>();
 	let store: Mocked<TrustedSourceDbStore>;
+	let discovery: Mocked<TrustedSourceDiscoveryService>;
 	let sync: OidcTrustedSourceSyncService;
 	const discoverIssuer = vi.fn<(s: OidcConfigDto) => Promise<string>>();
 	let stored: StoredOidcSettings;
@@ -91,6 +108,8 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 			issuer: ISSUER,
 			changes: [{ id: 'source-1', issuer: ISSUER, change: 'created' }],
 		});
+		discovery = mockInstance(TrustedSourceDiscoveryService);
+		discovery.refresh.mockResolvedValue();
 		discoverIssuer.mockResolvedValue(ISSUER);
 		stored = { kind: 'settings', settings: settings() };
 		sync = new OidcTrustedSourceSyncService(logger, moduleRegistry, eventService);
@@ -156,15 +175,54 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 	});
 
 	it('writes nothing and calls no provider when the holder is in sync', async () => {
-		store.findSsoLoginHolder.mockResolvedValue(holderOf(settings()));
+		store.findSsoLoginHolder.mockResolvedValue(discoveredHolderOf(settings()));
 
 		await run();
 
 		expect(discoverIssuer).not.toHaveBeenCalled();
+		expect(discovery.refresh).not.toHaveBeenCalled();
 		expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		expect(store.markError).not.toHaveBeenCalled();
 		expect(failureEvents()).toEqual([]);
 		expect(changeEvents()).toEqual([]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'unchanged', loginEnabled: true },
+		]);
+	});
+
+	it('refreshes discovery of a holder in sync that has no OIDC discovery document', async () => {
+		const holder = holderOf(settings());
+		holder.metadata = {
+			version: 1,
+			documents: [
+				{ kind: 'jwks', fetchedAt: '2026-01-01T00:00:00.000Z', url: `${ISSUER}/jwks`, keys: [] },
+			],
+		};
+		store.findSsoLoginHolder.mockResolvedValue(holder);
+
+		await run();
+
+		expect(discovery.refresh).toHaveBeenCalledWith('source-1');
+		expect(discoverIssuer).not.toHaveBeenCalled();
+		expect(store.saveSsoLogin).not.toHaveBeenCalled();
+		expect(failureEvents()).toEqual([]);
+		expect(changeEvents()).toEqual([]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'unchanged', loginEnabled: true },
+		]);
+	});
+
+	it('warns and reports the holder in sync when its discovery refresh fails', async () => {
+		store.findSsoLoginHolder.mockResolvedValue(holderOf(settings()));
+		discovery.refresh.mockRejectedValue(new Error('connection lost'));
+
+		await expect(run()).resolves.toBeUndefined();
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Could not refresh the discovery documents of the OIDC trusted source',
+			{ id: 'source-1', reason: 'connection lost' },
+		);
+		expect(failureEvents()).toEqual([]);
 		expect(startupEvents()).toEqual([
 			{ protocol: 'oidc', outcome: 'unchanged', loginEnabled: true },
 		]);
