@@ -503,7 +503,6 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-show-all'));
 		expect(within(dialog).getByRole('option', { name: /bare/ })).toBeInTheDocument();
 	});
 
