@@ -371,46 +371,49 @@ defineExpose({
 				<N8nText color="primary" size="small" bold>*</N8nText>
 			</label>
 			<div :class="$style.controlRow">
-				<N8nSelect2
-					:model-value="mode"
-					:items="modeItems"
-					:class="$style.modeSelector"
-					size="large"
-					data-test-id="agent-workflow-tool-target-mode"
-					@update:model-value="onModeChange"
-				/>
+				<!-- The v2 controls set inheritAttrs: false and put class on an inner
+				     element, so the flex sizes have to live on these wrappers. -->
+				<div :class="$style.modeSelector">
+					<N8nSelect2
+						:model-value="mode"
+						:items="modeItems"
+						size="large"
+						data-test-id="agent-workflow-tool-target-mode"
+						@update:model-value="onModeChange"
+					/>
+				</div>
 
-				<N8nCombobox2
-					v-if="mode === 'list'"
-					id="workflow-tool-target"
-					:model-value="selectedOptionId"
-					:items="workflowItems"
-					:class="$style.controlInput"
-					:loading="isLoadingWorkflows"
-					:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
-					data-test-id="agent-workflow-tool-target"
-					@update:model-value="onWorkflowChange"
-				>
-					<template #item-label="{ item }">
-						<div v-if="workflowMeta(item.value)" :class="$style.option">
-							<N8nText size="small" bold>{{ item.label }}</N8nText>
-							<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-								{{ workflowMeta(item.value) }}
-							</N8nText>
-						</div>
-						<template v-else>{{ item.label }}</template>
-					</template>
-				</N8nCombobox2>
-				<N8nInput
-					v-else
-					id="workflow-tool-target"
-					v-model="enteredId"
-					:class="$style.controlInput"
-					:placeholder="i18n.baseText('resourceLocator.id.placeholder')"
-					data-test-id="agent-workflow-tool-target-id"
-					@blur="handleEnterWorkflowId(enteredId)"
-					@keyup.enter="handleEnterWorkflowId(enteredId)"
-				/>
+				<div v-if="mode === 'list'" :class="$style.controlInput">
+					<N8nCombobox2
+						id="workflow-tool-target"
+						:model-value="selectedOptionId"
+						:items="workflowItems"
+						:loading="isLoadingWorkflows"
+						:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
+						data-test-id="agent-workflow-tool-target"
+						@update:model-value="onWorkflowChange"
+					>
+						<template #item-label="{ item }">
+							<div v-if="workflowMeta(item.value)" :class="$style.option">
+								<N8nText size="small" bold>{{ item.label }}</N8nText>
+								<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
+									{{ workflowMeta(item.value) }}
+								</N8nText>
+							</div>
+							<template v-else>{{ item.label }}</template>
+						</template>
+					</N8nCombobox2>
+				</div>
+				<div v-else :class="$style.controlInput">
+					<N8nInput
+						id="workflow-tool-target"
+						v-model="enteredId"
+						:placeholder="i18n.baseText('resourceLocator.id.placeholder')"
+						data-test-id="agent-workflow-tool-target-id"
+						@blur="handleEnterWorkflowId(enteredId)"
+						@keyup.enter="handleEnterWorkflowId(enteredId)"
+					/>
+				</div>
 
 				<N8nIconButton
 					v-if="targetWorkflowId"
@@ -663,6 +666,7 @@ defineExpose({
 .optionMeta {
 	display: block;
 	overflow: hidden;
+	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 
