@@ -1,0 +1,235 @@
+import type { Logger } from '@n8n/backend-common';
+import type { User, UserRepository } from '@n8n/db';
+import { BadRequestError, ConflictError } from '@n8n/errors';
+import type { ClaimedTask, DispatchReporter } from '@n8n/scheduler';
+import { mock } from 'vitest-mock-extended';
+
+import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { userHasScopes } from '@/permissions.ee/check-access';
+
+import type {
+	ComparisonPlan,
+	ModelComparisonPlanner,
+} from '../../model-comparison/comparison-planner.service';
+import type { ModelComparisonRunner } from '../../model-comparison/model-comparison-runner.service';
+import type { ModelComparisonFlagGate } from '../../model-comparison-flag-gate';
+import type {
+	QualityCheckScheduleRepository,
+	QualityCheckScheduleRow,
+} from '../../repositories/quality-check-schedule.repository';
+import type { QualityCheckJobRegistrar } from '../quality-check-job-registrar';
+import { QualityCheckTaskHandler } from '../quality-check-task-handler';
+
+vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
+
+const NOW = { model: 'openai/gpt-4o-mini', credential: 'c1' };
+const A = { model: 'openai/gpt-4o', credential: 'c1' };
+const B = { model: 'anthropic/claude-sonnet-4', credential: 'c2' };
+
+describe('QualityCheckTaskHandler', () => {
+	const logger = mock<Logger>();
+	const schedules = mock<QualityCheckScheduleRepository>();
+	const agents = mock<AgentRepository>();
+	const users = mock<UserRepository>();
+	const flagGate = mock<ModelComparisonFlagGate>();
+	const planner = mock<ModelComparisonPlanner>();
+	const runner = mock<ModelComparisonRunner>();
+	const registrar = mock<QualityCheckJobRegistrar>();
+	const report = mock<DispatchReporter>();
+	const user = mock<User>({ id: 'user-1' });
+
+	const handler = () =>
+		new QualityCheckTaskHandler(
+			logger,
+			schedules,
+			agents,
+			users,
+			flagGate,
+			planner,
+			runner,
+			registrar,
+		);
+
+	const task = { id: 1, jobId: 2, payload: { agentId: 'agent-1' } } as unknown as ClaimedTask;
+
+	const schedule = (overrides: Partial<QualityCheckScheduleRow> = {}) =>
+		({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			cadence: 'weekly',
+			spendCapUsd: 5,
+			runAsUserId: 'user-1',
+			baseline: NOW,
+			models: [A, B],
+			repeats: 1,
+			...overrides,
+		}) as QualityCheckScheduleRow;
+
+	const outcome = () => schedules.recordOutcome.mock.calls.at(-1)?.[1];
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		logger.scoped.mockReturnValue(logger);
+		schedules.find.mockResolvedValue(schedule());
+		agents.findActiveVersionId.mockResolvedValue('version-1');
+		users.findOne.mockResolvedValue(user);
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		flagGate.isEnabled.mockResolvedValue(true);
+		planner.baselineOf.mockResolvedValue(NOW);
+		planner.usableCandidates.mockImplementation(async (_user, _project, _agent, models) => models);
+		planner.plan.mockResolvedValue({ estimatedCostUsd: 1 } as ComparisonPlan);
+		runner.start.mockResolvedValue({ id: 'cmp-9' });
+		report.dispatched.mockReturnValue('dispatched' as never);
+		report.notDispatched.mockReturnValue('not-dispatched' as never);
+	});
+
+	it('starts a scheduled comparison with the cap of the schedule', async () => {
+		const decision = await handler().execute(task, report);
+
+		expect(runner.start).toHaveBeenCalledWith(
+			user,
+			'project-1',
+			'agent-1',
+			{ models: [A, B], repeats: 1 },
+			{ trigger: 'schedule', spendCapUsd: 5 },
+		);
+		expect(decision).toBe('dispatched');
+		expect(outcome()).toMatchObject({
+			lastOutcome: 'started',
+			lastError: null,
+			lastComparisonId: 'cmp-9',
+			lastRunAt: expect.any(Date),
+		});
+	});
+
+	it('removes a job whose schedule is gone, and records nothing', async () => {
+		schedules.find.mockResolvedValue(null);
+
+		const decision = await handler().execute(task, report);
+
+		expect(decision).toBe('not-dispatched');
+		expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
+		expect(schedules.recordOutcome).not.toHaveBeenCalled();
+	});
+
+	it('skips a check of an unpublished agent', async () => {
+		agents.findActiveVersionId.mockResolvedValue(null);
+
+		expect(await handler().execute(task, report)).toBe('not-dispatched');
+		expect(outcome()?.lastOutcome).toBe('skipped-unpublished');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[
+			'the schedule has no user',
+			() => schedules.find.mockResolvedValue(schedule({ runAsUserId: null })),
+		],
+		['the user is gone', () => users.findOne.mockResolvedValue(null)],
+		[
+			'the user lost access to the project',
+			() => vi.mocked(userHasScopes).mockResolvedValue(false),
+		],
+	])('skips a check when %s', async (_name, arrange) => {
+		arrange();
+
+		expect(await handler().execute(task, report)).toBe('not-dispatched');
+		expect(outcome()?.lastOutcome).toBe('skipped-no-user');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it('checks that the user can run the agent in its project', async () => {
+		await handler().execute(task, report);
+
+		expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:execute'], false, {
+			projectId: 'project-1',
+		});
+	});
+
+	it('skips a check when the flag is off for the user', async () => {
+		flagGate.isEnabled.mockResolvedValue(false);
+
+		await handler().execute(task, report);
+
+		expect(outcome()?.lastOutcome).toBe('skipped-flag');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it('drops a saved model that is now the model of the agent', async () => {
+		planner.baselineOf.mockResolvedValue(A);
+
+		await handler().execute(task, report);
+
+		expect(runner.start).toHaveBeenCalledWith(
+			user,
+			'project-1',
+			'agent-1',
+			{ models: [B], repeats: 1 },
+			expect.anything(),
+		);
+	});
+
+	it('drops a saved model whose credential the user can no longer use', async () => {
+		planner.usableCandidates.mockResolvedValue([A]);
+
+		await handler().execute(task, report);
+
+		expect(runner.start).toHaveBeenCalledWith(
+			user,
+			'project-1',
+			'agent-1',
+			{ models: [A], repeats: 1 },
+			expect.anything(),
+		);
+	});
+
+	it('skips a check when no saved model is left', async () => {
+		planner.usableCandidates.mockResolvedValue([]);
+
+		await handler().execute(task, report);
+
+		expect(outcome()?.lastOutcome).toBe('skipped-no-models');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['above the cap', 6],
+		['unknown', null],
+	])('skips a check whose estimate is %s', async (_name, estimatedCostUsd) => {
+		planner.plan.mockResolvedValue({ estimatedCostUsd } as ComparisonPlan);
+
+		await handler().execute(task, report);
+
+		expect(outcome()?.lastOutcome).toBe('skipped-over-cap');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it('skips a check when a comparison of the agent already runs', async () => {
+		runner.start.mockRejectedValue(
+			new ConflictError('This agent already has a model comparison running.'),
+		);
+
+		expect(await handler().execute(task, report)).toBe('not-dispatched');
+		expect(outcome()).toMatchObject({
+			lastOutcome: 'skipped-busy',
+			lastError: 'This agent already has a model comparison running.',
+		});
+	});
+
+	it('skips a check that the planner refuses', async () => {
+		planner.plan.mockRejectedValue(new BadRequestError('Model comparisons need the MCP guard.'));
+
+		await handler().execute(task, report);
+
+		expect(outcome()).toMatchObject({
+			lastOutcome: 'skipped-unavailable',
+			lastError: 'Model comparisons need the MCP guard.',
+		});
+	});
+
+	it('throws an unexpected error, so the scheduler retries', async () => {
+		runner.start.mockRejectedValue(new Error('db down'));
+
+		await expect(handler().execute(task, report)).rejects.toThrow('db down');
+	});
+});

@@ -204,7 +204,8 @@ export class ModelComparisonPlanner {
 		}
 	}
 
-	private async baselineOf(agentId: string, projectId: string): Promise<ModelRef> {
+	/** The model and credential that the agent runs now. A comparison replays them as the baseline. */
+	async baselineOf(agentId: string, projectId: string): Promise<ModelRef> {
 		const { model, credential } = await this.agentConfig.getConfig(agentId, projectId);
 		if (!model || !credential) {
 			throw new BadRequestError('The agent has no model and credential to compare against.');
@@ -224,6 +225,20 @@ export class ModelComparisonPlanner {
 		agentId: string,
 		candidates: ModelRef[],
 	): Promise<void> {
+		const usable = await this.usableCandidates(user, projectId, agentId, candidates);
+		const refused = candidates.find((candidate) => !usable.includes(candidate));
+		if (refused) {
+			throw new BadRequestError(`You cannot use the credential of the model "${refused.model}".`);
+		}
+	}
+
+	/** The candidates whose credential the user can use in this agent. */
+	async usableCandidates(
+		user: User,
+		projectId: string,
+		agentId: string,
+		candidates: ModelRef[],
+	): Promise<ModelRef[]> {
 		const provider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -231,11 +246,7 @@ export class ModelComparisonPlanner {
 			agentId,
 		);
 		const accessible = new Set((await provider.list()).map(({ id }) => id));
-		for (const { model, credential } of candidates) {
-			if (!accessible.has(credential)) {
-				throw new BadRequestError(`You cannot use the credential of the model "${model}".`);
-			}
-		}
+		return candidates.filter(({ credential }) => accessible.has(credential));
 	}
 
 	/** The goal is the stored one, or empty until `resolveGoals` finds it. */

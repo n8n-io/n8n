@@ -1,0 +1,167 @@
+import type { QualityCheckOutcome } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { UserRepository, type User } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { ConflictError, ResponseError, UnexpectedError } from '@n8n/errors';
+import type { ClaimedTask, DispatchDecision, DispatchReporter, TaskHandler } from '@n8n/scheduler';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { userHasScopes } from '@/permissions.ee/check-access';
+
+import { QUALITY_CHECK_TASK_TYPE, isQualityCheckJobPayload } from './quality-check-job';
+import { QualityCheckJobRegistrar } from './quality-check-job-registrar';
+import { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
+import { modelKeyOf } from '../model-comparison/model-key';
+import { ModelComparisonRunner } from '../model-comparison/model-comparison-runner.service';
+import { ModelComparisonFlagGate } from '../model-comparison-flag-gate';
+import {
+	QualityCheckScheduleRepository,
+	type QualityCheckScheduleRow,
+} from '../repositories/quality-check-schedule.repository';
+
+/** Why a due check did not start. The message goes to the schedule, for the Quality tab. */
+class SkipCheck extends Error {
+	constructor(
+		readonly outcome: QualityCheckOutcome,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+/**
+ * Runs a due quality check: a model comparison of the tried models, as the user who saved the
+ * schedule, under the cap of the schedule. A check that cannot start records why and completes the
+ * occurrence. The next occurrence is a fresh try.
+ *
+ * The handler does not wait for the comparison. The comparison runs for minutes, far longer than the
+ * lease of the occurrence, and the runner already runs it in the background with its own heartbeat.
+ */
+@Service()
+export class QualityCheckTaskHandler implements TaskHandler {
+	readonly taskType = QUALITY_CHECK_TASK_TYPE;
+
+	constructor(
+		private logger: Logger,
+		private readonly schedules: QualityCheckScheduleRepository,
+		private readonly agents: AgentRepository,
+		private readonly users: UserRepository,
+		private readonly flagGate: ModelComparisonFlagGate,
+		private readonly planner: ModelComparisonPlanner,
+		private readonly runner: ModelComparisonRunner,
+		private readonly registrar: QualityCheckJobRegistrar,
+	) {
+		this.logger = this.logger.scoped('scheduler');
+	}
+
+	async execute(task: ClaimedTask, report: DispatchReporter): Promise<DispatchDecision> {
+		if (!isQualityCheckJobPayload(task.payload)) {
+			throw new UnexpectedError('Quality-check payload is missing agentId', {
+				extra: { taskId: task.id, jobId: task.jobId },
+			});
+		}
+		const { agentId } = task.payload;
+
+		const schedule = await this.schedules.find(agentId);
+		if (!schedule || schedule.cadence === 'disabled') {
+			// The job outlived its schedule. Remove it, so it does not fire again.
+			await this.registrar.reconcile(agentId);
+			return report.notDispatched();
+		}
+
+		const lastRunAt = new Date();
+		try {
+			const { id } = await this.start(schedule);
+			await this.schedules.recordOutcome(agentId, {
+				lastRunAt,
+				lastOutcome: 'started',
+				lastError: null,
+				lastComparisonId: id,
+			});
+			return report.dispatched();
+		} catch (error) {
+			const skip = toSkip(error);
+			if (!skip) throw error;
+			this.logger.debug('Skipped a quality check', { agentId, outcome: skip.outcome });
+			await this.schedules.recordOutcome(agentId, {
+				lastRunAt,
+				lastOutcome: skip.outcome,
+				lastError: skip.message,
+			});
+			return report.notDispatched();
+		}
+	}
+
+	private async start(schedule: QualityCheckScheduleRow): Promise<{ id: string }> {
+		const { agentId, projectId } = schedule;
+		if (!(await this.agents.findActiveVersionId(agentId))) {
+			throw new SkipCheck('skipped-unpublished', 'The agent is not published.');
+		}
+		const user = await this.runAsUser(schedule);
+		if (!(await this.flagGate.isEnabled(user))) {
+			throw new SkipCheck(
+				'skipped-flag',
+				'Model comparisons are off for the user of the schedule.',
+			);
+		}
+
+		// A swap can make a saved model the model of the agent, and a credential can go away.
+		const baselineKey = modelKeyOf(await this.planner.baselineOf(agentId, projectId));
+		const candidates = await this.planner.usableCandidates(
+			user,
+			projectId,
+			agentId,
+			schedule.models.filter((model) => modelKeyOf(model) !== baselineKey),
+		);
+		if (candidates.length === 0) {
+			throw new SkipCheck('skipped-no-models', 'No saved model is left to check.');
+		}
+
+		const input = { models: candidates, repeats: schedule.repeats };
+		const plan = await this.planner.plan(user, projectId, agentId, input, {
+			resolveGoals: false,
+		});
+		if (plan.estimatedCostUsd === null || plan.estimatedCostUsd > schedule.spendCapUsd) {
+			throw new SkipCheck(
+				'skipped-over-cap',
+				plan.estimatedCostUsd === null
+					? 'The cost of the check cannot be estimated.'
+					: `The check would cost about $${plan.estimatedCostUsd.toFixed(2)}, more than the cap of $${schedule.spendCapUsd.toFixed(2)}.`,
+			);
+		}
+
+		return await this.runner.start(user, projectId, agentId, input, {
+			trigger: 'schedule',
+			spendCapUsd: schedule.spendCapUsd,
+		});
+	}
+
+	private async runAsUser(schedule: QualityCheckScheduleRow): Promise<User> {
+		const noUser = new SkipCheck(
+			'skipped-no-user',
+			'The user who saved the schedule cannot run this agent any more. Save the schedule again.',
+		);
+		if (!schedule.runAsUserId) throw noUser;
+		const user = await this.users.findOne({
+			where: { id: schedule.runAsUserId },
+			relations: ['role'],
+		});
+		if (!user) throw noUser;
+		const allowed = await userHasScopes(user, ['agent:execute'], false, {
+			projectId: schedule.projectId,
+		});
+		if (!allowed) throw noUser;
+		return user;
+	}
+}
+
+/** A known refusal becomes a skip. Any other error is a bug or an outage, and the scheduler retries. */
+function toSkip(error: unknown): SkipCheck | null {
+	if (error instanceof SkipCheck) return error;
+	if (error instanceof ConflictError) return new SkipCheck('skipped-busy', getErrorMessage(error));
+	if (error instanceof ResponseError) {
+		return new SkipCheck('skipped-unavailable', getErrorMessage(error));
+	}
+	return null;
+}

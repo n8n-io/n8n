@@ -1,0 +1,214 @@
+import type { User } from '@n8n/db';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { mock } from 'vitest-mock-extended';
+
+import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+
+import type {
+	ComparisonPlan,
+	ModelComparisonPlanner,
+} from '../../model-comparison/comparison-planner.service';
+import type {
+	ComparisonRow,
+	ModelComparisonRepository,
+} from '../../repositories/model-comparison.repository';
+import type {
+	QualityCheckScheduleRepository,
+	QualityCheckScheduleRow,
+} from '../../repositories/quality-check-schedule.repository';
+import type { QualityCheckJobRegistrar } from '../quality-check-job-registrar';
+import { QualityCheckScheduleService } from '../quality-check-schedule.service';
+
+const NOW = { model: 'openai/gpt-4o-mini', credential: 'c1' };
+const TRIED = { model: 'openai/gpt-4o', credential: 'c1' };
+
+describe('QualityCheckScheduleService', () => {
+	const user = mock<User>({ id: 'user-1' });
+	const agents = mock<AgentRepository>();
+	const schedules = mock<QualityCheckScheduleRepository>();
+	const comparisons = mock<ModelComparisonRepository>();
+	const planner = mock<ModelComparisonPlanner>();
+	const registrar = mock<QualityCheckJobRegistrar>();
+	const service = () =>
+		new QualityCheckScheduleService(agents, schedules, comparisons, planner, registrar);
+
+	const tried = {
+		id: 'cmp-1',
+		status: 'completed',
+		baseline: NOW,
+		models: [TRIED],
+		repeats: 1,
+		createdAt: new Date(0),
+	} as ComparisonRow;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		agents.existsByIdAndProjectId.mockResolvedValue(true);
+		agents.findActiveVersionId.mockResolvedValue('version-1');
+		registrar.isEnabled.mockReturnValue(true);
+		registrar.nextRunAt.mockResolvedValue(null);
+		planner.baselineOf.mockResolvedValue(NOW);
+		planner.plan.mockResolvedValue({ estimatedCostUsd: 0.4 } as ComparisonPlan);
+		comparisons.listByAgent.mockResolvedValue([tried]);
+		schedules.find.mockResolvedValue(null);
+		schedules.upsert.mockImplementation(
+			async (input) =>
+				({
+					...input,
+					lastComparisonId: null,
+					lastRunAt: null,
+					lastOutcome: null,
+					lastError: null,
+				}) as QualityCheckScheduleRow,
+		);
+	});
+
+	describe('save', () => {
+		it('saves a weekly schedule with the tried models, as the user who saves it', async () => {
+			const saved = await service().save(user, 'project-1', 'agent-1', {
+				cadence: 'weekly',
+				spendCapUsd: 5,
+			});
+
+			expect(schedules.upsert).toHaveBeenCalledWith({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				cadence: 'weekly',
+				spendCapUsd: 5,
+				runAsUserId: 'user-1',
+				baseline: NOW,
+				models: [TRIED],
+				repeats: 1,
+			});
+			expect(planner.plan).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				'agent-1',
+				{ models: [TRIED], repeats: 1 },
+				{ resolveGoals: false },
+			);
+			expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
+			expect(saved).toMatchObject({ cadence: 'weekly', spendCapUsd: 5, models: [TRIED] });
+		});
+
+		it('refuses a weekly schedule for an agent that is not published', async () => {
+			agents.findActiveVersionId.mockResolvedValue(null);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow(BadRequestError);
+			expect(schedules.upsert).not.toHaveBeenCalled();
+		});
+
+		it('refuses a weekly schedule when no model was tried', async () => {
+			comparisons.listByAgent.mockResolvedValue([]);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow('Compare models once before you schedule checks.');
+		});
+
+		it('refuses a weekly schedule when the cost of a check cannot be estimated', async () => {
+			planner.plan.mockResolvedValue({ estimatedCostUsd: null } as ComparisonPlan);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'monthly', spendCapUsd: 5 }),
+			).rejects.toThrow(BadRequestError);
+		});
+
+		it('refuses a weekly schedule when the scheduler is off', async () => {
+			registrar.isEnabled.mockReturnValue(false);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow(BadRequestError);
+		});
+
+		it('accepts a disabled schedule with nothing tried, on an unpublished agent, with the scheduler off', async () => {
+			agents.findActiveVersionId.mockResolvedValue(null);
+			comparisons.listByAgent.mockResolvedValue([]);
+			registrar.isEnabled.mockReturnValue(false);
+
+			const saved = await service().save(user, 'project-1', 'agent-1', {
+				cadence: 'disabled',
+				spendCapUsd: 3,
+			});
+
+			expect(schedules.upsert).toHaveBeenCalledWith(
+				expect.objectContaining({ cadence: 'disabled', spendCapUsd: 3, models: [] }),
+			);
+			expect(planner.plan).not.toHaveBeenCalled();
+			expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
+			expect(saved.nextRunAt).toBeNull();
+		});
+
+		it('keeps the saved models when a schedule is disabled', async () => {
+			schedules.find.mockResolvedValue({
+				models: [TRIED],
+				repeats: 2,
+				baseline: NOW,
+			} as QualityCheckScheduleRow);
+			comparisons.listByAgent.mockResolvedValue([]);
+
+			await service().save(user, 'project-1', 'agent-1', { cadence: 'disabled', spendCapUsd: 3 });
+
+			expect(schedules.upsert).toHaveBeenCalledWith(
+				expect.objectContaining({ models: [TRIED], repeats: 2 }),
+			);
+		});
+
+		it('refuses an agent of another project', async () => {
+			agents.existsByIdAndProjectId.mockResolvedValue(false);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('get', () => {
+		it('returns the schedule with its next run', async () => {
+			const next = new Date('2026-12-21T09:00:00.000Z');
+			schedules.find.mockResolvedValue({
+				agentId: 'agent-1',
+				cadence: 'weekly',
+				spendCapUsd: 5,
+				runAsUserId: 'user-1',
+				models: [TRIED],
+				repeats: 1,
+				lastRunAt: null,
+				lastOutcome: null,
+				lastError: null,
+				lastComparisonId: null,
+			} as QualityCheckScheduleRow);
+			registrar.nextRunAt.mockResolvedValue(next);
+
+			expect(await service().get('project-1', 'agent-1')).toEqual({
+				agentId: 'agent-1',
+				cadence: 'weekly',
+				spendCapUsd: 5,
+				runAsUserId: 'user-1',
+				models: [TRIED],
+				repeats: 1,
+				nextRunAt: next.toISOString(),
+				lastRunAt: null,
+				lastOutcome: null,
+				lastError: null,
+				lastComparisonId: null,
+			});
+		});
+
+		it('returns null when the agent has no schedule', async () => {
+			expect(await service().get('project-1', 'agent-1')).toBeNull();
+		});
+	});
+
+	describe('remove', () => {
+		it('removes the schedule and its job', async () => {
+			await service().remove('project-1', 'agent-1');
+
+			expect(schedules.remove).toHaveBeenCalledWith('agent-1');
+			expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
+		});
+	});
+});
