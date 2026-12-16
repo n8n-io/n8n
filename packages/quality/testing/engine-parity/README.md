@@ -32,7 +32,7 @@ Postgres. Build the workspace first (`pnpm build`).
 cd packages/quality/testing/engine-parity
 pnpm test                        # unit tests, no containers
 pnpm test:parity                 # parity runs and the runner tests
-PARITY_RULES=smoke,loops PARITY_SEED=1 PARITY_RUNS=500 pnpm test:parity
+PARITY_RULES=smoke,branching,loops PARITY_SEED=1 PARITY_RUNS=500 pnpm test:parity
 pnpm parity:replay parity-failures/smoke/L2.merge-merge.items.json
 ```
 
