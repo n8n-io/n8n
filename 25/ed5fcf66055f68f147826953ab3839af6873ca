@@ -1,0 +1,23 @@
+packages/modules/roles/frontend/src/composables/useHiddenRoleResources.ts
+  s_56e5503c2c98a0::t_1ee96d055348ff 9-12,36
+packages/modules/roles/frontend/src/project/ProjectRoleView.vue
+  s_56e5503c2c98a0::t_1ee96d055348ff 268
+packages/modules/roles/frontend/src/components/RoleHoverPopover.test.ts
+  s_56e5503c2c98a0::t_622b424ef84b7d 4,77,108-109,117-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "25ed5fcf66055f68f147826953ab3839af6873ca",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
