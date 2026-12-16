@@ -170,15 +170,6 @@ export class ModelUsageCollector implements ModelUsageSink {
 		}
 	}
 
-	private drop() {
-		this.dropped++;
-		this.warnAtMostEveryMinute(
-			'dropped',
-			'Model usage records are dropped: too many wait for the database',
-			{ buffered: this.buffer.length, dropped: this.dropped },
-		);
-	}
-
 	/**
 	 * After shutdown starts, an execution finishes only after its records are written: n8n waits
 	 * for the running executions before it closes the database.
@@ -244,6 +235,15 @@ export class ModelUsageCollector implements ModelUsageSink {
 				row.accountableUserId = publishers.get(row.executionId) ?? null;
 			}
 		}
+	}
+
+	private drop() {
+		this.dropped++;
+		this.warnAtMostEveryMinute(
+			'dropped',
+			'Model usage records are dropped: too many wait for the database',
+			{ buffered: this.buffer.length, dropped: this.dropped },
+		);
 	}
 
 	private dropMalformed(error: unknown) {

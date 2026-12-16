@@ -8,16 +8,10 @@ import {
 	type WorkflowVersion,
 } from './database/repositories/model-usage.repository';
 
-/** How long a loaded answer is used before it is loaded again. */
+/** How long a found publisher is used before it is loaded again. */
 const CACHE_TTL_MS = 10 * Time.minutes.toMilliseconds;
 
-type Cached<T> = { value: T; expiresAt: number };
-
-function dropExpired(cache: Map<string, Cached<unknown>>, now: number) {
-	for (const [key, entry] of cache) {
-		if (entry.expiresAt <= now) cache.delete(key);
-	}
-}
+type CachedPublisher = { userId: string; expiresAt: number };
 
 function keyOf({ workflowId, versionId }: WorkflowVersion) {
 	return `${workflowId}:${versionId}`;
@@ -30,14 +24,11 @@ function keyOf({ workflowId, versionId }: WorkflowVersion) {
  */
 @Service()
 export class ExecutionPublishers {
-	/** The version that each execution runs, `undefined` when the execution has none. */
-	private readonly versions = new Map<string, Cached<WorkflowVersion | undefined>>();
-
 	/**
 	 * The publisher of each version, keyed by `workflowId:versionId`. A version without an
 	 * activation is not kept: its activation can be written after its first runs start.
 	 */
-	private readonly publishers = new Map<string, Cached<string>>();
+	private readonly publishers = new Map<string, CachedPublisher>();
 
 	constructor(
 		private readonly repository: ModelUsageRepository,
@@ -49,46 +40,36 @@ export class ExecutionPublishers {
 
 	/**
 	 * The publisher of each execution that has one. Never throws: after a failed lookup, the
-	 * executions that are not known yet are left out, and the next call loads them again.
+	 * executions without a known publisher are left out.
 	 */
 	async publishersOf(executionIds: Set<string>) {
-		const now = Date.now();
-		dropExpired(this.versions, now);
-		dropExpired(this.publishers, now);
-
+		let versions = new Map<string, WorkflowVersion>();
 		try {
-			await this.loadVersions(executionIds, now);
-			await this.loadPublishers(executionIds, now);
+			versions = await this.repository.findWorkflowVersions([...executionIds], {});
+			await this.loadPublishers(versions.values());
 		} catch (error) {
 			this.logger.warn('Could not load the publishers of executions with model calls', { error });
 		}
 
 		const publishers = new Map<string, string>();
-		for (const executionId of executionIds) {
-			const version = this.versions.get(executionId)?.value;
-			const publisher = version && this.publishers.get(keyOf(version))?.value;
-			if (publisher) publishers.set(executionId, publisher);
+		for (const [executionId, version] of versions) {
+			const publisher = this.publishers.get(keyOf(version));
+			if (publisher) publishers.set(executionId, publisher.userId);
 		}
 		return publishers;
 	}
 
-	private async loadVersions(executionIds: Set<string>, now: number) {
-		const missing = [...executionIds].filter((id) => !this.versions.has(id));
-		if (missing.length === 0) return;
-
-		const found = await this.repository.findWorkflowVersions(missing, {});
-		for (const executionId of missing) {
-			this.versions.set(executionId, {
-				value: found.get(executionId),
-				expiresAt: now + CACHE_TTL_MS,
-			});
+	private async loadPublishers(versions: Iterable<WorkflowVersion>) {
+		const now = Date.now();
+		for (const [key, cached] of this.publishers) {
+			if (cached.expiresAt <= now) this.publishers.delete(key);
 		}
-	}
 
-	private async loadPublishers(executionIds: Set<string>, now: number) {
-		for (const executionId of executionIds) {
-			const version = this.versions.get(executionId)?.value;
-			if (!version || this.publishers.has(keyOf(version))) continue;
+		const checked = new Set<string>();
+		for (const version of versions) {
+			const key = keyOf(version);
+			if (checked.has(key) || this.publishers.has(key)) continue;
+			checked.add(key);
 
 			// The activation of this exact version. Another version's publisher would be a guess.
 			const activation = await this.publishHistoryRepository.findLatestEvent(
@@ -97,10 +78,7 @@ export class ExecutionPublishers {
 				'activated',
 			);
 			if (activation?.userId) {
-				this.publishers.set(keyOf(version), {
-					value: activation.userId,
-					expiresAt: now + CACHE_TTL_MS,
-				});
+				this.publishers.set(key, { userId: activation.userId, expiresAt: now + CACHE_TTL_MS });
 			}
 		}
 	}

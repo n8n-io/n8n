@@ -83,18 +83,16 @@ describe('ExecutionPublishers', () => {
 		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(2);
 	});
 
-	it('loads each execution and each found publisher once in ten minutes', async () => {
-		await executionPublishers.publishersOf(new Set(['1', '4']));
+	it('loads each found publisher once in ten minutes', async () => {
+		await executionPublishers.publishersOf(new Set(['1']));
 		vi.advanceTimersByTime(TEN_MINUTES_MS - 1);
-		await executionPublishers.publishersOf(new Set(['1', '4']));
+		await executionPublishers.publishersOf(new Set(['2']));
 
-		expect(repository.findWorkflowVersions).toHaveBeenCalledTimes(1);
 		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(1);
 
 		vi.advanceTimersByTime(1);
 		await executionPublishers.publishersOf(new Set(['1']));
 
-		expect(repository.findWorkflowVersions).toHaveBeenCalledTimes(2);
 		expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledTimes(2);
 	});
 
@@ -107,18 +105,25 @@ describe('ExecutionPublishers', () => {
 		);
 	});
 
-	it('leaves out what it cannot load, never throws, and loads it on the next call', async () => {
-		await executionPublishers.publishersOf(new Set(['1']));
-		repository.findWorkflowVersions.mockRejectedValueOnce(new Error('database down'));
+	it('keeps the publishers it found when a later lookup fails, and never throws', async () => {
+		publishHistoryRepository.findLatestEvent
+			.mockResolvedValueOnce({ id: 1, userId: 'publisher-of-v1' })
+			.mockRejectedValueOnce(new Error('database down'));
 
-		const result = await executionPublishers.publishersOf(new Set(['1', '2']));
+		const result = await executionPublishers.publishersOf(new Set(['1', '3']));
 
-		// The known execution keeps its publisher.
 		expect(result).toEqual(new Map([['1', 'publisher-of-v1']]));
 		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
 
-		await expect(executionPublishers.publishersOf(new Set(['2']))).resolves.toEqual(
-			new Map([['2', 'publisher-of-v1']]),
+	it('gives no publishers when the executions cannot be loaded, and loads them on the next call', async () => {
+		repository.findWorkflowVersions.mockRejectedValueOnce(new Error('database down'));
+
+		await expect(executionPublishers.publishersOf(new Set(['1']))).resolves.toEqual(new Map());
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+
+		await expect(executionPublishers.publishersOf(new Set(['1']))).resolves.toEqual(
+			new Map([['1', 'publisher-of-v1']]),
 		);
 	});
 });
