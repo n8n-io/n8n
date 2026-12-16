@@ -151,6 +151,7 @@ describe('builtInProviders', () => {
 	it('lists the built-in providers, or the ones with the given IDs', () => {
 		expect(builtInProviders().map((provider) => provider.id)).toEqual([
 			'google-sheets',
+			'google-calendar',
 			'linear',
 			'slack',
 		]);
@@ -160,7 +161,7 @@ describe('builtInProviders', () => {
 
 	it('refuses a provider that does not exist', () => {
 		expect(() => builtInProviders(['nope'])).toThrow(
-			'The AI Gym has no provider nope. The providers are google-sheets, linear, slack.',
+			'The AI Gym has no provider nope. The providers are google-sheets, google-calendar, linear, slack.',
 		);
 	});
 });

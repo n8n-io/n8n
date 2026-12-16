@@ -29,6 +29,7 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 | `slack` | `slack` | Web API calls of the Slack node: messages, channels, users. |
 | `linear` | `linear` | The Linear MCP server (7 tools) and the GraphQL queries of the Linear node. |
 | `google-sheets` | `google-sheets`, `google` | Sheets v4 and the Drive file calls of the Google Sheets node. |
+| `google-calendar` | `google-calendar` | Calendar v3 of the Google Calendar node: the calendar list, calendars and events. Repeating events, free/busy and the token refresh answer 501 (part 2). |
 
 ## The contract (`src/core/provider.ts`)
 

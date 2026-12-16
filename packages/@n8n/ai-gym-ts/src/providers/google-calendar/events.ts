@@ -1,0 +1,342 @@
+import { createHash } from 'node:crypto';
+
+import { isRecord, type ParsedRequest } from '../../core/http';
+import type { ServiceContext, ServiceReply } from '../../core/service';
+import {
+	type Calendar,
+	type CalendarEvent,
+	DEFAULT_PAGE,
+	decoded,
+	type EventTime,
+	eventIndex,
+	eventKey,
+	eventsOf,
+	flag,
+	formatTime,
+	KIND,
+	MAX_ID,
+	MAX_LOCATION,
+	MAX_PAGE,
+	nowSeconds,
+	parseDate,
+	parseTimestamp,
+	put,
+	text,
+	timeSeconds,
+} from './model';
+import {
+	apiError,
+	badRequest,
+	methodNotAllowed,
+	noContent,
+	notFound,
+	notServed,
+	reply,
+} from './replies';
+
+const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
+
+/** `/calendars/{calendar}/events` and the routes under it. `tail` is the path after `/events`. */
+export function events(
+	context: ServiceContext,
+	request: ParsedRequest,
+	calendar: Calendar,
+	tail: string,
+	caller: string,
+): ServiceReply {
+	const { method } = request;
+	if (tail === '') {
+		if (method === 'GET') return listEvents(context, request, calendar);
+		if (method === 'POST') return insertEvent(context, request, calendar, caller);
+		return methodNotAllowed();
+	}
+	const [rawId, ...rest] = tail.slice(1).split('/');
+	// quickAdd, import, move and instances come with repeating events in part 2.
+	if (rest.length > 0 || rawId === 'quickAdd' || rawId === 'import') return notServed(request.path);
+	const id = decoded(rawId);
+	if (id === undefined) return badRequest('invalid eventId', 'invalid');
+	if (method === 'GET') {
+		const event = findEvent(context, calendar, id);
+		return event ? reply(200, eventJson(event, calendar)) : notFound('event');
+	}
+	if (method === 'PATCH' || method === 'PUT') return patchEvent(context, request, calendar, id);
+	if (method === 'DELETE') return deleteEvent(context, calendar, id);
+	return methodNotAllowed();
+}
+
+function findEvent(context: ServiceContext, calendar: Calendar, id: string) {
+	return context.store.get(KIND.event, eventKey(calendar.id, id)) as CalendarEvent | undefined;
+}
+
+/** `true` when the body asks for a repeating event, which part 2 of the port serves. */
+function repeats(body: Record<string, unknown>): boolean {
+	const { recurrence } = body;
+	return (
+		Array.isArray(recurrence) &&
+		recurrence.some((line) => typeof line === 'string' && /^RRULE:/i.test(line))
+	);
+}
+
+function insertEvent(
+	context: ServiceContext,
+	request: ParsedRequest,
+	calendar: Calendar,
+	caller: string,
+): ServiceReply {
+	if (request.rawBody === '' || request.invalidJson) return badRequest('invalid JSON');
+	const body = request.fields ?? {};
+	const now = nowSeconds(context);
+	const event: CalendarEvent = {
+		calendarId: calendar.id,
+		id: text(body.id, MAX_ID) || newEventId(context, calendar),
+		status: 'confirmed',
+		start: {},
+		end: {},
+		creator: caller,
+		organizer: caller,
+		iCalUID: '',
+		created: now,
+		updated: now,
+		sequence: 0,
+	};
+	const failure = applyTimes(body, calendar, event, false);
+	if (failure) return badRequest(failure);
+	applyFields(body, event);
+	if (repeats(body)) return notServed(`${request.path} with recurrence`);
+	if (findEvent(context, calendar, event.id)) {
+		return apiError(409, 'duplicate', 'The requested identifier already exists.');
+	}
+	event.iCalUID = `${event.id}@google.com`;
+	const key = eventKey(calendar.id, event.id);
+	put(context, KIND.event, key, event);
+	const index = eventIndex(context);
+	const keys = index.get(calendar.id.toLowerCase());
+	if (keys) keys.push(key);
+	else index.set(calendar.id.toLowerCase(), [key]);
+	context.recordChange('event.created', { type: 'event', id: event.id });
+	return reply(200, eventJson(event, calendar), 'event.created');
+}
+
+/** `ev` and 24 hex digits, from the tenant and a sequence, as the reference Gym makes them. */
+function newEventId(context: ServiceContext, calendar: Calendar): string {
+	for (;;) {
+		const digest = createHash('sha256')
+			.update(`${context.tenantId}\u0000${context.nextSeq()}\u0000cal-event`)
+			.digest('hex');
+		const id = `ev${digest.slice(0, 24)}`;
+		if (!findEvent(context, calendar, id)) return id;
+	}
+}
+
+/** PATCH and PUT: the reference Gym merges both, and raises the sequence. */
+function patchEvent(
+	context: ServiceContext,
+	request: ParsedRequest,
+	calendar: Calendar,
+	id: string,
+): ServiceReply {
+	if (request.invalidJson) return badRequest('invalid JSON');
+	const stored = findEvent(context, calendar, id);
+	if (!stored) return notFound('event');
+	const event: CalendarEvent = { ...stored, start: { ...stored.start }, end: { ...stored.end } };
+	if (request.rawBody !== '') {
+		const body = request.fields ?? {};
+		const failure = applyTimes(body, calendar, event, true);
+		if (failure) return badRequest(failure);
+		applyFields(body, event);
+		if (repeats(body)) return notServed(`${request.path} with recurrence`);
+	}
+	saveChange(context, calendar, event, 'event.updated');
+	return reply(200, eventJson(event, calendar), 'event.updated');
+}
+
+/** A deleted event stays, as `cancelled`: a list with `showDeleted=true` shows it. */
+function deleteEvent(context: ServiceContext, calendar: Calendar, id: string): ServiceReply {
+	const stored = findEvent(context, calendar, id);
+	if (!stored) return notFound('event');
+	saveChange(context, calendar, { ...stored, status: 'cancelled' }, 'event.deleted');
+	return noContent('event.deleted');
+}
+
+function saveChange(
+	context: ServiceContext,
+	calendar: Calendar,
+	event: CalendarEvent,
+	change: string,
+) {
+	event.updated = Math.max(event.updated + 1, nowSeconds(context));
+	event.sequence += 1;
+	put(context, KIND.event, eventKey(calendar.id, event.id), event);
+	context.recordChange(change, { type: 'event', id: event.id });
+}
+
+/** Reads `start` and `end`. Returns the message of a 400, or `undefined`. */
+function applyTimes(
+	body: Record<string, unknown>,
+	calendar: Calendar,
+	event: CalendarEvent,
+	patch: boolean,
+): string | undefined {
+	if (!patch && (!('start' in body) || !('end' in body))) return 'start and end are required';
+	for (const side of ['start', 'end'] as const) {
+		if (!(side in body)) continue;
+		const time = readTime(body[side], calendar.timeZone);
+		if (typeof time === 'string') return time;
+		event[side] = time;
+	}
+	const start = timeSeconds(event.start);
+	if (start === undefined) return 'invalid start time';
+	const end = timeSeconds(event.end);
+	if (end === undefined) return 'invalid end time';
+	return end <= start ? 'timeRangeEmpty: end must be after start' : undefined;
+}
+
+/** A `date` wins over a `dateTime`. A `dateTime` is saved in UTC, with its time zone name. */
+function readTime(value: unknown, calendarZone: string): EventTime | string {
+	const spec = isRecord(value) ? value : {};
+	const date = text(spec.date);
+	if (date) return parseDate(date) === undefined ? 'invalid date' : { date };
+	const dateTime = text(spec.dateTime);
+	if (dateTime) {
+		const seconds = parseTimestamp(dateTime);
+		if (seconds === undefined) return 'invalid dateTime';
+		return { dateTime: formatTime(seconds), timeZone: text(spec.timeZone) || calendarZone };
+	}
+	return 'start/end needs date or dateTime';
+}
+
+function applyFields(body: Record<string, unknown>, event: CalendarEvent) {
+	for (const field of [
+		'summary',
+		'description',
+		'colorId',
+		'transparency',
+		'visibility',
+	] as const) {
+		const value = text(body[field]);
+		if (value !== undefined) event[field] = value;
+	}
+	const location = text(body.location, MAX_LOCATION);
+	if (location !== undefined) event.location = location;
+	const status = text(body.status);
+	if (status) event.status = status;
+	if (Array.isArray(body.attendees)) event.attendees = body.attendees;
+	if (isRecord(body.conferenceData) && 'createRequest' in body.conferenceData) {
+		event.hangoutLink = MEET_LINK;
+	}
+}
+
+export function eventJson(event: CalendarEvent, calendar: Calendar): Record<string, unknown> {
+	const person = (email: string) => ({
+		email,
+		self: email.toLowerCase() === calendar.owner.toLowerCase(),
+	});
+	// The fields that the event has, in the order of the reference Gym.
+	const optional = (...names: Array<keyof CalendarEvent>) =>
+		Object.fromEntries(names.filter((name) => event[name]).map((name) => [name, event[name]]));
+	return {
+		kind: 'calendar#event',
+		etag: String(event.updated),
+		id: event.id,
+		status: event.status,
+		htmlLink: `https://www.google.com/calendar/event?eid=${event.id}`,
+		created: formatTime(event.created),
+		updated: formatTime(event.updated),
+		...optional('summary', 'description', 'location'),
+		creator: person(event.creator),
+		organizer: person(event.organizer),
+		start: event.start,
+		end: event.end,
+		...optional('colorId', 'transparency', 'visibility', 'hangoutLink'),
+		sequence: event.sequence,
+		iCalUID: event.iCalUID,
+		...optional('attendees'),
+	};
+}
+
+type ListOptions = Exclude<ReturnType<typeof listOptions>, string>;
+
+function listOptions(query: URLSearchParams) {
+	const singleEvents = flag(query, 'singleEvents');
+	const bound = (name: 'timeMin' | 'timeMax') => {
+		const raw = query.get(name);
+		return raw ? (parseTimestamp(raw) ?? `invalid ${name}`) : undefined;
+	};
+	const timeMin = bound('timeMin');
+	if (typeof timeMin === 'string') return timeMin;
+	const timeMax = bound('timeMax');
+	if (typeof timeMax === 'string') return timeMax;
+	if (timeMin !== undefined && timeMax !== undefined && timeMax <= timeMin) {
+		return 'timeMax must be later than timeMin';
+	}
+	const orderBy = query.get('orderBy') ?? '';
+	if (orderBy === 'startTime' && !singleEvents) {
+		return 'orderBy=startTime requires singleEvents=true';
+	}
+	if (orderBy !== '' && orderBy !== 'startTime' && orderBy !== 'updated') return 'invalid orderBy';
+	const size = Number.parseInt(query.get('maxResults') ?? '', 10);
+	return {
+		timeMin,
+		timeMax,
+		query: (query.get('q') ?? '').trim().toLowerCase(),
+		iCalUID: query.get('iCalUID') ?? undefined,
+		byStart: orderBy === 'startTime',
+		showDeleted: flag(query, 'showDeleted'),
+		pageSize: size > 0 ? Math.min(size, MAX_PAGE) : DEFAULT_PAGE,
+		offset: decodePageToken(query.get('pageToken')),
+	};
+}
+
+function matches(event: CalendarEvent, options: ListOptions): boolean {
+	if (event.status === 'cancelled' && !options.showDeleted) return false;
+	const start = timeSeconds(event.start);
+	const end = timeSeconds(event.end);
+	if (start === undefined || end === undefined) return false;
+	if (options.timeMin !== undefined && end <= options.timeMin) return false;
+	if (options.timeMax !== undefined && start >= options.timeMax) return false;
+	if (options.iCalUID !== undefined && event.iCalUID !== options.iCalUID) return false;
+	if (!options.query) return true;
+	const haystack = [
+		event.summary,
+		event.description,
+		event.location,
+		JSON.stringify(event.attendees),
+	];
+	return haystack.some((field) => field?.toLowerCase().includes(options.query));
+}
+
+/** `events.list`: the events of one calendar that match, one page at a time. */
+function listEvents(
+	context: ServiceContext,
+	request: ParsedRequest,
+	calendar: Calendar,
+): ServiceReply {
+	const options = listOptions(request.query);
+	if (typeof options === 'string') return badRequest(options);
+	const found = eventsOf(context, calendar).filter((event) => matches(event, options));
+	if (options.byStart) {
+		found.sort((a, b) => (timeSeconds(a.start) ?? 0) - (timeSeconds(b.start) ?? 0));
+	}
+	const page = found.slice(options.offset, options.offset + options.pageSize);
+	const next = options.offset + page.length;
+	return reply(200, {
+		kind: 'calendar#events',
+		etag: '"sim"',
+		summary: calendar.summary,
+		timeZone: calendar.timeZone,
+		updated: formatTime(nowSeconds(context)),
+		items: page.map((event) => eventJson(event, calendar)),
+		...(next < found.length ? { nextPageToken: encodePageToken(next) } : {}),
+	});
+}
+
+/** A page token holds the offset of the next page: `c:<offset>` in base64url, as in the reference Gym. */
+function encodePageToken(offset: number): string {
+	return Buffer.from(`c:${offset}`).toString('base64url');
+}
+
+function decodePageToken(token: string | null): number {
+	if (!token || token.length > 24) return 0;
+	const match = /^c:(\d+)$/.exec(Buffer.from(token, 'base64url').toString('utf8'));
+	return match ? Number(match[1]) : 0;
+}
