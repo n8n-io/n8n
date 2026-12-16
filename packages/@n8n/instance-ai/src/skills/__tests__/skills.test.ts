@@ -493,6 +493,7 @@ describe('Instance AI skills', () => {
 			'Do NOT wire branches as standalone statements after `export default`',
 		);
 		expect(builderCueText).toContain('calls never reach the builder');
+		expect(builderCueText).toContain('every node `version` exactly as `get_workflow_as_code`');
 	});
 
 	it('loads the bundled one-off-operations skill', async () => {

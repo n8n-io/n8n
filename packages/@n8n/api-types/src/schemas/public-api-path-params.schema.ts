@@ -29,9 +29,9 @@ export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
 export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run.');
 export const projectIdParamSchema = stringIdParamSchema('The ID of the project');
-export const tagIdParamSchema = stringIdParamSchema('The ID of the tag.');
-export const folderIdParamSchema = stringIdParamSchema('The ID of the folder.');
-export const userIdParamSchema = stringIdParamSchema('The ID of the user.');
+export const tagIdParamSchema = stringIdParamSchema('The ID of the tag');
+export const folderIdParamSchema = stringIdParamSchema('The ID of the folder');
+export const userIdParamSchema = stringIdParamSchema('The ID of the user');
 export const userIdentifierParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
@@ -80,7 +80,7 @@ export const columnIdParamSchema = z
 	.string()
 	.regex(NANOID_REGEX, 'must match format "nanoid"')
 	.openapi({ format: 'nanoid', param: { description: 'The ID of the column' } });
-export const variableIdParamSchema = stringIdParamSchema('The ID of the variable.');
+export const variableIdParamSchema = stringIdParamSchema('The ID of the variable');
 export const logStreamingDestinationIdParamSchema = stringIdParamSchema(
 	'The id of the log streaming destination.',
 );

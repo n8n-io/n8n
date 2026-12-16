@@ -78,7 +78,7 @@ requestBody:
                         - type: number
                         - type: boolean
                         - type: string
-                        - {}
+                          format: date-time
                         - {}
                   required:
                     - columnName
@@ -97,7 +97,7 @@ requestBody:
                 - type: boolean
                 - {}
                 - type: string
-                - {}
+                  format: date-time
             description: Column values for the row
           returnData:
             type: boolean
@@ -148,6 +148,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - dryRunState
+                additionalProperties: {}
               description: 'Returned when dryRun is true: one entry per row per before/after state'
             - type: array
               items:
@@ -168,6 +169,7 @@ responses:
                   - id
                   - createdAt
                   - updatedAt
+                additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
               description: Returned when returnData is true and dryRun is false
   '400':

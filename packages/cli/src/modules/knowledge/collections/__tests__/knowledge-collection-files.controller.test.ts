@@ -49,6 +49,7 @@ describe('KnowledgeCollectionFilesController route access scopes', () => {
 	const expectedScopes: Record<string, string> = {
 		listFiles: 'agent:read',
 		uploadFiles: 'agent:update',
+		replaceFile: 'agent:update',
 		getFileContent: 'agent:read',
 		deleteFile: 'agent:update',
 	};
@@ -116,6 +117,7 @@ describe('KnowledgeCollectionFilesController', () => {
 					collection_id: collectionId,
 					project_id: projectId,
 					user_id: user.id,
+					replaced: false,
 					file_count: 2,
 					total_bytes: 15,
 					files: [
@@ -281,6 +283,109 @@ describe('KnowledgeCollectionFilesController', () => {
 			} finally {
 				await rm(tempDir, { recursive: true, force: true });
 			}
+		});
+	});
+
+	describe('replaceFile', () => {
+		it('replaces the file, returns the new file and tracks it as a replace', async () => {
+			const { controller, fileService, telemetry } = makeController();
+			const file = mock<KnowledgeCollectionFileDto>({
+				id: 'file-2',
+				mimeType: 'text/plain',
+				fileSizeBytes: 10,
+			});
+			fileService.replaceFile.mockResolvedValue({ file, contentHash: 'hash-1' });
+			const request = fakeUploadRequest();
+
+			await expect(
+				controller.replaceFile(request, undefined as never, projectId, collectionId, 'file-1'),
+			).resolves.toBe(file);
+			expect(fileService.replaceFile).toHaveBeenCalledWith({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'file-1',
+				file: request.files?.[0],
+			});
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES,
+				{
+					collection_id: collectionId,
+					project_id: projectId,
+					user_id: user.id,
+					replaced: true,
+					file_count: 1,
+					total_bytes: 10,
+					files: [{ content_hash: 'hash-1', mime_type: 'text/plain', size_bytes: 10 }],
+				},
+			);
+		});
+
+		it.each([
+			['no file', []],
+			['two files', [{ path: '/tmp/a' }, { path: '/tmp/b' }]],
+		])('rejects a replace with %s', async (_case, files) => {
+			const { controller, fileService } = makeController();
+
+			await expect(
+				controller.replaceFile(
+					fakeUploadRequest({ files: files as Express.Multer.File[] }),
+					undefined as never,
+					projectId,
+					collectionId,
+					'file-1',
+				),
+			).rejects.toThrow('Upload one file to replace a file');
+			expect(fileService.replaceFile).not.toHaveBeenCalled();
+		});
+
+		it('removes the temp files when it rejects a replace with two files', async () => {
+			const { controller, fileService } = makeController();
+			const tempDir = await mkdtemp(path.join(tmpdir(), 'n8n-collection-replace-'));
+			const tempPaths = [path.join(tempDir, 'first'), path.join(tempDir, 'second')];
+			await Promise.all(tempPaths.map(async (tempPath) => await writeFile(tempPath, 'hello')));
+
+			try {
+				await expect(
+					controller.replaceFile(
+						fakeUploadRequest({
+							files: tempPaths.map((tempPath) => ({ path: tempPath })) as Express.Multer.File[],
+						}),
+						undefined as never,
+						projectId,
+						collectionId,
+						'file-1',
+					),
+				).rejects.toThrow('Upload one file to replace a file');
+
+				expect(fileService.replaceFile).not.toHaveBeenCalled();
+				for (const tempPath of tempPaths) {
+					await expect(access(tempPath)).rejects.toThrow();
+				}
+			} finally {
+				await rm(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('tracks the reason of a failed replace', async () => {
+			const { controller, fileService, telemetry } = makeController();
+			fileService.replaceFile.mockRejectedValue(
+				new KnowledgeUploadError('Limit reached', 'total_limit'),
+			);
+
+			await expect(
+				controller.replaceFile(
+					fakeUploadRequest(),
+					undefined as never,
+					projectId,
+					collectionId,
+					'file-1',
+				),
+			).rejects.toThrow(KnowledgeUploadError);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+				expect.objectContaining({ stage: 'server', file_count: 1, reason: 'total_limit' }),
+			);
 		});
 	});
 

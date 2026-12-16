@@ -1,5 +1,5 @@
 import type { Mock } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 vi.mock('@n8n/instance-ai', () => {
 	return {
@@ -316,7 +316,7 @@ describe('InstanceAiController', () => {
 				message: 'build me a workflow',
 				timeZone: 'UTC',
 				attachments: undefined,
-				promptVersion: 'concise@1',
+				promptVersion: 'default@1',
 			});
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
 			instanceAiService.hasActiveRun.mockReturnValue(false);
@@ -332,7 +332,7 @@ describe('InstanceAiController', () => {
 				payloadWithVersion.context,
 				payloadWithVersion.timeZone,
 				payloadWithVersion.pushRef,
-				'concise@1',
+				'default@1',
 				payloadWithVersion.browserUseAvailable,
 				payloadWithVersion.threadArtifacts,
 				payloadWithVersion.observerThresholdTokens,

@@ -31,7 +31,7 @@ export const hookSpecSchema = methodRef
 				z
 					.object({
 						path: z.string().min(1),
-						equals: z.union([z.string(), z.number().finite(), z.boolean(), z.null()]).optional(),
+						equals: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
 						truthy: z.boolean().optional(),
 					})
 					.strict()
@@ -41,7 +41,7 @@ export const hookSpecSchema = methodRef
 					),
 			)
 			.optional(),
-		detail: z.record(z.string()).optional(),
+		detail: z.record(z.string(), z.string()).optional(),
 		phase: z.enum(['before', 'after']).optional(),
 		roles,
 		/** Set when the patched file loads only on first use, so the install check skips it. */
@@ -68,7 +68,7 @@ export const setHookSpecSchema = z
 		file: z.string().min(1),
 		target: z.string(),
 		values: z
-			.record(z.unknown())
+			.record(z.string(), z.unknown())
 			.refine((values) => Object.keys(values).length > 0, 'set at least one value')
 			.refine(survivesJson, 'use JSON values only'),
 		roles,

@@ -20,6 +20,7 @@ import {
 import { mockNodeTypeDescription } from '@/__tests__/mocks';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import type { SimplifiedNodeType } from '@/Interface';
+import { getNodeIconSize } from '@/app/utils/nodeIcon';
 
 const getNodeType = vi.fn();
 const isNodeTypeModuleDisabled = vi.fn();
@@ -259,6 +260,25 @@ describe('viewsData', () => {
 
 			expect(groupItem?.key).toBe(ADD_EMPTY_GROUP_NODE_CREATOR_ITEM);
 			expect(groupItem?.type).toBe('command');
+		});
+
+		it('shows the trigger nodes at the node list icon size', () => {
+			const iconSizes = TriggerView().items.flatMap((item) =>
+				item.type === 'node' && typeof item.properties.icon === 'string'
+					? [[item.key, getNodeIconSize('nodeList', item.properties.icon)]]
+					: [],
+			);
+
+			expect(iconSizes).toEqual([
+				['n8n-nodes-base.manualTrigger', 24],
+				['n8n-nodes-base.scheduleTrigger', 24],
+				['n8n-nodes-base.webhook', 24],
+				['n8n-nodes-base.formTrigger', 24],
+				['n8n-nodes-base.executeWorkflowTrigger', 24],
+				['@n8n/n8n-nodes-langchain.chatTrigger', 24],
+				// No node icon exists for the evaluation trigger yet. The node list keeps its name in line.
+				['n8n-nodes-base.evaluationTrigger', 20],
+			]);
 		});
 	});
 });

@@ -71,7 +71,9 @@ export class TrustedSourceDiscoveryService {
 				recorded &&
 				result.status === 'healthy' &&
 				before !== 'healthy' &&
-				source.managedBy === 'admin';
+				source.managedBy === 'admin' &&
+				// A source of the SAML type has nothing to discover, so its status says nothing.
+				source.config.authentication.type === 'oauth2';
 		} catch (error) {
 			this.logger.error('Could not write the discovery result of a trusted source', {
 				id: source.id,
@@ -104,6 +106,9 @@ export class TrustedSourceDiscoveryService {
 		const { issuer, config } = source;
 		const { authentication } = config;
 		const fetchedAt = new Date().toISOString();
+
+		// A source of the SAML type has nothing to discover: the SAML login holds the provider metadata.
+		if (authentication.type !== 'oauth2') return [];
 
 		if (authentication.keys.kind === 'local-keystore') {
 			const document = await this.localServer.getMetadata();
