@@ -93,7 +93,7 @@ describe('carryOverNodeParameters', () => {
 					{
 						name: 'options.batchSize',
 						path: ['options', 'batchSize'],
-						displayName: 'Batch Size',
+						displayName: 'Options > Batch Size',
 						value: 10,
 					},
 				],
@@ -125,7 +125,7 @@ describe('carryOverNodeParameters', () => {
 					{
 						name: 'options.compression',
 						path: ['options', 'compression'],
-						displayName: 'Compression',
+						displayName: 'Options > Compression',
 						value: true,
 					},
 				],
@@ -156,7 +156,12 @@ describe('carryOverNodeParameters', () => {
 				setAside: [
 					{ name: 'dataType', path: ['dataType'], displayName: 'Data Type', value: 'string' },
 					{ name: 'value1', path: ['value1'], displayName: 'Value 1', value: '={{ $json.a }}' },
-					{ name: 'rules.rules', path: ['rules', 'rules'], displayName: 'Strings', value: rules },
+					{
+						name: 'rules.rules',
+						path: ['rules', 'rules'],
+						displayName: 'Routing Rules > Strings',
+						value: rules,
+					},
 					{
 						name: 'fallbackOutput',
 						path: ['fallbackOutput'],
@@ -412,7 +417,12 @@ describe('carryOverNodeParameters', () => {
 			const result = carry(node(1, { opts: { inner: '={{ 1 }}' } }), loose, strict, 1);
 
 			expect(result.setAside).toEqual([
-				{ name: 'opts.inner', path: ['opts', 'inner'], displayName: 'Inner', value: '={{ 1 }}' },
+				{
+					name: 'opts.inner',
+					path: ['opts', 'inner'],
+					displayName: 'Options > Inner',
+					value: '={{ 1 }}',
+				},
 			]);
 		});
 
@@ -579,7 +589,7 @@ describe('carryOverNodeParameters', () => {
 				{
 					name: 'fc.values[0].kind',
 					path: ['fc', 'values', 0, 'kind'],
-					displayName: 'Kind',
+					displayName: 'Fields > Values 1 > Kind',
 					value: 'legacy',
 				},
 			]);
@@ -785,7 +795,7 @@ describe('carryOverNodeParameters', () => {
 			const result = carry(node(1, { fc: { group: { a: 1 } } }), multiple, multiple, 1);
 
 			expect(result.setAside).toEqual([
-				{ name: 'fc.group', path: ['fc', 'group'], displayName: 'Group', value: { a: 1 } },
+				{ name: 'fc.group', path: ['fc', 'group'], displayName: 'Fields > Group', value: { a: 1 } },
 			]);
 			expect(result.parameters).toEqual({});
 		});
@@ -794,7 +804,12 @@ describe('carryOverNodeParameters', () => {
 			const result = carry(node(1, { fc: { group: [{ a: 1 }] } }), multiple, single, 1);
 
 			expect(result.setAside).toEqual([
-				{ name: 'fc.group', path: ['fc', 'group'], displayName: 'Group', value: [{ a: 1 }] },
+				{
+					name: 'fc.group',
+					path: ['fc', 'group'],
+					displayName: 'Fields > Group',
+					value: [{ a: 1 }],
+				},
 			]);
 			expect(result.parameters).toEqual({ fc: {} });
 		});
@@ -803,7 +818,7 @@ describe('carryOverNodeParameters', () => {
 			const result = carry(node(1, { fc: { group } }), multiple, multiple, 1);
 
 			expect(result.setAside).toEqual([
-				{ name: 'fc.group', path: ['fc', 'group'], displayName: 'Group', value: group },
+				{ name: 'fc.group', path: ['fc', 'group'], displayName: 'Fields > Group', value: group },
 			]);
 			expect(result.parameters).toEqual({});
 		});
@@ -816,7 +831,7 @@ describe('carryOverNodeParameters', () => {
 				{
 					name: 'options.fc',
 					path: ['options', 'fc'],
-					displayName: 'Fields',
+					displayName: 'Options > Fields',
 					value: { group: null },
 				},
 			]);
@@ -1167,15 +1182,384 @@ describe('carryOverNodeParameters', () => {
 			);
 
 			expect(result.setAside).toEqual([
-				{ name: 'items[0].k', path: ['items', 0, 'k'], displayName: 'Kind', value: 'legacy' },
+				{
+					name: 'items[0].k',
+					path: ['items', 0, 'k'],
+					displayName: 'Items 1 > Kind',
+					value: 'legacy',
+				},
 				{
 					name: 'items[0].junk',
 					path: ['items', 0, 'junk'],
-					displayName: 'items[0].junk',
+					displayName: 'Items 1 > junk',
 					value: 1,
 				},
 			]);
 			expect(result.parameters).toEqual({ items: [{ label: 'x' }] });
+		});
+	});
+
+	describe('label of a set-aside nested value', () => {
+		const labels = (result: ReturnType<typeof carryOverNodeParameters>) =>
+			result.setAside.map(({ displayName }) => displayName);
+		/** The current version offers `legacy`, the target version does not. */
+		const leaf = (
+			displayName: string,
+			name: string,
+			version: number,
+			displayOptions?: INodeProperties['displayOptions'],
+		): INodeProperties => ({
+			displayName,
+			name,
+			type: 'options',
+			options: (version === 1 ? ['ok', 'legacy'] : ['ok']).map((value) => ({ name: value, value })),
+			default: 'ok',
+			displayOptions,
+		});
+		const fixedCollection = (
+			displayName: string,
+			name: string,
+			options: INodeProperties['options'],
+			displayOptions?: INodeProperties['displayOptions'],
+		): INodeProperties => ({
+			displayName,
+			name,
+			type: 'fixedCollection',
+			typeOptions: { multipleValues: true },
+			default: {},
+			options,
+			displayOptions,
+		});
+
+		it('should add the item number and the label of each level', () => {
+			const type = (version: number) =>
+				desc(version, [
+					fixedCollection('Headers', 'headers', [
+						{
+							displayName: 'Header',
+							name: 'header',
+							values: [
+								leaf('Name', 'name', version),
+								{
+									displayName: 'Extra',
+									name: 'extra',
+									type: 'collection',
+									default: {},
+									options: [leaf('Flag', 'flag', version)],
+								},
+							],
+						},
+					]),
+				]);
+			const result = carry(
+				node(1, {
+					headers: { header: [{ name: 'ok', extra: { flag: 'legacy' } }, { name: 'legacy' }] },
+				}),
+				type(1),
+				type(2),
+				2,
+			);
+
+			expect(labels(result)).toEqual([
+				'Headers > Header 1 > Extra > Flag',
+				'Headers > Header 2 > Name',
+			]);
+		});
+
+		describe('two definitions with the same name', () => {
+			const mode: INodeProperties = {
+				displayName: 'Mode',
+				name: 'mode',
+				type: 'string',
+				default: 'b',
+			};
+			const type: INodeProperties = {
+				displayName: 'Type',
+				name: 'type',
+				type: 'options',
+				options: [
+					{ name: 'Text', value: 'text' },
+					{ name: 'File', value: 'file' },
+				],
+				default: 'text',
+			};
+			const current = desc(1, [
+				mode,
+				fixedCollection(
+					'Body Parameters',
+					'body',
+					[{ displayName: 'Parameter', name: 'parameters', values: [leaf('Name', 'name', 1)] }],
+					{ show: { mode: ['a'] } },
+				),
+				fixedCollection(
+					'Body Fields',
+					'body',
+					[
+						{
+							displayName: 'Field',
+							name: 'parameters',
+							values: [
+								leaf('Key', 'name', 1),
+								type,
+								leaf('Input Data Field Name', 'file', 1, { show: { type: ['file'] } }),
+							],
+						},
+					],
+					{ show: { mode: ['b'] } },
+				),
+			]);
+			const target = desc(2, [
+				mode,
+				fixedCollection('Body', 'body', [
+					{
+						displayName: 'Parameter',
+						name: 'parameters',
+						values: [leaf('Name', 'name', 2), type, leaf('File', 'file', 2)],
+					},
+				]),
+			]);
+
+			it.each([
+				[{}, 'Body Fields > Field 1 > Key'],
+				[{ mode: 'c' }, 'Body Parameters > Parameter 1 > Name'],
+			])('should use the displayed definition, or the first one, for %j', (saved, label) => {
+				const result = carry(
+					node(1, { ...saved, body: { parameters: [{ name: 'legacy' }] } }),
+					current,
+					target,
+					2,
+				);
+
+				expect(labels(result)).toEqual([label]);
+			});
+
+			it('should find a field that only the displayed definition has', () => {
+				const result = carry(
+					node(1, { body: { parameters: [{ type: 'file', file: 'legacy' }] } }),
+					current,
+					target,
+					2,
+				);
+
+				expect(labels(result)).toEqual(['Body Fields > Field 1 > Input Data Field Name']);
+			});
+		});
+
+		it('should check a field against the values of its own item', () => {
+			const type = (version: number) =>
+				desc(version, [
+					fixedCollection('Fields', 'fields', [
+						{
+							displayName: 'Values',
+							name: 'values',
+							values: [
+								{
+									displayName: 'Type',
+									name: 'type',
+									type: 'options',
+									options: [
+										{ name: 'A', value: 'a' },
+										{ name: 'B', value: 'b' },
+									],
+									default: 'a',
+								},
+								leaf('Text', 'value', version, { show: { type: ['a'] } }),
+								leaf('File Value', 'value', version, { show: { type: ['b'] } }),
+							],
+						},
+					]),
+				]);
+			const result = carry(
+				node(1, { fields: { values: [{ type: 'b', value: 'legacy' }] } }),
+				type(1),
+				type(2),
+				2,
+			);
+
+			expect(labels(result)).toEqual(['Fields > Values 1 > File Value']);
+		});
+
+		it('should show the internal name when a dropdown option has the name of the key', () => {
+			const current = desc(1, [
+				{
+					displayName: 'Mode',
+					name: 'mode',
+					type: 'options',
+					options: [{ name: 'Value', value: 'v' }],
+					default: 'v',
+				},
+			]);
+			const target = desc(2, [
+				{
+					displayName: 'Mode',
+					name: 'mode',
+					type: 'collection',
+					default: {},
+					options: [{ displayName: 'Keep', name: 'keep', type: 'string', default: '' }],
+				},
+			]);
+			const result = carry(node(1, { mode: { Value: 'legacy' } }), current, target, 2);
+
+			expect(labels(result)).toEqual(['Mode > Value']);
+		});
+
+		it('should show the internal name of a property without a display name', () => {
+			const type = (version: number) =>
+				desc(version, [
+					{
+						displayName: 'Options',
+						name: 'options',
+						type: 'collection',
+						default: {},
+						options: [
+							{
+								name: 'inner',
+								type: 'options',
+								options: leaf('', 'inner', version).options,
+								default: 'ok',
+							} as INodeProperties,
+						],
+					},
+				]);
+			const result = carry(node(1, { options: { inner: 'legacy' } }), type(1), type(2), 2);
+
+			expect(labels(result)).toEqual(['Options > inner']);
+		});
+
+		it('should put a line break on one line and keep a key that contains a dot', () => {
+			const type = desc(1, [
+				{
+					displayName: 'Items\n List',
+					name: 'items',
+					type: 'collection',
+					typeOptions: { multipleValues: true },
+					default: [],
+					options: [{ displayName: 'Label', name: 'label', type: 'string', default: '' }],
+				},
+			]);
+			// No shared `has` check: a dotted key is also a valid nested path.
+			const result = carryOverNodeParameters(
+				node(1, { items: [{ 'ju\nnk': 1, 'a.b': 2, label: 'x' }] }),
+				type,
+				type,
+				1,
+			);
+
+			expect(labels(result)).toEqual(['Items List 1 > ju nk', 'Items List 1 > a.b']);
+		});
+
+		it('should not add an item number to a group that takes one value', () => {
+			const type = desc(1, [
+				{
+					displayName: 'Fields',
+					name: 'fc',
+					type: 'fixedCollection',
+					default: {},
+					options: [
+						{
+							displayName: 'Group',
+							name: 'group',
+							values: [{ displayName: 'A', name: 'a', type: 'number', default: 0 }],
+						},
+					],
+				},
+			]);
+			const result = carry(node(1, { fc: { group: { a: 'x' } } }), type, type, 1);
+
+			expect(labels(result)).toEqual(['Fields > Group > A']);
+		});
+
+		it('should show the group of two fields with the same label', () => {
+			const type = (version: number) =>
+				desc(version, [
+					fixedCollection('Conditions', 'conditions', [
+						{ displayName: 'String', name: 'string', values: [leaf('Value 1', 'value1', version)] },
+						{ displayName: 'Number', name: 'number', values: [leaf('Value 1', 'value1', version)] },
+					]),
+				]);
+			const result = carry(
+				node(1, {
+					conditions: { string: [{ value1: 'legacy' }], number: [{ value1: 'legacy' }] },
+				}),
+				type(1),
+				type(2),
+				2,
+			);
+
+			expect(labels(result)).toEqual([
+				'Conditions > String 1 > Value 1',
+				'Conditions > Number 1 > Value 1',
+			]);
+		});
+
+		describe('group with an empty label', () => {
+			const type = (version: number) =>
+				desc(version, [
+					fixedCollection('Fields To Sort By', 'sort', [
+						{
+							displayName: '',
+							name: 'sortField',
+							values: [leaf('Field Name', 'fieldName', version)],
+						},
+					]),
+				]);
+
+			it('should show the internal name and index of the group', () => {
+				const result = carry(
+					node(1, { sort: { sortField: [{ fieldName: 'legacy' }] } }),
+					type(1),
+					type(2),
+					2,
+				);
+
+				expect(labels(result)).toEqual(['Fields To Sort By > sortField[0] > Field Name']);
+			});
+
+			it('should show the internal name of a set-aside group', () => {
+				const result = carry(
+					node(1, { sort: { sortField: { fieldName: 'ok' } } }),
+					type(1),
+					type(1),
+					1,
+				);
+
+				expect(labels(result)).toEqual(['Fields To Sort By > sortField']);
+			});
+		});
+
+		it('should show the internal names inside a parameter that has no child definitions', () => {
+			const current = desc(1, [
+				{
+					displayName: 'Fields to Set',
+					name: 'assignments',
+					type: 'assignmentCollection',
+					default: {},
+				},
+			]);
+			const target = desc(2, [
+				fixedCollection('Fields to Set', 'assignments', [
+					{
+						displayName: 'Assignment',
+						name: 'assignments',
+						values: [{ displayName: 'Name', name: 'name', type: 'string', default: '' }],
+					},
+				]),
+			]);
+			const result = carry(
+				node(1, { assignments: { assignments: [{ name: 'a', value: 'x' }] } }),
+				current,
+				target,
+				2,
+			);
+
+			expect(result.setAside).toEqual([
+				{
+					name: 'assignments.assignments[0].value',
+					path: ['assignments', 'assignments', 0, 'value'],
+					displayName: 'Fields to Set > assignments[0] > value',
+					value: 'x',
+				},
+			]);
 		});
 	});
 

@@ -2967,8 +2967,11 @@ export interface NodeParametersCarryOver {
 	parameters: INodeParameters;
 	/**
 	 * Values that the target version cannot keep.
-	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * `name` is the internal path as text, for example `options.compression` or `rules.values[0].kind`.
 	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
+	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
+	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{

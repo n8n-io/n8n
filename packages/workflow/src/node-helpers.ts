@@ -1778,6 +1778,47 @@ const formatParameterPath = (path: ParameterPath) =>
 		)
 		.join('');
 
+type ParameterDefinition = INodePropertyOptions | INodeProperties | INodePropertyCollection;
+
+/**
+ * Returns the labels of a nested path joined with ` > `, for example `Headers > Header 2 > Name`.
+ * A level without a label shows its internal name.
+ * Not `findDisplayedProperty`: each level is checked against the values at its parent path,
+ * item index included, which a lookup by string path cannot do.
+ */
+function formatParameterLabel(
+	path: ParameterPath,
+	properties: INodeProperties[],
+	isDisplayed: (definition: ParameterDefinition, parentPath: ParameterPath) => boolean,
+) {
+	let candidates: ParameterDefinition[] = properties;
+	let hasLabel = false;
+	const levels: string[] = [];
+	path.forEach((segment, index) => {
+		if (typeof segment === 'number') {
+			// An item number follows a label. An internal name keeps its index.
+			levels[levels.length - 1] += hasLabel ? ` ${segment + 1}` : `[${segment}]`;
+			return;
+		}
+		const named = candidates.filter((candidate) => candidate.name === segment);
+		const parentPath = path.slice(0, index);
+		const property = named.find((candidate) => isDisplayed(candidate, parentPath)) ?? named[0];
+		// A dropdown option has no display name, and a community node can leave it out.
+		const label: unknown = property && 'displayName' in property ? property.displayName : '';
+		const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim() : '';
+		hasLabel = text !== '';
+		levels.push(text || segment.replace(/\s+/g, ' '));
+		candidates = !property
+			? []
+			: 'values' in property
+				? (property.values ?? [])
+				: 'options' in property
+					? (property.options ?? [])
+					: [];
+	});
+	return levels.join(' > ');
+}
+
 /** Finds a definition by name only, for a parameter that is not displayed. */
 function findPropertyByName(path: ParameterPath, properties: INodeProperties[]) {
 	let candidates: Array<INodePropertyOptions | INodeProperties | INodePropertyCollection> =
@@ -1868,8 +1909,21 @@ export function carryOverNodeParameters(
 	}
 	// The saved form can keep raw values, so remove each set-aside value here.
 	for (const { path } of entries) unset(parameters, path);
+	// A level is checked against the old values at its parent, as in `getNodeParameters`.
+	const isDisplayed = (definition: ParameterDefinition, parentPath: ParameterPath) =>
+		displayParameter(
+			(parentPath.length ? get(oldFull, parentPath) : oldFull) as INodeParameters,
+			definition,
+			node,
+			currentNodeType,
+			oldFull,
+		);
 	const setAside = entries.map(({ path, value }) => {
 		const name = formatParameterPath(path);
+		if (path.length > 1) {
+			const displayName = formatParameterLabel(path, currentNodeType.properties, isDisplayed);
+			return { name, path, displayName, value };
+		}
 		// `findDisplayedProperty` splits its path on `.` and `[`.
 		const property =
 			(path.some((segment) => typeof segment === 'string' && /[.[]/.test(segment))
