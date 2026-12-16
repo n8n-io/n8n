@@ -653,9 +653,11 @@ describe('InstanceAiEmptyView', () => {
 		const buildClaim = { intent: 'build', prompt } as const;
 		const loadedEvent = TELEMETRY_EVENT.INSTANCE_AI.USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT;
 		const acceptedEvent = TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_ACCEPTED_ONBOARDING_PROMPT;
+		const exposureEvent = TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED;
 		const treatment = { variant: 'variant', '$feature/162_onboarding_builds_prompt': 'variant' };
-		const eventPayloads = (event: typeof loadedEvent | typeof acceptedEvent) =>
-			telemetryTrack.mock.calls.filter(([name]) => name === event).map(([, payload]) => payload);
+		const eventPayloads = (
+			event: typeof loadedEvent | typeof acceptedEvent | typeof exposureEvent,
+		) => telemetryTrack.mock.calls.filter(([name]) => name === event).map(([, payload]) => payload);
 		const restContext = { baseUrl: '/rest', pushRef: 'test-push-ref' };
 		type CloudClaim = Awaited<ReturnType<typeof claimOnboardingBuild>>;
 		const renderDraft = () => renderView({ global: { stubs: { InstanceAiInput: false } } });
@@ -680,6 +682,33 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		afterEach(() => vi.mocked(availability.useInstanceAiReady).mockRestore());
+
+		it.each([
+			{ variant: 'control', label: 'Score my leads' },
+			{ variant: 'variant', label: 'Research sales leads' },
+		])(
+			'counts $variant exposure only when the owner clears the onboarding draft',
+			async ({ variant, label }) => {
+				vi.mocked(usePostHog().getVariant).mockReturnValue(variant);
+				const view = renderDraft();
+				expect(view.getByRole('status')).toBeVisible();
+				expect(eventPayloads(exposureEvent)).toHaveLength(0);
+				expect(telemetryTrack).not.toHaveBeenCalledWith(
+					'Instance AI prompt suggestions shown',
+					expect.anything(),
+				);
+
+				await flushPromises();
+				const input = view.getByRole('textbox');
+				expect(input).toHaveValue(prompt);
+				expect(view.queryByRole('button', { name: label })).toBeNull();
+				expect(eventPayloads(exposureEvent)).toHaveLength(0);
+
+				await userEvent.clear(input);
+				expect(view.getByRole('button', { name: label })).toBeVisible();
+				expect(eventPayloads(exposureEvent)).toHaveLength(1);
+			},
+		);
 
 		it('keeps the composer hidden until the draft is ready to edit', async () => {
 			const claim = createDeferredPromise<CloudClaim>();
@@ -835,6 +864,7 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it('submits an authorized build and opens its thread without a click', async () => {
+			vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
 			const admission = createDeferredPromise<boolean>();
 			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
@@ -842,6 +872,7 @@ describe('InstanceAiEmptyView', () => {
 			await flushPromises();
 			expect(first.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
 			expect(first.getByRole('textbox', { hidden: true })).not.toBeVisible();
+			expect(eventPayloads(exposureEvent)).toHaveLength(0);
 			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
 			expect(eventPayloads(acceptedEvent)).toEqual([]);
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -854,8 +885,10 @@ describe('InstanceAiEmptyView', () => {
 					},
 				}),
 			);
+			replaceMock.mockImplementationOnce(() => first.unmount());
 			admission.resolve(true);
 			await flushPromises();
+			expect(eventPayloads(exposureEvent)).toHaveLength(0);
 			expect(eventPayloads(acceptedEvent)).toEqual([
 				{
 					...treatment,
@@ -869,7 +902,6 @@ describe('InstanceAiEmptyView', () => {
 				params: { threadId: 'thread-placeholder' },
 			});
 
-			first.unmount();
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce({ intent: 'already-claimed' });
 			const reopened = renderDraft();
 			await flushPromises();
@@ -1106,6 +1138,7 @@ describe('InstanceAiEmptyView', () => {
 		it.each([false, true])(
 			'sends the draft only when the owner clicks Send (edited: %s)',
 			async (edited) => {
+				vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
 				const view = renderDraft();
 				await flushPromises();
 				const input = view.getByRole('textbox');
@@ -1120,6 +1153,7 @@ describe('InstanceAiEmptyView', () => {
 				if (edited) await fireEvent.update(input, message);
 				await fireEvent.click(view.getByTestId('instance-ai-send-button'));
 				await flushPromises();
+				expect(eventPayloads(exposureEvent)).toHaveLength(0);
 				expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
 					message,
 					expect.objectContaining({
@@ -1449,9 +1483,13 @@ describe('InstanceAiEmptyView', () => {
 		);
 
 		it('retries a failed claim on reload', async () => {
+			vi.mocked(usePostHog().getVariant).mockReturnValue('control');
 			vi.mocked(claimOnboardingBuild).mockRejectedValueOnce(new Error('offline'));
 			const first = renderDraft();
+			expect(eventPayloads(exposureEvent)).toHaveLength(0);
 			await flushPromises();
+			expect(first.getByRole('button', { name: 'Score my leads' })).toBeVisible();
+			expect(eventPayloads(exposureEvent)).toHaveLength(1);
 			expect(first.queryByRole('status')).not.toBeInTheDocument();
 			expect(first.getByRole('textbox')).toHaveValue('');
 			expect(showMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));

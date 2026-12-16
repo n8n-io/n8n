@@ -268,6 +268,7 @@ const showWorkflowPreviewsAboveAssistant = computed(
 );
 // EOF Experiment cleanup
 const composerHasContent = ref(false);
+const isStartingThread = ref(false);
 // Experiment cleanup (124_workflow_previews_above_assistant)
 const workflowPreviewPromptKey = ref<BaseTextKey | null>(null);
 const workflowPreviewInjectPulse = ref(false);
@@ -319,6 +320,10 @@ const isTaxonomyExperimentAssigned = computed(
 // EOF Experiment cleanup
 // Experiment cleanup (162_onboarding_builds_prompt)
 const onboardingProactiveStarter = ref<boolean>();
+const onboardingBuildId = appSettingsStore.isCloudDeployment
+	? getOnboardingBuildId(route.hash)
+	: undefined;
+const isOpeningOnboardingPrompt = ref(!!onboardingBuildId);
 // EOF Experiment cleanup
 const showProactiveStarter = computed(
 	() =>
@@ -690,7 +695,8 @@ const emptyStatePromptSuggestionProps = computed(() => {
 
 	// Experiment cleanup (171_gateway_credits_adoption_nudges)
 	const variant = gatewayVariant.value;
-	if (variant === null) {
+	// The composer stays mounted behind the spinner and tracks the suggestions it receives.
+	if (isOpeningOnboardingPrompt.value || variant === null) {
 		return {
 			suggestions: [],
 			placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY,
@@ -713,6 +719,8 @@ const emptyStatePromptSuggestionProps = computed(() => {
 
 whenever(
 	() =>
+		!composerHasContent.value &&
+		!isStartingThread.value &&
 		!showWorkflowPreviewsAboveAssistant.value &&
 		settingsStore.isWorkflowBuilderAvailable &&
 		emptyStatePromptSuggestionProps.value.suggestionsComponent === WorkflowPreviewSuggestions &&
@@ -725,7 +733,7 @@ whenever(
 			}),
 		);
 	},
-	{ immediate: true, once: true },
+	{ immediate: true, once: true, flush: 'post' },
 );
 // EOF Experiment cleanup
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
@@ -767,17 +775,12 @@ const chatInputRef = ref<InstanceType<typeof InstanceAiInput> | null>(null);
 watch(chatInputRef, () => {
 	composerHasContent.value = false;
 });
-const isStartingThread = ref(false);
 
 // Experiment cleanup (162_onboarding_builds_prompt)
 const assistantReady = useInstanceAiReady();
 const canAutoSubmit = computed(
 	() => assistantReady.value && settingsStore.isWorkflowBuilderAvailable && !isOutOfCredits.value,
 );
-const onboardingBuildId = appSettingsStore.isCloudDeployment
-	? getOnboardingBuildId(route.hash)
-	: undefined;
-const isOpeningOnboardingPrompt = ref(!!onboardingBuildId);
 const OPENING_PROMPT_TIMEOUT_MS = 5 * TIME.SECOND;
 const [DefinePromptNotice, PromptNotice] = createReusableTemplate();
 const onboardingNotice = shallowRef<{ kind: 'retry' | 'history'; action: () => void }>();
