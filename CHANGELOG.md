@@ -1,3 +1,18 @@
+## [3.7.1](https://github.com/n8n-io/n8n/compare/n8n@3.7.0...n8n@3.7.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **editor:** Keep inline text edit text in place when editing starts ([#47625](https://github.com/n8n-io/n8n/issues/47625)) ([fb416c8](https://github.com/n8n-io/n8n/commit/fb416c80c8052ab2e4375e67146e1edd92809eb4))
+* **editor:** Tidy Agent Builder chat toggle, header layout, and switch alignment ([#47631](https://github.com/n8n-io/n8n/issues/47631)) ([f3367c8](https://github.com/n8n-io/n8n/commit/f3367c818f65a2d07665a43f322c983881fbcadb))
+
+
+### Features
+
+* **core:** Add workflow.afterActivate and workflow.afterDeactivate external hooks ([#47638](https://github.com/n8n-io/n8n/issues/47638)) ([ebdafab](https://github.com/n8n-io/n8n/commit/ebdafab18973d56ee5d08d235c11069d66646121))
+* **editor:** Show the open item count next to Inbox ([#47689](https://github.com/n8n-io/n8n/issues/47689)) ([853fd03](https://github.com/n8n-io/n8n/commit/853fd030e252a116d37862f771874e2293069fe9))
+
+
 # [3.7.0](https://github.com/n8n-io/n8n/compare/n8n@3.6.0...n8n@3.7.0) (2026-12-15)
 
 
