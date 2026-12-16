@@ -125,4 +125,16 @@ describe('N8nInlineTextareaEdit', () => {
 		expect(preview).toHaveAttribute('title', text);
 		expect(input).toHaveValue(text);
 	});
+
+	it('counts the characters against maxLength while the user edits', async () => {
+		const { wrapper, input } = await startEdit('Refunds', { maxLength: 512 });
+		const counter = wrapper.getByTestId('inline-textarea-edit-counter');
+
+		expect(counter).toHaveTextContent('7 / 512');
+		await userEvent.type(input, '{End} and pricing');
+		expect(counter).toHaveTextContent('19 / 512');
+
+		await userEvent.keyboard('{Escape}');
+		expect(counter).not.toBeVisible();
+	});
 });

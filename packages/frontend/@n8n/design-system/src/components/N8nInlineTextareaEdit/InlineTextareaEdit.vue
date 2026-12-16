@@ -8,7 +8,7 @@ import N8nText from '../N8nText';
  * A text of several lines, edited in place. Enter or a click outside saves,
  * Shift+Enter adds a line break, and Esc cancels. The component emits
  * `update:model-value` once for each saved edit, and never for an empty or unchanged text.
- * `hint` shows under the text box while the user edits. `ariaLabel` names the text box.
+ * `hint`, and a counter when `maxLength` is set, show under the text box while the user edits. `ariaLabel` names the text box.
  * `previewLines` cuts the shown text to that number of lines. The edit always shows all of it.
  */
 const props = defineProps<{
@@ -29,6 +29,8 @@ const editableRoot = useTemplateRef('editableRoot');
 const hintId = useId();
 
 const draft = ref(props.modelValue);
+// reka updates `draft` only on submit, so the counter reads the text box on each input.
+const typedLength = ref(props.modelValue.length);
 
 watch(
 	() => props.modelValue,
@@ -42,6 +44,10 @@ function onStateChange(state: string) {
 	if (state === 'edit' && props.disabled) {
 		editableRoot.value?.cancel();
 		return;
+	}
+
+	if (state === 'edit') {
+		typedLength.value = draft.value.length;
 	}
 
 	if (state === 'cancel') {
@@ -74,6 +80,10 @@ function onKeydownCapture(event: KeyboardEvent) {
 	if (event.key === 'Enter' && !event.shiftKey && !event.metaKey) {
 		event.preventDefault();
 	}
+}
+
+function onInput(event: Event) {
+	typedLength.value = (event.target as HTMLTextAreaElement).value.length;
 }
 
 function forceFocus() {
@@ -120,18 +130,30 @@ defineExpose({ forceFocus, forceCancel });
 				:aria-describedby="hint ? hintId : undefined"
 				:class="$style.input"
 				data-test-id="inline-textarea-edit-input"
+				@input="onInput"
 			/>
 		</EditableArea>
-		<N8nText
-			v-if="hint"
-			v-show="isEditing"
-			:id="hintId"
-			size="small"
-			color="text-light"
-			data-test-id="inline-textarea-edit-hint"
-		>
-			{{ hint }}
-		</N8nText>
+		<!-- The same hint and counter row as the collection dialog had. -->
+		<div v-if="hint || maxLength" v-show="isEditing" :class="$style.footer">
+			<N8nText
+				v-if="hint"
+				:id="hintId"
+				size="small"
+				color="text-light"
+				data-test-id="inline-textarea-edit-hint"
+			>
+				{{ hint }}
+			</N8nText>
+			<N8nText
+				v-if="maxLength"
+				:class="$style.counter"
+				size="small"
+				color="text-light"
+				data-test-id="inline-textarea-edit-counter"
+			>
+				{{ typedLength }} / {{ maxLength }}
+			</N8nText>
+		</div>
 	</EditableRoot>
 </template>
 
@@ -194,6 +216,16 @@ defineExpose({ forceFocus, forceCancel });
 	-webkit-line-clamp: var(--preview-lines);
 	line-clamp: var(--preview-lines);
 	overflow: hidden;
+}
+
+.footer {
+	display: flex;
+	gap: var(--spacing--xs);
+}
+
+.counter {
+	margin-left: auto;
+	white-space: nowrap;
 }
 
 .placeholder {
