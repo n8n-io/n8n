@@ -28,6 +28,7 @@ import {
 } from '@n8n/ai-utilities/agent-config';
 import {
 	AI_GATEWAY_MANAGED_TAG,
+	NATIVE_WEB_SEARCH_TOOL_BY_PROVIDER,
 	type AgentModelCredentialConfig,
 	type AgentSkill,
 	type AgentJsonConfig,
@@ -322,11 +323,13 @@ export async function buildFromJson(
 	agent.skills(configuredSkillSource);
 
 	// Provider tools
+	const openAiChatCompletions = isOpenAiChatCompletions(resolvedModelConfig, config);
 	const providerTools = options.disableProviderTools
 		? undefined
 		: getNativeWebSearchProviderTools(config, { includeDefaultArgs: false });
 	if (providerTools) {
 		for (const [name, args] of Object.entries(providerTools)) {
+			if (openAiChatCompletions && name === NATIVE_WEB_SEARCH_TOOL_BY_PROVIDER.openai) continue;
 			const resolved = resolveProviderToolName(name);
 			agent.providerTool({ name: resolved as `${string}.${string}`, args });
 		}
@@ -337,6 +340,7 @@ export async function buildFromJson(
 		options.webSearchFetch,
 		options.fallbackWebSearch,
 		options.disableProviderTools,
+		!openAiChatCompletions,
 	);
 	if (fallbackWebSearchTool) {
 		agent.deferredTool(fallbackWebSearchTool, {
@@ -375,6 +379,23 @@ export async function buildFromJson(
 	return agent;
 }
 
+function isOpenAiChatCompletions(modelConfig: ModelConfig, config?: AgentJsonConfig): boolean {
+	if (typeof modelConfig === 'object' && modelConfig !== null && 'id' in modelConfig) {
+		if (typeof modelConfig.id === 'string' && modelConfig.id.startsWith('openai/')) {
+			if ('apiStyle' in modelConfig && modelConfig.apiStyle !== undefined) {
+				return modelConfig.apiStyle === 'chat';
+			}
+			return config?.config?.responsesApiEnabled === false;
+		}
+		return false;
+	}
+	return (
+		typeof modelConfig === 'string' &&
+		modelConfig.startsWith('openai/') &&
+		config?.config?.responsesApiEnabled === false
+	);
+}
+
 function getProviderToolPrefix(toolName: string): string | undefined {
 	const dotIndex = toolName.indexOf('.');
 	return dotIndex > 0 ? toolName.slice(0, dotIndex) : undefined;
@@ -411,7 +432,11 @@ export function buildProviderToolsForModel(
 		{ includeDefaultArgs: false },
 	);
 
+	const openAiChatCompletions = isOpenAiChatCompletions(modelConfig, config);
 	return Object.entries(providerTools)
+		.filter(
+			([name]) => !(openAiChatCompletions && name === NATIVE_WEB_SEARCH_TOOL_BY_PROVIDER.openai),
+		)
 		.map(([name, args]) => ({
 			name: resolveProviderToolName(name) as `${string}.${string}`,
 			args,
@@ -425,12 +450,14 @@ function buildFallbackWebSearchTool(
 	webSearchFetch?: FetchFn,
 	fallbackWebSearch?: FallbackWebSearchHandler,
 	disableProviderTools = false,
+	allowNativeWebSearch = true,
 ): BuiltTool | null {
 	const webSearchConfig = config.config?.webSearch;
 
 	if (!webSearchConfig?.enabled) return null;
 	if (
 		!disableProviderTools &&
+		allowNativeWebSearch &&
 		isNativeWebSearchRequested(config) &&
 		hasNativeWebSearchProvider(config.model)
 	) {
