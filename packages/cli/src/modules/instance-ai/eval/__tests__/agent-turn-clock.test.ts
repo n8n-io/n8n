@@ -1,19 +1,7 @@
-import { AgentEvent, type AgentEventData, type AgentEventHandler } from '@n8n/agents';
+import { AgentEvent, type AgentEventData } from '@n8n/agents';
 
 import { evalAgentUsageOf, startAgentTurnClock } from '../agent-turn-clock';
-
-/** An Agent stand-in that forwards emitted events to its `on` handlers. */
-function eventSource() {
-	const handlers = new Map<AgentEvent, AgentEventHandler[]>();
-	return {
-		on(event: AgentEvent, handler: AgentEventHandler) {
-			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
-		},
-		emit(data: AgentEventData) {
-			for (const handler of handlers.get(data.type) ?? []) handler(data);
-		},
-	};
-}
+import { eventSource } from './streaming-agent.fixture';
 
 const toolStart: AgentEventData = {
 	type: AgentEvent.ToolExecutionStart,

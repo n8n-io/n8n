@@ -2,25 +2,13 @@ import {
 	AgentEvent,
 	type AgentDbMessage,
 	type AgentEventData,
-	type AgentEventHandler,
 	type SerializableAgentState,
 	type StreamChunk,
 	type StreamResult,
 } from '@n8n/agents';
 
 import { createStreamTurnReader } from '../agent-stream-turn';
-
-function eventSource() {
-	const handlers = new Map<AgentEvent, AgentEventHandler[]>();
-	return {
-		on(event: AgentEvent, handler: AgentEventHandler) {
-			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
-		},
-		emit(data: AgentEventData) {
-			for (const handler of handlers.get(data.type) ?? []) handler(data);
-		},
-	};
-}
+import { eventSource } from './streaming-agent.fixture';
 
 const userMessage: AgentDbMessage = {
 	id: 'm-user',

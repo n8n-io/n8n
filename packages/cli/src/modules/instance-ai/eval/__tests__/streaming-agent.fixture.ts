@@ -2,6 +2,7 @@ import {
 	AgentEvent,
 	type AgentDbMessage,
 	type AgentEventData,
+	type AgentEventHandler,
 	type AgentMessage,
 	type GenerateResult,
 	type SerializableAgentState,
@@ -93,6 +94,19 @@ function suspendChunks(result: GenerateResult): StreamChunk[] {
 		suspendPayload: pending.suspendPayload,
 		...(pending.resumeSchema !== undefined ? { resumeSchema: pending.resumeSchema } : {}),
 	}));
+}
+
+/** An Agent stand-in that forwards emitted events to its `on` handlers. */
+export function eventSource() {
+	const handlers = new Map<AgentEvent, AgentEventHandler[]>();
+	return {
+		on(event: AgentEvent, handler: AgentEventHandler) {
+			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+		},
+		emit(data: AgentEventData) {
+			for (const handler of handlers.get(data.type) ?? []) handler(data);
+		},
+	};
 }
 
 /** A stream that ends with the same result `generate()` returned. */
