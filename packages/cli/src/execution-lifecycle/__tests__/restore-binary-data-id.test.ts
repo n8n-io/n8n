@@ -402,7 +402,11 @@ describe('moveTriggerFilesToExecution', () => {
 		expect(data.binaryDataAccess).toEqual([`s3:${failedFileId}`, newId]);
 	});
 
-	it('should skip a binary id that has no mode prefix', async () => {
+	it.each([
+		{ problem: 'has no mode prefix', id: 'abc' },
+		// A Code node can return any value as a binary id.
+		{ problem: 'is not a string', id: 123 as unknown as string },
+	])('should skip a binary id that $problem', async ({ id }) => {
 		const data = createRunExecutionData({
 			resultData: {
 				runData: {
@@ -413,7 +417,7 @@ describe('moveTriggerFilesToExecution', () => {
 							executionTime: 1,
 							source: [],
 							data: {
-								main: [[{ json: {}, binary: { x: { id: 'abc', data: '', mimeType: '' } } }]],
+								main: [[{ json: {}, binary: { x: { id, data: '', mimeType: '' } } }]],
 							},
 						},
 					],
