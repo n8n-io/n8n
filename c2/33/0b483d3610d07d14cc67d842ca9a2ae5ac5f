@@ -1,0 +1,42 @@
+packages/nodes-base/nodes/Microsoft/OneDrive/GenericFunctions.ts
+  s_c14952bbd9cb59::t_ff802a88684e41 19,65-70,190,228
+packages/nodes-base/nodes/Microsoft/OneDrive/FileDescription.ts
+  s_c14952bbd9cb59::t_a478a8c69c70cc 3-4,345,359,379
+packages/nodes-base/nodes/Microsoft/OneDrive/FolderDescription.ts
+  s_c14952bbd9cb59::t_b97b15cee66afc 3-4,219,233,253
+packages/nodes-base/nodes/Microsoft/OneDrive/constants.ts
+  s_c14952bbd9cb59::t_16068de7b3e56d 1-6
+packages/nodes-base/nodes/Microsoft/OneDrive/descriptions/TargetDescription.ts
+  s_c14952bbd9cb59::t_5155d6934cc165 3-4,38,64,91
+packages/nodes-base/nodes/Microsoft/OneDrive/test/GenericFunctions.test.ts
+  s_979579b45cd5ed::t_558897d094e327 257-258,267-269,271-275,277-279
+  s_979579b45cd5ed::t_3e11f42173acb2 259-266,270,276
+packages/nodes-base/nodes/Microsoft/OneDrive/MicrosoftOneDrive.node.ts
+  s_979579b45cd5ed::t_4252a2328cf40a 109
+  s_979579b45cd5ed::t_acfec0b6b97b7a 72-80,105-108,110,151
+  s_979579b45cd5ed::t_3af857aa64947c 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c2330b483d3610d07d14cc67d842ca9a2ae5ac5f",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    },
+    "s_c14952bbd9cb59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8ee8ba50-aeca-45f6-962f-9aee1dddb14e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
