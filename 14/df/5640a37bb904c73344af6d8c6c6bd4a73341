@@ -1,0 +1,19 @@
+packages/@n8n/permissions/src/constants.ee.ts
+  s_23d5c5fae5fdb2::t_a8c3b78de7f936 301-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14df5640a37bb904c73344af6d8c6c6bd4a73341",
+  "prompts": {},
+  "sessions": {
+    "s_23d5c5fae5fdb2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8bbc1d5-d873-49f5-9011-3fe856ec7021",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
