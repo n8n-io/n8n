@@ -33,6 +33,13 @@ describe('LicenseService', () => {
 	license.getMainPlan.mockReturnValue(entitlement);
 	license.getTriggerLimit.mockReturnValue(400);
 	license.getPlanName.mockReturnValue('Test Plan');
+	license.getRenewalHealth.mockResolvedValue({
+		expiresAt: '2026-12-20T12:00:00.000Z',
+		lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+		lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+		lastRenewalError: 'license server timeout',
+		renewalFailingSince: '2026-12-14T10:00:00.000Z',
+	});
 	licenseState.getMaxWorkflowsWithEvaluations.mockReturnValue(2);
 	workflowRepository.getActiveTriggerCount.mockResolvedValue(7);
 	workflowRepository.getWorkflowsWithEvaluationCount.mockResolvedValue(1);
@@ -46,7 +53,7 @@ describe('LicenseService', () => {
 	}
 
 	describe('getLicenseData', () => {
-		it('should return usage and license data', async () => {
+		it('should return usage, license, and renewal health data', async () => {
 			const data = await licenseService.getLicenseData();
 			expect(data).toEqual({
 				usage: {
@@ -63,7 +70,25 @@ describe('LicenseService', () => {
 				license: {
 					planId: '123',
 					planName: 'Test Plan',
+					expiresAt: '2026-12-20T12:00:00.000Z',
+					lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+					lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+					lastRenewalError: 'license server timeout',
+					renewalFailingSince: '2026-12-14T10:00:00.000Z',
 				},
+			});
+		});
+
+		it('should redact lastRenewalError when includeRenewalError is false', async () => {
+			const data = await licenseService.getLicenseData({ includeRenewalError: false });
+			expect(data.license).toEqual({
+				planId: '123',
+				planName: 'Test Plan',
+				expiresAt: '2026-12-20T12:00:00.000Z',
+				lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+				lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+				lastRenewalError: null,
+				renewalFailingSince: '2026-12-14T10:00:00.000Z',
 			});
 		});
 	});

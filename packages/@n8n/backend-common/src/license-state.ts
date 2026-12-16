@@ -62,6 +62,14 @@ export class LicenseState {
 		return this.licenseProvider.onCertRefresh?.(refreshCallback) ?? (() => {});
 	}
 
+	getExpiryDate(): Date | null {
+		return this.licenseProvider?.getExpiryDate?.() ?? null;
+	}
+
+	onRenewalFailure(onFailure: () => void): () => void {
+		return this.licenseProvider?.onRenewalFailure?.(onFailure) ?? (() => {});
+	}
+
 	// --------------------
 	//      booleans
 	// --------------------
