@@ -1233,6 +1233,23 @@ describe('LeaseClaimer', () => {
 			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
 		});
 
+		it('counts each check skipped behind an abandoned read as a held check timeout', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
+			await beat();
+			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+
+			await beat();
+			await beat();
+
+			expect(metrics.recordError.mock.calls).toEqual([
+				['test-kind', 'held-check-timeout'],
+				['test-kind', 'held-check-timeout'],
+				['test-kind', 'held-check-timeout'],
+			]);
+		});
+
 		it('aborts every held lease with lost when reads keep failing past the fail-safe threshold', async () => {
 			await claimHeld(['a', 'b']);
 			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
@@ -1865,6 +1882,15 @@ describe('LeaseClaimer', () => {
 			hold.mockImplementation(async (lease) => {
 				(lease as HeldLease).abort('start-timeout');
 			});
+
+			await claim(4);
+
+			expect(metrics.recordParked).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('counts a start failure on the last start attempt when the release fails', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			leases.releaseIfStillHeld.mockRejectedValue(new Error('database unavailable'));
 
 			await claim(4);
 

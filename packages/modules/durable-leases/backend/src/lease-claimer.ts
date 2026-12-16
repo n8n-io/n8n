@@ -140,6 +140,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				kind,
 				sessionId,
 			});
+			this.deps.metrics.recordError(kind, 'held-check-timeout');
 			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
