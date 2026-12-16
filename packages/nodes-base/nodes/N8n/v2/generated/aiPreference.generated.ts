@@ -142,6 +142,7 @@ export const properties: INodeProperties[] = [
 				property: "scope"
 			}
 		},
+		noDataExpression: true,
 		required: true,
 		displayOptions: {
 			show: {
@@ -473,6 +474,7 @@ export const properties: INodeProperties[] = [
 				property: "scope"
 			}
 		},
+		noDataExpression: true,
 		required: true,
 		displayOptions: {
 			show: {

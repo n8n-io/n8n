@@ -208,6 +208,9 @@ export const overrides = {
 - The node does not send a field that it does not show.
 - Each named field must be a required parameter of the operation. A field in
   `Options` has no value until the user adds it, so it cannot show a field.
+- A named field does not accept an expression (`noDataExpression`). n8n shows
+  all the fields that depend on a field with an expression, and the node sends
+  them all.
 - Each value must be a value of the named field. A field needs at least one
   condition.
 

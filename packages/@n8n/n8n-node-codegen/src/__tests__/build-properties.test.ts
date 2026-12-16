@@ -138,6 +138,24 @@ describe('buildProperties', () => {
 		]);
 	});
 
+	it('should not accept an expression in a field that a showWhen condition names', () => {
+		const properties = build({
+			...row('createTag', {
+				method: 'POST',
+				parameters: [
+					parameter('scope', { location: 'body', required: true }),
+					parameter('name', { location: 'body', required: true }),
+					parameter('userId', { location: 'body' }),
+				],
+			}),
+			showWhen: { userId: { scope: ['user'] } },
+		});
+
+		expect(named(properties, 'scope')).toMatchObject({ noDataExpression: true });
+		expect(named(properties, 'name')).not.toHaveProperty('noDataExpression');
+		expect(named(properties, 'userId')).not.toHaveProperty('noDataExpression');
+	});
+
 	it('should keep a showWhen field optional with required false, and send no empty string or null', () => {
 		const properties = build({
 			...row(

@@ -302,9 +302,15 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 		(parameter) => !isOwnField(parameter) && isField(parameter),
 	);
 	const limit = operation.parameters.find(isLimit);
+	const conditionFields = new Set(
+		Object.values(showWhen).flatMap((conditions) => Object.keys(conditions)),
+	);
+	// n8n shows each conditional field when its condition field holds an expression, so a condition must be a fixed value.
+	const fixedValue = (parameter: ApiParameter) =>
+		conditionFields.has(parameter.name) ? { noDataExpression: true } : {};
 
 	const properties: INodeProperties[] = ownFields.map((parameter) => {
-		const property = build(parameter);
+		const property = { ...build(parameter), ...fixedValue(parameter) };
 		const displayOptions = {
 			show: { ...showFor(show, parameter), ...showWhen[parameter.name] },
 		};
