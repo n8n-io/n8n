@@ -34,6 +34,14 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 	getBase: vi.fn(async (options: object) => options),
 }));
 
+// The real function, spied on, so the model usage credential can be checked.
+const { createOpenAiConfigModel } = vi.hoisted(() => ({ createOpenAiConfigModel: vi.fn() }));
+vi.mock('@n8n/agents', async (importOriginal) => {
+	const original = await importOriginal<typeof import('@n8n/agents')>();
+	createOpenAiConfigModel.mockImplementation(original.createOpenAiConfigModel);
+	return { ...original, createOpenAiConfigModel };
+});
+
 const CHAT_NODE = 'n8n-nodes-vendor.vendorChatModel';
 const EMBEDDINGS_NODE = 'n8n-nodes-vendor.vendorEmbeddings';
 const MISSING_NODE = 'n8n-nodes-vendor.removedNode';
@@ -295,6 +303,9 @@ describe('buildChatModelNodeModel', () => {
 			credentials: { vendorApi: { id: 'cred-1', name: 'Vendor' } },
 		});
 		expect(assertAllowedUrl).toHaveBeenCalledWith('https://api.vendor.example/v1');
+		expect(createOpenAiConfigModel.mock.lastCall?.[2]).toMatchObject({
+			modelUsageCredential: { id: 'cred-1' },
+		});
 	});
 
 	it('sets the model in a resource locator in the ID mode', async () => {

@@ -304,6 +304,12 @@ export const GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+export const TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT = createExperiment(
+	'167_trigger_picker_schedule_first',
+);
+// EOF Experiment cleanup
+
 /**
  * With the flag on, the editor loads node types only through the local SQLite data worker
  * (`@/app/workers`). For local development only. Turn it on with one of these, then reload:
@@ -372,6 +378,9 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	FRONTEND_DATA_WORKER_EXPERIMENT.name,
 ];
