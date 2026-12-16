@@ -181,7 +181,9 @@ export class StepSettledHandler {
 		// failure. Also when another failure ended the execution first, so a
 		// second failed branch shows its error. The push
 		// relay drops a second outcome for one step, so a settled event that is
-		// delivered again is harmless.
+		// delivered again is harmless. Lifecycle events are a freshness signal:
+		// when the winner's execution:failed has already closed the push session,
+		// the relay drops this event, and the read path still shows the failure.
 		this.lifecycleEventPublisherFactory.create(execution).publish({
 			type: 'step:failed',
 			...stepEventFields(step, node),

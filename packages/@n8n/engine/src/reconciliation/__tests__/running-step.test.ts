@@ -270,7 +270,14 @@ describe('RunningStepRepair', () => {
 	});
 
 	it('announces nothing when the write changed no row', async () => {
-		const stepStore = makeStepStore();
+		// A spawned step, because only its failure is announced here.
+		const stepStore = makeStepStore({
+			...step,
+			kind: 'spawned',
+			declaringStepId: 'step-0',
+			round: 0,
+			position: 0,
+		});
 		stepStore.failStaleRunningStep.mockResolvedValue(false);
 		const { repair, orchestrationQueue, publisher } = makeRepair(stepStore);
 
