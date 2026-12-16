@@ -77,6 +77,6 @@ export class OAuthServerLocalAuthorizationServer extends LocalAuthorizationServe
 	 * The JWT stays verifiable until `exp`.
 	 */
 	async isAccessTokenActive(token: string): Promise<boolean> {
-		return await this.accessTokens.isActive(token);
+		return await this.accessTokens.isActive(token, {});
 	}
 }

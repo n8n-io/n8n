@@ -206,11 +206,10 @@ export function createEngineRuntime({
 		workQueueFactory.createPublisher<OrchestrationMessage>('orchestration');
 	const stepPublisher = workQueueFactory.createPublisher<StepMessage>('step');
 	const builtStores = createStores(dataSource, staleness);
-	const { executionStore, stepStore, executionViewStore } =
-		instrumentation?.wrapStores(builtStores) ?? builtStores;
+	const stores = instrumentation?.wrapStores(builtStores) ?? builtStores;
+	const { executionStore, stepStore, executionViewStore, stepJournalStore } = stores;
 	// Built once, not per handler: the factory must not run twice.
-	const dependencies =
-		externalDependencies?.({ executionStore, stepStore, executionViewStore }) ?? {};
+	const dependencies = externalDependencies?.(stores) ?? {};
 	const lifecycleEventPublisher: LifecycleEventPublisher = dependencies.lifecycleEventCallback
 		? new BatchingLifecycleEventPublisher(dependencies.lifecycleEventCallback)
 		: noopLifecycleEventPublisher;
@@ -376,6 +375,7 @@ export function createEngineRuntime({
 				new StepReadyHandler(
 					executionStore,
 					stepStore,
+					stepJournalStore,
 					orchestrationPublisher,
 					dependencies,
 					lifecycleEventPublisherFactory,
