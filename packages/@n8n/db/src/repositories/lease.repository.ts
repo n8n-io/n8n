@@ -595,7 +595,7 @@ export class LeaseRepository {
 		// No key column is set, so Postgres takes a no-key lock and does not wait on a holder's FOR KEY SHARE fence.
 		// A held row keeps its first revoke time, so a second change does not push the hand-over deadline back.
 		if (this.isPostgres) {
-			const keyColumns = LEASE_KEY_COLUMNS.map((column) => `"${column}"`);
+			const keyColumns = LEASE_KEY_COLUMNS.map(unaliasedKeyColumn);
 			// COALESCE matches the expression of the unique key index, so the join can use it.
 			const keyJoin = keyColumns
 				.map((column) => `COALESCE(l.${column}, '') = COALESCE(v.${column}, '')`)
@@ -831,14 +831,14 @@ export class LeaseRepository {
 	private postgresKeyExclusion(): string {
 		const fields = LEASE_KEY_COLUMNS.map((column) => `"${column}" text`).join(', ');
 		const matches = LEASE_KEY_COLUMNS.map(
-			(column) => `COALESCE(x."${column}", '') = COALESCE(l.${column}, '')`,
+			(column) => `COALESCE(x."${column}", '') = COALESCE(${aliasedKeyColumn(column)}, '')`,
 		).join(' AND ');
 		return `NOT EXISTS (SELECT 1 FROM json_to_recordset(CAST(:excludedKeys AS json)) AS x(${fields}) WHERE ${matches})`;
 	}
 
 	/** A NOT IN over one expression lets SQLite index the list once, instead of a scan of the list for each row. */
 	private sqliteKeyExclusion(): string {
-		const stored = LEASE_KEY_COLUMNS.map((column) => `l.${column}`).join(', ');
+		const stored = LEASE_KEY_COLUMNS.map(aliasedKeyColumn).join(', ');
 		const excluded = LEASE_KEY_COLUMNS.map((column) => `json_extract(x.value, '$.${column}')`).join(
 			', ',
 		);
