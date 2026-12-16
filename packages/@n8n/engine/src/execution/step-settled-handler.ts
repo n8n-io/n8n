@@ -104,7 +104,15 @@ export class StepSettledHandler {
 		const { retryPolicy } = node;
 		const live = isLiveExecutionStatus(execution.status);
 
-		if (retryPolicy && shouldRetry(retryPolicy, step) && live) {
+		if (
+			retryPolicy &&
+			shouldRetry(retryPolicy, step) &&
+			live &&
+			// TODO(CET-1494): retry a step that declared actions. A retry runs the
+			// node from the start, but the rounds of the failed run stay on the step,
+			// so engine v2 does not support it yet.
+			!(await this.stepStore.hasRounds(step.id))
+		) {
 			const scheduled = await this.stepStore.scheduleRetry(step.id, step.attempt, {
 				resumeAt: nextRunAt(retryPolicy),
 				retry: true,
@@ -199,18 +207,22 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
+		// Here, and not in the step worker, so a run that is retried announces no
+		// failure. Also when another failure ended the execution first, so a
+		// second failed branch shows its error. The push
+		// relay drops a second outcome for one step, so a settled event that is
+		// delivered again is harmless. Lifecycle events are a freshness signal:
+		// when the winner's execution:failed has already closed the push session,
+		// the relay drops this event, and the read path still shows the failure.
+		this.lifecycleEventPublisherFactory.create(execution).publish({
+			type: 'step:failed',
+			...stepEventFields(step, node),
+			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
+		});
 		// Only the worker whose write won announces the outcome.
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
 		if (finished) {
-			// Here, and not in the step worker, so a run that is retried announces no
-			// failure. Only behind the compare-and-set, so a settled event that is
-			// delivered again announces nothing twice.
-			this.lifecycleEventPublisherFactory.create(execution).publish({
-				type: 'step:failed',
-				...stepEventFields(step, node),
-				error: step.error ?? { name: 'Error', message: `Step ${step.id} failed` },
-			});
 			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: 'execution:failed',
 				executionId: execution.id,

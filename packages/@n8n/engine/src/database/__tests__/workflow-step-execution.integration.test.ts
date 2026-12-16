@@ -2285,6 +2285,22 @@ describe('workflow_step_execution table (integration)', () => {
 			expect((await store.loadStep(id)).outputs).toBeNull();
 		});
 
+		it('lets no late sub-execution outcome end the retry wait', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await store.scheduleRetry(id, 1, wait);
+
+			const resumed = await store.resumeStep(id, {
+				kind: 'subExecution',
+				executionId: 'orphaned-child',
+				status: 'completed',
+				result: [],
+			});
+
+			expect(resumed).toBe(false);
+			expect((await store.loadStep(id)).status).toBe('waiting');
+		});
+
 		it('clears the error when the next run completes', async () => {
 			const executionId = await createExecution();
 			const { store, id } = await failedStep(executionId);
