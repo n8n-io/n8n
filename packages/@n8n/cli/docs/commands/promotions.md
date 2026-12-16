@@ -37,8 +37,8 @@ Requires the Promotions feature to be licensed. The API key scopes are:
   apply: instance owners and admins in every project, project admins and
   editors in their projects, and custom project roles with this scope. Apply
   also needs the folder and workflow scopes in the project for each folder and
-  workflow that it creates or changes. Only instance owners and admins can apply the whole instance or
-  create missing projects
+  workflow that it creates or changes. Only instance owners and admins can
+  apply the whole instance or create missing projects
 - `promotions:readReviews`: list and get promotion reviews. Every member can
   add it to a key. The key reads the reviews that the Inbox of its owner shows:
   instance owners and admins see every review, other users see the reviews of
