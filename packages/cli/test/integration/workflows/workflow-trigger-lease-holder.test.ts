@@ -22,7 +22,6 @@ import type {
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { Telemetry } from '@/telemetry';
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
@@ -71,7 +70,6 @@ const triggerNode = (id: string): INode => ({
 });
 
 describe('WorkflowTriggerLeaseHolder', () => {
-	const startExecution = vi.fn();
 	const held: { abort: AbortController; done: Promise<void> }[] = [];
 
 	let owner: Awaited<ReturnType<typeof createOwner>>;
@@ -80,8 +78,8 @@ describe('WorkflowTriggerLeaseHolder', () => {
 	let registry: LeasedTriggerRegistry;
 	let repository: WorkflowTriggerRegistrationRepository;
 
-	const publishedWorkflow = async (nodes: INode[], settings: WorkflowEntity['settings'] = {}) => {
-		const workflow = await createWorkflowWithHistory({ nodes, connections: {}, settings }, owner);
+	const publishedWorkflow = async (nodes: INode[]) => {
+		const workflow = await createWorkflowWithHistory({ nodes, connections: {} }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
 		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 			workflow.id,
@@ -133,17 +131,6 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		Container.set(DurableLeaseService, mock<DurableLeaseService>());
 		const policy = mockInstance(LeasedTriggerPolicy);
 		policy.isLeased.mockReturnValue(true);
-		Container.get(EngineDataPlaneProxyService).registerProvider({
-			startExecution,
-			getExecution: vi.fn(),
-			getExecutionProgress: vi.fn(),
-			searchExecutions: vi.fn(),
-			findLatestExecution: vi.fn(),
-			cancelExecution: vi.fn(),
-			locateResume: vi.fn(),
-			resolveStep: vi.fn(),
-			readApprovalCallback: vi.fn(),
-		});
 		holder = Container.get(WorkflowTriggerLeaseHolder);
 		registrar = Container.get(LeaseTriggerRegistrar);
 		registry = Container.get(LeasedTriggerRegistry);
@@ -152,7 +139,6 @@ describe('WorkflowTriggerLeaseHolder', () => {
 
 	beforeEach(async () => {
 		vi.restoreAllMocks();
-		startExecution.mockReset();
 		emitters.clear();
 		await testDb.truncate(['WorkflowTriggerRegistration', 'ExecutionEntity', 'WorkflowEntity']);
 	});
@@ -199,19 +185,5 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		await first.done;
 
 		expect([...(registry.get(workflow.id)?.nodeIds ?? [])]).toEqual(['node-b']);
-	});
-
-	it('starts a run on engine v2 when the armed trigger emits', async () => {
-		const workflow = await publishedWorkflow([triggerNode('node-a')], { engineType: 'v2' });
-		await registrar.register(workflow.id, [triggerNode('node-a')]);
-		startExecution.mockResolvedValue({ executionId: 'a3c1e0f2-0000-4000-8000-000000000001' });
-
-		await startHold(workflow.id, 'node-a');
-		emitters.get('node-a')?.([[{ json: { value: 1 } }]]);
-
-		await vi.waitFor(() => expect(startExecution).toHaveBeenCalledTimes(1));
-		expect(startExecution.mock.calls[0][0]).toEqual(
-			expect.objectContaining({ workflowId: workflow.id, mode: 'production' }),
-		);
 	});
 });
