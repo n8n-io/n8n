@@ -2,7 +2,6 @@ import {
 	AI_PREFERENCE_CONTENT_MAX_LENGTH,
 	AI_PREFERENCE_MAX_PER_SCOPE,
 	type AiPreferenceSource,
-	type CreateAiPreferencePublicDto,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import {
