@@ -27,12 +27,14 @@ import {
 	isRemoteAheadError,
 } from '../sourceControl.utils';
 import type { SourceControlTreeRow } from '../sourceControl.types';
-import type { SourceControlledFile, SourceControlledFileStatus } from '@n8n/api-types';
 import {
+	isSourceControlledFileStatus,
 	ROLE,
 	SOURCE_CONTROL_FILE_LOCATION,
 	SOURCE_CONTROL_FILE_STATUS,
 	SOURCE_CONTROL_FILE_TYPE,
+	type SourceControlledFile,
+	type SourceControlledFileStatus,
 } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import type { EventBus } from '@n8n/utils/event-bus';
@@ -50,6 +52,7 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -63,10 +66,11 @@ import {
 	N8nLink,
 	N8nNotice,
 	N8nPopover,
+	N8nSelect2,
 	N8nText,
 	N8nTooltip,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{
@@ -322,6 +326,14 @@ const statusFilterOptions: Array<{ label: string; value: SourceControlledFileSta
 		value: SOURCE_CONTROL_FILE_STATUS.deleted,
 	},
 ] as const;
+
+function onStatusFilterChange(value: SelectValue | undefined) {
+	filters.value.status = isSourceControlledFileStatus(value) ? value : undefined;
+}
+
+function onFolderFilterChange(value: string | string[] | undefined) {
+	filters.value.folder = typeof value === 'string' ? value : '';
+}
 
 const search = ref('');
 const debouncedSearch = refDebounced(search, 250);
@@ -989,18 +1001,14 @@ onMounted(async () => {
 								color="text-base"
 								class="mb-3xs"
 							/>
-							<N8nSelect
-								v-model="filters.status"
-								data-test-id="source-control-status-filter"
+							<N8nSelect2
+								:model-value="filters.status"
+								:items="statusFilterOptions"
+								size="large"
 								clearable
-							>
-								<N8nOption
-									v-for="option in statusFilterOptions"
-									:key="option.label"
-									data-test-id="source-control-status-filter-option"
-									v-bind="option"
-								/>
-							</N8nSelect>
+								data-test-id="source-control-status-filter"
+								@update:model-value="onStatusFilterChange"
+							/>
 							<N8nInputLabel
 								:label="i18n.baseText('forms.resourceFiltersDropdown.owner')"
 								:bold="false"
@@ -1025,20 +1033,15 @@ onMounted(async () => {
 								color="text-base"
 								class="mb-3xs mt-3xs"
 							/>
-							<N8nSelect
-								v-model="filters.folder"
-								data-test-id="source-control-folder-filter"
+							<N8nCombobox2
+								:model-value="filters.folder || undefined"
+								:items="folderFilterOptions"
+								size="large"
 								clearable
-								filterable
 								:placeholder="i18n.baseText('generic.folder')"
-							>
-								<N8nOption
-									v-for="option in folderFilterOptions"
-									:key="option.value"
-									:label="option.label"
-									:value="option.value"
-								/>
-							</N8nSelect>
+								data-test-id="source-control-folder-filter"
+								@update:model-value="onFolderFilterChange"
+							/>
 							<div v-if="filterCount" class="mt-s">
 								<N8nLink @click="resetFilters">
 									{{ i18n.baseText('forms.resourceFiltersDropdown.reset') }}
