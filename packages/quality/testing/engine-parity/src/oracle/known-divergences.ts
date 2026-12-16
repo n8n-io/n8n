@@ -1,10 +1,11 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { checkEngineV2Eligibility } from '@n8n/workflow-engine-check';
-import { getChildNodes } from 'n8n-workflow';
+import { getChildNodes, getParentNodes, mapConnectionsByDestination } from 'n8n-workflow';
 
 import type { IrNode, ParityCase } from '../grammar/ir';
 import type { RawOutcome } from '../runners/runner';
 import type { Diff } from './compare';
+import type { Outcome } from './normalize';
 
 type Runs = { v1?: RawOutcome; v2?: RawOutcome };
 
@@ -107,14 +108,42 @@ function matchesChildTerminals(diff: Diff, parityCase: ParityCase, diffs: Diff[]
 	return matches('v1') && matches('v2');
 }
 
+/** A Set node can write a different value when v2 combines several v1 batches. */
+export function batchFields({ ir, workflow }: ParityCase, node: string, v1: Outcome, v2: Outcome) {
+	const fields = new Set<string>();
+	const batchRead = /\$(input\.|runIndex|itemIndex)/;
+	const parents = getParentNodes(mapConnectionsByDestination(workflow.connections), node);
+	for (const key of [...parents, node]) {
+		if (!(v1.nodes[key]?.length > 1 && v2.nodes[key]?.length === 1)) continue;
+		const entry = ir.nodes.find((candidate) => candidate.key === key);
+		if (entry?.catalogId === 'set.raw' && typeof entry.params.jsonOutput === 'string') {
+			// The generator writes each expression as a separate JSON template field.
+			for (const [, name, value] of entry.params.jsonOutput.matchAll(
+				/"([^"]+)": \{\{ ([^{}]+) \}\}/g,
+			)) {
+				if (batchRead.test(value)) fields.add(name);
+			}
+		}
+		if (entry?.catalogId !== 'set.manual') continue;
+		const { assignments } = entry.params;
+		if (!isRecord(assignments) || !Array.isArray(assignments.assignments)) continue;
+		for (const field of assignments.assignments) {
+			if (!isRecord(field) || typeof field.name !== 'string') continue;
+			if (typeof field.value === 'string' && batchRead.test(field.value)) {
+				fields.add(field.name);
+			}
+		}
+	}
+	return fields;
+}
+
 export const knownDivergences: KnownDivergence[] = [
 	{
 		id: 'INPUT_SLOT_CONVERGENCE',
 		linear: 'CET-1261',
 		description: 'Engine v2 combines connections to one input. Engine v1 runs each separately.',
 		matches(diff, { workflow }, diffs) {
-			const { node, kind } = diff;
-			if (!node || (kind !== 'runCount' && kind !== 'items')) return false;
+			if (!['runCount', 'items', 'terminal'].includes(diff.kind)) return false;
 			const combined = (key: string) =>
 				diffs.find(
 					(entry) =>
@@ -124,16 +153,22 @@ export const knownDivergences: KnownDivergence[] = [
 						entry.v1 > 1 &&
 						entry.v2 === 1,
 				);
-			const count = combined(node);
-			// Do not excuse changed or missing items just because the run count differs.
-			if (!count || (kind === 'items' && !count.sameItemsAcrossRuns)) return false;
-			return checkEngineV2Eligibility(workflow).reasons.some(
-				({ code, nodeName }) =>
-					code === 'INPUT_SLOT_CONVERGENCE' &&
-					nodeName !== undefined &&
-					combined(nodeName) &&
-					(nodeName === node || getChildNodes(workflow.connections, nodeName).includes(node)),
-			);
+			const reasons = checkEngineV2Eligibility(workflow).reasons;
+			const explained = ({ node, kind }: Diff) =>
+				node !== undefined &&
+				(kind === 'runCount' || kind === 'items') &&
+				combined(node)?.sameBatchContents &&
+				reasons.some(
+					({ code, nodeName }) =>
+						code === 'INPUT_SLOT_CONVERGENCE' &&
+						nodeName !== undefined &&
+						combined(nodeName) &&
+						(nodeName === node || getChildNodes(workflow.connections, nodeName).includes(node)),
+				);
+			if (diff.kind !== 'terminal') return Boolean(explained(diff));
+			// L1 repeats the combined terminal items. Keep it if any node has an unexplained difference.
+			const changes = diffs.filter((entry) => entry.level === 'L2');
+			return changes.length > 0 && changes.every(explained);
 		},
 	},
 	{

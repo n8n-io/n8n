@@ -1,6 +1,7 @@
 import { getEntry } from '../grammar/catalog';
 import type { ParityCase } from '../grammar/ir';
 import type { ParityRules, Severity } from '../grammar/rules';
+import { batchFields } from './known-divergences';
 import { canonical } from './normalize';
 import type { Item, NodeRun, Outcome } from './normalize';
 
@@ -20,8 +21,8 @@ export interface Diff {
 	node?: string;
 	run?: number;
 	output?: number;
-	/** A run count difference can split the same items into different batches. */
-	sameItemsAcrossRuns?: boolean;
+	/** The same items, except for fields that depend on the batch. */
+	sameBatchContents?: boolean;
 	severity: Severity;
 	message: string;
 	v1?: unknown;
@@ -293,14 +294,20 @@ function compareStrict(
 		if (runs1.length !== runs2.length) {
 			sameRuns = false;
 			const outputs = Math.max(...runs1.concat(runs2).map((run) => run.outputs.length));
-			const sameItemsAcrossRuns = Array.from({ length: outputs }).every((_, index) => {
-				const items = (runs: NodeRun[]) => runs.flatMap((run) => run.outputs[index] ?? []);
+			const fields = batchFields(parityCase, node, v1, v2);
+			const sameBatchContents = Array.from({ length: outputs }).every((_, index) => {
+				const items = (runs: NodeRun[]) =>
+					runs
+						.flatMap((run) => run.outputs[index] ?? [])
+						.map((item) =>
+							Object.fromEntries(Object.entries(item).filter(([key]) => !fields.has(key))),
+						);
 				return multisetDiff(items(runs1), items(runs2)).equal;
 			});
 			diffs.push({
 				level: 'L2',
 				kind: 'runCount',
-				sameItemsAcrossRuns,
+				sameBatchContents,
 				node,
 				severity: 'fail',
 				message: `"${node}" ran ${runs1.length} times on v1 and ${runs2.length} times on v2`,
