@@ -38,8 +38,9 @@ export type NewSpawnedStep = { nodeId: string } & (
 );
 
 /**
- * The spawned steps of one round to persist, one for each action. Each step
- * runs the target node of its action, at the iteration of the declaring step.
+ * The spawned steps of one round to persist, one for each action, at the
+ * iteration of the declaring step. Each step runs the target node of its
+ * action, or is `completed` with the seeded outputs of that node.
  */
 export interface NewSpawnedSteps {
 	executionId: string;
