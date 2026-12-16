@@ -1,0 +1,24 @@
+operationId: getAssistantSettings
+tags:
+  - SettingsAssistant
+summary: Get Assistant settings
+description: |-
+  Return the Assistant settings for this instance. The envManaged object identifies settings that environment variables control. Credential IDs refer to instance credentials. The response does not include credential data.
+
+  Requires the `instanceAi:manage` API key scope.
+x-required-scope: instanceAi:manage
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/assistantSettingsPublicDto.generated.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

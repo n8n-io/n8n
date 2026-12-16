@@ -1,0 +1,379 @@
+type: object
+properties:
+  enabled:
+    type: boolean
+  mcpAccessEnabled:
+    type: boolean
+  sandboxEnabled:
+    type: boolean
+  sandboxEgressEnabled:
+    type: boolean
+  browserUseEnabled:
+    type: boolean
+  cloudBrowserEnabled:
+    type: boolean
+  permissions:
+    type: object
+    properties:
+      createWorkflow:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      updateWorkflow:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      runWorkflow:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      publishWorkflow:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      deleteWorkflow:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      createCredential:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      deleteCredential:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      createFolder:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      deleteFolder:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      moveWorkflowToFolder:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      tagWorkflow:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      createDataTable:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      deleteDataTable:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      mutateDataTableSchema:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      mutateDataTableRows:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      cleanupTestExecutions:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      fetchUrl:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      webSearch:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      restoreWorkflowVersion:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      executeNode:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      mcpRead:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      mcpWrite:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      createPreference:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      createSkill:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      updateSkill:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      deleteSkill:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+      deleteMcpServer:
+        type: string
+        enum:
+          - require_approval
+          - always_allow
+          - blocked
+    required:
+      - createWorkflow
+      - updateWorkflow
+      - runWorkflow
+      - publishWorkflow
+      - deleteWorkflow
+      - createCredential
+      - deleteCredential
+      - createFolder
+      - deleteFolder
+      - moveWorkflowToFolder
+      - tagWorkflow
+      - createDataTable
+      - deleteDataTable
+      - mutateDataTableSchema
+      - mutateDataTableRows
+      - cleanupTestExecutions
+      - fetchUrl
+      - webSearch
+      - restoreWorkflowVersion
+      - executeNode
+      - mcpRead
+      - mcpWrite
+      - createPreference
+      - createSkill
+      - updateSkill
+      - deleteSkill
+      - deleteMcpServer
+  sandboxProvider:
+    type: string
+    enum:
+      - n8n-sandbox
+      - daytona
+  daytonaCredentialId:
+    type: string
+    nullable: true
+  n8nSandboxCredentialId:
+    type: string
+    nullable: true
+  searchCredentialId:
+    type: string
+    nullable: true
+  modelCredentialId:
+    type: string
+    nullable: true
+  modelName:
+    type: string
+    nullable: true
+  modelApiFormat:
+    type: string
+    enum:
+      - auto
+      - responses
+      - chat
+  modelEnvConfigured:
+    type: boolean
+  sandboxEnvConfigured:
+    type: boolean
+  searchEnvConfigured:
+    type: boolean
+  searchDisabled:
+    type: boolean
+  n8nSandboxServiceUrl:
+    type: string
+    nullable: true
+  cloudBrowserSavedLoginsMode:
+    type: string
+    enum:
+      - off
+      - all
+      - only
+      - except
+  cloudBrowserSavedLoginSites:
+    type: array
+    items:
+      type: string
+  envManaged:
+    type: object
+    properties:
+      enabled:
+        type: boolean
+      mcpAccessEnabled:
+        type: boolean
+      sandboxEnabled:
+        type: boolean
+      sandboxEgressEnabled:
+        type: boolean
+      browserUseEnabled:
+        type: boolean
+      cloudBrowserEnabled:
+        type: boolean
+      permissions:
+        type: array
+        items:
+          type: string
+          enum:
+            - createWorkflow
+            - updateWorkflow
+            - runWorkflow
+            - publishWorkflow
+            - deleteWorkflow
+            - createCredential
+            - deleteCredential
+            - createFolder
+            - deleteFolder
+            - moveWorkflowToFolder
+            - tagWorkflow
+            - createDataTable
+            - deleteDataTable
+            - mutateDataTableSchema
+            - mutateDataTableRows
+            - cleanupTestExecutions
+            - fetchUrl
+            - webSearch
+            - restoreWorkflowVersion
+            - executeNode
+            - mcpRead
+            - mcpWrite
+            - createPreference
+            - createSkill
+            - updateSkill
+            - deleteSkill
+            - deleteMcpServer
+      model:
+        type: object
+        properties:
+          provider:
+            type: boolean
+          apiKey:
+            type: boolean
+          baseUrl:
+            type: boolean
+          model:
+            type: boolean
+          apiFormat:
+            type: boolean
+        required:
+          - provider
+          - apiKey
+          - baseUrl
+          - model
+      sandbox:
+        type: object
+        properties:
+          provider:
+            type: boolean
+          serviceUrl:
+            type: boolean
+          apiKey:
+            type: boolean
+        required:
+          - provider
+          - serviceUrl
+          - apiKey
+      search:
+        type: object
+        properties:
+          provider:
+            type: boolean
+          apiKey:
+            type: boolean
+          url:
+            type: boolean
+        required:
+          - provider
+          - apiKey
+          - url
+    required:
+      - enabled
+      - mcpAccessEnabled
+      - sandboxEnabled
+      - sandboxEgressEnabled
+      - browserUseEnabled
+      - cloudBrowserEnabled
+      - permissions
+      - model
+      - sandbox
+      - search
+required:
+  - enabled
+  - mcpAccessEnabled
+  - sandboxEnabled
+  - sandboxEgressEnabled
+  - browserUseEnabled
+  - cloudBrowserEnabled
+  - permissions
+  - sandboxProvider
+  - daytonaCredentialId
+  - n8nSandboxCredentialId
+  - searchCredentialId
+  - modelCredentialId
+  - modelName
+  - modelEnvConfigured
+  - sandboxEnvConfigured
+  - searchEnvConfigured
+  - searchDisabled
+  - n8nSandboxServiceUrl
+  - cloudBrowserSavedLoginsMode
+  - cloudBrowserSavedLoginSites
+  - envManaged
