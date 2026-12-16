@@ -680,7 +680,9 @@ async function cleanUpAssistantVolumeCopy(
 ): Promise<void> {
 	const command = [
 		`rm -f ${INITIALIZATION_MARKER}`,
-		"if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi",
+		...['node_modules', WORKSPACE_SDK_BUNDLE_DIR].map(
+			(link) => `if [ -L '${link}' ]; then rm -f '${link}'; fi`,
+		),
 		`rm -rf '${KNOWLEDGE_BASE_TEMP_DIR}'`,
 	].join(' && ');
 	try {

@@ -1227,7 +1227,7 @@ describe('setupSandboxWorkspace', () => {
 	const isCopyAssistantVolumeCommand = (command: string) =>
 		command.startsWith("test -d '/mnt/assistant/node_modules' && ");
 	const cleanUpAssistantVolumeCopyCommand =
-		"rm -f .sandbox-initialized && if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi && rm -rf '.knowledge-base.tmp'";
+		"rm -f .sandbox-initialized && if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi && if [ -L '.n8n-packages' ]; then rm -f '.n8n-packages'; fi && rm -rf '.knowledge-base.tmp'";
 	const installAndWriteMarkerCommand =
 		'npm install --ignore-scripts --no-audit --no-fund --prefer-online && date -u +%Y-%m-%dT%H:%M:%SZ > .sandbox-initialized';
 	const volumeFallbackWarning =
@@ -1400,7 +1400,6 @@ describe('setupSandboxWorkspace', () => {
 
 		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
 
-<<<<<<< HEAD
 		expect(fixture.runInSandbox.mock.calls.map(([, command]) => command)).toEqual([
 			catalogWriteCommand,
 			installAndWriteMarkerCommand,
@@ -1411,7 +1410,8 @@ describe('setupSandboxWorkspace', () => {
 			'Failed to write the node catalog; skipping the assistant shared volume and falling back to npm install',
 			expect.objectContaining({ mountPath: '/mnt/assistant', step: 'write-workspace-files' }),
 		);
-=======
+	});
+
 	it('reuses a prebaked Daytona workspace without overwriting package.json or running npm install', async () => {
 		const workspaceFilesHash = await expectedWorkspaceFilesHash();
 		const files = new Map<string, string | Buffer>([
@@ -1515,27 +1515,6 @@ describe('setupSandboxWorkspace', () => {
 			'Prebaked Daytona workspace manifest does not match; reinstalling from host bundle',
 			expect.objectContaining({ actual: 'stale0000000' }),
 		);
-	});
-
-	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
-		const workspaceFilesHash = await expectedWorkspaceFilesHash();
-		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
-			exitCode: 1,
-			stdout: '',
-			stderr: 'write fallback failed',
-		}));
-		fixture.writeFiles.mockRejectedValue(new Error('archive upload failed'));
-		fixture.writeFile.mockRejectedValue(new Error('file write failed'));
-
-		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
-			step: 'write-workspace-files',
-		});
-		expect(
-			fixture.runInSandbox.mock.calls.some(([, command]) =>
-				command.includes('.sandbox-initialized'),
-			),
-		).toBe(false);
->>>>>>> 8fdde6ba (build(ai-builder): Package workflow SDK from release checkout for sandboxes (#46731))
 	});
 
 	it('retries packing linked workspace packages after a null pack result', async () => {
