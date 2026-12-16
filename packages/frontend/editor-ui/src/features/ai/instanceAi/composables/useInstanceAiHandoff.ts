@@ -443,9 +443,8 @@ export function resolveWorkflowThreadProjectId(workflow: {
 	return projectIds.find((id) => myProjects.some((project) => project.id === id)) ?? homeProjectId;
 }
 
-/** For a user in the rollout, hand-offs start their threads on the Assistant agent. */
 function isAssistantAgentLaunch(): boolean {
-	return useInstanceAiSettingsStore().newThreadsUseAssistantAgent;
+	return useInstanceAiSettingsStore().isAssistantAgentEnabled;
 }
 
 /**
@@ -903,6 +902,7 @@ export function useInstanceAiHandoff() {
 		id: string;
 		name?: string;
 		snapshot?: IWorkflowDb;
+		saved?: boolean;
 	}): Promise<string | null> {
 		if (handoffInFlight) return null;
 		handoffInFlight = true;
@@ -930,9 +930,11 @@ export function useInstanceAiHandoff() {
 				// the user's first real prompt.
 				stashPendingWorkflowAttachment(threadId, attachment);
 				if (workflow.snapshot && !isAssistantAgentLaunch()) {
-					instanceAiStore
-						.getOrCreateRuntime(threadId, projectId)
-						.setPendingHandoff({ workflowId: workflow.id, workflow: workflow.snapshot });
+					instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
+						workflowId: workflow.id,
+						workflow: workflow.snapshot,
+						workflowSaved: workflow.saved === true,
+					});
 				}
 			}
 			return threadId;

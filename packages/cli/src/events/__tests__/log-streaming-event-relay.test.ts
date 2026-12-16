@@ -1393,6 +1393,7 @@ describe('LogStreamingEventRelay', () => {
 					role: { slug: 'some-role' },
 				},
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				publicApi: false,
 				migrationStrategy: 'transfer_data',
 				targetUserId: '456',
@@ -1418,6 +1419,7 @@ describe('LogStreamingEventRelay', () => {
 				user: null,
 				source: 'scim',
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				publicApi: false,
 				migrationStrategy: 'delete_data',
 				targetUserId: '456',
@@ -1429,6 +1431,98 @@ describe('LogStreamingEventRelay', () => {
 				eventName: 'n8n.audit.user.deleted',
 				payload: { userId: null, source: 'scim', targetUserId: '456' },
 			});
+		});
+
+		it.each([
+			['service-account-disabled', 'n8n.audit.service-account.disabled'],
+			['service-account-enabled', 'n8n.audit.service-account.enabled'],
+			['service-account-deleted', 'n8n.audit.service-account.deleted'],
+		] as const)('should log on `%s` event with the admin and the account', (event, eventName) => {
+			eventService.emit(event, {
+				user: { id: '123', email: 'john@n8n.io', role: { slug: 'global:admin' } },
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
+				loginId: 'login-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName,
+				payload: {
+					userId: '123',
+					_email: 'john@n8n.io',
+					globalRole: 'global:admin',
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					loginId: 'login-1',
+				},
+			});
+		});
+
+		it.each([
+			['service-account-credential-created', 'n8n.audit.service-account.credential.created'],
+			['service-account-credential-revoked', 'n8n.audit.service-account.credential.revoked'],
+		] as const)(
+			'should log on `%s` event with the admin, the account and the credential',
+			(event, eventName) => {
+				eventService.emit(event, {
+					user: { id: '123', email: 'john@n8n.io', role: { slug: 'global:admin' } },
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					credentialId: 'cred-1',
+					credentialName: 'CI pipeline',
+					loginId: 'login-1',
+				});
+
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName,
+					payload: {
+						userId: '123',
+						_email: 'john@n8n.io',
+						globalRole: 'global:admin',
+						serviceAccountId: 'sa-1',
+						serviceAccountName: 'Deploy bot',
+						credentialId: 'cred-1',
+						credentialName: 'CI pipeline',
+						loginId: 'login-1',
+					},
+				});
+			},
+		);
+
+		it('should log on `service-account-updated` event with the changed fields and roles', () => {
+			eventService.emit('service-account-updated', {
+				user: { id: '123', role: { slug: 'global:owner' } },
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Release bot',
+				changedFields: ['name', 'role'],
+				previousRole: 'global:member',
+				role: 'global:integration',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.updated',
+				payload: {
+					userId: '123',
+					globalRole: 'global:owner',
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Release bot',
+					changedFields: ['name', 'role'],
+					previousRole: 'global:member',
+					role: 'global:integration',
+				},
+			});
+		});
+
+		it('should not log `user-deleted` for a service account, which has its own event', () => {
+			eventService.emit('user-deleted', {
+				user: { id: '123', role: { slug: 'global:owner' } },
+				publicApi: false,
+				targetUserOldStatus: 'active',
+				targetUserId: 'sa-1',
+				targetUserKind: 'service',
+			});
+
+			expect(eventBus.sendAuditEvent).not.toHaveBeenCalled();
 		});
 
 		it('should log on `service-account-created` event with the admin and the account', () => {
@@ -1469,6 +1563,7 @@ describe('LogStreamingEventRelay', () => {
 				credentialId: 'credential-1',
 				loginId: 'login-1',
 				resource: 'https://n8n.test/api/v1',
+				surface: 'public-api',
 				scopes: ['workflow:read'],
 				clientIp: '203.0.113.7',
 			};
@@ -2717,6 +2812,50 @@ describe('LogStreamingEventRelay', () => {
 				}),
 			);
 			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user505');
+		});
+
+		it('should name the login on `auth-request-rejected` when the event has the user fields', () => {
+			eventService.emit('auth-request-rejected', {
+				user: {
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				},
+				loginId: 'token-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: expect.objectContaining({ userId: 'user505', loginId: 'token-1' }),
+			});
+		});
+
+		it('should name the login on `auth-request-rejected` when the gate only had the user id', async () => {
+			userRepository.findByIdWithRole.mockResolvedValue(
+				mock<Person>({ id: 'user505', role: { slug: 'global:member' } }),
+			);
+
+			eventService.emit('auth-request-rejected', {
+				user: { id: 'user505' },
+				loginId: 'token-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			});
+
+			await vi.waitFor(() =>
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.auth.request.rejected',
+					payload: expect.objectContaining({ userId: 'user505', loginId: 'token-1' }),
+				}),
+			);
 		});
 
 		it('should log on `auth-request-rejected` event without a user', () => {
@@ -5169,6 +5308,12 @@ describe('LogStreamingEventRelay', () => {
 			instanceEnvironmentId: 'env-1',
 			commitSha: 'a'.repeat(40),
 		} as const;
+		const projectUnlink = {
+			environmentId: 'env-2',
+			environmentName: 'Orders',
+			direction: 'promote',
+			projectId: 'project-1',
+		} as const;
 
 		it('should log provider and environment changes without telemetry-only fields', () => {
 			eventService.emit('promotion-provider-created', {
@@ -5201,6 +5346,10 @@ describe('LogStreamingEventRelay', () => {
 				user: user(),
 				...projectLink,
 			});
+			eventService.emit('promotion-environment-project-unlinked', {
+				user: user(),
+				...projectUnlink,
+			});
 
 			expect(vi.mocked(eventBus.sendAuditEvent).mock.calls.map(([event]) => event)).toEqual([
 				{
@@ -5230,6 +5379,10 @@ describe('LogStreamingEventRelay', () => {
 				{
 					eventName: 'n8n.audit.promotions.environment.project-linked',
 					payload: { ...redactedUser, ...projectLink },
+				},
+				{
+					eventName: 'n8n.audit.promotions.environment.project-unlinked',
+					payload: { ...redactedUser, ...projectUnlink },
 				},
 			]);
 		});
@@ -5346,6 +5499,7 @@ describe('LogStreamingEventRelay', () => {
 						user,
 						publicApi: 'other',
 						targetUserOldStatus: 'active',
+						targetUserKind: 'person',
 						targetUserId: 'user-2',
 					},
 				},
@@ -5499,6 +5653,17 @@ describe('LogStreamingEventRelay', () => {
 				{
 					event: 'promotion-environment-project-linked',
 					auditName: 'n8n.audit.promotions.environment.project-linked',
+					payload: {
+						user,
+						environmentId: 'env-1',
+						environmentName: 'Orders',
+						direction: 'apply',
+						projectId: 'project-1',
+					},
+				},
+				{
+					event: 'promotion-environment-project-unlinked',
+					auditName: 'n8n.audit.promotions.environment.project-unlinked',
 					payload: {
 						user,
 						environmentId: 'env-1',

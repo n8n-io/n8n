@@ -198,36 +198,12 @@ describe('AgentKnowledgeFileModal', () => {
 		expect(screen.getByRole('button', { name: 'Delete file' })).toBeInTheDocument();
 	});
 
-	it.each([
-		{ source: 'agent' as const, description: 'The agent stops finding README.md.' },
-		{
-			source: 'collection' as const,
-			description: 'Every agent that uses this collection stops finding README.md.',
-		},
-	])(
-		'asks the host to delete only after the user confirms ($source file)',
-		async ({ source, description }) => {
-			const { emitted } = renderViewer({ canDelete: true, source });
-			await contentText();
+	it('asks the host to delete, so the host shows the confirmation', async () => {
+		const { emitted } = renderViewer({ canDelete: true });
+		await contentText();
 
-			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
-			const cancelled = await screen.findByRole('dialog', { name: 'Delete README.md?' });
-			expect(cancelled).toHaveAccessibleDescription(`${description} This can’t be undone.`);
-			await userEvent.click(within(cancelled).getByRole('button', { name: 'Cancel' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
 
-			await waitFor(() =>
-				expect(screen.queryByTestId('agent-knowledge-file-delete-confirm')).not.toBeInTheDocument(),
-			);
-			expect(emitted().delete).toBeUndefined();
-
-			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
-			const confirmed = await screen.findByRole('dialog', { name: 'Delete README.md?' });
-			await userEvent.click(within(confirmed).getByRole('button', { name: 'Yes, delete' }));
-
-			await waitFor(() =>
-				expect(screen.queryByTestId('agent-knowledge-file-delete-confirm')).not.toBeInTheDocument(),
-			);
-			expect(emitted().delete).toEqual([[]]);
-		},
-	);
+		expect(emitted().delete).toEqual([[]]);
+	});
 });

@@ -2,13 +2,13 @@ type: object
 properties:
   entityID:
     type: string
-    description: Service provider entity ID (metadata URL).
     readOnly: true
+    description: Service provider entity ID (metadata URL).
     example: https://n8n.example.com/rest/sso/saml/metadata
   returnUrl:
     type: string
-    description: Assertion Consumer Service (ACS) return URL.
     readOnly: true
+    description: Assertion Consumer Service (ACS) return URL.
     example: https://n8n.example.com/rest/sso/saml/acs
   mapping:
     type: object

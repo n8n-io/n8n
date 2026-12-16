@@ -11,7 +11,9 @@ import {
 	onBeforeUnmount,
 	shallowRef,
 	useTemplateRef,
+	inject,
 } from 'vue';
+import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import WorkflowCanvas from '@/features/workflows/canvas/components/WorkflowCanvas.vue';
@@ -149,7 +151,7 @@ import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import CanvasChatButton from '@/features/workflows/canvas/components/elements/buttons/CanvasChatButton.vue';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -157,7 +159,7 @@ import { useEvaluationsWizardSidepanelExperiment } from '@/experiments/evaluatio
 import EvaluationsCanvasInfoCard from '@/features/ai/evaluation.ee/components/EvaluationsCanvasInfoCard/EvaluationsCanvasInfoCard.vue';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
@@ -203,6 +205,7 @@ const LazySetupWorkflowCredentialsButton = defineAsyncComponent(
 );
 
 const $style = useCssModule();
+const canvasEventBus = injectCanvasEventBus();
 const router = useRouter();
 const route = useRoute();
 const { canOpenNDV } = usePostMessageControls();
@@ -419,8 +422,12 @@ const isWriterAnotherTab = computed(() => {
 
 const showFallbackNodes = computed(() => triggerNodes.value.length === 0);
 
+const canvasLayerDepth = inject(CanvasLayerDepthKey, 0);
+/** A canvas is covered when a layer opens above its own layer. */
+const isCanvasCovered = computed(() => uiStore.canvasCoverCount > canvasLayerDepth);
+
 const keyBindingsEnabled = computed(() => {
-	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0;
+	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0 && !isCanvasCovered.value;
 });
 
 const isLogsPanelOpen = computed(() => logsStore.isOpen);
@@ -771,8 +778,8 @@ function onPinNodes(ids: string[], source: PinDataSource) {
 	void toggleNodesPinned(ids, source);
 }
 
-function onContextMenuAction(action: ContextMenuAction, nodeIds: string[]) {
-	canvasRef.value?.executeContextMenuAction(action, nodeIds);
+function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
+	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
 }
 
 function addWorkflowSavedEventBindings() {
@@ -1896,7 +1903,15 @@ const workflowProjectId = computed(
 		projectsStore.personalProject?.id,
 );
 
-useTypeAvailability(workflowProjectId);
+// An unsaved or imported workflow can carry an id the server does not know. The store keys the
+// answer by project, so the workflow is passed only with its own home project.
+const policyWorkflowId = computed(() =>
+	!workflowsStore.isNewWorkflow && workflowDocumentStore?.value?.homeProject?.id
+		? workflowId.value
+		: undefined,
+);
+
+useTypeAvailability(workflowProjectId, policyWorkflowId);
 
 watch(
 	() => {
@@ -2157,7 +2172,7 @@ onBeforeUnmount(() => {
 	<div :class="$style.wrapper">
 		<WorkflowCanvas
 			v-if="!isLoading"
-			:id="workflowDocumentStore?.workflowId"
+			:id="workflowDocumentStore?.documentId"
 			ref="canvas"
 			:fallback-nodes="fallbackNodes"
 			:show-fallback-nodes="showFallbackNodes"
@@ -2369,7 +2384,7 @@ onBeforeUnmount(() => {
 			"
 			:is-canvas-read-only="isCanvasReadOnly"
 			:selected-nodes="canvasSelectedNodes"
-			@context-menu-action="onContextMenuAction"
+			@canvas-menu-action="onCanvasMenuAction"
 		/>
 	</div>
 </template>
