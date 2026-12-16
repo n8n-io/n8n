@@ -186,21 +186,23 @@ export function toPickerModels(modelsByProvider: AgentModelsByProvider): ModelPi
 export function toInstalledPickerModels(
 	groups: readonly InstalledChatModelGroup[],
 ): ModelPickerModel[] {
-	return groups.flatMap((group) => {
-		const provider: ModelPickerProviderId = `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}`;
-		const { name: providerName, icon } = installedProviderDisplay(group);
-		return group.models.map(
-			(model): ModelPickerModel => ({
-				key: `${provider}/${model.id}`,
-				provider,
-				providerName,
-				icon,
-				id: model.id,
-				name: model.name,
-				snapshot: false,
-			}),
-		);
-	});
+	return groups
+		.flatMap((group) => {
+			const provider: ModelPickerProviderId = `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}`;
+			const { name: providerName, icon } = installedProviderDisplay(group);
+			return group.models.map(
+				(model): ModelPickerModel => ({
+					key: `${provider}/${model.id}`,
+					provider,
+					providerName,
+					icon,
+					id: model.id,
+					name: model.name,
+					snapshot: false,
+				}),
+			);
+		})
+		.filter(isAgentModel);
 }
 
 function totalCost(model: ModelPickerModel): number | undefined {

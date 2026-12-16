@@ -113,7 +113,7 @@ describe('modelPicker.utils', () => {
 	});
 
 	describe('toInstalledPickerModels', () => {
-		it('should make one row for each model of an installed node', () => {
+		it('should make one row for each chat model of an installed node', () => {
 			const rows = toInstalledPickerModels([
 				{
 					nodeType: 'CUSTOM.gatewayChatModel',
@@ -121,13 +121,17 @@ describe('modelPicker.utils', () => {
 					credentialTypes: ['gatewayApi'],
 					credentialId: 'gateway-cred',
 					credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
-					models: [{ id: 'Llama 3 70B', name: 'Llama 3 70B' }],
+					models: [
+						{ id: 'Llama 3 70B', name: 'Llama 3 70B' },
+						{ id: 'alibaba/qwen3-vl-embedding-8b', name: 'Qwen3 VL Embedding' },
+						{ id: 'bge-reranker-v2', name: 'BGE Reranker' },
+					],
 					isLoading: false,
 					unavailable: false,
 				},
 			]);
 
-			expect(rows).toEqual([
+			expect(rows, 'an agent cannot run embedding or rerank models').toEqual([
 				{
 					key: 'installed:CUSTOM.gatewayChatModel/Llama 3 70B',
 					provider: 'installed:CUSTOM.gatewayChatModel',
