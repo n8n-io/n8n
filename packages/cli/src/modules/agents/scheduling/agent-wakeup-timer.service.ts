@@ -63,12 +63,10 @@ export const MAX_PENDING_WAKEUPS_PER_THREAD = 10;
 export const MAX_PENDING_WAKEUPS_PER_AGENT = 100;
 export const WAKEUP_REASON_MAX_CHARS = 1000;
 export const WAKEUP_METADATA_MAX_BYTES = 4096;
-
 const WAKEUP_TIMER_GROUP_TYPE = 'agent-wakeup-timer';
 const FALLBACK_BUSY_RETRY_MS = 15_000;
 const WAKE_LOCK_WAIT_MS = 250;
 const WAKE_LOCK_TTL_MS = 30_000;
-
 export { wakeupTargetThreadId };
 
 export interface ScheduleWakeupParams {
@@ -87,9 +85,7 @@ export interface ScheduleWakeupParams {
 export interface ListWakeupsParams extends AgentWakeupTimerListFilter {
 	includeHidden?: boolean;
 }
-
 export type WakeupFireOutcome = 'dispatched' | 'stale' | 'duplicate';
-
 export function toAgentWakeupTimerDto(timer: AgentWakeupTimer): AgentWakeupTimerDto {
 	return {
 		id: timer.id,
@@ -101,12 +97,11 @@ export function toAgentWakeupTimerDto(timer: AgentWakeupTimer): AgentWakeupTimer
 		mode: timer.mode,
 		status: timer.status,
 		metadata: timer.metadata ?? null,
-		firedAt: timer.firedAt ? timer.firedAt.toISOString() : null,
-		cancelledAt: timer.cancelledAt ? timer.cancelledAt.toISOString() : null,
+		firedAt: timer.firedAt?.toISOString() ?? null,
+		cancelledAt: timer.cancelledAt?.toISOString() ?? null,
 		createdAt: timer.createdAt.toISOString(),
 	};
 }
-
 const groupIdForTimer = (timer: Pick<AgentWakeupTimer, 'threadId' | 'agentId'>) =>
 	timer.threadId ? `thread:${timer.threadId}` : `agent:${timer.agentId}`;
 const wakeupTaskGroup = (groupId: string): ScheduledTaskGroup => ({
@@ -116,7 +111,6 @@ const wakeupTaskGroup = (groupId: string): ScheduledTaskGroup => ({
 const isBusyWakeError = (error: unknown) =>
 	error instanceof LockAcquisitionTimeoutError ||
 	(error instanceof OperationalError && error.message.includes('deferring wakeup timer'));
-
 function validateWakeAt(wakeAt: Date): void {
 	const wakeMs = wakeAt.getTime();
 	if (!Number.isFinite(wakeMs)) throw new UserError('Wake time must be a valid timestamp.');
@@ -569,10 +563,15 @@ export class AgentWakeupTimerService {
 
 	private triggerLocalFire(timer: AgentWakeupTimer): void {
 		void this.handleScheduledFire(timer.id).catch((error: unknown) => {
+			if (isBusyWakeError(error)) {
+				this.scheduleLocalTimer(timer, new Date(Date.now() + FALLBACK_BUSY_RETRY_MS));
+				return;
+			}
+			const message = error instanceof Error ? error.message : String(error);
 			this.logger.warn('Fallback wakeup timer fire failed', {
 				timerId: timer.id,
 				threadId: timer.threadId,
-				error: error instanceof Error ? error.message : String(error),
+				error: message,
 			});
 		});
 	}
