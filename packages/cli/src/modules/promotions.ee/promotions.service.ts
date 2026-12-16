@@ -16,6 +16,7 @@ import {
 	type PromotionDirection,
 	type PromotionMissingDependency,
 	type PromotionMissingProjectListPublicDto,
+	type PromotionApplyPackageProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
@@ -38,8 +39,10 @@ import {
 	BadRequestError,
 	ConflictError,
 	ForbiddenError,
+	InternalServerError,
 	LockedError,
 	NotFoundError,
+	ServiceUnavailableError,
 } from '@n8n/errors';
 
 import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
@@ -142,6 +145,21 @@ const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
 
 const PROJECT_LINK_LOCKED_MESSAGE =
 	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE =
+	"n8n removed the project from the default Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.";
+
+const PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE =
+	"n8n pushed the commit that removes the project from the default Promote environment, but couldn't save the link. Link the project again.";
+
+const APPLY_LINK_LOCKED_MESSAGE =
+	"Another promotion operation is running for the default Apply environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const REPOSITORY_HOLDS_NO_PROJECT_MESSAGE =
+	'This repository holds no project yet. Promote the project from the source instance first.';
+
+const REPOSITORY_HOLDS_SEVERAL_PROJECTS_MESSAGE =
+	'This repository holds several projects. A project Apply environment needs a repository with one project.';
 
 type PushedPromotion = {
 	commitSha: string;
@@ -410,46 +428,85 @@ export class PromotionsService {
 	}
 
 	/**
-	 * Removes a team project from the base branch of the instance Promote environment, then runs
-	 * `afterRemoval`. `afterRemoval` runs inside the environment lock when the instance has a
-	 * Promote environment, so an instance Promote cannot write the folder back in between. The
-	 * commit goes to the base branch whatever the review settings say.
+	 * Runs inside the caller's lock of the project environment. Holds the default Promote environment
+	 * lock, when it exists, so an instance Promote cannot write the folder back before the link is
+	 * saved. The commit goes to the base branch whatever the review settings say.
 	 */
-	async removeProjectFromInstancePromoteEnvironment<T>(
+	async moveProjectToProjectEnvironment<T>(
 		project: NamedRef,
 		actor: User,
-		afterRemoval: () => Promise<T>,
+		steps: {
+			checkBeforeMove: (current: PromotionOperationInput) => Promise<void>;
+			saveLink: (instanceSignal?: AbortSignal) => Promise<T>;
+		},
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
 		const input = await this.resolver.resolveInstanceEnvironment('promote');
-		if (!input) return { result: await afterRemoval(), removal: null };
+		if (!input) return { result: await steps.saveLink(), removal: null };
 
 		try {
 			return await this.withEnvironmentLock(
 				input,
 				async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
 				async (current, signal) => {
-					const removal = await this.commitProjectRemoval(current, project, actor, signal);
-					try {
-						// After a lost lease an instance Promote can write the folder back, so do not link.
-						throwIfLockLost(signal);
-						return { result: await afterRemoval(), removal };
-					} catch (error) {
-						if (removal) {
-							this.logger.warn(
-								'Failed to save the project link after the project removal was pushed',
-								{
-									...removal,
-									projectId: project.id,
-									userId: actor.id,
-								},
-							);
-						}
-						throw error;
-					}
+					await steps.checkBeforeMove(current);
+					return await this.pushRemovalAndSaveLink(current, project, actor, signal, steps.saveLink);
 				},
 			);
 		} catch (error) {
 			if (error instanceof LockedError) throw new LockedError(PROJECT_LINK_LOCKED_MESSAGE);
+			throw error;
+		}
+	}
+
+	private async pushRemovalAndSaveLink<T>(
+		current: PromotionOperationInput,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+		saveLink: (instanceSignal: AbortSignal) => Promise<T>,
+	): Promise<{ result: T; removal: ProjectRemoval | null }> {
+		const removal = await this.commitProjectRemoval(current, project, actor, signal);
+		try {
+			// After a lost lease an instance Promote can write the folder back, so do not link.
+			throwIfLockLost(signal);
+			return { result: await saveLink(signal), removal };
+		} catch (error) {
+			if (!removal) throw error;
+			this.logger.error('Failed to save the project link after the project removal was pushed', {
+				...removal,
+				projectId: project.id,
+				userId: actor.id,
+				error,
+			});
+			if (error instanceof PromotionLockLostError) {
+				throw new ServiceUnavailableError(PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE);
+			}
+			throw new InternalServerError(PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE, error);
+		}
+	}
+
+	/** The default Apply lock stops an Apply of the default environment that already started from importing the project. */
+	async requireSingleRepositoryProject<T>(
+		environmentId: string,
+		projectId: string,
+		signal: AbortSignal,
+		saveLink: (instanceSignal?: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		const input = await this.resolver.resolveForEnvironment(environmentId, 'apply');
+		const { project } = await this.findSingleRepositoryProject(async () => {
+			await this.ensureCheckout(input, signal);
+			return input;
+		});
+		if (project.id !== projectId) {
+			throw new BadRequestError(`This repository holds another project: "${project.name}".`);
+		}
+
+		const instance = await this.resolver.resolveInstanceEnvironment('apply');
+		if (!instance) return await saveLink();
+		try {
+			return await this.environmentLock.run(instance.environmentId, saveLink);
+		} catch (error) {
+			if (error instanceof LockedError) throw new LockedError(APPLY_LINK_LOCKED_MESSAGE);
 			throw error;
 		}
 	}
@@ -1540,25 +1597,77 @@ export class PromotionsService {
 	 */
 	async listMissingProjects(environmentId: string): Promise<PromotionMissingProjectListPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
-		// A new project has no environment link, so its project Apply reads the instance environment.
-		const resolved = await resolve();
-		this.assertInstanceScope(resolved, 'Listing missing projects');
-		const input = await this.ensureCheckoutForRead(resolved, resolve);
+		const input = await this.ensureCheckoutForRead(await resolve(), resolve);
 
-		const head = await this.fetchApplyHead(input);
-		// Read projects the way Apply does, so the list matches what the project Apply finds.
-		const branch =
-			head && (await this.readPackageAtCommit(head.operation, head.identity.git.commitSha));
-		if (!head || !branch) return { environmentId, git: null, data: [] };
+		const read = await this.readPackageProjects(await this.fetchApplyHead(input));
+		if (!read) return { environmentId, git: null, data: [] };
 
-		const { projects } = branch.inventory;
-		const existing = await this.projectRepository.findTypesByIds(projects.map(({ id }) => id));
-		const existingIds = new Set(existing.map(({ id }) => id));
-		const data = projects
+		const existingIds = await this.existingProjectIds(read.projects);
+		const data = read.projects
 			.filter(({ id }) => !existingIds.has(id))
 			.map(({ path: _path, ...project }) => project)
 			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-		return { environmentId, git: head.identity.git, data };
+		return { environmentId, git: read.git, data };
+	}
+
+	async listPackageProjects(
+		environmentId: string,
+	): Promise<PromotionApplyPackageProjectListPublicDto> {
+		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
+		const resolved = await resolve();
+		const read = await this.readRepositoryProjects(
+			async () => await this.ensureCheckoutForRead(resolved, resolve),
+		);
+		if (!read) return { environmentId, git: null, data: [] };
+
+		const existingIds = await this.existingProjectIds(read.projects);
+		const data = read.projects
+			.map(({ path: _path, ...project }) => ({ ...project, missing: !existingIds.has(project.id) }))
+			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+		return { environmentId, git: read.git, data };
+	}
+
+	private async findSingleRepositoryProject(prepare: () => Promise<PromotionOperationInput>) {
+		const read = await this.readRepositoryProjects(prepare);
+		if (!read?.projects.length) throw new BadRequestError(REPOSITORY_HOLDS_NO_PROJECT_MESSAGE);
+		if (read.projects.length > 1) {
+			throw new BadRequestError(REPOSITORY_HOLDS_SEVERAL_PROJECTS_MESSAGE);
+		}
+		const [{ path: _path, ...project }] = read.projects;
+		return { git: read.git, project };
+	}
+
+	private async readRepositoryProjects(prepare: () => Promise<PromotionOperationInput>) {
+		let input: PromotionOperationInput;
+		try {
+			input = await prepare();
+		} catch (error) {
+			if (error instanceof PromotionRemoteBranchMissingError) return null;
+			throw error;
+		}
+		let head: ApplyHead | null;
+		try {
+			head = await this.fetchApplyHead(input);
+		} catch (error) {
+			// With a checkout, a branch removed from the remote fails the fetch like any Git error.
+			if (await this.gitService.hasRemoteBranch(await this.gitOperation(input))) {
+				throw error;
+			}
+			return null;
+		}
+		return await this.readPackageProjects(head);
+	}
+
+	private async readPackageProjects(head: ApplyHead | null) {
+		const branch =
+			head && (await this.readPackageAtCommit(head.operation, head.identity.git.commitSha));
+		if (!head || !branch) return null;
+		return { git: head.identity.git, projects: branch.inventory.projects };
+	}
+
+	private async existingProjectIds(projects: Array<{ id: string }>): Promise<Set<string>> {
+		const existing = await this.projectRepository.findTypesByIds(projects.map(({ id }) => id));
+		return new Set(existing.map(({ id }) => id));
 	}
 
 	/**

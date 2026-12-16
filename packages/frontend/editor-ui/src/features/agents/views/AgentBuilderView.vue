@@ -3902,6 +3902,7 @@ useKeybindings({
 					</template>
 					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 						<AgentHeldActionsTray
+							:reply-id="groupId"
 							:actions="extractHeldActions(toolCalls)"
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
@@ -4074,6 +4075,7 @@ useKeybindings({
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray
+									:reply-id="groupId"
 									:actions="extractHeldActions(toolCalls)"
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
@@ -4094,6 +4096,7 @@ useKeybindings({
 			:error="heldActionsState.commitError.value"
 			@confirm="heldActionsState.confirmCommit"
 			@cancel="heldActionsState.cancelConfirmModal"
+			@close-auto-focus="heldActionsState.onConfirmModalCloseAutoFocus"
 		/>
 	</div>
 </template>
@@ -4267,6 +4270,11 @@ useKeybindings({
 }
 
 .aiDockFullWidth {
+	// Restore the default conversation max-width inside the full-width dock
+	// so the empty state and chat do not stretch across wide viewports.
+	--instance-ai-chat-max-width: initial;
+	--instance-ai-input-max-width: initial;
+	--agent-chat-max-width: initial;
 	width: 100%;
 	border-right-color: transparent;
 }

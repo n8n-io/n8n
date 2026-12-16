@@ -334,7 +334,6 @@ function onPublicClick(payload: {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
 	color: var(--text-color--subtle);
 }
@@ -353,7 +352,6 @@ function onPublicClick(payload: {
 }
 
 .toolName {
-	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
 }
 </style>

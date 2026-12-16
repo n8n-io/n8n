@@ -376,7 +376,7 @@ describe('GlobalConfig', () => {
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
 			assistantAgentEnabled: true,
-			model: 'anthropic/claude-opus-5-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
@@ -578,7 +578,6 @@ describe('GlobalConfig', () => {
 			taskTimeoutSeconds: 300,
 			misfireGraceSeconds: 60,
 			durableCursorsEnabled: true,
-			enabledForSystemTasks: true,
 			enabledForAgentTasks: true,
 			ownerReconciliationEnabled: true,
 			ownerReconciliationIntervalSeconds: 900,

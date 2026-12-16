@@ -805,7 +805,7 @@ describe('PromotionPreviewView', () => {
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(billingPreview({ commitSha: null }));
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
-				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
+				git: { branchName: 'main', commitSha: COMMIT_SHA },
 			}),
 		);
 
@@ -944,6 +944,53 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	it('names the destination environment when promoting', async () => {
+		const preview = billingPreview();
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: false },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'release', commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: 'Promoted to Staging.',
+			type: 'success',
+		});
+	});
+
+	it('names the review branch when promoting without a merge request', async () => {
+		const preview = billingPreview();
+		const reviewBranch = 'n8n-promotion/2026-01-01T00-00-00-000Z';
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: true },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: reviewBranch, commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: `Pushed to ${reviewBranch}.`,
+			type: 'success',
+		});
+	});
+
 	// LIGO-1667: selection dialog title and body use the approved copy without naming the branch.
 	it.each([
 		{
@@ -1040,7 +1087,7 @@ describe('PromotionPreviewView', () => {
 		);
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		expect(toast.getByText('Promoted to Production.')).toBeInTheDocument();
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
 		expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
 	});
 
@@ -1057,7 +1104,7 @@ describe('PromotionPreviewView', () => {
 
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		expect(toast.getByText('Promoted to Production.')).toBeInTheDocument();
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
 		expect(toast.container).toHaveTextContent(
 			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
 		);

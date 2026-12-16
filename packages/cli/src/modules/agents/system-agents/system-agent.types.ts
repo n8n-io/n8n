@@ -450,6 +450,8 @@ export interface SystemAgentWorkspaceSource<TLease = unknown> {
  * runtime floor (see `canUseSystemAgent`).
  */
 export interface SystemAgentProvider<TLease = unknown> {
+	/** Only user-facing providers offer chat routes. Both kinds still check execution access. */
+	readonly visibility: 'user' | 'internal';
 	readonly agentId: string;
 	readonly name: string;
 	/**

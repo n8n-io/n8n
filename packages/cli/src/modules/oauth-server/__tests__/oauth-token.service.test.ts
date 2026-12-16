@@ -206,7 +206,12 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('saveTokenPair', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it('should save both tokens in a transaction', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
 			const accessToken = 'jwt-access-token';
 			const refreshToken = 'opaque-refresh-token';
 			const clientId = 'client-123';
@@ -224,7 +229,14 @@ describe('OAuthTokenService', () => {
 			expect(grantTransactionRunner.run).toHaveBeenCalled();
 
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
-				{ token: accessToken, clientId, userId, resource: TEST_RESOURCE_URL },
+				{
+					token: accessToken,
+					clientId,
+					userId,
+					resource: TEST_RESOURCE_URL,
+					// One hour after the fixed clock, in milliseconds.
+					expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
+				},
 				expect.anything(),
 			);
 
@@ -255,6 +267,10 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('validateAndRotateRefreshToken', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it.each([null, mock<User>({ disabled: true })])(
 			'requires an active token owner (%#)',
 			async (user) => {
@@ -272,6 +288,7 @@ describe('OAuthTokenService', () => {
 		);
 
 		it('should rotate refresh token and return new token pair in a transaction', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
 			const refreshToken = 'old-refresh-token';
 			const clientId = 'client-123';
 			const refreshTokenRecord = mock<RefreshToken>({
@@ -307,6 +324,8 @@ describe('OAuthTokenService', () => {
 					clientId,
 					userId: 'user-456',
 					resource: TEST_RESOURCE_URL,
+					// One hour after the fixed clock, in milliseconds.
+					expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
 				},
 				expect.anything(),
 			);
@@ -722,17 +741,21 @@ describe('OAuthTokenService', () => {
 			const token = 'access-token-123';
 			const clientId = 'client-456';
 
-			accessTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeAccessToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(accessTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(accessTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Access token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			accessTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeAccessToken('nonexistent-token', 'client-456');
 
@@ -745,17 +768,21 @@ describe('OAuthTokenService', () => {
 			const token = 'refresh-token-123';
 			const clientId = 'client-456';
 
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			refreshTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeRefreshToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(refreshTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(refreshTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Refresh token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			refreshTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeRefreshToken('nonexistent-token', 'client-456');
 
