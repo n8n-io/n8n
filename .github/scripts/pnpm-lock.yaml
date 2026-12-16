@@ -174,9 +174,6 @@ importers:
       '@cyclonedx/cdxgen':
         specifier: 12.8.9
         version: 12.8.9
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
       conventional-changelog:
         specifier: 7.2.0
         version: 7.2.0(conventional-commits-filter@5.0.0)

@@ -8,6 +8,8 @@ import { AgentMessageQueueService } from '@/modules/agents/agent-message-queue.s
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import { SystemAgentExecutionService } from '@/modules/agents/system-agents/system-agent-execution.service';
 
+import { SystemAgentRegistry } from '@/modules/agents/system-agents/system-agent-registry';
+
 import { createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
 
@@ -26,9 +28,42 @@ let owner: User;
 
 beforeAll(async () => {
 	owner = await createOwner();
+	for (const visibility of ['user', 'internal'] as const) {
+		Container.get(SystemAgentRegistry).register({
+			agentId: visibility === 'user' ? AGENT_ID : 'internal-agent',
+			visibility,
+			name: 'Test system agent',
+			authorizeUser: async () => true,
+			authorize: async () => true,
+			prepareTurn: vi.fn(),
+		});
+	}
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('System agent visibility', () => {
+	it.each(['internal-agent', 'unknown-agent'])(
+		'returns not found for %s before handling chat or owner actions',
+		async (agentId) => {
+			const api = server.authAgentFor(owner);
+			const base = `/agents/system/${agentId}`;
+			const service = Container.get(SystemAgentExecutionService);
+			const remove = vi.spyOn(service, 'deleteThread').mockResolvedValue(undefined);
+			const list = vi
+				.spyOn(service, 'listThreads')
+				.mockResolvedValue({ threads: [], hasMore: false });
+			const responses = await Promise.all([
+				api.get(base + '/threads'),
+				api.delete(base + '/chat/' + randomUUID()),
+				api.post(base + '/chat').send({ message: overLimit }),
+			]);
+			expect(responses.map(({ status }) => status)).toEqual([404, 404, 404]);
+			expect(remove).not.toHaveBeenCalled();
+			expect(list).not.toHaveBeenCalled();
+		},
+	);
+});
 
 describe('System agent chat message limit', () => {
 	describe('POST /agents/system/:agentId/chat', () => {
