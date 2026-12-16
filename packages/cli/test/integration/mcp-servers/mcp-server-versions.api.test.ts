@@ -7,6 +7,7 @@ import {
 	findMcpServerPublishEvents,
 	findMcpServerTools,
 	findMcpServerVersions,
+	moveMcpServerSlugReservation,
 	publishMcpServerVersion,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { PostHogClient } from '@n8n/backend-services';
@@ -197,6 +198,7 @@ describe('Custom MCP server versions', () => {
 		const created = await createServer();
 
 		await publishMcpServerVersion(created.id, created.draftVersionId);
+		await publishMcpServerVersion(created.id, created.draftVersionId);
 
 		expect((await findMcpServerVersions(created.id)).map((v) => v.number)).toEqual([1]);
 	});
@@ -242,5 +244,29 @@ describe('Custom MCP server URL', () => {
 
 		await testServer.restlessAgent.get(resourceMetadataPath('published-tools')).expect(200);
 		await testServer.restlessAgent.get(resourceMetadataPath('draft-tools')).expect(404);
+	});
+
+	it('refuses a slug that another server uses, also when the asking server reserved it', async () => {
+		const asking = await createMcpServer({
+			projectId: project.id,
+			createdById: owner.id,
+			name: 'Asking',
+			slug: 'asking-tools',
+		});
+		await createMcpServer({
+			projectId: project.id,
+			createdById: owner.id,
+			name: 'CRM',
+			slug: 'crm',
+		});
+		await moveMcpServerSlugReservation('crm', asking.id);
+
+		const response = await ownerAgent
+			.patch(`${serversPath()}/${asking.id}`)
+			.send({ slug: 'crm' })
+			.expect(409);
+
+		expect(response.body.message).toBe('Another MCP server uses this URL. Choose another URL.');
+		expect((await serverOrFail(asking.id)).slug).toBe('asking-tools');
 	});
 });

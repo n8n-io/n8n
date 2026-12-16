@@ -405,6 +405,11 @@ export class McpServerRepository {
 		return reservation?.serverId ?? null;
 	}
 
+	/** Gives the reservation of `slug` to another server, without any check. For test fixtures. */
+	async moveReservationFixture(slug: string, serverId: string): Promise<void> {
+		await this.table.manager.update(McpServerReservedSlug, { slug }, { serverId });
+	}
+
 	/** Marks a server as deleted by ID, now or at `deletedAt`. For test fixtures. */
 	async markDeleted(serverId: string, deletedAt = new Date()): Promise<void> {
 		await this.table.manager.update(McpServer, { id: serverId }, { deletedAt });
@@ -443,23 +448,35 @@ export class McpServerRepository {
 		slug: string,
 		forServerId: string | undefined,
 	): Promise<McpServerSlugStatus> {
+		// Check the use before the reservation: no unique index on the slug guards against two
+		// servers that serve the same URL, also when the reservation belongs to the asking server.
+		if (await this.otherActiveServerUsesSlug(manager, slug, forServerId)) return 'taken';
 		const reservation = await manager.findOne(McpServerReservedSlug, {
 			select: ['slug', 'serverId'],
 			where: { slug },
 		});
-		if (!reservation) return 'free';
-		if (reservation.serverId === forServerId) return 'free';
-		const owner = await manager.findOne(McpServer, {
-			select: ['id', 'deletedAt', 'draftVersionId', 'publishedVersionId'],
-			where: { id: reservation.serverId },
-		});
-		if (!owner || owner.deletedAt) return 'reserved';
-		const currentIds = [owner.draftVersionId, owner.publishedVersionId].filter(
-			(id): id is string => id !== null,
-		);
-		if (currentIds.length === 0) return 'reserved';
-		const inUse = await manager.existsBy(McpServerVersion, { id: In(currentIds), slug });
-		return inUse ? 'taken' : 'reserved';
+		if (!reservation || reservation.serverId === forServerId) return 'free';
+		return 'reserved';
+	}
+
+	/** Whether the draft or the published version of another server that is not deleted uses `slug`. */
+	private async otherActiveServerUsesSlug(
+		manager: EntityManager,
+		slug: string,
+		exceptServerId: string | undefined,
+	): Promise<boolean> {
+		const query = manager
+			.createQueryBuilder(McpServer, 'server')
+			.innerJoin(
+				McpServerVersion,
+				'version',
+				'version.id IN (server.draftVersionId, server.publishedVersionId)',
+			)
+			.where('version.slug = :slug AND server.deletedAt IS NULL', { slug });
+		if (exceptServerId !== undefined) {
+			query.andWhere('server.id != :exceptServerId', { exceptServerId });
+		}
+		return await query.getExists();
 	}
 
 	private slugError(status: Exclude<McpServerSlugStatus, 'free'>) {

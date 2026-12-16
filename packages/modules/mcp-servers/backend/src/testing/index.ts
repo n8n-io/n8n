@@ -129,6 +129,11 @@ export async function softDeleteMcpServer(where: { id: string } | { slug: string
 	if (serverId) await servers.markDeleted(serverId);
 }
 
+/** Gives the reservation of `slug` to another server, also when a server uses the slug. */
+export async function moveMcpServerSlugReservation(slug: string, serverId: string): Promise<void> {
+	await Container.get(McpServerRepository).moveReservationFixture(slug, serverId);
+}
+
 /** The versions of a server, oldest first. */
 export async function findMcpServerVersions(serverId: string) {
 	return await Container.get(McpServerVersionRepository).listByServer(serverId);
