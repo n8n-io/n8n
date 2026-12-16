@@ -57,6 +57,7 @@ function toAgentModel(provider: AgentModelProvider, model: ModelInfo): AgentMode
 			functionCalling: model.toolCall,
 			available: true,
 		},
+		details: model,
 	};
 }
 
@@ -177,6 +178,23 @@ export function useModelCatalog() {
 		return verificationStatusByKey.value[`${projectId}|${provider}|${credentialId}`] ?? 'idle';
 	}
 
+	/**
+	 * The models that the provider confirmed for the credential. `undefined` while
+	 * loading, after a failure, for an unverified list, or when the provider could
+	 * not give a list.
+	 */
+	function getVerifiedModels(
+		provider: AgentModelProvider,
+		credentialId: string,
+	): ModelInfo[] | undefined {
+		const projectId = activeProjectId.value;
+		if (!projectId) return undefined;
+		const key = `${projectId}|${provider}|${credentialId}`;
+		// An unavailable list arrives as verified and empty. It says nothing about the model.
+		if (unavailableByKey.value[key] === true) return undefined;
+		return verifiedModelsByKey.value[key] ?? undefined;
+	}
+
 	function getModelsForPicker(
 		credentials: AgentCredentialsByProvider | null,
 	): AgentModelsByProvider {
@@ -246,5 +264,6 @@ export function useModelCatalog() {
 		getModelInfo,
 		getModelsForPicker,
 		getDefaultModelForPicker,
+		getVerifiedModels,
 	};
 }

@@ -27,7 +27,8 @@ export default defineQualityConfig<object, ContainerWorkerFixtures>({
 			name: 'memory-baselines',
 			testDir: './memory/idle',
 			use: {
-				containerConfig: { resourceQuota: { memory: 0.75, cpu: 0.5 }, env: { E2E_TESTS: 'true' } },
+				seedDatabase: true,
+				containerConfig: { resourceQuota: { memory: 0.75, cpu: 0.5 } },
 			},
 		},
 	],

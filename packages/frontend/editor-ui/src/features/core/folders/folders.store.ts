@@ -100,13 +100,17 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 	async function fetchTotalWorkflowsAndFoldersCount(
 		projectId?: string,
 		parentFolderId?: string,
+		onlySharedWithMe = false,
 	): Promise<number> {
 		workflowsCountLoaded.value = false;
+		// The shared page lists no folders, so the count must not include them.
+		// Send `undefined`, not `false`: the backend reads any non-empty value, even "false", as true.
 		const { count } = await workflowsApi.getWorkflowsAndFolders(
 			rootStore.restApiContext,
 			{ projectId, parentFolderId },
 			{ skip: 0, take: 1 },
-			true,
+			onlySharedWithMe ? undefined : true,
+			onlySharedWithMe || undefined,
 		);
 		totalWorkflowCount.value = count;
 		workflowsCountLoaded.value = true;

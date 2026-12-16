@@ -1,4 +1,4 @@
-export { Z, type ZodClass, type ZodArrayClass } from './zod-class';
+export { Z, type DtoParseParams, type ZodClass, type ZodArrayClass } from './zod-class';
 export { isoDateTime } from './schemas/iso-date-time.schema';
 export type * from './datetime';
 export * from './dto';
@@ -529,8 +529,6 @@ export {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
 	NODE_VERSION_PICKER_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
@@ -1229,6 +1227,7 @@ export {
 export type { InstanceAiEventLifecycle } from './schemas/instance-ai-event-lifecycle';
 export * from './inbox';
 export * from './model-priority';
+export * from './model-snapshot';
 
 export {
 	RsaPublicJwkSchema,
@@ -1266,6 +1265,7 @@ export {
 } from './schemas/scim-config.schema';
 export {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
+	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,

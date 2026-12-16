@@ -33,7 +33,7 @@ import {
 	dataTableNameSchema,
 	insertRowReturnType,
 } from '../../schemas/data-table.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const dataTableColumnPublicSchema = z.object({
 	id: z.string().openapi(dataTableColumnFieldDocs.id),
@@ -120,8 +120,8 @@ export class UpdateDataTableColumnPublicDto implements UpdateDataTableColumnPubl
 		Object.assign(this, updateDataTableColumnPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateDataTableColumnPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateDataTableColumnPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -171,8 +171,8 @@ export class InsertDataTableRowsResponsePublicDto {
 		return insertDataTableRowsResponseSchema.parse(data);
 	}
 
-	static safeParse(data: unknown) {
-		return insertDataTableRowsResponseSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return insertDataTableRowsResponseSchema.safeParse(data, params);
 	}
 }
 
@@ -235,8 +235,8 @@ export class UpsertDataTableRowResponsePublicDto {
 		return upsertDataTableRowResponseSchema.parse(data);
 	}
 
-	static safeParse(data: unknown) {
-		return upsertDataTableRowResponseSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return upsertDataTableRowResponseSchema.safeParse(data, params);
 	}
 }
 
@@ -270,8 +270,8 @@ export class UpdateDataTableRowResponsePublicDto {
 		return updateDataTableRowResponseSchema.parse(data);
 	}
 
-	static safeParse(data: unknown) {
-		return updateDataTableRowResponseSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateDataTableRowResponseSchema.safeParse(data, params);
 	}
 }
 
@@ -333,8 +333,8 @@ export class DeleteDataTableRowsResponsePublicDto {
 		return deleteDataTableRowsResponseSchema.parse(data);
 	}
 
-	static safeParse(data: unknown) {
-		return deleteDataTableRowsResponseSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return deleteDataTableRowsResponseSchema.safeParse(data, params);
 	}
 }
 

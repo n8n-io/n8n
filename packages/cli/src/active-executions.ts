@@ -63,6 +63,9 @@ export class ActiveExecutions {
 	/** True once `shutdown()` has started. A parked execution is then removed instead of retained for resume. */
 	private isDraining = false;
 
+	/** Set at a worker's drain deadline. A sub-workflow then must not start. */
+	private refusingNewInProcessExecutions = false;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly executionRepository: ExecutionRepository,
@@ -416,15 +419,29 @@ export class ActiveExecutions {
 
 		if (executionIds.length === 0) return executionIds;
 
-		// The engine's own write for a cancel is fire-and-forget and conditional on the
-		// execution not being canceled, so recording first makes it a no-op, not a race.
-		await this.recordAsCancelled(executionIds, writeDeadlineMs);
-
+		// Stop the engines before the write, so that no node runs while the write waits. A
+		// stopped engine also saves itself as canceled, and each save applies only while the
+		// execution is still running, so whichever save comes first records the cancellation.
 		for (const executionId of executionIds) {
 			this.stopExecution(executionId, new SystemShutdownExecutionCancelledError(executionId));
 		}
 
+		// The engine's own save is fire-and-forget, so wait for this one before shutdown goes on.
+		await this.recordAsCancelled(executionIds, writeDeadlineMs);
+
 		return executionIds;
+	}
+
+	/**
+	 * Refuse every sub-workflow that starts from now on, before its first node runs.
+	 * A draining worker calls this at its deadline, because a parent run can still start sub-workflows.
+	 */
+	refuseNewInProcessExecutions() {
+		this.refusingNewInProcessExecutions = true;
+	}
+
+	isRefusingNewInProcessExecutions() {
+		return this.refusingNewInProcessExecutions;
 	}
 
 	/** Record executions as cancelled, bounded so a stalling database cannot hold up shutdown. */

@@ -7,6 +7,7 @@ import { GlobalConfig } from '@n8n/config';
 import type { Person } from '@n8n/db';
 import { WebhookRepository, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import {
 	JwkSchema,
 	LocalAuthorizationServer,
@@ -36,7 +37,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { createOwner, createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
-import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-token.repository';
+import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { encodeRefreshGrant, OAuth2FlowService } from '../oauth-flow.service';
 import { OAuthServerService } from '../oauth-server.service';
@@ -188,6 +189,10 @@ const bootSystemSource = async () => {
 	await Container.get(SystemTrustedSourceSeeder).seed();
 	await discovery.refresh('n8n-internal');
 };
+
+/** The authentication of a source that can no longer start a redirect login. */
+const withoutClient = (authentication: TrustedSource['config']['authentication']) =>
+	authentication.type === 'oauth2' ? { ...authentication, client: undefined } : authentication;
 
 /** An external issuer, discovered: its JWKS is on file and its status is healthy. */
 const createIdpSource = async (
@@ -712,7 +717,7 @@ describe('complete against a registered source', () => {
 		await store.update(source.id, {
 			config: {
 				...source.config,
-				authentication: { ...source.config.authentication, client: undefined },
+				authentication: withoutClient(source.config.authentication),
 			},
 		});
 
@@ -803,7 +808,7 @@ describe('complete against a registered source', () => {
 			await store.update(source.id, {
 				config: {
 					...source.config,
-					authentication: { ...source.config.authentication, client: undefined },
+					authentication: withoutClient(source.config.authentication),
 				},
 			});
 
@@ -924,7 +929,7 @@ describe('refresh', () => {
 		}
 
 		await expect(
-			Container.get(RefreshTokenRepository).countBy({ clientId: resourceUrl }),
+			Container.get(DataSource).getRepository(RefreshToken).countBy({ clientId: resourceUrl }),
 		).resolves.toBe(1);
 	});
 });

@@ -345,12 +345,8 @@ function getCredentialSetupBullet(setupPanelEnabled?: boolean): string {
 	return "**Credential setup** runs `setup_workflow` through `call_tool` when a workflowId is available — it opens the inline setup card in the n8n Assistant panel and handles credentials, parameters, and triggers in one step. Run `setup_credentials` through `call_tool` only when the user explicitly asks to create a credential outside of any workflow context. Never call both tools for the same workflow. Never describe workflow setup as something the user starts from the canvas or editor. Setup cards are only open while the setup call is pending — once it returns a result, the card is resolved: describe the outcome (e.g. credentials selected and ready), never that a card is open or that the user still needs to authorize. When a node in `nodesStillNeedingSetup` carries `parameterIssues`, the connected credential can't reach the value that was configured (e.g. a model outside what the credential allows) — fix the value, then tell the user plainly which value didn't work and what you set instead. Never silently swap a model or other parameter without saying so. Nodes listed under `skippedByUser` are different: the user chose to skip them, so never re-open the setup card for those — say what stays unconfigured and offer to set it up later.";
 }
 
-/**
- * Builds a system prompt renderer around one `## Communication Style` block.
- * Published system prompt versions differ only by that block, so the prompt
- * body below stays free of profile-specific conditions.
- */
-export function createSystemPromptRenderer(communicationStyleSection: string) {
+/** Bind a style to a prompt version without branching in the shared prompt. */
+function createSystemPromptRenderer(communicationStyleSection: string) {
 	return function getSystemPromptForStyle(options: SystemPromptOptions = {}): string {
 		const {
 			browserUseState,

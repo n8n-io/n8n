@@ -1,4 +1,10 @@
-import { testDb, testModules } from '@n8n/backend-test-utils';
+import {
+	createWorkflow,
+	createWorkflowWithHistory,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
+import { ExecutionRepository, UserRepository, WorkflowPublishHistoryRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -7,6 +13,7 @@ import { ModelUsageEntity } from '../database/entities/model-usage.entity';
 import {
 	ModelUsageRepository,
 	type NewModelUsageRow,
+	versionKey,
 } from '../database/repositories/model-usage.repository';
 
 const row = (overrides: Partial<NewModelUsageRow> = {}): NewModelUsageRow => ({
@@ -145,5 +152,143 @@ describe('ModelUsageRepository', () => {
 		await repository.insertIgnoringDuplicates([], {});
 
 		expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(0);
+	});
+
+	describe('findWorkflowVersions', () => {
+		const createExecution = async (workflowId: string, workflowVersionId: string | null) =>
+			await Container.get(ExecutionRepository).save({
+				finished: true,
+				mode: 'trigger',
+				status: 'success',
+				createdAt: new Date(),
+				startedAt: new Date(),
+				workflowId,
+				workflowVersionId,
+			});
+
+		it('gives the version of each execution, also of a deleted one', async () => {
+			const workflow = await createWorkflow();
+			const kept = await createExecution(workflow.id, 'version-1');
+			const deleted = await createExecution(workflow.id, 'version-2');
+			const withoutVersion = await createExecution(workflow.id, null);
+			await Container.get(ExecutionRepository).softDelete(deleted.id);
+
+			const versions = await repository.findWorkflowVersions(
+				[kept.id, deleted.id, withoutVersion.id, '999999'],
+				{},
+			);
+
+			expect(versions).toEqual(
+				new Map([
+					[kept.id, { workflowId: workflow.id, versionId: 'version-1' }],
+					[deleted.id, { workflowId: workflow.id, versionId: 'version-2' }],
+				]),
+			);
+		});
+
+		it('leaves out an execution ID that is not a number, without failing the query', async () => {
+			const workflow = await createWorkflow();
+			const execution = await createExecution(workflow.id, 'version-1');
+
+			const versions = await repository.findWorkflowVersions([execution.id, 'exec-1'], {});
+
+			expect([...versions.keys()]).toEqual([execution.id]);
+		});
+	});
+
+	describe('findPublishers', () => {
+		const createUser = async () => {
+			const users = Container.get(UserRepository);
+			return await users.save(users.create({ role: { slug: 'global:owner' } }));
+		};
+
+		it('gives the user of the latest activation of each exact version', async () => {
+			const firstPublisher = await createUser();
+			const latestPublisher = await createUser();
+			const published = await createWorkflowWithHistory({}, undefined, {
+				event: 'activated',
+				userId: firstPublisher.id,
+			});
+			await Container.get(WorkflowPublishHistoryRepository).save({
+				workflowId: published.id,
+				versionId: published.versionId,
+				event: 'activated',
+				userId: latestPublisher.id,
+			});
+			const neverPublished = await createWorkflowWithHistory();
+			const publishedVersion = { workflowId: published.id, versionId: published.versionId };
+
+			const publishers = await repository.findPublishers(
+				[publishedVersion, { workflowId: neverPublished.id, versionId: neverPublished.versionId }],
+				{},
+			);
+
+			expect(publishers).toEqual(new Map([[versionKey(publishedVersion), latestPublisher.id]]));
+		});
+
+		it('does nothing for an empty list', async () => {
+			expect(await repository.findPublishers([], {})).toEqual(new Map());
+		});
+	});
+
+	describe('deleteFinishedBefore', () => {
+		const cutoff = new Date('2026-12-01T00:00:00.000Z');
+		const finishedAt = (msFromCutoff: number) => new Date(cutoff.getTime() + msFromCutoff);
+
+		it('deletes the calls that finished before the cutoff and keeps the others', async () => {
+			await repository.insertIgnoringDuplicates(
+				[
+					row({ callId: 'old', finishedAt: finishedAt(-1) }),
+					row({ callId: 'at-cutoff', finishedAt: finishedAt(0) }),
+					row({ callId: 'new', finishedAt: finishedAt(1) }),
+				],
+				{},
+			);
+
+			const deleted = await repository.deleteFinishedBefore(cutoff, 100, {});
+
+			expect(deleted).toBe(1);
+			expect((await storedRows()).map((r) => r.callId)).toEqual(['at-cutoff', 'new']);
+		});
+
+		it('deletes at most the limit, oldest first', async () => {
+			await repository.insertIgnoringDuplicates(
+				[
+					row({ callId: 'c', finishedAt: finishedAt(-1_000) }),
+					row({ callId: 'a', finishedAt: finishedAt(-3_000) }),
+					row({ callId: 'b', finishedAt: finishedAt(-2_000) }),
+				],
+				{},
+			);
+
+			const deleted = await repository.deleteFinishedBefore(cutoff, 2, {});
+
+			expect(deleted).toBe(2);
+			expect((await storedRows()).map((r) => r.callId)).toEqual(['c']);
+		});
+
+		it('clears a backlog larger than the limit over several calls', async () => {
+			await repository.insertIgnoringDuplicates(
+				Array.from({ length: 25 }, (_, i) => row({ finishedAt: finishedAt(-(i + 1)) })),
+				{},
+			);
+
+			const deletedPerCall: number[] = [];
+			let deleted: number;
+			do {
+				deleted = await repository.deleteFinishedBefore(cutoff, 10, {});
+				deletedPerCall.push(deleted);
+			} while (deleted === 10);
+
+			expect(deletedPerCall).toEqual([10, 10, 5]);
+			expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(0);
+		});
+
+		it('returns 0 when no call is past the cutoff', async () => {
+			await repository.insertIgnoringDuplicates([row({ finishedAt: finishedAt(1) })], {});
+
+			expect(await repository.deleteFinishedBefore(cutoff, 10, {})).toBe(0);
+			expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(1);
+		});
 	});
 });

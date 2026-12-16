@@ -168,6 +168,7 @@ describe('WorkflowsView', () => {
 
 		it('with the archived hint when all workflows are archived', async () => {
 			foldersStore.totalWorkflowCount = 3;
+			foldersStore.workflowsCountLoaded = true;
 			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(3);
 
 			const { getByTestId } = renderComponent({ pinia });
@@ -245,6 +246,11 @@ describe('WorkflowsView', () => {
 				false,
 				expect.any(Boolean),
 			);
+			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+				expect.anything(),
+				undefined,
+				false,
+			);
 		});
 
 		it('should send proper API parameters for "Shared with you" page', async () => {
@@ -264,6 +270,12 @@ describe('WorkflowsView', () => {
 				expect.any(Object),
 				false, // No folders
 				true, // onlySharedWithMe = true
+			);
+			// The count must cover only shared workflows, or the archived hint shows by mistake
+			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+				expect.anything(),
+				undefined,
+				true,
 			);
 		});
 	});
@@ -598,6 +610,7 @@ describe('WorkflowsView', () => {
 
 		it('should show archived only hint', async () => {
 			foldersStore.totalWorkflowCount = 1;
+			foldersStore.workflowsCountLoaded = true;
 			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 			const { getByTestId } = renderComponent({ pinia });
 			await waitAllPromises();
