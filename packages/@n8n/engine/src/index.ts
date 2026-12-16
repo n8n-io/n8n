@@ -204,6 +204,7 @@ export type {
 	SeededSteps,
 	TriggerOutputs,
 	ExecutorWaitDeclaration,
+	RetryWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
