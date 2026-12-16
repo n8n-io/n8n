@@ -28,7 +28,7 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { getMcpServerChangeset, publishMcpServer } from '../mcp-servers.api';
@@ -96,6 +96,10 @@ async function load() {
 		);
 		if (!isLatest()) return;
 		showChangeset(next);
+		loading.value = false;
+		// The input is in the DOM only after the load, so the focus at open cannot reach it.
+		await nextTick();
+		if (isLatest()) nameInput.value?.focus();
 	} catch (error) {
 		if (!isLatest()) return;
 		toast.showError(error, i18n.baseText('mcpServers.publish.dialog.loadError'));

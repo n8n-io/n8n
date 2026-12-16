@@ -149,6 +149,19 @@ describe('McpServerPublishDialog', () => {
 		expect(descriptionInput()).toHaveValue('Added: post_to_slack, brand_voice');
 	});
 
+	it('moves the focus to the version name when the changes load', async () => {
+		let resolveChangeset: (value: McpServerChangeset) => void = () => {};
+		api.getMcpServerChangeset.mockReturnValue(
+			new Promise<McpServerChangeset>((resolve) => (resolveChangeset = resolve)),
+		);
+		await render();
+		await waitFor(() => expect(screen.getByTestId('mcp-server-publish-dialog')).toBeVisible());
+		resolveChangeset(changeset());
+
+		await waitForFields('Add post_to_slack and brand_voice');
+		await waitFor(() => expect(nameInput()).toHaveFocus());
+	});
+
 	it('fills in both fields again from the changes after an edit', async () => {
 		await render();
 		await waitForFields('Add post_to_slack and brand_voice');
