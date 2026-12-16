@@ -75,6 +75,7 @@ const emit = defineEmits<{
 	'schedule-test-chat': [];
 	'message-sent': [];
 	'new-session': [];
+	'update:streaming': [streaming: boolean];
 	'first-user-message': [text: string | undefined];
 }>();
 
@@ -170,6 +171,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@first-user-message="onFirstUserMessage"
 				@new-test-run="emit('new-session')"
+				@update:streaming="emit('update:streaming', $event)"
 			>
 				<template v-if="$slots['empty-state'] || canShowTestScenarios" #empty-state>
 					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />

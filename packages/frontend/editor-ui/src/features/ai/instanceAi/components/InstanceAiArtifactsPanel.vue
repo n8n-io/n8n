@@ -12,6 +12,7 @@ import {
 } from '@n8n/design-system';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { injectAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
+import { sessionFileBaseName, sessionFileIcon } from '@/features/agents/utils/sessionFile';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, type Ref } from 'vue';
@@ -182,56 +183,6 @@ function fileCreatedAtLabel(createdAt: string) {
 	return i18n.baseText('instanceAi.artifactsPanel.fileCreatedAt', {
 		interpolate: { date: `${date} ${time}` },
 	});
-}
-
-// TODO(AST-2288): Move the file type icon mapping into a shared utility.
-const fileExtensionIconMap: Record<string, IconName> = {
-	json: 'json',
-	csv: 'table',
-	tsv: 'table',
-	xls: 'table',
-	xlsx: 'table',
-	ods: 'table',
-	zip: 'file-archive',
-	gz: 'file-archive',
-	tgz: 'file-archive',
-	tar: 'file-archive',
-	rar: 'file-archive',
-	'7z': 'file-archive',
-	js: 'file-code',
-	ts: 'file-code',
-	py: 'file-code',
-	html: 'file-code',
-	css: 'file-code',
-	xml: 'file-code',
-	yaml: 'file-code',
-	yml: 'file-code',
-	sh: 'file-code',
-	sql: 'file-code',
-	txt: 'file-text',
-	md: 'markdown',
-	mdx: 'markdown',
-	pdf: 'file-text',
-	doc: 'file-text',
-	docx: 'file-text',
-	rtf: 'file-text',
-};
-
-/** The icon of a file type: from the MIME type group first, then from the extension. */
-function fileIcon(file: { fileName: string; mimeType: string }): IconName {
-	const mimeGroup = file.mimeType.split('/')[0];
-	if (mimeGroup === 'image') return 'image';
-	if (mimeGroup === 'video') return 'video';
-	if (mimeGroup === 'audio') return 'volume-2';
-	const baseName = fileBaseName(file.fileName);
-	const dot = baseName.lastIndexOf('.');
-	const extension = dot > 0 ? baseName.slice(dot + 1).toLowerCase() : '';
-	return fileExtensionIconMap[extension] ?? 'file';
-}
-
-/** A sandbox file name is a path in outputs/. The browser saves the base name. */
-function fileBaseName(fileName: string) {
-	return fileName.slice(fileName.lastIndexOf('/') + 1);
 }
 
 function openArtifactLabel(name: string) {
@@ -497,12 +448,12 @@ async function dismissContext(key: string) {
 					>
 						<a
 							:href="sessionFiles.fileHref(file.fileId)"
-							:download="fileBaseName(file.fileName)"
+							:download="sessionFileBaseName(file.fileName)"
 							:class="$style.artifactRow"
 							data-test-id="session-file-link"
 						>
 							<span :class="$style.artifactIconWrap">
-								<N8nIcon :icon="fileIcon(file)" size="large" :class="$style.artifactIcon" />
+								<N8nIcon :icon="sessionFileIcon(file)" size="large" :class="$style.artifactIcon" />
 							</span>
 							<span :class="$style.artifactName">{{ file.fileName }}</span>
 						</a>
