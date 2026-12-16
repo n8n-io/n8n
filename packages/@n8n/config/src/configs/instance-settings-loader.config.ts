@@ -175,6 +175,16 @@ export class InstanceSettingsLoaderConfig {
 	@Env('N8N_SKILL_SYNC_ENABLED')
 	skillSyncEnabled: boolean = false;
 
+	// --- Knowledge collections ---
+
+	/**
+	 * Whether environment variables control the collections setting. When true,
+	 * `N8N_KNOWLEDGE_COLLECTIONS_ENABLED` turns collections on or off and admins can't change
+	 * the setting in the UI. When false, admins control the setting in the UI.
+	 */
+	@Env('N8N_KNOWLEDGE_COLLECTIONS_MANAGED_BY_ENV')
+	knowledgeCollectionsManagedByEnv: boolean = false;
+
 	/**
 	 * Whether MCP clients can read and save user preferences. n8n reads this value only when
 	 * `N8N_MCP_MANAGED_BY_ENV` is true. When unset, preferences are off on the Enterprise plan

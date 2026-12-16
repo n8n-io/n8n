@@ -508,6 +508,13 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackToggledKnowledgeCollections(params: { state: boolean }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_TOGGLED_KNOWLEDGE_COLLECTIONS, {
+			state: params.state,
+			...common(),
+		});
+	}
+
 	function trackStartedCreatingKnowledgeCollection(source: KnowledgeCollectionTelemetrySource) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION, {
 			source: source.source,
@@ -585,6 +592,7 @@ export function useAgentTelemetry() {
 		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
 		trackViewedKnowledgeCollections,
+		trackToggledKnowledgeCollections,
 		trackStartedCreatingKnowledgeCollection,
 		trackCreatedKnowledgeCollection,
 		trackFailedKnowledgeCollectionUpload,

@@ -1717,6 +1717,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_TOGGLED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User toggled knowledge collections',
+		description:
+			'An admin turned the collections switch on or off in Settings > Context > Collections. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
 		name: 'User started creating knowledge collection',
 		description: 'The user opened the form to create a knowledge collection.',

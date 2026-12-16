@@ -6,6 +6,7 @@ import type {
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
 	KnowledgeCollectionListResponse,
+	KnowledgeCollectionsSettingsDto,
 	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
@@ -33,6 +34,18 @@ export async function fetchProjectCollections(
 		context,
 		'GET',
 		`/projects/${projectId}/knowledge/collections`,
+	);
+}
+
+export async function updateCollectionsSettings(
+	context: IRestApiContext,
+	payload: KnowledgeCollectionsSettingsDto,
+): Promise<KnowledgeCollectionsSettingsDto> {
+	return await makeRestApiRequest<KnowledgeCollectionsSettingsDto>(
+		context,
+		'PUT',
+		'/knowledge/collections/settings',
+		payload,
 	);
 }
 

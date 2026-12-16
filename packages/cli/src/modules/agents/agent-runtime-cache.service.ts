@@ -23,6 +23,7 @@ import {
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
 import { AgentChangePublisher } from './agent-change-publisher.service';
 import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { ModelOverride } from './agent-context.contracts';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
@@ -171,11 +172,13 @@ export class AgentRuntimeCacheService {
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 		private readonly collectionTelemetry: AgentCollectionTelemetryService,
+		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 	) {}
 
 	private computeRuntimeCacheKey(
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
+		collectionsEnabled: boolean,
 	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
@@ -187,6 +190,11 @@ export class AgentRuntimeCacheService {
 		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
 		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
 			parts.push('bg-tasks');
+		}
+		// The knowledge tools are attached at build time, so a runtime that was built
+		// while collections were off must not be used after they are turned on.
+		if (collectionsEnabled) {
+			parts.push('collections');
 		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
@@ -298,7 +306,8 @@ export class AgentRuntimeCacheService {
 			);
 		}
 		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
-		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags);
+		const collectionsEnabled = await this.knowledgeAvailabilityService.isCollectionsEnabled();
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags, collectionsEnabled);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {

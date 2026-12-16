@@ -177,6 +177,10 @@ export class KnowledgeCollectionRepository {
 		return (result.affected ?? 0) > 0;
 	}
 
+	async hasAny(): Promise<boolean> {
+		return await this.table.managerFor({}).exists(KnowledgeCollection);
+	}
+
 	async existsBySlug(slug: string, ctx: OperationContext): Promise<boolean> {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { slug });
 	}

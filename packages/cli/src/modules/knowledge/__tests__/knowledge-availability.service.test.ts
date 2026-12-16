@@ -84,6 +84,12 @@ describe('KnowledgeAvailabilityService', () => {
 			expect(await availability.isCollectionsEnabled()).toBe(false);
 		});
 
+		it('is off with the admin collections switch off', async () => {
+			const availability = makeKnowledgeAvailabilityService({ collectionsSwitch: false });
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
+		});
+
 		it('does not read the Agents switch from the database while the flag and the override are off', async () => {
 			const isAgentsEnabled = vi.fn(async () => true);
 			const availability = makeKnowledgeAvailabilityService({
