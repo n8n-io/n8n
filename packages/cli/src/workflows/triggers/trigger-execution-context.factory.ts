@@ -195,6 +195,8 @@ export class TriggerExecutionContextFactory {
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
 		runWorkflow?: TriggerRunWorkflow,
 	): IGetExecuteTriggerFunctions {
+		const run: TriggerRunWorkflow =
+			runWorkflow ?? (async (...args) => await this.workflowExecutionService.runWorkflow(...args));
 		return (
 			workflow: Workflow,
 			node: INode,
@@ -223,9 +225,6 @@ export class TriggerExecutionContextFactory {
 							this.engineV2ActiveTriggers.assertSupported({ responsePromise, donePromise }, data);
 						}
 
-						const run =
-							runWorkflow ??
-							this.workflowExecutionService.runWorkflow.bind(this.workflowExecutionService);
 						return await run(
 							freshWorkflowData,
 							node,
