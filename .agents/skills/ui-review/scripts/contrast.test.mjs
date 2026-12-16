@@ -59,6 +59,15 @@ test('supports rgb, hsl, and oklch formats', () => {
 	for (const r of results) assert.ok(Math.abs(r.ratio - 21) < 0.05, `${r.foreground}: ${r.ratio}`);
 });
 
+test('hsl() bare saturation and lightness mean percent', () => {
+	const [bare, percent] = checkContrast([
+		['#000', 'hsl(120 50 50)', 'text'],
+		['#000', 'hsl(120 50% 50%)', 'text'],
+	]);
+	assert.equal(bare.ratio, percent.ratio);
+	assert.ok(bare.ratio < 21, String(bare.ratio));
+});
+
 test('foreground alpha is composited over background', () => {
 	const [result] = checkContrast([['rgba(0, 0, 0, 0.5)', '#fff', 'text']]);
 	assert.ok(result.ratio > 3 && result.ratio < 5, String(result.ratio));

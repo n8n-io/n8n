@@ -111,8 +111,10 @@ export function parseColor(input) {
 	}
 	if (name.startsWith('hsl')) {
 		const h = parseFloat(args[0]);
-		const s = clamp01(parseNumber(args[1], 1));
-		const l = clamp01(parseNumber(args[2], 1));
+		/** Bare numbers for saturation and lightness mean percent (CSS Color 4) **/
+		const percent = (t) => (t.trim().endsWith('%') ? parseNumber(t, 1) : parseFloat(t) / 100);
+		const s = clamp01(percent(args[1]));
+		const l = clamp01(percent(args[2]));
 		return { rgb: hslToRgb(h, s, l), alpha: parseAlpha(args[3]) };
 	}
 	const l = parseNumber(args[0], 1);
