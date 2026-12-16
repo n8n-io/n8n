@@ -443,7 +443,7 @@ describe('TriggerEventKeyRepository', () => {
 			expect(await findRow(key)).not.toBeNull();
 		});
 
-		it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+		it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
 			'rejects windowSeconds %s',
 			async (windowSeconds) => {
 				await expect(repository.claim(claimInput('k', { windowSeconds }), {})).rejects.toThrow(

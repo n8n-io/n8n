@@ -27,6 +27,7 @@ export const TRIGGER_EVENT_KEY_PRUNE_GRACE_MS = 10 * Time.minutes.toMilliseconds
 const MAX_KEY_LENGTH = 255;
 const KEY_DIGEST_LENGTH = 64;
 const KEY_PREFIX_LENGTH = MAX_KEY_LENGTH - KEY_DIGEST_LENGTH - 1;
+const MAX_WINDOW_SECONDS = 2 ** 31 - 1;
 /** How long a claim holds the key before an execution owns it; a claim left by a crash expires after this. */
 const CLAIM_TIMEOUT_MS = 2 * Time.minutes.toMilliseconds;
 
@@ -51,8 +52,14 @@ function normaliseTriggerEventKeyClaim(
 	if (input.key.length === 0) {
 		throw new UserError('The trigger event key must not be empty');
 	}
-	if (!Number.isInteger(input.windowSeconds) || input.windowSeconds <= 0) {
-		throw new UserError('The trigger event key window must be a positive whole number of seconds');
+	if (
+		!Number.isInteger(input.windowSeconds) ||
+		input.windowSeconds <= 0 ||
+		input.windowSeconds > MAX_WINDOW_SECONDS
+	) {
+		throw new UserError(
+			`The trigger event key window must be a whole number of seconds from 1 to ${MAX_WINDOW_SECONDS}`,
+		);
 	}
 	const requested: readonly ExecutionStatus[] = input.acceptedStatuses ?? ['success'];
 	const acceptedStatuses = new Set<TerminalExecutionStatus>();
