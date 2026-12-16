@@ -13,6 +13,21 @@ import { RelayEventMap } from '@/events/maps/relay.event-map';
 
 import { getCompactionWindowDeltas } from './workflow-history-compaction.utils';
 
+/** The MCP compaction keeps one MCP version for each slot. */
+const mcpSlotMs = Time.hours.toMilliseconds;
+
+/** The MCP compaction leaves versions younger than this alone. */
+const mcpMinimumAgeMs = Time.hours.toMilliseconds;
+
+type CompactionResult = { seen: number; deleted: number };
+
+type CompactionCounters = {
+	workflowsProcessed: number;
+	totalVersionsSeen: number;
+	totalVersionsDeleted: number;
+	errorCount: number;
+};
+
 /**
  * Responsible for compacting auto saved workflow history entries in the database.
  * The periodic cadence lives on the `workflow-history-compaction-optimize` and
@@ -47,6 +62,7 @@ import { getCompactionWindowDeltas } from './workflow-history-compaction.utils';
 export class WorkflowHistoryCompactionService {
 	private isOptimizingHistories = false;
 	private isTrimmingHistories = false;
+	private isCompactingMcpVersions = false;
 
 	constructor(
 		private readonly config: WorkflowHistoryCompactionConfig,
@@ -131,6 +147,45 @@ export class WorkflowHistoryCompactionService {
 		}
 	}
 
+	/**
+	 * One pass that thins the MCP versions of every age to one for each hour. A pass
+	 * overlapping a running one is skipped, and an aborted `signal` stops the pass.
+	 */
+	async compactMcpVersions(signal: AbortSignal): Promise<void> {
+		if (this.isCompactingMcpVersions) {
+			this.logger.debug('Skipping MCP version compaction as there is already a running iteration');
+			return;
+		}
+		this.isCompactingMcpVersions = true;
+
+		try {
+			const startTime = Date.now();
+			const olderThan = new Date(startTime - mcpMinimumAgeMs);
+			const workflowIds =
+				await this.workflowHistoryRepository.findWorkflowIdsWithMcpVersions(olderThan);
+			const counters = await this.compactWorkflows(
+				workflowIds,
+				async (workflowId) =>
+					await this.workflowHistoryRepository.compactMcpVersions(
+						workflowId,
+						olderThan,
+						mcpSlotMs,
+						signal,
+					),
+				signal,
+				(result) => result.deleted,
+			);
+			const summary = { ...counters, durationMs: Date.now() - startTime, aborted: signal.aborted };
+			if (counters.totalVersionsDeleted > 0) {
+				this.logger.info('Compacted MCP workflow versions', summary);
+			} else {
+				this.logger.debug('Compacted MCP workflow versions', summary);
+			}
+		} finally {
+			this.isCompactingMcpVersions = false;
+		}
+	}
+
 	/** Every trim pass of one day reads the same window, so a repeated pass finds nothing new. */
 	private startOfToday(): Date {
 		return DateTime.now().setZone(this.globalConfig.generic.timezone).startOf('day').toJSDate();
@@ -169,38 +224,63 @@ export class WorkflowHistoryCompactionService {
 			`Found ${workflowIds.length} workflows with versions between ${startIso} and ${endIso}`,
 		);
 
-		let batchSum = 0;
-		let workflowsProcessed = 0;
-		let totalVersionsSeen = 0;
-		let totalVersionsDeleted = 0;
-		let errorCount = 0;
-		for (const [index, workflowId] of workflowIds.entries()) {
-			if (signal.aborted) {
-				this.logger.debug(
-					`Stopping workflow history compaction after ${index} of ${workflowIds.length} workflows, the pass was aborted`,
-				);
-				break;
-			}
-			workflowsProcessed += 1;
-
-			try {
-				const { seen, deleted } = await this.workflowHistoryRepository.pruneHistory(
+		const counters = await this.compactWorkflows(
+			workflowIds,
+			async (workflowId) =>
+				await this.workflowHistoryRepository.pruneHistory(
 					workflowId,
 					startDate,
 					endDate,
 					rules,
 					allSkipRules,
 					metaData,
-				);
-				batchSum += seen;
-				totalVersionsSeen += seen;
-				totalVersionsDeleted += deleted;
+				),
+			signal,
+			(result) => result.seen,
+		);
 
-				this.logger.debug(
-					`Deleted ${deleted} of ${seen} versions of workflow ${workflowId} between ${startIso} and ${endIso}`,
-				);
+		const durationMs = Date.now() - compactionStartTime;
+		const payload = {
+			...counters,
+			durationMs,
+			compactionStartTime: new Date(compactionStartTime),
+			windowStartIso: startIso,
+			windowEndIso: endIso,
+		} satisfies RelayEventMap['history-compacted'];
+		this.logger.debug('Workflow history compaction complete', payload);
+
+		// Runs are frequent and often find no work; only report runs that did something
+		if (workflowIds.length > 0) this.eventService.emit('history-compacted', payload);
+	}
+
+	/** Compacts each workflow in turn, waits after a batch of `batchWeight` or an error, and stops on abort. */
+	private async compactWorkflows(
+		workflowIds: string[],
+		compactWorkflow: (workflowId: string) => Promise<CompactionResult>,
+		signal: AbortSignal,
+		batchWeight: (result: CompactionResult) => number,
+	): Promise<CompactionCounters> {
+		const counters: CompactionCounters = {
+			workflowsProcessed: 0,
+			totalVersionsSeen: 0,
+			totalVersionsDeleted: 0,
+			errorCount: 0,
+		};
+		let batchSum = 0;
+		for (let index = 0; index < workflowIds.length && !signal.aborted; index++) {
+			const workflowId = workflowIds[index];
+			counters.workflowsProcessed += 1;
+
+			try {
+				const result = await compactWorkflow(workflowId);
+				const { seen, deleted } = result;
+				batchSum += batchWeight(result);
+				counters.totalVersionsSeen += seen;
+				counters.totalVersionsDeleted += deleted;
+
+				this.logger.debug(`Deleted ${deleted} of ${seen} versions of workflow ${workflowId}`);
 			} catch (error) {
-				errorCount += 1;
+				counters.errorCount += 1;
 				this.logger.error(`Failed to prune version history of workflow ${workflowId}`, {
 					error: ensureError(error),
 				});
@@ -214,28 +294,18 @@ export class WorkflowHistoryCompactionService {
 					`Encountered more than ${this.config.batchSize} workflow versions, waiting ${this.config.batchDelayMs * Time.milliseconds.toSeconds} second(s) before continuing.`,
 				);
 				this.logger.debug(
-					`Compacted ${index} of ${workflowIds.length} workflows with versions between ${startIso} and ${endIso}`,
+					`Compacted ${counters.workflowsProcessed} of ${workflowIds.length} workflows`,
 				);
 				await this.waitBetweenBatches(signal);
 				batchSum = 0;
 			}
 		}
-
-		const durationMs = Date.now() - compactionStartTime;
-		const payload = {
-			workflowsProcessed,
-			totalVersionsSeen,
-			totalVersionsDeleted,
-			errorCount,
-			durationMs,
-			compactionStartTime: new Date(compactionStartTime),
-			windowStartIso: startIso,
-			windowEndIso: endIso,
-		} satisfies RelayEventMap['history-compacted'];
-		this.logger.debug('Workflow history compaction complete', payload);
-
-		// Runs are frequent and often find no work; only report runs that did something
-		if (workflowIds.length > 0) this.eventService.emit('history-compacted', payload);
+		if (counters.workflowsProcessed < workflowIds.length) {
+			this.logger.debug(
+				`Stopping workflow history compaction after ${counters.workflowsProcessed} of ${workflowIds.length} workflows, the pass was aborted`,
+			);
+		}
+		return counters;
 	}
 
 	/** Waits out the batch delay, returning as soon as the pass is aborted. */
