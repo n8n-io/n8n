@@ -4338,6 +4338,7 @@ describe('TelemetryEventRelay', () => {
 						skipped: 9,
 						requirements: 10,
 					},
+					skills: { created: 12, updated: 13, unchanged: 14, skipped: 15, deleted: 16 },
 				},
 			};
 
@@ -4352,6 +4353,11 @@ describe('TelemetryEventRelay', () => {
 				agents_created: 1,
 				agents_updated: 1,
 				agents_skipped: 1,
+				skills_created: 12,
+				skills_updated: 13,
+				skills_unchanged: 14,
+				skills_skipped: 15,
+				skills_deleted: 16,
 				workflow_id_policy: 'source',
 				credential_matching_mode: 'id-only',
 				credential_missing_mode: 'must-preexist',
