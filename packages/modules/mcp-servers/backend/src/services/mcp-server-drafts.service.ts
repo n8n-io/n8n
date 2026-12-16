@@ -4,7 +4,6 @@ import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import type { McpServerVersion } from '../database/entities/mcp-server-version.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
 import {
 	McpServerRepository,
 	type McpServerRecord,
@@ -45,7 +44,7 @@ export type McpServerDraftSaveResult<T> = {
 /**
  * Every builder change goes through a save: n8n writes a new version with no number, copies the
  * tools of the old draft, applies the change, and moves the draft pointer. Each save also
- * publishes, so the server URL serves every change at once.
+ * points the server URL to the new version, so the URL serves every change at once.
  */
 @Service()
 export class McpServerDraftsService {
@@ -59,7 +58,7 @@ export class McpServerDraftsService {
 		private readonly txRunner: TransactionRunner,
 	) {}
 
-	/** Writes the server and its first version, and publishes that version. */
+	/** Writes the server and its first version, and points the server URL to that version. */
 	async create(row: NewMcpServer): Promise<McpServerRecord> {
 		return await this.txRunner.run({}, async (ctx) => {
 			const server = await this.servers.insert(row, ctx);
@@ -77,7 +76,7 @@ export class McpServerDraftsService {
 			if (!(await this.servers.moveDraft(server.id, null, version.id, ctx))) {
 				throw new McpServerNotFoundError();
 			}
-			await this.publish(server, version, row.createdById, ctx);
+			await this.servers.setPublished(server.id, version, ctx);
 			return await this.read(server.projectId, server.id, ctx);
 		});
 	}
@@ -134,28 +133,15 @@ export class McpServerDraftsService {
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {
 				throw new McpServerDraftChangedError();
 			}
-			await this.publish(row, version, userId, ctx);
+			// No number and no publish event: only the publish action numbers a version, so saves
+			// before it stay out of the timeline and can be pruned.
+			await this.servers.setPublished(serverId, version, ctx);
 			return { server: await this.read(projectId, serverId, ctx), previous, result };
 		});
 		// Only after the commit: a rolled back save leaves the draft where it was.
 		const store = this.savedDrafts.getStore();
 		if (store) store.draftVersionId = saved.server.draftVersionId;
 		return saved;
-	}
-
-	/** Gives the version the next number, points the server URL to it, and writes the event. */
-	private async publish(
-		server: Pick<McpServer, 'id'>,
-		version: McpServerVersion,
-		userId: string | null,
-		ctx: OperationContext,
-	): Promise<void> {
-		await this.versions.assignNextNumber(server.id, version.id, ctx);
-		await this.servers.setPublished(server.id, version, ctx);
-		await this.versions.insertPublishEvent(
-			{ serverId: server.id, versionId: version.id, event: 'published', userId },
-			ctx,
-		);
 	}
 
 	private async read(

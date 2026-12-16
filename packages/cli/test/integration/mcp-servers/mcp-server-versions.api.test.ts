@@ -7,6 +7,7 @@ import {
 	findMcpServerPublishEvents,
 	findMcpServerTools,
 	findMcpServerVersions,
+	moveMcpServerSlugReservation,
 	publishMcpServerVersion,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { PostHogClient } from '@n8n/backend-services';
@@ -75,16 +76,14 @@ beforeEach(async () => {
 });
 
 describe('Custom MCP server versions', () => {
-	it('publishes the first version when a server is created', async () => {
+	it('serves the first version when a server is created, without a number or a publish event', async () => {
 		const created = await createServer();
 
 		const server = await serverOrFail(created.id);
 		expect(server.draftVersionId).toBe(created.draftVersionId);
 		expect(server.publishedVersionId).toBe(created.draftVersionId);
-		expect((await findMcpServerVersions(created.id)).map((v) => v.number)).toEqual([1]);
-		expect(await findMcpServerPublishEvents(created.id)).toEqual([
-			expect.objectContaining({ versionId: created.draftVersionId, event: 'published' }),
-		]);
+		expect((await findMcpServerVersions(created.id)).map((v) => v.number)).toEqual([null]);
+		expect(await findMcpServerPublishEvents(created.id)).toEqual([]);
 	});
 
 	it('writes a new version on each save, moves both pointers, and copies the tools with their keys', async () => {
@@ -106,10 +105,10 @@ describe('Custom MCP server versions', () => {
 		});
 		const versions = await findMcpServerVersions(created.id);
 		expect(versions.map((v) => [v.number, v.name])).toEqual([
-			[1, 'Sales tools'],
-			[2, 'Revenue tools'],
+			[null, 'Sales tools'],
+			[null, 'Revenue tools'],
 		]);
-		expect(await findMcpServerPublishEvents(created.id)).toHaveLength(2);
+		expect(await findMcpServerPublishEvents(created.id)).toEqual([]);
 
 		const [copy] = await findMcpServerTools(created.id);
 		expect(copy).toMatchObject({ versionId: newDraftId, key: tool.key, toolName: 'run_report' });
@@ -132,7 +131,6 @@ describe('Custom MCP server versions', () => {
 		}
 
 		expect(await findMcpServerVersions(created.id)).toHaveLength(2);
-		expect(await findMcpServerPublishEvents(created.id)).toHaveLength(2);
 	});
 
 	it('answers with the stable key as the tool ID, and removes a tool by that key', async () => {
@@ -200,6 +198,7 @@ describe('Custom MCP server versions', () => {
 		const created = await createServer();
 
 		await publishMcpServerVersion(created.id, created.draftVersionId);
+		await publishMcpServerVersion(created.id, created.draftVersionId);
 
 		expect((await findMcpServerVersions(created.id)).map((v) => v.number)).toEqual([1]);
 	});
@@ -245,5 +244,29 @@ describe('Custom MCP server URL', () => {
 
 		await testServer.restlessAgent.get(resourceMetadataPath('published-tools')).expect(200);
 		await testServer.restlessAgent.get(resourceMetadataPath('draft-tools')).expect(404);
+	});
+
+	it('refuses a slug that another server uses, also when the asking server reserved it', async () => {
+		const asking = await createMcpServer({
+			projectId: project.id,
+			createdById: owner.id,
+			name: 'Asking',
+			slug: 'asking-tools',
+		});
+		await createMcpServer({
+			projectId: project.id,
+			createdById: owner.id,
+			name: 'CRM',
+			slug: 'crm',
+		});
+		await moveMcpServerSlugReservation('crm', asking.id);
+
+		const response = await ownerAgent
+			.patch(`${serversPath()}/${asking.id}`)
+			.send({ slug: 'crm' })
+			.expect(409);
+
+		expect(response.body.message).toBe('Another MCP server uses this URL. Choose another URL.');
+		expect((await serverOrFail(asking.id)).slug).toBe('asking-tools');
 	});
 });
