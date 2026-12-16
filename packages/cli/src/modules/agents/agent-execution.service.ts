@@ -1129,13 +1129,7 @@ export class AgentExecutionService {
 			const source = sourceMap.get(t.id) ?? null;
 			const latestExecution = latestExecutionMap.get(t.id);
 			const nextWakeup = nextWakeupMap.get(t.id);
-			const baseStatus = toSessionStatus(latestExecution?.status);
-			const status: AgentSessionStatus | null =
-				baseStatus === 'running' || baseStatus === 'awaiting' || baseStatus === 'error'
-					? baseStatus
-					: nextWakeup
-						? 'awaiting'
-						: baseStatus;
+			const status = toSessionStatus(latestExecution?.status, Boolean(nextWakeup));
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -1832,7 +1826,12 @@ export class AgentExecutionService {
 
 export function toSessionStatus(
 	latestStatus: AgentExecutionStatus | undefined,
+	hasPendingWakeup = false,
 ): AgentSessionStatus | null {
+	if (latestStatus === 'running' || latestStatus === 'error' || latestStatus === 'awaiting') {
+		return latestStatus;
+	}
+	if (hasPendingWakeup) return 'awaiting';
 	if (!latestStatus) return null;
 	if (latestStatus === 'success') return 'succeeded';
 	return latestStatus;
