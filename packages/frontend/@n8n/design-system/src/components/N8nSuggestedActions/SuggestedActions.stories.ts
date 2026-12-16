@@ -1,4 +1,5 @@
-import type { StoryFn } from '@storybook/vue3-vite';
+import type { StoryContext, StoryFn } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ref } from 'vue';
 
 import type { SuggestedActionsProps } from './SuggestedActions.vue';
@@ -26,7 +27,7 @@ export default {
 
 const Template: StoryFn = (args, { argTypes }) => ({
 	setup() {
-		const isOpen = ref(args.open === true);
+		const isOpen = ref(false);
 
 		const onActionClick = (actionId: string) => {
 			console.log('Action clicked:', actionId);
@@ -114,8 +115,21 @@ InitiallyOpen.args = {
 	...Default.args,
 	open: true,
 };
-// The popover teleports to `body`, so the screenshot is of the full viewport.
+/*
+ * Open state for the visual tests. A click opens the popover, so the docs page
+ * does not open it on load. The popover teleports to `body`, so the screenshot
+ * is of the full viewport.
+ */
+const openActions = async ({ canvasElement }: StoryContext) => {
+	const trigger = canvasElement.querySelector('[data-test-id="suggested-action-count"]');
+	if (!trigger)
+		throw new Error('SuggestedActions: no element with data-test-id "suggested-action-count".');
+	await userEvent.click(trigger);
+	await waitFor(async () => await expect(within(document.body).getByRole('dialog')).toBeVisible());
+};
+
 InitiallyOpen.parameters = { visual: { target: 'viewport' } };
+InitiallyOpen.play = openActions;
 
 export const WithoutMoreInfoLinks = Template.bind({});
 WithoutMoreInfoLinks.args = {
@@ -309,3 +323,4 @@ WithNotice.args = {
 	open: true,
 } satisfies SuggestedActionsProps;
 WithNotice.parameters = { visual: { target: 'viewport' } };
+WithNotice.play = openActions;

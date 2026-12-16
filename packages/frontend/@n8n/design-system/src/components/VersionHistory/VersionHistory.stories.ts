@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import N8nButton from '../N8nButton';
@@ -286,6 +287,7 @@ const groupedByMonth = createGroupedByMonth();
 const meta = {
 	title: 'Core/VersionHistory',
 	component: VersionHistory,
+	tags: ['visual'],
 } satisfies Meta<typeof VersionHistory>;
 
 export default meta;
@@ -478,6 +480,18 @@ function presentedHistory(entries: VersionHistoryEntry[] | undefined, initialId?
 }
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{
+					name: 'hover',
+					action: 'hover',
+					selector:
+						'[data-test-id="version-history-item"]:not([data-state="checked"]):not([data-disabled])',
+				},
+			],
+		},
+	},
 	render: (args) => ({
 		components: { VersionHistory },
 		setup() {
@@ -686,6 +700,13 @@ const disabledVersions: VersionHistoryEntry[] = versions.map((entry) => {
 
 export const Disabled: Story = {
 	...Default,
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[data-test-id="version-history-item"]' },
+			],
+		},
+	},
 	args: {
 		items: disabledVersions,
 	},
@@ -1087,6 +1108,21 @@ export const InPopover: Story = {
 	}),
 	args: {
 		items: manyVersions,
+	},
+};
+
+/*
+ * Open state for the visual tests. The popover teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+export const InPopoverOpen: Story = {
+	...InPopover,
+	parameters: { ...InPopover.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button', { name: 'Versions' }));
+		await waitFor(
+			async () => await expect(within(document.body).getByRole('listbox')).toBeVisible(),
+		);
 	},
 };
 
