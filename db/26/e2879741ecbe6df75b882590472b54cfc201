@@ -1,0 +1,22 @@
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  h_23d60aac2fe72e 4239-4249,4300-4302,4412-4450
+packages/cli/src/modules/agents/integrations/agent-chat-bridge.ts
+  h_23d60aac2fe72e 700-709,712
+packages/cli/src/modules/agents/integrations/agent-chat-integration.ts
+  h_23d60aac2fe72e 761-762
+packages/cli/src/modules/agents/integrations/platforms/__tests__/slack/synthetic-integration.test.ts
+  h_23d60aac2fe72e 179-208
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-integration.ts
+  h_23d60aac2fe72e 210-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "db26e2879741ecbe6df75b882590472b54cfc201",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
