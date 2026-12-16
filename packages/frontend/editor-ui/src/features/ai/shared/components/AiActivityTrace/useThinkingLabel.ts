@@ -91,7 +91,7 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 		}
 
 		if (awaitingInput === true) return i18n.baseText('ai.thinking.waitingForInput');
-		if (simple.value) return i18n.baseText('ai.thinking.simple.active');
+		if (simple.value) return activityLabel ?? i18n.baseText('ai.thinking.simple.active');
 
 		return activityLabel ?? idleLabel ?? thinkingWord.value ?? i18n.baseText('ai.thinking.active');
 	});
@@ -103,9 +103,7 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	 */
 	const labelKey = computed(() => {
 		const { active, awaitingInput, activityLabel } = source();
-		return !simple.value && active && awaitingInput !== true && activityLabel
-			? 'activity'
-			: label.value;
+		return active && awaitingInput !== true && activityLabel ? 'activity' : label.value;
 	});
 
 	const meta = computed(() =>
