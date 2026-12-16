@@ -218,7 +218,7 @@ describe('HeldActionCommitService', () => {
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hello' }, vi.fn());
 		await captureHeldWrite(session, 'gmail_send_email', 'tc-2', { to: 'a@b.com' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionsWithClaims();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
