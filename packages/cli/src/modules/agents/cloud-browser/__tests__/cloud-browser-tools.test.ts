@@ -777,6 +777,21 @@ describe('createCloudBrowserTools', () => {
 			expect(sessions.start).not.toHaveBeenCalled();
 		});
 
+		it('does not run a call when the user takes control while its hostname is checked', async () => {
+			sessions.isUserInControl.mockReturnValue(false);
+			const execute = openSessionWith('browser_click', { content: [] });
+			const tool = toolkits.get('thread-1')!.tools[0];
+			const getAffectedResources = tool.getAffectedResources.bind(tool);
+			vi.spyOn(tool, 'getAffectedResources').mockImplementation(async (...args) => {
+				sessions.isUserInControl.mockReturnValue(true);
+				return await getAffectedResources(...args);
+			});
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...waitCard);
+			expect(execute).not.toHaveBeenCalled();
+		});
+
 		it('runs the call as usual when the user does not have control', async () => {
 			sessions.isUserInControl.mockReturnValue(false);
 			const execute = openSessionWith('browser_click', { content: [{ type: 'text', text: 'ok' }] });

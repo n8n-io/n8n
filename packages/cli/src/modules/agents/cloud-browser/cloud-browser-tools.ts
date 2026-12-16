@@ -313,6 +313,9 @@ export async function createCloudBrowserTools({
 					const blocked = await gateHostnames(threadId, ctx, name, resources);
 					if (blocked) return blocked;
 				}
+				// The user can take control while the call waits for the checks above.
+				const waiting = await waitWhileUserInControl(threadId, ctx);
+				if (waiting) return waiting;
 				const result = await tool.execute(parsedArgs, toolkitContext);
 				const windowChange = sessions.readUnreportedWindowChange(threadId);
 				if (!windowChange) return result;
