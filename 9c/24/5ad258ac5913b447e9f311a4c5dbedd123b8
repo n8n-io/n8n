@@ -1,0 +1,19 @@
+.claude/plugins/n8n/commands/changes-review.md
+  s_34b712192996fe::t_a59502c7beb0eb 2,13,17,21-32,81,92-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c245ad258ac5913b447e9f311a4c5dbedd123b8",
+  "prompts": {},
+  "sessions": {
+    "s_34b712192996fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6c205f8c-d453-42f6-937f-f3d7b89183fc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

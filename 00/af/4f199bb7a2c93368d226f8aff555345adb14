@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentVisualization.test.ts
+  h_23d60aac2fe72e 76-79,81-83,85-86
+packages/frontend/editor-ui/src/features/agents/components/AgentVisualization.vue
+  h_23d60aac2fe72e 662-664,666-672,1157-1163,1168-1177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00af4f199bb7a2c93368d226f8aff555345adb14",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 223-240
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/cells.ts
+  h_8a472ace01776f 47-52,54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a083f12f436050fe5578809d81729d40dc0f49d2",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

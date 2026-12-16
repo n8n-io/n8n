@@ -1,0 +1,70 @@
+packages/@n8n/n8n-node-codegen/src/n8n-node.config.ts
+  s_8828d6858526d8::t_20475a3e28047a 20-21
+packages/@n8n/n8n-node-codegen/src/types.ts
+  s_8828d6858526d8::t_20475a3e28047a 67-68,91
+packages/@n8n/n8n-node-codegen/src/overrides.ts
+  s_8828d6858526d8::t_20475a3e28047a 10
+packages/cli/src/public-api/v1/handlers/projects/spec/paths/listFolders.generated.yml
+  ai_agent 14,40
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_8828d6858526d8::t_e125968f0cb4c4 167,170,182,243,255,258,261,270
+  s_8828d6858526d8::t_c92ff950d442e1 1-7,34,195-198,205-214,217-220,224-231,238,271-272,274-276,282
+  s_8828d6858526d8::t_bb4044da8fdb60 281
+  s_8828d6858526d8::t_754e7c19af7dfe 215-216,221-223,252,254,256,273
+packages/cli/src/public-api/v1/handlers/projects/spec/paths/updateFolder.generated.yml
+  ai_agent 14,20
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  ai_agent 56-59
+packages/@n8n/api-types/src/dto/folders/folder-public.openapi.ts
+  s_8828d6858526d8::t_e64952d842ee5a 54
+  s_8828d6858526d8::t_33e143f2b71758 76,82
+packages/@n8n/n8n-node-codegen/README.md
+  s_8828d6858526d8::t_264636503bb670 129-133
+  s_8828d6858526d8::t_7ff55740e76abb 45-46,128
+  s_8828d6858526d8::t_e090d77d3d6516 123-127,134,222
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_8828d6858526d8::t_35b3540b79817d 272
+  s_8828d6858526d8::t_7f824735b3dab3 246,248-271,273-282,287-293
+  s_8828d6858526d8::t_b438127170b8df 5,12-13,15-16,245,247,283-286
+  s_8828d6858526d8::t_d7fb0a99d94854 14
+packages/nodes-base/nodes/N8n/test/v2/node/folder.test.ts
+  s_8828d6858526d8::t_27bbc3910cc7b6 1-39
+packages/@n8n/n8n-node-codegen/src/__tests__/resolve-operations.test.ts
+  s_8828d6858526d8::t_a00df33fa087e6 276-290,294,296-306
+  s_8828d6858526d8::t_d7fb0a99d94854 1,38,55,66,78,88-94,103,116,136,167,210,265,291-293,295,314,330,347,370,378-384,397,408-414,428
+packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
+  s_8828d6858526d8::t_754e7c19af7dfe 5,70,73,81-85,96,173,198
+  s_8828d6858526d8::t_fc49ba2f7c6ada 68-69,71-72,74-80,86,178-184,190
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_8828d6858526d8::t_e64952d842ee5a 33
+packages/@n8n/n8n-node-codegen/src/generate.ts
+  s_8828d6858526d8::t_754e7c19af7dfe 38
+packages/cli/src/public-api/v1/handlers/projects/spec/paths/createFolder.generated.yml
+  ai_agent 15
+packages/cli/src/public-api/v1/handlers/projects/spec/paths/deleteFolder.generated.yml
+  ai_agent 14,20,27
+packages/cli/src/public-api/v1/handlers/projects/spec/paths/getFolder.generated.yml
+  ai_agent 14,20
+packages/nodes-base/nodes/N8n/v2/generated/folder.generated.ts
+  ai_agent 3-530
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_8828d6858526d8::t_3544f8be7c6b7b 149-150,152-159
+  s_8828d6858526d8::t_f9f988b5e358ef 19-21,23-25
+  s_8828d6858526d8::t_60a861eb59a881 22,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ac9130fc27a4a2cec1d5c9f72101bd4a5efee3ed",
+  "prompts": {},
+  "sessions": {
+    "s_8828d6858526d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5330a5ed-bbdf-42bc-b8ab-0c36d1b99b30",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
