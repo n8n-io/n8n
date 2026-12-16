@@ -79,7 +79,7 @@ import type {
 	NodeConnectionType,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 // Service interfaces — dependency inversion so the package stays decoupled from n8n internals.
 // The backend module provides concrete implementations via InstanceAiAdapterService.
@@ -1137,6 +1137,12 @@ export interface UnavailableLocatorValue {
 	currentValue: string;
 }
 
+export interface RestrictedNodeMatch {
+	name: string;
+	displayName: string;
+	reason: string;
+}
+
 export interface InstanceAiNodeService {
 	listAvailable(options?: { query?: string; gatewayCreditsOnly?: boolean }): Promise<NodeSummary[]>;
 	getDescription(
@@ -1144,6 +1150,8 @@ export interface InstanceAiNodeService {
 		version?: number,
 		options?: { includeGatewayMetadata?: boolean },
 	): Promise<NodeDescription>;
+	/** Only for explaining policy restrictions in explicit name searches. */
+	listRestrictedNodes?(): Promise<RestrictedNodeMatch[]>;
 	/** Return all node types with the richer fields needed by NodeSearchEngine. */
 	listSearchable(): Promise<SearchableNodeDescription[]>;
 	/** Return the TypeScript type definition for a node, resolved by the host n8n instance. */
@@ -1162,7 +1170,7 @@ export interface InstanceAiNodeService {
 		builderHint?: string;
 		/** The node type is retired. It still works, but it shouldn't be used anymore at anything new. */
 		deprecated?: boolean;
-		/** Set when the node cannot run on this instance, because the feature it needs is off. */
+		/** Set when a disabled module or a policy makes this node unavailable. */
 		unavailable?: string;
 		aiGateway?: AiGatewayNodeMeta;
 		webhooks?: unknown[];
@@ -2118,6 +2126,11 @@ export interface InstanceAiContext {
 	 * false keeps the save result without it.
 	 */
 	nodeVersionChangesEnabled?: boolean;
+	/**
+	 * True when the chat of the run shows the node version change list under the save step.
+	 * Only then does the save result tell the model not to repeat the list.
+	 */
+	nodeVersionChangesShownInChat?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**

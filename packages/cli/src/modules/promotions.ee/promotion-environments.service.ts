@@ -14,7 +14,13 @@ import type {
 import { isPromotionGitHostType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, loginIdOf } from '@n8n/backend-services';
-import { ProjectRepository, TransactionRunner, type OperationContext, type User } from '@n8n/db';
+import {
+	ProjectRepository,
+	TransactionRunner,
+	type OperationContext,
+	type Project,
+	type User,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -43,13 +49,23 @@ import {
 } from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
+import {
+	PromotionEnvironmentLockService,
+	throwIfLockLost,
+} from './promotion-environment-lock.service';
+import { PromotionProjectHasOpenReviewsError } from './promotion-project-has-open-reviews.error';
 import { PromotionProvidersService } from './promotion-providers.service';
+import { PromotionReviewGateService } from './promotion-review-gate.service';
 import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
 import { PromotionsService } from './promotions.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';
-import type { PromotionReviewCloseReason, ResolvedPromotionConfig } from './promotions.types';
+import type {
+	PromotionOperationInput,
+	PromotionReviewCloseReason,
+	ResolvedPromotionConfig,
+} from './promotions.types';
 
 type ManageProjectLinkOptions = {
 	user: User;
@@ -97,12 +113,14 @@ export class PromotionEnvironmentsService {
 		private readonly gitService: PromotionsGitService,
 		private readonly workingDirectory: PromotionWorkingDirectoryService,
 		private readonly checkoutCleanup: PromotionCheckoutCleanupService,
+		private readonly environmentLock: PromotionEnvironmentLockService,
 		private readonly reviewRepository: PromotionReviewRepository,
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
 		private readonly settingsService: PromotionSettingsService,
 		private readonly promotionsService: PromotionsService,
+		private readonly reviewGate: PromotionReviewGateService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -166,11 +184,10 @@ export class PromotionEnvironmentsService {
 
 	/** Leaves out environments whose stored settings this version cannot read. */
 	async list(offset: number, limit: number, filter: PromotionEnvironmentFilter) {
-		const { data, count } = await this.environmentRepository.listEnvironments({
-			offset,
-			limit,
-			filter,
-		});
+		const { data, count } = await this.environmentRepository.listEnvironments(
+			{ offset, limit, filter },
+			{},
+		);
 		const projects = await this.linkedProjectsByEnvironment(data);
 		return {
 			count,
@@ -286,19 +303,34 @@ export class PromotionEnvironmentsService {
 			direction,
 			scope,
 		} = await this.getEntity(id);
-		const { closed, deleted } = await this.checkoutCleanup.deleteEnvironment(
+		const { closed, deleted, projectIds } = await this.checkoutCleanup.deleteEnvironment(
 			environmentId,
-			async () =>
+			async () => {
+				if (direction === 'promote') {
+					const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
+					for (const link of links) {
+						await this.assertProjectHasNoOpenReviews(
+							{ environmentId, environmentName: name },
+							{ id: link.projectId, name: link.projectName },
+						);
+					}
+				}
 				// Close first: the delete clears the environment of its reviews.
-				await this.txRunner.run({}, async (trxCtx) => {
+				return await this.txRunner.run({}, async (trxCtx) => {
+					await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
+					const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
+						environmentId,
+						trxCtx,
+					);
 					const closed = await this.reviewRepository.closeOpenByEnvironmentId(
 						environmentId,
 						new Date(),
 						trxCtx,
 					);
 					const deleted = await this.environmentRepository.deleteEnvironment(environmentId, trxCtx);
-					return { closed, deleted };
-				}),
+					return { closed, deleted, projectIds };
+				});
+			},
 		);
 		this.logClosedReviews(environmentId, closed, 'environment_deleted');
 		if (deleted) {
@@ -313,6 +345,16 @@ export class PromotionEnvironmentsService {
 				environmentScope: scope,
 				loginId: loginIdOf(ctx),
 			});
+			for (const projectId of projectIds) {
+				this.eventService.emit('promotion-environment-project-unlinked', {
+					user: actor,
+					environmentId,
+					environmentName: name,
+					direction,
+					projectId,
+					loginId: loginIdOf(ctx),
+				});
+			}
 		}
 	}
 
@@ -321,10 +363,6 @@ export class PromotionEnvironmentsService {
 		return { projectIds: await this.linkRepository.findProjectIdsByEnvironment(id) };
 	}
 
-	/**
-	 * A Promote link first removes the project from the base branch of the instance Promote
-	 * environment, so the instance Promote stops shipping it.
-	 */
 	async addProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
 		ctx: OperationContext = {},
@@ -343,22 +381,13 @@ export class PromotionEnvironmentsService {
 		if (existing) {
 			throw new ConflictError(`This project already has a ${direction} promotion environment`);
 		}
+		await this.assertNoOtherProject(environmentId, projectId);
 
-		const saveLink = async () => {
-			const saved = await mapPromotionConflicts(
-				async () => await this.linkRepository.linkProject(projectId, environmentId, direction),
-			);
-			if (!saved) throw new NotFoundError('Promotion environment or project not found');
-			return saved;
-		};
-		const { result: saved, removal } =
-			direction === 'promote'
-				? await this.promotionsService.removeProjectFromInstancePromoteEnvironment(
-						project,
-						user,
-						saveLink,
-					)
-				: { result: await saveLink(), removal: null };
+		const { result: saved, removal } = await this.saveLinkUnderTargetLock(
+			environment,
+			project,
+			user,
+		);
 
 		if (saved.created) {
 			this.eventService.emit('promotion-environment-project-linked', {
@@ -377,17 +406,82 @@ export class PromotionEnvironmentsService {
 		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
 	}
 
-	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
-		assertProjectEnvironmentsAvailable();
-		const { direction } = await this.getEntity(environmentId);
+	private async saveLinkUnderTargetLock(
+		{ id: environmentId, direction }: PromotionEnvironment,
+		project: Project,
+		user: User,
+	) {
+		return await this.environmentLock.run(environmentId, async (signal) => {
+			// A delete that finished before the lock answers 404.
+			await this.getEntity(environmentId);
+			await this.assertNoOtherProject(environmentId, project.id);
+			const saveLink = async (instanceSignal?: AbortSignal) => {
+				throwIfLockLost(signal);
+				if (instanceSignal) throwIfLockLost(instanceSignal);
+				const saved = await mapPromotionConflicts(
+					async () => await this.linkRepository.linkProject(project.id, environmentId, direction),
+				);
+				if (!saved) throw new NotFoundError('Promotion environment or project not found');
+				return saved;
+			};
+			return direction === 'promote'
+				? await this.promotionsService.moveProjectToProjectEnvironment(project, user, {
+						checkBeforeMove: async (current) =>
+							await this.assertProjectHasNoOpenReviews(current, project),
+						saveLink,
+					})
+				: {
+						result: await this.promotionsService.requireSingleRepositoryProject(
+							environmentId,
+							project.id,
+							signal,
+							saveLink,
+						),
+						removal: null,
+					};
+		});
+	}
+
+	async removeProject(
+		{ user, environmentId, projectId }: ManageProjectLinkOptions,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		if (!(await this.settingsService.isProjectEnvironmentsEnabled())) {
+			throw projectEnvironmentsUnavailableError();
+		}
+		const environment = await this.getEntity(environmentId);
+		const { direction } = environment;
 		await this.assertProjectAccess(user, projectId);
 
 		const existing = await this.linkRepository.findForProject(projectId, direction);
 		if (!existing) return;
 		if (existing.environmentId !== environmentId) throw this.linkedElsewhere(direction);
 
-		const removed = await this.linkRepository.unlinkProject(projectId, environmentId);
-		if (removed > 0) return;
+		const project = await this.getTeamProject(projectId);
+		const removed =
+			direction === 'promote'
+				? await this.environmentLock.run(environmentId, async (signal) => {
+						// A project Promote opens its review under this lease, so none appears before the delete.
+						await this.assertProjectHasNoOpenReviews(
+							{ environmentId, environmentName: environment.name },
+							project,
+						);
+						throwIfLockLost(signal);
+						return await this.linkRepository.unlinkProject(projectId, environmentId);
+					})
+				: await this.linkRepository.unlinkProject(projectId, environmentId);
+
+		if (removed > 0) {
+			this.eventService.emit('promotion-environment-project-unlinked', {
+				user,
+				environmentId,
+				environmentName: environment.name,
+				direction,
+				projectId,
+				loginId: loginIdOf(ctx),
+			});
+			return;
+		}
 
 		// The link changed between our read and the delete. A different owner is a
 		// conflict; a link that is simply gone stays a no-op.
@@ -396,7 +490,7 @@ export class PromotionEnvironmentsService {
 	}
 
 	async getEntity(id: string): Promise<PromotionEnvironment> {
-		const environment = await this.environmentRepository.findByIdWithProvider(id);
+		const environment = await this.environmentRepository.findByIdWithProvider(id, {});
 		if (!environment) throw new NotFoundError('Promotion environment not found');
 		return environment;
 	}
@@ -528,6 +622,28 @@ export class PromotionEnvironmentsService {
 			throw new BadRequestError('Only team projects can be linked to a promotion environment');
 		}
 		return project;
+	}
+
+	private async assertProjectHasNoOpenReviews(
+		{
+			environmentId,
+			environmentName,
+		}: Pick<PromotionOperationInput, 'environmentId' | 'environmentName'>,
+		project: { id: string; name: string },
+	) {
+		const openReviews = await this.reviewGate.findOpenReviewsForProject(project.id, environmentId);
+		if (openReviews.length > 0) {
+			throw new PromotionProjectHasOpenReviewsError(environmentName, project.name);
+		}
+	}
+
+	private async assertNoOtherProject(environmentId: string, projectId: string) {
+		const linked = await this.linkRepository.findProjectIdsByEnvironment(environmentId);
+		if (linked.some((id) => id !== projectId)) {
+			throw new ConflictError(
+				'This promotion environment already has a linked project. An environment can have one project.',
+			);
+		}
 	}
 
 	private linkedElsewhere(direction: PromotionDirection) {

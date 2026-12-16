@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { AGENT_TRIGGER_REDESIGN_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import AgentTaskModal from '../components/AgentTaskModal.vue';
-import { formatScheduleDateTime } from '../utils/scheduleBuilder';
+import { formatScheduleDateTime, formatTimeOfDay } from '../utils/scheduleBuilder';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
 // Components use `data-testid`; the global setup configures `data-test-id`.
@@ -21,6 +23,9 @@ vi.mock('@n8n/i18n', () => {
 		baseText: (key: string, options?: { interpolate?: Record<string, string> }) => {
 			if (key === 'agents.builder.tasks.schedule.summary') {
 				return `${options?.interpolate?.description} · ${options?.interpolate?.execution}`;
+			}
+			if (key.startsWith('agents.builder.triggers.schedule.')) {
+				return options?.interpolate ? `${key}:${JSON.stringify(options.interpolate)}` : key;
 			}
 			return options?.interpolate?.occurrence ? `${key} ${options.interpolate.occurrence}` : key;
 		},
@@ -734,5 +739,117 @@ describe('AgentTaskModal', () => {
 		expect(queryByTestId('agent-task-delete')).toBeNull();
 		expect(getByTestId('agent-task-preview')).toBeInTheDocument();
 		expect(getByTestId('agent-task-save')).toBeInTheDocument();
+	});
+
+	describe('fallback schedule name', () => {
+		function enableTriggerRedesignFlag() {
+			usePostHog().overrides = {
+				[AGENT_TRIGGER_REDESIGN_EXPERIMENT.name]: {
+					value: AGENT_TRIGGER_REDESIGN_EXPERIMENT.variant,
+				},
+			};
+		}
+
+		it('uses the default New schedule name when the trigger redesign flag is off', async () => {
+			createAgentTaskSpy.mockResolvedValue({});
+			const { getByTestId } = renderModal();
+			await syncTitle();
+
+			expect(getByTestId('agent-modal-title-input')).toHaveValue(
+				'agents.builder.tasks.defaultName',
+			);
+
+			await fireEvent.update(getByTestId('agent-task-frequency'), 'hourly');
+			await fireEvent.update(getByTestId('agent-task-objective-input'), 'Do the thing');
+			await fireEvent.click(getByTestId('agent-task-save'));
+
+			await waitFor(() => expect(createAgentTaskSpy).toHaveBeenCalled());
+			expect(createAgentTaskSpy).toHaveBeenCalledWith(
+				{},
+				'p1',
+				'a1',
+				expect.objectContaining({ name: 'agents.builder.tasks.defaultName' }),
+			);
+		});
+
+		it('uses the schedule template string for new schedules when the trigger redesign flag is on and tracks schedule edits', async () => {
+			enableTriggerRedesignFlag();
+			createAgentTaskSpy.mockResolvedValue({});
+			const { getByTestId } = renderModal();
+			await syncTitle();
+
+			expect(getByTestId('agent-modal-title-input')).toHaveValue(
+				`agents.builder.triggers.schedule.daily:{"time":"${formatTimeOfDay(9, 0)}"}`,
+			);
+
+			await fireEvent.update(getByTestId('agent-task-frequency'), 'hourly');
+			await syncTitle();
+			expect(getByTestId('agent-modal-title-input')).toHaveValue(
+				'agents.builder.triggers.schedule.hourly',
+			);
+
+			await fireEvent.update(getByTestId('agent-task-objective-input'), 'Do the thing');
+			await fireEvent.click(getByTestId('agent-task-save'));
+
+			await waitFor(() => expect(createAgentTaskSpy).toHaveBeenCalled());
+			expect(createAgentTaskSpy).toHaveBeenCalledWith(
+				{},
+				'p1',
+				'a1',
+				expect.objectContaining({
+					name: 'agents.builder.triggers.schedule.hourly',
+					cronExpression: '0 * * * *',
+				}),
+			);
+		});
+
+		it('keeps a custom name when the schedule changes with the trigger redesign flag on', async () => {
+			enableTriggerRedesignFlag();
+			createAgentTaskSpy.mockResolvedValue({});
+			const { getByTestId } = renderModal();
+			await syncTitle();
+
+			await fireEvent.update(getByTestId('agent-modal-title-input'), 'Morning brief');
+			await fireEvent.update(getByTestId('agent-task-frequency'), 'hourly');
+			await fireEvent.update(getByTestId('agent-task-objective-input'), 'Do the thing');
+			await fireEvent.click(getByTestId('agent-task-save'));
+
+			await waitFor(() => expect(createAgentTaskSpy).toHaveBeenCalled());
+			expect(createAgentTaskSpy).toHaveBeenCalledWith(
+				{},
+				'p1',
+				'a1',
+				expect.objectContaining({ name: 'Morning brief', cronExpression: '0 * * * *' }),
+			);
+		});
+
+		it('updates the fallback name for a valid custom cron expression when the trigger redesign flag is on', async () => {
+			enableTriggerRedesignFlag();
+			createAgentTaskSpy.mockResolvedValue({});
+			const { getByTestId } = renderModal();
+			await syncTitle();
+
+			await fireEvent.update(getByTestId('agent-task-frequency'), 'custom');
+			await syncTitle();
+			expect(getByTestId('agent-modal-title-input')).toHaveValue(
+				'agents.builder.tasks.defaultName',
+			);
+
+			await fireEvent.update(getByTestId('agent-task-schedule-cron'), '*/15 * * * *');
+			await syncTitle();
+			expect(getByTestId('agent-modal-title-input')).toHaveValue('Every 15 minutes');
+		});
+
+		it('keeps an existing task name when editing with the trigger redesign flag on', async () => {
+			enableTriggerRedesignFlag();
+			const { getByTestId } = renderModal({ task: makeTask({ name: 'Existing task' }) });
+			await syncTitle();
+
+			expect(getByTestId('agent-modal-title-input')).toHaveValue('Existing task');
+
+			await fireEvent.update(getByTestId('agent-task-frequency'), 'hourly');
+			await syncTitle();
+			expect(getByTestId('agent-modal-title-input')).toHaveValue('Existing task');
+		});
 	});
 });

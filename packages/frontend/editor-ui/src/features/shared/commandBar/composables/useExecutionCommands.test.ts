@@ -280,37 +280,30 @@ describe('useExecutionCommands', () => {
 	});
 
 	describe('retry execution commands', () => {
-		it('should include retry commands for failed execution', () => {
-			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'error');
+		it.each(['error', 'crashed', 'canceled'] as const)(
+			'offers both retry commands for a v1 execution with status %s',
+			(status) => {
+				mockExecutionsStore.activeExecution = createMockExecution('123', status);
+				const { commands } = useExecutionCommands();
 
-			const { commands } = useExecutionCommands();
+				expect(commands.value.map((cmd) => cmd.id)).toEqual(
+					expect.arrayContaining(['retry-current-workflow', 'retry-original-workflow']),
+				);
+			},
+		);
 
-			const retryCurrentCommand = commands.value.find((cmd) => cmd.id === 'retry-current-workflow');
-			const retryOriginalCommand = commands.value.find(
-				(cmd) => cmd.id === 'retry-original-workflow',
-			);
+		it.each(['error', 'crashed', 'canceled'] as const)(
+			'hides both retry commands for a v2 execution with status %s',
+			(status) => {
+				mockExecutionsStore.activeExecution = createMockExecution(
+					'019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b',
+					status,
+				);
+				const { commands } = useExecutionCommands();
 
-			expect(retryCurrentCommand).toBeDefined();
-			expect(retryOriginalCommand).toBeDefined();
-		});
-
-		it('should include retry commands for crashed execution', () => {
-			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'crashed');
-
-			const { commands } = useExecutionCommands();
-
-			const retryCommands = commands.value.filter((cmd) => cmd.id.startsWith('retry-'));
-			expect(retryCommands).toHaveLength(2);
-		});
-
-		it('should include retry commands for canceled execution', () => {
-			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'canceled');
-
-			const { commands } = useExecutionCommands();
-
-			const retryCommands = commands.value.filter((cmd) => cmd.id.startsWith('retry-'));
-			expect(retryCommands).toHaveLength(2);
-		});
+				expect(commands.value.filter((cmd) => cmd.id.startsWith('retry-'))).toHaveLength(0);
+			},
+		);
 
 		it('should not include retry commands for successful execution', () => {
 			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');

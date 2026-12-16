@@ -75,6 +75,7 @@ const stateMock = reactive({
 	isAwaitingFirstBuild: false,
 	isApplying: false,
 	pendingApplyCount: 0,
+	failedApplyCount: 0,
 	refreshWorkflow: vi.fn().mockResolvedValue(undefined),
 });
 
@@ -133,6 +134,7 @@ vi.mock('../../../composables/useSetupPanelActions', async () => {
 			...actionsMock,
 			isApplying: computed(() => stateMock.isApplying),
 			pendingApplyCount: computed(() => stateMock.pendingApplyCount),
+			failedApplyCount: computed(() => stateMock.failedApplyCount),
 		}),
 	};
 });
@@ -402,6 +404,7 @@ describe('InstanceAiSetupPanel', () => {
 		stateMock.isAwaitingFirstBuild = false;
 		stateMock.isApplying = false;
 		stateMock.pendingApplyCount = 0;
+		stateMock.failedApplyCount = 0;
 		threadMock.messages = [];
 		threadMock.isStreaming = false;
 		threadMock.isSendingMessage = false;
@@ -519,6 +522,16 @@ describe('InstanceAiSetupPanel', () => {
 		expect(view.getByRole('button', { name: 'Execute' })).toBeDisabled();
 	});
 
+	it('does not offer Execute while a failed credential choice is not applied', async () => {
+		stateMock.failedApplyCount = 1;
+		const view = await completeSetup();
+		expect(view.queryByRole('status')).toBeNull();
+		expect(view.queryByRole('button', { name: 'Execute' })).toBeNull();
+		stateMock.failedApplyCount = 0;
+		await flushPromises();
+		expect(view.getByRole('button', { name: 'Execute' })).toBeEnabled();
+	});
+
 	it('keeps the checklist open when the current requirements finish during a build', async () => {
 		stateMock.isAgentBuilding = true;
 		const view = await completeSetup();
@@ -619,6 +632,17 @@ describe('InstanceAiSetupPanel', () => {
 		const view = await completeSetup();
 		actionsMock.executeWorkflow.mockImplementationOnce(async () => {
 			stateMock.isAgentBuilding = true;
+			return { workflowId: 'wf1', executionId: 'execution-1', status: 'success', notified: true };
+		});
+		await fireEvent.click(view.getByRole('button', { name: 'Execute' }));
+		await flushPromises();
+		expect(view.getByTestId('instance-ai-setup-panel')).toBeVisible();
+	});
+
+	it('keeps the panel visible when a credential choice fails during the execution', async () => {
+		const view = await completeSetup();
+		actionsMock.executeWorkflow.mockImplementationOnce(async () => {
+			stateMock.failedApplyCount = 1;
 			return { workflowId: 'wf1', executionId: 'execution-1', status: 'success', notified: true };
 		});
 		await fireEvent.click(view.getByRole('button', { name: 'Execute' }));
