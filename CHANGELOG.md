@@ -1,3 +1,11 @@
+## [3.6.5](https://github.com/n8n-io/n8n/compare/n8n@3.6.4...n8n@3.6.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **editor:** Keep inline text edit text in place when editing starts ([#47626](https://github.com/n8n-io/n8n/issues/47626)) ([3962fb5](https://github.com/n8n-io/n8n/commit/3962fb58f0a1f2672a19cd94aa0db881e869234a))
+
+
 ## [3.6.4](https://github.com/n8n-io/n8n/compare/n8n@3.6.3...n8n@3.6.4) (2026-12-14)
 
 
