@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { DatabaseConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
@@ -28,6 +28,8 @@ const MAX_KEY_LENGTH = 255;
 const KEY_DIGEST_LENGTH = 64;
 const KEY_PREFIX_LENGTH = MAX_KEY_LENGTH - KEY_DIGEST_LENGTH - 1;
 const MAX_WINDOW_SECONDS = 3600;
+/** How long a claim holds the key before an execution owns it; a claim left by a crash expires after this. */
+const CLAIM_TIMEOUT_MS = 2 * Time.minutes.toMilliseconds;
 
 interface NormalisedTriggerEventKeyClaim {
 	key: string;
@@ -69,7 +71,7 @@ function normaliseTriggerEventKeyClaim(
 }
 
 export type ClaimResult =
-	| { kind: 'claimed' }
+	| { kind: 'claimed'; claimId: string }
 	| { kind: 'duplicate'; outcome: TriggerEventDuplicateOutcome };
 
 class TriggerEventKeyTable extends BaseRepository<TriggerEventKey> {
@@ -93,13 +95,17 @@ export class TriggerEventKeyRepository {
 		this.isPostgres = config.type === 'postgresdb';
 	}
 
-	/** Claims the key for a new execution, or returns the duplicate outcome when another execution holds the key. */
+	/**
+	 * Claims the key before its execution exists, or returns the duplicate outcome when another claim or execution holds the key.
+	 * The claim expires after a short timeout unless `attach` gives the key to an execution.
+	 */
 	async claim(input: TriggerEventKeyClaim, ctx: OperationContext): Promise<ClaimResult> {
 		const claim = normaliseTriggerEventKeyClaim(input);
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			// Retry once when the conflicting row is deleted before it can be read.
 			for (let attempt = 0; attempt < 2; attempt++) {
-				if (await this.insertNew(manager, claim)) return { kind: 'claimed' };
+				const claimId = randomUUID();
+				if (await this.insertNew(manager, claim, claimId)) return { kind: 'claimed', claimId };
 				const result = await this.resolveConflict(manager, claim);
 				if (result) return result;
 			}
@@ -107,18 +113,45 @@ export class TriggerEventKeyRepository {
 		});
 	}
 
-	/** Sets the owning execution of a claimed key; throws when the key has an owner already. */
-	async setOwner(key: string, executionId: string, ctx: OperationContext): Promise<void> {
+	/**
+	 * Gives the claimed key to its execution and starts the window from now.
+	 * Returns false when the claim expired and another claim took the key.
+	 */
+	async attach(
+		key: string,
+		claimId: string,
+		executionId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		const result = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(TriggerEventKey)
-			.set({ executionId })
-			.where('"key" = :key AND "executionId" IS NULL', { key: shortenTriggerEventKey(key) })
+			.set({
+				executionId,
+				claimId: null,
+				expiresAt: () => dbTxNowPlusColumnSecondsLiteral(this.isPostgres, '"windowSeconds"'),
+			})
+			.where('"key" = :key AND "claimId" = :claimId AND "executionId" IS NULL', {
+				key: shortenTriggerEventKey(key),
+				claimId,
+			})
 			.execute();
-		if (!result.affected) {
-			throw new UnexpectedError('Trigger event key row has no free owner slot');
-		}
+		return (result.affected ?? 0) > 0;
+	}
+
+	/** Deletes the key of a claim that no execution owns, so that the event can start again; does nothing once the claim is attached or lost. */
+	async release(key: string, claimId: string, ctx: OperationContext): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.delete()
+			.from(TriggerEventKey)
+			.where('"key" = :key AND "claimId" = :claimId AND "executionId" IS NULL', {
+				key: shortenTriggerEventKey(key),
+				claimId,
+			})
+			.execute();
 	}
 
 	/** Sets the final status of the owning execution and restarts the window from now; matches no row for an execution without a key. */
@@ -164,6 +197,7 @@ export class TriggerEventKeyRepository {
 	private async insertNew(
 		manager: EntityManager,
 		claim: NormalisedTriggerEventKeyClaim,
+		claimId: string,
 	): Promise<boolean> {
 		const { queryRunner } = manager;
 		if (queryRunner === undefined) {
@@ -177,9 +211,10 @@ export class TriggerEventKeyRepository {
 				key: claim.key,
 				workflowId: claim.workflowId,
 				executionId: null,
+				claimId,
 				status: null,
 				windowSeconds: claim.windowSeconds,
-				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
+				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
 			})
 			.orIgnore();
 		// The TypeORM fork throws on RETURNING for SQLite, so both drivers decide the claim from the affected-row count.
@@ -208,8 +243,9 @@ export class TriggerEventKeyRepository {
 		if (!row) return undefined;
 
 		const takeOver = async (): Promise<ClaimResult> => {
-			await this.takeOver(manager, claim, row.executionId);
-			return { kind: 'claimed' };
+			const claimId = randomUUID();
+			await this.takeOver(manager, claim, row.executionId, claimId);
+			return { kind: 'claimed', claimId };
 		};
 
 		if (claim.redelivered === false) return await takeOver();
@@ -252,15 +288,17 @@ export class TriggerEventKeyRepository {
 		manager: EntityManager,
 		claim: NormalisedTriggerEventKeyClaim,
 		previousOwner: string | null | undefined,
+		claimId: string,
 	): Promise<void> {
 		const query = manager
 			.createQueryBuilder()
 			.update(TriggerEventKey)
 			.set({
 				executionId: null,
+				claimId,
 				status: null,
 				windowSeconds: claim.windowSeconds,
-				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
+				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
 			})
 			.where('"key" = :key', { key: claim.key });
 		// Match the old owner, so that the take-over never replaces an owner that another claim set.

@@ -1,3 +1,4 @@
+import assert from 'node:assert';
 import { createHash } from 'node:crypto';
 
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
@@ -39,6 +40,7 @@ describe('TriggerEventKeyRepository', () => {
 		key: string,
 		options: {
 			executionId?: string | null;
+			claimId?: string | null;
 			status?: ExecutionStatus | null;
 			expiresInMs?: number;
 			windowSeconds?: number;
@@ -51,6 +53,7 @@ describe('TriggerEventKeyRepository', () => {
 				key,
 				workflowId,
 				executionId: options.executionId ?? null,
+				claimId: options.claimId ?? null,
 				status: options.status ?? null,
 				windowSeconds: options.windowSeconds ?? 60,
 				expiresAt: new Date(now + (options.expiresInMs ?? 60_000)),
@@ -96,18 +99,32 @@ describe('TriggerEventKeyRepository', () => {
 	});
 
 	describe('claim of a new key', () => {
-		it('inserts an unowned row that expires one window after the database time', async () => {
+		it('inserts an unowned row that holds the claim token and expires after the claim timeout', async () => {
 			const before = await readDbNow();
 
-			const result = await repository.claim(claimInput('new-key', { windowSeconds: 120 }), {});
+			const result = await repository.claim(claimInput('new-key', { windowSeconds: 600 }), {});
 
 			const after = await readDbNow();
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 			const row = await findRow('new-key');
 			expectNoOwner(row);
+			expect(row?.claimId).toBe(result.kind === 'claimed' ? result.claimId : undefined);
 			expect(row?.workflowId).toBe(workflowId);
-			expect(row?.windowSeconds).toBe(120);
+			expect(row?.windowSeconds).toBe(600);
 			const expiresAt = parseDbTime(row!.expiresAt).getTime();
+			expect(expiresAt).toBeGreaterThanOrEqual(before + 120_000);
+			expect(expiresAt).toBeLessThanOrEqual(after + 120_000);
+		});
+	});
+
+	describe('claim timeout', () => {
+		it('holds a claim for the claim timeout when the window is shorter', async () => {
+			const before = await readDbNow();
+
+			await repository.claim(claimInput('short', { windowSeconds: 5 }), {});
+
+			const after = await readDbNow();
+			const expiresAt = parseDbTime((await findRow('short'))!.expiresAt).getTime();
 			expect(expiresAt).toBeGreaterThanOrEqual(before + 120_000);
 			expect(expiresAt).toBeLessThanOrEqual(after + 120_000);
 		});
@@ -120,7 +137,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: false }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 			expectNoOwner(await findRow('k'));
 		});
 
@@ -130,7 +147,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: false }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 		});
 
 		it.each([true, undefined])(
@@ -151,7 +168,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 			expectNoOwner(await findRow('k'));
 		});
 
@@ -161,7 +178,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 		});
 
 		it('rule 3: reports succeeded when the key row status is accepted', async () => {
@@ -203,7 +220,7 @@ describe('TriggerEventKeyRepository', () => {
 
 				const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-				expect(result).toEqual({ kind: 'claimed' });
+				expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 			},
 		);
 
@@ -213,7 +230,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 		});
 
 		it('rule 5: takes over when the owner execution crashed', async () => {
@@ -222,7 +239,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 			expectNoOwner(await findRow('k'));
 		});
 
@@ -248,7 +265,7 @@ describe('TriggerEventKeyRepository', () => {
 				{},
 			);
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 		});
 
 		it.each(['2147480000', 'abc', '1e3', '-5', '12.5', '99999999999999999999'])(
@@ -258,7 +275,7 @@ describe('TriggerEventKeyRepository', () => {
 
 				const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-				expect(result).toEqual({ kind: 'claimed' });
+				expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 				expectNoOwner(await findRow('k'));
 			},
 		);
@@ -300,8 +317,8 @@ describe('TriggerEventKeyRepository', () => {
 			expectNoOwner(row);
 			expect(row?.windowSeconds).toBe(90);
 			const expiresAt = parseDbTime(row!.expiresAt).getTime();
-			expect(expiresAt).toBeGreaterThanOrEqual(before + 90_000);
-			expect(expiresAt).toBeLessThanOrEqual(after + 90_000);
+			expect(expiresAt).toBeGreaterThanOrEqual(before + 120_000);
+			expect(expiresAt).toBeLessThanOrEqual(after + 120_000);
 		});
 
 		it('takes over a row that has no owner yet', async () => {
@@ -309,7 +326,7 @@ describe('TriggerEventKeyRepository', () => {
 
 			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 		});
 	});
 
@@ -337,7 +354,7 @@ describe('TriggerEventKeyRepository', () => {
 
 				const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-				expect(result).toEqual({ kind: 'claimed' });
+				expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 				expect(inserts).toBe(2);
 				expectNoOwner(await findRow('k'));
 			},
@@ -354,7 +371,10 @@ describe('TriggerEventKeyRepository', () => {
 			).rejects.toThrow('roll back');
 
 			expect(await findRow('k')).toBeNull();
-			expect(await repository.claim(claimInput('k'), {})).toEqual({ kind: 'claimed' });
+			expect(await repository.claim(claimInput('k'), {})).toEqual({
+				kind: 'claimed',
+				claimId: expect.any(String),
+			});
 		});
 
 		it('rolls a take-over back with the caller transaction', async () => {
@@ -365,6 +385,7 @@ describe('TriggerEventKeyRepository', () => {
 				Container.get(TransactionRunner).run({}, async (ctx) => {
 					expect(await repository.claim(claimInput('k', { redelivered: true }), ctx)).toEqual({
 						kind: 'claimed',
+						claimId: expect.any(String),
 					});
 					throw new Error('roll back');
 				}),
@@ -390,7 +411,10 @@ describe('TriggerEventKeyRepository', () => {
 			it('is stored as its first 190 characters and its SHA-256 digest', async () => {
 				const key = longKey('a');
 
-				expect(await repository.claim(claimInput(key), {})).toEqual({ kind: 'claimed' });
+				expect(await repository.claim(claimInput(key), {})).toEqual({
+					kind: 'claimed',
+					claimId: expect.any(String),
+				});
 
 				const expected = `${key.slice(0, 190)}:${createHash('sha256').update(key).digest('hex')}`;
 				expect(expected).toHaveLength(255);
@@ -411,7 +435,10 @@ describe('TriggerEventKeyRepository', () => {
 		it('stores a key of 255 characters unchanged', async () => {
 			const key = 'a'.repeat(255);
 
-			expect(await repository.claim(claimInput(key), {})).toEqual({ kind: 'claimed' });
+			expect(await repository.claim(claimInput(key), {})).toEqual({
+				kind: 'claimed',
+				claimId: expect.any(String),
+			});
 
 			expect(await findRow(key)).not.toBeNull();
 		});
@@ -434,35 +461,97 @@ describe('TriggerEventKeyRepository', () => {
 		});
 	});
 
-	describe('setOwner', () => {
-		it('sets the owner of an unowned row', async () => {
-			await repository.claim(claimInput('k'), {});
-			const owner = await createOwner('running');
+	describe('claim of a key held by a pending claim', () => {
+		it('returns an in-progress duplicate while the claim has not expired', async () => {
+			await seedRow('k', { claimId: 'pending' });
 
-			await repository.setOwner('k', owner, {});
+			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect((await findRow('k'))?.executionId).toBe(owner);
+			expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
+			expect((await findRow('k'))?.claimId).toBe('pending');
 		});
 
-		it('sets the owner of a row claimed with a key over 255 characters', async () => {
+		it('takes over a claim that expired without an execution', async () => {
+			await seedRow('k', { claimId: 'abandoned', expiresInMs: -1_000 });
+
+			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
+
+			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
+			const row = await findRow('k');
+			expect(row?.claimId).not.toBe('abandoned');
+			expect(row?.claimId).toBe(result.kind === 'claimed' ? result.claimId : undefined);
+		});
+	});
+
+	describe('attach', () => {
+		it('gives the key to the execution, clears the claim and starts the window', async () => {
+			const claimed = await repository.claim(claimInput('k', { windowSeconds: 300 }), {});
+			assert(claimed.kind === 'claimed');
+			const owner = await createOwner('running');
+			const before = await readDbNow();
+
+			expect(await repository.attach('k', claimed.claimId, owner, {})).toBe(true);
+
+			const after = await readDbNow();
+			const row = await findRow('k');
+			expect(row?.executionId).toBe(owner);
+			expect(row?.claimId).toBeNull();
+			const expiresAt = parseDbTime(row!.expiresAt).getTime();
+			expect(expiresAt).toBeGreaterThanOrEqual(before + 300_000);
+			expect(expiresAt).toBeLessThanOrEqual(after + 300_000);
+		});
+
+		it('attaches a claim of a key over 255 characters', async () => {
 			const key = `t1:${'w'.repeat(36)}:${'n'.repeat(36)}:${'a'.repeat(300)}`;
-			await repository.claim(claimInput(key), {});
+			const claimed = await repository.claim(claimInput(key), {});
+			assert(claimed.kind === 'claimed');
 			const owner = await createOwner('running');
 
-			await repository.setOwner(key, owner, {});
+			expect(await repository.attach(key, claimed.claimId, owner, {})).toBe(true);
 
 			const [stored] = await dataSource().getRepository(TriggerEventKey).find();
 			expect(stored.executionId).toBe(owner);
 		});
 
-		it('throws when the row already has an owner', async () => {
-			const first = await createOwner('running');
-			const second = await createOwner('running');
-			await seedRow('k', { executionId: first });
+		it('returns false and changes nothing when another claim took the key', async () => {
+			await seedRow('k', { claimId: 'theirs' });
+			const owner = await createOwner('running');
 
-			await expect(repository.setOwner('k', second, {})).rejects.toThrow();
+			expect(await repository.attach('k', 'mine', owner, {})).toBe(false);
 
-			expect((await findRow('k'))?.executionId).toBe(first);
+			const row = await findRow('k');
+			expect(row?.claimId).toBe('theirs');
+			expect(row?.executionId).toBeNull();
+		});
+	});
+
+	describe('release', () => {
+		it('deletes the row of its own pending claim', async () => {
+			const claimed = await repository.claim(claimInput('k'), {});
+			assert(claimed.kind === 'claimed');
+
+			await repository.release('k', claimed.claimId, {});
+
+			expect(await findRow('k')).toBeNull();
+		});
+
+		it('keeps a row that another claim holds', async () => {
+			await seedRow('k', { claimId: 'theirs' });
+
+			await repository.release('k', 'mine', {});
+
+			expect((await findRow('k'))?.claimId).toBe('theirs');
+		});
+
+		it('keeps a row that an execution owns', async () => {
+			const claimed = await repository.claim(claimInput('k'), {});
+			assert(claimed.kind === 'claimed');
+			const owner = await createOwner('running');
+			await repository.attach('k', claimed.claimId, owner, {});
+
+			await repository.release('k', claimed.claimId, {});
+
+			expect((await findRow('k'))?.executionId).toBe(owner);
 		});
 	});
 
