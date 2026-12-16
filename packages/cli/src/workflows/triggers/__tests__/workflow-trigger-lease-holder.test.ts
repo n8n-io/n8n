@@ -183,6 +183,44 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		);
 	});
 
+	it('shares static data for a second node of the workflow only after the first node is armed', async () => {
+		const otherNodeId = 'node-2';
+		publish([node(nodeId, 'trigger'), node(otherNodeId, 'trigger')]);
+		repository.findByPositions.mockImplementation(async ([position]) => [
+			{ ...row, nodeId: position.nodeId },
+		]);
+		let finishArming: () => void = () => {};
+		registry.addTriggers.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (finishArming = resolve)),
+		);
+		const otherAbort = new AbortController();
+		const otherLease = {
+			...lease,
+			key: workflowTriggerLeaseKey({ workflowId, nodeId: otherNodeId }),
+			signal: otherAbort.signal,
+			ready: vi.fn().mockResolvedValue(undefined),
+		};
+
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
+		const otherHeld = holder.hold(otherLease);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(registry.shareStaticData).toHaveBeenCalledTimes(1);
+
+		finishArming();
+		await vi.waitFor(() => expect(otherLease.ready).toHaveBeenCalled());
+
+		expect(registry.shareStaticData).toHaveBeenCalledTimes(2);
+		expect(registry.shareStaticData).toHaveBeenLastCalledWith(
+			expect.any(Workflow),
+			new Set([otherNodeId]),
+		);
+		abort.abort();
+		otherAbort.abort();
+		await Promise.all([held, otherHeld]);
+	});
+
 	it('disarms only its node and returns when the lease signal aborts', async () => {
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
