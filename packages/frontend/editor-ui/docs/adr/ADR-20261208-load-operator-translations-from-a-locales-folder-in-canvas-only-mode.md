@@ -160,8 +160,8 @@ the settings, which it loads on each page load and which the browser does not ke
 The node and credential copies stay behind authentication, because the English type files are
 behind it. Their file names have no hash, so the browser checks them again on each load. The
 server accepts only the codes of the available languages. One route covers all languages, because
-the exemption from the browser-id check matches a route path, and a fixed path needs no list of
-the languages.
+the exemption from the browser-id check matches a route path. One path with the language code as
+a parameter needs one exemption, and not one exemption for each language.
 
 **Translations in a node package.** A node package can ship one file for each language at the
 fixed path `dist/translations/<locale>.json`. The file holds one entry for each node and each

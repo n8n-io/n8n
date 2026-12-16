@@ -613,7 +613,7 @@ export class Server extends AbstractServer {
 		});
 
 		// One route covers all languages, so that the browser-id exemption of AuthService, which
-		// matches a route path, needs no list of the languages.
+		// matches a route path, needs one entry and not one entry for each language.
 		const localesService = Container.get(LocalesService);
 		TRANSLATED_TYPE_FILE_NAMES.forEach((name) => {
 			this.app.get(
