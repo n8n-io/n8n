@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import { useLocalStorage } from '@vueuse/core';
+import { useLocalStorage, useResizeObserver } from '@vueuse/core';
 import {
 	N8nIconButton,
 	N8nIcon,
@@ -74,9 +74,29 @@ const i18n = useI18n();
 
 // The list under the top items has scrolled, so a line separates the two.
 const isListScrolled = ref(false);
-function onListScroll(event: Event) {
-	if (event.target instanceof HTMLElement) isListScrolled.value = event.target.scrollTop > 0;
+// More of the list is below the visible part, so a line separates it from the footer.
+const hasListBelow = ref(false);
+const navRef = ref<HTMLElement | null>(null);
+const listViewport = computed(() =>
+	navRef.value?.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]'),
+);
+
+function updateListEdges(viewport: HTMLElement | null | undefined) {
+	if (!viewport) return;
+	isListScrolled.value = viewport.scrollTop > 0;
+	// One pixel of tolerance for fractional sizes.
+	hasListBelow.value = viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1;
 }
+
+function onListScroll(event: Event) {
+	if (event.target instanceof HTMLElement) updateListEdges(event.target);
+}
+
+// The window size, and the list length, as when a section opens, change the edges also without a scroll.
+useResizeObserver(
+	() => [listViewport.value, listViewport.value?.firstElementChild as HTMLElement | undefined],
+	() => updateListEdges(listViewport.value),
+);
 
 const toggleLabel = computed(() =>
 	i18n.baseText(props.isOverlay ? 'mainSidebar.state.expand' : 'mainSidebar.state.collapse'),
@@ -177,6 +197,7 @@ const orderedProjects = computed(() => [
 
 			<!-- The capture listener sees the scroll of the list, because a scroll event does not bubble. -->
 			<nav
+				ref="navRef"
 				:class="$style.nav"
 				:aria-label="i18n.baseText('appNavigation.sidebar.label')"
 				@scroll.capture="onListScroll"
@@ -382,7 +403,8 @@ const orderedProjects = computed(() => [
 		</template>
 
 		<!-- The settings pages fill the sidebar alone: no Insights, source control or account there. -->
-		<footer v-if="!$slots.panel" :class="$style.footer">
+		<!-- A line above the footer shows only while more of the list is under it. -->
+		<footer v-if="!$slots.panel" :class="[$style.footer, { [$style.footerRaised]: hasListBelow }]">
 			<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
 			<McpDiscoveryEntry placement="sidebar" :collapsed="false" />
 			<!-- EOF Experiment cleanup -->
@@ -619,11 +641,16 @@ const orderedProjects = computed(() => [
 	gap: var(--spacing--5xs);
 	flex: none;
 	padding: var(--spacing--2xs) var(--spacing--2xs) var(--spacing--3xs);
-	border-top: var(--border-width) solid var(--border-color--subtle);
+	border-top: var(--border-width) solid transparent;
+	transition: border-color var(--duration--snappy) var(--easing--ease-out);
 
 	> .row > :first-child {
 		margin-block-end: 0;
 	}
+}
+
+.footerRaised {
+	border-top-color: var(--border-color--subtle);
 }
 
 // Matches the lock on the logo of the old sidebar: the instance is read-only.

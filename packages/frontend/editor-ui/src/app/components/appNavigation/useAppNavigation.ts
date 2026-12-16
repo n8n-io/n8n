@@ -451,6 +451,12 @@ export function useAppNavigation() {
 			else pages.push(tab);
 		}
 
+		// Variables is the last page, after the module pages. Same order as the project tabs.
+		const variablesIndex = pages.findIndex(
+			(page) => page.value === VIEWS.PROJECTS_VARIABLES || page.value === VIEWS.HOME_VARIABLES,
+		);
+		if (variablesIndex !== -1) pages.push(...pages.splice(variablesIndex, 1));
+
 		// The personal project has a settings page too, with only the self-healing section.
 		const settingsProject = projectId
 			? projectsStore.myProjects.find((entry) => entry.id === projectId)

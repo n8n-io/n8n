@@ -506,8 +506,11 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 @use '@n8n/design-system/css/mixins/utils';
 
 .account {
-	// No side inset: the row lines up with the nav items above, edge to edge.
-	padding: var(--spacing--3xs) 0 0;
+	// Space between the rows above and the divider.
+	margin-top: var(--spacing--3xs);
+	// No side inset: the row lines up with the nav items above, edge to edge. With the footer
+	// padding under it, the row has the same space above and below.
+	padding: var(--spacing--2xs) 0 var(--spacing--5xs);
 	// A hairline at half strength: the row belongs to the block above, it is not a new section.
 	border-top: var(--border-width) var(--border-style)
 		color-mix(in srgb, var(--border-color) 50%, transparent);
@@ -520,11 +523,13 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	&.collapsed {
 		display: flex;
 		justify-content: center;
+		margin-top: 0;
 		padding: var(--spacing--3xs) 0 var(--spacing--2xs);
 		border-top: var(--border);
 	}
 
 	&.withoutDivider {
+		margin-top: 0;
 		padding-top: 0;
 		border-top: none;
 	}

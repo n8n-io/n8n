@@ -1052,14 +1052,26 @@ $panel-width: 240px;
 	inset-inline-start: 0;
 	display: flex;
 	background-color: var(--app-shell--color--background);
-	// Square corners and a hairline on the open edge mark where the sidebar ends over the page.
-	border-inline-end: var(--border-width) var(--border-style) var(--border-color--subtle);
 	box-shadow: var(--shadow--md);
 	overflow: hidden;
 
 	> * {
 		flex: 1;
 		min-width: 0;
+	}
+
+	// Square corners and a hairline on the open edge mark where the sidebar ends over the page.
+	// The hairline is on top of the content and takes no width, so the header buttons stay
+	// where they are in the docked sidebar.
+	&::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		inset-inline-end: 0;
+		width: var(--border-width);
+		background-color: var(--border-color--subtle);
+		pointer-events: none;
 	}
 }
 

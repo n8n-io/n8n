@@ -114,12 +114,6 @@ const options = computed<Array<TabOptions<string>>>(() => {
 		tabs.push(createTab('mainSidebar.executions', 'executions', routes));
 	}
 
-	// Optimistic while currentProject loads — hiding the tab until the fetch
-	// resolves would shift the tab strip on every overview → project navigation
-	if (props.pageType === 'overview' || (props.pageType === 'project' && !isPublicProject.value)) {
-		tabs.push(createTab('mainSidebar.variables', 'variables', routes));
-	}
-
 	if (props.additionalTabs?.length) {
 		const processedAdditionalTabs = processDynamicTabs(props.additionalTabs, projectId.value);
 		for (const processed of processedAdditionalTabs) {
@@ -131,6 +125,13 @@ const options = computed<Array<TabOptions<string>>>(() => {
 				tabs.push(tab);
 			}
 		}
+	}
+
+	// Variables is the last tab, after the module tabs.
+	// Optimistic while currentProject loads — hiding the tab until the fetch
+	// resolves would shift the tab strip on every overview → project navigation
+	if (props.pageType === 'overview' || (props.pageType === 'project' && !isPublicProject.value)) {
+		tabs.push(createTab('mainSidebar.variables', 'variables', routes));
 	}
 
 	if (props.showSettings) {
