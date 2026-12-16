@@ -1,0 +1,69 @@
+packages/nodes-base/nodes/Aws/S3/V2/AwsS3V2.node.ts
+  s_3978265b66703c::t_039352744fb8fd 12,880-914,916-920,922
+packages/nodes-base/nodes/Crypto/v2/CryptoV2.node.ts
+  s_3978265b66703c::t_039352744fb8fd 700
+packages/nodes-base/nodes/Google/Drive/v2/actions/file/update.operation.ts
+  s_3978265b66703c::t_039352744fb8fd 181-195,197-219,221-222,224-228,231
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/authentication.ts
+  s_3978265b66703c::t_039352744fb8fd 73-74,76-79,81-93,95-96,98-105,107,109-111,113,115-120,122-123,125-126,130-142,144-155,157-170,172,181-186,189,191,193,197,201,207-209,211-223,225-227,229-231,238,240,242-247,249,257-258,260-261,263-275,277-345,348-362,364
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v1/actions/file/upload.operation.ts
+  s_3978265b66703c::t_039352744fb8fd 70-73
+packages/nodes-base/nodes/Ftp/Ftp.node.ts
+  s_3978265b66703c::t_039352744fb8fd 21,789
+packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/helpers/utils.ts
+  s_3978265b66703c::t_039352744fb8fd 208-217,219-221,223-234,317
+packages/nodes-base/nodes/MondayCom/V2/actions/update/update.execute.ts
+  s_3978265b66703c::t_039352744fb8fd 51-52,62-66,68-71
+packages/nodes-base/nodes/Google/Drive/v1/GoogleDriveV1.node.ts
+  s_3978265b66703c::t_039352744fb8fd 11,2463,2480-2482,2484-2498,2500-2525,2527-2528,2530-2534,2536
+packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts
+  s_3978265b66703c::t_039352744fb8fd 31,426,494,787,791-795,799-803,805-806,811,820-826
+packages/nodes-base/nodes/Google/Drive/v2/actions/file/upload.operation.ts
+  s_3978265b66703c::t_039352744fb8fd 92,94-96,98-100,102-130,132-150,152-164,166-167,169-175
+packages/nodes-base/nodes/MondayCom/V2/helpers/fileTransfer.ts
+  s_3978265b66703c::t_039352744fb8fd 31-34
+packages/nodes-base/nodes/MondayCom/V2/test/update.execute.test.ts
+  s_3978265b66703c::t_039352744fb8fd 1,3
+packages/nodes-base/nodes/MondayCom/V2/actions/item/item.execute.ts
+  s_3978265b66703c::t_039352744fb8fd 1,556-561,563-564,566-574,576-577,580,583-584,586-596,598-610
+packages/nodes-base/nodes/Slack/V2/SlackV2.node.ts
+  s_3978265b66703c::t_039352744fb8fd 23,1394,1402-1409,1411-1428,1430-1461
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/oauth.ts
+  s_3978265b66703c::t_039352744fb8fd 9,442,444-446,448-451,453-478,481-493,495-496,499-546,548-558,560-572,574-575,577-578,581-591,594-595,597-630,640,642,644-646,648-650,652-673,675,677-680,682-683,685-689,691-695,697-703
+packages/nodes-base/nodes/Telegram/Telegram.node.ts
+  s_3978265b66703c::t_039352744fb8fd 17,2504-2510,2512-2513,2515-2516,2518-2521
+packages/nodes-base/nodes/Ssh/Ssh.node.ts
+  s_3978265b66703c::t_039352744fb8fd 21,439-445
+packages/nodes-base/nodes/Google/CloudStorage/ObjectDescription.ts
+  s_3978265b66703c::t_039352744fb8fd 240-250,252-277,285,287-289,292-294,296-302,304-353,357-374
+packages/nodes-base/nodes/Crypto/v1/CryptoV1.node.ts
+  s_3978265b66703c::t_039352744fb8fd 504
+packages/nodes-base/nodes/Google/Drive/v2/helpers/utils.ts
+  s_3978265b66703c::t_039352744fb8fd 43
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/oauth.test.ts
+  s_3978265b66703c::t_039352744fb8fd 17
+packages/nodes-base/nodes/Google/YouTube/YouTube.node.ts
+  s_3978265b66703c::t_039352744fb8fd 869,880-899,901-914,916-930,932-933,935-939,941,943-944
+packages/core/src/execution-engine/node-execution-context/utils/file-system-helper-functions.ts
+  s_3978265b66703c::t_039352744fb8fd 348-351,353-361,363,365-368,370-378,380-389,391-396,400-413,416-421,423-444
+packages/nodes-base/nodes/Jira/Jira.node.ts
+  s_3978265b66703c::t_039352744fb8fd 20,1277-1289,1293-1294
+packages/nodes-base/nodes/SpreadsheetFile/v2/fromFile.operation.ts
+  s_3978265b66703c::t_039352744fb8fd 145-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f869226d4cc450d819840053934e55f95d75fe01",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

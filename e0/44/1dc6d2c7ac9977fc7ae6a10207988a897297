@@ -1,0 +1,36 @@
+packages/cli/src/modules/n8n-packages/spec/__tests__/skill-snapshot.schema.test.ts
+  s_49b08ab387b87a::t_18da7461d36e58 92-106
+packages/cli/src/modules/n8n-packages/spec/serialized/skill-snapshot.schema.ts
+  ai_agent 6
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_49b08ab387b87a::t_f906ff45f8961d 78
+packages/cli/src/modules/n8n-packages/engine/skill-snapshot-package-parser.ts
+  ai_agent 33-38,41,47,52-57
+packages/cli/src/modules/n8n-packages/engine/__tests__/skill-snapshot-package-parser.test.ts
+  s_49b08ab387b87a::t_f906ff45f8961d 105-109,129,132
+  s_49b08ab387b87a::t_fb5dc287fedc13 97
+  s_49b08ab387b87a::t_0033bd8e44f956 87-91,98-102
+  s_49b08ab387b87a::t_18da7461d36e58 83-86,92-96,103-104
+  s_49b08ab387b87a::t_464d1c9077143e 154-180
+  s_49b08ab387b87a::t_d0cdf4f1067879 110-123,130-131
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_49b08ab387b87a::t_f906ff45f8961d 884
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.format.test.ts
+  s_49b08ab387b87a::t_9d0164dd756adc 25,45-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e0441dc6d2c7ac9977fc7ae6a10207988a897297",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

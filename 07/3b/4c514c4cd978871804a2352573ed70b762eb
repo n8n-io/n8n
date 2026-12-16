@@ -1,0 +1,36 @@
+.github/scripts/workflow-validation.test.mjs
+  s_849895c82ae03f::t_d57558f1e905c5 885,901
+  s_849895c82ae03f::t_2ed9446e7e15b8 844-849,851,855-857,866,887-891,900
+  s_849895c82ae03f::t_713a84deae08a5 858-859,894-895
+  s_849895c82ae03f::t_d00752c1c758e0 860-865,867-871
+  s_849895c82ae03f::t_eca6be1b8cc619 886,896-899
+.github/workflows/release-publish.yml
+  s_849895c82ae03f::t_27637555d22e2f 385
+  s_849895c82ae03f::t_f4ce24eece4809 166-167,171,205-206,210,229-231,236,239-241,243-245,250,253-255,356,358-360
+.github/workflows/release-upload-volumes-reusable.yml
+  s_849895c82ae03f::t_f4ce24eece4809 1-45
+.github/WORKFLOWS.md
+  s_849895c82ae03f::t_1f62d40385fce6 341
+  s_849895c82ae03f::t_a07962d5b811d0 331-334,337,591-593,960
+  s_849895c82ae03f::t_27637555d22e2f 959
+  s_849895c82ae03f::t_94f714e83fe46f 594
+.github/workflows/release-build-volumes-reusable.yml
+  s_849895c82ae03f::t_27637555d22e2f 12-14,36,46
+  s_849895c82ae03f::t_f4ce24eece4809 1-11,15-35,37-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "073b4c514c4cd978871804a2352573ed70b762eb",
+  "prompts": {},
+  "sessions": {
+    "s_849895c82ae03f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "51cba312-899a-41c0-8f7e-b8a8d1b7f442",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

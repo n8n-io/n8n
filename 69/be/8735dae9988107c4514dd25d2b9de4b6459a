@@ -1,0 +1,24 @@
+packages/@n8n/telemetry/src/events/internal-api.ts
+  s_c08cd7fff217fc::t_459bdff300f95d 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "69be8735dae9988107c4514dd25d2b9de4b6459a",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_c08cd7fff217fc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a509d6ba-c4b3-4e75-ba20-b4eb8a439267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

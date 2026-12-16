@@ -1,0 +1,29 @@
+packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts
+  s_bc8c702bc683f3::t_a9163c27c55ed3 227-229
+packages/frontend/@n8n/stores/src/rbac.store.ts
+  s_bc8c702bc683f3::t_eebb14443c2c5b 76
+packages/@n8n/permissions/src/constants.ee.ts
+  s_bc8c702bc683f3::t_7deef35f28ea72 1-2
+  s_bc8c702bc683f3::t_00aeb2a30a6c29 211-228
+  s_bc8c702bc683f3::t_a9163c27c55ed3 135
+packages/@n8n/permissions/src/utilities/__tests__/get-resource-permissions.test.ts
+  s_bc8c702bc683f3::t_eebb14443c2c5b 69,215
+packages/@n8n/permissions/src/__tests__/__snapshots__/scope-information.test.ts.snap
+  s_bc8c702bc683f3::t_00731629399fae 239-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c42256dd2c1f4f5691410b6bdf436368c9dd9ab9",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

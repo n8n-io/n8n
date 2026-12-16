@@ -1,0 +1,19 @@
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-pointer-interactions.spec.ts
+  s_47d524c803ac28::t_b6461b6d9c5d08 137-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e6f4c9e4883cb08a200760e039fb852b5885230f",
+  "prompts": {},
+  "sessions": {
+    "s_47d524c803ac28": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd07f39f-27e7-4c80-875e-d9f02b1a3385",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

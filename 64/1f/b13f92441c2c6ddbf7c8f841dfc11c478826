@@ -1,0 +1,48 @@
+packages/cli/src/modules/agents/__tests__/agent-session-stop.service.test.ts
+  h_23d60aac2fe72e 12,30,42,230-244
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_23d60aac2fe72e 303
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 11,87,163,183,243,872,1085-1099,1107-1117,1123-1126,1138-1139,1162-1165,1168-1174
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1934-1943
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  h_23d60aac2fe72e 17,33,54-58,124
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 246-256,260,360,413
+packages/cli/src/modules/agents/entities/agent-wakeup-timer.entity.ts
+  h_23d60aac2fe72e 1-81
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  h_23d60aac2fe72e 31,489-497,503-509,511-513,517-526
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 1-158
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer-task-handler.test.ts
+  h_23d60aac2fe72e 1-64
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 1-340
+packages/cli/src/modules/agents/scheduling/__tests__/wakeup-timer-tools.test.ts
+  h_23d60aac2fe72e 1-136
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-job.ts
+  h_23d60aac2fe72e 1-27
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-task-handler.ts
+  h_23d60aac2fe72e 1-56
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 1-423
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_23d60aac2fe72e 1-162
+packages/cli/src/modules/agents/utils/thread-detail-response.ts
+  h_23d60aac2fe72e 12,28
+packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+  h_23d60aac2fe72e 87-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "641fb13f92441c2c6ddbf7c8f841dfc11c478826",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

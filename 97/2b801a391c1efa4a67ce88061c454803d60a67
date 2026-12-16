@@ -1,0 +1,32 @@
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 21
+packages/quality/testing/engine-parity/src/oracle/known-divergences.test.ts
+  h_8fb27e0cdf6d1e 1-85
+packages/quality/testing/engine-parity/src/oracle/known-divergences.ts
+  h_8fb27e0cdf6d1e 1-2,15-43,46-69,75,78
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 106-111
+packages/quality/testing/engine-parity/src/report/coverage.test.ts
+  h_8fb27e0cdf6d1e 1-16
+packages/quality/testing/engine-parity/src/report/coverage.ts
+  h_8fb27e0cdf6d1e 50-54
+packages/quality/testing/engine-parity/src/runners/additional-data.ts
+  h_8fb27e0cdf6d1e 24
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 4,78-122
+packages/quality/testing/engine-parity/src/runners/v1-runner.ts
+  h_8fb27e0cdf6d1e 1-2,8,10,13-19,28-54,116,135,138,145,155,169,176,184-186,188,190-191
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 11102-11104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "972b801a391c1efa4a67ce88061c454803d60a67",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

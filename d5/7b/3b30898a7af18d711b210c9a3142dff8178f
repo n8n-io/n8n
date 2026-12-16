@@ -1,0 +1,11 @@
+packages/@n8n/expression-runtime/src/bridge/view-bytes.ts
+  ai_agent 22-26,220,350
+packages/@n8n/expression-runtime/src/bridge/__tests__/view-bytes.test.ts
+  ai_agent 218-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d57b3b30898a7af18d711b210c9a3142dff8178f",
+  "prompts": {}
+}

@@ -1,0 +1,18 @@
+packages/@n8n/instance-ai/skills/agent-builder/SKILL.md
+  h_8a472ace01776f 218-219
+packages/cli/src/modules/agents/__tests__/agents-builder-tools.service.test.ts
+  h_8a472ace01776f 3418,3425-3430,3433,3437-3449,3457,3462-3463
+packages/cli/src/modules/agents/builder/agents-builder-tools.service.ts
+  h_8a472ace01776f 938-939,970-977,1036,1059
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8c90ff623333fe54936d3d1ce9d5c7ed71ef397",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+.github/scripts/quality/handle-visual-approval-label.test.mjs
+  s_3c8193bb70fc0d::t_aa06d68da9fb59 112,125-126,132,137,140,157,160,167,171,175,188,196,199,203,211,233
+.github/scripts/quality/handle-visual-approval-label.mjs
+  s_3c8193bb70fc0d::t_e9a5cbb1739899 93,95-97
+.github/workflows/ci-pr-quality.yml
+  s_3c8193bb70fc0d::t_e9a5cbb1739899 129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f363a0c8521b9bc6bea97cee914f7220634120bf",
+  "prompts": {},
+  "sessions": {
+    "s_3c8193bb70fc0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dbdd4fd-6994-4333-93cf-5a1e8e740105",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

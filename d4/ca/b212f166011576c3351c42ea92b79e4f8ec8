@@ -1,0 +1,18 @@
+packages/cli/src/scaling/__tests__/execution-stop.service.test.ts
+  h_8a472ace01776f 7,86-123
+packages/cli/src/scaling/execution-stop.service.ts
+  h_8a472ace01776f 24-26,69-85
+packages/cli/test/integration/scaling/in-process-run-in-queue-mode.test.ts
+  h_8a472ace01776f 14-15,21,155-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d4cab212f166011576c3351c42ea92b79e4f8ec8",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

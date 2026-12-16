@@ -1,0 +1,34 @@
+packages/packaging/README.md
+  s_1ff7589f7e9acf::t_35d9ffb9e88a18 73-77,79-80,88-106,83
+  s_ddf912a0c3cba6::t_0310194de47219 87,82,84-86
+  s_ddf912a0c3cba6::t_754460a8fca12b 78
+  s_ddf912a0c3cba6::t_4ef90481f3aa5b 81
+  s_ddf912a0c3cba6::t_da9f65e4e881c8 11
+packages/packaging/recipes/code-runtime/index.mjs
+  s_ddf912a0c3cba6::t_759327c4328135 5
+  s_ddf912a0c3cba6::t_a4e8d2d3fa7c1b 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "98738e2f78174e42fe467777638685ad44d166ab",
+  "prompts": {},
+  "sessions": {
+    "s_1ff7589f7e9acf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f102d913-31e3-4076-b403-cf1914b2202d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

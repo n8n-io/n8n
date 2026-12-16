@@ -1,0 +1,21 @@
+packages/@n8n/instance-ai/src/skills/__tests__/skills.test.ts
+  s_11ca87181f5ab0::t_ee635a19d2bf9f 496-497
+packages/@n8n/instance-ai/src/skills/context-cues/workflow-builder.cues.ts
+  s_11ca87181f5ab0::t_7e4012560970fd 210-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "89009f58b68b7509225f85b4e33265e49a8d7fc0",
+  "prompts": {},
+  "sessions": {
+    "s_11ca87181f5ab0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "238630b2-b60f-470e-85e4-fbf42d212c27",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

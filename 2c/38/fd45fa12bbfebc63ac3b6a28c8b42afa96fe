@@ -1,0 +1,21 @@
+packages/cli/src/scheduling/__tests__/durable-scheduler.test.ts
+  s_6f12f55115dd86::t_8c2d31e028fae9 8
+packages/cli/src/scheduling/durable-scheduler.ts
+  s_6f12f55115dd86::t_b4dce844ccbd28 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c38fd45fa12bbfebc63ac3b6a28c8b42afa96fe",
+  "prompts": {},
+  "sessions": {
+    "s_6f12f55115dd86": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "db350ca3-bcdb-41ff-a001-dc5132128abc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+packages/modules/apps/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 46,56
+packages/modules/inbox/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 49,57
+packages/modules/engine-v2/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 41,49
+packages/modules/insights/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 64
+packages/modules/log-streaming.ee/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 51,61
+packages/modules/roles/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 49,61
+packages/modules/promotions/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 53,65
+packages/modules/html-display-mode/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 37,45
+packages/modules/mcp-servers/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 47
+packages/modules/api-keys/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 52,63
+packages/modules/self-healing/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 42,52
+packages/@n8n/module-cli/src/templates/frontend/package.json.template
+  s_107475131f62a4::t_48ed484f41eac8 44
+packages/modules/mcp/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 53
+packages/frontend/@n8n/frontend-test-utils/package.json
+  s_107475131f62a4::t_9b3ff82bcaaf93 38
+packages/modules/otel/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 44,53
+packages/modules/type-availability-policies/frontend/package.json
+  s_107475131f62a4::t_48ed484f41eac8 50,59
+pnpm-lock.yaml
+  s_107475131f62a4::t_2c5cf9a7e61445 6762-6764,7787-7789,7820-7822,8026-8028,8056-8058,8345-8347,8369-8371,8579-8581,8603-8605,8697-8699,8727-8729,8945-8947,9106-9108,9136-9138,9303-9305,9427-9429,9539-9541,9566-9568,9663-9665,9699-9701,9854-9856,9890-9892,9957-9959,9987-9989,10075-10077,10102-10104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "610a69c4b44d1bfa6d5ad92201d18eb15959fe86",
+  "prompts": {},
+  "sessions": {
+    "s_107475131f62a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3b644b6-d0d6-4d61-99a2-53a69b8fa8f9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

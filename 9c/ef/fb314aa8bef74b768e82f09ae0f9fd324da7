@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_dbbf6b29bc43fe::t_7732836e81331f 31,2268-2305,2739-2744,2749-2750
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ceffb314aa8bef74b768e82f09ae0f9fd324da7",
+  "prompts": {},
+  "sessions": {
+    "s_dbbf6b29bc43fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ddb44f69-0b6a-4575-9cdb-b3f452d7ed53",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

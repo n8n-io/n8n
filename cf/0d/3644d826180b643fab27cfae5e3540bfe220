@@ -1,0 +1,25 @@
+packages/modules/durable-leases/backend/src/__tests__/lease-sync-lock.test.ts
+  s_622caf9c17fa9d::t_bf49c646f71b7e 98-104
+  s_622caf9c17fa9d::t_45f0f2f074b168 105-106,108-112
+  s_622caf9c17fa9d::t_46edaac09ef440 113-130
+  s_622caf9c17fa9d::t_e0399d55c64ff0 107
+packages/modules/durable-leases/backend/src/lease-sync-lock.ts
+  s_622caf9c17fa9d::t_0009230fec085f 18
+  s_622caf9c17fa9d::t_47cceffaeb5fcb 22,24,26-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf0d3644d826180b643fab27cfae5e3540bfe220",
+  "prompts": {},
+  "sessions": {
+    "s_622caf9c17fa9d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "df7fbbd1-9ed2-4d7e-a35f-305e7b7bcb8b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+packages/@n8n/instance-ai/docs/tools.md
+  s_c73ea2a7a9e6b6::t_503a4837b0b830 421
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_c73ea2a7a9e6b6::t_57c8a1000f45c1 647-651,653-657,720-728
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_c73ea2a7a9e6b6::t_af4e233b22412c 1725-1726
+packages/@n8n/instance-ai/src/types.ts
+  s_c73ea2a7a9e6b6::t_305488b541f108 2121-2125
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_c73ea2a7a9e6b6::t_6d1f7e5cd81740 2239-2248
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  s_c73ea2a7a9e6b6::t_c3456c325e1901 476-485
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.provider.ts
+  s_c73ea2a7a9e6b6::t_d5df564a2d726b 456-457
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_c73ea2a7a9e6b6::t_4201c0240eab57 653-655,698,745
+packages/cli/src/modules/instance-ai/turn-setup/__tests__/assistant-turn-environment.factory.test.ts
+  s_c73ea2a7a9e6b6::t_c42f31ab54c705 567-577
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-environment.factory.ts
+  s_c73ea2a7a9e6b6::t_93d3231b33b4ae 124-125,281,384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "074aa93fcc20f512d5e37f0beb6c25869497af58",
+  "prompts": {},
+  "sessions": {
+    "s_c73ea2a7a9e6b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "60f05dbd-64d8-4a9b-946a-4f05c83f0c56",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

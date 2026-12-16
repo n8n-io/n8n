@@ -1,0 +1,125 @@
+packages/frontend/editor-ui/package.json
+  s_2102adeaac2a4d::t_70136905ac0646 116
+packages/frontend/editor-ui/src/app/composables/canvasConnectionReplacement.utils.ts
+  s_2102adeaac2a4d::t_04c0064199e611 1
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  s_2102adeaac2a4d::t_f2b14f2b60c386 121
+packages/frontend/editor-ui/src/app/composables/useNodeConnections.ts
+  s_2102adeaac2a4d::t_ed93c4e0129645 9,61-62
+packages/frontend/editor-ui/src/app/stores/ui.store.ts
+  s_2102adeaac2a4d::t_d346becc94707e 31
+packages/frontend/editor-ui/src/app/stores/workflowDocument/useWorkflowDocumentViewport.ts
+  s_2102adeaac2a4d::t_1d1c2e5ab5162d 3,8,14,19,26
+packages/frontend/editor-ui/src/app/utils/nodeViewUtils.ts
+  s_2102adeaac2a4d::t_7e37712a6d0f73 26,28,30-31,590,611,613,615,640
+packages/frontend/editor-ui/src/app/utils/typeGuards.ts
+  s_2102adeaac2a4d::t_f230a6fa087868 20
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  s_2102adeaac2a4d::t_f5bcb06b59e740 40,42,1741,1748
+packages/frontend/editor-ui/src/features/shared/nodeCreator/nodeCreator.store.ts
+  s_2102adeaac2a4d::t_9b44e9e12de914 38
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  s_2102adeaac2a4d::t_8184c8065ecd1f 13,18-19,132-133,136-137,169,219,226,233,242-256,263,282,323
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.ts
+  s_2102adeaac2a4d::t_caf01505173c3f 18
+packages/frontend/editor-ui/src/features/workflows/canvas/canvasElements.reconcile.ts
+  s_b8b94407b4aee6::t_1f833abba540a1 1-45
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_51a7eceeda9e43::t_df79ba7adcc6a2 45,63,66-71,73-84,98,145-151,190,194,210,236,242,280-291,294-303,314-315,318-319,329-337,353,358-364,504,772,784,859,981,989,991,1367,1370,1390,1432-1433,1435,1437,1474,1533,1566-1583,1585-1586,1591-1596,1598,1686,1688,1695-1697,1705,1834,2010-2013,2115,2154-2157,2159,2196-2197,2200,2202-2209,2216-2217,2327,2342
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.vue
+  s_2102adeaac2a4d::t_f54661fb17742b 6-7,9,22-27,68,82,108-115,258,280-282,318,330
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/CanvasBackground.vue
+  s_2102adeaac2a4d::t_eeb7440c9e262e 4-5,9,13
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/CanvasControlButtons.vue
+  s_2102adeaac2a4d::t_9a6d2d6cfd6961 4
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.vue
+  s_2102adeaac2a4d::t_9ef9a499c84791 3-4,41-54
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdge.vue
+  s_2102adeaac2a4d::t_57900a3360b580 3-7,10-11,26-28,40-44,115-116,198
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdgeToolbar.vue
+  s_2102adeaac2a4d::t_85541443110ce1 10-13,22-23,34-38,41,44-45
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/utils/getEdgeRenderData.ts
+  s_2102adeaac2a4d::t_e0f7cb87292ee5 1-2
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/groups/CanvasNodeGroupTitleBar.vue
+  s_2102adeaac2a4d::t_40758dea0b0ece 4,422,453-455,465-467
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/CanvasHandleRenderer.vue
+  s_2102adeaac2a4d::t_bcfc3132cfc87b 5-6,30,163-164
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNode.vue
+  s_2102adeaac2a4d::t_3f6d449d134723 15,28-29,42,322
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeAgent.vue
+  s_2102adeaac2a4d::t_e49977f247fe8d 3
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeStickyNote.vue
+  s_2102adeaac2a4d::t_ef67d9d2bb0f73 6-7,99
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/CanvasSelectionToolbar.vue
+  s_2102adeaac2a4d::t_bd057bc7855833 6,13-17,25,100
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasAgentNodeGeometry.ts
+  s_2102adeaac2a4d::t_15eab8fc52dced 1,13,19-21
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.guards.ts
+  s_2102adeaac2a4d::t_a54b784f275c54 1,8,10,19
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.ts
+  s_2102adeaac2a4d::t_9617f84919cc49 3,8-9,11-12,14-15,32,102,169,174-195,216,222,231,256,315,323,383,386,443,546,562,569,867,1131,1142,1158,1175,1214,1226
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMapping.ts
+  s_2102adeaac2a4d::t_26b078a1a5f48f 39-40,175
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupActions.ts
+  s_2102adeaac2a4d::t_5a43f075442088 14,22
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupDrag.ts
+  s_2102adeaac2a4d::t_0953219fa49384 1,3-8,37-38,44,57,76,113,123-126,176,231,254
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupSelection.ts
+  s_2102adeaac2a4d::t_b734ea32a30768 2,10,12,39-43,128,138,229-233
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeHover.ts
+  s_2102adeaac2a4d::t_b763b33f593af0 1-6,16-17,24-26,35,41,73,77
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasTraversal.ts
+  s_2102adeaac2a4d::t_f719fc4ca91207 1-6,8-20,47,61
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useViewportAutoAdjust.ts
+  s_2102adeaac2a4d::t_f827790d6c53d4 1,9
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useVueFlowTransformPaneTeleport.ts
+  s_2102adeaac2a4d::t_4945041aaef1e9 2,7,10
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useZoomAdjustedValues.ts
+  s_2102adeaac2a4d::t_2744cad509dfb0 2,8
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/components/ExperimentalEmbeddedNodeDetails.vue
+  s_2102adeaac2a4d::t_dcfe790bdc7beb 5,42,50-51,63
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/experimentalNdv.store.ts
+  s_2102adeaac2a4d::t_74cf658229d061 6,9,11-12,31,67,73,79,98,100,110-111
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/HighlightedEdge.vue
+  s_2102adeaac2a4d::t_eb5fc143baf627 4
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/SyncedWorkflowCanvas.vue
+  s_2102adeaac2a4d::t_631c25f53b702f 8,12,25-27,35-36,41,82,115,125-127,132-134,136-138
+packages/frontend/editor-ui/src/main.ts
+  s_2102adeaac2a4d::t_1f43b722f4ac7d 3
+pnpm-lock.yaml
+  s_2102adeaac2a4d::t_422c4f6a6b1fac 939-941,1044,7352-7354,19025-19034,19317,32517,37862-37880,45358,45362-45366,45391,45398-45408
+pnpm-workspace.yaml
+  s_2102adeaac2a4d::t_a923f3d8e7bb42 348,402-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "270800df77a1bbb5392bd6991e24e9d66a90e9ac",
+  "prompts": {},
+  "sessions": {
+    "s_2102adeaac2a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f00699a8-d26a-442d-8d66-e2d3a621d20e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_b8b94407b4aee6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2a03ade1-4218-4cae-85cc-a48db675d2ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

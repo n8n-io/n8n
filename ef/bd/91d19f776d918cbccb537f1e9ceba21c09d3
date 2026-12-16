@@ -1,0 +1,140 @@
+packages/nodes-base/nodes/N8n/v2/generated/settingsSsoOidc.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/test/v2/node/execution.test.ts
+  s_5b530fc95caab9::t_e71e9453b8b336 1-79
+packages/nodes-base/nodes/N8n/v2/generated/evaluation.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/settingsOtel.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/sourceControl.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/credentialTypePolicy.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/settingsLdap.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_5b530fc95caab9::t_159397546e7582 19,23-35,37-40,46-52,55-61,66-78,81-88,90-96,103-112,115-130,134-142,147-157,160-174,189-198,200-203,205-207,209-230,232-234,236-240,243-247,250-252,254-259
+packages/@n8n/n8n-node-codegen/README.md
+  s_5b530fc95caab9::t_9e852ad4eed428 16
+  s_5b530fc95caab9::t_df40c9c815ab8d 17,22,32,52-57,93-98,237-238,256
+  s_5b530fc95caab9::t_dc834b585c0d5b 101
+  s_5b530fc95caab9::t_2385a4fb3b3a68 231-234,239
+packages/nodes-base/nodes/N8n/v2/generated/communityPackage.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/discover.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/credential.generated.ts
+  ai_agent 1-233
+.github/workflows/ci-pr-quality.yml
+  s_5b530fc95caab9::t_980adca6a958c5 256
+  s_5b530fc95caab9::t_2385a4fb3b3a68 257-258
+packages/@n8n/n8n-node-codegen/src/cli.ts
+  s_5b530fc95caab9::t_757a73c20608a5 23,44
+  s_5b530fc95caab9::t_a05143e784acf7 1,5,55-60,62
+  s_5b530fc95caab9::t_41135e79c69b0a 61
+  s_5b530fc95caab9::t_29214019ccf376 43,46
+packages/@n8n/n8n-node-codegen/src/__tests__/generate.test.ts
+  s_5b530fc95caab9::t_29214019ccf376 1-2,22
+  s_5b530fc95caab9::t_8987e7d41cfffb 4,26-30
+  s_5b530fc95caab9::t_fcbb8c9e82d0a6 14-16
+  s_5b530fc95caab9::t_9af41881b538f8 10,19-20
+packages/nodes-base/nodes/N8n/v2/generated/executionLimit.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/project.generated.ts
+  ai_agent 1-110
+packages/nodes-base/nodes/N8n/v2/generated/skill.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/test/v2/node/project.test.ts
+  s_5b530fc95caab9::t_e71e9453b8b336 1-28
+packages/nodes-base/nodes/N8n/v2/generated/tag.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/user.generated.ts
+  ai_agent 1-81
+packages/nodes-base/nodes/N8n/v2/generated/insight.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/logStreaming.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/folder.generated.ts
+  ai_agent 1-3
+packages/@n8n/n8n-node-codegen/src/generate.ts
+  s_5b530fc95caab9::t_a0789e2a33b22a 5
+  s_5b530fc95caab9::t_29214019ccf376 3
+  s_5b530fc95caab9::t_0b23d50c074774 18,39,44-46,49
+  s_5b530fc95caab9::t_f1a1bdca03fc3c 40-42,47-48
+packages/nodes-base/nodes/N8n/v2/generated/role.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/nodeTypePolicy.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/settingsSsoSaml.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/test/v2/node/audit.test.ts
+  s_5b530fc95caab9::t_e71e9453b8b336 1-30
+packages/nodes-base/nodes/N8n/v2/generated/variable.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/agent.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  ai_agent 3-35,70-101
+.gitattributes
+  s_5b530fc95caab9::t_980adca6a958c5 4
+packages/nodes-base/nodes/N8n/v2/generated/audit.generated.ts
+  ai_agent 1-97
+packages/nodes-base/nodes/N8n/v2/generated/n8nPackage.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/promotion.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/test/v2/node/workflow.test.ts
+  s_5b530fc95caab9::t_e71e9453b8b336 1,6-7
+packages/nodes-base/nodes/N8n/v2/generated/roleMappingRule.generated.ts
+  ai_agent 1-3
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_5b530fc95caab9::t_3f5a450e7f7f93 323
+  s_5b530fc95caab9::t_7fa39c14b32948 329,331
+  s_5b530fc95caab9::t_8c71b58a14353c 348-349,351,355-357,359,362
+  s_5b530fc95caab9::t_ecd4b17f5b979d 337-339
+  s_5b530fc95caab9::t_29214019ccf376 350,352-354
+  s_5b530fc95caab9::t_881c2db5409af0 15-16,317-322,324-328,330,332-336,340-347,358,360-361,363-364
+packages/nodes-base/nodes/N8n/v2/generated/execution.generated.ts
+  ai_agent 1-448
+packages/nodes-base/nodes/N8n/v2/generated/aiPreference.generated.ts
+  ai_agent 1-3
+packages/@n8n/n8n-node-codegen/src/__tests__/check.test.ts
+  s_5b530fc95caab9::t_9af41881b538f8 1-28
+packages/nodes-base/nodes/N8n/v2/generated/dataTable.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/securityPolicy.generated.ts
+  ai_agent 1-3
+packages/nodes-base/nodes/N8n/v2/generated/settingsRateLimit.generated.ts
+  ai_agent 1-3
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_5b530fc95caab9::t_9af41881b538f8 500-501,507,509-512,517-519
+  s_5b530fc95caab9::t_2c37c3f54bd055 3
+  s_5b530fc95caab9::t_29214019ccf376 502-506
+  s_5b530fc95caab9::t_8987e7d41cfffb 508,514-516
+packages/nodes-base/nodes/N8n/v2/generated/workflow.generated.ts
+  ai_agent 1-1269
+packages/@n8n/n8n-node-codegen/src/check.ts
+  s_5b530fc95caab9::t_a05143e784acf7 12,14-18,20,22
+  s_5b530fc95caab9::t_29214019ccf376 41,47
+  s_5b530fc95caab9::t_757a73c20608a5 54
+  s_5b530fc95caab9::t_ecd4b17f5b979d 28-30
+  s_5b530fc95caab9::t_58a584f67fa692 2,7-8,13,19,21,23-27,31-35,38,42-44,51-53,56,59
+packages/nodes-base/nodes/N8n/test/v2/node/helpers.ts
+  s_5b530fc95caab9::t_e71e9453b8b336 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "efbd91d19f776d918cbccb537f1e9ceba21c09d3",
+  "prompts": {},
+  "sessions": {
+    "s_5b530fc95caab9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4cec8040-aad1-4551-bf59-e15d8c3aad93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

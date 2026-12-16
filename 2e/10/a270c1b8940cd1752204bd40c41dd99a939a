@@ -1,0 +1,21 @@
+packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
+  s_effe520e610c2e::t_5870c9250a2936 2690-2699
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  s_effe520e610c2e::t_ed62ad55c85afd 653,699,751-753
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e10a270c1b8940cd1752204bd40c41dd99a939a",
+  "prompts": {},
+  "sessions": {
+    "s_effe520e610c2e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9566cbf4-6a30-4a5f-8005-4c3c7f5c3a82",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

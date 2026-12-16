@@ -1,0 +1,19 @@
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  ai_agent 41-43,92,104,107-109,132,141-149,198-208
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  ai_agent 13,38,54,252-270,987-1030
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 12940-12941
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  ai_agent 14-15,51-52,73-76,109-112,121,180-208
+packages/cli/src/modules/promotions.ee/promotions.types.ts
+  ai_agent 12,95-96
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  ai_agent 58-59,477-544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2ebb228a1f8d6771d6ed65256345a539851a19a6",
+  "prompts": {}
+}

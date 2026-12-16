@@ -1,0 +1,60 @@
+packages/@n8n/cli/src/commands/promotion-environment/remove-project.ts
+  s_e2382b62ce0213::t_d0bcb8078c98a7 7
+packages/modules/promotions/frontend/src/promotionErrors.ts
+  s_e2382b62ce0213::t_652d14195e7226 1,16
+packages/@n8n/backend-services/src/errors/rest-error-response.ts
+  s_e2382b62ce0213::t_652d14195e7226 4,66-67
+packages/cli/src/modules/promotions.ee/promotion-review-gate.service.ts
+  s_e2382b62ce0213::t_dbb737d7fda813 74,91
+packages/cli/src/modules/promotions.ee/promotion-project-has-open-reviews.error.ts
+  s_e2382b62ce0213::t_652d14195e7226 1,5,10
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_e2382b62ce0213::t_d0bcb8078c98a7 366,368,372
+packages/@n8n/api-types/src/dto/index.ts
+  s_e2382b62ce0213::t_652d14195e7226 942
+packages/@n8n/cli/docs/commands/promotions.md
+  s_e2382b62ce0213::t_d0bcb8078c98a7 1233,1236,1242
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/removeProjectFromPromotionEnvironment.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_e2382b62ce0213::t_d0bcb8078c98a7 150,153
+  s_e2382b62ce0213::t_fd2849a24aefa3 425-427,454,476,481,487
+  s_e2382b62ce0213::t_3e684aba001aba 429,434-435,446,453,459
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_e2382b62ce0213::t_652d14195e7226 260-261
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_e2382b62ce0213::t_520a2dae081084 447,449
+  s_e2382b62ce0213::t_dbb737d7fda813 307,399,442,604,611-612
+  s_e2382b62ce0213::t_3e684aba001aba 393,398,400
+  s_e2382b62ce0213::t_652d14195e7226 50,613
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_e2382b62ce0213::t_652d14195e7226 1,108
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_e2382b62ce0213::t_3e684aba001aba 690
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_e2382b62ce0213::t_d0bcb8078c98a7 557,588
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_e2382b62ce0213::t_652d14195e7226 2,706,971
+  s_e2382b62ce0213::t_d0bcb8078c98a7 697,1007,1025
+  s_e2382b62ce0213::t_520a2dae081084 866
+packages/@n8n/cli/src/commands/promotion-environment/add-project.ts
+  s_e2382b62ce0213::t_d0bcb8078c98a7 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "679f0035f537606825a8e95ef713c49b22a2f1e4",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

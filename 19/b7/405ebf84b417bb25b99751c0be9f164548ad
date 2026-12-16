@@ -1,0 +1,19 @@
+packages/@n8n/api-types/src/dto/workflows/workflow-public.openapi.ts
+  s_0b65bdb5fd8081::t_253e60f68955d7 338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19b7405ebf84b417bb25b99751c0be9f164548ad",
+  "prompts": {},
+  "sessions": {
+    "s_0b65bdb5fd8081": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "f3cfa9e7-fcb7-4b36-a4a4-b35febc02277",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/ndv/runData/components/error/NodeErrorView.vue
+  s_89eaf4ee691235::t_c391ba95650498 215-220
+packages/frontend/editor-ui/src/features/ndv/runData/components/error/NodeErrorView.test.ts
+  s_89eaf4ee691235::t_ec2957c76ab4db 227-232,239-251
+  s_89eaf4ee691235::t_f5aed323736c94 233-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "232c8f95daec48778ea1ec0098b71f436e6e54bb",
+  "prompts": {},
+  "sessions": {
+    "s_89eaf4ee691235": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f368f879-e6c4-4f06-a7d2-faf1a6995c54",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

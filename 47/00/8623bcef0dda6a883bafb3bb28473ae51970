@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/scope-client.ts
+  s_0a1a61fa016281::t_6dd3f6cf2b73e0 53-54
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  s_0a1a61fa016281::t_884c919d778cf3 90-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "47008623bcef0dda6a883bafb3bb28473ae51970",
+  "prompts": {},
+  "sessions": {
+    "s_0a1a61fa016281": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4f9b088-d668-469d-a7e4-ea6406d894c8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

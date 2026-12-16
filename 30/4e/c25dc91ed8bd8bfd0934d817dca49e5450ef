@@ -1,0 +1,19 @@
+.claude/plugins/n8n/agents/autodev-test-reviewer.md
+  s_3cf13652ff189b::t_7a53334e8dbfca 35-39,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "304ec25dc91ed8bd8bfd0934d817dca49e5450ef",
+  "prompts": {},
+  "sessions": {
+    "s_3cf13652ff189b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e9b787-e217-4173-876e-e0c6561b3c97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

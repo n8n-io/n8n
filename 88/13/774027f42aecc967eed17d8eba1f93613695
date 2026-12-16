@@ -1,0 +1,28 @@
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_4ea71e2ba1183f::t_0b8dc1c057990d 332-336,342-345,347-350,352-357,359,361-377,380-387,393-427
+  s_4ea71e2ba1183f::t_77042db5b09e1f 428
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  s_4ea71e2ba1183f::t_ff9a17caa1437c 1446-1500
+  s_4ea71e2ba1183f::t_9ce3019928dfec 12
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.personal-workflow-global-use.integration.test.ts
+  s_4ea71e2ba1183f::t_084575ebf6a1c5 1-201
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_4ea71e2ba1183f::t_0b8dc1c057990d 3-8,282-303
+  s_4ea71e2ba1183f::t_e3b4ab1935f7b4 304-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8813774027f42aecc967eed17d8eba1f93613695",
+  "prompts": {},
+  "sessions": {
+    "s_4ea71e2ba1183f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79c66528-1553-4a0f-a9b2-b8474eca94f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

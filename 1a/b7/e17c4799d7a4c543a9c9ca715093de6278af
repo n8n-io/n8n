@@ -1,0 +1,56 @@
+packages/nodes-base/nodes/Ftp/__test__/Ftp.node.test.ts
+  s_3978265b66703c::t_dad6159a57dfce 393,440,500
+packages/nodes-base/nodes/MondayCom/V2/test/fileTransfer.test.ts
+  s_3978265b66703c::t_7c4f700dad7b58 101,114-118
+packages/nodes-base/nodes/Ssh/test/Ssh.node.test.ts
+  s_3978265b66703c::t_7f8814f6363fee 33,69-73,75-78,80-84
+packages/nodes-base/nodes/MondayCom/V2/test/update.execute.test.ts
+  s_3978265b66703c::t_a164a32baa9ba4 52,70-80
+  s_3978265b66703c::t_ab8771f961005a 81
+packages/nodes-base/nodes/Crypto/v1/test/CryptoV1.stream.test.ts
+  s_3978265b66703c::t_34f993c0422733 8,39
+packages/nodes-base/nodes/HttpRequest/test/node/HttpRequestV3.test.ts
+  s_3978265b66703c::t_b1ac44fcdfc10c 10,2231,2253-2254,2259,2261-2274,2277,2279-2280
+packages/nodes-base/nodes/Google/Drive/test/v1/GoogleDriveV1.node.test.ts
+  s_3978265b66703c::t_48d0be87f5e5eb 36,74,98-113
+  s_3978265b66703c::t_2b91dde0056661 114
+packages/nodes-base/nodes/MondayCom/V2/test/item.execute.test.ts
+  s_3978265b66703c::t_a164a32baa9ba4 4,11,751-752,762,775,777-778,780,783-789,797,804-818
+  s_3978265b66703c::t_0fcb7c00a719c5 819
+packages/nodes-base/nodes/Slack/test/v2/Slack.node.test.ts
+  s_3978265b66703c::t_015b99449424a3 12,1245,1257-1258,1272-1280,1294,1506-1541
+  s_3978265b66703c::t_ae1d6418246410 1542
+packages/nodes-base/nodes/Telegram/tests/Telegram.node.test.ts
+  s_3978265b66703c::t_30c21db4276fe9 1,577-598,893-923
+packages/nodes-base/nodes/Jira/__test__/Jira.node.test.ts
+  s_3978265b66703c::t_7f8814f6363fee 11,661,687,694-695,708-717
+  s_3978265b66703c::t_22b256ccc913e3 718
+packages/nodes-base/nodes/Crypto/v2/test/Crypto.node.test.ts
+  s_3978265b66703c::t_34f993c0422733 1-2,277-310
+packages/nodes-base/nodes/Aws/S3/test/V2/AwsS3.node.operation.test.ts
+  s_3978265b66703c::t_d9444d6542c26b 1,688-690,716-717
+packages/nodes-base/nodes/Google/Drive/test/v2/node/file/update.test.ts
+  s_3978265b66703c::t_48d0be87f5e5eb 57,67,74,79-86,88-89,91-94,97,107,114,119,121,123
+packages/nodes-base/nodes/Google/CloudStorage/test/ObjectDescription.resumableUpload.test.ts
+  s_3978265b66703c::t_acc27d4d949236 154-179
+packages/nodes-base/nodes/Google/Drive/test/v2/utils.test.ts
+  s_3978265b66703c::t_fab5e372b97638 133
+packages/nodes-base/nodes/Google/YouTube/__test__/node/video.upload.test.ts
+  s_3978265b66703c::t_7cfe2373468fc1 120-126,143,145,148,150-151,154-155,172,174,176-178,180,182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ab7e17c4799d7a4c543a9c9ca715093de6278af",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

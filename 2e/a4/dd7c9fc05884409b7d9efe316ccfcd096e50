@@ -1,0 +1,55 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_d9e592db67e1bf::t_1daa2f34b6766d 975-979,981-985,1302
+  s_d9e592db67e1bf::t_ee7382b2f389c8 1751-1755,1758,1760,1763-1764,2354
+  s_d9e592db67e1bf::t_0871c5968df9a8 1759
+  s_d9e592db67e1bf::t_92ffdb616e384f 94,1616
+  s_d9e592db67e1bf::t_02f5f19bb27de6 1756-1757
+  s_d9e592db67e1bf::t_8ac03da45558a9 99-102,1761
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_d9e592db67e1bf::t_0bcf282e989729 3612-3613,3615,3621-3629,3631-3636,3639-3640,3642-3648,3651-3667,3669-3673
+  s_d9e592db67e1bf::t_780171b2b97b3d 3543-3548,3550-3554
+  s_d9e592db67e1bf::t_d0027b7dc5d91e 3590
+  s_d9e592db67e1bf::t_a1ff3dd7c9f095 3579-3581
+  s_d9e592db67e1bf::t_8e82ee3ea262a5 3712-3743
+  s_d9e592db67e1bf::t_f63c294187f70c 3614,3616
+  s_d9e592db67e1bf::t_769d637ec43777 872
+  s_d9e592db67e1bf::t_804cee6a47037e 3637-3638,3649-3650,3668
+  s_d9e592db67e1bf::t_ac3f9ea528de78 3555-3578,3582-3589,3591-3594,3744
+  s_d9e592db67e1bf::t_02f5f19bb27de6 3542,3549
+  s_d9e592db67e1bf::t_67541d575eac63 3617-3620
+  s_d9e592db67e1bf::t_8fd67035fd2ebf 3745
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.ts
+  s_d9e592db67e1bf::t_92ffdb616e384f 474-475,478-480,482,484,486
+  s_d9e592db67e1bf::t_10491ed9e8ee7f 488-489
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupSelection.ts
+  s_d9e592db67e1bf::t_8d0be8af6930fd 190-196
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.test.ts
+  s_d9e592db67e1bf::t_c95e8aabaaf4da 145-146,148
+  s_d9e592db67e1bf::t_09ecc1282e7d32 7-10,21-22,112-144,147,149-152
+  s_d9e592db67e1bf::t_295fadf433b62e 79,103
+  s_d9e592db67e1bf::t_6df056b18843a7 153
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.test.ts
+  s_d9e592db67e1bf::t_92ffdb616e384f 4,1328,1370
+  s_d9e592db67e1bf::t_c95e8aabaaf4da 1365,1369
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.vue
+  s_d9e592db67e1bf::t_10491ed9e8ee7f 45-48,55-56
+  s_d9e592db67e1bf::t_7b3ab282be8bd2 10,41-44,52-53
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.ts
+  s_d9e592db67e1bf::t_92ffdb616e384f 36,560
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2ea4dd7c9fc05884409b7d9efe316ccfcd096e50",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

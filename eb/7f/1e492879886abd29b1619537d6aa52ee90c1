@@ -1,0 +1,66 @@
+packages/@n8n/instance-ai/src/workflow-loop/workflow-task-service.ts
+  s_29efda91605374::t_082584989980e0 57-67,69,72-73
+packages/frontend/editor-ui/src/features/ai/instanceAi/approvalDetails.ts
+  s_29efda91605374::t_1b40811b934dfa 248-255
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_29efda91605374::t_51f8b6fc267f2b 2988-2989,2993-2994
+  s_29efda91605374::t_b35bb32105a269 388-400
+  s_29efda91605374::t_c94a65a52d7be8 387
+packages/@n8n/instance-ai/src/tools/__tests__/workflows.tool.test.ts
+  s_29efda91605374::t_adfc47ba3a07e1 2283-2303,2305-2342,2344-2360,2362-2429
+  s_29efda91605374::t_ebdf618adda086 14-15,17-18
+  s_29efda91605374::t_be8afaa696d372 2304
+  s_29efda91605374::t_a7649639a425ba 2343
+  s_29efda91605374::t_b41661f6e35f2a 2361
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_29efda91605374::t_83bbb26a92ac52 6378-6386,6388-6397,6399-6400,6403-6404,6408-6410
+packages/@n8n/api-types/src/schemas/instance-ai-approval.schema.ts
+  s_29efda91605374::t_ccc5f11ef80b09 191-192,194-195
+  s_29efda91605374::t_ccd84a44d60216 193
+packages/@n8n/instance-ai/src/types.ts
+  s_29efda91605374::t_6e005493896723 2682-2683
+  s_29efda91605374::t_593a2c222fa406 232-233
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-environment.factory.ts
+  s_29efda91605374::t_0938570ff77922 768-769
+packages/@n8n/instance-ai/src/workflow-loop/render-claim.ts
+  s_29efda91605374::t_43eec2f2b40d8e 87-88,90-96
+  s_29efda91605374::t_20e1a76455b9d3 89
+packages/@n8n/instance-ai/src/tools/workflows.tool.ts
+  s_29efda91605374::t_c6f8c4dfc78d07 1377,1381,1383-1384,1432
+  s_29efda91605374::t_1c21a0aae91187 1430-1431,1433-1435,1437-1439,1448
+  s_29efda91605374::t_3004c87b2ad476 41-46
+  s_29efda91605374::t_6a413062225206 27-32
+  s_29efda91605374::t_89c0a71eaf218b 1369-1376,1378-1380,1382,1385-1402
+  s_29efda91605374::t_8ee1eb243b9362 1368
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/approvalDetails.test.ts
+  s_29efda91605374::t_fb79e23f2d49cd 460-483,485-488
+  s_29efda91605374::t_0957145d27b0a3 484
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_29efda91605374::t_1b40811b934dfa 10099-10100
+packages/@n8n/instance-ai/src/tools/orchestration/__tests__/report-verification-verdict.tool.test.ts
+  s_eb9c189c741257::t_7735a85a7db46c 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eb7f1e492879886abd29b1619537d6aa52ee90c1",
+  "prompts": {},
+  "sessions": {
+    "s_29efda91605374": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d3f63deb-2445-49b2-a29e-861db5c1ff95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    },
+    "s_eb9c189c741257": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07199eb0-88a7-4f1e-8e42-cd8a2053f2d7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

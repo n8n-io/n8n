@@ -1,0 +1,38 @@
+packages/cli/src/modules/oauth-server/database/entities/oauth-access-token.entity.ts
+  s_2b4105044356ff::t_1106358bf06967 11-13
+packages/cli/src/modules/oauth-server/__tests__/oauth.helpers.test.ts
+  s_2b4105044356ff::t_1106358bf06967 241-244
+packages/@n8n/db/src/migrations/common/1796800532933-AddCredentialToOAuthAccessTokens.ts
+  s_2b4105044356ff::t_1106358bf06967 38-39
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credential.integration.test.ts
+  s_2b4105044356ff::t_1106358bf06967 15,175-184,189-209
+  s_2b4105044356ff::t_5c6508d0c5829a 185-188
+  s_2b4105044356ff::t_d82885a085a1d5 210-211
+packages/cli/test/migration/1796800532933-add-credential-to-oauth-access-tokens.test.ts
+  s_2b4105044356ff::t_5c6508d0c5829a 170-183,199-200
+packages/cli/src/modules/oauth-server/oauth.helpers.ts
+  s_2b4105044356ff::t_1106358bf06967 66-70,84,113-114
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client-credential.repository.ts
+  s_2b4105044356ff::t_1106358bf06967 28-30
+  s_2b4105044356ff::t_cf0dc9867e1e7d 3,33,36-45
+docs/generated/postgres-schema/public.oauth_access_tokens.md
+  s_2b4105044356ff::t_56b8de05f496e2 29
+docs/generated/sqlite-schema/oauth_access_tokens.md
+  s_2b4105044356ff::t_93af336592c4f1 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "af27f174b34bcf661d3b3bd328543b1df7e269d9",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

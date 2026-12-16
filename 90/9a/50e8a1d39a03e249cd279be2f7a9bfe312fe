@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHoldReplay.test.ts
+  h_8a472ace01776f 5,168-197,889-1012
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentModal.test.ts
+  h_8a472ace01776f 138-146
+packages/frontend/editor-ui/src/features/agents/__tests__/utils/AgentModalTestStub.ts
+  h_8a472ace01776f 1,23-34
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentHeldActionsTray.vue
+  h_8a472ace01776f 33-34,37,204,215,277,337,380
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentRunHeldActionsModal.vue
+  h_8a472ace01776f 27-28,64
+packages/frontend/editor-ui/src/features/agents/components/chatMode/heldActions.ts
+  h_8a472ace01776f 43-47,62-63,66-67,147-155,241
+packages/frontend/editor-ui/src/features/agents/components/chatMode/heldActionsFocus.ts
+  h_8a472ace01776f 1-48
+packages/frontend/editor-ui/src/features/agents/components/chatMode/useAgentHeldActions.ts
+  h_8a472ace01776f 11,52-53,77,87,141,161-174,185
+packages/frontend/editor-ui/src/features/agents/components/modals/AgentModal.vue
+  h_8a472ace01776f 78-79,158
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 3839,4024,4059
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "909a50e8a1d39a03e249cd279be2f7a9bfe312fe",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

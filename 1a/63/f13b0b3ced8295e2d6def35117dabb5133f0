@@ -1,0 +1,43 @@
+packages/@n8n/db/src/repositories/index.ts
+  s_6d4a352f886bc3::t_5fcf0f870ef683 75
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_6d4a352f886bc3::t_c566c32fa51be5 58-61,509-584
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_6d4a352f886bc3::t_139bb6774a2816 8,61-66,674-845
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_6d4a352f886bc3::t_5aaf7a4849db04 308-361
+packages/modules/durable-leases/backend/src/__tests__/fence-bound.test.ts
+  s_6d4a352f886bc3::t_aed63f93f23342 1-23
+packages/modules/durable-leases/backend/src/__tests__/held-lease.test.ts
+  s_6d4a352f886bc3::t_f9a41457b18597 1,6,12,21-22,30-31,33-39,120-137,139-198
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_6d4a352f886bc3::t_2cfeda2e29f362 13,31,51-59,80,106,140,211,414-437
+packages/modules/durable-leases/backend/src/__tests__/lease-session-manager.test.ts
+  s_6d4a352f886bc3::t_81f6de3c87a36d 931-948
+packages/modules/durable-leases/backend/src/database-lease-provider.ts
+  s_6d4a352f886bc3::t_4031cdddebe510 14,71-72,76,88-95,118,158-175
+packages/modules/durable-leases/backend/src/fence-bound.ts
+  s_6d4a352f886bc3::t_c2f5659b0cc00e 1-21
+packages/modules/durable-leases/backend/src/held-lease.ts
+  s_6d4a352f886bc3::t_c2b6a632d8c434 7-10,20-21,41-44,59-60,100-126
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_6d4a352f886bc3::t_db2e0e26298410 16,41-45,268-273
+packages/modules/durable-leases/backend/src/lease-session-manager.ts
+  s_6d4a352f886bc3::t_909c60c9637260 85-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a63f13b0b3ced8295e2d6def35117dabb5133f0",
+  "prompts": {},
+  "sessions": {
+    "s_6d4a352f886bc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08238af0-2858-4851-b128-3042fdeebdae",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

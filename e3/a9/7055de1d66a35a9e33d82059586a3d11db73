@@ -1,0 +1,38 @@
+packages/cli/src/modules/service-accounts/service-accounts.module.ts
+  s_e8d2deee3af9a4::t_34747c9d9c89e5 30-34
+packages/cli/src/modules/service-accounts/__tests__/service-account-telemetry.event-relay.test.ts
+  s_e8d2deee3af9a4::t_d10a857cc96350 1,38,41
+packages/cli/src/events/maps/relay.event-map.ts
+  s_e8d2deee3af9a4::t_140a142aaefc50 1732-1733
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  s_e8d2deee3af9a4::t_4ab3e9d08d5d0d 98
+packages/cli/src/modules/service-accounts/service-account-telemetry.event-relay.ts
+  s_e8d2deee3af9a4::t_d478c94a1ce179 1-25,27-31,33-38,40-43,45-48,50-54,56-59,61-63,65-67,69-72
+  s_4f8332eb120f3a::t_3f6953b09b4612 26,32,39,44,49,55,60,64,68
+packages/@n8n/telemetry/src/events/service-accounts.ts
+  s_e8d2deee3af9a4::t_94a8f958bc7596 25-31,33-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e3a97055de1d66a35a9e33d82059586a3d11db73",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_e8d2deee3af9a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5adc00ab-6e93-4b76-bd92-ad94bf6eb771",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

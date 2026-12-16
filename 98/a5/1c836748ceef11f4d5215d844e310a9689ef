@@ -1,0 +1,30 @@
+packages/cli/src/modules/oauth-server/oauth.helpers.ts
+  s_2b4105044356ff::t_717142efea0dc0 106-108,111-112
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_2b4105044356ff::t_717142efea0dc0 218
+  s_2b4105044356ff::t_662e70c31d34a8 37,153-154,160-162
+  s_2b4105044356ff::t_9e495b7fd234bb 163-164
+packages/cli/src/modules/oauth-server/__tests__/oauth-local-authorization-server.test.ts
+  s_2b4105044356ff::t_717142efea0dc0 60,62,66-68
+  s_2b4105044356ff::t_43d6650cb7404b 69-70
+packages/cli/src/modules/oauth-server/__tests__/oauth.helpers.test.ts
+  s_2b4105044356ff::t_717142efea0dc0 281-287
+packages/cli/src/modules/oauth-server/oauth.controller.ts
+  s_2b4105044356ff::t_717142efea0dc0 225,227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "98a51c836748ceef11f4d5215d844e310a9689ef",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

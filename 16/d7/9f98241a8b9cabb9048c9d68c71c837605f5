@@ -1,0 +1,20 @@
+packages/workflow/src/node-helpers.ts
+  s_4c22e36aea821c::t_c51b9317119ebb 1938
+  s_4c22e36aea821c::t_245066b9a5d5a6 1937,1939-1940
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16d79f98241a8b9cabb9048c9d68c71c837605f5",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    }
+  }
+}

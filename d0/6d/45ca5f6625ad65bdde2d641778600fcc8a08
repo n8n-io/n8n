@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/app/utils/formatters/dateFormatter.ts
+  s_628257006b2931::t_db04c34824f25c 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d06d45ca5f6625ad65bdde2d641778600fcc8a08",
+  "prompts": {},
+  "sessions": {
+    "s_628257006b2931": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ebce785a-3824-4270-b142-784f99b56c73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

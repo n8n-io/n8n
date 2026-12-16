@@ -1,0 +1,23 @@
+packages/packaging/recipes/code-runtime/index.mjs
+  s_ddf912a0c3cba6::t_759327c4328135 5
+  s_ddf912a0c3cba6::t_a4e8d2d3fa7c1b 24
+packages/packaging/README.md
+  s_ddf912a0c3cba6::t_da9f65e4e881c8 11
+  s_ddf912a0c3cba6::t_0310194de47219 82-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "840c6845fb73611a6cc8db72f2b631b96abfb0f7",
+  "prompts": {},
+  "sessions": {
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,72 @@
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 204-206
+turbo.json
+  s_dfe3f914c8bb46::t_13250c3b8215be 71,76
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_dfe3f914c8bb46::t_0e9d44f236944a 360,522,524,552-559,563-564,1766,1768
+  s_dfe3f914c8bb46::t_300858b8358c35 560,1813-1815
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 763-768
+  s_dfe3f914c8bb46::t_26ff31a2dd04d7 229,769-770
+packages/@n8n/agents/src/types/runtime/message-list.ts
+  s_dfe3f914c8bb46::t_05f424a1df7bb2 8-9
+packages/cli/src/modules/agents/agents.module.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 3
+  s_dfe3f914c8bb46::t_0e9d44f236944a 287-290
+packages/@n8n/agents/src/runtime/model/message-list.ts
+  s_dfe3f914c8bb46::t_05f424a1df7bb2 132,205,247,253-254,257-258,265-270,410-415,457-459,461,527,549
+  s_dfe3f914c8bb46::t_0e9d44f236944a 251,259-263
+  s_dfe3f914c8bb46::t_b526624da7c247 264
+.github/workflows/test-linting-reusable.yml
+  s_dfe3f914c8bb46::t_13250c3b8215be 69
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 976-979,988-991,1207,1253-1256,1260
+  s_dfe3f914c8bb46::t_0e9d44f236944a 980-987,1257-1259
+packages/cli/src/modules/agents/agent-execution.service.ts
+  s_dfe3f914c8bb46::t_0e9d44f236944a 415-418
+  s_dfe3f914c8bb46::t_13250c3b8215be 393,395
+packages/cli/src/modules/agents/integrations/n8n-checkpoint-storage.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 251,265-269
+packages/@n8n/agents/src/types/runtime/tool-execution.ts
+  s_dfe3f914c8bb46::t_05f424a1df7bb2 18,23
+packages/@n8n/agents/src/runtime/memory/memory-orchestrator.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 637-641,648
+  s_dfe3f914c8bb46::t_0e9d44f236944a 642-647
+packages/@n8n/constants/src/nodes.ts
+  s_dfe3f914c8bb46::t_13250c3b8215be 46
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_dfe3f914c8bb46::t_05f424a1df7bb2 4,472-476,1098,1103,1138
+  s_dfe3f914c8bb46::t_0e9d44f236944a 1091
+packages/frontend/@n8n/stores/src/settings.store.ts
+  s_dfe3f914c8bb46::t_0e9d44f236944a 8-12,164-168
+  s_dfe3f914c8bb46::t_13250c3b8215be 163,169
+packages/cli/src/modules/agents/repositories/agent-background-job.repository.ts
+  s_dfe3f914c8bb46::t_0e9d44f236944a 241,247-250
+  s_dfe3f914c8bb46::t_13250c3b8215be 239-240
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_dfe3f914c8bb46::t_669b940f9dfd46 8053-8058,8074-8083,8093,8096
+packages/@n8n/agents/src/runtime/__tests__/message-list.test.ts
+  s_dfe3f914c8bb46::t_c311dd13851677 627-660
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_dfe3f914c8bb46::t_b3c88772bdd479 5569,5602
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_dfe3f914c8bb46::t_6415105b44cb51 702,760-771
+packages/frontend/@n8n/stores/src/settings.store.test.ts
+  s_dfe3f914c8bb46::t_37a916280a4b95 54-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19fb4733fde13ffcb554c8c7cdba9f9256ae7126",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

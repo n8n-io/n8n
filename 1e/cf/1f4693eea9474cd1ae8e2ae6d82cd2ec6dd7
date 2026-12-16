@@ -1,0 +1,24 @@
+packages/@n8n/ai-gym-ts/src/__tests__/worker-gym.test.ts
+  h_8a472ace01776f 1-232
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 25
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 4,14-15,35-42
+packages/@n8n/ai-gym-ts/src/worker/protocol.ts
+  h_8a472ace01776f 1-37
+packages/@n8n/ai-gym-ts/src/worker/worker-entry.ts
+  h_8a472ace01776f 1-95
+packages/@n8n/ai-gym-ts/src/worker/worker-gym.ts
+  h_8a472ace01776f 1-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ecf1f4693eea9474cd1ae8e2ae6d82cd2ec6dd7",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

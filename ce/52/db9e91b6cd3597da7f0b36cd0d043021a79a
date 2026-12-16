@@ -1,0 +1,44 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatActivity.test.ts
+  h_f8b427917eda26 258
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.test.ts
+  h_f8b427917eda26 4-5,617,767-771,776,1243,1276,2419,2885
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  h_f8b427917eda26 249,367,719,744,746,1394
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AgentTimeline.artifacts.test.ts
+  h_f8b427917eda26 136-141
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AgentTimeline.assistantTestRun.test.ts
+  h_f8b427917eda26 162,176
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AgentTimeline.collapse.test.ts
+  h_f8b427917eda26 1,54
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadView.test.ts
+  h_f8b427917eda26 3398,3409-3410
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/SubagentStepTimeline.test.ts
+  h_f8b427917eda26 236,251
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useInstanceAiActivityItems.test.ts
+  h_f8b427917eda26 247,257
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/AgentTimeline.vue
+  h_f8b427917eda26 138,268
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiActivityItems.ts
+  h_f8b427917eda26 156
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityThinkingStep.test.ts
+  h_f8b427917eda26 4,8-12,22,70,75,91-94,97-102,123
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityThinkingStep.vue
+  h_f8b427917eda26 18
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.test.ts
+  h_f8b427917eda26 3-4,43,51
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.vue
+  h_f8b427917eda26 54
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/useThinkingLabel.ts
+  h_f8b427917eda26 3,14,25-28,32-33,86,90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce52db9e91b6cd3597da7f0b36cd0d043021a79a",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+packages/@n8n/api-types/src/agents/dto.ts
+  h_23d60aac2fe72e 84
+packages/@n8n/api-types/src/agents/types.ts
+  h_23d60aac2fe72e 859-865
+packages/@n8n/constants/src/scheduler.ts
+  h_23d60aac2fe72e 172-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bf43d00fd448b3b21ea4a16b557304d190195bf6",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

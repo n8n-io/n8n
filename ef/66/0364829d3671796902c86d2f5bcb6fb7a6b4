@@ -1,0 +1,26 @@
+packages/@n8n/constants/src/index.ts
+  s_06fc4a3eebd292::t_39222566158c82 65
+packages/cli/src/controllers/e2e.controller.ts
+  s_06fc4a3eebd292::t_39222566158c82 152
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_06fc4a3eebd292::t_39222566158c82 42,55,64,106,1042-1044,1062
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_06fc4a3eebd292::t_39222566158c82 1,5009-5024,5260,5268-5269
+  s_06fc4a3eebd292::t_0065d26c43953e 5261-5267,5270-5273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef660364829d3671796902c86d2f5bcb6fb7a6b4",
+  "prompts": {},
+  "sessions": {
+    "s_06fc4a3eebd292": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fbd68ab-5524-436f-933c-230ffa062c5b",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

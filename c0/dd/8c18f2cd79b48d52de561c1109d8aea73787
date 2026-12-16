@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.test.ts
+  s_51a7eceeda9e43::t_06f78bcf82229e 465
+packages/frontend/editor-ui/src/app/init/index.ts
+  s_51a7eceeda9e43::t_9530d266f83d0c 56,58-59,70-71,293
+packages/frontend/editor-ui/src/app/init/index.test.ts
+  s_51a7eceeda9e43::t_9530d266f83d0c 36,539,554-555,559-563
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c0dd8c18f2cd79b48d52de561c1109d8aea73787",
+  "prompts": {},
+  "sessions": {
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

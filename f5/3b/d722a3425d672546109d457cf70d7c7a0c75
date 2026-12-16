@@ -1,0 +1,27 @@
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v1/actions/file/upload.operation.ts
+  s_3978265b66703c::t_c33b9460bca59d 71-74
+packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/helpers/utils.test.ts
+  s_3978265b66703c::t_93d4a308d13bfa 3
+  s_3978265b66703c::t_e8cd45be28e721 516,520-522,530-541,543,558,850,854-856,872-876,890
+  s_3978265b66703c::t_7be2f4a7e3334c 31-42,662-683,1074-1095
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v1/OpenAi.node.test.ts
+  s_3978265b66703c::t_e23e237b9d5052 5,483-551
+packages/nodes-base/nodes/Files/ReadWriteFile/test/write.operation.test.ts
+  s_3978265b66703c::t_c11b11a065083b 2,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f53bd722a3425d672546109d457cf70d7c7a0c75",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

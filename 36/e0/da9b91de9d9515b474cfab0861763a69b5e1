@@ -1,0 +1,32 @@
+packages/cli/src/modules/instance-reporting.ee/__tests__/instance-reporting.service.test.ts
+  s_3f54af5cca45f0::t_1c346b0ea21acd 36,38
+  s_3f54af5cca45f0::t_0672b78e90e7be 39,650-658,701-702
+  s_3f54af5cca45f0::t_98d46d9987be1e 133,689-700,703-715
+  s_3f54af5cca45f0::t_5aef4cb4d5fd39 716
+packages/cli/src/modules/instance-reporting.ee/instance-reporting.service.ts
+  s_3f54af5cca45f0::t_98d46d9987be1e 231-236,238-241,257
+  h_c63dce324dfc7b 237,242-244
+packages/cli/src/modules/instance-reporting.ee/README.md
+  s_3f54af5cca45f0::t_0672b78e90e7be 181-186,196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "36e0da9b91de9d9515b474cfab0861763a69b5e1",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_3f54af5cca45f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d31c7550-9710-47e8-907c-12b80a826086",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

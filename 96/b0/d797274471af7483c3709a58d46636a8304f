@@ -1,0 +1,59 @@
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 2,5,7,34-42,85,91,121-126,206
+  h_8a472ace01776f 1,3-4,6,8-33,43-84,86-90,92-120,127-205,207
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 4-6,14,28-40,43-48,96-100,106-108
+  h_8a472ace01776f 101,109-110
+pnpm-lock.yaml
+  h_8a472ace01776f 365-366,1470-1496,5245-5248,14506-14507,14512-14513,14518-14519,14524-14525,14530-14531,14536-14537,14542-14543,14548-14549,14554-14555,19002,19443,22277,32648,33423,33426,33429,33432,33435,33438,33441,33444,33447,33449-33456,45548,45552-45555,45581,45588-45595
+  h_8a472ace01776f 45556,45596-45598
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 45,125-128,131,133-141
+  h_8a472ace01776f 132
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym.test.ts
+  h_8a472ace01776f 5,10,13,60-62,64
+  h_8a472ace01776f 1-4,6-9,11-12,14-59,63,65-68
+packages/cli/tsconfig.json
+  h_8a472ace01776f 41
+packages/@n8n/config/test/config.test.ts
+  h_8a472ace01776f 806-807
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  h_8a472ace01776f 9,12-15,22,26
+  h_8a472ace01776f 16,19,23,27
+packages/cli/package.json
+  h_8a472ace01776f 164
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 1-4,6-275,278,280-492,494-500,503-536,538,541-585,604-605,607-675
+  h_8a472ace01776f 5,276-277,279,493,501-502,537,539-540,586-603,606
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-slack-node.test.ts
+  h_8a472ace01776f 125-126
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 1,127-128
+  h_8a472ace01776f 7-8,73-77,79-83,129-135
+pnpm-workspace.yaml
+  h_8a472ace01776f 125
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 55,59-66,146-188,631-636,642
+  h_8a472ace01776f 637-641,643-645
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  h_8a472ace01776f 12,44,62-69
+  h_8a472ace01776f 70-71
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 7,39-41,107-111,123-143,150,159,163,165-168,234-242,282-284,310,330-346
+  h_8a472ace01776f 311,347
+packages/cli/src/modules/agents/simulation/__tests__/linear-node-queries.test.ts
+  h_8a472ace01776f 1-16
+packages/cli/src/modules/agents/simulation/gym/in-process-gym-tenant.ts
+  h_8a472ace01776f 1-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96b0d797274471af7483c3709a58d46636a8304f",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

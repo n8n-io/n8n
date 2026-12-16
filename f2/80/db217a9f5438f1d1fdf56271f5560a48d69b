@@ -1,0 +1,338 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-change-gate.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 10,55
+packages/modules/promotions/frontend/src/index.ts
+  s_d631470ae9ad8c::t_bdda9331ef0d4b 16-17
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 27,106-107,111,122-123,127,131,334,356,556,564,573-576,614,632-654
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-importer.test.ts
+  s_4a494bfdece475::t_87d22554e4012d 3,11,49-56,72,121,135-136,168,190,199-289
+  s_4a494bfdece475::t_ea40a067be023d 290-291
+packages/cli/src/__tests__/workflow-helpers.test.ts
+  s_4a494bfdece475::t_87d22554e4012d 305-339
+.github/WORKFLOWS.md
+  h_52a137d26d774c 697-699,753,1462-1463
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_6331fd5a9f20b4::t_3da856ec9fd838 84-88
+  s_4a494bfdece475::t_a67dea93c74611 24,91-94,110-115,119,131,150-154,213-214,323-336,338-339,554-555,862,903,972,999,1039,1076,1286-1312,1587,1618,1642,1666-1744,1765,2514,2537-2605,2689-2723,2835-2843,2845-2847,2849-2875,2877-2886,2888-2891,2893,2895-2896,2898-2907,2910-2969,2971-3008,3010-3023,3025-3060,3063-3067,3069-3072,3075-4322
+packages/quality/testing/playwright/pages/promotion-preview-page.ts
+  s_d631470ae9ad8c::t_9c4533d3d8f189 1-106
+packages/frontend/editor-ui/src/app/componentSlots.manifest.ts
+  s_d631470ae9ad8c::t_7c708545f834ad 2-5,39
+packages/modules/inbox/frontend/src/promotions/PromotionReviewDetail.vue
+  s_d631470ae9ad8c::t_0e123c74d08855 49-55,58-65,73-76,78-81,100-102,128-130,210,212,271,273,275-279,281,284,304,316-317,356-358
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.test.ts
+  s_815a6bd4cae86f::t_9e315e6e53a2b1 108
+  s_d631470ae9ad8c::t_f5564580f5edb0 5-6,8-13,16,24-25,28-29,32-33,44,46,50,55-71,75,89,100,132-230
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-178
+packages/quality/testing/playwright/tests/e2e/settings/environments/promotion-missing-dependencies.spec.ts
+  s_d631470ae9ad8c::t_2fbbf540caaaf6 1-11,16-334
+  s_4a494bfdece475::t_aaa21188bea0c0 12-15
+packages/nodes-base/nodes/NextCloud/test/GenericFunctions.test.ts
+  s_69d18b007d0835::t_ab0b2a86f8e598 593-612
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_4a494bfdece475::t_4fb947a90bfcdb 216,218,220,256-258,271-274,277,284,367-371,376-378,382-396
+  s_4a494bfdece475::t_ced678633a5b8f 217
+packages/@n8n/cli/src/__tests__/promotion-missing-dependencies.test.ts
+  s_4a494bfdece475::t_6bb6e806c8bf44 1-560
+packages/cli/src/modules/promotions.ee/apply-dependency-check.ts
+  s_4a494bfdece475::t_b514447f9b0be0 3-269
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_4a494bfdece475::t_71e8d6153edda3 132
+  s_4a494bfdece475::t_0905bd9df06748 34-40,116-131
+  s_6331fd5a9f20b4::t_94a70beeaf4357 43-45,134,137,148,158
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_4b48ca0c4561f7::t_2887e4d192d063 3295-3306,3341,3461-3495,3517-3529,3532,3550-3561
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_4a494bfdece475::t_6fbd78527552f4 72-74
+  s_4a494bfdece475::t_2284eebbc8de1a 5,8,62-71
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-preview.dto.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-85
+packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
+  s_4a494bfdece475::t_87d22554e4012d 185-217
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/create.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-9
+packages/@n8n/cli/src/index.ts
+  s_4a494bfdece475::t_7d6498dd24750e 56,99,140
+packages/modules/promotions/frontend/src/components/review/PromotionReviewIssues.test.ts
+  s_d631470ae9ad8c::t_eaec283e4985a4 1-285
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_4a494bfdece475::t_859df4728a7155 312
+  s_4a494bfdece475::t_2284eebbc8de1a 6-10,17,21,29,416-442
+  s_d631470ae9ad8c::t_f171e300dd9b84 16,24,290-311,316,319-367
+  s_4a494bfdece475::t_d149fc71c49b20 313,317,368-369
+packages/@n8n/cli/src/__tests__/promotion-environment-operations.test.ts
+  s_4a494bfdece475::t_4d2a4e109d6e7e 62-99,146-150,171,317-319,370-629,631-686
+  s_4a494bfdece475::t_6bb6e806c8bf44 630
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/file/download.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-24
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_815a6bd4cae86f::t_94a93c992c03af 215
+  s_4a494bfdece475::t_6965aedc8cf6e3 324
+  s_4a494bfdece475::t_78765d2aeeac9f 22,24-27,29,57,82-85,88-89,245-249,251-262,264-271,273,275-302,312,320-323
+  s_4a494bfdece475::t_4133955e03e53b 59-60,313-319
+  s_d631470ae9ad8c::t_b20d88a21dbae0 10,53-55,58,61-81,86-87,91-97,99-103,106-117,120-122,126,130-132,134,138-145,147-148,165-186,193-214,216
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.vue
+  s_4a494bfdece475::t_91e95bdf1c247c 51-53
+  s_4a494bfdece475::t_78765d2aeeac9f 1-20,46-50,54-64,67-139
+  s_d631470ae9ad8c::t_e0edcf2ceabc8c 37-45,66
+packages/quality/testing/playwright/services/promotions-api-helper.ts
+  s_d631470ae9ad8c::t_a0700d50f65f77 7-8,10,47-58,87-90,92-94
+  s_815a6bd4cae86f::t_24d5eb8fe31aa0 91
+packages/quality/testing/playwright/pages/n8nPage.ts
+  s_d631470ae9ad8c::t_6e24f260cfe1fa 35-36,100,138,190
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_4a494bfdece475::t_964779ff5f340c 10-13,16-17,23,45-47,49-50,66-70,73-124,138-216,231-278,281-282,299,304-314,316-334,336,351-386,388-393,396-415,417,431,445-450,698-718,788-806
+  s_815a6bd4cae86f::t_4b89f011671eab 512,591
+  s_d631470ae9ad8c::t_15bbb98512905c 1-3,5,7,9,15,40-43,48,387,394-395,416,423,440-444,451-511,513-585,629-653
+  s_4a494bfdece475::t_4947aa1bd5c578 807
+  s_4a494bfdece475::t_dad6a0ad4b3012 719-787
+packages/cli/src/workflow-helpers.ts
+  s_4a494bfdece475::t_87d22554e4012d 279-283,376-377
+  s_4a494bfdece475::t_f444fd7a16bcd2 378-379
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_4a494bfdece475::t_7c9814122d3e13 5-6,22-27,36,68-69,73-76,82-89,156,158,167-169,188-194,216,262,268-303,375,377-385,451,470-476,479,483-484,501-519,532,538,545,552,559,565-573,575-580,592-615,617,622,626,629-641,645,652,708-713
+  s_4a494bfdece475::t_ea0eaf73cd6d8a 714
+packages/modules/inbox/frontend/src/promotions/PromotionReviewDetail.test.ts
+  s_d631470ae9ad8c::t_ffc5380d717d38 404-492
+packages/modules/promotions/frontend/src/composables/usePromotionBindings.ts
+  s_4a494bfdece475::t_e8345581e46964 51
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_db46c628b45151::t_bbb28256c41fb2 184
+  s_db46c628b45151::t_2a08cfd40f39f3 30,99,249
+  s_db46c628b45151::t_393d120350f5fd 316
+  s_db46c628b45151::t_e7b71fdc2fa86c 1-15,20-28,31-98,100-183,187-248,250-315,317-338
+  s_db46c628b45151::t_7cf1d823e3b951 16-19
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.vue
+  s_d631470ae9ad8c::t_617737190b8591 2,15,17,19-33
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  s_4a494bfdece475::t_2284eebbc8de1a 6-11,14,412,421-432,434-442,447-458,460-462,603-606,608,610
+  s_4a494bfdece475::t_3bd1f187148ca8 413-420,433,443,459,463-551,607,609
+  s_d631470ae9ad8c::t_6718a6599b3303 13,16-22,28-32,128-132,168-172,184-186,195-286
+  s_4a494bfdece475::t_3ee4f19b11bb33 611-612
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_4a494bfdece475::t_87d22554e4012d 1272-1339
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_4a494bfdece475::t_bee792693998a2 138-149,598-599,656,659
+  s_4a494bfdece475::t_d718ae585b0d88 826
+  s_4a494bfdece475::t_87d22554e4012d 377,824-825
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_4a494bfdece475::t_0fa05784e87e0c 42,52,165,174-178,454-459,461-466,485,523,536-551,560-565,595,599-606,612-614,653,668,674-675,681-686,688,721,723,726-727
+  s_d631470ae9ad8c::t_344891bc726365 31,46,105-121,123-129,133-147,166,315,326,364-395,402-405,417-428,432-433,451,746,749-755
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  s_4a494bfdece475::t_4c4ae21e340698 332
+  s_4a494bfdece475::t_d8f011ee44ff29 339
+  s_4a494bfdece475::t_dd0bbf6ed8e345 2-6,36-41,59-60,64-65,70-74,325-330,333-338
+  s_4a494bfdece475::t_e8345581e46964 295-296
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 3,5,8,45,142,151-153,179-185,332-334,336,340,483,498-499,501-505,554,578-579,581-591
+packages/modules/promotions/frontend/src/__tests__/bindings.fixtures.ts
+  s_d631470ae9ad8c::t_d8557c6dba9d11 7,70,106,108-117
+packages/nodes-base/nodes/NextCloud/GenericFunctions.ts
+  s_69d18b007d0835::t_cc6c704762b731 89
+  s_69d18b007d0835::t_515728164b2eec 118,120-125
+  s_69d18b007d0835::t_35d7c8139140e7 2,6-7,11,15-16,19,24-35,46-49,51-56,62-64,66-70,72-88,264-321
+  s_69d18b007d0835::t_2b0f800d99ec5f 90-93,95-102
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_4a494bfdece475::t_e7117b9a9e689a 13,170-175
+  s_4a494bfdece475::t_88026be1469b44 176
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-207
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_4a494bfdece475::t_7fd217d9eb13ad 45-46,48-53,56,61,99-100,106-125,153,160-162,166-179,194-195,215,221,235,237,245,247-252,263,267,270-271,277,281-286,303-310,320,326,328-336,367-371,376,378,387-390,395-398,422-427,429,434-435,437,440-443,446,452,454-461,500,502-503,516-518,520,526,559,574-577,595
+packages/@n8n/cli/src/__tests__/promotion-environment-promote-check.test.ts
+  s_4a494bfdece475::t_e7117b9a9e689a 1-82,87-135,160,165-177
+  s_4a494bfdece475::t_e6ebccb5a0ef94 83-86
+  s_4a494bfdece475::t_6bb6e806c8bf44 156-159,161-164
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1,14,23,40,59,112-118,129-137,141-162
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_4a494bfdece475::t_87d22554e4012d 304-309,462-466,470-471
+  s_4a494bfdece475::t_6a2025760336e0 349-355,358-362,371-372,377-378,381-382,397,420-423,483
+  s_4a494bfdece475::t_ec8fb04ece1777 467-469
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  s_4a494bfdece475::t_87d22554e4012d 40-44,80-81,105,127-132,142,146-150
+packages/modules/promotions/frontend/src/promotionReviewChanges.ts
+  s_d631470ae9ad8c::t_c309987bfcb7f3 1-21
+packages/@n8n/cli/docs/commands/promotions.md
+  s_4a494bfdece475::t_20b6ecee308a69 357-410,438-444,446,452-453,459-482,492-495,523-531,540-542,545-806,817,821-822,829,832,836,838-880,883-889,925,928-1010,1014-1015,1022-1026,1030-1032,1041-1043,1050-1052,1081-1084,1099-1100,1105-1107,1116,1124,1131-1138,1152
+  s_4a494bfdece475::t_4fb947a90bfcdb 454-458
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 3-475
+packages/modules/promotions/frontend/src/components/preview/PromotionWorkflowLinks.vue
+  s_d631470ae9ad8c::t_c374f776afd0ab 12-13,35-46,51
+packages/modules/promotions/frontend/src/promotionResult.ts
+  s_d631470ae9ad8c::t_6436e580587238 4,6,8,22,33,35-39,41-58,60-69,71-77,79-81,83-87,89-90,92-93,95-99,101,105,107,155-168
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_4a494bfdece475::t_87d22554e4012d 173-174
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_4a494bfdece475::t_78765d2aeeac9f 17,165-176,188-196
+  s_4a494bfdece475::t_c1b40a936093d1 197-198
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/list.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-30
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
+  s_4a494bfdece475::t_234e3c26ad6440 1268-1272,1279
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_4a494bfdece475::t_84584c5b1b840d 2593,2797,2799,2838-2841,2844,2866-2867,2871,3188-3189,3422
+  s_4a494bfdece475::t_79c40c870f0549 1475-1479
+  s_4a494bfdece475::t_bab73e249fc686 3187
+  s_4a494bfdece475::t_12d013f31d0b80 3357-3368
+  s_4a494bfdece475::t_add0473e2150b4 29
+  s_4a494bfdece475::t_69c7ccb95cedb1 3423
+  s_815a6bd4cae86f::t_47e26ff299b52a 1960
+  s_4a494bfdece475::t_fa7ac0735d994e 31-39,46,1282,1319,1405,1414-1415,1421-1431,1433-1453,1455-1460,1462-1474,1480-1484,1489-1493,1495,1497-1502,1505-1572,1623-1625,1627-1647,1678-1731,1733,1735-1736,1741-1753,1755-1782,1883,1927-1928,1933-1940,2038-2040,3351
+  s_d631470ae9ad8c::t_cc5b1e234b7611 16,22-23,26,45,450-454,474-482,710-724,726,729,732-734,759,793-803,806-810,816,823,839-843,856,864-868,874,929,938-940,947-1007,1012-1016,1019-1020,1023-1024,1028-1033,1043,1047-1069,1096,1098,1159,1161,1175,1177,1215,1626,1651,1785,1788-1796,1811-1882,1884-1926,1929-1932,1941-1959,1961-2035,2115-2141,2205-2416,2418-2421,2423,2428-2476,2487-2514,2681-2701,2715-2744,2746,2754-2796,2798,2800-2805,2807-2836,2842-2843,2847-2865,2868-2870,2872-2912,2914-2943,2945-3054,3056-3084,3086-3087,3092-3095,3102-3186,3190-3265,3274-3298,3390-3399,3404-3421,3425-3434,3436-3476,3480-3565
+  s_815a6bd4cae86f::t_bef273ae5b3081 1787,1807,2167-2169,2417,2426-2427,2477-2486,2702,2806,2913,2944,3055,3085,3088-3091,3101,3266,3400,3435,3477,3566
+  s_4a494bfdece475::t_3f56fc1e0ff808 2422
+  s_4a494bfdece475::t_c7fe231307c8b0 1488,1648-1650,1652-1676,1732,1734,1737,1754
+  s_4a494bfdece475::t_0e948bb98b47ef 1504,1573-1577
+  s_4a494bfdece475::t_b8a1568540d4e7 2745,2750
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_d631470ae9ad8c::t_49c844ef34fb5b 50-52,127-170,313
+  s_4a494bfdece475::t_d893641205448d 86-125,190-191
+packages/cli/src/modules/n8n-packages/engine/import-orchestrator.ts
+  s_4a494bfdece475::t_0b334a643abfba 875-876
+  s_4a494bfdece475::t_87d22554e4012d 615-619,673-681,714,746-748,752,771-779,867-874
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_4a494bfdece475::t_46a3c08f2e62a9 3297-3320,3438-3561,4101-4129
+  s_4a494bfdece475::t_ec6c92a54eee7d 3562,4130
+  s_4a494bfdece475::t_44db3ed24a8e28 268-269,490,499,917,926,928-929,933-939,951,963,1013,1027-1180,1373,1411,1420,1453,1459,1474,1496,1514,1755,1846,1891,2107-2239,2538-2539,2581,2614-2634,2639,2668,2698,2845,3043,3057,3064,3108,3198-3199,3236,3248,3295,3347,3354,3370,3373,3391,3397,3403,3410,3422,3429,4068,4071,4132,4139
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.test.ts
+  s_4a494bfdece475::t_87d22554e4012d 170-223
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_4a494bfdece475::t_87d22554e4012d 128-132,171-183,190,197-210,225-226,242,246,258,284-287,292
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_4a494bfdece475::t_87d22554e4012d 472-474
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.test.ts
+  s_4a494bfdece475::t_cbffd1aafc8124 1-691
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_4a494bfdece475::t_1841b2e0e297cb 381-382
+  s_4a494bfdece475::t_87d22554e4012d 76,86,96,138,272-380
+packages/modules/promotions/frontend/src/__tests__/missingDependencies.fixtures.ts
+  s_d631470ae9ad8c::t_1fbdd9348f0bf7 60,68,83-143
+  s_4a494bfdece475::t_cc5dd0fbc1a4a1 1-59,61-67,69-79
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-130
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-missing-mode.test.ts
+  s_4a494bfdece475::t_87d22554e4012d 1-5,174-197
+  s_4a494bfdece475::t_7c7aedd1a8edb9 198
+packages/cli/src/modules/n8n-packages/__tests__/n8n-packages.service.test.ts
+  s_4a494bfdece475::t_9c41c9e1e5c67d 1-134
+packages/@n8n/cli/src/commands/promotion-environment/list-changes.ts
+  s_4a494bfdece475::t_7d6498dd24750e 49,52-56
+  s_4a494bfdece475::t_7d6c6994ed691f 4,13,32,35,50-51
+packages/frontend/@n8n/frontend-module-sdk/src/types/component.ts
+  s_d631470ae9ad8c::t_e4a506dcec436b 31-32,50-57,65,72-76,127-134,138-164,172-185,192-197
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4a494bfdece475::t_5b1d875892b024 5878,13125,13161
+  s_4a494bfdece475::t_51df4f60661685 12913-12914,13077-13082,13094-13101,13105-13108,13110,13112-13124,13138-13141,13153-13160,13183-13190,13192,13198,13201
+  s_d631470ae9ad8c::t_78d47c04a77d4f 210,5879-5880,5916,5919-5921,5923-5925,5956,5966-5998,6000,6002,6015-6016,6018,6020-6028,6037-6040,6053,6077,6098,6565-6566,6662,6664-6666,6668,6706-6708,7122,7124-7128,7154-7155,7162-7164,7166-7169,7172-7173,7182,7219,7224,7234-7235,7240,7286,7499-7501,7872-7878,7881-7886,7945-7950,8003-8019,8024-8026,8075,8087,8103-8138,8531-8548,8669,9499-9502,9601,9656-9657,9670-9671,9691,9843,9895,9923-9938,9953-9973,9997-9998,10075-10079,10096-10098,10278,10308-10315,10468,10534,10550-10560,10570-10573,10596-10597,11044-11045,11047-11048,11081-11155,11188-11212,11226-11235,11316,11320,11357-11358,11383,11426,11483,11489-11490,11509,11537-11642,11696,11740-11741,11757-11759,11786-11787,11790,11792-11795,11803-11804,11851,11859-11864,12041,12073-12076,12096,12099,12219,12284-12287,12412-12415,12419-12421,12423-12425,12468-12469,12471-12472,12474,12477-12478,12480,12710-12723,12860-12875,12909-12910,12967,12990-12991,13010-13012,13070,13085-13086,13172,13214-13216
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  s_d631470ae9ad8c::t_c6bac32cce6239 6-10,17,28-30,33-39,42-80,83-149,151-153,156-164
+packages/@n8n/api-types/src/dto/packages/__tests__/import-package-selection-request.dto.test.ts
+  s_3c463a4b4147a8::t_10661294e788f0 79-96
+packages/nodes-base/nodes/NextCloud/test/NextCloud.node.test.ts
+  s_69d18b007d0835::t_322885f0ff4cb5 222-223
+  s_69d18b007d0835::t_75966901781bd1 583-585
+  s_69d18b007d0835::t_30331f48dbce45 586-593,595,597,599-607,609,611-615
+packages/nodes-base/nodes/NextCloud/test/update.operation.test.ts
+  s_69d18b007d0835::t_35d7c8139140e7 1-726
+packages/modules/promotions/frontend/src/components/review/PromotionReviewChanges.vue
+  s_d631470ae9ad8c::t_12037badbc7282 9,23,54,56,58,61-62,69-73,83-88
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 2-892
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  s_4a494bfdece475::t_87d22554e4012d 320,363,380-381,399,464,472,477-487,491,497-503
+packages/modules/promotions/frontend/src/components/review/PromotionReviewIssues.vue
+  s_815a6bd4cae86f::t_ab217071c70357 3-4
+  s_d631470ae9ad8c::t_21f0b516cce152 1-2,5-75
+packages/nodes-base/nodes/NextCloud/NextCloud.node.ts
+  s_69d18b007d0835::t_35d7c8139140e7 34,162-167,212,220-226,265,272,410-419,703-707,929-931,946,957-970
+  s_69d18b007d0835::t_784931907d748d 43
+  s_69d18b007d0835::t_9377878a403d69 1477
+packages/modules/promotions/frontend/src/promotions.types.ts
+  s_d631470ae9ad8c::t_c0a24fe94fddd3 3,14-15
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_4a494bfdece475::t_0f51094c8f5cc5 12,18,20-26,62,927
+  s_4a494bfdece475::t_43bec5bc639050 63-85,91-102,108-119,126,131,135-138,140,143,148,150,152-154,163-166,169,191,193,206-300,368-890
+packages/@n8n/cli/README.md
+  s_4a494bfdece475::t_6ec2bc7a87b50d 83
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_4a494bfdece475::t_7fd217d9eb13ad 1-148
+  s_4a494bfdece475::t_72ce81654902cf 149-176
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_4a494bfdece475::t_87d22554e4012d 27,32,42,55,68-78,86,88-95,98,102-207,209-226
+  s_4a494bfdece475::t_084f95575464b9 208
+packages/cli/src/workflows/workflow.service.ts
+  s_4a494bfdece475::t_87d22554e4012d 172-176,278-290,295,299-300,319-320,654,694-699,736
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-import.types.ts
+  s_4a494bfdece475::t_87d22554e4012d 16-21
+packages/@n8n/cli/src/commands/promotion-environment/promote-check.ts
+  s_4a494bfdece475::t_7d6498dd24750e 1-48
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.vue
+  s_d631470ae9ad8c::t_e8ddf7ff367619 1-68
+packages/modules/promotions/frontend/src/composables/usePromotionPreviewLabels.ts
+  s_d631470ae9ad8c::t_ec4cd2e37b2881 103-106
+  s_4a494bfdece475::t_dd0bbf6ed8e345 1-5,145-146
+packages/nodes-base/nodes/NextCloud/test/search.operation.test.ts
+  s_ae9fa8ca85e394::t_e9da5d062e3eda 228,230
+  s_ae9fa8ca85e394::t_af78d7677f7707 229,231
+  s_ae9fa8ca85e394::t_e0d01da43b0e85 227
+.github/workflows/release-schedule-patch-prs.yml
+  h_52a137d26d774c 14
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 21,40-46,52,71,73,75,77,80,85-86,92-96,110-113,136-143,146,148-149,262-265,307,320-327,331-346,362,364-369,387-392,398,402,408,413-551
+  s_4a494bfdece475::t_7fd217d9eb13ad 1683
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  s_4a494bfdece475::t_ab815c1a890a90 4-108,110-131,135-143,159,172-219,231,240-256
+  s_4a494bfdece475::t_7d6c6994ed691f 109,134,149-158,160-171,228-230,238
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_4a494bfdece475::t_546d2a796246a3 295-298,633
+  s_d631470ae9ad8c::t_6585d84b54a40e 47-50,53-58,303,416-422,517-521,555,583,686,793,805,824,835,885
+  s_4a494bfdece475::t_1cfe2ca17029d9 311-314,352
+  s_4a494bfdece475::t_f9d1b935e91d70 845-884,890-894,1002-1006,1018-1022,1024,1053-1060,1072-1080
+  s_4a494bfdece475::t_fb82d9c3ad7fd4 5-7,15,18,24-29,34-46,51-52,59-61,83-87,92,112,117-118,126-141,145,155-165,234,237-247,250-255,271-294,299-302,310,315-321,353-410,459-498,551,553-554,559-565,568,582,584-587,591-593,602-612,617-622,626-627,629-630,632,634-635,661,698,707,714-729
+packages/@n8n/cli/src/__tests__/promotion-environment-list-changes.test.ts
+  s_4a494bfdece475::t_8bc73defaa3179 4-9,17-18,29,102-198,248,256-385,467-535
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 9,11,118-121,152-164,179-194,197
+packages/@n8n/cli/src/commands/promotion-environment/list-apply-changes.ts
+  s_4a494bfdece475::t_7d6498dd24750e 4,9,34-38
+packages/modules/promotions/frontend/src/components/review/PromotionReviewChanges.test.ts
+  s_d631470ae9ad8c::t_30a0b048eafa8f 7-10,31,57-66,85
+packages/cli/src/modules/n8n-packages/entities/credential/credential-missing-mode.ts
+  s_4a494bfdece475::t_87d22554e4012d 16-29
+  s_4a494bfdece475::t_ec2c7153d624d7 15
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.ts
+  s_d631470ae9ad8c::t_5b8d3303ea9cfa 30-31,39-44,65-81,93,98-99,116,119-124,131-138,192-198,200,208,210-214,218,238,242-243,246,263-264,267
+packages/modules/promotions/frontend/src/composables/usePromotionOutcome.ts
+  s_d631470ae9ad8c::t_fae56d5a41fc9b 11,21,23-30,60,82-91,95
+packages/@n8n/api-types/src/dto/packages/__tests__/import-package-request.dto.test.ts
+  s_3c463a4b4147a8::t_d1c2f52981c9c7 138-155
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 6-57,95-110
+  s_4a494bfdece475::t_e49f2365752db2 93-94
+  s_4a494bfdece475::t_b0cd2eb238e83a 1-5,58-92
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_4a494bfdece475::t_03c5baefc4b8e1 1-351
+packages/cli/BREAKING-CHANGES.md
+  s_4a494bfdece475::t_b0cd2eb238e83a 114-122
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.test.ts
+  s_d631470ae9ad8c::t_4e30196672bf27 1-117
+packages/@n8n/cli/src/client.ts
+  s_4a494bfdece475::t_b0620ce5598eae 10-13,17,30-31,35-51,70-71,140-162,178-179,189-193,213-215,221-228,281-282,288-302,354,542-550,554-555
+  s_4a494bfdece475::t_a81f8f3f89d598 8,556-557
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_4a494bfdece475::t_87d22554e4012d 104-109,316-322,330-335,374-382
+  s_4a494bfdece475::t_6da7dbab6ea917 383-384
+packages/@n8n/cli/src/commands/promotion-environment/apply-command.ts
+  s_4a494bfdece475::t_7d6c6994ed691f 131-144,147-161,165-169,172
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 291-389,411-417,444-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f280db217a9f5438f1d1fdf56271f5560a48d69b",
+  "prompts": {}
+}

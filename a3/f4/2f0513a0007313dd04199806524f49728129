@@ -1,0 +1,47 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/useSkillVersions.test.ts
+  s_c89756b3ef3a99::t_84832cb877064a 20
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentCapabilitiesActions.test.ts
+  s_c89756b3ef3a99::t_9038fac2347d54 1558,1641,1703,1731
+packages/@n8n/api-types/src/agents/skills.schema.ts
+  s_c89756b3ef3a99::t_84832cb877064a 181-186,194
+packages/frontend/editor-ui/src/features/agents/components/skillVersions/SkillVersionTimeline.test.ts
+  s_c89756b3ef3a99::t_035f30d42cb8d7 77-79
+  s_c89756b3ef3a99::t_206fa41d15dc31 2,47-48,50,52-53
+  s_c89756b3ef3a99::t_84832cb877064a 4,25,31,46
+  s_c89756b3ef3a99::t_e10467d017b98c 45,49,51,54-56
+  s_c89756b3ef3a99::t_36206897513387 57-76,80-94
+packages/cli/src/modules/skills/database/repositories/skill.repository.ts
+  s_c89756b3ef3a99::t_035f30d42cb8d7 601-603
+  s_c89756b3ef3a99::t_84832cb877064a 605
+packages/frontend/editor-ui/src/features/agents/components/skillVersions/SkillVersionTimeline.vue
+  s_c89756b3ef3a99::t_027ab68b91300d 4-10,178
+  s_c89756b3ef3a99::t_b5dff795685af7 47-67,147,179-181,333,335-338
+  s_c89756b3ef3a99::t_79f22faf582673 230-231,334
+  s_c89756b3ef3a99::t_206fa41d15dc31 176-177
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_c89756b3ef3a99::t_84832cb877064a 173,181
+packages/cli/src/modules/skills/__tests__/integration/skills.controller.integration.test.ts
+  s_c89756b3ef3a99::t_01c41c2718431d 438
+  s_c89756b3ef3a99::t_ef358c1a309062 27,479-483,489,494,499-506,511
+  s_c89756b3ef3a99::t_36206897513387 1-5,24,457-461,467-478,484-488,490-493,495-498,507-510,512-517
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_c89756b3ef3a99::t_b5dff795685af7 11849-11852
+packages/cli/src/modules/skills/database/entities/skill-version.entity.ts
+  s_c89756b3ef3a99::t_84832cb877064a 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a3f42f0513a0007313dd04199806524f49728129",
+  "prompts": {},
+  "sessions": {
+    "s_c89756b3ef3a99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d38-3bcd-7910-9743-a90bc05c406b",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

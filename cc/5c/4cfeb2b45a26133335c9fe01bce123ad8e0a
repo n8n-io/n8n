@@ -1,0 +1,22 @@
+packages/cli/src/modules/inbound-auth-core/__tests__/oauth2-bearer.driver.test.ts
+  s_c91b7333a48485::t_4a00a8cdb9adb4 276-285
+packages/cli/docs/adr/ADR-20261214-refuse-id-token-claims-on-an-access-token-without-a-token-type.md
+  s_c91b7333a48485::t_17418538d30466 13-15,34-35,80-81
+  s_c91b7333a48485::t_4358f3073c2107 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc5c4cfeb2b45a26133335c9fe01bce123ad8e0a",
+  "prompts": {},
+  "sessions": {
+    "s_c91b7333a48485": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe073f7d-6a63-4ac9-a569-653acb869197",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

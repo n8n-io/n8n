@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "841ad091fb43b54b83197bf1c03d62dc692ca7fb",
+  "prompts": {},
+  "sessions": {
+    "s_d7585e5be1f6cd": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a241c5-7290-76c9-b15e-eb0a6c170835",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

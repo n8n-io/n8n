@@ -1,0 +1,46 @@
+packages/@n8n/ai-gym-ts/src/__tests__/linear-graphql.test.ts
+  h_8a472ace01776f 1-192
+packages/@n8n/ai-gym-ts/src/__tests__/linear-mcp.test.ts
+  h_8a472ace01776f 42-52,118,124,260,331,336-380
+packages/@n8n/ai-gym-ts/src/__tests__/slack.test.ts
+  h_8a472ace01776f 148,153,157-272
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 16-20
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 67
+packages/@n8n/ai-gym-ts/src/services/linear-graphql.ts
+  h_8a472ace01776f 1-1022
+packages/@n8n/ai-gym-ts/src/services/linear-mcp-tools.json
+  h_8a472ace01776f 2-67,749-793
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 1,12,16-29,32-35,178-180,192-193,201,215-220,235,250-251,471-475,481,575-609,612-652,655-688,691-709
+packages/@n8n/ai-gym-ts/src/services/linear-world.ts
+  h_8a472ace01776f 1-204
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 33,92-94,97-100,134-138,152-157,304-560
+packages/@n8n/ai-gym-ts/src/worker/protocol.ts
+  h_8a472ace01776f 28
+packages/@n8n/ai-gym-ts/src/worker/worker-entry.ts
+  h_8a472ace01776f 44-45
+packages/@n8n/ai-gym-ts/src/worker/worker-gym.ts
+  h_8a472ace01776f 281-286
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 126-131,156-169,262,280-330,335-379,381,385-390,437-438,440-510,516,518-520,539,542,693-696,769-774
+packages/cli/scripts/ai-gym-extract-linear-tools.mjs
+  h_8a472ace01776f 17-25
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 15,57,59,63,105-154,209-218,239,246,250-254,303,305-309,313-318,338-343,345,350,355,406-417,421,426-460,462
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb5177d9a376863471e334121f4876d000ccadeb",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

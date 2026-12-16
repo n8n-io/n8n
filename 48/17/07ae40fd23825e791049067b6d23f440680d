@@ -1,0 +1,36 @@
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 15-16,19-20,23
+packages/quality/testing/engine-parity/src/grammar/catalog/types.ts
+  h_8fb27e0cdf6d1e 36-37
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 3-4,25,33
+packages/quality/testing/engine-parity/src/oracle/compare.ts
+  h_8fb27e0cdf6d1e 1-258
+packages/quality/testing/engine-parity/src/oracle/normalize.ts
+  h_8fb27e0cdf6d1e 104-116
+packages/quality/testing/engine-parity/src/oracle/oracle.test.ts
+  h_8fb27e0cdf6d1e 1-90
+packages/quality/testing/engine-parity/src/parity.integration.test.ts
+  h_8fb27e0cdf6d1e 1-37
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 1-153
+packages/quality/testing/engine-parity/src/runners.integration.test.ts
+  h_8fb27e0cdf6d1e 1-44
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 1-138
+packages/quality/testing/engine-parity/vitest.parity.config.ts
+  h_8fb27e0cdf6d1e 1-17
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 9779-9784,9791-9793
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "481707ae40fd23825e791049067b6d23f440680d",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

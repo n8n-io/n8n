@@ -1,0 +1,19 @@
+packages/@n8n/nodes-langchain/nodes/embeddings/EmbeddingsOracleDB/EmbeddingsOracleDb.node.ts
+  s_d732d41e328e27::t_3d2fc773bebad1 108,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ac1ccadeed3acd23e507d3675e9432f4890a77a",
+  "prompts": {},
+  "sessions": {
+    "s_d732d41e328e27": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "28b4fc93-1e85-4f08-af23-af1ec7eba9c3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

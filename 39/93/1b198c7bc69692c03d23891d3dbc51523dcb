@@ -1,0 +1,14 @@
+packages/@n8n/api-types/src/dto/service-accounts/__tests__/create-service-account-credential.dto.test.ts
+  h_21437a83314767 26-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39931b198c7bc69692c03d23891d3dbc51523dcb",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

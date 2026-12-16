@@ -1,0 +1,29 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/useCanvasPreview.ts
+  s_8d0a532e94352c::t_fde552120b4306 719-736
+  s_8d0a532e94352c::t_13e011e008cbd2 11
+packages/frontend/editor-ui/src/features/ai/instanceAi/canvasPreview.utils.ts
+  s_8d0a532e94352c::t_7500ff4ef0062a 154-160,162-176
+  s_8d0a532e94352c::t_300d1a08c4d8dc 161
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useCanvasPreview.test.ts
+  s_8d0a532e94352c::t_a5d89585d76f9c 1371-1383
+  s_8d0a532e94352c::t_93bf9e10d37e9b 2933,2940-2945
+  s_8d0a532e94352c::t_70d143e2529c35 1341-1370
+  s_8d0a532e94352c::t_fc3c831a4df5d1 1292-1327,1329-1340,1384-1396
+  s_8d0a532e94352c::t_a402ee768f4731 1328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f491de70bdcea394f90c436c59a7211a4067d91a",
+  "prompts": {},
+  "sessions": {
+    "s_8d0a532e94352c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e00e303-0f4e-4469-86eb-d9112cbc59a6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

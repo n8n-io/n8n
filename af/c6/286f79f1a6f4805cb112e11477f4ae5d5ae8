@@ -1,0 +1,16 @@
+.agents/review-rules/db-migrations/performance-and-scale.md
+  h_8fb27e0cdf6d1e 22-24
+.agents/skills/db-migrations/SKILL.md
+  h_8fb27e0cdf6d1e 46,127,129,454-456,459,461,463,467,469,476
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "afc6286f79f1a6f4805cb112e11477f4ae5d5ae8",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

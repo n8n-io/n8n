@@ -1,0 +1,38 @@
+.github/scripts/visual/visual-inputs-hash.mjs
+  s_3c8193bb70fc0d::t_ae01f483f69b55 22
+.github/scripts/visual/check-visual-approval.test.mjs
+  s_3c8193bb70fc0d::t_e6d2237fa0b930 4-8,114-181
+  s_3c8193bb70fc0d::t_74270ee4088ff4 182
+.github/workflows/test-visual-baseline.yml
+  s_3c8193bb70fc0d::t_ae01f483f69b55 17
+.github/scripts/visual/check-visual-approval.mjs
+  s_3c8193bb70fc0d::t_6011ca0593c8c3 18-19,93-95,98-100,103-109,111-115
+.github/workflows/ci-pull-requests.yml
+  s_3c8193bb70fc0d::t_ae01f483f69b55 259,266
+.github/workflows/test-visual-reusable.yml
+  s_3c8193bb70fc0d::t_ae01f483f69b55 28
+.github/WORKFLOWS.md
+  s_3c8193bb70fc0d::t_68038d89ba0659 504-505,510-512
+.github/workflows/ci-pr-quality.yml
+  s_3c8193bb70fc0d::t_68038d89ba0659 70-71
+.github/scripts/quality/handle-visual-approval-label.test.mjs
+  s_3c8193bb70fc0d::t_8497dbb53f95f2 39-45,53-57,70-73
+packages/frontend/@n8n/design-system/README.md
+  s_3c8193bb70fc0d::t_d09b63aa1ac466 240-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "49251547aca5f1aa37843b061930293c5c530e09",
+  "prompts": {},
+  "sessions": {
+    "s_3c8193bb70fc0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dbdd4fd-6994-4333-93cf-5a1e8e740105",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

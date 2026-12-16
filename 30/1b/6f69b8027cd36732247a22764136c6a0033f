@@ -1,0 +1,19 @@
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  s_d02c13eaafe5f0::t_80d55ec638f34a 2515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "301b6f69b8027cd36732247a22764136c6a0033f",
+  "prompts": {},
+  "sessions": {
+    "s_d02c13eaafe5f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79d11ea0-22f8-4b34-8dd6-0656e397cf23",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHost.vue
+  h_f8b427917eda26 16-17,21-26,65
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.test.ts
+  h_f8b427917eda26 92-111,113-115
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.vue
+  h_f8b427917eda26 29-30,100-101
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useInstanceAiHandoff.test.ts
+  h_f8b427917eda26 510
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiWorkflowPreview.vue
+  h_f8b427917eda26 159,220
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useAddNodesToChat.test.ts
+  h_f8b427917eda26 82,88
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useAddNodesToChat.ts
+  h_f8b427917eda26 35-36,66
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiHandoff.ts
+  h_f8b427917eda26 905,933-937
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiHandoffCapability.ts
+  h_f8b427917eda26 143-144
+packages/frontend/editor-ui/src/features/ai/instanceAi/instanceAi.threadRuntime.ts
+  h_f8b427917eda26 121-122,651-655
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  h_f8b427917eda26 27,241,723-724
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "623af3f0aa44cfabfea66ed36ce5e96be3f99b5e",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

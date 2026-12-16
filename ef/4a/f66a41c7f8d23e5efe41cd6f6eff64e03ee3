@@ -1,0 +1,37 @@
+packages/cli/src/modules/dynamic-credentials.ee/credential-resolvers/identifiers/__tests__/n8n-identifier.test.ts
+  s_700a419120e6cd::t_fd7fc63a441df5 279,285-295
+packages/cli/templates/chat-shell.handlebars
+  s_700a419120e6cd::t_e4db43c09a4a29 754,760-761
+packages/cli/src/__tests__/form-shell.template.test.ts
+  s_700a419120e6cd::t_fd7fc63a441df5 28-31,79-81,140-145
+  s_700a419120e6cd::t_f1dd7caf66d7c7 146-147
+packages/cli/templates/form-shell.handlebars
+  s_700a419120e6cd::t_e4db43c09a4a29 531,537-538
+packages/@n8n/constants/src/browser.ts
+  s_700a419120e6cd::t_fd7fc63a441df5 10-11,22
+packages/cli/src/auth/auth.service.ts
+  s_700a419120e6cd::t_e4db43c09a4a29 632
+  s_700a419120e6cd::t_7b998a7379f28f 403-405,417-418,625-631,633-634,643-645
+packages/cli/src/auth/__tests__/auth.service.test.ts
+  s_700a419120e6cd::t_7aa5c169e716e8 1013-1030,1402-1407,1410,1412,1415-1417,1420-1428,1430,1433,1439,1452-1456,1461
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentChatStream.test.ts
+  s_700a419120e6cd::t_fd7fc63a441df5 408-411,420,425
+packages/cli/src/__tests__/chat-shell.template.test.ts
+  s_700a419120e6cd::t_05165d893d2a8d 308,311-314,340-345
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef4af66a41c7f8d23e5efe41cd6f6eff64e03ee3",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+docs/properties-design.md
+  ai_agent 379-384,680-681
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ab3855819f21d8a3c65585466ca8bf5107f12b2d",
+  "prompts": {}
+}

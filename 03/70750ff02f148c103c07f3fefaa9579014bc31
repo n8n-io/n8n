@@ -1,0 +1,21 @@
+packages/modules/promotions/frontend/src/components/PromotionReviewsSection.test.ts
+  s_fadf26f3815c7f::t_4ab5d07f2adaf9 27
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_fadf26f3815c7f::t_4ab5d07f2adaf9 5973
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0370750ff02f148c103c07f3fefaa9579014bc31",
+  "prompts": {},
+  "sessions": {
+    "s_fadf26f3815c7f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c8b2c853-6a45-4120-9ebd-a5deb50b6af9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

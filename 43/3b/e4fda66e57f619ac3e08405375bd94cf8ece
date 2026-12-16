@@ -1,0 +1,21 @@
+packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
+  s_4a494bfdece475::t_2478b4859adbdf 215,651-812
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_4a494bfdece475::t_8559ad49f504a5 52-56,265-268,276-280,493-530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "433be4fda66e57f619ac3e08405375bd94cf8ece",
+  "prompts": {},
+  "sessions": {
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

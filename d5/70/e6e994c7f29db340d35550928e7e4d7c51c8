@@ -1,0 +1,54 @@
+packages/cli/test/integration/workflows/workflow-publication-owner-change.test.ts
+  s_2832b2a6f3e91c::t_fc698c0fd338a3 242
+  s_2832b2a6f3e91c::t_8fd50ab96da6b4 48
+  s_2832b2a6f3e91c::t_34730438bb2468 11
+  s_2832b2a6f3e91c::t_834315d8476d8f 138
+  s_2832b2a6f3e91c::t_a02e3d9f1e4c00 41
+  s_2832b2a6f3e91c::t_60534672580e79 181,239,247,252,272,278,282,296-298,301,304,314-316,318,332-333,337,340,350-352,355,386,398,403-404,408,414,418,431,437-438,440-488,521-522,528,533,543,545-546,548,551,555,560-561,564-565
+  s_2832b2a6f3e91c::t_def254e3ecb333 1-10,12-40,42-47,49-137,139-180,182-238,240-241,243-246,248-251,253-271,273-277,279-281,283-295,299-300,302-303,305-313,317,319-331,334-336,338-339,341-349,353-354,356-385,387-397,399-402,405-407,409-413,415-417,419-430,432-436,439,489-520,523-527,529-532,534-542,544,547,549-550,552-554,556-559,562-563,566
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_2832b2a6f3e91c::t_a0a03753352930 194-208
+  s_2832b2a6f3e91c::t_3793326995a8fb 18
+  s_2832b2a6f3e91c::t_3f6611f6ad32bf 191-193
+  s_2832b2a6f3e91c::t_fb5b25b699901f 209-211
+  s_2832b2a6f3e91c::t_22ebb0e704fae9 38,153-169,172-190,212-232,248,283-285,556,562-565,717-735
+packages/cli/src/workflows/publication/__tests__/publication-status-reporter.test.ts
+  s_2832b2a6f3e91c::t_90944e20586aa6 163-176
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_2832b2a6f3e91c::t_e564a20a217f50 1181-1195,1451-1470,1719-1735
+packages/cli/src/workflows/publication/publication-result.ts
+  s_2832b2a6f3e91c::t_c3268fbce04c70 77
+packages/cli/src/workflows/publication/publication-status-reporter.ts
+  s_2832b2a6f3e91c::t_9179c6dcaf94b0 97-98
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_bc361d9d6c0744::t_53967562b65934 1541,1562,1573,1660,1807,1859-1860,1864,1868,1871-1886,1895-1896
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_bc361d9d6c0744::t_9abf5eb1a43559 900,903,1169,1172,1175,1180,1262,1266-1267,1278,1294-1302,1317,1319,1329
+  s_bc361d9d6c0744::t_53967562b65934 13,895-899,1164-1168
+packages/@n8n/db/src/repositories/folder.repository.ts
+  s_bc361d9d6c0744::t_53967562b65934 41-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d570e6e994c7f29db340d35550928e7e4d7c51c8",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_bc361d9d6c0744": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6480b4a0-d3d2-4d24-a9bd-2dc7e311dd31",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

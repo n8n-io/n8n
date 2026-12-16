@@ -1,0 +1,80 @@
+packages/@n8n/config/src/configs/canvas-only.config.ts
+  s_a78db8cdbb67d1::t_78ac672b7a8c42 14,42-43
+packages/cli/src/modules/n8n-packages/__tests__/import-workflow-with-variables.integration.test.ts
+  s_a78db8cdbb67d1::t_82662fac93a340 17,68-90,665-666,681,1653-1654,1656,1660-1665,1669
+  s_a78db8cdbb67d1::t_efced83265f97d 568,570,582
+packages/cli/src/environments.ee/variables/__tests__/variables.service.integration.test.ts
+  s_a78db8cdbb67d1::t_950a3d494b05ec 218-261,263-265,267-277
+  s_a78db8cdbb67d1::t_bbd61c7b925170 16
+  s_a78db8cdbb67d1::t_14121c33f371d5 262,266
+  s_a78db8cdbb67d1::t_924bb63e5db6d4 343-364
+  s_a78db8cdbb67d1::t_a516385605aefc 1-6
+packages/cli/src/services/user.service.ts
+  s_a78db8cdbb67d1::t_75bc43215fc2bd 839-849,940-942
+  s_a78db8cdbb67d1::t_4f60c1b8cc931e 943-945
+  s_a78db8cdbb67d1::t_73323de8832e45 946
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-variables.integration.test.ts
+  s_a78db8cdbb67d1::t_c5763380559678 160-163,165-166,168-171,173-174
+  s_a78db8cdbb67d1::t_35ee22c5a9e2e1 4,9,15
+packages/cli/src/modules/workflow-reviews.ee/workflow-review-authorization.service.ts
+  s_a78db8cdbb67d1::t_f856d2aeb21b59 128,130,134-136
+packages/@n8n/permissions/src/roles/scopes/project-scopes.ee.ts
+  s_a78db8cdbb67d1::t_57c89df2edb6ea 174-178
+packages/cli/test/integration/project.service.integration.test.ts
+  s_a78db8cdbb67d1::t_25f0f9c4b90aed 280,283,286
+packages/@n8n/config/src/configs/__tests__/canvas-only.config.test.ts
+  s_a78db8cdbb67d1::t_4e02814a3a3e80 50,57
+packages/quality/testing/playwright/tests/e2e/settings/environments/variables.spec.ts
+  s_a78db8cdbb67d1::t_507bcc9918c95d 117-119,124
+  s_a78db8cdbb67d1::t_3177ab888964a6 120-123,125-129
+packages/frontend/editor-ui/src/features/settings/environments.ee/components/VariableModal.vue
+  s_a78db8cdbb67d1::t_ca2f115cc6ce2a 70,186
+  s_a78db8cdbb67d1::t_6f6df7d215d19b 71-74
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectHeader.vue
+  s_a78db8cdbb67d1::t_aeb9b3744fda95 137
+packages/quality/testing/playwright/helpers/NavigationHelper.ts
+  s_a78db8cdbb67d1::t_3177ab888964a6 64-66,68-70
+  s_a78db8cdbb67d1::t_6e0e9390796afe 13
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectVariables.vue
+  s_a78db8cdbb67d1::t_20c41666830236 72-75,77-86,131-132,480,491,501
+  s_a78db8cdbb67d1::t_1a0b5b534923d3 265-272
+  s_a78db8cdbb67d1::t_4b01eeaa0b82fc 459-468,474
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectVariables.test.ts
+  s_a78db8cdbb67d1::t_a50a138f4d353a 13,497-498,534-535,537
+  s_a78db8cdbb67d1::t_95d639b4e3026d 20,471,473-474,477-479,484-487,490-493,506-510,512-521,524-528,530-532,539,542,546
+  s_a78db8cdbb67d1::t_b1b0ed3d55790e 481,488-489,543-545
+  s_a78db8cdbb67d1::t_ecc39ce21a4064 482,495-496,501-503
+packages/cli/src/modules/instance-ai/instance-context.service.ts
+  s_a78db8cdbb67d1::t_6a8ab732a6bbca 750-751
+  s_a78db8cdbb67d1::t_890825109b1a20 662
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_a78db8cdbb67d1::t_9d351a26261847 7735,7737
+packages/cli/src/modules/instance-ai/__tests__/instance-context.service.test.ts
+  s_a78db8cdbb67d1::t_76675d919a407d 955,1054
+packages/frontend/editor-ui/src/features/settings/environments.ee/components/VariableModal.test.ts
+  s_a78db8cdbb67d1::t_5bc3f8e58ab6b5 15
+  s_a78db8cdbb67d1::t_ca2f115cc6ce2a 75,150,316,362,401,415,470,490,505,521,639,664
+  s_a78db8cdbb67d1::t_afbd77566042ae 201-203,291-293,428-444
+  s_a78db8cdbb67d1::t_4f69200f6c8749 445,447-468
+  s_a78db8cdbb67d1::t_ebcdd1290e8c8b 446
+packages/@n8n/permissions/src/public-api-permissions.ee.ts
+  s_a78db8cdbb67d1::t_c2e4c8bda19497 293
+packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+  s_a78db8cdbb67d1::t_ffe035d7dac3a9 65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12b7feb9128a97fae9061a90c2ead38b3ca86bf5",
+  "prompts": {},
+  "sessions": {
+    "s_a78db8cdbb67d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8b76a026-fa2d-4845-93df-553aede94180",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

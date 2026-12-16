@@ -1,0 +1,21 @@
+packages/@n8n/utils/src/view-bytes.ts
+  s_e6e0d99b23a352::t_b3d6cd41d8d471 39,63-71,160-166,187
+packages/@n8n/utils/src/view-bytes.test.ts
+  s_e6e0d99b23a352::t_f2a562c778ccda 122-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "08441c9a9bf482f2bac7ed96d597fc38f85cbd8c",
+  "prompts": {},
+  "sessions": {
+    "s_e6e0d99b23a352": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "486bd488-bbe6-423b-9987-0e2b0e0683ab",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

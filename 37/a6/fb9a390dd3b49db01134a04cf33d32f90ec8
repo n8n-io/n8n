@@ -1,0 +1,45 @@
+packages/modules/durable-leases/backend/src/__tests__/lease-session-manager.test.ts
+  s_1f05714f3c2df4::t_94b635ac172c31 930
+  s_1f05714f3c2df4::t_0f66361d8d000b 931-933
+  s_1f05714f3c2df4::t_99b1ac899561f0 934-947
+packages/@n8n/db/src/repositories/index.ts
+  s_1f05714f3c2df4::t_1669f87a1f4da3 75
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_1f05714f3c2df4::t_09965f14a2efcc 57-60,480-544
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_1f05714f3c2df4::t_1c3faac2d80b0f 8,61-66,642-783
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_1f05714f3c2df4::t_02fc0ea2043a53 306-359
+packages/modules/durable-leases/backend/src/__tests__/fence-bound.test.ts
+  s_1f05714f3c2df4::t_b4ed838e4949b4 1-23
+packages/modules/durable-leases/backend/src/__tests__/held-lease.test.ts
+  s_1f05714f3c2df4::t_56caa313262f4c 1,6,12,21-22,30-31,33-39,120-137,139-198
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_1f05714f3c2df4::t_ca28e20c2293cd 13,31,51-54,73,99,194,383-406
+packages/modules/durable-leases/backend/src/database-lease-provider.ts
+  s_1f05714f3c2df4::t_7f1ca25b970f5a 14,71-72,93-105,127,167-176
+packages/modules/durable-leases/backend/src/fence-bound.ts
+  s_1f05714f3c2df4::t_90a940a8fe906d 1-21
+packages/modules/durable-leases/backend/src/held-lease.ts
+  s_1f05714f3c2df4::t_e119a8c27ac2f7 7,17-18,38-41,56-57,97-124
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_1f05714f3c2df4::t_c6bca2edc7dd57 16,40-44,226-231
+packages/modules/durable-leases/backend/src/lease-session-manager.ts
+  s_1f05714f3c2df4::t_b96673b1475229 86-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37a6fb9a390dd3b49db01134a04cf33d32f90ec8",
+  "prompts": {},
+  "sessions": {
+    "s_1f05714f3c2df4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "222e7c3a-43ce-49b5-a38b-79de0499ab87",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+packages/cli/src/scheduling/__tests__/durable-job-provisioner.test.ts
+  h_23d60aac2fe72e 17,72,102
+packages/cli/src/scheduling/__tests__/durable-scheduler.test.ts
+  h_23d60aac2fe72e 19,59,95
+packages/cli/test/integration/scheduling/durable-scheduler-lifecycle.test.ts
+  h_23d60aac2fe72e 12,86
+packages/cli/test/integration/scheduling/system-task-runner.test.ts
+  h_23d60aac2fe72e 21,119,134,146
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionListItem.spec.ts
+  h_23d60aac2fe72e 1-88
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 863,869,880-881,886-904
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 113-115,576,659-660,716
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e1ed25a07039534ee7fa5ad8a075bfdb5aa603b",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

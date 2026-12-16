@@ -1,0 +1,26 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/setupPanel/__tests__/InstanceAiSetupPanel.test.ts
+  s_b23546b287a47d::t_8bc3cd2ee5d9aa 642-652
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useSetupPanelActions.test.ts
+  s_b23546b287a47d::t_8bc3cd2ee5d9aa 208-214,218-220
+  s_b23546b287a47d::t_dc638ef0f478f0 215-217
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useSetupPanelActions.ts
+  s_b23546b287a47d::t_dc638ef0f478f0 110-124,139,278-287,289-303
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue
+  s_b23546b287a47d::t_dc638ef0f478f0 701-702
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5f8bc65a310e90a90b10589b3aab316608b6bfdf",
+  "prompts": {},
+  "sessions": {
+    "s_b23546b287a47d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8fc1fa5-1d3b-4ed9-a1b6-7e9edd36616c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

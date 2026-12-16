@@ -1,0 +1,29 @@
+packages/nodes-base/package.json
+  s_5c76d518285204::t_29e410b9025b2c 1000
+pnpm-lock.yaml
+  s_52ec2e4dd739cd::t_2916a06b66726b 10382-10383,17539-17540,24474-24475,27012-27013,30593-30594,30597,30606,30609,30613,36101,44590,44592,44596,47916,47918
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2761690528d9bc15c82bf287ea7d01e743455b5",
+  "prompts": {},
+  "sessions": {
+    "s_52ec2e4dd739cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2b7dfd9b-2ea7-4ed6-96a9-5eac99515e94",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    },
+    "s_5c76d518285204": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d4eed10-85cf-4774-8f5b-b69b89f43937",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

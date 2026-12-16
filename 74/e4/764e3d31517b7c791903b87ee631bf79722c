@@ -1,0 +1,16 @@
+packages/frontend/@n8n/design-system/src/components/N8nVisuallyHidden/VisuallyHidden.test.ts
+  h_f8b427917eda26 1-52
+packages/frontend/@n8n/design-system/src/components/N8nVisuallyHidden/VisuallyHidden.vue
+  h_f8b427917eda26 2-3,6,9-33,37,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74e4764e3d31517b7c791903b87ee631bf79722c",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

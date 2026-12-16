@@ -1,0 +1,22 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 746-747,768,770-771
+.github/scripts/docker/base-image-report.mjs
+  h_52a137d26d774c 44
+.github/workflows/test-release-smoke.yml
+  h_52a137d26d774c 2,20,59-61,85-86,116,145-147,281,336,361,561
+packages/quality/testing/playwright/tests/deployment/README.md
+  h_52a137d26d774c 75-76,96
+packages/quality/testing/playwright/tests/smoke/README.md
+  h_52a137d26d774c 85,90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e6ce68dba510efd24bfcbec0879592345b498955",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

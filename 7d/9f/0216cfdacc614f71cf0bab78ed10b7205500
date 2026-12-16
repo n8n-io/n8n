@@ -1,0 +1,19 @@
+packages/modules/code-sandbox/backend/src/__tests__/execution-runs.test.ts
+  s_0f471c5cbc0f1e::t_1589da4257b93d 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7d9f0216cfdacc614f71cf0bab78ed10b7205500",
+  "prompts": {},
+  "sessions": {
+    "s_0f471c5cbc0f1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1796a934-03c3-4240-b6a2-8d57242d22a6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

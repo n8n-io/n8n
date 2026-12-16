@@ -1,0 +1,46 @@
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.stories.ts
+  h_f8b427917eda26 13,1327-1369
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.test.ts
+  h_f8b427917eda26 629-660
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.vue
+  h_f8b427917eda26 3,83-87,98,115-119,130,144
+packages/frontend/@n8n/design-system/src/components/N8nDialog/DialogOverlay.vue
+  h_f8b427917eda26 3,14-22,25-27,31-44
+packages/frontend/@n8n/frontend-constants/src/z-indexes.ts
+  h_f8b427917eda26 20
+packages/frontend/editor-ui/src/app/components/EngineV2CompatibilityFindings.test.ts
+  h_f8b427917eda26 8-10,45,52-57,78-82,87-89
+packages/frontend/editor-ui/src/app/components/EngineV2CompatibilityFindings.vue
+  h_f8b427917eda26 13,25
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts
+  h_f8b427917eda26 464,815-818,2210,9160
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  h_f8b427917eda26 1332,2018,3934,3937,3944
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewDialog.test.ts
+  h_f8b427917eda26 21,32,98,100-104,187,190-191,193,197-210
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewDialog.vue
+  h_f8b427917eda26 12,50-53,153,160-162,165,195
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.test.ts
+  h_f8b427917eda26 35,37,87,262,281,285-287,290,303,307
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.vue
+  h_f8b427917eda26 49-50,95,101-102,125
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.test.ts
+  h_f8b427917eda26 10,18-19,196-215
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue
+  h_f8b427917eda26 24-25,168-178
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.test.ts
+  h_f8b427917eda26 149-202
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.ts
+  h_f8b427917eda26 63,93-124,147-150,158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d0ce259090a17ba1ac66041cffbfa82ca092878",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilder.readonly.test.ts
+  s_127d2a835802fb::t_116b16bc4e159b 26-33,206,212-226,233-234,237-240,242-243,245,284
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  s_127d2a835802fb::t_4ffd5ccad75ef8 263-266,277
+packages/frontend/editor-ui/src/features/agents/composables/useAgentCapabilitiesSubSectionsFlag.ts
+  s_127d2a835802fb::t_4ffd5ccad75ef8 1-19
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  s_127d2a835802fb::t_dd2a9559e0d3e9 930-934
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  s_127d2a835802fb::t_116b16bc4e159b 19-25,124,319,654-661,663-679,683-702,828-852,864,885-900,902,911-915
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  s_127d2a835802fb::t_dd2a9559e0d3e9 399
+  s_127d2a835802fb::t_4b9bd460d39729 11,47,190,298-317,374-393,415-420
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillsSection.vue
+  s_127d2a835802fb::t_dd2a9559e0d3e9 23-24,32,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86bc1592f564ac6d7d1d1c63184d942fe8bd3481",
+  "prompts": {},
+  "sessions": {
+    "s_127d2a835802fb": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22cc9-2db5-718c-a084-f02cb13a160c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

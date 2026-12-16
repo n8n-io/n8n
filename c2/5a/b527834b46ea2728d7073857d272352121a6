@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  s_c54dd464f18bdf::t_858ed14d45e73f 853
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c25ab527834b46ea2728d7073857d272352121a6",
+  "prompts": {},
+  "sessions": {
+    "s_c54dd464f18bdf": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22cb1-ff1f-718c-a084-f02aad1f6e5e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

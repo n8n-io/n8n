@@ -1,0 +1,35 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_a4c75bbee26312::t_2d95a41a7322ea 961-965
+packages/modules/promotions/frontend/src/composables/usePromotionBindingCreation.test.ts
+  s_a4c75bbee26312::t_0e8780c7b2e638 116-120,133-138
+packages/modules/roles/frontend/src/composables/useHiddenRoleResources.ts
+  s_054496f0d7ca9d::t_e9f62d6fe1a080 9-11,35
+packages/modules/roles/frontend/src/project/ProjectRoleView.test.ts
+  s_054496f0d7ca9d::t_ede1f7e2624054 811-817
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_054496f0d7ca9d::t_68476a02b825c2 662,695,785,811,845,876
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d942deb0c14d50a2e678ebb029ba65a37f87a145",
+  "prompts": {},
+  "sessions": {
+    "s_054496f0d7ca9d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc9cb6ec-56ea-4519-a3a4-0d1f7d23c5bb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_a4c75bbee26312": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59d29623-1c65-43fb-93e1-bab5536c2f99",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

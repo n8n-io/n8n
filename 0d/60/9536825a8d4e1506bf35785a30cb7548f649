@@ -1,0 +1,46 @@
+packages/frontend/@n8n/frontend-constants/package.json
+  s_8936adb71e1c2d::t_a920c605b51785 21,39
+packages/frontend/@n8n/frontend-utils/vize-check.config.mjs
+  s_8936adb71e1c2d::t_a920c605b51785 1-3
+packages/frontend/@n8n/i18n/package.json
+  s_8936adb71e1c2d::t_a920c605b51785 29,56
+packages/frontend/@n8n/rest-api-client/vize-check.config.mjs
+  s_8936adb71e1c2d::t_a920c605b51785 1-3
+packages/frontend/@n8n/stores/vize-check.config.mjs
+  s_8936adb71e1c2d::t_a920c605b51785 1-3
+packages/frontend/@n8n/frontend-constants/vize-check.config.mjs
+  s_8936adb71e1c2d::t_a920c605b51785 1-3
+packages/@n8n/oxlint-config/package.json
+  s_8936adb71e1c2d::t_a920c605b51785 23-26,58
+packages/frontend/@n8n/frontend-utils/package.json
+  s_8936adb71e1c2d::t_a920c605b51785 21,45
+packages/@n8n/oxlint-config/src/configs/vize-check.ts
+  s_8936adb71e1c2d::t_f7fb72a7f268bf 53-55
+  s_8936adb71e1c2d::t_3438b3ee1b25b3 1-52,56-80
+packages/frontend/@n8n/i18n/vize-check.config.mjs
+  s_8936adb71e1c2d::t_a920c605b51785 1-3
+packages/frontend/@n8n/stores/package.json
+  s_8936adb71e1c2d::t_a920c605b51785 29,66
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_8936adb71e1c2d::t_b64854720a2eec 108-119
+packages/frontend/@n8n/rest-api-client/package.json
+  s_8936adb71e1c2d::t_a920c605b51785 29,60
+pnpm-lock.yaml
+  s_8936adb71e1c2d::t_88b355a9cf2990 4433-4435,6564-6566,6744-6746,6808-6810,6872-6874,6954-6956
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d609536825a8d4e1506bf35785a30cb7548f649",
+  "prompts": {},
+  "sessions": {
+    "s_8936adb71e1c2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55baa970-caee-4f55-9c75-4760db2f6ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

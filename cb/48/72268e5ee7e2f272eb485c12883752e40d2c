@@ -1,0 +1,42 @@
+packages/@n8n/api-types/src/dto/ai-preference/ai-preference-public.dto.ts
+  s_9e80fef2a4132a::t_3af37dcad12b2c 51-53,60
+  s_9e80fef2a4132a::t_039b1e4fc4cd48 54-57
+  s_9e80fef2a4132a::t_7b0b53bcacc23d 1,12-28
+  s_9e80fef2a4132a::t_8030a8953d85fb 29
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_9e80fef2a4132a::t_25a17effa25874 48
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_9e80fef2a4132a::t_8631834b034175 16-17
+  s_9e80fef2a4132a::t_38861926a14e62 31
+  s_9e80fef2a4132a::t_cd62d27c451895 53-55
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/createAiPreference.generated.yml
+  s_9e80fef2a4132a::t_d2554378a6f503 30,35,40
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/deleteAiPreference.generated.yml
+  s_9e80fef2a4132a::t_45ca118d361ff1 15
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/getAiPreference.generated.yml
+  s_9e80fef2a4132a::t_9f58256e15e11a 15
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/listAiPreferences.generated.yml
+  s_9e80fef2a4132a::t_6bbadec42306eb 19,21,28,30
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/updateAiPreference.generated.yml
+  s_9e80fef2a4132a::t_b2696329e97897 15,36,41,46
+packages/nodes-base/nodes/N8n/v2/generated/aiPreference.generated.ts
+  s_9e80fef2a4132a::t_d103fd935dd972 3-505
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_9e80fef2a4132a::t_c9be8c8936ac7c 43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb4872268e5ee7e2f272eb485c12883752e40d2c",
+  "prompts": {},
+  "sessions": {
+    "s_9e80fef2a4132a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "418a4726-ad4e-4e23-aa97-e114e520db06",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,131 @@
+packages/modules/promotions/frontend/src/composables/usePromotionSelection.ts
+  s_c51b71bedc600f::t_1667409bf7bc23 10,19-23,71-74
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_c51b71bedc600f::t_0a8932663b3d5c 286-291
+packages/cli/src/modules/promotions.ee/working-copy-updater.ts
+  s_c51b71bedc600f::t_96803ac972c1e5 25-26,100-102
+  s_c51b71bedc600f::t_af271b158e6b2a 120,124
+packages/cli/src/modules/promotions.ee/promotion-commit-message.ts
+  s_c51b71bedc600f::t_96803ac972c1e5 38,45,51,62
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_c51b71bedc600f::t_af271b158e6b2a 177,179,181-182
+  s_c51b71bedc600f::t_f7482005521f84 171
+  s_c51b71bedc600f::t_4f22c4b336c20c 50,75
+  s_c51b71bedc600f::t_6a808f9f0181ec 159-163,178,180,184-189
+packages/cli/src/modules/promotions.ee/__tests__/promotion-commit-message.test.ts
+  s_c51b71bedc600f::t_64a0813670c9fa 83-85
+  s_c51b71bedc600f::t_6301fcd94e4a75 73-82,86
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_c51b71bedc600f::t_4770d82a7f0b4a 1-59,63-65
+  s_c51b71bedc600f::t_64a0813670c9fa 60-62
+packages/nodes-base/nodes/NextCloud/__schema__/v1.1.0/file/download.json
+  s_0481ab2872e2f7::t_340ffee5859408 1-24
+packages/@n8n/api-types/src/dto/promotions/promotable-resource.dto.ts
+  s_c51b71bedc600f::t_6e090cbc45855c 14-15,23-25
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_c51b71bedc600f::t_2805c8eddcda74 38-43,159-161,163-166,318-326,328-331,473-478
+  s_c51b71bedc600f::t_15bc4bb85808b7 44-48,162
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_c51b71bedc600f::t_0fa8f7d9addb89 63,113
+  s_c51b71bedc600f::t_64a0813670c9fa 2277-2283,2305-2311,2335-2341
+  s_c51b71bedc600f::t_0266d88ab73045 2247
+  s_c51b71bedc600f::t_1b3c70656dde24 241
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_c51b71bedc600f::t_ab09c873ea4529 988
+  s_c51b71bedc600f::t_a75ab38b95b35c 371,556-568,660,698,714,748
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_c51b71bedc600f::t_af271b158e6b2a 136-143
+packages/modules/promotions/frontend/src/promotionPreview.tree.ts
+  s_c51b71bedc600f::t_4745bdd5dee5d7 8-10,130-131,136,139-142
+  s_c51b71bedc600f::t_4ac0069b917eea 23-24,137,153
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  s_c51b71bedc600f::t_7673100b12a08d 34-56
+packages/nodes-base/nodes/NextCloud/test/GenericFunctions.test.ts
+  s_0481ab2872e2f7::t_3538f0b5e75f18 320-386
+  s_0481ab2872e2f7::t_e9e791c7dfc326 11
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  s_c51b71bedc600f::t_35d776cd61b9e6 4,100-101,103
+  s_c51b71bedc600f::t_0ea4540619f234 40-44,81,92-99,102,104-107,111-141
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_c51b71bedc600f::t_0a8932663b3d5c 366
+packages/cli/src/modules/promotions.ee/__tests__/working-copy-updater.test.ts
+  s_c51b71bedc600f::t_6301fcd94e4a75 163-168
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_c51b71bedc600f::t_96803ac972c1e5 73,160,238,257,291,449,519,647,651,694,698-699,1676,1684-1687
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-operations.dto.test.ts
+  s_c51b71bedc600f::t_7690e482011db5 10,212-228
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_c51b71bedc600f::t_dc7aaa61bf26bf 12220
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_c51b71bedc600f::t_6e090cbc45855c 76-78,82
+packages/cli/src/modules/promotions.ee/__tests__/promotion-credential-selection.service.test.ts
+  s_c51b71bedc600f::t_eb0c02c22e6416 1-91
+packages/cli/src/modules/promotions.ee/__tests__/promotion-change-gate.test.ts
+  s_c51b71bedc600f::t_ce95b3e1ef5f48 10
+  s_c51b71bedc600f::t_1b3c70656dde24 53,58
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_c51b71bedc600f::t_f7482005521f84 14,37,60-61,65,69,72-76,79,81,96,98-102
+  s_c51b71bedc600f::t_15bc4bb85808b7 78,80,97,103
+packages/modules/promotions/frontend/src/promotionPreview.tree.test.ts
+  s_c51b71bedc600f::t_badecf49181872 1,51-84
+packages/modules/promotions/frontend/src/components/review/PromotionReviewChanges.vue
+  s_c51b71bedc600f::t_1667409bf7bc23 39
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_c51b71bedc600f::t_f7482005521f84 50-57,65
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.test.ts
+  s_c51b71bedc600f::t_f2cc899fcce808 111-160,162-165
+  s_c51b71bedc600f::t_35d776cd61b9e6 161
+packages/nodes-base/nodes/NextCloud/test/NextCloud.node.test.ts
+  s_0481ab2872e2f7::t_e445957c84d5a8 451-458,460-473,475-478,480,483-484
+  s_43eca62b028e51::t_e6d016c891f9e5 474
+  s_43eca62b028e51::t_486ba1ece810d2 66
+  s_0481ab2872e2f7::t_0e98d24c3d7ada 59-65,67-70
+  s_0481ab2872e2f7::t_d442f717cc9809 98,108,137,479,481-482,485-489
+  s_43eca62b028e51::t_f7bf4bd5101fbe 459
+packages/modules/promotions/frontend/src/promotionPreview.selection.groups.test.ts
+  s_c51b71bedc600f::t_26ebfb27ef0252 1-127,130-161
+  s_c51b71bedc600f::t_f6f24c4084bb06 128-129
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  s_c51b71bedc600f::t_dc7aaa61bf26bf 11,41,67-69,128-146,274,279-280,282-283
+  s_c51b71bedc600f::t_4ec32c104ac0e7 99-100
+  s_c51b71bedc600f::t_0c2a148db8262d 112-114,117,119-127,288-296
+  s_c51b71bedc600f::t_598e780570bc47 118
+  s_c51b71bedc600f::t_3f146669b46348 147,281
+  s_c51b71bedc600f::t_79f9a30951a012 254-257
+packages/nodes-base/nodes/NextCloud/__schema__/v1.1.0/folder/create.json
+  s_0481ab2872e2f7::t_ef887d0e0089a0 1-9
+packages/modules/promotions/frontend/src/promotionPreview.selection.ts
+  s_c51b71bedc600f::t_1667409bf7bc23 38-43,168,253-256,290-350
+packages/nodes-base/nodes/NextCloud/NextCloud.node.ts
+  s_0481ab2872e2f7::t_ddccf569b12ec1 31,877,1401-1403
+  s_0481ab2872e2f7::t_686cbe74ac41be 22
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_c51b71bedc600f::t_dc7aaa61bf26bf 489
+packages/nodes-base/nodes/NextCloud/GenericFunctions.ts
+  s_0481ab2872e2f7::t_06a61031a29bc0 43
+  s_0481ab2872e2f7::t_debe19cc43ffb5 1,4,7,15,27-42,44-49,51-55,57-58,62-66
+  s_0481ab2872e2f7::t_11d59689a05eb5 50
+  s_0481ab2872e2f7::t_5c2801a93d14d9 67-68
+  s_43eca62b028e51::t_0c337e0d6b2c95 56
+  s_0481ab2872e2f7::t_4e0ef92e1e77e0 59-61
+packages/nodes-base/nodes/NextCloud/__schema__/v1.1.0/folder/list.json
+  s_0481ab2872e2f7::t_956bed746b7326 1-24
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_c51b71bedc600f::t_f6b8314ecc70e9 256
+  s_c51b71bedc600f::t_0fa8f7d9addb89 109
+  s_c51b71bedc600f::t_1b3c70656dde24 547
+  s_c51b71bedc600f::t_64a0813670c9fa 3219-3221
+  s_c51b71bedc600f::t_2dc233b68aad00 465,3190-3218,3222-3305
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_c51b71bedc600f::t_b72ab839fd3401 46-69
+  s_c51b71bedc600f::t_0eef883db1a338 4
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  s_c51b71bedc600f::t_4ec32c104ac0e7 232
+  s_c51b71bedc600f::t_c07cbaed76f558 174-231,233-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c872c697d20b085d400ee8736b1e6b00f494a2e2",
+  "prompts": {}
+}

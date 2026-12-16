@@ -1,0 +1,19 @@
+ui.es.json
+  s_1a5828a36ffe93::t_7ef42434ce1440 1-3504
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3c861070325e7553be9d125589179090cc6a87ea",
+  "prompts": {},
+  "sessions": {
+    "s_1a5828a36ffe93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "24fa9e3f-f17f-4fa7-bfcc-739b69343bb5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

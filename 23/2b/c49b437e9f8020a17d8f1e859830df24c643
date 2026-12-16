@@ -1,0 +1,30 @@
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.stories.ts
+  h_f8b427917eda26 256-271
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.test.ts
+  h_f8b427917eda26 361-372
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.types.ts
+  h_f8b427917eda26 7-9,31-35
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.vue
+  h_f8b427917eda26 130,212-225
+packages/frontend/@n8n/design-system/src/components/N8nItem/ItemGroup.vue
+  h_f8b427917eda26 12,26,28,42-44
+packages/frontend/@n8n/design-system/src/components/N8nItem/component-item.md
+  h_f8b427917eda26 33-37,130,188
+packages/frontend/@n8n/design-system/src/components/N8nItem/index.ts
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system/src/components/index.ts
+  h_f8b427917eda26 117
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetPanel.vue
+  h_f8b427917eda26 209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "232bc49b437e9f8020a17d8f1e859830df24c643",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,512 @@
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_59c80e1e92410b::t_7ad9592ae8de0e 163,182,236,262
+  s_59c80e1e92410b::t_c3aeb39950da17 422-426,428-432,438
+  s_59c80e1e92410b::t_2b14051c72376e 419-421,427
+  s_59c80e1e92410b::t_a2b154194db372 403,406-408,411-416,439-443
+  s_59c80e1e92410b::t_61b7e582f9a75e 418
+  s_59c80e1e92410b::t_9daae91e47aa87 402
+  s_2859fd5028b702::t_7182b0a7f9ec24 404-405,409-410,417,433-437
+  s_59c80e1e92410b::t_e9040ef5a7ab04 291-293
+  s_59c80e1e92410b::t_1b725cf14b6f25 35,234,331
+  s_59c80e1e92410b::t_227a5957658eef 274-275,277-278,294,296-300,305-308,315,330
+  s_59c80e1e92410b::t_48b31395692c3b 268
+  s_59c80e1e92410b::t_7e13b1f70f4f11 273,279,280-281,286,316,326,329,332,338-342
+  s_59c80e1e92410b::t_cf37c56fc17708 319-320,325
+  s_59c80e1e92410b::t_0dd6d76ba13eeb 33
+  s_59c80e1e92410b::t_032648485f48a6 34
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_59c80e1e92410b::t_483987155abc42 39
+  s_59c80e1e92410b::t_845d879ddaa6fc 413-415
+  s_59c80e1e92410b::t_f93bc97e730e7e 95
+  s_59c80e1e92410b::t_efad3a689314c4 4,15,90-94,96-97,111-112,123-124,156,1038,1046,1164-1165,1175
+  s_59c80e1e92410b::t_f8929a5e724090 98-102,108-120,122-123
+  s_59c80e1e92410b::t_4a4c7a7acc5202 195,227,239-240,305-306,334-335,348-349,352-353,354,359
+  s_59c80e1e92410b::t_9e8075edb22e4f 198,358
+  s_59c80e1e92410b::t_e5de0a4029329a 377,390,394,438-442,477-483,508,610,626-632,638,682,697-703,744,748-749,754-756
+  s_59c80e1e92410b::t_f905399f07479d 1036,1050,1052
+  s_59c80e1e92410b::t_6732822e90e7c4 526-530,750-753
+  s_59c80e1e92410b::t_117a9dbb3fd82e 818,829-833,831,835,866,879,969,977-984
+  s_59c80e1e92410b::t_85f67143b6bb4e 124
+  s_2859fd5028b702::t_a4e7d4cdff078b 194,204,350-351,355-357
+  s_2859fd5028b702::t_e1c303cbe641cd 21
+  s_59c80e1e92410b::t_27318072455d96 1118
+  s_59c80e1e92410b::t_01e4de335f8598 289
+  s_59c80e1e92410b::t_e6a685b578f93f 291
+  s_59c80e1e92410b::t_330e8cec0f6be2 455
+  s_59c80e1e92410b::t_86ab9b357bb4a6 713-718,720-733,720-729,731-733
+  s_59c80e1e92410b::t_3c158d15240dc4 103-107,121,125
+  s_59c80e1e92410b::t_c482fd0b29dee4 324-335
+  s_59c80e1e92410b::t_cd5ff8ce6056de 494
+  s_59c80e1e92410b::t_deaeca1af98e1b 276-288,1019
+  s_59c80e1e92410b::t_e87a1e36ebf376 11
+  s_59c80e1e92410b::t_8b93b26a8b0e38 5
+  s_59c80e1e92410b::t_b5d41e7f3911a1 34
+  s_59c80e1e92410b::t_8ddc24514039f0 735
+  s_59c80e1e92410b::t_73bc460cabbdcf 785
+  s_59c80e1e92410b::t_eba1d23188642c 734,990-991,997,1000-1003,1007,1022
+  s_59c80e1e92410b::t_7ce8fa716bdb1f 1166-1167
+  s_59c80e1e92410b::t_7d00ec0554de45 719
+  s_59c80e1e92410b::t_252696217310d2 271-274
+  s_59c80e1e92410b::t_63edfe52c7a6e7 323
+  s_59c80e1e92410b::t_24c3a4c60aa33c 157-158
+  s_59c80e1e92410b::t_de4283b3eaa0ad 214-224,225-227,230-252,253-261,266-267,270,275,290,292-296,298-306,308-314,316-322,336-347
+  s_59c80e1e92410b::t_06c0d27664a2fe 126
+  s_59c80e1e92410b::t_c407901b4db0ee 375
+  s_59c80e1e92410b::t_f9bfa49811e870 746
+  s_59c80e1e92410b::t_0269642d2ec89f 908,912-926
+  s_59c80e1e92410b::t_4d7f44b2f11146 207-208,210-213
+  s_59c80e1e92410b::t_bd675e8c3bcafe 635
+  s_59c80e1e92410b::t_3e29eabc55362a 381,396,405
+  s_2859fd5028b702::t_d3fb5b3e221eb3 262-265,268-270
+  s_2859fd5028b702::t_585d92c6368377 31,41-46,297,458,487-488,515-516,533,536,538,640,651,663,848,927,1140,1143
+  s_59c80e1e92410b::t_9f819d06830ebd 188-190,193
+  s_59c80e1e92410b::t_5171e995c97ce9 399-403,784,793-798
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_59c80e1e92410b::t_ab586e7164abd7 2,63,85,142,179,658,719,916,1143,1173,1205,1315,1351,1424,1577,1662,1977
+  s_59c80e1e92410b::t_a32020e194059b 1004-1018
+  s_59c80e1e92410b::t_cde15f6fc453b5 512-513,515-517,520
+  s_59c80e1e92410b::t_c85d99080798e6 178
+  s_59c80e1e92410b::t_28c7fcae586058 1590,1685
+  s_59c80e1e92410b::t_cfeb559906287d 237,709,737,753,793,813,837,889,938,944,969,991,999,1054,1061,1091,1098,1443,1569,1626
+  s_59c80e1e92410b::t_f3b93c008145e4 3,7,64-65,86-87
+  s_2859fd5028b702::t_14b7f72ad89e00 1267-1287
+  s_59c80e1e92410b::t_258e6119180bf3 333,354
+packages/cli/test/integration/workflows/workflow-publication-retry.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 3
+  s_59c80e1e92410b::t_580e46fdee7956 300
+packages/cli/test/integration/commands/start.cmd.test.ts
+  s_59c80e1e92410b::t_00a04282e55a86 13
+  s_59c80e1e92410b::t_1cdbcf89f3064d 7
+  s_59c80e1e92410b::t_580e46fdee7956 134
+packages/cli/test/migration/1797338228000-add-published-project-id-to-workflow-published-version.test.ts
+  s_59c80e1e92410b::t_e2692f1b37bf43 1-10,12-191
+  s_59c80e1e92410b::t_06c966fd8b89b1 1-10,12-164,191
+  s_59c80e1e92410b::t_ac0c1418b35f0e 165-190
+packages/cli/test/integration/workflows/workflows.controller.ee.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 2,6-7,9-11
+  s_59c80e1e92410b::t_5b9a85288f554f 33,35,68-77,2530,2534,2654,2658,3028,3032
+docs/generated/postgres-schema/public.workflow_history.md
+  s_59c80e1e92410b::t_761ebb1019f5b9 113
+packages/cli/test/integration/workflows/workflow-publication-reconciler.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 6
+  s_59c80e1e92410b::t_580e46fdee7956 332
+  s_59c80e1e92410b::t_60ec9caf0f355c 529,551,569,614
+  s_59c80e1e92410b::t_62019e95ac5100 529,551,569,614
+  s_59c80e1e92410b::t_997e83645cfb33 529,551,569,614
+  s_59c80e1e92410b::t_52a4de80bc7318 3
+  s_59c80e1e92410b::t_c2740fa8dd82eb 791
+  s_59c80e1e92410b::t_948db6639b370a 792,794-800,802,811
+  s_59c80e1e92410b::t_af949c1873a6f1 719-775,777,779-781,784,803-804,808,810
+  s_59c80e1e92410b::t_d864f07605dcfb 793,801
+  s_59c80e1e92410b::t_c87a40caf10005 12,14,805-807,809
+  s_2859fd5028b702::t_bc903be042280e 776,778,782
+  s_2859fd5028b702::t_dd47891767f806 785-790
+  s_2859fd5028b702::t_29f1a907025cf6 783
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 6-10
+  s_59c80e1e92410b::t_580e46fdee7956 899
+  s_59c80e1e92410b::t_d98b16e595fdda 929,956,976
+  s_59c80e1e92410b::t_8933105de44b00 929,956,976
+  s_59c80e1e92410b::t_4f3a255abdcbd7 929,956,976
+docs/generated/postgres-schema/public.workflow_published_version.md
+  s_59c80e1e92410b::t_72480dac1b927f 8,41
+packages/cli/test/integration/scheduling/scheduler-materialize.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 400
+packages/@n8n/db/src/entities/workflow-published-version.ts
+  s_59c80e1e92410b::t_3d4de77863ed5a 15-18
+packages/cli/test/integration/database/repositories/poller-state.repository.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 277
+packages/cli/test/integration/scheduling/scheduler-trigger-handler.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 115
+  s_59c80e1e92410b::t_1cdbcf89f3064d 1-6
+packages/@n8n/db/src/migrations/common/1797338228000-AddPublishedProjectIdToWorkflowPublishedVersion.ts
+  s_59c80e1e92410b::t_9ea074d4fe37a6 1-5,7-42
+  s_59c80e1e92410b::t_88479d3ec3ebf7 1-2,34-35,41-42
+  s_59c80e1e92410b::t_33514ffdf40680 11-19
+  s_59c80e1e92410b::t_aac98e391eaa3a 36,38-40
+  s_59c80e1e92410b::t_c9f63aea3ff103 20-33
+  s_59c80e1e92410b::t_4853a7a88299cf 9
+  s_59c80e1e92410b::t_5dbd3a0a816d9c 3-5,7-8
+  s_59c80e1e92410b::t_a6e2a891788e34 10
+  s_59c80e1e92410b::t_def11faf4334f5 37
+packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 501
+  s_59c80e1e92410b::t_1cdbcf89f3064d 5
+packages/cli/test/integration/scheduling/scheduled-job-owner-reconciliation.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 62,351
+docs/generated/sqlite-schema/workflow_history.md
+  s_59c80e1e92410b::t_8a81f5dbed0d58 117
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 4,8-9,11,13
+  s_59c80e1e92410b::t_b88307e028aa0e 2087
+  s_59c80e1e92410b::t_2db718fc0a20bc 2087
+  s_59c80e1e92410b::t_580e46fdee7956 2087
+packages/cli/test/integration/scheduling/scheduled-job-owner-teardown.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 42
+packages/@n8n/backend-test-utils/src/db/workflows.ts
+  s_59c80e1e92410b::t_fae43a28e511b4 351-352
+  s_59c80e1e92410b::t_d0d18003fc5b15 339-343,346-350
+  s_59c80e1e92410b::t_38eb40a71421b3 344-345
+  s_59c80e1e92410b::t_b7a292375f5d11 372
+packages/cli/test/integration/executions/poll-refusal-cursor.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 69
+  s_59c80e1e92410b::t_bf6238d3502663 10
+  s_59c80e1e92410b::t_1cdbcf89f3064d 3
+packages/cli/test/integration/scheduling/poll-trigger-job-registrar.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 1-6,9
+  s_59c80e1e92410b::t_580e46fdee7956 64
+docs/generated/postgres-schema/public.workflow_entity.md
+  s_59c80e1e92410b::t_1b8784598cae80 414
+docs/generated/postgres-schema/README.md
+  s_59c80e1e92410b::t_8c88b3712f1486 210,2696
+packages/cli/test/integration/workflows/workflow-published-data.service.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 1-6
+  s_59c80e1e92410b::t_65b77509ef7043 43,70,99
+  s_59c80e1e92410b::t_578ee536428ecc 43,70,99
+  s_59c80e1e92410b::t_0ca6aa9ea55cc4 43,70,99
+docs/generated/sqlite-schema/README.md
+  s_59c80e1e92410b::t_aa150fe305f8e0 209,2679
+docs/generated/sqlite-schema/workflow_published_version.md
+  s_59c80e1e92410b::t_b0742c23361285 9,19,53
+packages/cli/test/integration/dynamic-credentials.ee/form-trigger-submit-gate.api.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 94
+  s_59c80e1e92410b::t_1cdbcf89f3064d 3
+  s_59c80e1e92410b::t_8273f36057a6a8 10,337
+  s_59c80e1e92410b::t_cfe65803cdad41 337
+  s_59c80e1e92410b::t_ce57f158989932 337
+packages/@n8n/db/src/repositories/workflow-published-version.repository.ts
+  s_59c80e1e92410b::t_38a517fae0efe7 47-52
+  s_59c80e1e92410b::t_2575be6250c96d 55-59,65-66
+  s_59c80e1e92410b::t_1e2bffa90afdb4 60-64
+packages/cli/test/integration/agents/agent-channel-approval.integration.test.ts
+  s_59c80e1e92410b::t_45c0b189d1a04a 14
+  s_59c80e1e92410b::t_580e46fdee7956 325
+  s_59c80e1e92410b::t_1cdbcf89f3064d 8
+packages/cli/test/integration/commands/engine-eligibility-report.cmd.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 90
+packages/cli/test/integration/workflows/workflow-publication-outbox-consumer.test.ts
+  s_59c80e1e92410b::t_32e9a0d2d772df 4
+  s_59c80e1e92410b::t_ea253f7e1cfde5 131,176,207,236,315,539
+  s_59c80e1e92410b::t_1cdbcf89f3064d 2,5-6
+  s_59c80e1e92410b::t_8e90ca3098bbd8 450-451,453-454,459,466-474,476-479,489-491,496,498
+  s_59c80e1e92410b::t_59ca44ad7f5f33 480-488
+  s_59c80e1e92410b::t_4d4da591fd70b6 424-429
+  s_59c80e1e92410b::t_ff986141a1bae9 456-458
+  s_59c80e1e92410b::t_732465847a469b 492-495
+  s_59c80e1e92410b::t_3cb4b6fdb6931f 15,16
+  s_59c80e1e92410b::t_76cf50d5df8d13 420-423,430-449,452,455,460-465,475,497-498,513,517,522-524
+  s_59c80e1e92410b::t_0fa53124d227c1 11,15,41,510-512,514-517,517-519,519,521-524
+  s_59c80e1e92410b::t_3fc47b4ce865bd 499-509,499-502,504-516,513,520
+  s_59c80e1e92410b::t_3ff8887794020f 11,41,518,520-524
+  s_59c80e1e92410b::t_4c2a7055eec4c4 503
+docs/generated/sqlite-schema/workflow_entity.md
+  s_59c80e1e92410b::t_165d89d0b2f3c1 405
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_59c80e1e92410b::t_ca52f6aa606e4b 334-343
+packages/cli/test/integration/public-api/workflow-update-republish-scope.test.ts
+  s_59c80e1e92410b::t_d7fa1f2bdb7e96 54
+  s_59c80e1e92410b::t_1cdbcf89f3064d 7
+  s_59c80e1e92410b::t_0ca71d003233a5 11
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier-async-triggers.test.ts
+  s_59c80e1e92410b::t_018b20bad93f45 6,93,131,197,208
+  s_59c80e1e92410b::t_d83c92e4211eb0 7,12,132-133
+packages/cli/test/integration/policy/execution-admission.policy.test.ts
+  s_59c80e1e92410b::t_54bef6ee5547fe 15,607
+  s_59c80e1e92410b::t_119051d0b83870 15,607
+  s_59c80e1e92410b::t_1cdbcf89f3064d 15
+  s_59c80e1e92410b::t_580e46fdee7956 607
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  s_59c80e1e92410b::t_21aed939a204f4 592
+  s_59c80e1e92410b::t_dc0bbf00707fb9 644-648
+  s_59c80e1e92410b::t_d4bfc2cc8b2e02 287,302
+  s_59c80e1e92410b::t_aaab941566eb48 388,399
+  s_59c80e1e92410b::t_d2354505676121 446
+  s_59c80e1e92410b::t_e54b96d22a3633 529
+  s_59c80e1e92410b::t_f16990feb7d1ef 612
+  s_59c80e1e92410b::t_6cd152fae1bfa9 421
+  s_59c80e1e92410b::t_df9cccb407940b 661
+  s_59c80e1e92410b::t_6732822e90e7c4 538
+packages/cli/test/integration/workflows/workflow-publication-owner-project.test.ts
+  s_59c80e1e92410b::t_683792a19e1c92 189-192
+  s_59c80e1e92410b::t_902ebb4ab5ef33 1-5,7-14,15-20,23-34,36-47,48-53,54-57,75-88,90-91,93-101,102-117,120-128,142-151,153-188,193-198,236-238,242-245,251-258,260-267,275-276,278-282,284,287,289,291,294-318
+  s_59c80e1e92410b::t_9ca6747def44f7 270,283,288,290
+  s_59c80e1e92410b::t_27188d14907a39 274
+  s_59c80e1e92410b::t_4a80c48cddceb3 239-241,246-250
+  s_59c80e1e92410b::t_5e4443c27aa473 152
+  s_2859fd5028b702::t_d2480be3fd79e9 259,268-269,271-273,277,285-286,292-293
+  s_59c80e1e92410b::t_a9d1f377f9f0be 129-141,234
+  s_59c80e1e92410b::t_c2087ab04d03d2 231-233
+  s_59c80e1e92410b::t_81950ebb0b6e72 235
+  s_5cf68363a74a67::t_579548fa29686b 6,21-22,35,58-74,89,92,118-119,199-230
+packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
+  s_59c80e1e92410b::t_d593c7ea825700 219,240,302,358,403,452,503,583,623,655,690,732,848,943,985,1036,1076,1124,1172,1214,1263,1303,1347,1391,1778,1809,1837,1879,1916,1951,1987,2162,2200,2252,2285,2317,2344,2368,2442,2477
+  s_59c80e1e92410b::t_e9276ed9519b47 2230
+packages/cli/test/integration/workflows/workflow-publication-owner-mismatch.test.ts
+  s_59c80e1e92410b::t_8d2405d71d5726 26
+  s_59c80e1e92410b::t_16d61cc6c88fcd 27
+  s_59c80e1e92410b::t_a6399a8405665a 453
+  s_59c80e1e92410b::t_9f4ced25d914fc 12
+  s_59c80e1e92410b::t_986f3d9e8ea8c5 305,311,582
+  s_59c80e1e92410b::t_f5302889ef317d 383,386-389
+  s_59c80e1e92410b::t_b9ebe13c3604dc 369
+  s_59c80e1e92410b::t_54966511d48e57 306-310,312-314,318-365
+  s_59c80e1e92410b::t_8a2aa084d68e46 405-452,454-455,457-459,461-482,487-559,573-581,583,599-615,617-626,628-645,647-657,663
+  s_59c80e1e92410b::t_ebe0946d88bae5 627
+  s_59c80e1e92410b::t_c5a599fc804d78 46,48
+  s_59c80e1e92410b::t_8ebbecd1f43e7d 560-572
+  s_59c80e1e92410b::t_33db74a96e99d3 2-5,7-11,14,16-23,25,28-36,40-41,43-45,47,49-51,54,57-64,66-77,78-101,110-142,144-214,216-235,241-274,276-304,315-317,366-368,370-382,384-385,390-404,685
+  s_59c80e1e92410b::t_06ef9082baea8e 13
+  s_59c80e1e92410b::t_60d5a02d538850 236-240
+  s_59c80e1e92410b::t_f48a3120a0d474 616
+  s_59c80e1e92410b::t_0665261707aa12 664-672,674,677-682,684
+  s_59c80e1e92410b::t_6096d9fa2ccc6c 683
+  s_59c80e1e92410b::t_480e4c16876205 483-486
+  s_59c80e1e92410b::t_deaeca1af98e1b 584-598
+  s_2859fd5028b702::t_7aac9edad6858e 24,42,275,675-676
+  h_b37747d1ad3fc1 646,658-662
+  s_59c80e1e92410b::t_da7eaf422c5c4f 37-39
+  s_59c80e1e92410b::t_31b067ae49b5d1 15
+  s_59c80e1e92410b::t_0205c2ed92bc1a 6
+  s_59c80e1e92410b::t_5dba6d269ce3aa 687,689-694,700-717,720-734,736-820,855
+  s_59c80e1e92410b::t_fa798250718ad9 695-699
+  s_59c80e1e92410b::t_af8de813f7f29b 718-719
+  s_59c80e1e92410b::t_c2dfee67436b8c 52-53,55-56
+  s_59c80e1e92410b::t_56848146feaeff 735
+  s_59c80e1e92410b::t_a73745ed4e03f6 65
+  s_59c80e1e92410b::t_70013d2f2649ba 1
+  s_59c80e1e92410b::t_cc5a94e61f6495 673
+  s_59c80e1e92410b::t_ba78cca981baf5 686,688
+  s_2859fd5028b702::t_69b4fa1d1c99d6 102-109,143,215,821-854
+packages/cli/src/workflows/publication/publication-status-reporter.ts
+  s_59c80e1e92410b::t_4f71116c279aae 15
+  s_59c80e1e92410b::t_11594103eaaab4 26
+packages/cli/src/workflows/publication/permanent-failure.ts
+  s_59c80e1e92410b::t_3a45c020554461 1-18
+packages/cli/src/workflows/publication/trigger-statuses.ts
+  s_2859fd5028b702::t_d82010e58e2c9f 1-117
+packages/cli/src/workflows/publication/__tests__/workflow-publication-reconciler.service.test.ts
+  s_59c80e1e92410b::t_e3a21423c05c41 69
+  s_2859fd5028b702::t_2b55fe253cb9bc 327-331,333-338,348
+  s_2859fd5028b702::t_d3cb4d73bdf000 332
+packages/cli/src/workflows/publication/workflow-publication-reconciler.service.ts
+  s_59c80e1e92410b::t_331cdd8b69e270 169
+  s_59c80e1e92410b::t_77e70a78681bba 172-173
+  s_59c80e1e92410b::t_2da26d1f5b9731 171
+  s_2859fd5028b702::t_dbfc394162071e 170,194,204,217
+packages/cli/src/events/maps/workflow-publication-metrics.event-map.ts
+  s_2859fd5028b702::t_e6e17c504f1cb5 58-59
+packages/cli/src/metrics/prometheus/__tests__/workflow-publication-metrics.service.test.ts
+  s_2859fd5028b702::t_913ae1ad9342ea 205-214
+packages/cli/src/metrics/prometheus/workflow-publication-metrics.service.ts
+  s_2859fd5028b702::t_f09a0b7aa24666 198-202,227,235
+packages/cli/test/integration/database/repositories/workflow-publication-outbox.repository.test.ts
+  s_59c80e1e92410b::t_968aa2e3c8e24f 752-753,756-759,763-764,775,781-782
+  s_59c80e1e92410b::t_5474de482143e0 733-735,737-739
+  s_59c80e1e92410b::t_4a7dbd46abdffe 3,6,15,729-730,732,740-742
+  s_59c80e1e92410b::t_5dfa6853955746 12,14,16-19
+  s_59c80e1e92410b::t_8de19e1462dde7 744
+  s_59c80e1e92410b::t_d9f4dd3ebc691e 748
+  s_59c80e1e92410b::t_1a33bc2c9764ea 719-728,731,743,745-746
+  s_59c80e1e92410b::t_2b04fbbc532405 718,736,818
+  s_59c80e1e92410b::t_d922e9869b7c98 747,749-751,754-755,760-762,765-774,776-780,783-817,819-824
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_59c80e1e92410b::t_de92fcecf5e948 14
+  s_59c80e1e92410b::t_309700a35c4755 82-83
+packages/cli/test/integration/database/repositories/workflow.repository.test.ts
+  s_59c80e1e92410b::t_e60ec4f3181623 740-742
+  s_59c80e1e92410b::t_13a046e7b61384 2,12-13,717-721,722,735-736,738-739
+  s_59c80e1e92410b::t_4d1aeb7735a9e3 743-748,761-762,764-768
+  s_59c80e1e92410b::t_59e571e55cd3aa 55-81,83-92
+  s_59c80e1e92410b::t_61bad17e672c46 82
+  s_59c80e1e92410b::t_4902e546935379 749-760,763
+  s_59c80e1e92410b::t_b0c43dd8647e87 54
+  s_59c80e1e92410b::t_921e9ee0080edd 723-734,737
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_59c80e1e92410b::t_53279d56385e9c 918,1203
+  s_59c80e1e92410b::t_bd162b9c542164 925-930
+  s_59c80e1e92410b::t_f694b27a99f99e 10,14,68,74,164-165,855,919-924,931-938,1204-1209,1216-1234,1340-1357,1369,1391,1398,1400,1433-1439
+  s_59c80e1e92410b::t_5474de482143e0 1210-1215
+  s_59c80e1e92410b::t_a46fcd90259356 1368,1371-1381,1387
+  s_093380a30ac132::t_d133100bdd7ee1 1382-1386
+packages/cli/src/workflows/workflow.service.ts
+  s_59c80e1e92410b::t_885c141c9307be 2627,2641-2645,2651,2654,2661-2662,2664,2668
+  s_59c80e1e92410b::t_d18d80cc717ca2 1753,2615,2649,2653,2655-2657,2659-2660,2666-2667,2669-2683
+  s_59c80e1e92410b::t_0e7a3bfa6296f5 1754-1761
+  s_59c80e1e92410b::t_97124f7be79101 2646-2648,2650,2652,2658,2663,2665
+  s_59c80e1e92410b::t_0c8d1a0bd10077 2684
+  s_59c80e1e92410b::t_e21fc3a0460366 1473
+  s_59c80e1e92410b::t_501e7184e249b4 2498-2502,2511,2513-2518,2521,2523
+  s_59c80e1e92410b::t_71b27397afb674 2571-2603
+  s_59c80e1e92410b::t_0517c8f2e0ac07 1503
+  s_59c80e1e92410b::t_e8f432777848e2 2559-2570
+  s_59c80e1e92410b::t_ed6a897f17c039 2469
+  s_59c80e1e92410b::t_83fe4ef9e59c1e 2471-2481,2483-2486,2488
+  s_59c80e1e92410b::t_0a0238274e9147 181-184
+  s_59c80e1e92410b::t_ad6cfc49ae29a5 2482
+  s_39ae45ad7c9452::t_fe4b9f8de931b0 2487
+packages/cli/src/workflows/__tests__/workflow.service.test.ts
+  s_59c80e1e92410b::t_ec28cc516f4d9d 2292-2293
+  s_59c80e1e92410b::t_9202ad6ec9aa19 2118
+  s_59c80e1e92410b::t_408568dcaa7bac 2119-2122,2135-2141
+  s_59c80e1e92410b::t_ef788d8640cd29 2191-2192,2194
+packages/cli/test/integration/workflows/workflow.service.ee.test.ts
+  s_59c80e1e92410b::t_8750d82458dcee 49-50
+packages/cli/test/integration/folder/folder.controller.test.ts
+  s_59c80e1e92410b::t_d5014e28cf805f 2724
+  s_59c80e1e92410b::t_b2a65d3b057888 13,2713,2718-2723
+  s_59c80e1e92410b::t_844da866e08cef 20
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_59c80e1e92410b::t_f694b27a99f99e 655,664-666
+  s_59c80e1e92410b::t_bd2fd3075f88ed 653
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/transferWorkflow.generated.yml
+  s_59c80e1e92410b::t_c8ca991faede33 39-40
+packages/cli/test/integration/workflows/workflow-transfer-republish.test.ts
+  s_59c80e1e92410b::t_305a6eed722d72 792
+  s_59c80e1e92410b::t_ad1bfe37a36824 65
+  s_59c80e1e92410b::t_582059dbf37d22 385
+  s_59c80e1e92410b::t_f70da7d99d9f3d 1183-1184
+  s_59c80e1e92410b::t_2b04fbbc532405 615-618
+  s_59c80e1e92410b::t_59c4326ec84390 339,348
+  s_59c80e1e92410b::t_d315e9b6737673 12,548,553-555,579-581
+  s_59c80e1e92410b::t_361732e20d2467 609,628-631,634
+  s_59c80e1e92410b::t_38871c86669c5f 750,752
+  s_59c80e1e92410b::t_dabe0e58bb9227 16,1187,1216-1226,1230-1261,1263-1271
+  s_59c80e1e92410b::t_bb1457b1cdb06a 1191
+  s_59c80e1e92410b::t_6c29c938b3016a 755,766,769-770,772-791,1229,1262
+  s_59c80e1e92410b::t_7ba7691847fcf3 1188-1190,1192-1201,1203-1211,1214-1215
+  s_59c80e1e92410b::t_8d76332f33ab10 605
+  s_59c80e1e92410b::t_e48ed69d02b233 158
+  s_59c80e1e92410b::t_5bb04135e2c173 17,608,611-614,623-626,635-638,640
+  s_59c80e1e92410b::t_5474de482143e0 386-388,450-452
+  s_59c80e1e92410b::t_9df275b4f9c589 1212-1213
+  s_59c80e1e92410b::t_a97ca4acd488ff 737-746,748-749,751,753-754
+  s_59c80e1e92410b::t_cbe0d781e84c56 3,43,699,715-724,716-724,726-736,756-765,767-768,793
+  s_59c80e1e92410b::t_322a040f68a213 809,821
+  s_59c80e1e92410b::t_4caa7a5ed8dc2e 1-2,4,6-11,13-15,18-27,29,31-39,41-42,44,46-48,51-54,56,58-64,67-157,159-162,166-215,236-239,242-243,245-252,255-265,268-338,340-347,349-359,361-384,389-449,453-458,460-465,510,512-515,523,525-547,549-552,556-575,577-578,582-604,606-607,641-659,677,794-803,805,807-808,810-820,826-830,848-904,918,920-921,976-977,1079,1081-1083,1168-1182,1186,1228,1272-1274
+  s_59c80e1e92410b::t_d25d6336f4852f 831-847
+  s_59c80e1e92410b::t_5daee1fe79bba6 771
+  s_59c80e1e92410b::t_57ba16f3d12237 459
+  s_59c80e1e92410b::t_f1d53a562259e5 40,49,163-165,610,619-622,627,632-633,639,806
+  s_59c80e1e92410b::t_affd5d59ea95eb 516-521,524,922,1022,1027-1028,1071-1078,1080
+  s_2859fd5028b702::t_28ea9c3cdf2c44 28,45,360,804,1202,1227
+  s_59c80e1e92410b::t_56bc790ea76d53 55
+  s_59c80e1e92410b::t_4a515cbb627d23 1029-1046,1048-1049
+  s_59c80e1e92410b::t_0827d5b112a593 1047
+  s_59c80e1e92410b::t_71305775f3a929 1153-1156,1160-1163,1165
+  s_59c80e1e92410b::t_002aeb8e74fda5 1157-1159
+  s_59c80e1e92410b::t_3a5ee397365431 1084-1152,1166-1167
+  s_59c80e1e92410b::t_19f087d09b7b5b 1164
+  s_093380a30ac132::t_2f2f02fab6def7 1050-1070
+  s_59c80e1e92410b::t_48430cf88eeeba 712
+  s_59c80e1e92410b::t_ed0d348c23a256 700-711,713-715
+packages/cli/src/active-workflow-manager.ts
+  s_59c80e1e92410b::t_ce8f9f03f50e7e 817
+  s_59c80e1e92410b::t_cec48bcc94a4b8 821,836-841
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_59c80e1e92410b::t_2bce114b4630e9 451-459,460-465,471-474,495-498,922
+  s_59c80e1e92410b::t_2169c6a7cea118 919-921,923
+  s_59c80e1e92410b::t_fd80b2ee0c071b 443-450,909-918
+  s_59c80e1e92410b::t_b99fa4aaded927 469,493,499,507-508
+  s_59c80e1e92410b::t_4b562b8e39c661 466-468,470,475-492,494-498,500,502,510,512-514
+  s_59c80e1e92410b::t_4e48935b8cdea8 511
+  s_59c80e1e92410b::t_1c46b8483d8a2f 501
+  s_59c80e1e92410b::t_c47dd2a1a7f7cd 503-506
+  s_59c80e1e92410b::t_0489d04cd9db62 509
+packages/@n8n/db/src/repositories/folder.repository.ts
+  s_59c80e1e92410b::t_4847a55f605a1b 41-66
+packages/cli/src/workflows/workflow-transfer.service.ts
+  s_59c80e1e92410b::t_041ff661b3c66f 27-28,64,108,112,118-119,121,137-138,142-143,164
+  s_59c80e1e92410b::t_693857c4d96634 73,88-89,94-95,233-242,248-250
+  s_59c80e1e92410b::t_9ebee1dd8a8aa7 16,66-72,74-76,78-82,96-98,106,111,113,220
+  s_59c80e1e92410b::t_8903ab3a60396b 213-219
+  s_59c80e1e92410b::t_80c2855826b482 77,117,225-230
+  s_59c80e1e92410b::t_c1d424d74266fb 179-181
+  s_59c80e1e92410b::t_af46029c86a3fa 12,83-87,169-178,182
+  s_59c80e1e92410b::t_5474de482143e0 153-157
+  s_59c80e1e92410b::t_902894226ab772 1-11,13-15,17-26,29-53,55-63,65,99-105,107,109-110,114,122-136,139-141,144-152,158-163,165-168,183-195,202-206,208-209,221,223-224,231-232,251-282
+  s_59c80e1e92410b::t_fcd01cf710112b 198-199,207
+  s_21c35c11af013f::t_0360359973fb18 115
+packages/cli/src/policy/enforce-workflow-publish.ts
+  s_59c80e1e92410b::t_1a8fc9ab24117c 9-10,25-35
+packages/cli/src/modules/source-control.ee/__tests__/source-control-import.service.ee.test.ts
+  s_59c80e1e92410b::t_204d1fc342353f 61,107,175,1045-1052
+  s_59c80e1e92410b::t_a3790e7402bb05 1044
+  s_59c80e1e92410b::t_3aa3dfd28ee803 1053-1058
+packages/cli/test/integration/environments/source-control-import.service.test.ts
+  s_59c80e1e92410b::t_8ff48027864392 45,69,214,2105-2128
+  s_59c80e1e92410b::t_47d774cd7e292e 2129-2130
+packages/cli/src/modules/source-control.ee/source-control-import.service.ee.ts
+  s_59c80e1e92410b::t_349fefc0131509 236
+  s_59c80e1e92410b::t_ffb1116be7888c 78
+  s_59c80e1e92410b::t_4a789edb4ef01b 1106-1110
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-lifecycle.integration.test.ts
+  s_59c80e1e92410b::t_294203c3a28bbf 650
+packages/cli/test/integration/executions/pre-execution-checks/credentials-permission-checker.test.ts
+  s_59c80e1e92410b::t_6342a6b05e514c 181-185
+  s_59c80e1e92410b::t_8be60c0472bc42 162-180,186-218
+packages/cli/src/__tests__/active-workflow-manager.test.ts
+  s_59c80e1e92410b::t_1e9b9951f2087d 432,451,468,599
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_59c80e1e92410b::t_fc8aaf84340304 310-318,332,340,349,409,418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a6edbf2e4423a24180d78dd86f1b5ed0a1c78b13",
+  "prompts": {},
+  "humans": {
+    "h_b37747d1ad3fc1": {
+      "author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_093380a30ac132": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a7e4b5a-51b8-4ee4-92f0-f133531550dc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_21c35c11af013f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21291d16-1f81-46bc-b5ee-47e7ffc98d64",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_2859fd5028b702": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63cb0a5a-d13e-4f30-8b3f-fb940ea56b4e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_39ae45ad7c9452": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f65a3deb-0364-4e34-a712-12b0147abf3e",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_59c80e1e92410b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6baa6f2f-7797-49f4-a75a-7f1842d8cb2c",
+        "model": "unknown"
+      },
+      "human_author": null
+    },
+    "s_5cf68363a74a67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5925a9c-0428-46cc-92da-990c1b0b263e",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

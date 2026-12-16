@@ -1,0 +1,19 @@
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.service.test.ts
+  s_e2f44d7b3db6c9::t_16bd1ddc8328a7 5314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25464c95a86871748af4dd81fd9fb8ad3f99f4c0",
+  "prompts": {},
+  "sessions": {
+    "s_e2f44d7b3db6c9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35d06917-32c0-4c89-8cc3-c9f168c413cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

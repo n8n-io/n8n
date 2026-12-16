@@ -1,0 +1,40 @@
+packages/@n8n/api-types/src/dto/index.ts
+  h_21437a83314767 1043
+packages/@n8n/api-types/src/dto/service-accounts/__tests__/create-service-account-credential.dto.test.ts
+  h_21437a83314767 1-35
+packages/@n8n/api-types/src/dto/service-accounts/create-service-account-credential.dto.ts
+  h_21437a83314767 1-12
+packages/@n8n/api-types/src/service-accounts.ts
+  h_21437a83314767 29-57
+packages/cli/src/eventbus/event-message-classes/index.ts
+  h_21437a83314767 130-131
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  h_21437a83314767 1484-1514
+packages/cli/src/events/maps/relay.event-map.ts
+  h_21437a83314767 1661-1672
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  h_21437a83314767 144-147,477-479,488-490
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client-credential.repository.ts
+  h_21437a83314767 1-98
+packages/cli/src/modules/service-accounts/__tests__/service-accounts.module.test.ts
+  h_21437a83314767 106-108
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  h_21437a83314767 1-183
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  h_21437a83314767 223,280
+packages/cli/src/modules/service-accounts/service-accounts.controller.ts
+  h_21437a83314767 2,5-6,25,31-34,107-139
+packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
+  h_21437a83314767 1-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "232b91f58de72340ae63087ea67ab065704033b8",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

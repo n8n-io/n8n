@@ -1,0 +1,21 @@
+packages/cli/src/executions/pre-execution-checks/__tests__/workflow-pre-execute.test.ts
+  s_55e34d7c67bbc2::t_db4f5861c315f4 68
+packages/cli/src/__tests__/workflow-execute-additional-data.test.ts
+  s_55e34d7c67bbc2::t_db4f5861c315f4 281,297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "05f93c2fc2c804f973f93e0a50c06a63cc6c3aae",
+  "prompts": {},
+  "sessions": {
+    "s_55e34d7c67bbc2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00d2f96c-c453-4e3f-afb0-65e9b220dc63",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}

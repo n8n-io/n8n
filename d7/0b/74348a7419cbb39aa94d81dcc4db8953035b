@@ -1,0 +1,20 @@
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-load-failure.test.ts
+  h_8a472ace01776f 22,83,98,156-159,162-168,197-201,203,206-210,212-214,216
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  h_8a472ace01776f 67,83,88-89
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 74-77,163
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  h_8a472ace01776f 17-18,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d70b74348a7419cbb39aa94d81dcc4db8953035b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

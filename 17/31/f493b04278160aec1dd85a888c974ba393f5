@@ -1,0 +1,16 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 1334-1335,1376-1378
+.github/workflows/util-backport-bundle.yml
+  h_52a137d26d774c 60,87,93-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1731f493b04278160aec1dd85a888c974ba393f5",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

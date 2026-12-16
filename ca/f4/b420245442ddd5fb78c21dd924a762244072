@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryPanel.vue
+  h_23d60aac2fe72e 131
+packages/frontend/editor-ui/src/features/agents/styles/agent-panel.module.scss
+  h_23d60aac2fe72e 24,33-36,43-46,103,105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "caf4b420245442ddd5fb78c21dd924a762244072",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

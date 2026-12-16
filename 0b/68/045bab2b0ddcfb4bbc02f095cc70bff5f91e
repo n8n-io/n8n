@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.test.ts
+  s_e4be69059813a9::t_b28040a7a53846 2081-2084,2092-2093
+  s_e4be69059813a9::t_9b79b52122589b 2094
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b68045bab2b0ddcfb4bbc02f095cc70bff5f91e",
+  "prompts": {},
+  "sessions": {
+    "s_e4be69059813a9": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "099ed269-552d-4f1e-b48b-1c6bbb1b634e",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

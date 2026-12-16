@@ -1,0 +1,21 @@
+packages/@n8n/api-types/src/index.ts
+  s_4c22e36aea821c::t_7aa6b7a6a4cfed 738-739
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_4c22e36aea821c::t_7aa6b7a6a4cfed 1347,1349-1354,1359,1367-1369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8522b2c9a4768c50e1870109d2351138f0e0648f",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

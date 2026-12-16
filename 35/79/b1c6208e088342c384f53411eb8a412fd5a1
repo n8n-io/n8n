@@ -1,0 +1,26 @@
+packages/frontend/editor-ui/src/features/collaboration/projects/projects.api.ts
+  s_76f9972e6c8960::t_901fac4d11c7ec 7
+packages/frontend/@n8n/rest-api-client/src/api/projects.ts
+  s_76f9972e6c8960::t_901fac4d11c7ec 2,5,53-56,62-72
+packages/frontend/@n8n/rest-api-client/src/api/__tests__/projects.test.ts
+  s_76f9972e6c8960::t_ac1ab41f0a242a 1-23
+packages/frontend/editor-ui/src/features/collaboration/projects/projects.types.ts
+  s_76f9972e6c8960::t_49a0b00af67371 1
+  s_76f9972e6c8960::t_901fac4d11c7ec 6,13-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3579b1c6208e088342c384f53411eb8a412fd5a1",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

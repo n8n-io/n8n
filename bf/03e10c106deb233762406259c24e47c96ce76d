@@ -1,0 +1,134 @@
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_59c80e1e92410b::t_7ad9592ae8de0e 151,170,223,249
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_59c80e1e92410b::t_483987155abc42 41
+  s_59c80e1e92410b::t_845d879ddaa6fc 232-234
+  s_59c80e1e92410b::t_f93bc97e730e7e 93
+  s_59c80e1e92410b::t_34b6b0fb16332a 102
+  s_59c80e1e92410b::t_1cdbcf89f3064d 888-891
+  s_59c80e1e92410b::t_efad3a689314c4 4,14,88-92,94-101,103-106,136,166-167,180,197,213,270,303,415,434,874,876,884,893,1008-1011,1019
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_59c80e1e92410b::t_ab586e7164abd7 2,61,81,136,173,653,713,902,1105,1135,1167,1256,1292,1365,1516,1599,1913
+packages/cli/test/integration/workflows/workflow-publication-retry.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 3
+  s_59c80e1e92410b::t_580e46fdee7956 300
+packages/cli/test/integration/commands/start.cmd.test.ts
+  s_59c80e1e92410b::t_00a04282e55a86 13
+  s_59c80e1e92410b::t_1cdbcf89f3064d 7
+  s_59c80e1e92410b::t_580e46fdee7956 134
+packages/cli/test/migration/1797338228000-add-published-project-id-to-workflow-published-version.test.ts
+  s_59c80e1e92410b::t_e2692f1b37bf43 1-10,12-191
+packages/cli/test/integration/workflows/workflows.controller.ee.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 2,6-7,9-11
+docs/generated/postgres-schema/public.workflow_history.md
+  s_59c80e1e92410b::t_761ebb1019f5b9 113
+packages/cli/test/integration/workflows/workflow-publication-reconciler.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 5
+  s_59c80e1e92410b::t_580e46fdee7956 329
+  s_59c80e1e92410b::t_60ec9caf0f355c 526,548,566,611
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 6-10
+  s_59c80e1e92410b::t_580e46fdee7956 899
+  s_59c80e1e92410b::t_d98b16e595fdda 929,956,976
+docs/generated/postgres-schema/public.workflow_published_version.md
+  s_59c80e1e92410b::t_72480dac1b927f 8,41
+packages/cli/test/integration/scheduling/scheduler-materialize.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 400
+packages/@n8n/db/src/entities/workflow-published-version.ts
+  s_59c80e1e92410b::t_3d4de77863ed5a 15-18
+packages/cli/test/integration/database/repositories/poller-state.repository.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 277
+packages/cli/test/integration/scheduling/scheduler-trigger-handler.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 115
+  s_59c80e1e92410b::t_1cdbcf89f3064d 1-6
+packages/@n8n/db/src/migrations/common/1797338228000-AddPublishedProjectIdToWorkflowPublishedVersion.ts
+  s_59c80e1e92410b::t_9ea074d4fe37a6 1-5,7-42
+packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 501
+  s_59c80e1e92410b::t_1cdbcf89f3064d 5
+packages/cli/test/integration/scheduling/scheduled-job-owner-reconciliation.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 62,351
+docs/generated/sqlite-schema/workflow_history.md
+  s_59c80e1e92410b::t_8a81f5dbed0d58 117
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 4,8-9,11,13
+  s_59c80e1e92410b::t_b88307e028aa0e 2087
+packages/cli/test/integration/scheduling/scheduled-job-owner-teardown.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 42
+packages/@n8n/backend-test-utils/src/db/workflows.ts
+  s_59c80e1e92410b::t_fae43a28e511b4 351-352
+  s_59c80e1e92410b::t_d0d18003fc5b15 339-343,346-350
+  s_59c80e1e92410b::t_38eb40a71421b3 344-345
+  s_59c80e1e92410b::t_b7a292375f5d11 372
+packages/cli/test/integration/executions/poll-refusal-cursor.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 69
+  s_59c80e1e92410b::t_bf6238d3502663 10
+  s_59c80e1e92410b::t_1cdbcf89f3064d 3
+packages/cli/test/integration/scheduling/poll-trigger-job-registrar.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 1-6,9
+  s_59c80e1e92410b::t_580e46fdee7956 64
+docs/generated/postgres-schema/public.workflow_entity.md
+  s_59c80e1e92410b::t_1b8784598cae80 414
+docs/generated/postgres-schema/README.md
+  s_59c80e1e92410b::t_8c88b3712f1486 210,2696
+packages/cli/test/integration/workflows/workflow-published-data.service.test.ts
+  s_59c80e1e92410b::t_1cdbcf89f3064d 1-6
+  s_59c80e1e92410b::t_65b77509ef7043 43,70,99
+docs/generated/sqlite-schema/README.md
+  s_59c80e1e92410b::t_aa150fe305f8e0 209,2679
+docs/generated/sqlite-schema/workflow_published_version.md
+  s_59c80e1e92410b::t_b0742c23361285 9,19,53
+packages/cli/test/integration/dynamic-credentials.ee/form-trigger-submit-gate.api.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 94
+  s_59c80e1e92410b::t_1cdbcf89f3064d 3
+  s_59c80e1e92410b::t_8273f36057a6a8 10
+  s_59c80e1e92410b::t_cfe65803cdad41 337
+packages/@n8n/db/src/repositories/workflow-published-version.repository.ts
+  s_59c80e1e92410b::t_38a517fae0efe7 47-52
+packages/cli/test/integration/agents/agent-channel-approval.integration.test.ts
+  s_59c80e1e92410b::t_45c0b189d1a04a 14
+  s_59c80e1e92410b::t_580e46fdee7956 325
+  s_59c80e1e92410b::t_1cdbcf89f3064d 8
+packages/cli/test/integration/commands/engine-eligibility-report.cmd.test.ts
+  s_59c80e1e92410b::t_580e46fdee7956 90
+packages/cli/test/integration/workflows/workflow-publication-outbox-consumer.test.ts
+  s_59c80e1e92410b::t_32e9a0d2d772df 4
+  s_59c80e1e92410b::t_ea253f7e1cfde5 128,173,204,233,312,525
+  s_59c80e1e92410b::t_1cdbcf89f3064d 2,5-6
+  s_59c80e1e92410b::t_8e90ca3098bbd8 447-448,450-451,456,463-471,473-476,486-488,493-500
+  s_59c80e1e92410b::t_59ca44ad7f5f33 477-485
+  s_59c80e1e92410b::t_4d4da591fd70b6 421-426
+  s_59c80e1e92410b::t_26b1b20753d8ab 504-507
+  s_59c80e1e92410b::t_ff986141a1bae9 453-455
+  s_59c80e1e92410b::t_732465847a469b 489-492
+  s_59c80e1e92410b::t_3cb4b6fdb6931f 14
+  s_59c80e1e92410b::t_76cf50d5df8d13 417-420,427-446,449,452,457-462,472,501-503,508-510
+docs/generated/sqlite-schema/workflow_entity.md
+  s_59c80e1e92410b::t_165d89d0b2f3c1 405
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_59c80e1e92410b::t_ca52f6aa606e4b 334-343
+packages/cli/test/integration/public-api/workflow-update-republish-scope.test.ts
+  s_59c80e1e92410b::t_d7fa1f2bdb7e96 54
+  s_59c80e1e92410b::t_1cdbcf89f3064d 7
+  s_59c80e1e92410b::t_0ca71d003233a5 11
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier-async-triggers.test.ts
+  s_59c80e1e92410b::t_018b20bad93f45 6,91,129,193,204
+packages/cli/test/integration/policy/execution-admission.policy.test.ts
+  s_59c80e1e92410b::t_54bef6ee5547fe 15,607
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf03e10c106deb233762406259c24e47c96ce76d",
+  "prompts": {},
+  "sessions": {
+    "s_59c80e1e92410b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6baa6f2f-7797-49f4-a75a-7f1842d8cb2c",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}

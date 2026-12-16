@@ -1,0 +1,30 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  h_23d60aac2fe72e 76,78-83,272-273,321-322,328,1085-1133
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelModal.test.ts
+  h_23d60aac2fe72e 1428
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetMonthlyModal.vue
+  h_23d60aac2fe72e 78
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetSessionModal.vue
+  h_23d60aac2fe72e 50
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  h_23d60aac2fe72e 6,24-25,165-254,385-388,404-411,413-414,433,655,658,679,712,716,816,818,822,826,830,835,844,847,859,861,867,870,891-900
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue
+  h_23d60aac2fe72e 945-955
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailModal.vue
+  h_23d60aac2fe72e 451
+packages/frontend/editor-ui/src/features/agents/components/AgentKnowledgeCollectionsPanel.vue
+  h_23d60aac2fe72e 230
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryGuidanceModal.vue
+  h_23d60aac2fe72e 68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "861e899ba04fe242b860ae070f05038b82c1e4fd",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

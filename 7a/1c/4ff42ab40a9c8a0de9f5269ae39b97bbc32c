@@ -1,0 +1,21 @@
+packages/@n8n/utils/src/scrub-secrets.ts
+  s_635c117e49efac::t_3414c2de18287e 29-30,34-39,42-44,74-76,100-102,104,116
+packages/@n8n/utils/src/scrub-secrets.test.ts
+  s_635c117e49efac::t_8c7de036e121b7 200-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a1c4ff42ab40a9c8a0de9f5269ae39b97bbc32c",
+  "prompts": {},
+  "sessions": {
+    "s_635c117e49efac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b1458328-05ce-46ed-ac4c-07c6a8149bf3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+docs/properties-design/notion-page.md
+  s_25f1637ef15f58::t_1ab6e533087601 1-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b25fdee4cb3e31f875fc0fa18ca78f70e2077eb7",
+  "prompts": {},
+  "sessions": {
+    "s_25f1637ef15f58": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e6229fee-77d0-4ba5-8e20-b24a8dcc0c3d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

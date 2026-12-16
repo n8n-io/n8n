@@ -1,0 +1,46 @@
+packages/@n8n/instance-ai/evaluations/harness/browser-runtime.ts
+  s_700a419120e6cd::t_ad669371bd72c7 31
+  s_700a419120e6cd::t_ce2ed57d14c041 217-222
+packages/quality/testing/playwright/services/browser-id.test.ts
+  s_700a419120e6cd::t_25e0245db2404f 1-103
+packages/quality/testing/playwright/fixtures/session.test.ts
+  s_700a419120e6cd::t_8d2e7d1e2672ef 4,61-70
+  s_700a419120e6cd::t_c51d69be132009 71-72
+packages/quality/testing/playwright/services/agent-api-helper.ts
+  s_700a419120e6cd::t_7fc7fe21fe6e8a 241-245
+  s_700a419120e6cd::t_4ddb40687057a0 12
+packages/quality/testing/playwright/services/browser-id.ts
+  s_700a419120e6cd::t_2aec7775d5219c 1-53
+packages/quality/testing/playwright/config/constants.ts
+  s_700a419120e6cd::t_7fc7fe21fe6e8a 3-5
+packages/quality/testing/playwright/tests/smoke/smoke-client.ts
+  s_700a419120e6cd::t_314cc46880b1b4 10-11,206-207,230-233,235-250,259
+packages/@n8n/instance-ai/evaluations/clients/n8n-client.ts
+  s_700a419120e6cd::t_ce2ed57d14c041 303-308,1652,1702-1705
+packages/quality/testing/playwright/services/api-helper.ts
+  s_700a419120e6cd::t_7fc7fe21fe6e8a 22,109,111,148-153
+packages/quality/efficiency/scale/benchmark/src/n8n-api-client/authenticated-n8n-api-client.ts
+  s_700a419120e6cd::t_ce2ed57d14c041 5-10,28,93
+.github/workflows/test-evals-instance-ai.yml
+  s_700a419120e6cd::t_ad669371bd72c7 536,538,543,545
+packages/quality/testing/playwright/fixtures/session.ts
+  s_700a419120e6cd::t_7fc7fe21fe6e8a 3,5,40-41,48-52,54-55,58-59
+packages/quality/testing/playwright/utils/benchmark/instance-ai-driver.ts
+  s_700a419120e6cd::t_ac25f078bc92fc 4,240,258,269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b318677973a0ce4231b4eb2131bacc247e8bdc29",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/in-process-gym-tenant.test.ts
+  h_8a472ace01776f 72-85
+packages/cli/src/modules/agents/simulation/gym/in-process-gym-tenant.ts
+  h_8a472ace01776f 60-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05323b99757c7b55dfcca712b89ff57cfb9a89a5",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

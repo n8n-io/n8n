@@ -1,0 +1,26 @@
+packages/cli/test/integration/webhooks.test.ts
+  s_951d3faf46eb8d::t_00c5cd0c5b84ee 43,55-89,91-96,98-103,105
+packages/cli/src/webhooks/webhook-request-handler.ts
+  s_951d3faf46eb8d::t_440494f2ea624b 37-42
+  s_951d3faf46eb8d::t_36093b838fec20 225,227-230,234-242
+packages/cli/src/webhooks/__tests__/webhook-request-handler.test.ts
+  s_951d3faf46eb8d::t_3778a262ac4e5a 323-328
+  s_951d3faf46eb8d::t_639ddcbd4de0ee 115,145-146,268-322,329-344
+  s_951d3faf46eb8d::t_bb9f4a5ccc4aed 345-347
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e6cb765765a426eadea88ebc5624d73b9986fee5",
+  "prompts": {},
+  "sessions": {
+    "s_951d3faf46eb8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e758d0fe-a49d-4dcc-9e89-1c7a8d812d23",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alex Grozav <alex@grozav.com>"
+    }
+  }
+}

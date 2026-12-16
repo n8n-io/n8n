@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/PlanQuestionsMessage.vue
+  s_eb9c189c741257::t_d79f4da33dfd74 600-601
+  s_eb9c189c741257::t_182cf62102f5aa 655
+packages/frontend/editor-ui/src/features/ai/shared/styles/_question-option-rows.scss
+  s_eb9c189c741257::t_4b43af19364b5a 96-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8cfed09060ed2632604ad7f21527bf815efc0a91",
+  "prompts": {},
+  "sessions": {
+    "s_eb9c189c741257": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07199eb0-88a7-4f1e-8e42-cd8a2053f2d7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

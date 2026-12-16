@@ -1,0 +1,40 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_3947e7a7645066::t_5512bbb9cd61c8 405-407,413,638,648,658-659,814-816,825,833,840,847,878
+  s_3947e7a7645066::t_3ecc4d811e3272 408-411,660-664,841-846
+packages/@n8n/cli/src/commands/promotion-environment/apply-selection-continue.ts
+  s_3947e7a7645066::t_c48af7a8418f14 17
+  s_3947e7a7645066::t_5512bbb9cd61c8 36-39,54-58
+packages/@n8n/cli/src/__tests__/client.test.ts
+  s_3947e7a7645066::t_c48af7a8418f14 216-224
+packages/@n8n/cli/src/commands/promotion-environment/apply-command.ts
+  s_3947e7a7645066::t_5512bbb9cd61c8 152,158
+packages/@n8n/cli/src/__tests__/promotion-environment-operations.test.ts
+  s_3947e7a7645066::t_5512bbb9cd61c8 760-784,967-985
+packages/@n8n/cli/src/commands/promotion-environment/apply-selection.ts
+  s_3947e7a7645066::t_51d825db2b518d 22
+  s_3947e7a7645066::t_c205c34dcb5059 17
+  s_3947e7a7645066::t_27953ed7b2641a 40-43,50-54
+packages/@n8n/cli/src/commands/promotion-environment/list-changes.ts
+  s_3947e7a7645066::t_c48af7a8418f14 13,64-65
+packages/@n8n/cli/src/commands/promotion-environment/promote-selection.ts
+  s_3947e7a7645066::t_5512bbb9cd61c8 33-36,49-53
+  s_3947e7a7645066::t_c48af7a8418f14 8,13
+packages/@n8n/cli/src/client.ts
+  s_3947e7a7645066::t_7a1105fd72959f 146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a61e831573e698e4de357eb803baecb97b4337bc",
+  "prompts": {},
+  "sessions": {
+    "s_3947e7a7645066": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e6c1ad71-79f0-424f-bcac-75282364c349",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.vue
+  s_a460f2e96b9aba::t_f11fa6b63da434 324-325,327-335,337
+  s_a460f2e96b9aba::t_683d0ea77bada4 254,326,336
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.test.ts
+  s_a460f2e96b9aba::t_1c09d6d1ac8310 561-582
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6a1085c658e0cda8f0ee27c2b8c8636f5adf1c1",
+  "prompts": {},
+  "sessions": {
+    "s_a460f2e96b9aba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf6011c5-7103-4bac-b8ef-1f321f9be944",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

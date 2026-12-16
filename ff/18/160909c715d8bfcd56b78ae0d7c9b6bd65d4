@@ -1,0 +1,21 @@
+packages/cli/src/modules/n8n-packages/spec/serialized/skill-snapshot.schema.ts
+  s_49b08ab387b87a::t_1b08c0776d314e 49,51
+packages/cli/src/modules/n8n-packages/spec/constants.ts
+  s_49b08ab387b87a::t_1b08c0776d314e 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ff18160909c715d8bfcd56b78ae0d7c9b6bd65d4",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  s_551401f73f6248::t_09f3aace6ef120 40
+  s_551401f73f6248::t_a2b471fee41593 53
+  s_551401f73f6248::t_3dbf36e015a484 253
+  s_551401f73f6248::t_9c93dbde354a72 240
+  s_551401f73f6248::t_472526c5725ce0 167
+  s_551401f73f6248::t_d6d79937750992 242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ba6d27bea688b529779b28a5640c555f1dbca20e",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

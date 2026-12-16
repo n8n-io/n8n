@@ -1,0 +1,21 @@
+packages/@n8n/instance-ai/docs/tools.md
+  s_4c22e36aea821c::t_45f85a18191992 418-420
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_4c22e36aea821c::t_45f85a18191992 1263-1265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16863505d999176c65645bbb634d71a973a21f91",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

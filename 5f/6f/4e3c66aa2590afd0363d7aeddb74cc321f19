@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiMessage.vue
+  s_13f026a252940b::t_55434110170b36 101-108
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiMessage.test.ts
+  s_13f026a252940b::t_d33a025a2100c5 127-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5f6f4e3c66aa2590afd0363d7aeddb74cc321f19",
+  "prompts": {},
+  "sessions": {
+    "s_13f026a252940b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b1806164-97f2-41e1-bbec-eccd0ffe15da",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

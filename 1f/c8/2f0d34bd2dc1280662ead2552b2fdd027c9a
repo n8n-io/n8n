@@ -1,0 +1,47 @@
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-124,126-127,132-133
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-44,49-70
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 9,11,148-160,175-190,193
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 3-14,16-87,89-165,167-180,200,209-236,238-306,311-485
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-65,88-123
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 261-292,294-315,320-341,398-404
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 3,5,8,546,570-571,573-583
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-preview.dto.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-86
+packages/cli/src/modules/promotions.ee/__tests__/promotion-change-gate.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 10,55
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 28,632-654
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-56,57-185,187-227,229-238,240-243,244-248,250-258,260-281,283-296,297-307,308-398,400,406,407-461,462-522,524-541,543-562,564-583
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 32-34,102,105,116,126
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1,14,23,40,112-120,131-139,143-157
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-14,22-49,51-58,62-181,185,187,190-216
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 20,352-360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fc82f0d34bd2dc1280662ead2552b2fdd027c9a",
+  "prompts": {},
+  "sessions": {
+    "s_6331fd5a9f20b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bebece5-55c2-4079-9ffd-cadd7628fb13",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

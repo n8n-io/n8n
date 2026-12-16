@@ -1,0 +1,21 @@
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromoteCheck.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_cd7e7352b0ed80::t_2ea2b407d8c714 639
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "41d08df65c4ea1b67502a9171d7da6d02c9d8988",
+  "prompts": {},
+  "sessions": {
+    "s_cd7e7352b0ed80": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c2556b9-65b4-4831-bbc8-43d9191242d3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

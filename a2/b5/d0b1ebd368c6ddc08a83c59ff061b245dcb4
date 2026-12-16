@@ -1,0 +1,49 @@
+.claude/plugins/n8n/commands/changes-review.md
+  s_3cf13652ff189b::t_dca4e1f26a1192 37
+  s_3cf13652ff189b::t_356ffaaa1b102b 40
+  s_3cf13652ff189b::t_a88ead7a77c2ab 38
+  s_3cf13652ff189b::t_cf30be4596c22f 36
+  s_3cf13652ff189b::t_bf492d9f072100 39
+.claude/plugins/n8n/skills/dev-flow/SKILL.md
+  s_3cf13652ff189b::t_58eaab3201b312 203
+  s_3cf13652ff189b::t_010ea76abfdf77 226
+  s_3cf13652ff189b::t_5002f1a7cf4b31 83
+  s_3cf13652ff189b::t_bee2de544b50f3 135
+  s_3cf13652ff189b::t_ebab1f02c30e4d 99
+  s_3cf13652ff189b::t_4a6b8c00263ef5 230
+  s_3cf13652ff189b::t_fffd225aca7bc7 232
+  s_3cf13652ff189b::t_02c5956a8ce744 147
+  s_3cf13652ff189b::t_e529cd2011d055 151
+  s_3cf13652ff189b::t_152a74fba18c97 237
+  s_3cf13652ff189b::t_352d2ff3781d11 149,228
+  s_3cf13652ff189b::t_424b88a2a90180 29-31
+  s_3cf13652ff189b::t_aefc21967764f3 324
+  s_3cf13652ff189b::t_d0503d57a1c010 153
+  s_3cf13652ff189b::t_762e7f192f0e43 145
+  s_3cf13652ff189b::t_1acedce9badd3a 57
+.claude/plugins/n8n/commands/plan-review.md
+  s_3cf13652ff189b::t_37b999072028fd 28
+  s_3cf13652ff189b::t_826c53663337cb 27
+  s_3cf13652ff189b::t_1ee393348badd2 25
+  s_3cf13652ff189b::t_67763f752e931f 26
+.claude/plugins/n8n/README.md
+  s_3cf13652ff189b::t_030f5ffef296b2 68
+.claude/plugins/n8n/agents/autodev-architecture-reviewer.md
+  s_3cf13652ff189b::t_451f3b0eeb209e 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2b5d0b1ebd368c6ddc08a83c59ff061b245dcb4",
+  "prompts": {},
+  "sessions": {
+    "s_3cf13652ff189b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e9b787-e217-4173-876e-e0c6561b3c97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

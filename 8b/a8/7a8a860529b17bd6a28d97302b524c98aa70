@@ -1,0 +1,43 @@
+packages/modules/promotions/frontend/src/promotionPreview.selection.test.ts
+  s_dc4c56466ad3c1::t_67b9690cc0e083 226-231
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.credentials.test.ts
+  s_dc4c56466ad3c1::t_b3763b75204256 10,18,82-84,90-93
+  s_dc4c56466ad3c1::t_89df02e6cc967a 85-89
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_dc4c56466ad3c1::t_4821bcca063e87 12294-12295
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_dc4c56466ad3c1::t_9ab18c92de6de5 415
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  s_dc4c56466ad3c1::t_7908a7417ab607 341-360
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.credentials.test.ts
+  s_dc4c56466ad3c1::t_b3763b75204256 117-127
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_dc4c56466ad3c1::t_aedbdd9e2f106c 369-370,372-375,379-381
+  s_dc4c56466ad3c1::t_ac97aa87125057 566
+  s_dc4c56466ad3c1::t_f6779d97e98c71 368
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_dc4c56466ad3c1::t_fe97155a88d172 3283
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_dc4c56466ad3c1::t_5663bd65d57e55 1301-1329
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_dc4c56466ad3c1::t_d8139154f806bd 179-185
+  s_dc4c56466ad3c1::t_5296508a109483 142,151-153
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_dc4c56466ad3c1::t_2d5842ef465312 86-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8ba87a8a860529b17bd6a28d97302b524c98aa70",
+  "prompts": {},
+  "sessions": {
+    "s_dc4c56466ad3c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c959c701-17f1-4f6f-b974-aee462f02492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 67,73-76
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 1-10,16-17,36-45
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 112-119
+packages/quality/testing/engine-parity/src/runners/code-runner.test.ts
+  h_8fb27e0cdf6d1e 1-48
+packages/quality/testing/engine-parity/src/runners/code-runner.ts
+  h_8fb27e0cdf6d1e 73-79
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 158
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 19,161-167,169-173,189-194,202-203,294,296-299
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 95-106,150-175,177,292-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3571d248cca2f97a5f8cb9b3b7f8d58bfd9973b6",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+docs/generated/postgres-schema/README.md
+  h_23d60aac2fe72e 48,307,1007-1022
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_23d60aac2fe72e 12,75,192-207
+docs/generated/postgres-schema/public.agent_wakeup_timer.md
+  h_23d60aac2fe72e 1-98
+docs/generated/sqlite-schema/README.md
+  h_23d60aac2fe72e 47,288,988-1003
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_23d60aac2fe72e 23,74,191-206
+docs/generated/sqlite-schema/agent_wakeup_timer.md
+  h_23d60aac2fe72e 1-100
+packages/@n8n/db/src/migrations/common/1797256547852-CreateAgentWakeupTimerTable.ts
+  h_23d60aac2fe72e 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c1ae5778ff142fc90f7a16c4e1054550bd6fdd1",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

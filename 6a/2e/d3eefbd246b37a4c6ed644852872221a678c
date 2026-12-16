@@ -1,0 +1,40 @@
+packages/@n8n/telemetry/src/events/workflow.ts
+  h_f8b427917eda26 75-85
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 6883-6888
+packages/frontend/editor-ui/src/app/components/MainHeader/MainHeader.test.ts
+  h_f8b427917eda26 84-94,149-160
+packages/frontend/editor-ui/src/app/components/MainHeader/MainHeader.vue
+  h_f8b427917eda26 21-25,277
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowDetails.test.ts
+  h_f8b427917eda26 275-305
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowDetails.vue
+  h_f8b427917eda26 20,47,397-401
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.vue
+  h_f8b427917eda26 165
+packages/frontend/editor-ui/src/app/composables/useDropdownMenuItemControls.ts
+  h_f8b427917eda26 1-34
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdown.vue
+  h_f8b427917eda26 2,171
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.test.ts
+  h_f8b427917eda26 1-389
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue
+  h_f8b427917eda26 1-328
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/workflowExecutionsSearch.ts
+  h_f8b427917eda26 1-156
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.test.ts
+  h_f8b427917eda26 1-252
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.ts
+  h_f8b427917eda26 1-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a2ed3eefbd246b37a4c6ed644852872221a678c",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

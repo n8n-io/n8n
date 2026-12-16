@@ -1,0 +1,21 @@
+packages/@n8n/instance-ai/src/tools/workflows/setup-workflow.service.ts
+  s_1198f0e3cadb75::t_659594448ad9c8 1305-1308
+  s_1198f0e3cadb75::t_73eabda493d10f 1285-1286
+  s_1198f0e3cadb75::t_3bb59e481f9691 1288-1289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fd73b8402cee71271f9fde749264b4327b66bf9",
+  "prompts": {},
+  "sessions": {
+    "s_1198f0e3cadb75": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5cc699f-3c9b-4b11-8dbf-2083c630ad88",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

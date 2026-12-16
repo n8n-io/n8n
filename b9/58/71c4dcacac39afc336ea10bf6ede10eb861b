@@ -1,0 +1,16 @@
+packages/cli/test/scratch/trust-1526/gym-load.measure.ts
+  h_8a472ace01776f 1-585
+packages/cli/test/scratch/trust-1526/vitest.config.ts
+  h_8a472ace01776f 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b95871c4dcacac39afc336ea10bf6ede10eb861b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

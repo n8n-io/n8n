@@ -1,0 +1,24 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 445,513,550-557,565,579
+.github/scripts/move-track-tag.mjs
+  h_52a137d26d774c 1,11-26,29
+.github/scripts/workflow-validation.test.mjs
+  h_52a137d26d774c 7,384-395,478-527
+.github/workflows/release-create-pr.yml
+  h_52a137d26d774c 18,20-21
+.github/workflows/release-publish-post-release.yml
+  h_52a137d26d774c 26-35
+.github/workflows/release-update-pointer-tag.yml
+  h_52a137d26d774c 19,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ac9b4f21c5dbaa1c4bca705214ce16f1834298d",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

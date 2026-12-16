@@ -1,0 +1,23 @@
+pnpm-lock.yaml
+  ai_agent 10236-10238
+packages/nodes-base/package.json
+  s_6e024cf13b3d92::t_5a7ab88e8ffe3b 958
+packages/nodes-base/nodes/N8n/shared/ProjectRoles.ts
+  s_6e024cf13b3d92::t_b268c395603b9d 1-6,19-22,25-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4832e6cfc9c27554d0c79efedf5e102dda3dfe32",
+  "prompts": {},
+  "sessions": {
+    "s_6e024cf13b3d92": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6794a6e7-a9ac-4959-b386-4097c60a65e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

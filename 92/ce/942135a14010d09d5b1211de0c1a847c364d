@@ -1,0 +1,16 @@
+packages/quality/testing/playwright/pages/InstanceAiPage.ts
+  h_f8b427917eda26 404-407
+packages/quality/testing/playwright/tests/e2e/instance-ai/instance-ai-execution-preview-dialog.spec.ts
+  h_f8b427917eda26 92-93,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "92ce942135a14010d09d5b1211de0c1a847c364d",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+docs/properties-design.md
+  s_55c4dad400fcea::t_b15308431cb671 554-555,702-717,742-746,756-759
+  s_55c4dad400fcea::t_aab0ac5cf52347 565-568,604-609,644,654-665,669-673
+  s_55c4dad400fcea::t_fcbba64c8f096d 369-375,402-403,417-418,473-476,499-502,522-523
+  s_55c4dad400fcea::t_dc9267959e44ed 16-18,175-176,354-355,357-359
+  s_55c4dad400fcea::t_d2ba96c28f3351 260-263,285-289,294-297,299,309-313
+  s_55c4dad400fcea::t_c33d78015efe64 73-74,219-220,234-236
+  s_55c4dad400fcea::t_82ba3d164bf2d0 29,133-135,149-153,229-232,398-401,415-416,478-481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fcf2c090d35b463c5aeb1ca50712ab6fbbe77917",
+  "prompts": {},
+  "sessions": {
+    "s_55c4dad400fcea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b9e0691d-8a7e-4b68-84d2-de5f599e7a1e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

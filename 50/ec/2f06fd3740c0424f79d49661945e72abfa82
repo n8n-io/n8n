@@ -1,0 +1,32 @@
+.github/scripts/quality/handle-visual-approval-label.mjs
+  s_3c8193bb70fc0d::t_18bb593239fafa 21-25,40-45,51,53-54,57-60,62-70,79-93,104,108-110
+.github/scripts/visual/check-visual-approval.mjs
+  s_3c8193bb70fc0d::t_18bb593239fafa 19
+.github/scripts/visual/compare-visual.mjs
+  s_3c8193bb70fc0d::t_edbf75a78a7136 17,39-40,223,240-249,251-257,267,284-289,319,325,329,364
+  s_3c8193bb70fc0d::t_d9ba44a7ea50d6 222
+.github/scripts/quality/handle-visual-approval-label.test.mjs
+  s_3c8193bb70fc0d::t_18bb593239fafa 44-49,142-145,151-153,171-173
+  s_3c8193bb70fc0d::t_7b1f9709645884 24-33,36-38,43,52,54,62-63,73,77-79,89,129-131,138-141,146-150,154-170,174-185,188,198
+.github/scripts/visual/compare-visual.test.mjs
+  s_3c8193bb70fc0d::t_d9ba44a7ea50d6 7-13,164-187
+  s_3c8193bb70fc0d::t_2333fe042cf7e5 188-190
+.github/WORKFLOWS.md
+  s_3c8193bb70fc0d::t_f94e281c10b5d1 582-588
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50ec2f06fd3740c0424f79d49661945e72abfa82",
+  "prompts": {},
+  "sessions": {
+    "s_3c8193bb70fc0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dbdd4fd-6994-4333-93cf-5a1e8e740105",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+packages/core/src/execution-engine/__tests__/eval-mock-helpers.test.ts
+  s_f201f44189498f::t_f0c4360212c5ea 185-204
+  s_f201f44189498f::t_c6e8d835079870 50-52
+  s_f201f44189498f::t_94ae64e0438378 100-113,115-117
+packages/core/src/execution-engine/eval-mock-helpers.ts
+  s_f201f44189498f::t_25d961fb867961 51-55,62-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2b94e04fe5d12bb1e73ef82833b880cbb92e0ade",
+  "prompts": {},
+  "sessions": {
+    "s_f201f44189498f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5077f582-d4ad-4f28-9069-1af023a59bf5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jaakko Husso <jaakko@n8n.io>"
+    }
+  }
+}

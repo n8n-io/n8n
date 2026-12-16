@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.vue
+  s_da7415adab8896::t_6f55aa79616d73 90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b697e8e237028567bd8afe474ed14da1d0a7c8d6",
+  "prompts": {},
+  "sessions": {
+    "s_da7415adab8896": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "674efc70-6c47-49f6-a81d-8c4b1266bef2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

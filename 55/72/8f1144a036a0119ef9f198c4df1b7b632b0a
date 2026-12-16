@@ -1,0 +1,44 @@
+packages/cli/src/public-api/v1/controllers/credentials.public.controller.ts
+  s_6e024cf13b3d92::t_7997f7017da8a0 513
+packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
+  s_6e024cf13b3d92::t_31946b42b62783 9,16
+packages/nodes-base/nodes/N8n/shared/ProjectRoles.ts
+  s_6e024cf13b3d92::t_95dbebc9df46e9 1-13,29-66
+  s_6e024cf13b3d92::t_14713de6a01c22 14-28
+packages/nodes-base/nodes/N8n/test/v2/node/N8nV2.test.ts
+  s_6e024cf13b3d92::t_c21d24eb9c3e4d 225-270
+  s_6e024cf13b3d92::t_cea98110f285c4 13
+packages/cli/test/integration/public-api/endpoints-with-scopes-enabled.test.ts
+  s_6e024cf13b3d92::t_7997f7017da8a0 2036,2040
+packages/nodes-base/nodes/N8n/test/shared/ProjectRoles.test.ts
+  s_6e024cf13b3d92::t_23e368317aba1c 60-74
+  s_6e024cf13b3d92::t_8bd02d07f6af14 1-59,75-86
+packages/@n8n/api-types/src/dto/project/project-member-public.openapi.ts
+  s_6e024cf13b3d92::t_f93ab79909623b 52
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_6e024cf13b3d92::t_f93ab79909623b 30,39,66
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_6e024cf13b3d92::t_058916ab7af686 3,21,35,75-79,146
+packages/nodes-base/nodes/N8n/test/v2/N8nV2.node.test.ts
+  s_6e024cf13b3d92::t_742d14775ebb73 15-27
+packages/@n8n/api-types/src/dto/credentials/credential-public.dto.ts
+  s_6e024cf13b3d92::t_77bc4226d3de07 56-59,64
+packages/cli/src/public-api/v1/handlers/discover/__tests__/discover.service.test.ts
+  s_6e024cf13b3d92::t_7997f7017da8a0 34,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "55728f1144a036a0119ef9f198c4df1b7b632b0a",
+  "prompts": {},
+  "sessions": {
+    "s_6e024cf13b3d92": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6794a6e7-a9ac-4959-b386-4097c60a65e4",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}

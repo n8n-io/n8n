@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/agents/components/skillVersions/SkillVersionTimeline.test.ts
+  s_c89756b3ef3a99::t_6bffc2f12df363 32
+packages/frontend/editor-ui/src/features/agents/components/skillVersions/SkillVersionTimeline.vue
+  s_c89756b3ef3a99::t_6bffc2f12df363 273-274,278,281-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "aada5ba1c1758f5099ce81c0de6440fee7a5bd98",
+  "prompts": {},
+  "sessions": {
+    "s_c89756b3ef3a99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d38-3bcd-7910-9743-a90bc05c406b",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

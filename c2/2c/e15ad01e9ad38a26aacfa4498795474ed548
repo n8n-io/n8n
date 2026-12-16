@@ -1,0 +1,30 @@
+packages/frontend/@n8n/design-system/src/components/N8nSuggestedActions/SuggestedActions.stories.ts
+  s_4a326392e57c33::t_cc78c4645bb8f9 124-127
+  s_4a326392e57c33::t_7df2e85b6b02c4 1-2,30,118-123,129-130,132,326
+  s_4a326392e57c33::t_b9c8a232a7bfc3 128
+packages/frontend/@n8n/design-system/src/components/N8nUserStack/UserStack.stories.ts
+  s_4a326392e57c33::t_cc78c4645bb8f9 3,107-109,111-112
+  s_4a326392e57c33::t_7df2e85b6b02c4 2,99-106,110,113
+  s_4a326392e57c33::t_eaf263856c2301 114-115
+packages/frontend/@n8n/design-system/src/components/VersionHistory/VersionHistory.stories.ts
+  s_4a326392e57c33::t_a1589d0fadaa4d 290
+  s_4a326392e57c33::t_7df2e85b6b02c4 3,483-485,492-494,1114-1125
+  s_4a326392e57c33::t_cc78c4645bb8f9 486-491,703-709,1126
+  s_4a326392e57c33::t_05ac38fd3e86bd 1127-1128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c22ce15ad01e9ad38a26aacfa4498795474ed548",
+  "prompts": {},
+  "sessions": {
+    "s_4a326392e57c33": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d52746c-f68f-4c6d-89f9-2f12e87f8dea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

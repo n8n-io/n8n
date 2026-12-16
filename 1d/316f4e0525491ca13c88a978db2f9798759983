@@ -1,0 +1,24 @@
+packages/@n8n/db/src/entities/workflow-dependency-entity.ts
+  h_f8b427917eda26 19-20,62
+packages/@n8n/db/src/repositories/workflow-dependency.repository.ts
+  h_f8b427917eda26 12,102,117-121,146-152
+packages/cli/src/modules/workflow-index/__tests__/workflow-index.service.test.ts
+  h_f8b427917eda26 431,451,453-455,458-460,465,490-494
+packages/cli/src/modules/workflow-index/workflow-index.service.ts
+  h_f8b427917eda26 297-331,333
+packages/cli/test/integration/agents/agent-caller-workflows.api.test.ts
+  h_f8b427917eda26 39-43
+packages/cli/test/integration/database/repositories/workflow-dependency.repository.test.ts
+  h_f8b427917eda26 418-425,433,455-469,479,482-483,485-487
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d316f4e0525491ca13c88a978db2f9798759983",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

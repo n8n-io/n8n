@@ -1,0 +1,28 @@
+packages/quality/testing/playwright/workflows/Canvas-agent-unconnected-model-fixture.json
+  s_d9e592db67e1bf::t_a6c95c154abfb2 1-44
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-pointer-interactions.spec.ts
+  s_d9e592db67e1bf::t_7b0ecf4ce2785e 140-143,145
+  s_d9e592db67e1bf::t_38d8d05c4842c6 7-10,15,18-26,38-50,108-139,144,146-153,219-222,227-262,292-317
+  s_d9e592db67e1bf::t_02f5f19bb27de6 16-17,218,223-226
+  s_d9e592db67e1bf::t_6ab7f214a021a4 154
+packages/quality/testing/playwright/workflows/Canvas-unknown-node-type-fixture.json
+  s_d9e592db67e1bf::t_a6c95c154abfb2 1-42
+packages/quality/testing/playwright/pages/CanvasPage.ts
+  s_d9e592db67e1bf::t_3fbc9447179427 53-59,919-924,927-928
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ebd00918e422039a7e50abb12ee04707248ada79",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

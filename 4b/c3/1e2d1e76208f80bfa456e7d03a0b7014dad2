@@ -1,0 +1,49 @@
+.github/WORKFLOWS.md
+  s_3c8193bb70fc0d::t_51aa65452d6101 356,519-572,976,1037-1039
+.github/ci-filters/pull-requests.yml
+  s_3c8193bb70fc0d::t_5bd41f4f12c641 278-300
+.github/scripts/package.json
+  s_3c8193bb70fc0d::t_718d1de43a0950 9
+.github/scripts/quality/handle-visual-approval-label.mjs
+  s_3c8193bb70fc0d::t_0afec63f7e608b 5-6,18,23-33,36,38-39,41-46,50-51,54,58-61,64-92,95-105,107,111-112,114,118,122,132,136,138,142-151
+.github/scripts/quality/handle-visual-approval-label.test.mjs
+  s_3c8193bb70fc0d::t_3f74fac013afbf 5,14,24-36,54-61,66-67,71,81-84,100-102,107,109,116-124,128,132-187,189,192-195,215-223,231,234
+.github/scripts/visual/compare-visual.mjs
+  s_3c8193bb70fc0d::t_2647b431451f7b 5-6,14,32,40-41,56-58,71,107-124,128,131,133,245-246,263-277,294,301
+.github/scripts/visual/compare-visual.test.mjs
+  s_3c8193bb70fc0d::t_545b3a3308cd51 7,111-140,147-162
+.github/scripts/visual/visual-imports.test.mjs
+  s_3c8193bb70fc0d::t_7df4819e6be744 2-4,7,9-20,22-39,41-47,51-62,65,67-76,78-79,82-83,86-89
+.github/workflows/ci-pr-quality.yml
+  s_3c8193bb70fc0d::t_8bcbcc62c621f4 108-145
+.github/workflows/ci-pull-requests.yml
+  s_3c8193bb70fc0d::t_13c67fe95a84bf 63,411-428
+packages/frontend/@n8n/design-system/README.md
+  s_3c8193bb70fc0d::t_c85f8b57939927 217-243
+.github/workflows/test-visual-reusable.yml
+  s_447d9fddd75e20::t_169dd88dd5ba79 4-5,23-27,31-34,74-100,102,105-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bc31e2d1e76208f80bfa456e7d03a0b7014dad2",
+  "prompts": {},
+  "sessions": {
+    "s_3c8193bb70fc0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dbdd4fd-6994-4333-93cf-5a1e8e740105",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_447d9fddd75e20": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a8e44c51eebb97b4b",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

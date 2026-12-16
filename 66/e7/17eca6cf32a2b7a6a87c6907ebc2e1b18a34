@@ -1,0 +1,21 @@
+docs/properties-design.md
+  s_3fd92a1d805e14::t_b3e2e26e73d374 388,601-605,682-683,689-692,700-702
+  s_3fd92a1d805e14::t_f699b49bafbba7 416
+  ai_agent 164-165,380-381,684-685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "66e717eca6cf32a2b7a6a87c6907ebc2e1b18a34",
+  "prompts": {},
+  "sessions": {
+    "s_3fd92a1d805e14": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe8aeb85-4d98-467e-a364-3f15bbfa73f0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

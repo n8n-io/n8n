@@ -1,0 +1,47 @@
+packages/frontend/editor-ui/src/app/composables/canvasConnectionReplacement.utils.ts
+  s_2102adeaac2a4d::t_0a03018af6c11b 1,26-28,33-34,40,49,106,145-146,185,263,278
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  s_2102adeaac2a4d::t_3566c879307784 85,122,1466,1473,2493,2673
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  s_2102adeaac2a4d::t_4ed5ea80e773c4 923
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  s_2102adeaac2a4d::t_e114c316a5ba7a 256-264,271
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.ts
+  s_2102adeaac2a4d::t_de20df1057114e 10,302,314,322-323,333
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_51a7eceeda9e43::t_1419a19d3d35a9 33,582-584,831-833,1329,1476,1769-1777,2260,2277,2313-2318,2321
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.ts
+  s_2102adeaac2a4d::t_aae4e50365b551 15
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMapping.ts
+  s_2102adeaac2a4d::t_3b75ab1523a197 13,235-237,273
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNode.ts
+  s_2102adeaac2a4d::t_0d2f3600d4f85f 17
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupSelection.ts
+  s_2102adeaac2a4d::t_f77ae5a6d093c6 133
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/experimentalNdv.store.ts
+  s_2102adeaac2a4d::t_b3aeded6603153 12-16,106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "000514efbae5f77583f242f31c3e4c0b1f8445b5",
+  "prompts": {},
+  "sessions": {
+    "s_2102adeaac2a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f00699a8-d26a-442d-8d66-e2d3a621d20e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

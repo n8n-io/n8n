@@ -1,0 +1,19 @@
+packages/@n8n/inbound-auth/src/trusted-source-config.ts
+  s_c91b7333a48485::t_290b918b33c0ed 77-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99464decc0daaa463ad291b5052db732a85889ee",
+  "prompts": {},
+  "sessions": {
+    "s_c91b7333a48485": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe073f7d-6a63-4ac9-a569-653acb869197",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

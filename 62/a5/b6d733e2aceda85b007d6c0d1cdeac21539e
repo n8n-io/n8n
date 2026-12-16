@@ -1,0 +1,30 @@
+scripts/experimental/rig/src/commands/doctor.ts
+  s_9aa2f20de5bbe3::t_1e9b04244d39c9 50
+  s_9aa2f20de5bbe3::t_3683d61a71cd53 234
+scripts/experimental/rig/src/config/env-yaml.ts
+  s_9aa2f20de5bbe3::t_7caca92b398c9e 241-247
+scripts/experimental/rig/src/environment.ts
+  s_9aa2f20de5bbe3::t_d6cfd0a224560d 41,317
+scripts/experimental/rig/src/topology/components.ts
+  s_9aa2f20de5bbe3::t_9acb94326b4f7e 153-159,169
+scripts/experimental/rig/src/commands/lifecycle.ts
+  s_9aa2f20de5bbe3::t_7caca92b398c9e 36,65
+scripts/experimental/rig/test/code-sandbox.test.ts
+  s_9aa2f20de5bbe3::t_7caca92b398c9e 1,19-24,64,79-91,198-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "62a5b6d733e2aceda85b007d6c0d1cdeac21539e",
+  "prompts": {},
+  "sessions": {
+    "s_9aa2f20de5bbe3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80b2fa7b-568e-49b2-9cf3-8c1676e79ab4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

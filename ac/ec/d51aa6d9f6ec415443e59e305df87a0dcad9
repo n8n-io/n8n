@@ -1,0 +1,11 @@
+packages/cli/src/commands/engine.ts
+  ai_agent 32
+packages/@n8n/config/src/configs/code-execution.config.ts
+  ai_agent 29-31,79-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "acecd51aa6d9f6ec415443e59e305df87a0dcad9",
+  "prompts": {}
+}

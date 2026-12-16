@@ -1,0 +1,21 @@
+packages/@n8n/code-runtime-js/src/__tests__/snapshot.test.ts
+  s_ddf912a0c3cba6::t_80e5da2038b139 20-25
+packages/@n8n/code-runtime-js/esbuild.config.mts
+  s_ddf912a0c3cba6::t_1c2d05d23fbe3d 74-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7cf519838c9105f96718d2dd3f568271ad074f08",
+  "prompts": {},
+  "sessions": {
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

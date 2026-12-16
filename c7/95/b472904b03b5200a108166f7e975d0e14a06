@@ -1,0 +1,26 @@
+packages/cli/src/modules/agents/__tests__/agent-session-stop.service.test.ts
+  h_23d60aac2fe72e 245-266
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 856-858,860,866,875,1088-1091,1097,1132-1136,1184-1188
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1912-1923
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  h_23d60aac2fe72e 54-66,91,97-108,130-140,157-159
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  h_23d60aac2fe72e 189,204-206,216-218,234,250,262
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  h_23d60aac2fe72e 505-509,511,513
+packages/cli/src/modules/agents/utils/thread-detail-response.ts
+  h_23d60aac2fe72e 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c795b472904b03b5200a108166f7e975d0e14a06",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
