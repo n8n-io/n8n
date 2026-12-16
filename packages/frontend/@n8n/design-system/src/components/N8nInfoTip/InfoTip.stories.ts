@@ -25,6 +25,9 @@ const Template: StoryFn = (args, { argTypes }) => ({
 });
 
 export const Default = Template.bind({});
+Default.parameters = {
+	visual: { states: [{ name: 'focus', action: 'focus', selector: 'a' }] },
+};
 
 export const Variants: StoryFn = () => ({
 	components: { N8nInfoTip },
