@@ -63,7 +63,7 @@ export const eventLocationField: INodeProperties = {
 
 // For node version 2.2 and later. Earlier versions do not use the End of an all-day event.
 export const allDayEndDescription =
-	'For all-day events, turn on Is All Day and select the first day after the event. Example: for an event from 20 to 23 December, select 24 December.';
+	'For all-day events, turn on Is All Day and select the first day after the event. Example: for an event from 20 to 23 December, select 24 December. Also set Timezone (in Additional Fields) to the time zone of the dates. Otherwise, a date with an offset, for example <code>{{ $today }}</code>, can move to the day before.';
 
 export const returnAllOrLimit: INodeProperties[] = [
 	{
