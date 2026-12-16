@@ -25,6 +25,10 @@ compiled/node_modules/.modules.yaml
 dist/task-runner-javascript/build-manifest.json
 dist/task-runner-javascript/node_modules/.modules.yaml
 
+# Do not ship the nested source archive or runner compiler state.
+**/node_modules/isolated-vm/isolated-vm-*.tgz
+dist/task-runner-javascript/**/*.tsbuildinfo
+
 # === Docker build files (entrypoints, configs) ===
 !docker
 !docker/images

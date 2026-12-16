@@ -7,6 +7,7 @@ import { $, echo, chalk, fs, tmpdir } from 'zx';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllDocuments } from 'yaml';
+import { workspace } from './production-closure.mjs';
 
 $.verbose = false;
 process.env.FORCE_COLOR = '1';
@@ -98,7 +99,7 @@ async function runWorkspaceDedupCheck() {
 			// pnpm names an injected workspace package after its `file:` path, which the
 			// dedicated-lockfile deploy writes as an absolute URL:
 			// `<name>@file++++home+runner+…+packages+<dir>_<hash>`.
-			const match = entry.match(/^(.+?)@file\+.*packages\+/);
+			const match = entry.match(workspace);
 			if (!match) continue;
 			const pkg = match[1].replace('+', '/');
 			variants.set(pkg, [...(variants.get(pkg) ?? []), entry]);

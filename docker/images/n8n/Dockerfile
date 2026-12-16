@@ -90,7 +90,9 @@ RUN if [ "$ENABLE_POINTER_COMPRESSION" = "false" ]; then \
 
 # A linked copy makes BuildKit merge the full tree before the next layer.
 # Copy once, before release metadata and CLI files can invalidate the layer.
-COPY ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
+# Install only the target Edit Image bindings below. SQLite is built from source.
+COPY --exclude=@napi-rs/*-linux-*-musl --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
+    ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
 COPY docker/images/n8n/docker-entrypoint.sh /
 
 ARG N8N_VERSION
@@ -115,9 +117,14 @@ COPY --from=native-builder /build/isolated-vm/build/Release/isolated_vm.node \
 # a patch hash. The shell must expand this destination.
 COPY --from=native-builder /build/node_modules/@confluentinc/kafka-javascript/build/Release/confluent-kafka-javascript.node /tmp/
 
-# Symlink n8n into /usr/local/bin where cloud launch configs expect it.
-RUN set -e; \
+# The shared deploy has both architectures. Keep the target package metadata.
+RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set -e; \
     N8N=/usr/local/lib/node_modules/n8n; \
+    arch="$(node -p process.arch)"; \
+    mkdir -p "$N8N/node_modules/@napi-rs"; \
+    for pkg in canvas image; do \
+        cp -r "/bindings/$pkg-linux-$arch-musl" "$N8N/node_modules/@napi-rs/"; \
+    done; \
     for coder in msl mvg pcd svg url; do \
         rm -f \
             /usr/lib/GraphicsMagick-*/modules-*/coders/$coder.la \

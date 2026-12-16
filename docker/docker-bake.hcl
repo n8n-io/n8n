@@ -63,8 +63,7 @@ variable "DEBIAN_IMAGE" {
 variable "PYTHON_IMAGE" {
   default = "python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8"
 }
-# Debian 13, the release of the distroless runtime. That image runs the glibc
-# of this Python image.
+# Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
   default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
 }
