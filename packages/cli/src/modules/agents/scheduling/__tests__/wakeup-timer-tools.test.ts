@@ -251,6 +251,51 @@ describe('createWakeupTimersTool', () => {
 		});
 	});
 
+	it('rejects unsupported evaluation resourceIds', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 600, reason: 'Check back' },
+			makeCtx({ threadId: 'eval-thread-1', resourceId: 'eval-run:123' }),
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Wakeup timers are not available in this session type.',
+		});
+		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
+	});
+
+	it('rejects schedule when the run abort signal is already aborted', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+		const abortController = new AbortController();
+		abortController.abort();
+
+		const result = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 600, reason: 'Check back' },
+			{
+				...makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+				abortSignal: abortController.signal,
+			},
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Session was stopped.',
+		});
+		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
+	});
+
 	it('instructs the agent to speak in plain language without timer IDs or UTC timestamps', () => {
 		const tool = createWakeupTimersTool({
 			agentId: 'agent-1',
