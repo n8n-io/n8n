@@ -26,7 +26,7 @@ function branchingCall() {
 function runner(
 	name: EngineRunner['name'],
 	sizes: string[],
-	downstream = false,
+	downstream?: string[],
 	output = 0,
 ): EngineRunner {
 	return {
@@ -42,7 +42,11 @@ function runner(
 				source: [],
 				data: { main: output === 0 ? [items] : [[], items] },
 			};
-			const runData = { Call: [task], ...(downstream ? { After: [task] } : {}) };
+			const after = downstream?.map((size) => ({ json: { size } }));
+			const runData = {
+				Call: [task],
+				...(after ? { After: [{ ...task, data: { main: [after] } }] } : {}),
+			};
 			return { kind: 'ran', status: 'success', runData };
 		},
 	};
@@ -57,7 +61,7 @@ it('recognizes a last If with items on its unconnected output', async () => {
 	child.nodes = child.nodes.filter((node) => node.key !== 'Small');
 	const result = await checkCase(
 		toParityCase(ir),
-		{ v1: runner('v1', ['small'], false, 1), v2: runner('v2', []) },
+		{ v1: runner('v1', ['small'], undefined, 1), v2: runner('v2', []) },
 		ruleSets.subWorkflows,
 	);
 	expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
@@ -113,15 +117,98 @@ it('ignores a disconnected child terminal when it counts branches', async () => 
 	expect(result.failures.map((diff) => diff.kind)).toEqual(['terminal', 'items']);
 });
 
-it('reports extra items downstream of the call', async () => {
+it('recognizes extra items downstream of the call', async () => {
 	const ir = branchingCall();
 	const parent = handWrittenCases['sub-workflow'].ir;
 	const result = await checkCase(
 		toParityCase({ ...ir, nodes: parent.nodes, edges: parent.edges }),
-		{ v1: runner('v1', ['small'], true), v2: runner('v2', ['big', 'small'], true) },
+		{ v1: runner('v1', ['small'], ['s']), v2: runner('v2', ['big', 'small'], ['b', 's']) },
 		ruleSets.subWorkflows,
 	);
 
 	expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
+	expect(result.failures).toEqual([]);
+});
+
+it('reports downstream item changes that the extra child output does not explain', async () => {
+	const ir = branchingCall();
+	const parent = handWrittenCases['sub-workflow'].ir;
+	const result = await checkCase(
+		toParityCase({ ...ir, nodes: parent.nodes, edges: parent.edges }),
+		{ v1: runner('v1', ['small'], ['s']), v2: runner('v2', ['big', 'small'], ['b', 'x']) },
+		ruleSets.subWorkflows,
+	);
+
 	expect(result.failures).toMatchObject([{ kind: 'terminal' }, { kind: 'items', node: 'After' }]);
 });
+
+function nestedCall() {
+	const ir = branchingCall();
+	const inner = ir.subWorkflows!['sub-1'];
+	ir.subWorkflows!['sub-2'] = inner;
+	ir.subWorkflows!['sub-1'] = {
+		...inner,
+		nodes: [
+			{ ...ir.nodes[0], key: 'Nested', params: { ...ir.nodes[0].params, workflowId: 'sub-2' } },
+		],
+		edges: [{ from: inner.firedTrigger, out: 0, to: 'Nested', in: 0 }],
+	};
+
+	return toParityCase(ir);
+}
+
+it('recognizes a branching child inside a nested call', async () => {
+	const result = await checkCase(nestedCall(), runners, ruleSets.subWorkflows);
+
+	expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
+	expect(result.failures).toEqual([]);
+});
+
+it('recognizes a second error wrapper only for matching nested failures', async () => {
+	const failed = (name: EngineRunner['name'], message: string): EngineRunner => ({
+		...runner(name, []),
+		async run() {
+			return {
+				kind: 'ran',
+				status: 'error',
+				lastNodeExecuted: 'Call',
+				error: { name: name === 'v1' ? 'OperationalError' : 'NodeOperationError', message },
+				runData: {},
+			};
+		},
+	});
+	const check = async (message: string) =>
+		await checkCase(
+			nestedCall(),
+			{ v1: failed('v1', 'Invalid input'), v2: failed('v2', message) },
+			ruleSets.subWorkflows,
+		);
+	expect((await check('Invalid input')).known).toEqual(['NESTED_WORKFLOW_ERROR']);
+	expect((await check('Other error')).verdict).toBe('fail');
+});
+
+it.each([false, true])(
+	'checks a sibling terminal separately (sibling differs: %s)',
+	async (differs) => {
+		const ir = branchingCall();
+		const branch = handWrittenCases['if into merge'].ir;
+		const after = handWrittenCases['sub-workflow'].ir.nodes[1];
+		ir.nodes.push(branch.nodes[0], after);
+		ir.edges = [
+			{ from: 'Trigger', out: 0, to: 'If', in: 0 },
+			{ from: 'If', out: 0, to: 'Call', in: 0 },
+			{ from: 'If', out: 1, to: 'After', in: 0 },
+		];
+		const result = await checkCase(
+			toParityCase(ir),
+			{
+				v1: runner('v1', ['small'], ['other']),
+				v2: runner('v2', ['big', 'small'], differs ? ['other', 'extra'] : ['other']),
+			},
+			ruleSets.subWorkflows,
+		);
+
+		expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
+		expect(result.failures.map(({ kind }) => kind)).toEqual(differs ? ['terminal', 'items'] : []);
+	},
+);
