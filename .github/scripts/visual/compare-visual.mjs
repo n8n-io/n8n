@@ -332,9 +332,9 @@ export function isCompleteRender(report) {
 		files.length > 0 &&
 		files.every(
 			(file) =>
-				file.status !== 'failed' &&
-				Array.isArray(file.assertionResults) &&
-				file.assertionResults.every((test) => test.status !== 'failed'),
+				file?.status !== 'failed' &&
+				Array.isArray(file?.assertionResults) &&
+				file.assertionResults.every((test) => test && test.status !== 'failed'),
 		)
 	);
 }

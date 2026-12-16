@@ -229,6 +229,17 @@ describe('isCompleteRender', () => {
 		assert.equal(isCompleteRender({}), false);
 		assert.equal(isCompleteRender({ numFailedTests: 0, testResults: [{ name: BUTTON }] }), false);
 	});
+
+	it('rejects a report with an empty entry instead of throwing', () => {
+		assert.equal(isCompleteRender({ numFailedTests: 0, testResults: [null] }), false);
+		assert.equal(
+			isCompleteRender({
+				numFailedTests: 0,
+				testResults: [{ name: BUTTON, status: 'passed', assertionResults: [null] }],
+			}),
+			false,
+		);
+	});
 });
 
 describe('storedBaselineProblem', () => {

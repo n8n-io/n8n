@@ -640,6 +640,10 @@ have to render its base.
   the download, only costs time: the job warns and renders the base. The job
   summary says which base it used: "Baseline: `master` run <link>" or
   "Baseline: rendered in this run".
+- To replace a wrong baseline, run `Test: Visual baseline` by hand on
+  `master`. A PR job uses the newest copy. To stop the reuse, disable the
+  workflow and delete the `visual-baseline-v1-*` artifacts. PR jobs then
+  render their base.
 
 ### Other Manual Workflows
 
