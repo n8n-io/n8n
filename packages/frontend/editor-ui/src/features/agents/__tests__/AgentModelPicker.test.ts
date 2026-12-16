@@ -13,7 +13,7 @@ import {
 	type ModelPickerModel,
 } from '@/features/agents/components/model-picker/modelPicker.utils';
 import type { AgentModelOption, AgentModelsByProvider } from '@/features/agents/model-providers';
-import type { AgentCatalogModel } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 
 configure({ testIdAttribute: 'data-testid' });
 
@@ -263,6 +263,216 @@ describe('AgentModelPicker', () => {
 		const dialog = await screen.findByRole('dialog');
 		expect(within(dialog).getByTestId('agent-model-picker-empty')).toBeInTheDocument();
 		expect(within(dialog).queryByTestId('agent-model-picker-show-all')).toBeNull();
+	});
+
+	const providers = [
+		{
+			provider: 'openai' as const,
+			selectedId: AI_GATEWAY_MANAGED_TAG,
+			credentials: [
+				{ id: AI_GATEWAY_MANAGED_TAG, name: 'Gateway credits' },
+				{ id: 'openai-1', name: 'OpenAI account' },
+			],
+		},
+		{
+			provider: 'anthropic' as const,
+			selectedId: 'anthropic-1',
+			credentials: [{ id: 'anthropic-1', name: 'Anthropic account' }],
+		},
+	];
+
+	it('should emit the credential chosen on the trigger, and show the Gateway credits balance', async () => {
+		const user = userEvent.setup();
+		const { emitted } = renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'Gateway credits',
+				providers,
+				gatewayBalance: { text: '$12.30 left', type: 'default' },
+			},
+		});
+
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
+		const menu = await screen.findByRole('menu');
+		expect(within(menu).getByRole('menuitem', { name: /Gateway credits/ })).toHaveTextContent(
+			'$12.30 left',
+		);
+		await user.click(within(menu).getByRole('menuitem', { name: /OpenAI account/ }));
+
+		expect(emitted('selectCredential')).toEqual([['openai', 'openai-1']]);
+		expect(emitted('change')).toBeUndefined();
+	});
+
+	it('should show that the credential is missing', async () => {
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'Gateway credits',
+				credentialMissing: true,
+				providers,
+			},
+		});
+		expect(await screen.findByTestId('agent-model-picker-credential')).toHaveTextContent(
+			'Credentials missing',
+		);
+	});
+
+	it('should warn on the credential when it cannot run the selected model', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini', name: 'GPT Mini' }),
+				credentialName: 'OpenAI account',
+				modelUnavailable: true,
+				providers,
+			},
+		});
+
+		const badge = await screen.findByTestId('agent-model-picker-credential');
+		expect(badge).toHaveAccessibleName(
+			'Credential: OpenAI account. GPT Mini is not available with this credential',
+		);
+		await user.click(badge);
+		const menu = await screen.findByRole('menu');
+		expect(menu).toHaveTextContent('GPT Mini is not available with this credential');
+		// The user can still switch to a credential that runs the model.
+		expect(within(menu).getByRole('menuitem', { name: /Gateway credits/ })).toBeInTheDocument();
+	});
+
+	it('should hide the models of a provider that the user turns off', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models: [...models, model({ id: 'sonnet', name: 'Sonnet', provider: 'anthropic' })],
+				selected: option('anthropic', { id: 'sonnet' }),
+				providers,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const showAll = within(dialog).getByTestId('agent-model-picker-show-all');
+		expect(showAll).toHaveTextContent('4');
+
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		const anthropic = await screen.findByRole('menuitem', { name: /^Anthropic/ });
+		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
+
+		expect(showAll).toHaveTextContent('3');
+		// The selected model of a hidden provider leaves the suggestions too.
+		expect(within(dialog).queryByRole('option', { name: /Sonnet/ })).toBeNull();
+		expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent('1');
+	});
+
+	it('should show the all-hidden state on the list step when every provider is hidden', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-show-all'));
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
+
+		expect(within(dialog).getByTestId('agent-model-picker-list-all-hidden')).toBeVisible();
+		expect(within(dialog).queryByTestId('agent-model-picker-no-match')).toBeNull();
+	});
+
+	it('should keep room for the tick next to the balance of unticked Gateway credits', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'OpenAI account',
+				providers: [{ ...providers[0], selectedId: 'openai-1' }],
+				gatewayBalance: { text: '$12.30 left', type: 'default' },
+			},
+		});
+
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
+		const gateway = within(await screen.findByRole('menu')).getByRole('menuitem', {
+			name: /Gateway credits/,
+		});
+		expect(gateway).toHaveTextContent('$12.30 left');
+		expect(gateway.querySelector('[class*="tickSpace"]')).not.toBeNull();
+	});
+
+	it('should show a hidden provider again from its label', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const button = within(dialog).getByTestId('agent-model-picker-providers');
+		await user.click(button);
+		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
+		expect(button).toHaveTextContent('1');
+
+		// The label takes the click too, and the menu stays open for it.
+		await user.click(within(openai).getByText('OpenAI'));
+		expect(button).toHaveTextContent('2');
+	});
+
+	it('should show the Gateway credits balance in the sub-menu of a provider', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: null,
+				providers,
+				gatewayBalance: { text: '$0.40 left', type: 'danger' },
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
+		await user.keyboard('{ArrowRight}');
+
+		const gateway = await screen.findByRole('menuitem', { name: /^Gateway credits/ });
+		expect(gateway).toHaveTextContent('$0.40 left');
+		// Only the unticked credential keeps room for the tick.
+		expect(gateway.querySelector('[class*="tickSpace"]')).toBeNull();
+		const account = screen.getByRole('menuitem', { name: 'OpenAI account' });
+		expect(account.querySelector('[class*="tickSpace"]')).not.toBeNull();
+	});
+
+	it('should list models that have no price or context size', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models: [model({ id: 'bare', cost: undefined, contextTokens: undefined })],
+				selected: null,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-show-all'));
+		expect(within(dialog).getByRole('option', { name: /bare/ })).toBeInTheDocument();
+	});
+
+	it('should emit the credential chosen in the sub-menu of a provider', async () => {
+		const user = userEvent.setup();
+		const { emitted } = renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
+		// The keyboard opens the sub-menu on its first credential, Gateway credits.
+		await user.keyboard('{ArrowRight}');
+		await screen.findByRole('menuitem', { name: 'OpenAI account' });
+		await user.keyboard('{ArrowDown}{Enter}');
+
+		expect(emitted('selectCredential')).toEqual([['openai', 'openai-1']]);
 	});
 
 	it('should not show the empty state when every model is a dated snapshot', async () => {
