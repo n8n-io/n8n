@@ -94,7 +94,7 @@ Deduplicate overlapping findings and resolve contradictions, flagging any unreso
 ## Fix mode: `fix`, `rounds`, `push`
 
 - `fix` (same as `fix:major`): after the review, fix every surviving `[BLOCKER]` and `[MAJOR]` routed "fix here". `fix:all`: those plus the surviving `[MINOR]`s (the `[MINOR]` cap still holds). `[PRE-EXISTING]` and follow-up findings are never fixed, only listed.
-- `rounds:N`: how many re-reviews follow fixes. Default 1, ceiling 5 (a larger N runs 5; say so). `rounds:N` without `fix` means `fix`.
+- `rounds:N`: how many re-reviews follow fixes. Default 3, ceiling 5 (a larger N runs 5; say so). `rounds:N` without `fix` means `fix`.
 - `push`: push after the last round. Without it nothing is pushed.
 
 Without `fix` the command stays read-only. With it, the working tree and local commits on the current branch are open to change; nothing on GitHub is.
