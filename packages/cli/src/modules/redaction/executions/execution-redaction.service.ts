@@ -380,37 +380,21 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * members of every team project, so credentials shared with a team project
 	 * count for them, and credentials that only a personal project holds do not.
 	 * See-only roles (project viewer) count too: seeing output is not using a credential.
-<<<<<<< HEAD
-=======
-	 *
-	 * One exception follows the run check: in a workflow of their own personal
-	 * project, a viewer with an instance-wide `credential:use` may run any
-	 * credential, so its own nodes' credentials are checked with that scope.
-	 * Credentials that sub-workflows reported still need the viewer's own access.
 	 *
 	 * Deleted credentials are returned apart, in `deleted`: nobody can use them,
 	 * so the viewer's access cannot decide who sees the data.
->>>>>>> 030feda43 (fix(core, editor): Let users who can share credentials reveal executions that used a deleted credential (#47322))
 	 */
 	private async resolveCredentialInaccessibleExecutions(
 		executions: RedactableExecution[],
 		user: User,
-<<<<<<< HEAD
-	): Promise<Map<RedactableExecution, string[]>> {
-		const credentialIdsByExecution = new Map<RedactableExecution, string[]>();
-		const allCredentialIds = new Set<string>();
-=======
 	): Promise<{
 		inaccessible: Map<RedactableExecution, string[]>;
 		deleted: Set<RedactableExecution>;
 	}> {
 		const inaccessible = new Map<RedactableExecution, string[]>();
 		const deleted = new Set<RedactableExecution>();
-		const credentialIdsByExecution = new Map<
-			RedactableExecution,
-			{ own: string[]; reported: string[] }
-		>();
->>>>>>> 030feda43 (fix(core, editor): Let users who can share credentials reveal executions that used a deleted credential (#47322))
+		const credentialIdsByExecution = new Map<RedactableExecution, string[]>();
+		const allCredentialIds = new Set<string>();
 		for (const execution of executions) {
 			// The execution's own nodes, plus what its sub-workflows reported onto the calling
 			// nodes' tasks: their output is embedded here.
@@ -426,43 +410,24 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			credentialIdsByExecution.set(execution, credentialIds);
 			for (const id of credentialIds) allCredentialIds.add(id);
 		}
-<<<<<<< HEAD
-		if (allCredentialIds.size === 0) return new Map();
-=======
-		if (credentialIdsByExecution.size === 0) return { inaccessible, deleted };
->>>>>>> 030feda43 (fix(core, editor): Let users who can share credentials reveal executions that used a deleted credential (#47322))
+		if (allCredentialIds.size === 0) return { inaccessible, deleted };
 
-		const inaccessibleIds =
-			await this.credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser(
+		const partition =
+			await this.credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser(
 				user,
 				[...allCredentialIds],
 				{ ignoreGlobalUseScope: true, excludeSeeOnlyRoles: false },
 			);
-		if (inaccessibleIds.length === 0) return new Map();
+		if (partition.inaccessible.length === 0 && partition.deleted.length === 0) {
+			return { inaccessible, deleted };
+		}
 
-<<<<<<< HEAD
-		const inaccessibleIdSet = new Set(inaccessibleIds);
-		const result = new Map<RedactableExecution, string[]>();
+		const inaccessibleIdSet = new Set(partition.inaccessible);
+		const deletedIdSet = new Set(partition.deleted);
 		for (const [execution, credentialIds] of credentialIdsByExecution) {
-			const inaccessible = credentialIds.filter((id) => inaccessibleIdSet.has(id));
-			if (inaccessible.length > 0) result.set(execution, inaccessible);
-=======
-		for (const [execution, { own, reported }] of credentialIdsByExecution) {
-			const ownCheck = ownWorkflowIds.has(execution.workflowId)
-				? inaccessibleToGlobalUse
-				: inaccessibleToOwnAccess;
-			const inaccessibleIds = [
-				...own.filter((id) => ownCheck.inaccessible.has(id)),
-				...reported.filter((id) => inaccessibleToOwnAccess.inaccessible.has(id)),
-			];
+			const inaccessibleIds = credentialIds.filter((id) => inaccessibleIdSet.has(id));
 			if (inaccessibleIds.length > 0) inaccessible.set(execution, inaccessibleIds);
-			if (
-				own.some((id) => ownCheck.deleted.has(id)) ||
-				reported.some((id) => inaccessibleToOwnAccess.deleted.has(id))
-			) {
-				deleted.add(execution);
-			}
->>>>>>> 030feda43 (fix(core, editor): Let users who can share credentials reveal executions that used a deleted credential (#47322))
+			if (credentialIds.some((id) => deletedIdSet.has(id))) deleted.add(execution);
 		}
 		return { inaccessible, deleted };
 	}
@@ -514,45 +479,6 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		return owner?.id === user.id;
 	}
 
-<<<<<<< HEAD
-=======
-	/** The workflows among `executions` in which `user` may use any credential, as a run allows. */
-	private async findWorkflowsUsingAnyCredential(
-		executions: RedactableExecution[],
-		user: User,
-	): Promise<Set<string>> {
-		const workflowIds = [...new Set(executions.map((e) => e.workflowId))];
-		const results = await Promise.all(
-			workflowIds.map(
-				async (workflowId) =>
-					[
-						workflowId,
-						await this.credentialsPermissionChecker.usesAnyCredentialInOwnWorkflow(
-							user,
-							workflowId,
-						),
-					] as const,
-			),
-		);
-		return new Set(results.filter(([, usesAny]) => usesAny).map(([workflowId]) => workflowId));
-	}
-
-	private async resolveInaccessible(
-		user: User,
-		credentialIds: Set<string>,
-		options: { ignoreGlobalUseScope: boolean },
-	): Promise<{ inaccessible: Set<string>; deleted: Set<string> }> {
-		if (credentialIds.size === 0) return { inaccessible: new Set(), deleted: new Set() };
-		const { inaccessible, deleted } =
-			await this.credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser(
-				user,
-				[...credentialIds],
-				{ ...options, excludeSeeOnlyRoles: false },
-			);
-		return { inaccessible: new Set(inaccessible), deleted: new Set(deleted) };
-	}
-
->>>>>>> 030feda43 (fix(core, editor): Let users who can share credentials reveal executions that used a deleted credential (#47322))
 	/**
 	 * Returns true when the execution resolved a dynamic credential, or its
 	 * workflow references one. Such executions must always be redacted with
