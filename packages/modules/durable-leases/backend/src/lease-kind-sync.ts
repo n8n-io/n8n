@@ -193,7 +193,7 @@ export class LeaseKindSync {
 		let afterId: number | undefined;
 		while (true) {
 			await this.pauseBetweenRounds();
-			const stored = await this.deps.leases.fetchKeysAfter(
+			const stored = await this.deps.leases.fetchRefsAfterId(
 				this.deps.kind,
 				afterId,
 				FULL_SYNC_PAGE_SIZE,

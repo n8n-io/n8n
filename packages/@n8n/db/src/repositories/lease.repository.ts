@@ -500,7 +500,7 @@ export class LeaseRepository {
 	}
 
 	/** Returns the ID and key of up to `limit` leases of the kind in ascending ID order, starting after `afterId`. */
-	async fetchKeysAfter(
+	async fetchRefsAfterId(
 		leaseKind: string,
 		afterId: number | undefined,
 		limit: number,

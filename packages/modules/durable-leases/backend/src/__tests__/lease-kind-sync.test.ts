@@ -736,7 +736,7 @@ describe('LeaseKindSync', () => {
 			stored = new Set(['x']);
 			stuck = new Set(['x']);
 			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
-			leases.fetchKeysAfter.mockResolvedValueOnce(refs('x')).mockResolvedValue([]);
+			leases.fetchRefsAfterId.mockResolvedValueOnce(refs('x')).mockResolvedValue([]);
 			const running = sync.syncAll();
 			await vi.advanceTimersByTimeAsync(300);
 			await running;
@@ -770,14 +770,14 @@ describe('LeaseKindSync', () => {
 
 		beforeEach(() => {
 			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
-			leases.fetchKeysAfter.mockResolvedValue([]);
+			leases.fetchRefsAfterId.mockResolvedValue([]);
 		});
 
 		it('counts each page round and each stored-key round as one sync round', async () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [], nextCursor: undefined });
-			leases.fetchKeysAfter.mockResolvedValueOnce(refs('a'));
+			leases.fetchRefsAfterId.mockResolvedValueOnce(refs('a'));
 
 			await runSyncAll();
 
@@ -823,7 +823,7 @@ describe('LeaseKindSync', () => {
 			);
 			expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual(['b']);
 			expect(leases.removeOrMarkRemoved).not.toHaveBeenCalled();
-			const firstStoredPage = leases.fetchKeysAfter.mock.invocationCallOrder[0];
+			const firstStoredPage = leases.fetchRefsAfterId.mock.invocationCallOrder[0];
 			expect(firstStoredPage).toBeDefined();
 			for (const order of source.listDesired.mock.invocationCallOrder) {
 				expect(order).toBeGreaterThan(firstStoredPage);
@@ -832,7 +832,7 @@ describe('LeaseKindSync', () => {
 
 		it('removes the stored keys the source no longer has and keeps the ones it has', async () => {
 			source.pageDesired.mockResolvedValue({ specs: [spec('a')], nextCursor: undefined });
-			leases.fetchKeysAfter.mockResolvedValueOnce(refs('a', 'gone')).mockResolvedValue([]);
+			leases.fetchRefsAfterId.mockResolvedValueOnce(refs('a', 'gone')).mockResolvedValue([]);
 			source.listDesired.mockImplementation(async (keys) =>
 				namesOf(keys).includes('a') ? [spec('a')] : [],
 			);
@@ -850,7 +850,7 @@ describe('LeaseKindSync', () => {
 
 			await runSyncAll();
 
-			expect(leases.fetchKeysAfter).toHaveBeenCalledWith(KIND, undefined, PAGE, {});
+			expect(leases.fetchRefsAfterId).toHaveBeenCalledWith(KIND, undefined, PAGE, {});
 			expect(namesOf(source.listDesired.mock.calls[0][0]).sort()).toEqual(['a', 'gone']);
 			expect(leases.removeOrMarkRemoved).toHaveBeenCalledWith(KIND, k('gone'), txCtx);
 			const removed = leases.removeOrMarkRemoved.mock.calls.flatMap(([, keys]) => namesOf(keys));
@@ -861,13 +861,13 @@ describe('LeaseKindSync', () => {
 			const fullPage = refs(
 				...Array.from({ length: PAGE }, (_, index) => `key-${String(index).padStart(4, '0')}`),
 			);
-			leases.fetchKeysAfter
+			leases.fetchRefsAfterId
 				.mockResolvedValueOnce(fullPage)
 				.mockResolvedValueOnce([{ id: PAGE + 1, key: { workflowId: 'key-1000' } }]);
 
 			await runSyncAll();
 
-			expect(leases.fetchKeysAfter.mock.calls).toEqual([
+			expect(leases.fetchRefsAfterId.mock.calls).toEqual([
 				[KIND, undefined, PAGE, {}],
 				[KIND, PAGE, PAGE, {}],
 			]);
@@ -884,7 +884,7 @@ describe('LeaseKindSync', () => {
 				[undefined, PAGE],
 				['c1', PAGE],
 			]);
-			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
+			expect(leases.fetchRefsAfterId).not.toHaveBeenCalled();
 		});
 
 		it('writes a key the source added during a full sync before a call made then resolves', async () => {
@@ -919,7 +919,7 @@ describe('LeaseKindSync', () => {
 				'fulfilled',
 			]);
 			expect(source.pageDesired).toHaveBeenCalledTimes(3);
-			expect(leases.fetchKeysAfter).toHaveBeenCalledTimes(3);
+			expect(leases.fetchRefsAfterId).toHaveBeenCalledTimes(3);
 		});
 
 		it('runs the queued full sync after the run in flight fails', async () => {
@@ -947,7 +947,7 @@ describe('LeaseKindSync', () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
-			leases.fetchKeysAfter.mockResolvedValueOnce(refs('a', 'b'));
+			leases.fetchRefsAfterId.mockResolvedValueOnce(refs('a', 'b'));
 
 			await runSyncAll();
 
@@ -1001,7 +1001,7 @@ describe('LeaseKindSync', () => {
 			expect(await running).toBe('rejected');
 			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
 			expect(source.pageDesired).toHaveBeenCalledTimes(1);
-			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
+			expect(leases.fetchRefsAfterId).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 

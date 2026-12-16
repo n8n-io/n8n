@@ -56,7 +56,7 @@ describe('DatabaseLeaseProvider', () => {
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		return source;
 	};

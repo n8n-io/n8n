@@ -1841,12 +1841,12 @@ describe('LeaseRepository', () => {
 		});
 	});
 
-	describe('fetchKeysAfter', () => {
+	describe('fetchRefsAfterId', () => {
 		it('returns the ID and key of every stored lease of the kind in ID order when no ID is given', async () => {
 			for (const key of ['c', 'a']) await insertLease(key);
 			await insertLease('d-and-n', { workflowId: 'd', nodeId: 'n' });
 
-			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
+			await expect(repository.fetchRefsAfterId(kind, undefined, 10, {})).resolves.toEqual([
 				{ id: idOf('c'), key: { workflowId: 'c' } },
 				{ id: idOf('a'), key: { workflowId: 'a' } },
 				{ id: idOf('d-and-n'), key: { workflowId: 'd', nodeId: 'n' } },
@@ -1856,7 +1856,7 @@ describe('LeaseRepository', () => {
 		it('returns only the leases with a greater ID than the given one', async () => {
 			for (const key of ['c', 'a', 'd', 'b', 'e']) await insertLease(key);
 			const page = async (afterKey: string) =>
-				(await repository.fetchKeysAfter(kind, idOf(afterKey), 2, {})).map(
+				(await repository.fetchRefsAfterId(kind, idOf(afterKey), 2, {})).map(
 					(lease) => lease.key.workflowId,
 				);
 
@@ -1875,7 +1875,7 @@ describe('LeaseRepository', () => {
 			});
 			await insertLease('b');
 
-			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
+			await expect(repository.fetchRefsAfterId(kind, undefined, 10, {})).resolves.toEqual([
 				{ id: idOf('b'), key: { workflowId: 'b' } },
 			]);
 		});
