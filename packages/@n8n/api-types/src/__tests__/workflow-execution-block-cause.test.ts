@@ -1,6 +1,4 @@
-import { describe, it, expect } from 'vitest';
-
-import { parseExecutionBlockCauses } from './wontExecute';
+import { parseExecutionBlockCauses } from '../workflow-execution-block-cause';
 
 describe('parseExecutionBlockCauses', () => {
 	it('keeps known causes and drops unknown ones', () => {

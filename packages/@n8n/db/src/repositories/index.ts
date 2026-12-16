@@ -134,6 +134,7 @@ export {
 	agentToolReferenceWhere,
 	type WorkflowCountByEngine,
 	type WorkflowIdsQuery,
+	type WorkflowSharingOptions,
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
 export { WorkflowPublicationRetryStateRepository } from './workflow-publication-retry-state.repository';

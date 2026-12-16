@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 
 import {
 	CredentialRestrictionsProviderProxy,
+	ExecutionBlockedWorkflowsProviderProxy,
 	InstalledTypeRestrictionsProxy,
 	RestrictedNodeTypesProviderProxy,
 } from '@n8n/backend-services';
@@ -15,16 +16,19 @@ import { NodeTypePolicyRestrictedTypesProvider } from '../restricted-node-types.
 import { TypeAvailabilityPolicySnapshot } from '../type-availability-policy-snapshot';
 // Importing the module runs the @BackendModule decorator, registering its metadata.
 import { TypeAvailabilityPoliciesModule } from '../type-availability-policies.module';
+import { WontExecuteWorkflowsProvider } from '../wont-execute-workflows.provider';
 
 describe('TypeAvailabilityPoliciesModule', () => {
-	const provider = mock<NodeTypePolicyRestrictedTypesProvider>();
+	const provider = mock<WontExecuteWorkflowsProvider>();
+	const restrictedNodeTypesProvider = mock<NodeTypePolicyRestrictedTypesProvider>();
 	const snapshot = mock<TypeAvailabilityPolicySnapshot>();
 	const installedTypesProvider = mock<NodeTypePolicyInstalledTypeRestrictionsProvider>();
 	const credentialRestrictionsProvider = mock<CredentialTypePolicyRestrictionsProvider>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		Container.set(NodeTypePolicyRestrictedTypesProvider, provider);
+		Container.set(WontExecuteWorkflowsProvider, provider);
+		Container.set(NodeTypePolicyRestrictedTypesProvider, restrictedNodeTypesProvider);
 		Container.set(TypeAvailabilityPolicySnapshot, snapshot);
 		Container.set(NodeTypePolicyInstalledTypeRestrictionsProvider, installedTypesProvider);
 		Container.set(CredentialTypePolicyRestrictionsProvider, credentialRestrictionsProvider);
@@ -96,16 +100,34 @@ describe('TypeAvailabilityPoliciesModule', () => {
 		expect(registered).toContain('CredentialTypePolicyCheck');
 	}, 30_000);
 
-	it('answers the workflow list proxy from its restricted node types provider on init', async () => {
-		const restricted = { query: 'SELECT 1', parameters: {} };
-		provider.findRestrictedWorkflowIds.mockResolvedValue(restricted);
+	it("answers the workflow list proxy from its won't execute workflows provider on init", async () => {
+		const query = { query: 'SELECT 1', parameters: {} };
+		const restricted = { anyCause: query, byCause: { restrictedNode: query } };
+		provider.findExecutionBlockedWorkflowIds.mockResolvedValue(restricted);
 		const module = new TypeAvailabilityPoliciesModule();
 
 		await module.init();
 
 		await expect(
-			Container.get(RestrictedNodeTypesProviderProxy).findRestrictedWorkflowIds(),
+			Container.get(ExecutionBlockedWorkflowsProviderProxy).findExecutionBlockedWorkflowIds([
+				'restrictedNode',
+			]),
 		).resolves.toEqual(restricted);
+		expect(provider.findExecutionBlockedWorkflowIds).toHaveBeenCalledWith(['restrictedNode']);
+	}, 30_000);
+
+	it('answers the node type restrictions proxy from its restricted node types provider on init', async () => {
+		const restrictions = new Map([['n8n-nodes-base.slack', 'blocked']]);
+		restrictedNodeTypesProvider.getNodeTypeRestrictions.mockResolvedValue(restrictions);
+		const module = new TypeAvailabilityPoliciesModule();
+
+		await module.init();
+
+		await expect(
+			Container.get(RestrictedNodeTypesProviderProxy).getNodeTypeRestrictions('project-1', [
+				'n8n-nodes-base.slack',
+			]),
+		).resolves.toBe(restrictions);
 	}, 30_000);
 
 	it('answers the credentials list proxy from its credential restrictions provider on init', async () => {

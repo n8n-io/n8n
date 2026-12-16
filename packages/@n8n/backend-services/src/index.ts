@@ -191,6 +191,11 @@ export {
 	type CredentialToJudge,
 } from './credentials/credential-restrictions-provider-proxy.service';
 export {
+	ExecutionBlockedWorkflowsProviderProxy,
+	type ExecutionBlockedWorkflowsProvider,
+	type ExecutionBlockedWorkflowIds,
+} from './workflows/execution-blocked-workflows-provider-proxy.service';
+export {
 	RestrictedNodeTypesProviderProxy,
 	type RestrictedNodeTypesProvider,
 } from './workflows/restricted-node-types-provider-proxy.service';
