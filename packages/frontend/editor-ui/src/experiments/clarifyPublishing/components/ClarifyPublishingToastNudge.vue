@@ -16,7 +16,7 @@ import { restackContentToasts } from '@/features/ai/instanceAi/workflowErrorNudg
 import {
 	getClarifyPublishingToastWorkflowClass,
 	useClarifyPublishingStore,
-} from '../stores/clarifyPublishing.store';
+} from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 
 const i18n = useI18n();
 const clarifyPublishingStore = useClarifyPublishingStore();

@@ -9,7 +9,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 import ClarifyPublishingToastNudge from './ClarifyPublishingToastNudge.vue';
 
 const WORKFLOW_ID = 'wf-1';

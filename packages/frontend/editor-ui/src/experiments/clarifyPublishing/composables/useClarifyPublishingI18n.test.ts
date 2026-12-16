@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 import { useClarifyPublishingI18n } from './useClarifyPublishingI18n';
 
 function setFlag(value: string | undefined) {

@@ -1,7 +1,7 @@
 // Experiment cleanup (169_clarify_publishing)
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
-import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 
 /**
  * The "Turn on" wording of `variant-b`: each regular text key maps to one variant key.

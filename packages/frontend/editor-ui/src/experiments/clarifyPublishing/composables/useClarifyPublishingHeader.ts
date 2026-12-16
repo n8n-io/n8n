@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
 import { STICKY_NODE_TYPE } from '@/app/constants';
-import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 
 interface ClarifyPublishingHeaderOptions {
 	workflowId: MaybeRefOrGetter<string>;
