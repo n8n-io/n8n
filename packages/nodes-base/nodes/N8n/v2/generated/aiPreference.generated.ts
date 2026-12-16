@@ -93,30 +93,6 @@ export const properties: INodeProperties[] = [
 		default: "listAiPreferences"
 	},
 	{
-		displayName: "Content",
-		name: "content",
-		type: "string",
-		default: "",
-		description: "One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.",
-		routing: {
-			send: {
-				type: "body",
-				property: "content"
-			}
-		},
-		required: true,
-		displayOptions: {
-			show: {
-				resource: [
-					"aiPreference"
-				],
-				operation: [
-					"createAiPreference"
-				]
-			}
-		}
-	},
-	{
 		displayName: "Scope",
 		name: "scope",
 		type: "options",
@@ -143,6 +119,30 @@ export const properties: INodeProperties[] = [
 			}
 		},
 		noDataExpression: true,
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"aiPreference"
+				],
+				operation: [
+					"createAiPreference"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Content",
+		name: "content",
+		type: "string",
+		default: "",
+		description: "One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.",
+		routing: {
+			send: {
+				type: "body",
+				property: "content"
+			}
+		},
 		required: true,
 		displayOptions: {
 			show: {
@@ -183,18 +183,11 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "User ID",
-		name: "userId",
-		type: "string",
-		default: "",
-		description: "The ID of the user that owns the preference. Leave empty to create the preference for yourself.",
-		routing: {
-			send: {
-				type: "body",
-				property: "userId",
-				value: "={{ $value === \"\" || $value === null ? undefined : $value }}"
-			}
-		},
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
 		displayOptions: {
 			show: {
 				resource: [
@@ -207,7 +200,37 @@ export const properties: INodeProperties[] = [
 					"user"
 				]
 			}
-		}
+		},
+		options: [
+			{
+				displayName: "Idempotency Key",
+				name: "idempotencyKey",
+				type: "string",
+				default: "",
+				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
+				hint: "Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}",
+				routing: {
+					request: {
+						headers: {
+							"Idempotency-Key": "={{ $value || undefined }}"
+						}
+					}
+				}
+			},
+			{
+				displayName: "User ID",
+				name: "userId",
+				type: "string",
+				default: "",
+				description: "The ID of the user that owns the preference. Leave empty to create the preference for yourself.",
+				routing: {
+					send: {
+						type: "body",
+						property: "userId"
+					}
+				}
+			}
+		]
 	},
 	{
 		displayName: "Options",
@@ -222,6 +245,10 @@ export const properties: INodeProperties[] = [
 				],
 				operation: [
 					"createAiPreference"
+				],
+				scope: [
+					"project",
+					"instance"
 				]
 			}
 		},
@@ -425,30 +452,6 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Content",
-		name: "content",
-		type: "string",
-		default: "",
-		description: "One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.",
-		routing: {
-			send: {
-				type: "body",
-				property: "content"
-			}
-		},
-		required: true,
-		displayOptions: {
-			show: {
-				resource: [
-					"aiPreference"
-				],
-				operation: [
-					"updateAiPreference"
-				]
-			}
-		}
-	},
-	{
 		displayName: "Scope",
 		name: "scope",
 		type: "options",
@@ -488,15 +491,15 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Project ID",
-		name: "projectId",
+		displayName: "Content",
+		name: "content",
 		type: "string",
 		default: "",
-		description: "The ID of the project that owns the preference",
+		description: "One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.",
 		routing: {
 			send: {
 				type: "body",
-				property: "projectId"
+				property: "content"
 			}
 		},
 		required: true,
@@ -507,9 +510,6 @@ export const properties: INodeProperties[] = [
 				],
 				operation: [
 					"updateAiPreference"
-				],
-				scope: [
-					"project"
 				]
 			}
 		}
@@ -537,6 +537,33 @@ export const properties: INodeProperties[] = [
 				],
 				scope: [
 					"user"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Project ID",
+		name: "projectId",
+		type: "string",
+		default: "",
+		description: "The ID of the project that owns the preference",
+		routing: {
+			send: {
+				type: "body",
+				property: "projectId"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"aiPreference"
+				],
+				operation: [
+					"updateAiPreference"
+				],
+				scope: [
+					"project"
 				]
 			}
 		}

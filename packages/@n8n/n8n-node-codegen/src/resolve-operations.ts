@@ -78,86 +78,24 @@ function paginationErrors(
 		.map((name) => `pagination: "${operationId}" has no query parameter "${name}".`);
 }
 
-// The generator builds these parameters as Return All and Limit, or leaves them out of the node.
-function paginationParametersOf(
-	{ paginated }: SpecOperation,
-	pagination: OverridesEntry['pagination'],
-	options: SpecOptions,
-): string[] {
-	if (pagination) return [options.skipParameter, options.takeParameter];
-	return paginated ? [options.limitParameter] : [];
-}
-
-function showWhenErrors(
-	operation: SpecOperation,
-	showWhen: NonNullable<OverridesEntry['showWhen']>,
-	paginationParameters: string[],
-): string[] {
-	const { operationId, parameters } = operation;
-	const parameterNamed = (name: string) => parameters.find((parameter) => parameter.name === name);
-	const paginationError = (name: string) =>
-		`showWhen: "${operationId}" names "${name}", which the node uses for pagination.`;
-
-	return Object.entries(showWhen).flatMap(([field, conditions]) => {
-		if (!parameterNamed(field)) {
-			return [`showWhen: "${operationId}" has no field "${field}".`];
-		}
-		if (paginationParameters.includes(field)) return [paginationError(field)];
-		// An empty condition shows the field for every value, which is never the intent.
-		if (Object.keys(conditions).length === 0) {
-			return [`showWhen: "${operationId}" gives "${field}" no condition.`];
-		}
-
-		return Object.entries(conditions).flatMap(([condition, values]) => {
-			if (paginationParameters.includes(condition)) return [paginationError(condition)];
-
-			const conditionField = parameterNamed(condition);
-			// The condition must name a field outside Options, because a field in Options is not set until the user adds it.
-			if (!conditionField?.required) {
-				return [
-					`showWhen: "${operationId}" shows "${field}" by the value of "${condition}", which is not a required field.`,
-				];
-			}
-
-			const allowedValues = conditionField.schema.enum?.map(String);
-			const unknownValues = allowedValues
-				? values.filter((value) => !allowedValues.includes(value))
-				: [];
-			return unknownValues.map(
-				(value) =>
-					`showWhen: "${operationId}" shows "${field}" for "${condition}" "${value}", which is not a value of "${condition}".`,
-			);
-		});
-	});
-}
-
 function entryErrors(
 	rows: OperationRow[],
 	entries: Record<string, OverridesEntry>,
 	options: SpecOptions,
 ): string[] {
-	return Object.entries(entries).flatMap(
-		([operationId, { exclude, flatten, pagination, showWhen }]) => {
-			const row = rows.find((candidate) => candidate.operation.operationId === operationId);
-			if (!row) {
-				return [
-					`overrides: "${operationId}" is not an operation in the spec. The spec does not contain this operation any more, or the ID is not correct.`,
-				];
-			}
+	return Object.entries(entries).flatMap(([operationId, { exclude, flatten, pagination }]) => {
+		const row = rows.find((candidate) => candidate.operation.operationId === operationId);
+		if (!row) {
 			return [
-				...(exclude?.trim() === '' ? [`exclude: "${operationId}" has no reason.`] : []),
-				...(flatten === undefined ? [] : flattenErrors(row.operation, flatten)),
-				...(pagination === undefined ? [] : paginationErrors(row.operation, options)),
-				...(showWhen === undefined
-					? []
-					: showWhenErrors(
-							row.operation,
-							showWhen,
-							paginationParametersOf(row.operation, pagination, options),
-						)),
+				`overrides: "${operationId}" is not an operation in the spec. The spec does not contain this operation any more, or the ID is not correct.`,
 			];
-		},
-	);
+		}
+		return [
+			...(exclude?.trim() === '' ? [`exclude: "${operationId}" has no reason.`] : []),
+			...(flatten === undefined ? [] : flattenErrors(row.operation, flatten)),
+			...(pagination === undefined ? [] : paginationErrors(row.operation, options)),
+		];
+	});
 }
 
 function duplicates(
@@ -244,7 +182,6 @@ export function resolveOperations(
 			eslintDisable,
 			fields,
 			default: isDefault,
-			showWhen,
 		} = entries[operation.operationId] ?? {};
 		return {
 			operation: flattened(operation, flatten),
@@ -254,7 +191,6 @@ export function resolveOperations(
 			pagination,
 			eslintDisable,
 			fields: { ...shared?.fields, ...fields },
-			showWhen: showWhen ?? {},
 		};
 	});
 

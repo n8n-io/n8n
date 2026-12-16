@@ -1,0 +1,22 @@
+type: object
+properties:
+  scope:
+    type: string
+    enum:
+      - user
+    description: 'Where the preference applies: `user` for one user, `project` for one project, or `instance` for all users'
+  content:
+    type: string
+    minLength: 1
+    maxLength: 2000
+    description: One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.
+  userId:
+    type: string
+    format: uuid
+    description: The ID of the user that owns the preference
+required:
+  - scope
+  - content
+  - userId
+additionalProperties: false
+description: A preference for one user.

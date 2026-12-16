@@ -113,81 +113,6 @@ describe('buildProperties', () => {
 		]);
 	});
 
-	it('should show a showWhen field outside Options, as required, only for the given values', () => {
-		const properties = build({
-			...row('createTag', {
-				method: 'POST',
-				parameters: [
-					parameter('scope', { location: 'body', required: true }),
-					parameter('userId', { location: 'body' }),
-					parameter('dryRun'),
-				],
-			}),
-			showWhen: { userId: { scope: ['user'] } },
-		});
-
-		expect(named(properties, 'userId')).toMatchObject({
-			required: true,
-			displayOptions: {
-				show: { resource: ['workflow'], operation: ['createTag'], scope: ['user'] },
-			},
-			routing: { send: { type: 'body', property: 'userId' } },
-		});
-		expect(named(properties, 'options')?.options).toEqual([
-			expect.objectContaining({ name: 'dryRun' }),
-		]);
-	});
-
-	it('should not accept an expression in a field that a showWhen condition names', () => {
-		const properties = build({
-			...row('createTag', {
-				method: 'POST',
-				parameters: [
-					parameter('scope', { location: 'body', required: true }),
-					parameter('name', { location: 'body', required: true }),
-					parameter('userId', { location: 'body' }),
-				],
-			}),
-			showWhen: { userId: { scope: ['user'] } },
-		});
-
-		expect(named(properties, 'scope')).toMatchObject({ noDataExpression: true });
-		expect(named(properties, 'name')).not.toHaveProperty('noDataExpression');
-		expect(named(properties, 'userId')).not.toHaveProperty('noDataExpression');
-	});
-
-	it('should keep a showWhen field optional with required false, and send no empty string or null', () => {
-		const properties = build({
-			...row(
-				'createTag',
-				{
-					method: 'POST',
-					parameters: [
-						parameter('scope', { location: 'body', required: true }),
-						parameter('userId', { location: 'body' }),
-					],
-				},
-				{ userId: { required: false } },
-			),
-			showWhen: { userId: { scope: ['user'] } },
-		});
-
-		const userId = named(properties, 'userId');
-		expect(userId).not.toHaveProperty('required');
-		expect(userId).toMatchObject({
-			displayOptions: {
-				show: { resource: ['workflow'], operation: ['createTag'], scope: ['user'] },
-			},
-			routing: {
-				send: {
-					type: 'body',
-					property: 'userId',
-					value: '={{ $value === "" || $value === null ? undefined : $value }}',
-				},
-			},
-		});
-	});
-
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {
@@ -275,6 +200,14 @@ describe('buildProperties', () => {
 			expect(type).toMatchObject({ type: 'options', required: true, default: 'webhook' });
 			expect(choicesOf(type).map((choice) => choice.value)).toEqual(['sentry', 'webhook']);
 			expect(type?.routing).toEqual({ send: { type: 'body', property: 'type' } });
+		});
+
+		it('should not accept an expression in the discriminator, and accept one in the variant fields', () => {
+			const properties = build(unionRow());
+
+			expect(named(properties, 'type')).toMatchObject({ noDataExpression: true });
+			expect(named(properties, 'url')).not.toHaveProperty('noDataExpression');
+			expect(named(properties, 'dsn')).not.toHaveProperty('noDataExpression');
 		});
 
 		it('should show the required fields of a variant only for that variant', () => {

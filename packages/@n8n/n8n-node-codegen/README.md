@@ -49,8 +49,6 @@ flowchart LR
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
   - `default: true`: the operation is the default operation of its resource.
-  - `showWhen`: optional fields that the node shows only for some values of
-    another field. See [Show a field for a value](#show-a-field-for-a-value).
 
   The entry `'*'` has only `fields`. These fields apply to all operations.
   The file also exports `defaultResource`, the default resource of the node.
@@ -80,7 +78,7 @@ The generator makes these parts of the node:
 | List with enum items | Multi-select field. The options are the enum values, sorted by name |
 | String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
-| Request body with `oneOf` and a `discriminator` | A required dropdown for the discriminator property, with the variant values. The default is the value of the first variant. Each field of a variant shows only for the values of its variants. Optional fields go in `Options`, and variants with the same optional fields share one collection. A `oneOf` without a `discriminator` becomes one JSON field |
+| Request body with `oneOf` and a `discriminator` | A required dropdown for the discriminator property, with the variant values. The dropdown does not accept an expression, because n8n shows the fields of all variants for an expression. The default is the value of the first variant. Each field of a variant shows only for the values of its variants. Optional fields go in `Options`, and variants with the same optional fields share one collection. A `oneOf` without a `discriminator` becomes one JSON field |
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
@@ -166,7 +164,7 @@ export const overrides = {
 - `{ type: 'string' }` in an entry gives the field from the spec without the
   `'*'` change.
 - Do not set `name`, `displayOptions`, `required`, or `routing`. The generator
-  sets them. The one exception is `required: false` for a field in `showWhen`.
+  sets them.
 - `options` replaces all the options of a dropdown. Use it to correct a name,
   for example `gRPC` for `grpc`. The generator does not rename or sort these
   options, so keep them in alphabetical order. Keep each value of the enum.
@@ -187,35 +185,6 @@ generator puts `/* eslint-disable … */` at the top of the file of the resource
 The comment has the rules of all operations of the resource, one time each. The
 generator never turns off a rule without an entry. Add an entry only when you
 cannot correct the text in the spec or with `fields`.
-
-### Show a field for a value
-
-`showWhen` maps a parameter name to the values of other fields that show it.
-Use it for a field that the API needs only for some values of another field.
-
-```ts
-export const overrides = {
-	createAiPreference: {
-		showWhen: { userId: { scope: ['user'] }, projectId: { scope: ['project'] } },
-	},
-};
-```
-
-- The field is not in `Options`. The node shows it only when each named field
-  has one of the given values.
-- The field is required. To keep it optional, set `required: false` for it in
-  `fields`. The node then does not send an empty value.
-- The node does not send a field that it does not show.
-- Each named field must be a required parameter of the operation. A field in
-  `Options` has no value until the user adds it, so it cannot show a field.
-- A named field does not accept an expression (`noDataExpression`). n8n shows
-  all the fields that depend on a field with an expression, and the node sends
-  them all.
-- Each value must be a value of the named field. A field needs at least one
-  condition.
-- `showWhen` cannot use a pagination parameter (`limit`, or `skip` and `take`
-  with `pagination: 'offset'`). The node builds Return All and Limit from these
-  parameters.
 
 ## Limits
 

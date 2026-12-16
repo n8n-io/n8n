@@ -13,7 +13,7 @@ describe('N8nV2 AI preference operations', () => {
 				resource: 'aiPreference',
 				operation: 'createAiPreference',
 				content: 'Reply in German',
-				userId: 'user1',
+				options: { userId: 'user1' },
 			},
 			[
 				{
@@ -53,8 +53,8 @@ describe('N8nV2 AI preference operations', () => {
 				operation: 'createAiPreference',
 				content: 'Reply in German',
 				scope: 'instance',
-				userId: 'user1',
 				projectId: 'project1',
+				options: { userId: 'user1' },
 			},
 			[
 				{
@@ -66,6 +66,53 @@ describe('N8nV2 AI preference operations', () => {
 				},
 			],
 			[{ ...preference, scope: 'instance' }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send no user ID from the options of the user scope for a project preference',
+			{
+				resource: 'aiPreference',
+				operation: 'createAiPreference',
+				content: 'Reply in German',
+				scope: 'project',
+				projectId: 'project1',
+				options: { userId: 'user1' },
+			},
+			[
+				{
+					method: 'post',
+					path: '/ai-preferences',
+					requestBody: { content: 'Reply in German', scope: 'project', projectId: 'project1' },
+					statusCode: 201,
+					responseBody: { ...preference, scope: 'project' },
+				},
+			],
+			[{ ...preference, scope: 'project' }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the user ID when updating a user preference',
+			{
+				resource: 'aiPreference',
+				operation: 'updateAiPreference',
+				aiPreferenceId: preferenceId,
+				content: 'Reply in German',
+				userId: 'user1',
+			},
+			[
+				{
+					method: 'put',
+					path: `/ai-preferences/${preferenceId}`,
+					requestBody: { content: 'Reply in German', scope: 'user', userId: 'user1' },
+					statusCode: 200,
+					responseBody: preference,
+				},
+			],
+			[preference],
 		),
 	);
 

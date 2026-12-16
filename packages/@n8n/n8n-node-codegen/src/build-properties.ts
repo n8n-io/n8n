@@ -29,8 +29,6 @@ const DATE_TIME_WITH_OFFSET = '={{ $value ? DateTime.fromISO($value).toISO() : u
 
 const DATE_TIME_HINT = 'Uses the workflow timezone';
 
-const WITHOUT_EMPTY_VALUE = '={{ $value === "" || $value === null ? undefined : $value }}';
-
 const LIMIT_DESCRIPTION = 'Max number of results to return';
 
 const OFFSET_PAGE_SIZE = 100;
@@ -130,13 +128,6 @@ function routingOf(
 		return { request: { headers: { [property]: value ?? '={{ $value || undefined }}' } } };
 	}
 	return { send: { type: location, property, value } };
-}
-
-// An optional field outside Options always has a value, so an empty one must not reach the API.
-// Only an empty value is dropped: `false` and `0` are values that the API must get.
-function withoutEmptyValue(routing: INodeProperties['routing']): INodeProperties['routing'] {
-	if (!routing?.send || routing.send.value !== undefined) return routing;
-	return { ...routing, send: { ...routing.send, value: WITHOUT_EMPTY_VALUE } };
 }
 
 const pathLocator = ({ operation, fields }: OperationRow) =>
@@ -279,7 +270,7 @@ function optionGroups(operation: SpecOperation, optional: ApiParameter[], show: 
 }
 
 function operationProperties(row: OperationRow, options: SpecOptions): INodeProperties[] {
-	const { operation, resource, pagination, fields, showWhen } = row;
+	const { operation, resource, pagination, fields } = row;
 	const show: Show = { resource: [resource.id], operation: [operation.operationId] };
 	const locator = pathLocator(row);
 	const build = (parameter: ApiParameter, standard: Partial<INodeProperties> = {}) =>
@@ -293,37 +284,26 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 		(operation.paginated || pagination !== undefined) && parameter.name === limitName;
 	const isField = (parameter: ApiParameter) =>
 		!isLimit(parameter) && !(pagination && parameter.name === options.skipParameter);
-	const isConditional = (parameter: ApiParameter) => showWhen[parameter.name] !== undefined;
-	const isOwnField = (parameter: ApiParameter) => parameter.required || isConditional(parameter);
-	const ownFields = operation.parameters.filter(
-		(parameter) => isOwnField(parameter) && isField(parameter),
+	const required = operation.parameters.filter(
+		(parameter) => parameter.required && isField(parameter),
 	);
 	const optional = operation.parameters.filter(
-		(parameter) => !isOwnField(parameter) && isField(parameter),
+		(parameter) => !parameter.required && isField(parameter),
 	);
 	const limit = operation.parameters.find(isLimit);
-	const conditionFields = new Set(
-		Object.values(showWhen).flatMap((conditions) => Object.keys(conditions)),
+	const discriminators = new Set(
+		operation.parameters.flatMap(({ variantOf }) => (variantOf ? [variantOf.property] : [])),
 	);
-	// n8n shows each conditional field when its condition field holds an expression, so a condition must be a fixed value.
+	// n8n shows the fields of every variant when the discriminator holds an expression, so it must be a fixed value.
 	const fixedValue = (parameter: ApiParameter) =>
-		conditionFields.has(parameter.name) ? { noDataExpression: true } : {};
+		discriminators.has(parameter.name) ? { noDataExpression: true } : {};
 
-	const properties: INodeProperties[] = ownFields.map((parameter) => {
-		const property = { ...build(parameter), ...fixedValue(parameter) };
-		const displayOptions = {
-			show: { ...showFor(show, parameter), ...showWhen[parameter.name] },
-		};
-		const isOptional = !parameter.required && fields[parameter.name]?.required === false;
-		if (!isOptional) return { ...property, required: true, displayOptions };
-
-		const { required: _optional, ...optionalProperty } = property;
-		return {
-			...optionalProperty,
-			routing: withoutEmptyValue(property.routing),
-			displayOptions,
-		};
-	});
+	const properties: INodeProperties[] = required.map((parameter) => ({
+		...build(parameter),
+		...fixedValue(parameter),
+		required: true,
+		displayOptions: { show: showFor(show, parameter) },
+	}));
 	if (operation.paginated || pagination) {
 		properties.push({
 			...returnAllProperty(

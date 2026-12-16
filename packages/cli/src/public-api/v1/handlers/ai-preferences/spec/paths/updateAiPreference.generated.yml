@@ -20,34 +20,17 @@ requestBody:
   content:
     application/json:
       schema:
+        oneOf:
+          - $ref: ../../../../shared/spec/schemas/updateUserAiPreference.generated.yml
+          - $ref: ../../../../shared/spec/schemas/projectAiPreference.generated.yml
+          - $ref: ../../../../shared/spec/schemas/instanceAiPreference.generated.yml
+        discriminator:
+          propertyName: scope
+          mapping:
+            user: ../../../../shared/spec/schemas/updateUserAiPreference.generated.yml
+            project: ../../../../shared/spec/schemas/projectAiPreference.generated.yml
+            instance: ../../../../shared/spec/schemas/instanceAiPreference.generated.yml
         type: object
-        properties:
-          content:
-            type: string
-            minLength: 1
-            maxLength: 2000
-            description: One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.
-          scope:
-            type: string
-            enum:
-              - user
-              - project
-              - instance
-            description: 'Where the preference applies: `user` for one user, `project` for one project, or `instance` for all users'
-          projectId:
-            type: string
-            nullable: true
-            maxLength: 36
-            description: The ID of the project of the preference. The `project` scope needs it. Other scopes do not accept it.
-          userId:
-            type: string
-            nullable: true
-            format: uuid
-            description: The ID of the user of the preference. Use it only with the `user` scope. A create without it makes the preference for you. An update with the `user` scope needs it.
-        required:
-          - content
-          - scope
-        additionalProperties: false
 responses:
   '200':
     description: Operation successful.
