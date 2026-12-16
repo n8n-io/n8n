@@ -14,7 +14,7 @@ import { WorkflowExecutionService } from '@/workflows/workflow-execution.service
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 import { LeasedTriggerPolicy } from './leased-trigger-policy';
-import { parseWorkflowTriggerLeaseKey } from './workflow-trigger-lease-kind';
+import type { WORKFLOW_TRIGGER_LEASE_KIND } from './workflow-trigger-lease-kind';
 import { NonWebhookTriggerRegistrar } from './non-webhook-trigger-registrar';
 import {
 	TriggerExecutionContextFactory,
@@ -24,7 +24,9 @@ import { createTriggerWorkflow } from './trigger-workflow';
 
 /** Arms the trigger node of a claimed lease and disarms it when the lease ends or the trigger fails. */
 @Service()
-export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction> {
+export class WorkflowTriggerLeaseHolder
+	implements LeaseHandler<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>
+{
 	// A share must see every node of the workflow that is still arming, so arming runs one node at a time per workflow.
 	private readonly armingTurns = new Map<string, Promise<void>>();
 
@@ -43,23 +45,16 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		this.logger = this.logger.scoped('workflow-activation');
 	}
 
-	async hold(lease: Lease<LeaseTransaction>): Promise<void> {
-		const position = parseWorkflowTriggerLeaseKey(lease.key);
-		if (!position) {
-			throw new UnexpectedError('Workflow trigger lease key is malformed', {
-				extra: { key: lease.key },
-			});
-		}
-
-		const [row] = await this.repository.findByPositions([position]);
+	async hold(lease: Lease<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>): Promise<void> {
+		const [row] = await this.repository.findByPositions([lease.key]);
 		if (!row) {
 			throw new UnexpectedError('Workflow trigger registration no longer exists', {
-				extra: { ...position },
+				extra: { ...lease.key },
 			});
 		}
 		if (row.registrationId !== lease.data.registrationId) {
 			throw new UnexpectedError('Workflow trigger registration was replaced', {
-				extra: { ...position },
+				extra: { ...lease.key },
 			});
 		}
 		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.

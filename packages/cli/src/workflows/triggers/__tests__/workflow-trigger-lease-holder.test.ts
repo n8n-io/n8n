@@ -23,7 +23,6 @@ import type {
 } from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowTriggerLeaseHolder } from '@/workflows/triggers/workflow-trigger-lease-holder';
 import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
-import { workflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
 
 import { createNodeTypes, logger, node } from './trigger-test-utils';
 
@@ -54,7 +53,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 
 	let holder: WorkflowTriggerLeaseHolder;
 	let abort: AbortController;
-	let lease: Lease<LeaseTransaction>;
+	let lease: Lease<LeaseTransaction, 'workflow-trigger'>;
 
 	const publish = (nodes: INode[]) => {
 		const workflow = mock<WorkflowEntity>({
@@ -82,7 +81,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		abort = new AbortController();
 		lease = {
 			kind: 'workflow-trigger',
-			key: workflowTriggerLeaseKey(row),
+			key: { workflowId: row.workflowId, nodeId: row.nodeId },
 			data: { registrationId: row.registrationId },
 			group: undefined,
 			fencingToken: 1,
@@ -196,7 +195,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		const otherAbort = new AbortController();
 		const otherLease = {
 			...lease,
-			key: workflowTriggerLeaseKey({ workflowId, nodeId: otherNodeId }),
+			key: { workflowId, nodeId: otherNodeId },
 			signal: otherAbort.signal,
 			ready: vi.fn().mockResolvedValue(undefined),
 		};
@@ -276,7 +275,6 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			'the registration was replaced',
 			() => repository.findByPositions.mockResolvedValue([{ ...row, registrationId: 'reg-2' }]),
 		],
-		['the lease key cannot be parsed', () => Object.assign(lease, { key: 'not-a-key' })],
 		[
 			'the workflow has no published version',
 			() => publishedDataService.getPublishedWorkflowData.mockResolvedValue(null),
