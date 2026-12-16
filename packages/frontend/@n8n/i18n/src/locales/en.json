@@ -8058,6 +8058,7 @@
 	"instanceAi.onboarding.model.foundryModelHint": "Enter the deployment name. If a Claude deployment has a name that doesn't start with claude-, put anthropic/ before it.",
 	"instanceAi.onboarding.model.model": "Model",
 	"instanceAi.onboarding.model.anthropicHint": "Sonnet gives the best balance of accuracy and cost. Opus can give better results for very complex workflows, but it costs more.",
+	"instanceAi.onboarding.model.openaiHint": "Sol gives the best balance of accuracy and cost. Astra can give better results for very complex workflows, but it costs more.",
 	"instanceAi.onboarding.model.apiFormat.label": "API format",
 	"instanceAi.onboarding.model.apiFormat.auto": "Automatic",
 	"instanceAi.onboarding.model.apiFormat.responses": "Responses",
