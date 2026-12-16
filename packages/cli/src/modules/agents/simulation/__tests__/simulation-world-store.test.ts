@@ -94,6 +94,27 @@ describe('InMemorySimulationWorldStore', () => {
 		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
 	});
 
+	it('keeps the claim of a pending action as long as each world saved after it', async () => {
+		await store.claimAction('chat', 'tc-1', 100);
+		await store.claimAction('chat', 'tc-2', 100);
+		now += 50;
+
+		// The saved world still lists tc-1 as pending, so a main can try to replay it again.
+		await store.save('chat', 'a', undefined, 500, 0, ['tc-1', 'tc-3']);
+		now += 100;
+
+		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toBeUndefined();
+		await expect(store.claimAction('chat', 'tc-2', 100)).resolves.toEqual(expect.any(String));
+		now += 400;
+		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
+	});
+
+	it('does not start a claim for a pending action that nobody claimed', async () => {
+		await store.save('chat', 'a', undefined, 500, 0, ['tc-1']);
+
+		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
+	});
+
 	it('keeps the claim of another main when an expired claim is released late', async () => {
 		const expired = await store.claimAction('chat', 'tc-1', 100);
 		now += 100;

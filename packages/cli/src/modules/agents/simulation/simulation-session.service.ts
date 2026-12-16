@@ -109,7 +109,7 @@ export class SimulationSessionService {
 
 	private readonly opening = new Map<string, Promise<SimulationSession | undefined>>();
 
-	private readonly restoring = new Map<string, Promise<SimulationSession | undefined>>();
+	private readonly restoring = new Map<string, Promise<RestoreResult>>();
 
 	/** Set when several mains serve test chats. Without it a main keeps its worlds to itself. */
 	private worldStore: SimulationWorldStore | undefined;
@@ -354,10 +354,12 @@ export class SimulationSessionService {
 				throw new UserError('This chat runs live. Start a new chat to run a test.');
 			}
 		}
+		let replaces: number | undefined;
 		if (thread?.testChat) {
 			// Another main can have run the earlier turns of this chat and saved its world.
 			const restored = await this.restore(input);
-			if (restored) return restored;
+			if (restored.session) return restored.session;
+			replaces = restored.replaces;
 		}
 
 		// The flag decides only when the chat starts. Later turns, a restart and another main use
@@ -372,6 +374,7 @@ export class SimulationSessionService {
 			thread?.testChat === true,
 			undefined,
 			worldless,
+			replaces,
 		);
 	}
 
@@ -383,6 +386,11 @@ export class SimulationSessionService {
 		marked = false,
 		knownBinding?: ConnectionBinding,
 		worldless?: CachedSession,
+		/**
+		 * The revision of a saved world that this main could not restore. The first save of the
+		 * new world replaces it. Without it, that save fails and the turn's held actions are lost.
+		 */
+		replaces?: number,
 	): Promise<SimulationSession> {
 		const backend = this.backendFor(choice);
 		const binding = backend?.worldDependsOnDraftConnections
@@ -439,6 +447,8 @@ export class SimulationSessionService {
 				...(binding ? { bindingDigest: binding.digest } : {}),
 				createdAt: Date.now(),
 				generation,
+				// Only a world can replace the saved one. A session without a world never saves.
+				...(world && replaces !== undefined ? { revision: replaces } : {}),
 			},
 		);
 	}
@@ -591,6 +601,7 @@ export class SimulationSessionService {
 		try {
 			const world = await backend.saveWorld(worldId);
 			if (world === undefined) return;
+			const heldActions = session.listHeldActions();
 			const data = savedTestChatJson(
 				{
 					format: SAVED_TEST_CHAT_FORMAT,
@@ -598,7 +609,7 @@ export class SimulationSessionService {
 					backend: backend.id,
 					worldId,
 					choice: entry.choice,
-					heldActions: session.listHeldActions(),
+					heldActions,
 					marked: entry.marked,
 					createdAt: entry.createdAt,
 				},
@@ -620,13 +631,17 @@ export class SimulationSessionService {
 				return;
 			}
 			// The store checks the generation in the same step as the write, so a reset that runs
-			// during this save either deletes the new revision or makes the save fail.
+			// during this save either deletes the new revision or makes the save fail. A replay
+			// claim of a pending action then lives as long as this saved world.
 			const revision = await store.save(
 				key,
 				data,
 				entry.revision,
 				this.savedWorldTtlMs(entry),
 				generation,
+				heldActions
+					.filter((action) => action.committedAt === undefined && action.failedAt === undefined)
+					.map((action) => action.actionId),
 			);
 			if (revision === undefined) {
 				this.logger.warn(
@@ -651,8 +666,8 @@ export class SimulationSessionService {
 	}
 
 	/** Opens the world that another main saved, with its held actions. Shares a running restore. */
-	private async restore(owner: SessionOwner): Promise<SimulationSession | undefined> {
-		if (!this.worldStore) return undefined;
+	private async restore(owner: SessionOwner): Promise<RestoreResult> {
+		if (!this.worldStore) return {};
 		const key = sessionKey(owner);
 		const running = this.restoring.get(key);
 		if (running) return await running;
@@ -661,20 +676,20 @@ export class SimulationSessionService {
 		return await restore;
 	}
 
-	private async restoreSaved(
-		owner: SessionOwner,
-		key: string,
-	): Promise<SimulationSession | undefined> {
+	private async restoreSaved(owner: SessionOwner, key: string): Promise<RestoreResult> {
 		const store = this.worldStore;
-		if (!store) return undefined;
+		if (!store) return {};
 		let worldId: string | undefined;
+		// The saved world that this main cannot restore. A new world of the chat replaces it.
+		let unrestorable: number | undefined;
 		try {
 			// Another main can save a newer world during a restore. The turn then takes that one.
 			for (let attempt = 0; attempt < MAX_RESTORE_ATTEMPTS; attempt++) {
+				unrestorable = undefined;
 				// Read before the load: a reset after it makes the saves of the restored world fail.
 				const generation = await store.generation(key);
 				const loaded = await store.load(key);
-				if (!loaded) return undefined;
+				if (!loaded) return {};
 				let saved: SavedTestChat;
 				try {
 					saved = parseSavedTestChat(loaded.data);
@@ -685,7 +700,8 @@ export class SimulationSessionService {
 				}
 				const backend = this.backendFor(saved.choice);
 				if (!backend?.restoreWorld || backend.id !== saved.backend) {
-					// The saved world stays: another main can have the simulator that restores it.
+					// The saved world stays until the new world of this main saves over it. The turn
+					// runs on the new world, so the saved world is no longer the state of the chat.
 					this.logger.warn(
 						'[SafeTesting] This main cannot restore the saved test chat world, so the chat starts a new world here.',
 						{
@@ -695,12 +711,14 @@ export class SimulationSessionService {
 							reason: backend?.restoreWorld ? 'other_backend' : 'no_restore',
 						},
 					);
-					return undefined;
+					return { replaces: loaded.revision };
 				}
 				worldId = saved.worldId;
-				if (!this.reserveWorld()) return undefined;
+				// The saved world stays for a main with room.
+				if (!this.reserveWorld()) return {};
 				let world: SimulationWorld | undefined;
 				try {
+					unrestorable = loaded.revision;
 					world = await backend.restoreWorld(
 						saved.worldId,
 						saved.world,
@@ -711,7 +729,7 @@ export class SimulationSessionService {
 						saved.choice,
 					);
 					if ((await store.revision(key)) === loaded.revision) {
-						return this.cacheSession(
+						const session = this.cacheSession(
 							owner,
 							{ world, capabilities, heldActions: saved.heldActions },
 							{
@@ -722,6 +740,7 @@ export class SimulationSessionService {
 								generation,
 							},
 						);
+						return { session };
 					}
 				} catch (error) {
 					if (world) await backend.closeWorld?.(world.worldId);
@@ -729,15 +748,17 @@ export class SimulationSessionService {
 				} finally {
 					this.reservedWorlds--;
 				}
+				// A newer world was saved during the restore. The next attempt takes that one.
+				unrestorable = undefined;
 				if (world) await backend.closeWorld?.(world.worldId);
 			}
-			return undefined;
+			return {};
 		} catch (error) {
 			this.logger.warn('[SafeTesting] Failed to restore a simulated world', {
 				worldId,
 				error: error instanceof Error ? error.message : String(error),
 			});
-			return undefined;
+			return { replaces: unrestorable };
 		}
 	}
 
@@ -765,6 +786,7 @@ export class SimulationSessionService {
 	/**
 	 * The reset route clears the saved world once. Each main then drops its own copy. The new
 	 * generation makes a save that runs now, on any main, fail instead of bringing the world back.
+	 * A failure goes to the route: the saved world stays, so the reset must not report success.
 	 */
 	async clearSavedWorld(chat: {
 		userId: string;
@@ -772,14 +794,8 @@ export class SimulationSessionService {
 		agentId: string;
 		testChatId: string;
 	}): Promise<void> {
-		await this.worldStore
-			// A session from before the reset lives at most this long, so its saves fail until it ends.
-			?.reset(sessionKeyFromIds(chat), HELD_ACTIONS_MAX_SESSION_LIFETIME_MS)
-			.catch((error: unknown) => {
-				this.logger.warn('[SafeTesting] Failed to delete a saved world', {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
+		// A session from before the reset lives at most this long, so its saves fail until it ends.
+		await this.worldStore?.reset(sessionKeyFromIds(chat), HELD_ACTIONS_MAX_SESSION_LIFETIME_MS);
 	}
 
 	/** Testability of each tool, before the run starts, with the simulator a new chat would get. */
@@ -1032,6 +1048,15 @@ const OPEN_WORLDS_FULL =
 
 /** A restore that keeps losing to newer saves gives up, and the turn opens a new world. */
 const MAX_RESTORE_ATTEMPTS = 3;
+
+/**
+ * The restored session, or why there is none. `replaces` is the revision of a saved world that
+ * this main found and cannot restore, so that a new world of the chat can save over it.
+ */
+interface RestoreResult {
+	session?: SimulationSession;
+	replaces?: number;
+}
 
 const SAVED_TEST_CHAT_FORMAT = 'n8n-test-chat-world';
 

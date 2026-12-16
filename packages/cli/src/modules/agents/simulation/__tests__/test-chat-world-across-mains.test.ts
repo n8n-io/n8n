@@ -46,7 +46,11 @@ import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
-import { SimulationSessionService, type WorldStoreLimits } from '../simulation-session.service';
+import {
+	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
+	SimulationSessionService,
+	type WorldStoreLimits,
+} from '../simulation-session.service';
 import { InMemorySimulationWorldStore } from '../simulation-world-store';
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 
@@ -656,6 +660,70 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		const read = await turn(mainA, testChatId, 'Read_Slack');
 		expect(read.session.worldId).toBe(onB.session.worldId);
 		expect(messageTexts(read.output)).toContain(MESSAGE);
+	});
+
+	it('lets a new world replace a saved world that this main failed to restore', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const key = `user-1:project-1:agent-1:${testChatId}`;
+		const onA = await turn(mainA, testChatId, 'Send_Slack');
+		vi.spyOn(mainB.gym, 'importTenant').mockRejectedValue(new Error('import failed'));
+		logger.warn.mockClear();
+
+		const onB = await turn(mainB, testChatId, 'Send_Slack');
+
+		expect(onB.session.worldId).not.toBe(onA.session.worldId);
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			expect.stringContaining('Another main saved the test chat world first'),
+			expect.anything(),
+		);
+		const stored = await store.load(key);
+		expect(JSON.parse(stored!.data)).toMatchObject({ worldId: onB.session.worldId });
+		// The next turn keeps the new world, and the held action of its turn still runs.
+		const read = await turn(mainB, testChatId, 'Read_Slack');
+		expect(read.session).toBe(onB.session);
+		await expect(commitOn(mainB, testChatId, [onB.toolCallId])).resolves.toMatchObject({
+			results: [{ actionId: onB.toolCallId, status: 'done' }],
+		});
+	});
+
+	it('keeps the claim of a replayed action while a saved world still lists it as pending', async () => {
+		let offset = 0;
+		const clocked = new InMemorySimulationWorldStore(() => Date.now() + offset);
+		const mainA = startMain('main-a', {}, clocked);
+		const testChatId = newTestChat();
+		const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId };
+		const post = await turn(mainA, testChatId, 'Send_Slack');
+		// A commit claimed the replay, and the save of the committed mark was lost.
+		await expect(mainA.sessions.claimHeldAction(owner, post.toolCallId)).resolves.toBeDefined();
+
+		// Later saves still list the action as pending, and keep the saved world past the claim.
+		offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS - 60_000;
+		await post.session.saveWorld();
+		offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS + 60_000;
+
+		await expect(clocked.load(`user-1:project-1:agent-1:${testChatId}`)).resolves.toBeDefined();
+		await expect(mainA.sessions.claimHeldAction(owner, post.toolCallId)).resolves.toBeUndefined();
+	});
+
+	it('fails the reset when the store cannot clear the saved world', async () => {
+		const broken = new (class extends InMemorySimulationWorldStore {
+			async reset(): Promise<void> {
+				throw new Error('store unavailable');
+			}
+		})();
+		const mainA = startMain('main-a', {}, broken);
+		const testChatId = newTestChat();
+		await turn(mainA, testChatId, 'Send_Slack');
+
+		await expect(
+			mainA.sessions.clearSavedWorld({
+				userId: user.id,
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				testChatId,
+			}),
+		).rejects.toThrow('store unavailable');
 	});
 
 	it('gives back only its own claim of a held action', async () => {

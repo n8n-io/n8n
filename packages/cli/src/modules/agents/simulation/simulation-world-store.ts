@@ -25,6 +25,10 @@ export interface SimulationWorldStore {
 	 * step, so a save from before a reset never writes after it. The saved world expires `ttlMs`
 	 * after this save. Returns the new revision, or `undefined` when another main saved first or
 	 * the chat was reset.
+	 *
+	 * `pendingActionIds` are the held actions that the saved world lists as pending. A claim of
+	 * one of them that exists does not expire before this saved world, so a world that missed
+	 * the end of a replay cannot replay the action again. The save starts no new claim.
 	 */
 	save(
 		key: string,
@@ -32,6 +36,7 @@ export interface SimulationWorldStore {
 		expected: number | undefined,
 		ttlMs: number,
 		generation: number,
+		pendingActionIds?: readonly string[],
 	): Promise<number | undefined>;
 
 	/** Deletes the saved world. With `expected`, only when the stored revision is still that. */
@@ -96,6 +101,7 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		expected: number | undefined,
 		ttlMs: number,
 		generation: number,
+		pendingActionIds: readonly string[] = [],
 	): Promise<number | undefined> {
 		if (this.live(key)?.revision !== expected) return undefined;
 		const current = this.liveGeneration(key);
@@ -108,6 +114,11 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		this.entries.set(key, { revision, data, expiresAt });
 		// The generation must not expire before a world saved in it.
 		if (current && current.expiresAt < expiresAt) current.expiresAt = expiresAt;
+		// A claim must not expire before a world that still lists its action as pending.
+		for (const actionId of pendingActionIds) {
+			const claim = this.claims.get(claimKeyOf(key, actionId));
+			if (claim && claim.until > now && claim.until < expiresAt) claim.until = expiresAt;
+		}
 		return revision;
 	}
 
