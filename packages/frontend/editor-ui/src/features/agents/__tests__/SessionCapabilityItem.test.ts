@@ -46,7 +46,12 @@ function item(overrides: Partial<TimelineItem> = {}): TimelineItem {
 
 function renderItem(
 	overrides: Partial<TimelineItem> = {},
-	scope: { projectId?: string; agentId?: string; threadId?: string } = {},
+	scope: {
+		projectId?: string;
+		agentId?: string;
+		threadId?: string;
+		pendingWakeupIds?: ReadonlySet<string>;
+	} = {},
 ) {
 	return mount(SessionCapabilityItem, {
 		props: { item: item(overrides), selected: false, ...scope },
@@ -142,5 +147,31 @@ describe('SessionCapabilityItem output files', () => {
 		const files = wrapper.get('[data-test-id="timeline-tool-output-files"]');
 		expect(files.text()).toBe('f-1');
 		expect(files.attributes('data-thread-id')).toBe('child');
+	});
+});
+
+describe('SessionCapabilityItem wakeup timer spinner', () => {
+	it('shows a grid spinner only while the scheduled wakeup timer is still pending', () => {
+		const futureWakeAt = new Date(Date.now() + 30 * 60_000).toISOString();
+		const wakeupItem: Partial<TimelineItem> = {
+			kind: 'tool',
+			toolName: 'wakeup_timers',
+			activityStatus: 'completed',
+			toolOutput: {
+				status: 'scheduled',
+				timerId: 'timer-1',
+				wakeAt: futureWakeAt,
+			},
+		};
+
+		const pendingWrapper = renderItem(wakeupItem, {
+			pendingWakeupIds: new Set(['timer-1']),
+		});
+		expect(pendingWrapper.getComponent(N8nSpinner).props('type')).toBe('grid');
+
+		const cancelledWrapper = renderItem(wakeupItem, {
+			pendingWakeupIds: new Set(),
+		});
+		expect(cancelledWrapper.findComponent(N8nSpinner).exists()).toBe(false);
 	});
 });

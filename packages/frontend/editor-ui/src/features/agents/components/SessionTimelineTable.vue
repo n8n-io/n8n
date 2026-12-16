@@ -20,6 +20,7 @@ const props = defineProps<{
 	items: TimelineItem[];
 	respondToApproval?: (payload: AgentChatResumeDto) => Promise<void>;
 	pendingApprovalRunIds?: ReadonlySet<string>;
+	pendingWakeupIds?: ReadonlySet<string>;
 	agentName?: string;
 	projectId?: string;
 	agentId?: string;
@@ -304,6 +305,7 @@ onMounted(() => {
 							:item="row.item"
 							:respond-to-approval="props.respondToApproval"
 							:pending-approval-run-ids="props.pendingApprovalRunIds"
+							:pending-wakeup-ids="props.pendingWakeupIds"
 							:agent-name="props.agentName"
 							:tools="props.tools"
 							:memory="props.memory"
@@ -374,6 +376,7 @@ onMounted(() => {
 							:item="row.item"
 							:respond-to-approval="props.respondToApproval"
 							:pending-approval-run-ids="props.pendingApprovalRunIds"
+							:pending-wakeup-ids="props.pendingWakeupIds"
 							:agent-name="props.agentName"
 							:tools="props.tools"
 							:memory="props.memory"

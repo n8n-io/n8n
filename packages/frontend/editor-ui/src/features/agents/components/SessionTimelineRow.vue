@@ -18,6 +18,7 @@ const props = defineProps<{
 	item: TimelineItem;
 	respondToApproval?: (payload: AgentChatResumeDto) => Promise<void>;
 	pendingApprovalRunIds?: ReadonlySet<string>;
+	pendingWakeupIds?: ReadonlySet<string>;
 	selected: boolean;
 	searchQuery?: string;
 	agentName?: string;
@@ -118,6 +119,7 @@ const timelineItemProps = computed(function getTimelineItemProps() {
 			projectId: props.projectId,
 			agentId: props.agentId,
 			threadId: props.threadId,
+			pendingWakeupIds: props.pendingWakeupIds,
 		};
 	}
 
