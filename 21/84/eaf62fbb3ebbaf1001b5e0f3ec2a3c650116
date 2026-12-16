@@ -1,0 +1,51 @@
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionSettings.generated.yml
+  ai_agent 8
+packages/@n8n/permissions/src/roles/promotion-project-access.ee.ts
+  s_56e5503c2c98a0::t_3ef67259a64cac 13,29,35
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_56e5503c2c98a0::t_fa4b1a3e498bde 4693-4694,4707-4708
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChanges.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_56e5503c2c98a0::t_3ef67259a64cac 142,168
+packages/cli/test/integration/promotion-review-inbox.test.ts
+  s_56e5503c2c98a0::t_fa4b1a3e498bde 198,202,204-210,570,718,889,937
+  s_56e5503c2c98a0::t_4c10542fcd49b0 1,645
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_56e5503c2c98a0::t_3ef67259a64cac 111,127,785,845,876,951
+packages/cli/src/services/__tests__/auth.roles.service.test.ts
+  s_56e5503c2c98a0::t_44b2f3156c9c43 974,978,983
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_56e5503c2c98a0::t_b09cced3c69485 214
+  s_56e5503c2c98a0::t_7a4686ac604a0d 213,964,1085,1486
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionReviews.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_56e5503c2c98a0::t_fa4b1a3e498bde 347,382,423,551
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_56e5503c2c98a0::t_eaf2378865f3e6 310,336-337,355,367,370-377,2748,2768,2773
+packages/cli/src/modules/promotions.ee/__tests__/utils/promotion-fixtures.ts
+  s_56e5503c2c98a0::t_fa4b1a3e498bde 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2184eaf62fbb3ebbaf1001b5e0f3ec2a3c650116",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

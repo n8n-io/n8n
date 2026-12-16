@@ -1,0 +1,34 @@
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_59c80e1e92410b::t_7ad9592ae8de0e 151,170,223,249
+packages/@n8n/db/src/entities/workflow-publication-outbox.ts
+  s_21c35c11af013f::t_5b3f8bdfa30172 38
+packages/cli/test/integration/database/repositories/workflow-publication-outbox.repository.test.ts
+  s_21c35c11af013f::t_ab544b08ce04d6 165,167,172
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_59c80e1e92410b::t_845d879ddaa6fc 207-209
+  s_59c80e1e92410b::t_483987155abc42 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7e45152899904c6b56bc6c517817cfa2aeec4d8",
+  "prompts": {},
+  "sessions": {
+    "s_21c35c11af013f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21291d16-1f81-46bc-b5ee-47e7ffc98d64",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    },
+    "s_59c80e1e92410b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6baa6f2f-7797-49f4-a75a-7f1842d8cb2c",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}
