@@ -26,9 +26,10 @@ export class ModelUsagePruningTask implements SystemTask {
 	readonly target = clusterTarget({
 		scheduler: {
 			retryOnFailure: true,
-			// The run stops between batches when it is aborted, so it must outlast one statement.
+			// The run stops between batches when it is aborted, so it must outlast one batch: a
+			// select and a delete, each limited by the statement timeout.
 			timeoutSeconds: timeoutAfterLimit(
-				statementTimeoutSeconds(this.databaseConfig),
+				2 * statementTimeoutSeconds(this.databaseConfig),
 				5 * Time.minutes.toSeconds,
 			),
 		},

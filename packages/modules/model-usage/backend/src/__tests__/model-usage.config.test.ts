@@ -24,8 +24,8 @@ describe('ModelUsageConfig', () => {
 		expect(Container.get(ModelUsageConfig).enabled).toBe(true);
 	});
 
-	it('keeps calls for 30 days by default', () => {
-		expect(Container.get(ModelUsageConfig).retentionDays).toBe(30);
+	it('keeps calls for 31 days by default', () => {
+		expect(Container.get(ModelUsageConfig).retentionDays).toBe(31);
 	});
 
 	it.each(['1', '90', '36500'])('reads a retention of %s days from the environment', (value) => {
@@ -34,9 +34,17 @@ describe('ModelUsageConfig', () => {
 		expect(Container.get(ModelUsageConfig).retentionDays).toBe(Number(value));
 	});
 
-	it.each(['0', '-1', 'abc', '1.5', '36501'])('falls back to 30 days when given %s', (value) => {
-		process.env.N8N_MODEL_USAGE_RETENTION_DAYS = value;
+	it.each(['0', '-1', 'abc', '1.5', '36501'])(
+		'falls back to 31 days with a warning when given %s',
+		(value) => {
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			process.env.N8N_MODEL_USAGE_RETENTION_DAYS = value;
 
-		expect(Container.get(ModelUsageConfig).retentionDays).toBe(30);
-	});
+			expect(Container.get(ModelUsageConfig).retentionDays).toBe(31);
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining('Invalid value for N8N_MODEL_USAGE_RETENTION_DAYS'),
+			);
+			warn.mockRestore();
+		},
+	);
 });

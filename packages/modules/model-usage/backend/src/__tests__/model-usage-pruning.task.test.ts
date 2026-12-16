@@ -39,6 +39,8 @@ describe('ModelUsagePruningTask', () => {
 		expect(task.target.scope).toBe('cluster');
 		expect(task.target.leaderTimer).toEqual({ runOnTakeover: true });
 		expect(task.target.scheduler.retryOnFailure).toBe(true);
+		// Two statements of 60 seconds each (a select and a delete), plus a margin of 5 minutes.
+		expect(task.target.scheduler.timeoutSeconds).toBe(420);
 	});
 
 	it('deletes the calls that finished before the retention period', async () => {

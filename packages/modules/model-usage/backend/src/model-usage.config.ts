@@ -1,7 +1,8 @@
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
-const RETENTION_DAYS_DEFAULT = 30;
+/** The longest month, so that a monthly report always finds the whole previous month. */
+const RETENTION_DAYS_DEFAULT = 31;
 
 const RETENTION_DAYS_MIN = 1;
 
