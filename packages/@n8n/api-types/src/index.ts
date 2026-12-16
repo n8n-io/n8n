@@ -1123,6 +1123,10 @@ export {
 	StartModelComparisonDto,
 	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
+	modelComparisonTriggerSchema,
+	qualityCheckCadenceSchema,
+	QUALITY_CHECK_MAX_SPEND_CAP_USD,
+	SaveQualityCheckScheduleDto,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
 } from './schemas/agent-model-comparison.schema';
@@ -1141,6 +1145,10 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	ModelComparisonTrigger,
+	QualityCheckCadence,
+	QualityCheckOutcome,
+	QualityCheckSchedule,
 } from './schemas/agent-model-comparison.schema';
 
 export {
