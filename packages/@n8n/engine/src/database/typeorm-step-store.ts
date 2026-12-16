@@ -20,6 +20,7 @@ import {
 	type ActionsDeclaration,
 	type ExecutionStatus,
 	type ResumeCause,
+	type RetryWaitDeclaration,
 	type WaitDeclaration,
 	type StepError,
 	type StepKey,
@@ -306,11 +307,12 @@ export class TypeOrmStepStore implements StepStore {
 		outputs: StepSlots,
 		outputSources: StepOutputSources | null,
 	): Promise<boolean> {
+		// A run after a retry clears the error of the run before it.
 		return await this.transition(
 			id,
 			'running',
 			'completed',
-			{ outputs, outputSources },
+			{ outputs, outputSources, error: null },
 			{ attempt },
 		);
 	}
@@ -351,6 +353,7 @@ export class TypeOrmStepStore implements StepStore {
 					waitDeclaration,
 					waitTill:
 						waitDeclaration.resumeAt === undefined ? null : new Date(waitDeclaration.resumeAt),
+					error: null,
 				},
 				{ attempt, manager },
 			);
@@ -383,7 +386,7 @@ export class TypeOrmStepStore implements StepStore {
 				id,
 				'running',
 				'waiting',
-				{ waitDeclaration: { round }, waitTill: null },
+				{ waitDeclaration: { round }, waitTill: null, error: null },
 				{ attempt, manager },
 			);
 			if (!suspended) return false;
@@ -519,7 +522,21 @@ export class TypeOrmStepStore implements StepStore {
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {
 		// `wait_till` stays as it was, so the status is the only thing that keeps
 		// the sweep from firing this row again.
-		return await this.transition(id, 'waiting', 'queued', { resumeCause });
+		if (resumeCause.kind !== 'subExecution') {
+			return await this.transition(id, 'waiting', 'queued', { resumeCause });
+		}
+		// Only the wait on this sub-execution ends. A step can wait for something
+		// else by now, for example for its next run after it failed.
+		const result = await this.repo
+			.createQueryBuilder()
+			.update(WorkflowStepExecution)
+			.set({ status: 'queued', resumeCause, staleAfter: this.staleAfterFor('queued') })
+			.where({ id, status: 'waiting' })
+			.andWhere('wait_declaration @> :wait::jsonb', {
+				wait: JSON.stringify({ subExecutionId: resumeCause.executionId }),
+			})
+			.execute();
+		return result.affected === 1;
 	}
 
 	async resumeDueSteps(due: Date, limit: number): Promise<DueStep[]> {
@@ -685,6 +702,42 @@ export class TypeOrmStepStore implements StepStore {
 		return await this.failStepFrom('waiting', id, error);
 	}
 
+	async scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean> {
+		// The execution-row lock orders this write with the write that ends the
+		// execution, as in `suspendStep`. A wait that lands first is cancelled by
+		// `cancelPendingSteps`, which runs after the end.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'waiting',
+					attempt: () => 'attempt + 1',
+					waitDeclaration: wait,
+					waitTill: new Date(wait.resumeAt),
+					// No `resume_cause` from a run before, so the deadline that fires
+					// this wait is the only one on the row.
+					resumeCause: null,
+					// The run before is over. As in v1, a step that waits for its
+					// next run shows neither its outputs nor its error.
+					outputs: null,
+					error: null,
+					staleAfter: this.staleAfterFor('waiting'),
+				})
+				.where({ id, status: 'failed', attempt })
+				.execute();
+			return result.affected === 1;
+		});
+	}
+
 	/** `observed` adds a test on the values that the caller read or holds. */
 	private async failStepFrom(
 		from: StepStatus,
@@ -714,7 +767,7 @@ export class TypeOrmStepStore implements StepStore {
 		fields: {
 			outputs?: StepSlots;
 			outputSources?: StepOutputSources | null;
-			error?: StepError;
+			error?: StepError | null;
 			waitDeclaration?: WaitDeclaration;
 			waitTill?: Date | null;
 			resumeCause?: ResumeCause;

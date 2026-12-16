@@ -197,6 +197,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
+		scheduleRetry: vi.fn(),
 		recordRound: vi.fn().mockResolvedValue(true),
 		hasRounds: vi.fn().mockResolvedValue(false),
 		loadRound: vi.fn().mockResolvedValue(null),
@@ -1872,7 +1873,6 @@ describe('StepReadyHandler sub-executions', () => {
 			1,
 			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
 		);
-		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'step:failed' }),
 		);
@@ -2461,9 +2461,10 @@ describe('StepReadyHandler lifecycle events', () => {
 		// The orchestrator announces the failure when it handles the settled step.
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
 		const queue = makeQueue();
+		const stepStore = makeStepStore();
 		const handler = makeHandler(
 			makeExecutionStore(),
-			makeStepStore(),
+			stepStore,
 			queue,
 			{ v1StepExecutor: { execute: vi.fn().mockRejectedValue(new Error('boom')) } },
 			lifecycleEventPublisher,
@@ -2872,5 +2873,65 @@ describe('StepReadyHandler over loop iterations', () => {
 			/across a loop that has not ended/,
 		);
 		expect(executor.execute).not.toHaveBeenCalled();
+	});
+});
+
+describe('StepReadyHandler retries', () => {
+	it('runs the node again, on fresh inputs, when the deadline of a retry wait dispatches the step', async () => {
+		const stepStore = makeStepStore(
+			{
+				waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
+				resumeCause: { kind: 'deadline' },
+				attempt: 2,
+			},
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [{ fresh: true }]),
+				}),
+			},
+		);
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore(), stepStore, queue, {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.loadGraphStepsByKeys).toHaveBeenCalledWith('exec-1', [
+			{ nodeId: 'trigger', iteration: 0 },
+		]);
+		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ inputs: [{ fresh: true }] }),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+
+	it('fails the step when the executor itself declares a retry wait', async () => {
+		const stepStore = makeStepStore();
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor({
+				wait: { resumeAt: '2099-01-01T00:00:00.000Z', retry: true },
+			}),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({ message: expect.stringContaining('retry wait') as string }),
+		);
 	});
 });
