@@ -10333,6 +10333,9 @@ importers:
       vue:
         specifier: catalog:frontend
         version: 3.5.47(typescript@6.0.2)
+      vue-i18n:
+        specifier: catalog:frontend
+        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.47(typescript@6.0.2))

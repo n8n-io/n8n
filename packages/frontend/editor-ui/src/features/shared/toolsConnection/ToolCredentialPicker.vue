@@ -433,8 +433,6 @@ function editCredential(credentialId: string) {
 		background: var(--color--background--light-1);
 
 		.rowEdit {
-			opacity: 1;
-			pointer-events: auto;
 			color: var(--color--text);
 		}
 	}
@@ -484,9 +482,7 @@ function editCredential(credentialId: string) {
 	justify-content: center;
 	padding: 0;
 	border: 0;
-	opacity: 0;
 	background: none;
-	pointer-events: none;
 	color: var(--color--text--tint-1);
 	cursor: pointer;
 }
