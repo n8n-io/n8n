@@ -1187,6 +1187,7 @@ describe('AgentModelSelector', () => {
 			displayName: 'Gateway Chat Model',
 			credentialTypes: ['gatewayApi'],
 			credentialId: 'gateway-cred',
+			credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
 			models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
 			isLoading: false,
 			unavailable: false,
@@ -1195,7 +1196,11 @@ describe('AgentModelSelector', () => {
 
 		beforeEach(() => {
 			credentialsByType.value = {
-				gatewayApi: [{ id: 'gateway-cred', name: 'Gateway', type: 'gatewayApi' }],
+				gatewayApi: [
+					{ id: 'gateway-cred', name: 'Gateway', type: 'gatewayApi' },
+					// The agent cannot use it, so the group of the node does not list it.
+					{ id: 'personal-cred', name: 'Personal', type: 'gatewayApi' },
+				],
 			};
 		});
 
@@ -1259,6 +1264,7 @@ describe('AgentModelSelector', () => {
 				displayName: 'Locked Chat Model',
 				credentialTypes: ['lockedApi'],
 				credentialId: null,
+				credentials: [],
 				models: [],
 			};
 

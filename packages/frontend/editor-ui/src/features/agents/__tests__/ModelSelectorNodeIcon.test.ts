@@ -1,13 +1,13 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import ModelSelectorNodeIcon from '../components/model-selector/ModelSelectorNodeIcon.vue';
+import ModelSelectorNodeIcon from '@/features/agents/components/model-selector/ModelSelectorNodeIcon.vue';
 
 const nodeTypes = vi.hoisted(() => ({
 	value: {} as Record<string, { icon?: string; iconUrl?: string }>,
 }));
 const credentialTypes = vi.hoisted(() => ({
-	value: {} as Record<string, { icon?: string; iconUrl?: string }>,
+	value: {} as Record<string, { icon?: string; iconUrl?: string; extends?: string[] }>,
 }));
 
 vi.mock('@/app/stores/nodeTypes.store', () => ({
@@ -40,7 +40,12 @@ function renderedIcon(nodeTypeName: string) {
 }
 
 describe('ModelSelectorNodeIcon', () => {
-	it.each([
+	it.each<{
+		case: string;
+		nodes: typeof nodeTypes.value;
+		credentials: typeof credentialTypes.value;
+		expected: string;
+	}>([
 		{
 			case: 'the node icon when the node has one',
 			nodes: { 'CUSTOM.gateway': { icon: 'file:gateway.svg' } },
@@ -51,6 +56,12 @@ describe('ModelSelectorNodeIcon', () => {
 			case: 'the credential icon when only the credential has one',
 			nodes: { 'CUSTOM.gateway': {} },
 			credentials: { gatewayApi: { iconUrl: 'icons/key.svg' } },
+			expected: 'credential',
+		},
+		{
+			case: 'the credential icon when the credential gets it from a parent type',
+			nodes: { 'CUSTOM.gateway': {} },
+			credentials: { gatewayApi: { extends: ['baseApi'] }, baseApi: { icon: 'file:key.svg' } },
 			expected: 'credential',
 		},
 		{

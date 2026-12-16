@@ -50,9 +50,18 @@ export function useInstalledChatModels(
 		},
 	);
 
-	function credentialsOf(node: AgentChatModelNode) {
-		return node.credentialTypes
-			.flatMap((type) => credentialsStore.getUsableCredentialByType(type))
+	/**
+	 * Only the credentials that the agent can use. The store's unscoped list follows the newest
+	 * fetch, which can be for another scope.
+	 */
+	function credentialsOf(node: AgentChatModelNode): InstalledChatModelGroup['credentials'] {
+		const usable = credentialsStore.getUsableCredentialsForScope({
+			projectId: toValue(projectId),
+			forAgent: true,
+		});
+		return Object.values(usable ?? {})
+			.filter(({ type }) => node.credentialTypes.includes(type))
+			.map(({ id, name }) => ({ id, name }))
 			.toSorted((a, b) => a.name.localeCompare(b.name));
 	}
 
@@ -60,9 +69,12 @@ export function useInstalledChatModels(
 	 * The credential that the user picked wins, so its models show before the user saves it with
 	 * a model. Then the saved credential, then the first one.
 	 */
-	function credentialIdOf(node: AgentChatModelNode): string | null {
-		const usableIds = credentialsOf(node).map(({ id }) => id);
-		const candidates = [pickedCredentials.value.get(node.nodeType), toValue(boundCredentialId)];
+	function credentialIdOf(
+		nodeType: string,
+		credentials: InstalledChatModelGroup['credentials'],
+	): string | null {
+		const usableIds = credentials.map(({ id }) => id);
+		const candidates = [pickedCredentials.value.get(nodeType), toValue(boundCredentialId)];
 		return candidates.find((id) => id && usableIds.includes(id)) ?? usableIds[0] ?? null;
 	}
 
@@ -91,11 +103,13 @@ export function useInstalledChatModels(
 
 	const groups = computed<InstalledChatModelGroup[]>(() =>
 		nodes.value.map((node) => {
-			const credentialId = credentialIdOf(node);
+			const credentials = credentialsOf(node);
+			const credentialId = credentialIdOf(node.nodeType, credentials);
 			const list = credentialId ? modelLists.value.get(credentialId) : undefined;
 			return {
 				...node,
 				credentialId,
+				credentials,
 				models: list?.models ?? [],
 				isLoading: list?.isLoading ?? credentialId !== null,
 				unavailable: list?.unavailable ?? false,

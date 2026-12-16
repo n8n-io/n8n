@@ -5,23 +5,34 @@ import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 
-import { useInstalledChatModels } from '../composables/useInstalledChatModels';
+import { useInstalledChatModels } from '@/features/agents/composables/useInstalledChatModels';
 
 type Credential = { id: string; name: string; type: string };
 
 const credentialsByType = vi.hoisted(() => ({ value: {} as Record<string, Credential[]> }));
+const agentScopeLoaded = vi.hoisted(() => ({ value: true }));
 const getChatModelNodes = vi.hoisted(() =>
-	vi.fn<typeof import('../composables/useAgentApi')['getChatModelNodes']>(),
+	vi.fn<typeof import('@/features/agents/composables/useAgentApi')['getChatModelNodes']>(),
 );
 const getProviderModels = vi.hoisted(() =>
-	vi.fn<typeof import('../composables/useAgentApi')['getProviderModels']>(),
+	vi.fn<typeof import('@/features/agents/composables/useAgentApi')['getProviderModels']>(),
 );
 
-vi.mock('../composables/useAgentApi', () => ({ getChatModelNodes, getProviderModels }));
+vi.mock('@/features/agents/composables/useAgentApi', () => ({
+	getChatModelNodes,
+	getProviderModels,
+}));
 
 vi.mock('@/features/credentials/credentials.store', () => ({
 	useCredentialsStore: () => ({
-		getUsableCredentialByType: (type: string) => credentialsByType.value[type] ?? [],
+		getUsableCredentialsForScope: ({ forAgent }: { forAgent?: boolean }) =>
+			forAgent && agentScopeLoaded.value
+				? Object.fromEntries(
+						Object.values(credentialsByType.value)
+							.flat()
+							.map((credential) => [credential.id, credential]),
+					)
+				: undefined,
 		getCredentialById: (id: string) =>
 			Object.values(credentialsByType.value)
 				.flat()
@@ -47,6 +58,7 @@ describe('useInstalledChatModels', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
 		vi.clearAllMocks();
+		agentScopeLoaded.value = true;
 		credentialsByType.value = {
 			gatewayApi: [
 				{ id: 'cred-b', name: 'B gateway', type: 'gatewayApi' },
@@ -70,6 +82,10 @@ describe('useInstalledChatModels', () => {
 			{
 				...gatewayNode,
 				credentialId: 'cred-a',
+				credentials: [
+					{ id: 'cred-a', name: 'A gateway' },
+					{ id: 'cred-b', name: 'B gateway' },
+				],
 				models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
 				isLoading: false,
 				unavailable: false,
@@ -82,6 +98,15 @@ describe('useInstalledChatModels', () => {
 			'community',
 			'cred-a',
 		);
+	});
+
+	it('offers no credential until the credentials of the agent are loaded', async () => {
+		agentScopeLoaded.value = false;
+		const { groups } = useInstalledChatModels('project-1', null);
+		await flushPromises();
+
+		expect(groups.value[0]).toMatchObject({ credentialId: null, credentials: [] });
+		expect(getProviderModels).not.toHaveBeenCalled();
 	});
 
 	it('prefers the credential that the user picked, then the saved one', async () => {

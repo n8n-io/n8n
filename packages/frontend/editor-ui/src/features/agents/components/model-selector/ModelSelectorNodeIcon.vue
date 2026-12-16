@@ -19,11 +19,16 @@ const credentialsStore = useCredentialsStore();
 
 const nodeType = computed(() => nodeTypesStore.getNodeType(props.nodeTypeName));
 const hasNodeIcon = computed(() => Boolean(nodeType.value?.icon ?? nodeType.value?.iconUrl));
-const hasCredentialIcon = computed(() => {
-	if (!props.credentialTypeName) return false;
-	const credentialType = credentialsStore.getCredentialTypeByName(props.credentialTypeName);
-	return Boolean(credentialType?.icon ?? credentialType?.iconUrl);
-});
+/** Like `CredentialIcon`, a credential type can get its icon from a type that it extends. */
+function hasIcon(credentialTypeName: string): boolean {
+	const credentialType = credentialsStore.getCredentialTypeByName(credentialTypeName);
+	if (!credentialType) return false;
+	if (credentialType.icon ?? credentialType.iconUrl) return true;
+	return (credentialType.extends ?? []).some(hasIcon);
+}
+const hasCredentialIcon = computed(() =>
+	props.credentialTypeName ? hasIcon(props.credentialTypeName) : false,
+);
 </script>
 
 <template>

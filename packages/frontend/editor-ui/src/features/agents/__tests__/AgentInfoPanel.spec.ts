@@ -167,6 +167,7 @@ const gatewayGroup = {
 	displayName: 'Gateway Chat Model',
 	credentialTypes: ['gatewayApi'],
 	credentialId: 'gateway-cred',
+	credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
 	models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
 	isLoading: false,
 	unavailable: false,

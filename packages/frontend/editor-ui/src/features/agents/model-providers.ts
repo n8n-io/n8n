@@ -83,6 +83,8 @@ export const CHAT_MODEL_NODE_PROVIDER = 'community';
 /** An installed chat model node in the model picker, with the models of its selected credential. */
 export type InstalledChatModelGroup = AgentChatModelNode & {
 	credentialId: string | null;
+	/** The credentials of the node that the agent can use. */
+	credentials: Array<{ id: string; name: string }>;
 	models: Array<{ id: string; name: string }>;
 	isLoading: boolean;
 	/** The node could not list its models, as opposed to listing none. */

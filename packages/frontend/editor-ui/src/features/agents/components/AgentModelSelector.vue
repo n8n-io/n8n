@@ -576,9 +576,6 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
 	const groupId = `${INSTALLED_GROUP_PREFIX}${group.nodeType}`;
 	const credentialType = group.credentialTypes[0];
-	const credentialOptions = group.credentialTypes
-		.flatMap((type) => credentialsStore.getUsableCredentialByType(type))
-		.toSorted((a, b) => a.name.localeCompare(b.name));
 	const isSelectedGroup = selectedInstalledModel?.nodeType === group.nodeType;
 	const restriction = getCredentialTypesRestriction(group.credentialTypes);
 	if (restriction) {
@@ -596,7 +593,7 @@ function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
 		};
 	}
 
-	const credentialItems = credentialOptions.map<MenuItem>((credential) => ({
+	const credentialItems = group.credentials.map<MenuItem>((credential) => ({
 		id: buildMenuItemId(groupId, 'select', credential.id),
 		label: credential.name,
 		disabled: false,
