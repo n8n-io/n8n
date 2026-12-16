@@ -267,18 +267,7 @@ async function afterLink(
 	await reloadEnvironments();
 	const name =
 		environments.value.find(({ id }) => id === environment?.id)?.projects[0]?.name ?? project.name;
-	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.added'),
-		message: environment
-			? i18n.baseText(
-					environment.direction === 'promote'
-						? 'settings.promotions.projectEnvironments.addProject.toast.added.promote'
-						: 'settings.promotions.projectEnvironments.addProject.toast.added.apply',
-					{ interpolate: { project: name, environment: environment.name } },
-				)
-			: undefined,
-		type: 'success',
-	});
+	if (environment) showAddedToast(environment, { name });
 	await focusRowMenu();
 }
 
@@ -294,12 +283,34 @@ async function onUnlinked() {
 	const current = unlinking.value;
 	unlinking.value = undefined;
 	await reloadEnvironments();
+	if (current) showRemovedToast(current.environment, current.project);
+	await focusRowMenu();
+}
+
+const TOAST_KEY = 'settings.promotions.projectEnvironments.project.toast';
+
+// Each toast reminds the admin of linked instances: n8n can't change their environments.
+function showAddedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.removeProject.toast.removed'),
-		message: current ? usesDefaultMessage(current.environment, current.project.name) : undefined,
+		title: i18n.baseText(
+			environment.direction === 'promote'
+				? `${TOAST_KEY}.added.promote`
+				: `${TOAST_KEY}.added.apply`,
+			{ interpolate: { project: project.name, environment: environment.name } },
+		),
+		message: i18n.baseText(`${TOAST_KEY}.reminder`),
 		type: 'success',
 	});
-	await focusRowMenu();
+}
+
+function showRemovedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
+	toast.showMessage({
+		title: i18n.baseText(`${TOAST_KEY}.removed`, {
+			interpolate: { project: project.name, environment: environment.name },
+		}),
+		message: i18n.baseText(`${TOAST_KEY}.reminder`),
+		type: 'success',
+	});
 }
 
 function usesDefaultMessage(environment: PromotionEnvironmentSummary, project: string) {

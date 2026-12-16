@@ -109,6 +109,7 @@ const packageProjects = (...data: Array<typeof returns & { missing: boolean }>) 
 });
 const repositoryProject = (missing: boolean) => packageProjects({ ...returns, missing });
 const LINK_ERROR = "Couldn't add the project";
+const REMINDER = 'Linked any instances? Update their environments too.';
 
 const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
 const teamProjects = [
@@ -571,8 +572,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 			const billingRow = () => screen.getByRole('row', { name: /Billing production/ });
 			await waitFor(() => expect(billingRow()).toHaveTextContent('Add project'));
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Project removed',
-				message: 'The next Apply of Billing uses the default environment again.',
+				title: 'Billing removed from Billing production',
+				message: REMINDER,
 				type: 'success',
 			});
 			expect(screen.queryByTestId('promotion-project-unlink-dialog')).not.toBeInTheDocument();
@@ -720,8 +721,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(screen.getByRole('button', { name: 'Actions for Orders production' })).toHaveFocus(),
 			);
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Project added',
-				message: 'The next Promote of Orders uses Orders production.',
+				title: 'Orders now promotes to Orders production',
+				message: REMINDER,
 				type: 'success',
 			});
 		});
@@ -848,8 +849,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 				returns.id,
 			);
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Project added',
-				message: 'The next Apply of Returns EU uses Spare.',
+				title: 'Returns EU now applies from Spare',
+				message: REMINDER,
 				type: 'success',
 			});
 			expect(screen.queryByTestId('promotion-missing-projects-dialog')).not.toBeInTheDocument();
