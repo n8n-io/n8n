@@ -39,7 +39,6 @@ import {
 	trustedSourceConfigSchemaFor,
 	type TrustedSource,
 } from '@n8n/inbound-auth';
-import { OidcIdTokenVerifier } from '@/modules/inbound-auth-core/oidc-id-token.verifier';
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import {
 	SsoTrustedSourceConflictError,
@@ -1757,7 +1756,6 @@ describe('OidcService', () => {
 			}) as unknown as client.TokenEndpointResponse & client.TokenEndpointResponseHelpers;
 		const callbackUrl = new URL('https://n8n.example.com/rest/sso/oidc/callback?code=abc');
 		const user = Object.assign(new Person(), { id: 'user-1', email: 'user@example.com' });
-		let verifier: Mocked<OidcIdTokenVerifier>;
 		let actualClient: typeof client;
 
 		beforeAll(async () => {
@@ -1783,8 +1781,6 @@ describe('OidcService', () => {
 			// openid-client discovery reads the stored document, with no network call.
 			vi.mocked(client.discovery).mockImplementation(actualClient.discovery);
 			store.findSsoLoginSource.mockResolvedValue(sourceWith());
-			verifier = mockInstance(OidcIdTokenVerifier);
-			verifier.verify.mockResolvedValue({ ok: true, claims });
 			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(tokensWith('id-token', claims));
 			vi.mocked(authIdentityRepository.findOne).mockResolvedValue(mock<AuthIdentity>({ user }));
 			// The settings row turns the login off, so a login that reads the row fails.
@@ -1825,8 +1821,8 @@ describe('OidcService', () => {
 			expect(customFetch).not.toHaveBeenCalled();
 		});
 
-		it('logs the user in with the source: stored document, one code exchange, ID token check', async () => {
-			const { state, nonce, plainNonce } = await startLogin();
+		it('logs the user in with the source: stored document and one code exchange', async () => {
+			const { url, state, nonce, plainNonce } = await startLogin();
 
 			const result = await oidcService.loginUser(callbackUrl, state, nonce);
 
@@ -1840,12 +1836,10 @@ describe('OidcService', () => {
 				client_secret: 'source-secret',
 			});
 			expect(configuration[client.customFetch]).toBe(customFetch);
-			expect(verifier.verify).toHaveBeenCalledWith({
-				source: expect.objectContaining({ id: 'source-1' }),
-				idToken: 'id-token',
-				clientId: 'source-client',
-				clientSecret: 'source-secret',
-				nonce: plainNonce,
+			// openid-client checks the ID token claims against the state and nonce of the start.
+			expect(client.authorizationCodeGrant).toHaveBeenCalledWith(configuration, callbackUrl, {
+				expectedState: url.searchParams.get('state'),
+				expectedNonce: plainNonce,
 			});
 		});
 
@@ -1963,36 +1957,11 @@ describe('OidcService', () => {
 			await expect(oidcService.assertOidcLoginEnabled()).resolves.toBeUndefined();
 		});
 
-		it.each([
-			[
-				'the ID token fails the check of the source',
-				'id-token',
-				'the ID token failed the check of the trusted source (id-token-invalid: signature check failed)',
-			],
-			['the token response has no ID token', undefined, 'the token response has no ID token'],
-		])('refuses the callback when %s', async (_case, idToken, cause) => {
-			verifier.verify.mockResolvedValue({
-				ok: false,
-				reason: 'id-token-invalid',
-				detail: 'signature check failed',
-			});
-			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(tokensWith(idToken, claims));
-
-			const login = callback();
-			await expect(login).rejects.toThrow(BadRequestError);
-			await expect(login).rejects.toThrow('Invalid token');
-
-			expect(logger.warn).toHaveBeenCalledWith(`OIDC login refused: ${cause}`);
-			expect(authIdentityRepository.findOne).not.toHaveBeenCalled();
-			expect(personRepository.findByEmailWithAuthIdentities).not.toHaveBeenCalled();
-		});
-
-		it('fails the callback when the code exchange fails, before the ID token check', async () => {
+		it('fails the callback when the code exchange fails', async () => {
 			vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('invalid_grant'));
 
 			await expect(callback()).rejects.toThrow('Invalid authorization code');
 
-			expect(verifier.verify).not.toHaveBeenCalled();
 			expect(authIdentityRepository.findOne).not.toHaveBeenCalled();
 		});
 
@@ -2069,15 +2038,12 @@ describe('OidcService', () => {
 				// The token request is the only network call.
 				expect(customFetch).toHaveBeenCalledTimes(1);
 				expect(customFetch).toHaveBeenCalledWith(tokenEndpoint, expect.anything());
-				expect(verifier.verify).toHaveBeenCalled();
 			});
 
 			it('refuses a token from a tenant that the tid claim does not name', async () => {
 				await expect(
 					loginWithTokenFrom('https://login.microsoftonline.com/other-tenant/v2.0'),
 				).rejects.toThrow('Invalid authorization code');
-
-				expect(verifier.verify).not.toHaveBeenCalled();
 			});
 		});
 
@@ -2129,16 +2095,12 @@ describe('OidcService', () => {
 
 			it('tests the login of the source, also when that login is off', async () => {
 				const { url, state, nonce } = await oidcService.generateTestLoginUrl();
-				const plainNonce = url.searchParams.get('nonce');
 
 				const result = await oidcService.processTestCallback(callbackUrl, state, nonce);
 
 				expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/authorize`);
 				expect(url.searchParams.get('client_id')).toBe('source-client');
 				expect(result).toEqual({ claims, userInfo: claims });
-				expect(verifier.verify).toHaveBeenCalledWith(
-					expect.objectContaining({ idToken: 'id-token', nonce: plainNonce }),
-				);
 				expect(customFetch).not.toHaveBeenCalled();
 			});
 
@@ -2149,21 +2111,6 @@ describe('OidcService', () => {
 				await expect(test).rejects.toThrow(UserError);
 				await expect(test).rejects.toThrow(
 					'Cannot test the OIDC login of the trusted source: no single trusted source holds the OIDC login',
-				);
-			});
-
-			it('tells the admin why the ID token failed the check of the source', async () => {
-				verifier.verify.mockResolvedValue({
-					ok: false,
-					reason: 'unknown-key',
-					detail: 'no JWKS key fits the token',
-				});
-				const { state, nonce } = await oidcService.generateTestLoginUrl();
-
-				const test = oidcService.processTestCallback(callbackUrl, state, nonce);
-				await expect(test).rejects.toThrow(UserError);
-				await expect(test).rejects.toThrow(
-					'Cannot test the OIDC login of the trusted source: the ID token failed the check of the trusted source (unknown-key: no JWKS key fits the token)',
 				);
 			});
 		});

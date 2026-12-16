@@ -27,7 +27,6 @@ import type * as openidClientTypes from 'openid-client';
 import { inspect } from 'util';
 
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
-import { OidcIdTokenVerifier } from '@/modules/inbound-auth-core/oidc-id-token.verifier';
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
@@ -365,13 +364,38 @@ export class OidcService {
 		const { state: expectedState } = this.verifyState(storedState);
 		const expectedNonce = this.verifyNonce(storedNonce);
 
-		const { tokens, claims, userInfo } = await this.exchangeCode(
-			login,
-			configuration,
-			callbackUrl,
-			{ expectedState, expectedNonce },
-			'login',
-		);
+		let tokens;
+		try {
+			tokens = await this.openidClient.authorizationCodeGrant(configuration, callbackUrl, {
+				expectedState,
+				expectedNonce,
+			});
+		} catch (error) {
+			this.logTokenExchangeError(error);
+			throw new BadRequestError('Invalid authorization code');
+		}
+
+		let claims;
+		try {
+			claims = tokens.claims();
+		} catch (error) {
+			this.logger.error('Failed to extract claims from tokens', { error });
+			throw new BadRequestError('Invalid token');
+		}
+
+		if (!claims) {
+			throw new ForbiddenError('No claims found in the OIDC token');
+		}
+
+		let userInfo;
+		try {
+			userInfo = configuration.serverMetadata().userinfo_endpoint
+				? await this.openidClient.fetchUserInfo(configuration, tokens.access_token, claims.sub)
+				: claims;
+		} catch (error) {
+			this.logger.error('Failed to fetch user info', { cause: safeStringify(error) });
+			throw new BadRequestError('Invalid token');
+		}
 
 		if (!userInfo.email) {
 			throw new BadRequestError('An email is required');
@@ -583,34 +607,12 @@ export class OidcService {
 		const { state: expectedState } = this.verifyState(storedState);
 		const expectedNonce = this.verifyNonce(storedNonce);
 
-		const { claims, userInfo } = await this.exchangeCode(
-			login,
-			configuration,
-			callbackUrl,
-			{ expectedState, expectedNonce },
-			'test',
-		);
-
-		return {
-			claims: { ...claims },
-			userInfo: { ...userInfo },
-		};
-	}
-
-	/**
-	 * Exchanges the code one time, with openid-client and the settings of `login`. With a source,
-	 * the source also checks the ID token.
-	 */
-	private async exchangeCode(
-		login: OidcLogin,
-		configuration: openidClientTypes.Configuration,
-		callbackUrl: URL,
-		checks: { expectedState: string; expectedNonce: string },
-		mode: OidcLoginMode,
-	) {
 		let tokens;
 		try {
-			tokens = await this.openidClient.authorizationCodeGrant(configuration, callbackUrl, checks);
+			tokens = await this.openidClient.authorizationCodeGrant(configuration, callbackUrl, {
+				expectedState,
+				expectedNonce,
+			});
 		} catch (error) {
 			this.logTokenExchangeError(error);
 			throw new BadRequestError('Invalid authorization code');
@@ -628,16 +630,6 @@ export class OidcService {
 			throw new ForbiddenError('No claims found in the OIDC token');
 		}
 
-		if (login.source) {
-			await this.checkIdTokenWithSource(
-				login.source,
-				login.config,
-				tokens.id_token,
-				checks.expectedNonce,
-				mode,
-			);
-		}
-
 		let userInfo;
 		try {
 			userInfo = configuration.serverMetadata().userinfo_endpoint
@@ -648,39 +640,10 @@ export class OidcService {
 			throw new BadRequestError('Invalid token');
 		}
 
-		return { tokens, claims, userInfo };
-	}
-
-	/**
-	 * openid-client checks the claims of the ID token, but not its signature. The source checks
-	 * both, with the keys that discovery stored on it.
-	 */
-	private async checkIdTokenWithSource(
-		source: TrustedSource,
-		{ clientId, clientSecret }: OidcRuntimeConfig,
-		idToken: string | undefined,
-		nonce: string,
-		mode: OidcLoginMode,
-	): Promise<void> {
-		const invalidToken = new BadRequestError('Invalid token');
-		if (idToken === undefined) {
-			throw this.refuse(mode, 'the token response has no ID token', invalidToken);
-		}
-		const result = await Container.get(OidcIdTokenVerifier).verify({
-			source,
-			idToken,
-			clientId,
-			clientSecret,
-			nonce,
-		});
-		if (!result.ok) {
-			const detail = result.detail ? `: ${result.detail}` : '';
-			throw this.refuse(
-				mode,
-				`the ID token failed the check of the trusted source (${result.reason}${detail})`,
-				invalidToken,
-			);
-		}
+		return {
+			claims: { ...claims },
+			userInfo: { ...userInfo },
+		};
 	}
 
 	/**
