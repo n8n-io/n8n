@@ -209,9 +209,9 @@ export class TrustedSourceDiscoveryService {
 			}
 		}
 
-		// The SSO login verifies with the keys of this source. Thus with the SSO login, the keys come
-		// only from the JWKS that the SSO document names, and a URL from the API cannot replace them.
-		// Other sources use the URL that `resolveOAuth2Endpoints` gives, with the strict rules.
+		// A source that holds the SSO login takes its keys from the JWKS that the SSO document names,
+		// with the network rules of the SSO login. Other sources use the URL that
+		// `resolveOAuth2Endpoints` gives, with the strict rules.
 		const jwksUri = ssoDocument
 			? ssoDocument.jwks_uri
 			: resolveOAuth2Endpoints(config, documents).jwksUri;
