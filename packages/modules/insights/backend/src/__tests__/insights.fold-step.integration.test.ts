@@ -108,7 +108,7 @@ describe('InsightsFoldStep', () => {
 	});
 
 	it.runIf(Container.get(DatabaseConfig).type === 'postgresdb')(
-		'keeps the owner role and names stable until the fold commits',
+		'does not block workflow, project or sharing changes while a fold is open',
 		async () => {
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -120,24 +120,22 @@ describe('InsightsFoldStep', () => {
 			try {
 				await Container.get(TransactionRunner).run({}, async (ctx) => {
 					await step.fold([run], ctx);
-					// A rename or role update takes a weaker lock than a delete. Other readers must still pass.
 					for (const [entity, where] of [
 						[WorkflowEntity, { id: workflow.id }],
 						[Project, { id: project.id }],
 						[SharedWorkflow, { workflowId: workflow.id, projectId: project.id }],
 					] as const) {
-						const lock = async (mode: 'pessimistic_read' | 'for_no_key_update') =>
+						const takeWriteLock = async () =>
 							await other.transaction(
 								async (manager) =>
 									await manager
 										.createQueryBuilder(entity, 'row')
 										.where(where)
-										.setLock(mode)
+										.setLock('pessimistic_write')
 										.setOnLocked('nowait')
 										.getOneOrFail(),
 							);
-						await expect(lock('pessimistic_read')).resolves.toMatchObject(where);
-						await expect(lock('for_no_key_update')).rejects.toMatchObject({ code: '55P03' });
+						await expect(takeWriteLock()).resolves.toMatchObject(where);
 					}
 				});
 			} finally {

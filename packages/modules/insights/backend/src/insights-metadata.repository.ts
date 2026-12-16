@@ -54,10 +54,8 @@ export class InsightsMetadataRepository {
 				.orderBy('sw.workflowId')
 				.addOrderBy('sw.projectId');
 
-			// Keep names and the owner role stable until commit without blocking other shared readers.
-			if (manager.connection.options.type === 'postgres') {
-				query.setLock('pessimistic_read', undefined, ['sw', 'workflow', 'project']);
-			}
+			// Unlocked on purpose: a lock would block workflow saves and deletes during a fold.
+			// The next fold corrects a concurrent rename or move.
 			const owners = await query.getRawMany<WorkflowOwner & { metaId: number | null }>();
 			const changed: InsightsMetadata[] = [];
 			for (const [i, { metaId, ...owner }] of owners.entries()) {
