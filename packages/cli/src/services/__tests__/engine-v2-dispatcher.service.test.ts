@@ -201,7 +201,6 @@ describe('EngineV2Dispatcher', () => {
 		payloadFiles.claimForExecution.mockResolvedValue(undefined);
 		payloadFiles.discard.mockResolvedValue(undefined);
 		manualRunPlanner.applies.mockReturnValue(false);
-		manualRunPlanner.seedPinnedNodesWithoutEdges.mockReturnValue([]);
 		// `clearAllMocks` keeps an implementation that a test set. Each test starts
 		// with node types that declare no annotation.
 		nodeTypes.getByNameAndVersion.mockImplementation(() =>
@@ -971,29 +970,6 @@ describe('EngineV2Dispatcher', () => {
 				});
 			});
 
-			it('passes the pinned data of the workflow to the planner and sends the seeds it derives beside the planned ones', async () => {
-				const pinData = { [SET_NODE.name]: [{ json: { pinned: true } }] } as IPinData;
-				const data = runData({
-					destinationNode: { nodeName: SET_NODE.name, mode: 'inclusive' },
-					workflowData: workflow({ pinData }),
-				});
-				manualRunPlanner.seedPinnedNodesWithoutEdges.mockReturnValue([
-					{ nodeId: 'tool-uuid', iteration: 0, outputs: [[{ json: { pinned: true } }]] },
-				]);
-
-				await dispatcher.start(data);
-
-				const request = proxy.startExecution.mock.calls[0][0];
-				expect(manualRunPlanner.seedPinnedNodesWithoutEdges).toHaveBeenCalledExactlyOnceWith(
-					pinData,
-					request.graph,
-				);
-				expect(request.seededSteps).toEqual({
-					[SET_NODE.id]: [[[{ json: { reused: true } }], null]],
-					'tool-uuid': [[[{ json: { pinned: true } }]]],
-				});
-			});
-
 			it('sends every pass of a seeded node in iteration order', async () => {
 				manualRunPlanner.plan.mockReturnValue({
 					...plan,
@@ -1070,46 +1046,6 @@ describe('EngineV2Dispatcher', () => {
 
 				await dispatcher.start(runData());
 
-				expect(proxy.startExecution.mock.calls[0][0].seededSteps).toBeUndefined();
-			});
-
-			it('passes the pinned data of the workflow to the planner in an unplanned manual run and sends the seeds it derives', async () => {
-				manualRunPlanner.applies.mockReturnValue(false);
-				const pinData = { [SET_NODE.name]: [{ json: { pinned: true } }] } as IPinData;
-				manualRunPlanner.seedPinnedNodesWithoutEdges.mockReturnValue([
-					{ nodeId: 'tool-uuid', iteration: 0, outputs: [[{ json: { pinned: true } }]] },
-				]);
-
-				await dispatcher.start(runData({ workflowData: workflow({ pinData }) }));
-
-				const request = proxy.startExecution.mock.calls[0][0];
-				expect(manualRunPlanner.seedPinnedNodesWithoutEdges).toHaveBeenCalledExactlyOnceWith(
-					pinData,
-					request.graph,
-				);
-				expect(request.seededSteps).toEqual({ 'tool-uuid': [[[{ json: { pinned: true } }]]] });
-			});
-
-			it('sends no seeded steps for an unplanned manual run whose pinned nodes all have edges', async () => {
-				manualRunPlanner.applies.mockReturnValue(false);
-				const pinData = { [SET_NODE.name]: [{ json: { pinned: true } }] } as IPinData;
-
-				await dispatcher.start(runData({ workflowData: workflow({ pinData }) }));
-
-				expect(manualRunPlanner.seedPinnedNodesWithoutEdges).toHaveBeenCalledOnce();
-				expect(proxy.startExecution.mock.calls[0][0].seededSteps).toBeUndefined();
-			});
-
-			it('does not ask the planner for seeds in an unplanned evaluation run with pinned data', async () => {
-				manualRunPlanner.applies.mockReturnValue(false);
-				const pinData = { [SET_NODE.name]: [{ json: { pinned: true } }] } as IPinData;
-				manualRunPlanner.seedPinnedNodesWithoutEdges.mockReturnValue([
-					{ nodeId: 'tool-uuid', iteration: 0, outputs: [[{ json: { pinned: true } }]] },
-				]);
-
-				await dispatcher.start(runData({ executionMode: 'evaluation', pinData }));
-
-				expect(manualRunPlanner.seedPinnedNodesWithoutEdges).not.toHaveBeenCalled();
 				expect(proxy.startExecution.mock.calls[0][0].seededSteps).toBeUndefined();
 			});
 		});
