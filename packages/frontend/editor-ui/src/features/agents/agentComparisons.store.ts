@@ -2,6 +2,8 @@ import type {
 	ModelComparisonEstimate,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	QualityCheckCadence,
+	QualityCheckSchedule,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
@@ -16,6 +18,8 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 
 	const summaries = ref<ModelComparisonSummary[]>([]);
 	const reports = ref<Record<string, ModelComparisonReport>>({});
+	/** When the checks of the agent run. `null` when it has no schedule. */
+	const schedule = ref<QualityCheckSchedule | null>(null);
 
 	async function list(projectId: string, agentId: string): Promise<void> {
 		summaries.value = await comparisonsApi.listComparisons(
@@ -110,5 +114,39 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
-	return { summaries, reports, list, load, estimate, start, replay, cancel, remove };
+	async function loadSchedule(projectId: string, agentId: string): Promise<void> {
+		schedule.value = await comparisonsApi.getQualityCheckSchedule(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+		);
+	}
+
+	async function saveSchedule(
+		projectId: string,
+		agentId: string,
+		body: { cadence: QualityCheckCadence; spendCapUsd: number },
+	): Promise<void> {
+		schedule.value = await comparisonsApi.saveQualityCheckSchedule(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+			body,
+		);
+	}
+
+	return {
+		summaries,
+		reports,
+		schedule,
+		list,
+		load,
+		estimate,
+		start,
+		replay,
+		cancel,
+		remove,
+		loadSchedule,
+		saveSchedule,
+	};
 });

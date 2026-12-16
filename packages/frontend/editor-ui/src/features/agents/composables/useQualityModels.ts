@@ -4,8 +4,12 @@
  * examples (the gold cases). The composable starts, watches and removes these comparisons.
  *
  * Each row keeps its own scope, because each row has its own run tile and its own polling.
+ *
+ * A scheduled check is one comparison with all the tried models. While it runs, the Quality tab shows
+ * it as the check, and the rows keep the results of before. The list is read again every 30 seconds,
+ * so a check that starts while the tab is open shows up.
  */
-import type { ModelComparisonReport } from '@n8n/api-types';
+import type { ModelComparisonReport, QualityCheckCadence } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -23,6 +27,7 @@ import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.sto
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentModelCredentials } from '@/features/agents/composables/useAgentModelCredentials';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { useComparisonPolling } from '@/features/agents/composables/useComparisonPolling';
 import { useComparisonRunTiles } from '@/features/agents/composables/useComparisonRunTiles';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
@@ -64,6 +69,9 @@ interface Entry {
 	tile: () => RowTile;
 }
 
+/** How often the list of comparisons is read again, so a check that starts shows up. */
+export const LIST_POLL_INTERVAL_MS = 30_000;
+
 const isOver = (status: string | undefined) =>
 	status === 'completed' || status === 'failed' || status === 'cancelled';
 
@@ -79,6 +87,7 @@ export function useQualityModels(options: {
 	const comparisonsStore = useAgentComparisonsStore();
 	const goldCasesStore = useAgentGoldCasesStore();
 	const sessionsStore = useAgentSessionsStore();
+	const comparisonFlag = useAgentsModelComparisonFlag();
 
 	const { getModelsForPicker, ensureLoaded, isLoading: catalogLoading } = useModelCatalog();
 	const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
@@ -96,7 +105,8 @@ export function useQualityModels(options: {
 		entry.scope.stop();
 	}
 
-	function createEntry(modelKey: string, comparisonId: string): Entry {
+	/** The run tile of one comparison, for the lines of `modelKeys`, polled until it is over. */
+	function createEntry(modelKey: string, comparisonId: string, modelKeys = [modelKey]): Entry {
 		const projectId = options.projectId();
 		const agentId = options.agentId();
 		const scope = effectScope(true);
@@ -105,7 +115,7 @@ export function useQualityModels(options: {
 			const { tiles } = useComparisonRunTiles(
 				report,
 				async (sessionId) => await sessionsStore.getThreadDetail(projectId, agentId, sessionId),
-				ref([modelKey]),
+				ref(modelKeys),
 			);
 			// The first fetch loads the report. The polling goes on until the comparison is over.
 			useComparisonPolling(
@@ -129,8 +139,7 @@ export function useQualityModels(options: {
 		}
 		const wanted = pickTriedComparisons(comparisonsStore.summaries, options.currentModelKey());
 		const next = new Map<string, Entry>();
-		for (const summary of wanted) {
-			const modelKey = summary.modelKeys[0];
+		for (const { summary, modelKey } of wanted) {
 			const existing = entries.value.get(modelKey);
 			if (existing?.comparisonId === summary.id) {
 				next.set(modelKey, existing);
@@ -143,6 +152,47 @@ export function useQualityModels(options: {
 			if (!next.has(modelKey)) disposeEntry(entry);
 		}
 		entries.value = next;
+		refreshCheck();
+	}
+
+	// ---- scheduled checks ----
+
+	const check = shallowRef<Entry | null>(null);
+
+	/** The newest comparison, when it is a scheduled check that has not ended. */
+	const runningCheck = computed(() => {
+		const [newest] = [...comparisonsStore.summaries].sort((a, b) =>
+			b.createdAt.localeCompare(a.createdAt),
+		);
+		return newest?.trigger === 'schedule' && !isOver(newest.status) ? newest : undefined;
+	});
+
+	const isChecking = computed(() => runningCheck.value !== undefined);
+
+	function refreshCheck() {
+		const running = runningCheck.value;
+		if (check.value?.comparisonId === running?.id) return;
+		if (check.value) disposeEntry(check.value);
+		check.value = running
+			? createEntry(running.modelKeys[0] ?? '', running.id, running.modelKeys)
+			: null;
+	}
+
+	const checkRun = computed<RowTile | undefined>(() => check.value?.tile());
+
+	async function saveSchedule(body: { cadence: QualityCheckCadence; spendCapUsd: number }) {
+		try {
+			await comparisonsStore.saveSchedule(options.projectId(), options.agentId(), body);
+		} catch (error) {
+			toast.showError(error, i18n.baseText('agentQuality.check.saveError'));
+		}
+	}
+
+	let listPoll: ReturnType<typeof setInterval> | undefined;
+	function startListPoll() {
+		listPoll ??= setInterval(() => {
+			void refresh();
+		}, LIST_POLL_INTERVAL_MS);
 	}
 
 	/** The rows in the order that the builder added them: the oldest first. */
@@ -238,6 +288,14 @@ export function useQualityModels(options: {
 				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
 			}
 			await refresh();
+			if (comparisonFlag.value) {
+				try {
+					await comparisonsStore.loadSchedule(projectId, agentId);
+				} catch (error) {
+					toast.showError(error, i18n.baseText('agentQuality.check.loadError'));
+				}
+				startListPoll();
+			}
 		},
 		{ immediate: true },
 	);
@@ -245,6 +303,10 @@ export function useQualityModels(options: {
 	onScopeDispose(() => {
 		for (const entry of entries.value.values()) disposeEntry(entry);
 		entries.value = new Map();
+		if (check.value) disposeEntry(check.value);
+		check.value = null;
+		clearInterval(listPoll);
+		listPoll = undefined;
 	});
 
 	return {
@@ -261,5 +323,9 @@ export function useQualityModels(options: {
 		tryModel,
 		retry: tryModel,
 		remove,
+		isChecking,
+		checkRun,
+		schedule: computed(() => comparisonsStore.schedule),
+		saveSchedule,
 	};
 }

@@ -1,6 +1,6 @@
 import type { ModelComparisonReport, ModelComparisonSummary } from '@n8n/api-types';
 import { flushPromises } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, effectScope, reactive, ref } from 'vue';
 
 import { useQualityModels } from './useQualityModels';
@@ -19,6 +19,16 @@ const comparisons = vi.hoisted(() => ({
 	start: vi.fn(),
 	cancel: vi.fn(),
 	remove: vi.fn(),
+	loadSchedule: vi.fn(),
+	saveSchedule: vi.fn(),
+}));
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => ({
+		get value() {
+			return flag.on;
+		},
+	}),
 }));
 const goldCases = vi.hoisted(() => ({ load: vi.fn(), goldCases: [{ id: 'g1' }, { id: 'g2' }] }));
 const showError = vi.hoisted(() => vi.fn());
@@ -31,6 +41,7 @@ vi.mock('@/features/agents/agentComparisons.store', () => ({
 		get reports() {
 			return state.reports;
 		},
+		schedule: null,
 		...comparisons,
 	}),
 }));
@@ -70,6 +81,7 @@ const summary = (
 ): ModelComparisonSummary => ({
 	id,
 	status: 'completed',
+	trigger: 'manual',
 	createdAt: '2026-12-10T10:00:00Z',
 	baselineModelKey: NOW_KEY,
 	modelKeys: [TRIED_KEY],
@@ -129,7 +141,74 @@ describe('useQualityModels', () => {
 		comparisons.cancel.mockResolvedValue(true);
 		comparisons.remove.mockResolvedValue(undefined);
 		goldCases.load.mockResolvedValue(undefined);
+		comparisons.loadSchedule.mockResolvedValue(undefined);
 		credentials.byProvider = {};
+		flag.on = true;
+	});
+
+	describe('scheduled checks', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('is checking while the newest comparison is a scheduled check that runs', async () => {
+			state.summaries = [
+				summary('cmp-1'),
+				summary('check', {
+					trigger: 'schedule',
+					status: 'running',
+					createdAt: '2026-12-11T10:00:00Z',
+				}),
+			];
+			state.reports = { 'cmp-1': report('cmp-1') };
+
+			const { isChecking, checkRun, scope } = setup();
+			await flushPromises();
+
+			expect(isChecking.value).toBe(true);
+			expect(checkRun.value).toBeDefined();
+			scope.stop();
+		});
+
+		it('is not checking while a comparison that the builder started runs', async () => {
+			state.summaries = [summary('cmp-1', { status: 'running' })];
+
+			const { isChecking, checkRun, scope } = setup();
+			await flushPromises();
+
+			expect(isChecking.value).toBe(false);
+			expect(checkRun.value).toBeUndefined();
+			scope.stop();
+		});
+
+		it('loads the schedule and lists the comparisons again every 30 seconds', async () => {
+			vi.useFakeTimers();
+			const { scope } = setup();
+			await flushPromises();
+			expect(comparisons.loadSchedule).toHaveBeenCalledWith('project-1', 'agent-1');
+			const calls = comparisons.list.mock.calls.length;
+
+			await vi.advanceTimersByTimeAsync(30_000);
+
+			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
+			scope.stop();
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
+		});
+
+		it('does not load the schedule or poll when the flag is off', async () => {
+			vi.useFakeTimers();
+			flag.on = false;
+			const { scope } = setup();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(comparisons.loadSchedule).not.toHaveBeenCalled();
+			expect(comparisons.list.mock.calls.length).toBe(calls);
+			scope.stop();
+		});
 	});
 
 	it('makes a row for each model that was tried alone on the model of now, with its numbers', async () => {

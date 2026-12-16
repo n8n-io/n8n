@@ -44,27 +44,45 @@ export function numbersOf(
 	};
 }
 
+/** A row of a tried model: the comparison that has its newest result, and the model. */
+export interface TriedComparison {
+	summary: ModelComparisonSummary;
+	modelKey: string;
+}
+
 /**
- * The comparisons that become rows: the newest comparison of each model that was tried alone, on the
- * model that the agent runs now. A comparison with more than one candidate is left out, because a
- * row stands for one model. The newest comes first.
+ * The rows of the tried models: the newest result of each model, on the model that the agent runs now.
+ * The newest comes first.
  */
 export function pickTriedComparisons(
 	summaries: ModelComparisonSummary[],
 	currentModelKey: string | undefined,
-): ModelComparisonSummary[] {
+): TriedComparison[] {
 	if (!currentModelKey) return [];
 	const newestFirst = [...summaries].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	const seen = new Set<string>();
-	const picked: ModelComparisonSummary[] = [];
+	const picked: TriedComparison[] = [];
 	for (const summary of newestFirst) {
-		const [candidate, ...others] = summary.modelKeys;
-		if (summary.baselineModelKey !== currentModelKey || !candidate || others.length > 0) continue;
-		if (seen.has(candidate)) continue;
-		seen.add(candidate);
-		picked.push(summary);
+		if (summary.baselineModelKey !== currentModelKey) continue;
+		for (const modelKey of rowModelKeys(summary)) {
+			if (seen.has(modelKey)) continue;
+			seen.add(modelKey);
+			picked.push({ summary, modelKey });
+		}
 	}
 	return picked;
+}
+
+/**
+ * The models that a comparison gives rows for. A comparison of the builder gives a row when it has one
+ * model. A scheduled check gives a row for each of its models, but only once it is completed: while it
+ * runs or after it failed, the rows keep the results of before.
+ */
+function rowModelKeys(summary: ModelComparisonSummary): string[] {
+	if (summary.trigger === 'schedule') {
+		return summary.status === 'completed' ? summary.modelKeys : [];
+	}
+	return summary.modelKeys.length === 1 ? summary.modelKeys : [];
 }
 
 /** The model key of a model that a provider offers, run with the credential of that provider. */
