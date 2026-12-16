@@ -265,14 +265,26 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentTaskJobRegistrar } = await import('./scheduling/agent-task-job-registrar.js');
 			const registrar = Container.get(AgentTaskJobRegistrar);
 
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const durableScheduler = Container.get(DurableScheduler);
+
+			if (durableScheduler.isActive()) {
+				const { AgentWakeupTimerTaskHandler } = await import(
+					'./scheduling/agent-wakeup-timer-task-handler.js'
+				);
+				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
+				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+			} else {
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+			}
+
 			if (registrar.isEnabled()) {
 				const { AgentTaskTaskHandler } = await import('./scheduling/agent-task-task-handler.js');
-				const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
 				const agentTaskHandler = Container.get(AgentTaskTaskHandler);
-				Container.get(DurableScheduler).registerTaskHandler(
-					agentTaskHandler.taskType,
-					agentTaskHandler,
-				);
+				durableScheduler.registerTaskHandler(agentTaskHandler.taskType, agentTaskHandler);
 			}
 
 			try {

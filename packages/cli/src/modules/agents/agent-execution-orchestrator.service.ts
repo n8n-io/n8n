@@ -305,13 +305,15 @@ export interface ExecuteForTaskNowConfig extends AgentExecutionInput {
 }
 
 export interface ExecuteForWakeConfig extends AgentExecutionInput {
-	backgroundJobSignal: AgentBackgroundJobSignal;
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 	pauseReport?: boolean;
 	abortSignal: AbortSignal;
 	/** Runs after the execution record exists and before the agent starts. */
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. */
 	onRuntimeStarted?: () => void;
+	/** Originating thread for a `new_session` wakeup so chat-integration delivery keeps its reply context. */
+	sourceThreadId?: string;
 	identity:
 		| { type: 'draft'; user: User; principalHash: AgentSandboxPrincipalHash }
 		| {
@@ -1546,10 +1548,11 @@ export class AgentExecutionOrchestratorService {
 		}
 		const access: AgentThreadAccess = setup?.access ?? { accessScope: 'project', ownerId: null };
 		const integrationType = isDraft ? N8N_CHAT_INTEGRATION_TYPE : identity.integrationType;
-		const messageContext = await this.integrationMessageContextService.getLatest(memory.threadId);
+		const contextThreadId = config.sourceThreadId ?? memory.threadId;
+		const messageContext = await this.integrationMessageContextService.getLatest(contextThreadId);
 		const episodicScope =
 			!isDraft && !productionUserId
-				? await this.loadIntegrationEpisodicScope(memory.threadId, memory.resourceId)
+				? await this.loadIntegrationEpisodicScope(contextThreadId, memory.resourceId)
 				: undefined;
 		const delivery = setup
 			? undefined
