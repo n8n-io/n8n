@@ -1,4 +1,5 @@
 import { Agent, Memory, Tool, type FetchFn } from '@n8n/agents';
+import { isRecord } from '@n8n/utils/is-record';
 
 import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { applyAgentThinking } from './apply-agent-thinking';
@@ -9,6 +10,7 @@ import {
 	selfHealingCandidateInputSchema,
 	selfHealingOutputSchema,
 	type SelfHealingCandidateVerifier,
+	type SelfHealingOutput,
 } from '../self-healing';
 import { SELF_HEALING_PROMPT } from '../self-healing/self-healing.prompt';
 import { createToolRegistryFromTools, toolRegistryValues } from '../tool-registry';
@@ -33,6 +35,9 @@ export interface CreateSelfHealingAgentOptions {
 	modelId: ModelConfig;
 	context: InstanceAiContext;
 	verifyCandidate: SelfHealingCandidateVerifier;
+	submitInvestigation: (
+		output: SelfHealingOutput,
+	) => { accepted: true } | { accepted: false; error: string };
 	abortSignal?: AbortSignal;
 	thinkingEnabled?: boolean;
 	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
@@ -50,8 +55,7 @@ const SOURCE_GUIDANCE =
 
 function createSelfHealingTools(
 	context: InstanceAiContext,
-	verifyCandidate: SelfHealingCandidateVerifier,
-	abortSignal?: AbortSignal,
+	{ verifyCandidate, submitInvestigation, abortSignal }: CreateSelfHealingAgentOptions,
 ) {
 	return createToolRegistryFromTools([
 		...createWorkflowTools(context, {
@@ -69,6 +73,15 @@ function createSelfHealingTools(
 		createGetNodeTypesTool(context, { skillHints: false }),
 		createN8nDocsTool(context),
 		createResearchTool(context),
+		new Tool('submit_investigation')
+			.description('Submit the report for review. Call this tool alone as your last action.')
+			.input(selfHealingOutputSchema)
+			.handler(async (output, ctx) => {
+				(abortSignal ?? ctx.abortSignal)?.throwIfAborted();
+				return submitInvestigation(output);
+			})
+			.endsTurnWhen((result) => isRecord(result) && result.accepted === true)
+			.build(),
 		new Tool('verify_candidate')
 			.description('Verify the candidate against the captured workflow baseline.')
 			.input(selfHealingCandidateInputSchema)
@@ -104,7 +117,7 @@ export async function createSelfHealingAgent(
 		? withModalSession(options.modelId, context.threadId)
 		: options.modelId;
 	const domainContext = { ...context, modelId, workspace };
-	const tools = createSelfHealingTools(domainContext, verifyCandidate, abortSignal);
+	const tools = createSelfHealingTools(domainContext, options);
 
 	const tracing = context.tracing;
 	const tracedTools =
@@ -115,7 +128,7 @@ export async function createSelfHealingAgent(
 
 	const systemPrompt = [
 		'Investigate the supplied failed execution. Prepare candidate workflows for review.',
-		'Work without user interaction. Report blockers in the structured output.',
+		'Work without user interaction. Report blockers through submit_investigation.',
 		UNTRUSTED_CONTENT_DOCTRINE,
 		SELF_HEALING_PROMPT,
 		// Empty without the `engine-v2` module, so the prompt stays the same there.
@@ -133,7 +146,6 @@ export async function createSelfHealingAgent(
 			providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
 		})
 		.tool(toolRegistryValues(tracedTools))
-		.structuredOutput(selfHealingOutputSchema)
 		.checkpoint('memory')
 		.memory(new Memory().storage('memory'));
 

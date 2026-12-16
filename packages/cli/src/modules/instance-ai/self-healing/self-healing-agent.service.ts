@@ -1,4 +1,4 @@
-import { createScopedWorkspace } from '@n8n/agents';
+import { createScopedWorkspace, type ExecutionOptions } from '@n8n/agents';
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
 import {
 	applyBranchReadOnlyOverrides,
@@ -23,7 +23,6 @@ import {
 	getSelfHealingResourceId,
 	orchestratorAgentId,
 	SELF_HEALING_PROFILE_VERSION,
-	selfHealingOutputSchema,
 	streamAgentRun,
 	MAX_STEPS,
 	type BuilderUsageItem,
@@ -72,7 +71,7 @@ export type SelfHealingRunInput = {
 
 type Targets = Map<string, WorkflowSuggestionBaseline>;
 type Admission = { baseline: WorkflowSuggestionBaseline } | { refusal: string };
-type CandidateFiles = Map<string, { baseline: WorkflowSuggestionBaseline; filePath: string }>;
+type CandidateFile = { baseline: WorkflowSuggestionBaseline; filePath: string };
 
 export type SelfHealingRunResult = {
 	threadId: string;
@@ -224,7 +223,6 @@ export class SelfHealingAgentService {
 			signal.throwIfAborted();
 
 			const targets: Targets = new Map([[baseline.workflowId, baseline]]);
-			const candidateFiles: CandidateFiles = new Map();
 			const environment = await this.prepareEnvironment(
 				{ ...input, user },
 				targets,
@@ -275,29 +273,27 @@ export class SelfHealingAgentService {
 			context.workspace = createScopedWorkspace(entry.workspace, root);
 
 			signal.throwIfAborted();
-			stream = await this.runAgent({
+			const run = await this.runAgent({
 				input: { ...input, user },
 				options,
 				context,
 				modelId,
 				metadata,
 				admit,
-				candidateFiles,
 				onStreamStart: () => {
 					providerStream = true;
 				},
 			});
+			stream = run.stream;
 			result.status = stream.status;
 			result.finishReason = stream.finishReason;
 			result.error = stream.error;
 			result.usage.turns = stream.stepCount ?? null;
-			const output = selfHealingOutputSchema.safeParse(stream.structuredOutput);
-			if (output.success) result.output = output.data;
-			else result.validationError = output.error.message;
-			const ids = new Set(output.success ? output.data.candidateWorkflowIds : []);
-			const resolved = [...ids].map((id) => candidateFiles.get(id));
-			if (resolved.length > 0 && resolved.every((candidate) => candidate !== undefined)) {
-				result.candidates = resolved.map(({ baseline: target, filePath }) => ({
+			if (run.output) result.output = run.output;
+			else if (stream.status === 'completed')
+				result.validationError = 'No report from submit_investigation.';
+			if (run.files.length > 0) {
+				result.candidates = run.files.map(({ baseline: target, filePath }) => ({
 					baseline: target,
 					compile: async () =>
 						await this.candidates.compile(
@@ -626,7 +622,6 @@ export class SelfHealingAgentService {
 		modelId,
 		metadata,
 		admit,
-		candidateFiles,
 		onStreamStart,
 	}: {
 		input: SelfHealingRunInput;
@@ -635,14 +630,16 @@ export class SelfHealingAgentService {
 		modelId: ModelConfig;
 		metadata: SelfHealingThreadMetadata;
 		admit: (workflowId: string) => Promise<Admission>;
-		candidateFiles: CandidateFiles;
 		onStreamStart: () => void;
-	}): Promise<StreamRunResult> {
+	}) {
 		const { user, baseline, executionId } = input;
 		const { runId, threadId, signal } = options;
 		const { tracing } = context;
 		const resourceId = getSelfHealingResourceId(user.id);
 
+		const candidateFiles = new Map<string, CandidateFile>();
+		let output: SelfHealingOutput | undefined;
+		let files: CandidateFile[] = [];
 		const agent = await createSelfHealingAgent({
 			modelId,
 			context,
@@ -651,6 +648,23 @@ export class SelfHealingAgentService {
 			modelFetch: this.models.getLabeledModelFetch({ runId, threadId }),
 			requestLabels: this.config.instanceAi.modelRequestLabels,
 			abortSignal: signal,
+			submitInvestigation: (report) => {
+				if (output) return { accepted: false, error: 'Already submitted.' };
+				const candidates: CandidateFile[] = [];
+				for (const id of new Set(report.candidateWorkflowIds)) {
+					const file = candidateFiles.get(id);
+					if (!file)
+						return {
+							accepted: false,
+							error:
+								'Call verify_candidate successfully for each changed workflow before submission.',
+						};
+					candidates.push(file);
+				}
+				output = report;
+				files = candidates;
+				return { accepted: true };
+			},
 			verifyCandidate: async (args) => {
 				signal.throwIfAborted();
 				const admission = await admit(args.workflowId);
@@ -689,6 +703,27 @@ export class SelfHealingAgentService {
 				: 'You can change only the triggering workflow.');
 
 		signal.throwIfAborted();
+		let reminded = false;
+		const onInputBoundary: ExecutionOptions['onInputBoundary'] = async ({
+			completing,
+			canContinue,
+		}) => {
+			if (!completing || !canContinue || output || reminded) return [];
+			reminded = true;
+			return [
+				{
+					id: nanoid(),
+					createdAt: new Date(),
+					role: 'user',
+					content: [
+						{
+							type: 'text',
+							text: 'Call submit_investigation now with your findings. A chat reply does not deliver the report.',
+						},
+					],
+				},
+			];
+		};
 		const consume = async () => {
 			onStreamStart();
 			return await streamAgentRun(
@@ -696,6 +731,7 @@ export class SelfHealingAgentService {
 				message,
 				{
 					maxIterations: MAX_STEPS.ORCHESTRATOR,
+					onInputBoundary,
 					abortSignal: signal,
 					recoverUsageOnAbort: true,
 					...modelStreamStallOptions(this.config.ai),
@@ -714,7 +750,10 @@ export class SelfHealingAgentService {
 			);
 		};
 
-		return tracing ? await tracing.withActiveSpan(tracing.actorRun, consume) : await consume();
+		const stream = tracing
+			? await tracing.withActiveSpan(tracing.actorRun, consume)
+			: await consume();
+		return { stream, output, files };
 	}
 
 	private async finish(

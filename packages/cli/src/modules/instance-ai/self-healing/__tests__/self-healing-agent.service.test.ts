@@ -1,4 +1,4 @@
-import type { Workspace } from '@n8n/agents';
+import type { ExecutionOptions, Workspace } from '@n8n/agents';
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
 import { DEFAULT_INSTANCE_AI_PERMISSIONS, type WorkflowSuggestionBaseline } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -15,6 +15,7 @@ import {
 	type InstanceAiContext,
 	type InstanceAiTraceContext,
 	type StreamRunResult,
+	type SelfHealingOutput,
 } from '@n8n/instance-ai';
 import { mock } from 'vitest-mock-extended';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -98,11 +99,11 @@ const input: SelfHealingRunInput = {
 };
 const triggeringFile = 'src/workflows/captured-workflow.workflow.ts';
 const subWorkflowFile = 'src/workflows/captured-sub-workflow.workflow.ts';
-const validOutput = {
-	outcome: 'fix_ready',
-	summary: 'Updated the node.',
-	report: 'The check passed.',
-	candidateWorkflowIds: [baseline.workflowId],
+const validOutput: SelfHealingOutput = {
+	outcome: 'needs_you',
+	summary: 'Check the credentials.',
+	report: 'The connection needs setup.',
+	candidateWorkflowIds: [],
 };
 
 describe('SelfHealingAgentService', () => {
@@ -167,6 +168,7 @@ describe('SelfHealingAgentService', () => {
 	let controller: AbortController;
 	let options: SelfHealingRunOptions;
 	let stream: StreamRunResult;
+	let submission: SelfHealingOutput | undefined;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -220,7 +222,7 @@ describe('SelfHealingAgentService', () => {
 		stream = {
 			status: 'completed',
 			agentRunId: 'sdk-run',
-			structuredOutput: validOutput,
+
 			finishReason: 'stop',
 			workSummary: {
 				toolCalls: [],
@@ -245,7 +247,12 @@ describe('SelfHealingAgentService', () => {
 				],
 			},
 		};
-		vi.mocked(streamAgentRun).mockImplementation(async () => stream);
+		submission = validOutput;
+		vi.mocked(streamAgentRun).mockImplementation(async () => {
+			if (submission)
+				vi.mocked(createSelfHealingAgent).mock.calls[0][0].submitInvestigation(submission);
+			return stream;
+		});
 	});
 
 	it.each(['require_approval', 'blocked', 'always_allow'] as const)(
@@ -431,6 +438,11 @@ describe('SelfHealingAgentService', () => {
 	});
 
 	it('waits for result storage with final usage and the original candidate context', async () => {
+		submission = {
+			...validOutput,
+			outcome: 'fix_ready',
+			candidateWorkflowIds: [baseline.workflowId],
+		};
 		const entered = createDeferredPromise();
 		const persisted = createDeferredPromise();
 		const currentUser = mock<User>({ id: user.id });
@@ -562,20 +574,48 @@ describe('SelfHealingAgentService', () => {
 		expect(finished.finishReason).toBeUndefined();
 	});
 
-	it.each([undefined, { outcome: 'fix_ready', summary: 'Missing report' }])(
-		'reports invalid output and still claims measured work',
-		async (output) => {
-			stream.structuredOutput = output;
-			const result = await service.execute(input, options);
-			expect(result.output).toBeUndefined();
-			expect(result.candidates).toBeUndefined();
-			expect(result.validationError).toBeTruthy();
-			expect(result.status).toBe('completed');
-			expect(credits.claimRunUsage).toHaveBeenCalledTimes(1);
-		},
-	);
+	it('reminds the agent once when it finishes without a report', async () => {
+		submission = undefined;
+		await service.execute(input, options);
+		const { onInputBoundary } = vi.mocked(streamAgentRun).mock.calls[0][2] as ExecutionOptions;
+		const boundary = { messages: [], lastCreatedAt: 0, completing: true, canContinue: true };
+		expect(await onInputBoundary?.({ ...boundary, completing: false })).toEqual([]);
+		expect(await onInputBoundary?.({ ...boundary, canContinue: false })).toEqual([]);
+		expect(await onInputBoundary?.(boundary)).toMatchObject([
+			{ content: [{ text: expect.stringContaining('submit_investigation') }] },
+		]);
+		expect(await onInputBoundary?.(boundary)).toEqual([]);
+	});
 
-	it.each(['could_not_fix', 'needs_you'])(
+	it('keeps the first accepted report and does not ask for another', async () => {
+		vi.mocked(streamAgentRun).mockImplementationOnce(async (_, __, streamOptions) => {
+			const { submitInvestigation } = vi.mocked(createSelfHealingAgent).mock.calls[0][0];
+			submitInvestigation(validOutput);
+			submitInvestigation({ ...validOutput, summary: 'Duplicate' });
+			const { onInputBoundary } = streamOptions as ExecutionOptions;
+			expect(
+				await onInputBoundary?.({
+					messages: [],
+					lastCreatedAt: 0,
+					completing: true,
+					canContinue: true,
+				}),
+			).toEqual([]);
+			return stream;
+		});
+		expect((await service.execute(input, options)).output).toEqual(validOutput);
+	});
+
+	it('claims measured work but ignores final text without a submission', async () => {
+		submission = undefined;
+		stream.structuredOutput = validOutput;
+		const result = await service.execute(input, options);
+		expect(result.output).toBeUndefined();
+		expect(result.validationError).toContain('submit_investigation');
+		expect(result.usage).toMatchObject({ credits: 0.25 });
+	});
+
+	it.each(['could_not_fix', 'needs_you'] as const)(
 		'omits the candidate when %s has no candidate file',
 		async (outcome) => {
 			const output = {
@@ -584,7 +624,7 @@ describe('SelfHealingAgentService', () => {
 				report: 'No candidate is ready.',
 				candidateWorkflowIds: [],
 			};
-			stream.structuredOutput = output;
+			submission = output;
 			const result = await service.execute(input, options);
 
 			expect(result.output).toEqual(output);
@@ -593,7 +633,7 @@ describe('SelfHealingAgentService', () => {
 	);
 
 	it('returns the explicit partial candidate from needs_you output', async () => {
-		stream.structuredOutput = { ...validOutput, outcome: 'needs_you' };
+		submission = { ...validOutput, candidateWorkflowIds: [baseline.workflowId] };
 		verifyFirst(baseline.workflowId);
 		const result = await service.execute(input, options);
 
@@ -753,7 +793,7 @@ describe('SelfHealingAgentService', () => {
 
 	it('reports unexpected suspension without creating a confirmation', async () => {
 		stream.status = 'suspended';
-		stream.structuredOutput = undefined;
+		submission = undefined;
 		const result = await service.execute(input, options);
 		expect(result).toMatchObject({ status: 'suspended', reason: 'unexpected_suspension' });
 		expect(result.candidates).toBeUndefined();
@@ -1108,7 +1148,7 @@ describe('SelfHealingAgentService', () => {
 	});
 
 	it('returns a candidate for each verified workflow', async () => {
-		stream.structuredOutput = {
+		submission = {
 			...validOutput,
 			candidateWorkflowIds: [subWorkflow.workflowId, baseline.workflowId, subWorkflow.workflowId],
 		};
@@ -1129,16 +1169,17 @@ describe('SelfHealingAgentService', () => {
 		[[baseline.workflowId, 'other-workflow']],
 		[[subWorkflow.workflowId]],
 	])('returns no candidates when the output names %j', async (candidateWorkflowIds) => {
-		stream.structuredOutput = { ...validOutput, candidateWorkflowIds };
+		submission = { ...validOutput, candidateWorkflowIds };
 		verifyFirst(baseline.workflowId);
 
 		const result = await service.execute(subWorkflowInput, options);
 
-		expect(result.output).toMatchObject({ candidateWorkflowIds });
+		expect(result.output).toBeUndefined();
 		expect(result.candidates).toBeUndefined();
 	});
 
 	it('does not return a candidate whose verification failed', async () => {
+		submission = { ...validOutput, candidateWorkflowIds: [baseline.workflowId] };
 		candidates.verify.mockResolvedValue({
 			filePath: triggeringFile,
 			validation: { success: false, reason: 'candidate_invalid', errors: ['Invalid'] },
