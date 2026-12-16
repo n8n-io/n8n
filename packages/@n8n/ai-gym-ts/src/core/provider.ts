@@ -119,6 +119,9 @@ export function providerOfService(
 	};
 }
 
+/** The header names that n8n signs. Others fall back to `authorization`. */
+const HEADER_NAME = /^[a-z0-9-]+$/i;
+
 const isFilledText = (value: unknown): value is string =>
 	typeof value === 'string' && value.trim() !== '';
 
@@ -144,8 +147,11 @@ export function authProblem(auth: unknown): string | undefined {
 	if (type !== undefined && type !== 'header') {
 		return `declares the unknown sign-in type ${JSON.stringify(type)}`;
 	}
-	if (!isFilledText(Reflect.get(auth, 'header')))
-		return 'declares header auth without a header name';
+	const header: unknown = Reflect.get(auth, 'header');
+	if (!isFilledText(header)) return 'declares header auth without a header name';
+	// n8n signs only a header with this name (see `signedRequest` in the cli).
+	if (!HEADER_NAME.test(header))
+		return `declares the header name "${header}", which n8n cannot send`;
 	if (typeof Reflect.get(auth, 'prefix') !== 'string') {
 		return 'declares header auth without a prefix (use "" for no prefix)';
 	}

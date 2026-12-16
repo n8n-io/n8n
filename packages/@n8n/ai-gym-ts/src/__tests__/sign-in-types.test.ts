@@ -120,6 +120,10 @@ describe('sign-in types', () => {
 			[undefined, 'declares no sign-in type'],
 			[{ prefix: 'Bearer ' }, 'declares header auth without a header name'],
 			[{ header: 'authorization' }, 'declares header auth without a prefix'],
+			[
+				{ header: 'X_Api_Key', prefix: '' },
+				'declares the header name "X_Api_Key", which n8n cannot send',
+			],
 			[{ type: 'basic', username: '' }, 'declares basic auth without a user name'],
 			[{ type: 'basic', username: 'a:b' }, 'declares a basic user name that contains ":"'],
 			[{ type: 'query' }, 'declares query auth without a parameter name'],
