@@ -357,6 +357,7 @@ const headlineKey = computed(() => {
 					<span :class="$style.hint">{{
 						i18n.baseText('nodeSettings.versionChange.behavior')
 					}}</span>
+					{{ ' ' }}
 					<N8nLink
 						v-if="docsLinkUrl"
 						:to="docsLinkUrl"
