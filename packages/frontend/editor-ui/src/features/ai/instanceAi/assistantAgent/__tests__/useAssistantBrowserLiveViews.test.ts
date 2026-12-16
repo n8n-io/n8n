@@ -214,12 +214,33 @@ describe('useAssistantBrowserLiveViews', () => {
 		);
 		sendWindowChanged('child-1');
 		await settle();
+		// The request that the change of control drops was for a new window, so it is asked again.
+		const POPUP = { ...LIVE, windowId: 'page-2', liveViewUrl: 'https://live.example.com/popup' };
+		getSystemAgentBackgroundJobLiveView.mockResolvedValueOnce({ ...POPUP, userInControl: true });
 
 		setUserInControl('job-1', true);
-		answerOld(LIVE);
+		answerOld(POPUP);
 		await settle();
 
-		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(3);
+		expect(views.get('job-1')).toEqual({
+			...LIVE_VIEW,
+			liveViewUrl: 'https://live.example.com/popup',
+			userHasTakenOver: true,
+		});
+	});
+
+	it('asks for no new view on a change of control when no request runs', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValueOnce(LIVE);
+		const { views, setUserInControl } = setup([
+			{ id: 'job-1', status: 'running', childThreadId: 'child-1' },
+		]);
+		await settle();
+
+		setUserInControl('job-1', true);
+		await settle();
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(1);
 		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: true });
 	});
 

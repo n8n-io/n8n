@@ -162,7 +162,10 @@ watch(
 watch(
 	() => (liveView.value?.status === 'live' ? liveView.value.userHasTakenOver === true : undefined),
 	(hasTakenOver) => {
-		if (hasTakenOver !== undefined) hasControl.value = hasTakenOver && control !== undefined;
+		if (hasTakenOver === undefined) return;
+		// The server does not say "taken over" for a request that comes with control.
+		if (props.userAction?.userHasControl) return;
+		hasControl.value = hasTakenOver && control !== undefined;
 	},
 	{ immediate: true },
 );

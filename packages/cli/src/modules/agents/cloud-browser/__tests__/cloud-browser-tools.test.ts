@@ -644,6 +644,21 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
+		it('does not wait again when another call of the step waits for the user', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+			sessions.isAgentWaitingForUser.mockReturnValueOnce(true);
+			sessions.requestUserTakeover.mockReturnValue(true);
+
+			expect(await callTool('browser_request_user_action', { reason })).toEqual(
+				failedWith(
+					'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.',
+				),
+			);
+			expect(sessions.isAgentWaitingForUser).toHaveBeenCalledWith('thread-1');
+			expect(sessions.requestUserTakeover).not.toHaveBeenCalled();
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			[
 				'has no session',

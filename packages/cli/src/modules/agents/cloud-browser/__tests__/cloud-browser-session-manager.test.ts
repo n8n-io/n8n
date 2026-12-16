@@ -419,6 +419,23 @@ describe('CloudBrowserSessionManager', () => {
 			},
 		);
 
+		it('keeps the session for 30 minutes from when a call of the agent starts to wait for the user', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+			// The job waits for the user from now, for 30 minutes.
+			manager.markAgentWaitingForUser('thread-1');
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+		});
+
 		it('goes back to the idle time of 15 minutes when the user gives control back', async () => {
 			const { toolkit, connection } = fakeToolkit();
 			createBrowserTools.mockReturnValue(toolkit);

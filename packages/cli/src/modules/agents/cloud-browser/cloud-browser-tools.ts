@@ -482,6 +482,10 @@ export async function createCloudBrowserTools({
 					};
 				}
 
+				// Another call of the step waits for the user already, and the user gives control back once.
+				if (sessions.isAgentWaitingForUser(threadId)) {
+					throw new OperationalError(USER_IN_CONTROL_MESSAGE);
+				}
 				// The user took control before the agent asked, so the agent only waits for them.
 				const userTookControl = sessions.isUserInControl(threadId);
 				if (!sessions.requestUserTakeover(threadId)) {

@@ -206,9 +206,11 @@ export class CloudBrowserSessionManager {
 	 * when another call waits already, so a step that makes many calls waits only once.
 	 */
 	markAgentWaitingForUser(threadId: string): boolean {
-		const control = this.sessions.get(threadId)?.sessionControl;
-		if (control?.controlledBy !== 'user' || control.agentWaitingForUser) return false;
+		const connected = this.sessions.get(threadId);
+		const control = connected?.sessionControl;
+		if (!connected || control?.controlledBy !== 'user' || control.agentWaitingForUser) return false;
 		control.agentWaitingForUser = true;
+		this.scheduleIdleRelease(connected);
 		return true;
 	}
 

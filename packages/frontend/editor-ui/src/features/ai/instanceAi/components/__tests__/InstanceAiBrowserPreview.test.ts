@@ -261,6 +261,20 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
 		});
 
+		// The server says "taken over" only after a click on "Take over", not for a request.
+		it('keeps the control that came with the request when the live view loads', async () => {
+			const { getByTestId, liveViews } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			liveViews.set('task-1', live);
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-browser-preview-done')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-frame')).not.toHaveClass('viewOnly');
+		});
+
 		it('offers no take over where the view gives no control of the browser', () => {
 			const { getByTestId, queryByTestId } = render(live, {}, { withControl: false });
 
