@@ -37,7 +37,11 @@ import {
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { executeErrorWorkflow } from './execute-error-workflow';
-import { assignDatabaseFilesToExecution, restoreBinaryDataId } from './restore-binary-data-id';
+import {
+	assignDatabaseFilesToExecution,
+	moveTriggerFilesToExecution,
+	restoreBinaryDataId,
+} from './restore-binary-data-id';
 import { saveExecutionProgress } from './save-execution-progress';
 import {
 	determineFinalExecutionStatus,
@@ -665,6 +669,33 @@ async function duplicateBinaryDataToParent(
 }
 
 /**
+ * Moves the files that a webhook or trigger stored before the execution existed,
+ * at the start of the run, so that a sub-workflow gets their final ids.
+ */
+function hookFunctionsMoveTriggerFiles(hooks: ExecutionLifecycleHooks) {
+	hooks.addHandler('workflowExecuteStart', async function (_workflow, data) {
+		if (!(await moveTriggerFilesToExecution(data, this.executionId, this.mode))) return;
+
+		// A crash and retry reads the stack from the stored execution, so it must hold the new ids.
+		try {
+			await Container.get(ExecutionPersistence).updateExistingExecution(
+				this.executionId,
+				{ data },
+				// With the memory guard on, a stop leaves the row `error` and removes its run
+				// data. `requireNotCanceled` does not catch that status, so require `running`.
+				{ requireNotFinished: true, requireStatus: 'running' },
+			);
+		} catch (error) {
+			Container.get(Logger).error('Failed to save the execution after moving its trigger files', {
+				executionId: this.executionId,
+				workflowId: this.workflowData.id,
+				error: ensureError(error),
+			});
+		}
+	});
+}
+
+/**
  * Returns hook functions to save workflow execution and call error workflow
  */
 function hookFunctionsSave(
@@ -1089,6 +1120,7 @@ export function getLifecycleHooksForScalingWorker(
 	};
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
+	hookFunctionsMoveTriggerFiles(hooks);
 	hookFunctionsSaveWorker(hooks, optionalParameters);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
@@ -1269,6 +1301,7 @@ export function getLifecycleHooksForRegularMain(
 	);
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
+	hookFunctionsMoveTriggerFiles(hooks);
 	hookFunctionsSave(hooks, optionalParameters);
 	hookFunctionsPush(hooks, optionalParameters, source);
 	hookFunctionsSaveProgress(hooks, optionalParameters);

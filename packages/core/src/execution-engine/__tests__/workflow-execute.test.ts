@@ -609,6 +609,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -616,6 +617,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteResume instead of workflowExecuteBefore
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteResume',
 				'workflowExecuteAfter',
 			]);
@@ -642,6 +644,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -649,6 +652,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteBefore, not workflowExecuteResume
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteBefore',
 				'workflowExecuteAfter',
 			]);

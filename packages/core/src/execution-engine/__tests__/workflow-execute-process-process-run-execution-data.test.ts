@@ -154,13 +154,14 @@ describe('processRunExecutionData', () => {
 		await workflowExecute.processRunExecutionData(workflow);
 
 		// ASSERT
-		expect(runHook).toHaveBeenCalledTimes(6);
-		expect(runHook).toHaveBeenNthCalledWith(1, 'workflowExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(2, 'nodeExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(3, 'nodeExecuteAfter', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(4, 'nodeExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(5, 'nodeExecuteAfter', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(6, 'workflowExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenCalledTimes(7);
+		expect(runHook).toHaveBeenNthCalledWith(1, 'workflowExecuteStart', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(2, 'workflowExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(3, 'nodeExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(4, 'nodeExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(5, 'nodeExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(6, 'nodeExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(7, 'workflowExecuteAfter', expect.any(Array));
 	});
 
 	describe('a handler that throws at workflowExecuteBefore', () => {
@@ -202,7 +203,11 @@ describe('processRunExecutionData', () => {
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
-			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hooks).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		const blockedStartData = () =>
@@ -265,7 +270,7 @@ describe('processRunExecutionData', () => {
 				restartExecutionId: 'resumed-execution',
 			});
 
-			expect(hooks[0]).toBe('workflowExecuteResume');
+			expect(hooks.slice(0, 2)).toEqual(['workflowExecuteStart', 'workflowExecuteResume']);
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBeUndefined();
 		});
@@ -312,7 +317,11 @@ describe('processRunExecutionData', () => {
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
-			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hooks).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		test('is reported ahead of the workflow issues', async () => {
@@ -395,6 +404,7 @@ describe('processRunExecutionData', () => {
 				node: typeof hook[1][0] === 'string' ? hook[1][0] : undefined,
 			})),
 		).toEqual([
+			{ name: 'workflowExecuteStart' },
 			{ name: 'workflowExecuteBefore' },
 			{ name: 'nodeExecuteBefore', node: 'trigger' },
 			{ name: 'nodeExecuteAfter', node: 'trigger' },
@@ -625,7 +635,11 @@ describe('processRunExecutionData', () => {
 				/^The 'node' node has issues:\n- Parameter "Required Text" is required\.$/,
 			);
 			expect(result.data.resultData.failedBeforeStart).toBe('invalidWorkflow');
-			expect(hookNames()).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hookNames()).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		test('does not complain about nodes with issue past the destination node', async () => {
