@@ -1507,5 +1507,28 @@ describe('restricted node helpers', () => {
 				'blocked-1',
 			]);
 		});
+
+		it('keeps restricted top-level nodes above the sections that follow them', () => {
+			const section = mockSectionCreateElement({ key: 'section', children: [node('c')] });
+			const items = [node('blocked-1'), node('a'), section];
+
+			expect(sinkRestrictedNodesLast(items, isRestricted).map((i) => i.key)).toEqual([
+				'a',
+				'blocked-1',
+				'section',
+			]);
+		});
+
+		it('keeps restricted top-level nodes between a leading and a trailing section', () => {
+			const first = mockSectionCreateElement({ key: 'first', children: [node('a')] });
+			const last = mockSectionCreateElement({ key: 'last', children: [node('b')] });
+			const items = [first, node('blocked-1'), last];
+
+			expect(sinkRestrictedNodesLast(items, isRestricted).map((i) => i.key)).toEqual([
+				'first',
+				'blocked-1',
+				'last',
+			]);
+		});
 	});
 });
