@@ -2,6 +2,10 @@ import { getPreviewWorkflow } from '@/experiments/instanceAiWorkflowPreviewSugge
 import { GATEWAY_CREDITS_STARTER_PROMPTS } from './starterPrompts';
 
 describe('Gateway credits starter prompts', () => {
+	it('returns no preview for an unknown prompt', () => {
+		expect(getPreviewWorkflow('unknown-prompt')).toBeUndefined();
+	});
+
 	it.each(GATEWAY_CREDITS_STARTER_PROMPTS)(
 		'connects each step of $id in order',
 		({ workflowFile }) => {

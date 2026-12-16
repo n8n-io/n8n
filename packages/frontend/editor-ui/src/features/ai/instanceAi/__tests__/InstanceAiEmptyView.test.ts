@@ -6,6 +6,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry'; // Experiment cleanup (124_workflow_previews_above_assistant)
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
+import userEvent from '@testing-library/user-event';
 import { fireEvent } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -54,8 +55,6 @@ const {
 	promptSuggestionsV2,
 	promptSuggestionsV2Component,
 	personalizedPromptSuggestionsComponent,
-	workflowPreviewSuggestions,
-	workflowPreviewSuggestionsComponent,
 	cloudPlanStoreMock,
 	appSettingsStoreMock,
 	agentsN8nChatVariant,
@@ -127,14 +126,6 @@ const {
 		promptKey: 'instanceAi.emptyState.suggestions.buildAgent.prompt',
 	})),
 	promptSuggestionsV2Component: { name: 'InstanceAiPromptSuggestionsV2Stub' },
-	workflowPreviewSuggestions: Array.from({ length: 4 }, (_, index) => ({
-		type: 'prompt',
-		id: `wp-suggestion-${index + 1}`,
-		icon: 'workflow',
-		labelKey: 'instanceAi.emptyState.suggestions.buildWorkflow.label',
-		promptKey: 'instanceAi.emptyState.suggestions.buildWorkflow.prompt',
-	})),
-	workflowPreviewSuggestionsComponent: { name: 'WorkflowPreviewSuggestionsStub' },
 	personalizedPromptSuggestionsComponent: { name: 'InstanceAiPersonalizedPromptSuggestionsStub' },
 	replaceMock: vi.fn(),
 	pushMock: vi.fn(),
@@ -240,14 +231,6 @@ vi.mock('@/experiments/instanceAiInspirationFromTaxonomy', async (importOriginal
 	}),
 }));
 // EOF Experiment cleanup
-
-vi.mock('@/experiments/instanceAiWorkflowPreviewSuggestions', () => ({
-	INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS: workflowPreviewSuggestions,
-	INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION: 'v3-workflow-preview',
-	WorkflowPreviewSuggestions: workflowPreviewSuggestionsComponent,
-	WorkflowPreviewCanvas: { name: 'WorkflowPreviewCanvasStub', template: '<div />' },
-	getPreviewWorkflow: () => null,
-}));
 
 vi.mock('@/app/composables/usePageRedirectionHelper', () => ({
 	usePageRedirectionHelper: () => ({ goToUpgrade: vi.fn() }),
@@ -1342,22 +1325,90 @@ describe('InstanceAiEmptyView', () => {
 	});
 
 	// Experiment cleanup (171_gateway_credits_adoption_nudges)
-	it.each([
-		['control', 'v3-workflow-preview'],
-		['variant', 'v1-gateway-credits-starter-prompts'],
-	])('shows the expected prompts and tracks exposure for %s', (variant, catalog) => {
-		vi.mocked(usePostHog().getVariant).mockReturnValue(variant);
+	describe.each([false, true])('Gateway credits prompts with agents enabled: %s', (enabled) => {
+		it.each([
+			{ flag: false, label: 'Score my leads' },
+			{ flag: 'control', label: 'Score my leads' },
+			{ flag: 'variant', label: 'Research sales leads' },
+		])('shows the expected suggestions for flag $flag', async ({ flag, label }) => {
+			vi.mocked(usePostHog().getVariant).mockReturnValue(flag);
+			appSettingsStoreMock.isAgentsEnabled = enabled;
+			mockedStore(useAgentListStore).totalCount = 0;
+			const { findByRole } = renderView({
+				global: { stubs: { InstanceAiInput: false } },
+			});
+			const button = await findByRole('button', { name: label });
+			const event = TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED;
+			expect(button).toBeVisible();
+			if (!flag) {
+				expect(telemetryTrack).not.toHaveBeenCalledWith(event, expect.anything());
+				return;
+			}
+			const payload = { variant: flag, '$feature/171_gateway_credits_adoption_nudges': flag };
+			expect(telemetryTrack).toHaveBeenCalledWith(event, {
+				...payload,
+				placement: 'assistant_starter_prompts',
+			});
+			await userEvent.click(button);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				'Instance AI prompt suggestion selected',
+				expect.objectContaining(payload),
+			);
+		});
+	});
+
+	it('waits for the agent count before showing suggestions or recording exposure', async () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		appSettingsStoreMock.isAgentsEnabled = true;
+		const agents = mockedStore(useAgentListStore);
+		const pending = createDeferredPromise<void>();
+		agents.fetchTotalCount.mockReturnValueOnce(pending.promise);
 		const { getByTestId } = renderView();
-		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
-		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(catalog);
-		const payload = { variant, '$feature/171_gateway_credits_adoption_nudges': variant };
-		expect(getByTestId('instance-ai-input-suggestion-telemetry-payload')).toHaveTextContent(
-			JSON.stringify(payload),
-		);
-		expect(telemetryTrack).toHaveBeenCalledWith(
+		const suggestions = getByTestId('instance-ai-input-suggestions');
+		expect(suggestions).toHaveTextContent('0');
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
-			{ ...payload, placement: 'assistant_starter_prompts' },
+			expect.anything(),
 		);
+
+		agents.totalCount = 0;
+		pending.resolve();
+		await flushPromises();
+		expect(suggestions).toHaveTextContent('4');
+	});
+
+	it('counts exposure once when the prompts reappear', async () => {
+		const flag = ref<string | boolean>('variant');
+		vi.mocked(usePostHog().getVariant).mockImplementation(() => flag.value);
+		const { getByTestId } = renderView();
+		const catalog = getByTestId('instance-ai-input-suggestion-catalog-version');
+		flag.value = false;
+		await nextTick();
+		expect(catalog).toHaveTextContent('v3-workflow-preview');
+		flag.value = 'variant';
+		await nextTick();
+		expect(catalog).toHaveTextContent('v1-gateway-credits-starter-prompts');
+		expect(telemetryTrack).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.objectContaining({ variant: 'variant' }),
+		);
+	});
+
+	it('restarts the preview when focus moves to another suggestion with a shared step', async () => {
+		vi.mocked(usePostHog().getVariant).mockReturnValue('variant');
+		const { getByRole, findByText, getByText } = renderView({
+			global: { stubs: { InstanceAiInput: false } },
+		});
+		await userEvent.hover(getByRole('button', { name: 'Research sales leads' }));
+		const firstSearch = await findByText('Brave Search');
+		const social = getByRole('button', { name: 'Draft social posts' });
+		social.focus();
+		const image = await findByText('Image with Gemini');
+		expect(firstSearch).not.toBeInTheDocument();
+		expect(getByText('Brave Search')).toBeVisible();
+		social.blur();
+		await nextTick();
+		expect(image).not.toBeInTheDocument();
 	});
 
 	it.each([1, undefined])('keeps the defaults when the agent count is %s', async (count) => {

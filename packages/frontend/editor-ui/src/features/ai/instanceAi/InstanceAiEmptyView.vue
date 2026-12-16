@@ -386,7 +386,7 @@ const shouldTrackInspirationFromTaxonomyExposure = computed(() => {
 	return true;
 });
 // EOF Experiment cleanup
-const activeWorkflowPreviewFile = ref<string | null>(null);
+const activeWorkflowPreviewFile = ref<string>();
 const activeWorkflowPreview = computed(() => {
 	if (!activeWorkflowPreviewFile.value) return null;
 	return getPreviewWorkflow(activeWorkflowPreviewFile.value) ?? null;
@@ -911,7 +911,7 @@ const workflowPreviewWrapperStyle = computed(() => ({
 
 useChatInputAutoFocus(chatInputRef, { disabled: isStartingThread });
 function handleWorkflowPreview(workflowFile: string | null) {
-	activeWorkflowPreviewFile.value = workflowFile;
+	activeWorkflowPreviewFile.value = workflowFile ?? undefined;
 }
 
 onMounted(() => {
@@ -1358,7 +1358,7 @@ async function handleWorkflowPreviewExampleUse(
 						:style="workflowPreviewWrapperStyle"
 					>
 						<WorkflowPreviewCanvas
-							:key="activeWorkflowPreviewFile ?? undefined"
+							:key="activeWorkflowPreviewFile"
 							:workflow="activeWorkflowPreview"
 							:class="$style.workflowPreview"
 						/>
