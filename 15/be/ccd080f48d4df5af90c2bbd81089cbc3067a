@@ -1,0 +1,21 @@
+packages/nodes-base/nodes/MongoDb/test/MongoDB.test.ts
+  s_e1668aebe0e5d1::t_f5f124fdb80d72 2-13
+  s_e1668aebe0e5d1::t_adc421206d3254 85-120,124,126-127,130-133,138,141-147,149,152-158,160-161,163,165-179,182-186,190-193,195-203,205-223,225-248,250-255,258-259,264-268,271,275-278,280-282,284-287,289-293,295,297-300,302-309,311,313-321,323-324,326-343
+  s_e1668aebe0e5d1::t_e40f60a99b9fae 27-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15beccd080f48d4df5af90c2bbd81089cbc3067a",
+  "prompts": {},
+  "sessions": {
+    "s_e1668aebe0e5d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1dda7b0e-0e30-4f5f-a887-59d1f73bd6d9",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Dimitri Lavrenük <dimitri.lavrenuek@n8n.io>"
+    }
+  }
+}

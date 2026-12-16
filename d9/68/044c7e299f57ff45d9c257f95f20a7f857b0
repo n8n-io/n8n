@@ -1,0 +1,25 @@
+packages/@n8n/n8n-node-codegen/README.md
+  s_9e80fef2a4132a::t_9b104bbb96c8f5 211-213
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_9e80fef2a4132a::t_9b104bbb96c8f5 141-158
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_9e80fef2a4132a::t_9b104bbb96c8f5 305-310,313
+packages/nodes-base/nodes/N8n/v2/generated/aiPreference.generated.ts
+  s_9e80fef2a4132a::t_b93cb01ac314ad 145,477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d968044c7e299f57ff45d9c257f95f20a7f857b0",
+  "prompts": {},
+  "sessions": {
+    "s_9e80fef2a4132a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "418a4726-ad4e-4e23-aa97-e114e520db06",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

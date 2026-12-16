@@ -1,0 +1,25 @@
+packages/@n8n/db/src/migrations/common/1797368765426-AddPublishedProjectIdToWorkflowPublishedVersion.ts
+  s_75afd051de2502::t_a8360884b163ad 6
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_75afd051de2502::t_b0964894ceaa3e 814-828,850,875,892-893,895-904
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_75afd051de2502::t_5afc2470c18cbc 34-37,74,493,927
+packages/cli/test/migration/1797368765426-add-published-project-id-to-workflow-published-version.test.ts
+  s_75afd051de2502::t_a863e82c79007e 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49174686780545a2cb6a3a5bfe8e434eceda7e77",
+  "prompts": {},
+  "sessions": {
+    "s_75afd051de2502": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "094672be-e7d7-41ca-81ed-0c7e06260931",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

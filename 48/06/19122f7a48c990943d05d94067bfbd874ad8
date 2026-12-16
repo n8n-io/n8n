@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/tsconfig.json
+  s_c87f14f95e1d8f::t_91515ad4d003c5 102-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "480619122f7a48c990943d05d94067bfbd874ad8",
+  "prompts": {},
+  "sessions": {
+    "s_c87f14f95e1d8f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6acf127f-9591-4c96-b59a-ca85bf63e04d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

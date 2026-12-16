@@ -1,0 +1,19 @@
+packages/frontend/@n8n/design-system/src/components/N8nIconPicker/IconPicker.stories.ts
+  s_9f089a44dd8b78::t_e26e6982dd7bc2 105-109,111-112,118-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "806f3e976d9eed7109087731c17eb0d5110b397d",
+  "prompts": {},
+  "sessions": {
+    "s_9f089a44dd8b78": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cad3adc4-9d16-47eb-94dc-41abefb76a3f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

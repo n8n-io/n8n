@@ -1,0 +1,41 @@
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folderMessage/getAll.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 83-86
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/event/create.json
+  s_0a68b66ad44944::t_6e7343dfda68d3 188-190
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folderMessage/getAll.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 83-86
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/get.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/create.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 188-190
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/message/getAll.json
+  s_0a68b66ad44944::t_6e7343dfda68d3 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/getAll.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/create.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 188-190
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/message/get.json
+  s_0a68b66ad44944::t_6e7343dfda68d3 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/get.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/getAll.json
+  s_0a68b66ad44944::t_a5ebf31a85d64b 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/folderMessage/getAll.json
+  s_0a68b66ad44944::t_6e7343dfda68d3 83-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28dc30d2b800f6915e74f7609e13906cd7a34500",
+  "prompts": {},
+  "sessions": {
+    "s_0a68b66ad44944": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "71d3089f-5f99-4260-bd68-c15fd1f63008",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

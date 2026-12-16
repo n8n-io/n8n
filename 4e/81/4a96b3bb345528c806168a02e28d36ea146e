@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useAssistantSessionFiles.test.ts
+  h_f8b427917eda26 128-145
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useAssistantSessionFiles.ts
+  h_f8b427917eda26 63-65,68-69,77,80,82,84,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e814a96b3bb345528c806168a02e28d36ea146e",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  h_23d60aac2fe72e 35,4123-4165
+packages/cli/src/modules/agents/integrations/agent-chat-bridge.ts
+  h_23d60aac2fe72e 1319-1327
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa92db964b1260bd95e62a91b86d1fe4eb7c876b",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
