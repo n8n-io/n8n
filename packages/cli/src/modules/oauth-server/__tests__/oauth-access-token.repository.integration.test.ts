@@ -51,7 +51,7 @@ async function issueToken(credentialId: string | null) {
 }
 
 const isActive = async (token: string) =>
-	await Container.get(AccessTokenRepository).isActive(token);
+	await Container.get(AccessTokenRepository).isActive(token, {});
 
 beforeAll(async () => {
 	await testModules.loadModules(['oauth-server']);

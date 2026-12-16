@@ -25,4 +25,5 @@ ESLint/Oxlint, Vize, Stylelint, and Vitest — rely on them.
   `packages/cli/src/modules/type-availability-policies/README.md`). A new node
   or credential picker shows the restricted state; the shared components are
   in `packages/modules/type-availability-policies/frontend/README.md`. What
-  the review agents flag here is in `.agents/review-rules/governance/`.
+  the review agent flags here is in the root `REVIEW.md` and
+  `packages/frontend/editor-ui/REVIEW.md`.
