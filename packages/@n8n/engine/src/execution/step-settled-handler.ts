@@ -110,13 +110,6 @@ export class StepSettledHandler {
 			const { stepStore, stepQueue } = this;
 			await resumeAfterSettledRound({ stepStore, stepQueue }, execution, declaringStep, step.round);
 		} else if (step.status === 'completed' || step.status === 'skipped') {
-			// a failure elsewhere may still have its settled event queued behind
-			// this one, so it must end the execution here, before planning
-			if (await this.stepStore.hasFailedGraphSteps(execution.id)) {
-				await this.failExecution(execution, step, node);
-				return;
-			}
-
 			queued = await this.planSuccessors(execution, step);
 		}
 
@@ -244,11 +237,13 @@ export class StepSettledHandler {
 	}
 
 	/**
-	 * Records the execution's outcome once every step it owes has settled: `failed`
-	 * if any step failed, `completed` otherwise. Steps are unique per
-	 * `(node, iteration)`, only exist for reachable nodes, and never unsettle, so
-	 * the count comparison cannot pass early — in-flight events and unplanned
-	 * successors both leave steps outstanding.
+	 * Completes the execution once every step it owes is completed or skipped.
+	 * Steps are unique per `(node, iteration)`, only exist for reachable nodes,
+	 * and never leave those statuses, so the count comparison cannot pass early:
+	 * in-flight events and unplanned successors both leave steps outstanding.
+	 *
+	 * This method does not end failed executions. That is handled by
+	 * `failExecution`.
 	 */
 	private async finishExecutionIfDone(
 		execution: ExecutionRecord,
@@ -271,44 +266,30 @@ export class StepSettledHandler {
 		// to compare against yet.
 		if (expected === undefined) return;
 
-		const settled = await this.stepStore.countSettledGraphSteps(execution.id);
-		if (settled < expected) return;
+		const finishedSteps = await this.stepStore.countFinishedGraphSteps(execution.id);
+		if (finishedSteps < expected) return;
 
-		const failed = await this.stepStore.hasFailedGraphSteps(execution.id);
-		const finished = await this.executionStore.finishExecution(
-			execution.id,
-			failed ? 'failed' : 'completed',
-		);
+		const finished = await this.executionStore.finishExecution(execution.id, 'completed');
 		if (finished) {
 			this.lifecycleEventPublisherFactory.create(execution).publish({
-				type: failed ? 'execution:failed' : 'execution:completed',
+				type: 'execution:completed',
 				executionId: execution.id,
 				workflowId: execution.workflowId,
 				at: finished.finishedAt.toISOString(),
 			});
-			this.announceEnd(execution, step, node, failed ? 'failed' : 'completed');
+			this.announceEnd(execution, step, node, 'completed');
 			if (execution.parent?.awaited) {
 				const { executionStore, stepStore, stepQueue } = this;
-				await resumeAwaitingParent(
-					{ executionStore, stepStore, stepQueue },
-					execution,
-					failed
-						? { status: 'failed', error: await this.failureOf(execution) }
-						: {
-								status: 'completed',
-								result: collectSubExecutionResult(
-									execution.graph,
-									await this.stepStore.loadGraphStepsByNodeIds(
-										execution.id,
-										terminalNodeIds(execution.graph),
-									),
-								),
-							},
-				);
-			}
-			if (failed) {
-				await this.cancelExecution.cancelSubExecutions(execution.id);
-				await this.errorWorkflowStarter.startAfterFailure(execution.id);
+				await resumeAwaitingParent({ executionStore, stepStore, stepQueue }, execution, {
+					status: 'completed',
+					result: collectSubExecutionResult(
+						execution.graph,
+						await this.stepStore.loadGraphStepsByNodeIds(
+							execution.id,
+							terminalNodeIds(execution.graph),
+						),
+					),
+				});
 			}
 		}
 	}

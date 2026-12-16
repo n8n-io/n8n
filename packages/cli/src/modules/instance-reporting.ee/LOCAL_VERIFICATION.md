@@ -261,9 +261,10 @@ want your dev data untouched.
   A loopback address therefore works without extra configuration.
 - **UTC everywhere.** The report time, the slot maths and the reported date are
   all UTC. Convert before you read the local clock.
-- **Multi-main.** Enable both scheduler flags on two mains. Confirm that a
+- **Multi-main.** Enable `N8N_SCHEDULER_ENABLED` on two mains. Confirm that a
   follower can deliver a claimed report. Let both mains claim the same due
-  occurrence and confirm that one request arrives. Disable either flag on both
-  mains and confirm that only the leader's in-memory task runs.
+  occurrence and confirm that one request arrives. Disable
+  `N8N_SCHEDULER_ENABLED` on both mains and confirm that only the leader's
+  in-memory task runs.
 - **Request timeout.** Delivery gives up after 30 seconds. A receiver that
   sleeps longer is a way to check the timeout path in 5.6.

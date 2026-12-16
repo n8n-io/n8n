@@ -2,10 +2,10 @@ import type { CurrentsFixtures, CurrentsWorkerFixtures } from '@currents/playwri
 import { fixtures as currentsFixtures } from '@currents/playwright';
 import { test as base, expect, request } from '@playwright/test';
 import type { ServiceHelpers } from 'n8n-containers/services/types';
-import type { N8NConfig, N8NProcessUrl, N8NStack } from 'n8n-containers/stack';
+import type { N8NProcessUrl } from 'n8n-containers/stack';
 
 import { a11yFixtures, type A11yTestFixtures } from './a11y';
-import { shouldSkipContainerRequirement, type CapabilityOption } from './capabilities';
+import { shouldSkipContainerRequirement } from './capabilities';
 import { watchConsoleErrors } from './console-error-monitor';
 import {
 	type CanvasRunGuard,
@@ -13,7 +13,11 @@ import {
 	watchCanvasRuns,
 	workflowSettingsFor,
 } from './engine-parity';
-import { resolveConfig } from './resolve-config';
+import {
+	environmentFixtures,
+	type EnvironmentTestFixtures,
+	type EnvironmentWorkerFixtures,
+} from './environment';
 import {
 	roleFromTags,
 	signIn,
@@ -21,7 +25,6 @@ import {
 	wantsReset,
 	type StorageState,
 } from './session';
-import { startSut, type Sut } from './sut';
 import { setupDefaultInterceptors } from '../config/intercepts';
 import { backendV8CoverageFixtures } from '../fixtures/backend-v8-coverage';
 import { observabilityFixtures, type ObservabilityTestFixtures } from '../fixtures/observability';
@@ -36,7 +39,7 @@ import { ApiHelpers, type ApiHelpersOptions } from '../services/api-helper';
 import { TestError, type TestRequirements } from '../Types';
 import { setupTestRequirements } from '../utils/requirements';
 
-type TestFixtures = {
+type TestFixtures = EnvironmentTestFixtures & {
 	n8n: n8nPage;
 	/** An isolated API client with its own cookies, signed in as the test's role. */
 	api: ApiHelpers;
@@ -48,7 +51,7 @@ type TestFixtures = {
 	services: ServiceHelpers;
 	/**
 	 * Direct URLs to each main instance (bypasses load balancer).
-	 * Empty unless the SUT exposes its mains. Index 0 = main-1, Index 1 = main-2, etc.
+	 * Empty unless the environment exposes its mains. Index 0 = main-1, Index 1 = main-2, etc.
 	 */
 	mainUrls: string[];
 	/**
@@ -61,8 +64,6 @@ type TestFixtures = {
 	 * @param mainIndex - 0-based index of the main (0 = main-1, 1 = main-2, etc.)
 	 */
 	createApiForMain: (mainIndex: number) => Promise<ApiHelpers>;
-	/** The Docker stack. Skips the test when the SUT has none, for example when attached. */
-	n8nContainer: N8NStack;
 	/** Internal auto fixture: per-spec backend V8 coverage (DEVP-370). No-op
 	 *  unless COVERAGE_ENABLED. */
 	backendCoverage: undefined;
@@ -77,11 +78,7 @@ type TestFixtures = {
 	canvasRuns: CanvasRunGuard;
 };
 
-type WorkerFixtures = {
-	containerConfig: N8NConfig;
-	capability?: CapabilityOption;
-	n8nStackConfig: N8NConfig;
-	sut: Sut;
+type WorkerFixtures = EnvironmentWorkerFixtures & {
 	apiOptions: ApiHelpersOptions;
 	backendUrl: string;
 	frontendUrl: string;
@@ -104,26 +101,8 @@ export const test = base.extend<
 	...quarantineFixtures,
 	...a11yFixtures,
 
-	// --- Worker: what to run, and the SUT that runs it ---
-
-	containerConfig: [{}, { scope: 'worker', option: true }],
-	capability: [undefined, { scope: 'worker', option: true }],
-
-	n8nStackConfig: [
-		async ({ containerConfig, capability }, use) => {
-			await use(resolveConfig(containerConfig, capability, process.env));
-		},
-		{ scope: 'worker', box: true },
-	],
-
-	sut: [
-		async ({ n8nStackConfig }, use) => {
-			const sut = await startSut(n8nStackConfig);
-			await use(sut);
-			await sut.stop();
-		},
-		{ scope: 'worker', box: true, title: 'SUT' },
-	],
+	...environmentFixtures,
+	seedDatabase: [true, { scope: 'worker', option: true }],
 
 	apiOptions: [
 		async ({ n8nStackConfig }, use) => {
@@ -132,11 +111,17 @@ export const test = base.extend<
 		{ scope: 'worker', box: true },
 	],
 
-	backendUrl: [async ({ sut }, use) => await use(sut.url), { scope: 'worker' }],
-	frontendUrl: [async ({ sut }, use) => await use(sut.editorUrl), { scope: 'worker' }],
+	backendUrl: [async ({ environment }, use) => await use(environment.url), { scope: 'worker' }],
+	frontendUrl: [
+		async ({ environment }, use) => await use(environment.editorUrl),
+		{ scope: 'worker' },
+	],
 	// n8n as seen from inside the stack, for specs that make n8n call itself
 	// (an HTTP Request node, a webhook destination).
-	internalUrl: [async ({ sut }, use) => await use(sut.internalUrl), { scope: 'worker' }],
+	internalUrl: [
+		async ({ environment }, use) => await use(environment.internalUrl),
+		{ scope: 'worker' },
+	],
 
 	// --- Test: which tests run here ---
 
@@ -154,9 +139,9 @@ export const test = base.extend<
 
 	// Service requirements come from test.use(), so projects cannot filter them by title.
 	containerRequirement: [
-		async ({ capability, sut }, use, testInfo) => {
+		async ({ capability, environment }, use, testInfo) => {
 			testInfo.skip(
-				shouldSkipContainerRequirement(capability, !sut.stack),
+				shouldSkipContainerRequirement(capability, !environment.stack),
 				'This test requires container services',
 			);
 			await use(undefined);
@@ -166,13 +151,13 @@ export const test = base.extend<
 
 	// --- Test: known state, identity, and clients ---
 
-	session: async ({ sut }, use, { tags }) => {
-		if (wantsReset(tags)) await sut.reset();
-		await sut.applyDefaults();
-		await use(await signIn(sut.url, roleFromTags(tags)));
+	session: async ({ environment }, use, { tags }) => {
+		if (wantsReset(tags)) await environment.reset();
+		await environment.applyDefaults();
+		await use(await signIn(environment.url, roleFromTags(tags)));
 	},
 
-	baseURL: async ({ sut }, use) => await use(sut.editorUrl),
+	baseURL: async ({ environment: { editorUrl } }, use) => await use(editorUrl),
 
 	canvasRuns: async ({ context, n8nStackConfig }, use) => {
 		const guard = await watchCanvasRuns(context, workflowSettingsFor(n8nStackConfig));
@@ -180,19 +165,23 @@ export const test = base.extend<
 		guard.assertRoutedToEngine();
 	},
 
-	page: async ({ page, session, sut, apiOptions, canvasRuns }, use, testInfo) => {
+	page: async (
+		{ page, session, backendUrl, frontendUrl, apiOptions, canvasRuns },
+		use,
+		testInfo,
+	) => {
 		void canvasRuns;
 		const consoleErrors = watchConsoleErrors(page.context());
 		await setupDefaultInterceptors(page.context(), apiOptions);
 		// 1 keeps normal debounce timing. Lower values speed tests up, but 0 causes races.
 		await page.addInitScript(() => sessionStorage.setItem('N8N_DEBOUNCE_MULTIPLIER', '1'));
-		await page.context().setStorageState(storageStateForEditor(session, sut.url, sut.editorUrl));
+		await page.context().setStorageState(storageStateForEditor(session, backendUrl, frontendUrl));
 		await use(page);
 		await consoleErrors.report(testInfo);
 	},
 
-	api: async ({ sut, session, apiOptions }, use) => {
-		await using context = await request.newContext({ baseURL: sut.url, storageState: session });
+	api: async ({ backendUrl, session, apiOptions }, use) => {
+		await using context = await request.newContext({ baseURL: backendUrl, storageState: session });
 		await use(new ApiHelpers(context, apiOptions));
 	},
 
@@ -201,21 +190,16 @@ export const test = base.extend<
 		await use(new n8nPage(page, ApiHelpers.forPage(page, apiOptions)));
 	},
 
-	mainUrls: async ({ sut }, use) => await use(sut.mainUrls),
-	processUrls: async ({ sut }, use) => await use(sut.processUrls),
+	mainUrls: async ({ environment }, use) => await use(environment.mainUrls),
+	processUrls: async ({ environment }, use) => await use(environment.processes),
 
-	n8nContainer: async ({ sut: { stack } }, use, testInfo) => {
-		if (!stack) return testInfo.skip(true, 'Needs a Docker stack that the harness controls');
-		await use(stack);
-	},
-
-	createApiForMain: async ({ sut, session, apiOptions }, use) => {
+	createApiForMain: async ({ environment, session, apiOptions }, use) => {
 		await using contexts = new AsyncDisposableStack();
 		await use(async (mainIndex) => {
-			const url = sut.mainUrls[mainIndex];
+			const url = environment.mainUrls[mainIndex];
 			if (!url) {
 				throw new TestError(
-					`Invalid main index ${mainIndex}. Available mains: ${sut.mainUrls.length}. ` +
+					`Invalid main index ${mainIndex}. Available mains: ${environment.mainUrls.length}. ` +
 						'Ensure you are running in multi-main container mode.',
 				);
 			}
@@ -230,21 +214,9 @@ export const test = base.extend<
 		await use(async (requirements) => await setupTestRequirements(n8n, context, requirements));
 	},
 
-	services: async ({ sut }, use) => await use(sut.services),
+	services: async ({ environment }, use) => await use(environment.services),
 });
 
 export { expect };
 export { A11Y_BUCKETS, DEFAULT_A11Y_TAGS } from './a11y';
 export type { A11yBucket, A11yCheckOptions, A11yViolation } from './a11y';
-
-/*
-Fixture Dependency Graph:
-Worker: containerConfig + capability → n8nStackConfig → [sut, apiOptions]
-        sut → [backendUrl, frontendUrl, internalUrl]
-Test:   sut → session → [api, page] → n8n
-        sut → [baseURL, services, mainUrls, processUrls, n8nContainer]
-        sut + session → createApiForMain
-
-sut:     the instance under test (Docker stack per worker, or an attached instance)
-session: reset with @db:reset, default features, then one sign-in as a storage state
-*/

@@ -295,7 +295,7 @@ catalog:
   tmp-promise: 3.0.3
   ts-morph: ^27.0.2
   tsdown: ^0.16.5
-  tsx: ^4.19.3
+  tsx: ^4.23.15
   turndown: ^7.2.4
   typescript: 6.0.2
   typescript-eslint: 8.70.0
@@ -328,6 +328,8 @@ catalog:
   '@sigstore/bundle': 5.0.1
   '@sigstore/protobuf-specs': 0.5.2
   '@sigstore/verify': 4.1.4
+  bcryptjs: 2.4.3
+  '@types/bcryptjs': ^2.4.2
 
 catalogMode: strict
 
@@ -405,6 +407,12 @@ catalogs:
   undici-v7:
     undici: ^7.30.5
 
+# Currents imports playwright/test in its declarations but does not declare playwright.
+packageExtensions:
+  '@currents/playwright@2.14.1':
+    dependencies:
+      playwright: 1.66.0
+
 overrides:
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
@@ -421,6 +429,7 @@ overrides:
   '@opentelemetry/api': 'catalog:'
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
+  '@opentelemetry/resources@2.x <2.12.1': 2.12.1
   '@types/node': ^20.17.50
   chokidar: 4.0.3
   esbuild: 'catalog:'

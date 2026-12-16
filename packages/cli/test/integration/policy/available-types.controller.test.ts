@@ -144,6 +144,27 @@ describe('available types endpoint license gating', () => {
 });
 
 describe('available types endpoint', () => {
+	test('leaves a sticky note out of the list under a default deny', async () => {
+		const STICKY = 'n8n-nodes-base.stickyNote';
+		vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
+			Object.fromEntries(
+				[SLACK, STICKY].map((name) => [name, { className: name, sourcePath: '' }]),
+			),
+		);
+		const put = await testServer
+			.authAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [rule('r1', 'allow', SLACK)], defaultAction: 'deny', version: 0 });
+		expect(put.statusCode).toBe(200);
+
+		const response = await testServer
+			.authAgentFor(projectViewer)
+			.get(availableTypesRoute(project.id));
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual([{ name: SLACK, available: true }]);
+	});
+
 	test('reports every known type as available when no policy is configured', async () => {
 		const response = await testServer
 			.authAgentFor(projectViewer)

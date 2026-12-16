@@ -11,6 +11,7 @@ import {
 	Body,
 	ControllerRegistryMetadata,
 	Deprecated,
+	EnabledWhen,
 	Get,
 	Middleware,
 	Param,
@@ -21,6 +22,7 @@ import {
 } from '@n8n/decorators';
 import type { Controller, MultipartUploadLimits } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import { Readable } from 'node:stream';
@@ -603,6 +605,36 @@ describe('PublicApiControllerRegistry', () => {
 			});
 		});
 
+		it('names the login of a service account when the scope check denies access', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = authenticatedUser;
+				req.ctx = { security: mock<SecurityContext>({ subIdentityId: 'token-1' }) };
+				return { authenticated: true };
+			});
+			registerScopedRoute();
+
+			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.objectContaining({ reason: 'scope', statusCode: 403, loginId: 'token-1' }),
+			);
+		});
+
+		it('leaves the login out of the event when the request has no security context', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			registerScopedRoute();
+
+			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			const rejected = eventService.emit.mock.calls.find(
+				([name]) => name === 'auth-request-rejected',
+			);
+			expect(rejected).toBeDefined();
+			expect(rejected?.[1]).not.toHaveProperty('loginId');
+		});
+
 		it('hands the parsed value to the handler when the scope check passes', async () => {
 			vi.mocked(userHasScopes).mockResolvedValue(true);
 			registerScopedRoute();
@@ -687,6 +719,22 @@ describe('PublicApiControllerRegistry', () => {
 				.set('Content-Type', 'application/json')
 				.send({ name: 'a' })
 				.expect(200);
+		});
+
+		it('parses the body with abortEarly so that parsing stops at the first issue', async () => {
+			const safeParse = vi.spyOn(WidgetBodyDto, 'safeParse');
+
+			await request(activate())
+				.post('/api/v1/widgets/required')
+				.set('Content-Type', 'application/json')
+				.send({ name: 'a' })
+				.expect(200);
+
+			expect(safeParse).toHaveBeenCalledWith(
+				{ name: 'a' },
+				expect.objectContaining({ abortEarly: true }),
+			);
+			safeParse.mockRestore();
 		});
 
 		it('accepts application/json with parameters', async () => {
@@ -1035,6 +1083,54 @@ describe('PublicApiControllerRegistry', () => {
 			const response = await request(activate()).get('/api/v1/widgets').expect(403);
 
 			expect(response.body).toEqual({ message: 'Forbidden' });
+		});
+	});
+
+	describe('@EnabledWhen', () => {
+		function registerConditionalRoute(
+			isEnabled: () => boolean,
+			handler = vi.fn(() => ({ ok: true })),
+		) {
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				@ApiKeyScope('workflow:create')
+				@EnabledWhen(isEnabled)
+				method() {
+					return handler();
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		}
+
+		it('answers 404 like an unknown path, before auth and the handler, when the condition is false', async () => {
+			const handler = vi.fn(() => ({ ok: true }));
+			registerConditionalRoute(() => false, handler);
+
+			await request(activate()).get('/api/v1/widgets').expect(404, { message: 'not found' });
+
+			expect(authStrategyRegistry.authenticate).not.toHaveBeenCalled();
+			expect(handler).not.toHaveBeenCalled();
+		});
+
+		it('reads the condition on each request', async () => {
+			let enabled = false;
+			registerConditionalRoute(() => enabled);
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = authenticatedUser;
+				req.tokenGrant = {
+					scopes: [],
+					apiKeyScopes: ['workflow:create'],
+					subject: authenticatedUser,
+				};
+				return { authenticated: true };
+			});
+			const app = activate();
+
+			await request(app).get('/api/v1/widgets').expect(404);
+			enabled = true;
+			await request(app).get('/api/v1/widgets').expect(200, { ok: true });
 		});
 	});
 
