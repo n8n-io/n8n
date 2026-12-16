@@ -139,7 +139,7 @@ const sharedWorkflowWritePublicSchema = z
 				name: z.string().optional(),
 				type: readOnlyPublicSchema({ type: 'string', readOnly: true }),
 			})
-			.passthrough()
+			.loose()
 			.optional(),
 		createdAt: readOnlyPublicSchema(readOnlyTimestampOpenApi),
 		updatedAt: readOnlyPublicSchema(readOnlyTimestampOpenApi),

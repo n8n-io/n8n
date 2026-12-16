@@ -59,11 +59,14 @@ concurrency:
 jobs:
   cla-check:
     name: Verify CLA signatures
-    # Skip issue_comment unless it's on a PR and the body starts with /cla-check.
+    # Skip issue_comment unless it's on a PR, starts with /cla-check, and is
+    # from a collaborator or the PR author.
     if: >-
       github.event_name != 'issue_comment' ||
       (github.event.issue.pull_request != null &&
-       startsWith(github.event.comment.body, '/cla-check'))
+       startsWith(github.event.comment.body, '/cla-check') &&
+       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+        github.event.comment.user.login == github.event.issue.user.login))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

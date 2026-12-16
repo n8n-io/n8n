@@ -1879,7 +1879,8 @@ describe('credential description', () => {
 	});
 
 	test('both verbs apply the cap to the same character count', async () => {
-		const astral = '\u{1F600}'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH);
+		// zod 4.6 counts code points, as Postgres varchar does.
+		const astral = '\u{1F600}'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1);
 		const saved = await saveOwned();
 
 		const created = await authOwnerAgent

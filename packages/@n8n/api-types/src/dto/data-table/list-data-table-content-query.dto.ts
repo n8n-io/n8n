@@ -34,7 +34,8 @@ export const filterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export const sortByValidator = z
 	.string()
@@ -74,7 +75,8 @@ export const sortByValidator = z
 			return z.NEVER;
 		}
 		return [column, direction] as const;
-	});
+	})
+	.optional();
 
 export class ListDataTableContentQueryDto extends Z.class({
 	take: paginationSchema.take.optional(),

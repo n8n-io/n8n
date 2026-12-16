@@ -17,6 +17,7 @@ import { DbConnection, DeploymentKeyRepository } from '@n8n/db';
 import { SystemTaskMetadata } from '@n8n/decorators';
 import type { SystemTaskClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	BinaryDataBlobManager,
@@ -212,6 +213,10 @@ export abstract class BaseCommand<F = never> {
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();
+
+		// On every engine: `Expression.resolveWithoutWorkflow` always uses the
+		// legacy evaluator.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		if (this.needsExpressionEngine) {
 			const {

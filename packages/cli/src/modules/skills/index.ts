@@ -12,7 +12,7 @@ export {
 } from './services/skill-source-credentials.contracts';
 export { SkillSourceCredentialsProxy } from './services/skill-source-credentials-proxy.service';
 export { SkillSourceService } from './services/skill-source.service';
-export { SkillSyncFlagGate } from './services/skill-sync-flag-gate';
+export { SkillSyncGate } from './services/skill-sync-gate';
 export type {
 	SkillTelemetryMethod,
 	SkillTelemetryRef,

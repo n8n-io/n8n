@@ -19,30 +19,13 @@ properties:
             - delegate
         selector:
           oneOf:
-            - type: object
-              properties:
-                kind:
-                  type: string
-                  enum:
-                    - name
-                value:
-                  type: string
-                  minLength: 1
-              required:
-                - kind
-                - value
-            - type: object
-              properties:
-                kind:
-                  type: string
-                  enum:
-                    - package
-                value:
-                  type: string
-                  minLength: 1
-              required:
-                - kind
-                - value
+            - $ref: policyNameSelector.generated.yml
+            - $ref: policyPackageSelector.generated.yml
+          discriminator:
+            propertyName: kind
+            mapping:
+              name: policyNameSelector.generated.yml
+              package: policyPackageSelector.generated.yml
           type: object
       required:
         - id
@@ -61,42 +44,15 @@ properties:
     type: array
     items:
       oneOf:
-        - type: object
-          properties:
-            kind:
-              type: string
-              enum:
-                - shadowed
-            ruleId:
-              type: string
-            shadowedByRuleId:
-              type: string
-          required:
-            - kind
-            - ruleId
-            - shadowedByRuleId
-        - type: object
-          properties:
-            kind:
-              type: string
-              enum:
-                - notLoaded
-            ruleId:
-              type: string
-          required:
-            - kind
-            - ruleId
-        - type: object
-          properties:
-            kind:
-              type: string
-              enum:
-                - blockedByInstance
-            ruleId:
-              type: string
-          required:
-            - kind
-            - ruleId
+        - $ref: policyRuleShadowedWarning.generated.yml
+        - $ref: policyRuleNotLoadedWarning.generated.yml
+        - $ref: policyRuleBlockedByInstanceWarning.generated.yml
+      discriminator:
+        propertyName: kind
+        mapping:
+          shadowed: policyRuleShadowedWarning.generated.yml
+          notLoaded: policyRuleNotLoadedWarning.generated.yml
+          blockedByInstance: policyRuleBlockedByInstanceWarning.generated.yml
       type: object
 required:
   - scopeId

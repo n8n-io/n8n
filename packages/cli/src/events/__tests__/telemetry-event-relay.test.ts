@@ -144,7 +144,7 @@ describe('TelemetryEventRelay', () => {
 			timezone: 'UTC',
 			releaseChannel: 'stable',
 		},
-		defaultLocale: 'en',
+		localization: { defaultLocale: 'en' },
 		personalization: {
 			enabled: true,
 		},
@@ -4667,6 +4667,19 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should send no telemetry on `user-deleted` for a service account', () => {
+			eventService.emit('user-deleted', {
+				user: { id: 'user123', role: { slug: GLOBAL_OWNER_ROLE.slug } },
+				publicApi: false,
+				targetUserOldStatus: 'active',
+				targetUserId: 'sa-1',
+				targetUserKind: 'service',
+			});
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User deleted user', expect.anything());
+			expect(telemetry.identify).not.toHaveBeenCalledWith(expect.anything(), 'sa-1');
+		});
+
 		it('should track on `user-deleted` event', () => {
 			const event: RelayEventMap['user-deleted'] = {
 				user: {
@@ -4678,6 +4691,7 @@ describe('TelemetryEventRelay', () => {
 				},
 				publicApi: false,
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				migrationStrategy: 'transfer_data',
 				targetUserId: 'user456',
 				migrationUserId: 'user789',
@@ -4707,6 +4721,7 @@ describe('TelemetryEventRelay', () => {
 				source: 'scim',
 				publicApi: false,
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				migrationStrategy: 'delete_data',
 				targetUserId: 'user456',
 			};
@@ -4901,6 +4916,21 @@ describe('TelemetryEventRelay', () => {
 				user_id: 'user123',
 				authentication_method: 'saml',
 				used_mfa: false,
+			});
+		});
+
+		it('should report which settings a single sign-on read', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'saml',
+				ssoLoginPath: 'settings-fallback',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'saml',
+				used_mfa: false,
+				sso_login_path: 'settings-fallback',
 			});
 		});
 
@@ -7420,6 +7450,62 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('should track on `trusted-source-unhealthy` event with the reason', () => {
+			eventService.emit('trusted-source-unhealthy', {
+				sourceId: 'source-1',
+				reason: 'request_failed',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_BECAME_UNHEALTHY,
+				{ source_id: 'source-1', reason: 'request_failed' },
+			);
+		});
+
+		it('should track on `sso-trusted-source-changed` event without the issuer', () => {
+			eventService.emit('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'sso-settings',
+				sourceId: 'source-1',
+				issuer,
+				change: 'login-removed',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.SSO_SETTINGS_CHANGED_TRUSTED_SOURCE,
+				{
+					source_id: 'source-1',
+					protocol: 'saml',
+					origin: 'sso-settings',
+					change: 'login-removed',
+				},
+			);
+			expect(JSON.stringify(telemetry.track.mock.calls)).not.toContain('idp.example.com');
+		});
+
+		it('should track on `sso-trusted-source-startup-checked` event', () => {
+			eventService.emit('sso-trusted-source-startup-checked', {
+				protocol: 'oidc',
+				outcome: 'created',
+				loginEnabled: true,
+			});
+			eventService.emit('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'failed',
+				reason: 'invalid_metadata',
+				loginEnabled: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP,
+				{ protocol: 'oidc', outcome: 'created', reason: null, login_enabled: true },
+			);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP,
+				{ protocol: 'saml', outcome: 'failed', reason: 'invalid_metadata', login_enabled: null },
+			);
+		});
+
 		it('should track on `trusted-source-first-authenticated` event with the surface', () => {
 			eventService.emit('trusted-source-first-authenticated', {
 				sourceId: 'source-1',
@@ -7429,6 +7515,19 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_AUTHENTICATED_FIRST_REQUEST,
 				{ source_id: 'source-1', surface: 'instance-mcp' },
+			);
+		});
+
+		it('should track on `oidc-trusted-source-sync-failed` event', () => {
+			eventService.emit('oidc-trusted-source-sync-failed', {
+				reason: 'discovery_failed',
+				hadSource: true,
+				loginEnabled: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED,
+				{ reason: 'discovery_failed', had_source: true, login_enabled: null },
 			);
 		});
 

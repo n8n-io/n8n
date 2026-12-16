@@ -1,0 +1,18 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-conflict
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+  name:
+    type: string
+required:
+  - type
+  - sourceWorkflowId
+  - existingWorkflowId
+  - name
+description: A workflow whose source id already matches one in the target project, under the `fail` conflict policy.

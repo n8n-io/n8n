@@ -129,7 +129,7 @@ export class InstanceAiVerificationService {
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
-				? await this.settingsService.resolveModelConnectionForVerification(request.connection)
+				? await this.settingsService.resolveModelConnectionForVerification(request.connection, user)
 				: undefined;
 			const modelConfig = connection
 				? this.settingsService.buildModelConfigForConnection(

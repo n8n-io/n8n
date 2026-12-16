@@ -10,7 +10,7 @@ import type { WorkflowFinderService } from '@/workflows/workflow-finder.service'
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
-import { createLimitSchema } from './schemas';
+import { createLimitSchema, isoDateTimeSchema } from './schemas';
 import { getMcpWorkflow } from './workflow-validation.utils';
 
 const MAX_RESULTS = 200;
@@ -21,14 +21,10 @@ const inputSchema = {
 		.array(z.enum(ExecutionStatusList))
 		.optional()
 		.describe('Filter by execution status(es)'),
-	startedAfter: z
-		.string()
-		.datetime({ offset: true })
+	startedAfter: isoDateTimeSchema({ offset: true })
 		.optional()
 		.describe('ISO 8601 timestamp — only return executions that started after this time'),
-	startedBefore: z
-		.string()
-		.datetime({ offset: true })
+	startedBefore: isoDateTimeSchema({ offset: true })
 		.optional()
 		.describe('ISO 8601 timestamp — only return executions that started before this time'),
 	limit: createLimitSchema(MAX_RESULTS),

@@ -15,6 +15,9 @@ vi.mock('@/permissions.ee/check-access', () => ({
 /** TRUST-1620. The mains share the in-memory store, as the reference for other stores. */
 describeTestChatAcrossMains(
 	'a TypeScript AI Gym test chat across two mains',
-	{ create: () => new InMemorySimulationWorldStore() },
+	{
+		create: () => new InMemorySimulationWorldStore(),
+		createWithClock: (now) => new InMemorySimulationWorldStore(now),
+	},
 	mockGetBase,
 );

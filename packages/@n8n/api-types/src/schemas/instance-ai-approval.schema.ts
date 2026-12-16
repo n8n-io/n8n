@@ -204,10 +204,8 @@ export type InstanceAiApprovalMode = z.infer<typeof instanceAiApprovalModeSchema
 
 /** A user's approval mode, as `GET` and `PUT /assistant/preferences` return it. */
 export const instanceAiApprovalPreferencesSchema = z.object({
-	/** The mode that applies to this user's next run. Always `manual` when approval modes are off. */
+	/** The mode that applies to this user's next run. */
 	approvalMode: instanceAiApprovalModeSchema,
-	/** Whether the user can choose an approval mode. */
-	approvalModesAvailable: z.boolean(),
 });
 export type InstanceAiApprovalPreferences = z.infer<typeof instanceAiApprovalPreferencesSchema>;
 

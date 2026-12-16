@@ -5,7 +5,7 @@ import type {
 } from '@n8n/api-types';
 import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
+import { Delete, Get, Param, Post, ProjectScope, Put, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -26,6 +26,16 @@ import {
 
 const knowledgeUploadMiddleware = Container.get(KnowledgeUploadMiddleware);
 const KNOWLEDGE_FILES_FIELD = 'files';
+
+function throwUploadError(error: Error | undefined) {
+	if (!error) return;
+	if (error instanceof multer.MulterError) {
+		const message = `File upload error: ${knowledgeUploadMiddleware.describeMulterError(error)}`;
+		const reason = multerFailureReason(error, KNOWLEDGE_FILES_FIELD);
+		throw reason ? new KnowledgeUploadError(message, reason) : new BadRequestError(message);
+	}
+	throw error;
+}
 
 /**
  * Collections have no scopes of their own yet, so the agent scopes of the
@@ -67,16 +77,7 @@ export class KnowledgeCollectionFilesController {
 	): Promise<KnowledgeCollectionFileDto[]> {
 		const files = req.files ?? [];
 		try {
-			if (req.fileUploadError) {
-				const error = req.fileUploadError;
-				if (error instanceof multer.MulterError) {
-					const message = `File upload error: ${knowledgeUploadMiddleware.describeMulterError(error)}`;
-					const reason = multerFailureReason(error, KNOWLEDGE_FILES_FIELD);
-					throw reason ? new KnowledgeUploadError(message, reason) : new BadRequestError(message);
-				}
-				throw error;
-			}
-
+			throwUploadError(req.fileUploadError);
 			if (files.length === 0) {
 				throw new BadRequestError('No files uploaded');
 			}
@@ -87,11 +88,48 @@ export class KnowledgeCollectionFilesController {
 				collectionId,
 				files,
 			});
-			this.trackUploadedFiles(req.user.id, projectId, collectionId, uploadedFiles);
+			this.trackUploadedFiles(req.user.id, projectId, collectionId, uploadedFiles, false);
 			return uploadedFiles.map(({ file }) => file);
 		} catch (error) {
 			// Multer wrote temp files to disk before this handler ran. The service
 			// removes them when it runs, but the early bail-outs return first.
+			await cleanupUploadedTempFiles(files);
+			this.trackUploadFailed(req.user.id, projectId, collectionId, files.length, error);
+			throw error;
+		}
+	}
+
+	@Put('/:collectionId/files/:fileId', {
+		middlewares: [knowledgeUploadMiddleware.array(KNOWLEDGE_FILES_FIELD)],
+	})
+	@ProjectScope('agent:update')
+	async replaceFile(
+		req: AuthenticatedRequest<{ projectId: string }> & {
+			files?: Express.Multer.File[];
+			fileUploadError?: Error;
+		},
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Param('fileId') fileId: string,
+	): Promise<KnowledgeCollectionFileDto> {
+		const files = req.files ?? [];
+		try {
+			throwUploadError(req.fileUploadError);
+			if (files.length !== 1) {
+				throw new BadRequestError('Upload one file to replace a file');
+			}
+
+			const replaced = await this.fileService.replaceFile({
+				user: req.user,
+				projectId,
+				collectionId,
+				fileId,
+				file: files[0],
+			});
+			this.trackUploadedFiles(req.user.id, projectId, collectionId, [replaced], true);
+			return replaced.file;
+		} catch (error) {
 			await cleanupUploadedTempFiles(files);
 			this.trackUploadFailed(req.user.id, projectId, collectionId, files.length, error);
 			throw error;
@@ -133,11 +171,13 @@ export class KnowledgeCollectionFilesController {
 		projectId: string,
 		collectionId: string,
 		uploadedFiles: KnowledgeCollectionFileUploadResult[],
+		replaced: boolean,
 	) {
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES, {
 			collection_id: collectionId,
 			project_id: projectId,
 			user_id: userId,
+			replaced,
 			...toUploadedFilesTelemetry(uploadedFiles),
 		});
 	}

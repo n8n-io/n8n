@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@n8n/backend-common';
 import { RedisClientService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { Container } from '@n8n/di';
+import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
+import { Container, Service } from '@n8n/di';
 import type { Cluster, Redis } from 'ioredis';
 import { InstanceSettings } from 'n8n-core';
 
@@ -12,23 +13,49 @@ import { SimulationSessionService } from './simulation-session.service';
 import type { SimulationWorldStore } from './simulation-world-store';
 
 /**
- * Saves when the saved revision is still ARGV[1] ('' for nothing saved), and returns the new
- * revision. The revision is the server time in microseconds, and always above the last one in
- * the hash, also after a delete, so a revision never repeats. The script touches one key, so it
- * runs on Redis Cluster.
+ * Saves when the saved revision is still ARGV[1] ('' for nothing saved) and the reset generation
+ * in KEYS[2] is still ARGV[4] ('0' when the key is absent). Returns the new revision. The
+ * revision is the server time in microseconds, and always above the last one in the hash, also
+ * after a delete, so a revision never repeats.
+ *
+ * The generation and each claim in KEYS[3..] then live at least as long as the saved world. A
+ * claim that is absent stays absent. All keys share the hash tag of the chat, so the script runs
+ * on Redis Cluster.
  */
 const SAVE_SCRIPT = `
 local fields = redis.call('HMGET', KEYS[1], 'revision', 'data')
 local last = fields[1]
 local saved = fields[2] and last
 if (saved or '') ~= ARGV[1] then return false end
+if (redis.call('GET', KEYS[2]) or '0') ~= ARGV[4] then return false end
 local time = redis.call('TIME')
 local revision = tonumber(time[1]) * 1000000 + tonumber(time[2])
 if last and tonumber(last) >= revision then revision = tonumber(last) + 1 end
 local text = string.format('%.0f', revision)
+local ttl = tonumber(ARGV[3])
 redis.call('HSET', KEYS[1], 'revision', text, 'data', ARGV[2])
-redis.call('PEXPIRE', KEYS[1], ARGV[3])
+redis.call('PEXPIRE', KEYS[1], ttl)
+for index = 2, #KEYS do
+	local left = redis.call('PTTL', KEYS[index])
+	if left > 0 and left < ttl then redis.call('PEXPIRE', KEYS[index], ttl) end
+end
 return text
+`;
+
+/**
+ * Deletes the saved data and sets a new reset generation in KEYS[2] for ARGV[1] ms, in one
+ * step. The generation is the server time in microseconds, and always above the last one, so a
+ * save from before the reset never matches it. The last revision stays in the hash, as after a
+ * delete.
+ */
+const RESET_SCRIPT = `
+redis.call('HDEL', KEYS[1], 'data')
+local time = redis.call('TIME')
+local generation = tonumber(time[1]) * 1000000 + tonumber(time[2])
+local last = tonumber(redis.call('GET', KEYS[2]) or '0')
+if last >= generation then generation = last + 1 end
+redis.call('SET', KEYS[2], string.format('%.0f', generation), 'PX', ARGV[1])
+return 1
 `;
 
 /** The saved revision, or nothing when no data is saved. */
@@ -76,6 +103,16 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		return `${this.prefix}:agent-test-world-claim:{${key}}:${actionId}`;
 	}
 
+	/** The Redis key of the reset generation of a chat. Absent until the first reset. */
+	generationKey(key: string): string {
+		return `${this.prefix}:agent-test-world-generation:{${key}}`;
+	}
+
+	async generation(key: string): Promise<number> {
+		const generation = await this.client.get(this.generationKey(key));
+		return generation === null ? 0 : Number(generation);
+	}
+
 	async revision(key: string): Promise<number | undefined> {
 		const revision = await this.client.eval(REVISION_SCRIPT, 1, this.worldKey(key));
 		return typeof revision === 'string' ? Number(revision) : undefined;
@@ -92,16 +129,34 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		data: string,
 		expected: number | undefined,
 		ttlMs: number,
+		generation: number,
+		pendingActionIds: readonly string[] = [],
 	): Promise<number | undefined> {
+		const keys = [
+			this.worldKey(key),
+			this.generationKey(key),
+			...pendingActionIds.map((actionId) => this.claimKey(key, actionId)),
+		];
 		const revision = await this.client.eval(
 			SAVE_SCRIPT,
-			1,
-			this.worldKey(key),
+			keys.length,
+			...keys,
 			expected === undefined ? '' : String(expected),
 			data,
 			String(toPositiveMs(ttlMs)),
+			String(generation),
 		);
 		return typeof revision === 'string' ? Number(revision) : undefined;
+	}
+
+	async reset(key: string, ttlMs: number): Promise<void> {
+		await this.client.eval(
+			RESET_SCRIPT,
+			2,
+			this.worldKey(key),
+			this.generationKey(key),
+			String(toPositiveMs(ttlMs)),
+		);
 	}
 
 	async delete(key: string, expected?: number): Promise<void> {
@@ -140,6 +195,30 @@ function toPositiveMs(ms: number): number {
 }
 
 /**
+ * The Redis connection of the shared test chat worlds. `RedisClientService` does not close the
+ * clients that it creates, so this service closes its own client when n8n shuts down.
+ */
+@Service()
+export class TestChatWorldRedisConnection {
+	private client: Redis | Cluster | undefined;
+
+	constructor(private readonly redisClientService: RedisClientService) {}
+
+	/** Connects on the first call, and returns the same client after that. */
+	open(): Redis | Cluster {
+		this.client ??= this.redisClientService.createClient({ type: 'cache(n8n)' });
+		return this.client;
+	}
+
+	/** Runs last, after the turns that save worlds have stopped. */
+	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
+	close(): void {
+		this.client?.disconnect();
+		this.client = undefined;
+	}
+}
+
+/**
  * In queue mode and in multi-main, another main can run the next turn of a test chat. Then each
  * main saves the world of a chat in the Redis of n8n after each turn, and restores it when it
  * runs a turn of a chat that it does not hold. A single main keeps its worlds in its memory.
@@ -148,9 +227,8 @@ function toPositiveMs(ms: number): number {
 export function shareTestChatWorldsInScaling(): boolean {
 	if (Container.get(InstanceSettings).instanceType !== 'main') return false;
 	if (Container.get(AgentExecutionLiveness).isSingleProcess()) return false;
-	const redis = Container.get(RedisClientService);
 	const store = new RedisSimulationWorldStore(
-		redis.createClient({ type: 'cache(n8n)' }),
+		Container.get(TestChatWorldRedisConnection).open(),
 		Container.get(GlobalConfig).redis.prefix,
 	);
 	Container.get(SimulationSessionService).useWorldStore(store);
