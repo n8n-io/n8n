@@ -571,7 +571,7 @@ export class InstanceAiController {
 		// so validate the request body against the union schema directly.
 		const parseResult = InstanceAiConfirmRequestDto.safeParse(req.body);
 		if (!parseResult.success) {
-			throw new BadRequestError(parseResult.error.errors[0].message);
+			throw new BadRequestError(parseResult.error.issues[0].message);
 		}
 
 		// The host-seeded onboarding card has no run to resume: settle it and post the follow-up

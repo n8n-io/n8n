@@ -1,4 +1,5 @@
 import type { EventService } from '@n8n/backend-services';
+import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type {
 	AgentDbMessage,
 	Agent as RuntimeAgent,
@@ -1052,5 +1053,64 @@ describe('run identity', () => {
 		const options = await runTurn({ type: 'start', options: {} }, { ctx });
 
 		expect(options.hostContext).toBe(ctx);
+	});
+});
+
+describe('model usage call scope', () => {
+	it('runs the turn in a scope with the agent, thread, project, execution and user', async () => {
+		const executions = mock<AgentExecutionService>();
+		executions.finalizeExecution.mockResolvedValue('exec-1');
+		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		const service = new AgentTurnExecutionService(
+			mock<Logger>(),
+			executions,
+			mock<AgentChatExecutionService>(),
+			mock<AgentMessageQueueService>(),
+			mock<AgentMessageSteeringService>(),
+			mock<AgentToolApprovalService>(),
+			mock<AgentKnowledgeUsageTracker>(),
+			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
+		);
+		let callContext: ModelCallContext | undefined;
+		const agentInstance = mock<RuntimeAgent>();
+		agentInstance.stream.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return {
+				stream: new ReadableStream<StreamChunk>({
+					start(controller) {
+						controller.enqueue({ type: 'finish', finishReason: 'stop' });
+						controller.close();
+					},
+				}),
+			} as never;
+		});
+		const context = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const turn = {
+			type: 'start',
+			input: 'hello',
+			options: { abortSignal: new AbortController().signal },
+			recording: { ...context, telemetry: { userId: 'user-1' } },
+		} as unknown as AgentTurnRequest;
+
+		for await (const _chunk of service.execute({
+			admittedExecution: { executionId: 'exec-1', startedAt: new Date(), inputMessageIds: [] },
+			agentInstance,
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			context,
+			prepare: async () => turn,
+		})) {
+			// Read the stream to the end.
+		}
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			executionId: 'exec-1',
+			userId: 'user-1',
+		});
 	});
 });

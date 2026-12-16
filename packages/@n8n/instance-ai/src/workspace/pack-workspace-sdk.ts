@@ -85,6 +85,30 @@ export function isLinkWorkspaceSdkEnabled(): boolean {
 	return v === '1' || v === 'true';
 }
 
+const PACK_DESTINATION_ENV = 'N8N_PACK_DESTINATION';
+
+/**
+ * Runs `pnpm pack` into `destination`. On Windows, pnpm is a `.cmd` shim, which Node starts only
+ * through `cmd.exe`. `cmd.exe` does not escape arguments and expands `%NAME%` even inside quotes,
+ * so the command is a fixed string and the path comes from an environment variable, which
+ * `cmd.exe` expands only once.
+ */
+async function runPnpmPack(packagePath: string, destination: string) {
+	const options = { cwd: packagePath, maxBuffer: 16 * 1024 * 1024 };
+	if (process.platform !== 'win32') {
+		return await execFileAsync('pnpm', ['pack', '--pack-destination', destination], {
+			...options,
+			env: process.env,
+		});
+	}
+
+	return await execFileAsync(`pnpm pack --pack-destination "%${PACK_DESTINATION_ENV}%"`, [], {
+		...options,
+		env: { ...process.env, [PACK_DESTINATION_ENV]: destination },
+		shell: true,
+	});
+}
+
 /**
  * Pack a host-resolved workspace package into a tarball using `pnpm pack`.
  */
@@ -112,11 +136,7 @@ export async function packWorkspacePackage(
 
 	const tmpDir = await mkdtemp(path.join(tmpdir(), 'n8n-workspace-pack-'));
 	try {
-		const { stdout } = await execFileAsync('pnpm', ['pack', '--pack-destination', tmpDir], {
-			cwd: packagePath,
-			env: process.env,
-			maxBuffer: 16 * 1024 * 1024,
-		});
+		const { stdout } = await runPnpmPack(packagePath, tmpDir);
 
 		const filename = parsePackFilename(stdout);
 		if (!filename) {

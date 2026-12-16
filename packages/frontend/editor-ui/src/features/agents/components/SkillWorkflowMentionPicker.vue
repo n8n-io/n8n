@@ -317,7 +317,5 @@ defineExpose({ handleExternalKeydown });
 
 .footer {
 	display: block;
-	padding: var(--spacing--2xs) var(--spacing--xs) var(--spacing--3xs);
-	border-top: var(--border);
 }
 </style>

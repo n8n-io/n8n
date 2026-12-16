@@ -16,6 +16,7 @@ import {
 	getAgentTaskCancellation,
 	getAgentHitlChannels,
 	getAgentHitlChannelOptions,
+	getAgentSlackAccessOptions,
 	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
@@ -56,6 +57,25 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('looks up Slack access options with the selected credential, search, and cursor', async () => {
+		const page = { options: [{ id: 'U1', kind: 'user', name: 'Alex' }], nextCursor: 'page-3' };
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(page);
+
+		await expect(
+			getAgentSlackAccessOptions(restApiContext, 'project/1', 'agent/1', {
+				credentialId: 'cred-1',
+				query: 'alex',
+				cursor: 'page-2',
+			}),
+		).resolves.toEqual(page);
+		expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'GET',
+			'/projects/project%2F1/agents/v2/agent%2F1/integrations/slack/access-options',
+			{ credentialId: 'cred-1', query: 'alex', cursor: 'page-2' },
+		);
 	});
 
 	describe('test run', () => {

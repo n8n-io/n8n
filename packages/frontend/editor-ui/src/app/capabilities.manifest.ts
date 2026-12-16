@@ -5,6 +5,7 @@ import type {
 	CredentialEditorOptions,
 	ResourceEditorKind,
 	SkillPicker,
+	SkillViewer,
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
 
@@ -39,6 +40,7 @@ import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers
 // EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
 import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
 
 /**
  * Shell actions that a module calls but cannot import — the counterpart to
@@ -110,6 +112,7 @@ const projectPermissions = {
 const projectContext = {
 	currentProject: () => useProjectsStore().currentProject,
 	currentProjectId: () => useProjectsStore().currentProjectId,
+	personalProject: () => useProjectsStore().personalProject,
 	setCurrentProject: (project: Project) => useProjectsStore().setCurrentProject(project),
 	hasTeamProjectQuota: () => useProjectsStore().hasTeamProjectQuota,
 	getMyProjects: async () => await useProjectsStore().getMyProjects(),
@@ -175,6 +178,8 @@ const environmentsSettings = {
 	useVersionSwitch: useEnvironmentsVersionSwitch,
 };
 
+const dataWorker = { isEnabled: isDataWorkerEnabled };
+
 const tagNames = {
 	load: async () => {
 		await useTagsStore().fetchAll();
@@ -233,6 +238,19 @@ const skillPicker: SkillPicker = {
 	},
 };
 
+const skillViewer: SkillViewer = {
+	open: async (options) => {
+		// A failure, such as an editor chunk that does not load, must not reject: the caller shows
+		// its fallback only when this resolves false.
+		try {
+			const { openSkill } = await import('@/features/shared/skills/openSkill');
+			return await openSkill(options);
+		} catch {
+			return false;
+		}
+	},
+};
+
 const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
 
 export const registerShellCapabilities = () => {
@@ -249,6 +267,7 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.environmentsSettings, environmentsSettings);
 	capabilityRegistry.provide(capabilities.tagNames, tagNames);
 	capabilityRegistry.provide(capabilities.typeDescriptions, typeDescriptions);
+	capabilityRegistry.provide(capabilities.dataWorker, dataWorker);
 	capabilityRegistry.provide(capabilities.createAppAssistantHandoff, useAppAssistantHandoff);
 	capabilityRegistry.provide(
 		capabilities.createMcpServerAssistantHandoff,
@@ -256,6 +275,7 @@ export const registerShellCapabilities = () => {
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
+	capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
 	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);

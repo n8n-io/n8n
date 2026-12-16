@@ -1,7 +1,7 @@
 import { UserError } from '@n8n/errors';
 
 import type { CodeRuntimeRef } from '../code-runtime';
-import { runtimeVolumeName } from './runtime-volume-name';
+import { toVolumeVersion } from './runtime-volume-name';
 
 const RELEASE_DOWNLOAD_URL = 'https://github.com/n8n-io/n8n/releases/download';
 
@@ -32,6 +32,15 @@ function toReleaseArchitecture(architecture: NodeJS.Architecture): string {
 	return releaseArchitecture;
 }
 
+/** The name of the runtime archive on a GitHub Release, without `.tar.gz`. */
+function releaseArchiveName(
+	{ runtime, runtimeVersion }: CodeRuntimeRef,
+	releaseArchitecture: string,
+): string {
+	const language = runtime.replace(/^n8n-/, '');
+	return `n8n-code-runtime-${language}-${toVolumeVersion(runtimeVersion)}-${releaseArchitecture}`;
+}
+
 /**
  * The archive of the runtime on the GitHub Release of its n8n version.
  *
@@ -39,7 +48,7 @@ function toReleaseArchitecture(architecture: NodeJS.Architecture): string {
  */
 export function releaseArchiveUrl(runtime: CodeRuntimeRef, architecture: NodeJS.Architecture): URL {
 	const tag = encodeURIComponent(`n8n@${runtime.runtimeVersion}`);
-	const asset = `${runtimeVolumeName(runtime)}-${toReleaseArchitecture(architecture)}.tar.gz`;
+	const asset = `${releaseArchiveName(runtime, toReleaseArchitecture(architecture))}.tar.gz`;
 	return new URL(`${RELEASE_DOWNLOAD_URL}/${tag}/${asset}`);
 }
 

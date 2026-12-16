@@ -441,6 +441,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
 			'trusted-source-healthy': (event) => this.trustedSourceHealthy(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
+			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -1263,6 +1264,18 @@ export class TelemetryEventRelay extends EventRelay {
 				surface,
 			},
 		);
+	}
+
+	private oidcTrustedSourceSyncFailed({
+		reason,
+		hadSource,
+		loginEnabled,
+	}: RelayEventMap['oidc-trusted-source-sync-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED, {
+			reason,
+			had_source: hadSource,
+			login_enabled: loginEnabled,
+		});
 	}
 
 	// #endregion
@@ -2943,7 +2956,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 			// Location settings
 			timezone: this.globalConfig.generic.timezone,
-			default_locale: this.globalConfig.defaultLocale,
+			default_locale: this.globalConfig.localization.defaultLocale,
 
 			// Feature settings
 			personalization_enabled: this.globalConfig.personalization.enabled,
@@ -3261,8 +3274,11 @@ export class TelemetryEventRelay extends EventRelay {
 		targetUserOldStatus,
 		migrationStrategy,
 		targetUserId,
+		targetUserKind,
 		migrationUserId,
 	}: RelayEventMap['user-deleted']) {
+		// Telemetry of service accounts has its own ticket.
+		if (targetUserKind === 'service') return;
 		this.telemetry.track('User deleted user', {
 			// A system deletion, for example by SCIM, has no acting user.
 			// RudderStack then gets the event under the instance id, PostHog

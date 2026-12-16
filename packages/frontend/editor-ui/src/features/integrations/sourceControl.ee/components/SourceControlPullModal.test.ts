@@ -933,6 +933,7 @@ describe('SourceControlPullModal', () => {
 			});
 
 			const onOption = wrapper.getAllByText('On')[0];
+			expect(wrapper.queryByText('If workflow already published')).not.toBeInTheDocument();
 			await userEvent.click(onOption);
 
 			await waitFor(() => {
