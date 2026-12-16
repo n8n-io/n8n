@@ -12,7 +12,7 @@ import {
 	TriggerEventKeyRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import type { ExecutionStatus } from 'n8n-workflow';
 
@@ -399,7 +399,7 @@ describe('TriggerEventKeyRepository', () => {
 
 	describe('claim validation', () => {
 		it('rejects an empty key', async () => {
-			await expect(repository.claim(claimInput(''), {})).rejects.toThrow(UserError);
+			await expect(repository.claim(claimInput(''), {})).rejects.toThrow(UnexpectedError);
 		});
 
 		describe('a key over 255 characters', () => {
@@ -447,7 +447,7 @@ describe('TriggerEventKeyRepository', () => {
 			'rejects windowSeconds %s',
 			async (windowSeconds) => {
 				await expect(repository.claim(claimInput('k', { windowSeconds }), {})).rejects.toThrow(
-					UserError,
+					UnexpectedError,
 				);
 			},
 		);

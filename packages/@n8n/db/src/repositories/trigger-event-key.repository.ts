@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { UnexpectedError } from '@n8n/errors';
 import { DataSource, type EntityManager } from '@n8n/typeorm';
 import {
 	isTerminalExecutionStatus,
@@ -50,14 +50,14 @@ function normaliseTriggerEventKeyClaim(
 	input: TriggerEventKeyClaim,
 ): NormalisedTriggerEventKeyClaim {
 	if (input.key.length === 0) {
-		throw new UserError('The trigger event key must not be empty');
+		throw new UnexpectedError('The trigger event key must not be empty');
 	}
 	if (
 		!Number.isInteger(input.windowSeconds) ||
 		input.windowSeconds <= 0 ||
 		input.windowSeconds > MAX_WINDOW_SECONDS
 	) {
-		throw new UserError(
+		throw new UnexpectedError(
 			`The trigger event key window must be a whole number of seconds from 1 to ${MAX_WINDOW_SECONDS}`,
 		);
 	}
