@@ -47,7 +47,11 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 			'<section data-testid="chat-message-shell" :data-role="role"><div data-testid="shell-content"><slot /></div><div data-testid="shell-actions"><slot name="actions" /></div><div data-testid="shell-after-actions"><slot name="after-actions" /></div></section>',
 	},
 	N8nChatActions: {
-		props: ['content'],
+		props: {
+			content: { type: String, default: '' },
+			showCopy: { type: Boolean, default: true },
+			showReadAloud: { type: Boolean, default: true },
+		},
 		setup: function setup(props: { content: string }) {
 			function copyContent() {
 				return copySpy(props.content);
@@ -55,8 +59,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 			return { copyContent };
 		},
 		template: `<div v-bind="$attrs">
-			<button data-test-id="agent-chat-message-copy" @click="copyContent" />
-			<button data-test-id="agent-chat-message-read-aloud" />
+			<button v-if="showCopy" data-test-id="agent-chat-message-copy" @click="copyContent" />
+			<button v-if="showReadAloud" data-test-id="agent-chat-message-read-aloud" />
 			<slot />
 		</div>`,
 	},
@@ -1475,6 +1479,35 @@ describe('AgentChatMessageList', () => {
 			expect(actions).toHaveLength(1);
 			expect(actions[0].attributes('data-message-id')).toBe('a-final');
 			expect(actions[0].attributes('data-execution-id')).toBe('exec-2');
+		});
+
+		it('renders the slot without Copy when a run ends with only narration', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						{
+							id: 'a-1',
+							role: 'assistant',
+							content: 'Sending the email now.',
+							status: 'success',
+							executionId: 'exec-1',
+							renderParts: [
+								{ type: 'text', text: 'Sending the email now.' },
+								{ type: 'tool-call', toolCallId: 'tc-1' },
+							],
+							toolCalls: [{ tool: 'send_email', toolCallId: 'tc-1', state: 'done', output: {} }],
+						},
+					] satisfies ChatMessage[],
+					messagingState: 'idle',
+				},
+				slots: { 'message-actions': messageActionsSlot },
+			});
+
+			const actions = wrapper.findAll('[data-test-id="host-message-action"]');
+			expect(actions).toHaveLength(1);
+			expect(actions[0].attributes('data-message-id')).toBe('a-1');
+			expect(wrapper.find('[data-test-id="agent-chat-message-copy"]').exists()).toBe(false);
+			expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
 		});
 
 		it('does not render the slot while the reply streams', () => {

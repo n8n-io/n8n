@@ -767,6 +767,11 @@ function getAssistantGroupContent(group: DisplayGroup): string {
 	return group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT ? group.message.content : '';
 }
 
+/** The host actions, such as feedback, show also when the run has no response text. */
+function shouldShowAssistantActions(groupId: string): boolean {
+	return Boolean(getAssistantRunContent(groupId) || slots['message-actions']);
+}
+
 function getAssistantRunContent(groupId: string): string {
 	const index = displayGroups.value.findIndex((group) => group.id === groupId);
 	if (index === -1) return '';
@@ -1095,7 +1100,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 								@update:open="setMemoryFooterOpen(group.id, $event)"
 							/>
 							<AgentChatMessageActions
-								v-if="getAssistantRunContent(group.id)"
+								v-if="shouldShowAssistantActions(group.id)"
 								:content="getAssistantRunContent(group.id)"
 								:can-send-to-assistant="canSendToAssistant"
 								@send-to-assistant="emit('sendToAssistant')"
@@ -1365,7 +1370,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
 							<AgentChatMessageActions
-								v-if="getAssistantRunContent(group.id)"
+								v-if="shouldShowAssistantActions(group.id)"
 								:content="getAssistantRunContent(group.id)"
 								:can-send-to-assistant="canSendToAssistant"
 								@send-to-assistant="emit('sendToAssistant')"
