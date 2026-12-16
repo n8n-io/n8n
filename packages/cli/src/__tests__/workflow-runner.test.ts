@@ -1843,8 +1843,7 @@ describe('enqueueExecution', () => {
 			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
 
-		it('does not flag the run once the job is enqueued', async () => {
-			addJob.mockResolvedValueOnce(mock<Job>({ id: 'job-1', data: { executionId: '1' } }));
+		it('flags the run as failed before start and does not enqueue the job when workflowExecuteBefore fails', async () => {
 			vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockReturnValueOnce(
 				mock<core.ExecutionLifecycleHooks>({
 					runHook: vi.fn().mockRejectedValue(new Error('hook failed')),
@@ -1856,7 +1855,8 @@ describe('enqueueExecution', () => {
 				'hook failed',
 			);
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBeUndefined();
+			expect(addJob).not.toHaveBeenCalled();
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
 	});
 
@@ -2159,7 +2159,7 @@ describe('enqueueExecution', () => {
 		expect(activeExecutions.getRunningExecutionIds()).not.toContain(executionId);
 	});
 
-	it('runs workflowExecuteBefore before enqueueing the job, so a worker cannot dequeue and start executing before its tracing context is persisted', async () => {
+	it('runs workflowExecuteBefore before enqueueing the job', async () => {
 		const activeExecutions = Container.get(ActiveExecutions);
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValue();
 		vi.spyOn(runner, 'processError').mockResolvedValue();
@@ -2192,6 +2192,30 @@ describe('enqueueExecution', () => {
 		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow();
 
 		expect(callOrder).toEqual(['workflowExecuteBefore', 'addJob']);
+	});
+
+	it('passes the resolved pool and queue name to addJob', async () => {
+		const activeExecutions = Container.get(ActiveExecutions);
+		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValue();
+		vi.spyOn(runner, 'processError').mockResolvedValue();
+		const { PoolConfigService } = await import('@/scaling/pool-config.service.ee.js');
+		vi.spyOn(Container.get(PoolConfigService), 'resolvePoolForExecution').mockResolvedValueOnce({
+			queueName: 'pool-queue',
+			poolName: 'pool-a',
+		});
+		const data = mock<IWorkflowExecutionDataProcess>({
+			workflowData: { nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+		addJob.mockRejectedValueOnce(new Error('stop for test purposes'));
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow();
+
+		expect(addJob).toHaveBeenCalledWith(
+			expect.objectContaining({ poolName: 'pool-a' }),
+			expect.objectContaining({ queueName: 'pool-queue' }),
+		);
 	});
 });
 

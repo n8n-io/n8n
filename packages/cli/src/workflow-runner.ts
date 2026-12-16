@@ -989,11 +989,10 @@ export class WorkflowRunner {
 
 			lifecycleHooks = getLifecycleHooksForScalingMain(data, executionId);
 
-			// Run before enqueueing: this is what starts (and persists to the execution
-			// row) the OTel traceparent a worker parents its own workflow.execute span
-			// under. Enqueueing first let a fast-dequeuing worker start executing - and
-			// look up that traceparent - before it was written, orphaning the worker's
-			// span (and its node.execute children) onto a disconnected trace.
+			// Run this hook before the job goes into the queue. The hook starts the OTel
+			// workflow span and saves its trace context on the execution. The worker reads
+			// that trace context to put its spans under the main span. If the job goes into
+			// the queue first, the worker can start before the save is complete.
 			// Normally also workflow should be supplied here but as it only used for sending
 			// data to editor-UI is not needed.
 			await lifecycleHooks.runHook('workflowExecuteBefore', [undefined, data.executionData]);
