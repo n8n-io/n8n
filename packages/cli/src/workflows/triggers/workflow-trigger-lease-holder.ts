@@ -127,7 +127,7 @@ export class WorkflowTriggerLeaseHolder
 
 		if (lease.signal.aborted) return;
 
-		await this.inArmingTurn(workflowId, async () => {
+		const armed = await this.inArmingTurn(workflowId, lease.signal, async () => {
 			await workflow.expression.acquireIsolate();
 			try {
 				this.registry.shareStaticData(workflow, new Set([nodeId]));
@@ -145,6 +145,7 @@ export class WorkflowTriggerLeaseHolder
 				await workflow.expression.releaseIsolate();
 			}
 		});
+		if (!armed) return;
 		await this.workflowStaticDataService.saveStaticData(workflow);
 
 		try {
@@ -166,22 +167,33 @@ export class WorkflowTriggerLeaseHolder
 		}
 	}
 
-	private async inArmingTurn(workflowId: string, arm: () => Promise<void>): Promise<void> {
+	/** Returns `false` when `signal` aborts before the turn of the workflow comes, without running `arm`. */
+	private async inArmingTurn(
+		workflowId: string,
+		signal: AbortSignal,
+		arm: () => Promise<void>,
+	): Promise<boolean> {
 		const previous = this.armingTurns.get(workflowId);
+		let armStarted = false;
 		const turn = (async () => {
 			await previous;
+			if (signal.aborted) return;
+			armStarted = true;
 			await arm();
 		})();
-		const settled = turn.then(
+		const settled: Promise<void> = turn.then(
 			() => {},
 			() => {},
 		);
 		this.armingTurns.set(workflowId, settled);
-		try {
-			await turn;
-		} finally {
+		// The entry stays until the turn ends, also after an abort, so a later hold still waits for `previous`.
+		void settled.then(() => {
 			if (this.armingTurns.get(workflowId) === settled) this.armingTurns.delete(workflowId);
-		}
+		});
+		await Promise.race([turn, this.aborted(signal)]);
+		// An arm that already started must finish, so that the disarm comes after it.
+		if (armStarted) await turn;
+		return armStarted;
 	}
 
 	private async aborted(signal: AbortSignal): Promise<void> {
