@@ -52,10 +52,12 @@ a public test API, a page that a workflow reads. A route is the answer to one re
 /orders/{id}, matches any value. Write one route for each request that the case or the scenario describes, with the
 host and the path that the text gives. When the text gives no path, write the path that such an API usually has. The
 body holds the records that the text describes, with its exact values, in the shape that this kind of API returns. A
-route answers the same on every call of one scenario, and a scenario can have routes of its own. When one path
-answers differently for different query values (the pages of a list), write one route for each answer and give it a
-"query": an object of the query values, as strings, that the request must have. The route with the most matching
-query values answers. A request with no route gets 404. Never write a route for a host of another listed service or
+route answers the same on every call of one scenario, and a scenario can have routes of its own. A body is fixed
+text: it cannot repeat a value of the request. When the answer holds a value of the request (the date or the id of
+the path), write one route for each value that the records of the scenario use, with the value in the path and in
+the body. When one path answers differently for different query values (the pages of a list), write one route for
+each answer and give it a "query": an object of the query values, as strings, that the request must have. The
+route with the most matching query values answers. A request with no route gets 404. Never write a route for a host of another listed service or
 of an AI model provider. The service also refuses the host of a product that the simulation covers with a service of
 its own, listed here or not (error simulated_host_conflict): leave such a host out.`;
 
