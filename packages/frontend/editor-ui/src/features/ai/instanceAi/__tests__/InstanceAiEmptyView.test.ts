@@ -6,7 +6,8 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry'; // Experiment cleanup (124_workflow_previews_above_assistant)
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -26,7 +27,11 @@ import {
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
 	// EOF Experiment cleanup
 } from '@/app/constants/experiments';
-import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../constants';
+import {
+	INSTANCE_AI_THREAD_VIEW,
+	INSTANCE_AI_THREADS_VIEW,
+	INSTANCE_AI_VIEW,
+} from '@/features/ai/instanceAi/constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
@@ -38,7 +43,7 @@ import * as availability from '@/features/ai/instanceAi/composables/useInstanceA
 import { claimOnboardingBuild } from '@/features/ai/instanceAi/onboardingBuild';
 
 vi.mock('@/features/ai/instanceAi/onboardingBuild', () => ({ claimOnboardingBuild: vi.fn() }));
-const buildRoute = { hash: '', name: INSTANCE_AI_VIEW as string };
+const buildRoute = reactive({ hash: '', name: INSTANCE_AI_VIEW as string });
 // EOF Experiment cleanup
 
 const PERSONAL_PROJECT_ID = 'personal-project-id';
@@ -316,6 +321,9 @@ vi.mock('vue-router', async (importOriginal) => ({
 		},
 		get hash() {
 			return buildRoute.hash;
+		},
+		get fullPath() {
+			return `/assistant${buildRoute.hash}`;
 		},
 		// EOF Experiment cleanup
 	}),
@@ -688,6 +696,143 @@ describe('InstanceAiEmptyView', () => {
 
 		afterEach(() => vi.mocked(availability.useInstanceAiReady).mockRestore());
 
+		it('keeps the composer hidden until the draft is ready to edit', async () => {
+			const claim = createDeferredPromise<CloudClaim>();
+			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+			const view = renderDraft();
+			expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+			const input = view.getByRole('textbox', { hidden: true });
+			expect(input).not.toBeVisible();
+			await userEvent.keyboard('x');
+
+			claim.resolve(draftClaim);
+			await flushPromises();
+			expect(view.queryByRole('status')).not.toBeInTheDocument();
+			expect(input).toBeVisible();
+			expect(input).toHaveValue(prompt);
+			expect(input).toHaveFocus();
+		});
+
+		it('lets the owner send their own message when the project loads after the timeout', async () => {
+			vi.useFakeTimers();
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const project = deferPersonalProject();
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(view.getByRole('textbox')).toBeVisible();
+			expect(view.getByRole('button', { name: 'Retry' })).toBeVisible();
+			await user.type(view.getByRole('textbox'), 'My own task');
+
+			project.resolve({ id: PERSONAL_PROJECT_ID } as Project);
+			await flushPromises();
+			expect(claimOnboardingBuild).not.toHaveBeenCalled();
+			await user.click(view.getByTestId('instance-ai-send-button'));
+			await flushPromises();
+			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith('My own task', expect.anything());
+		});
+
+		it('shares the five-second limit across project and claim, then retries as a draft', async () => {
+			vi.useFakeTimers();
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const project = deferPersonalProject();
+			const claim = createDeferredPromise<CloudClaim>();
+			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(4000);
+			project.resolve({ id: PERSONAL_PROJECT_ID } as Project);
+			await vi.advanceTimersByTimeAsync(999);
+			expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+			await vi.advanceTimersByTimeAsync(1);
+			expect(view.getByRole('textbox')).toHaveValue('');
+
+			await user.click(view.getByRole('button', { name: 'Retry' }));
+			await flushPromises();
+			expect(vi.mocked(claimOnboardingBuild).mock.calls).toEqual([
+				[restContext, id, true],
+				[restContext, id, false],
+			]);
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+			claim.resolve(buildClaim);
+			await flushPromises();
+			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'edit' }]);
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+		});
+
+		it.each(['', 'My new task'])(
+			'ignores a late build after the timeout when the composer contains "%s"',
+			async (text) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const claim = createDeferredPromise<CloudClaim>();
+				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(5000);
+				if (text) {
+					await user.type(view.getByRole('textbox'), text);
+				} else {
+					const notice = within(view.getByTestId('onboarding-prompt-notice'));
+					await user.click(notice.getByRole('button', { name: 'Dismiss' }));
+				}
+				expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+				claim.resolve(buildClaim);
+				await flushPromises();
+				expect(view.getByRole('textbox')).toHaveValue(text);
+				expect(eventPayloads(loadedEvent)).toEqual([]);
+				expect(thread.sendMessage).not.toHaveBeenCalled();
+			},
+		);
+
+		it('restores the draft if thread creation times out before the send', async () => {
+			vi.useFakeTimers();
+			const creation = createDeferredPromise<undefined>();
+			store.syncThread.mockReturnValueOnce(creation.promise);
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			expect(view.getByTestId('instance-ai-send-button')).toBeEnabled();
+
+			creation.resolve(undefined);
+			await flushPromises();
+			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+		});
+
+		it('offers chat history instead of retry while a send is pending and counts a late acceptance', async () => {
+			vi.useFakeTimers();
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const admission = createDeferredPromise<boolean>();
+			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(view.getByRole('textbox')).toHaveValue('');
+			expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+			expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+			await user.type(view.getByRole('textbox'), 'A different task');
+			expect(view.getByTestId('instance-ai-send-button')).toBeEnabled();
+			expect(eventPayloads(acceptedEvent)).toEqual([]);
+
+			admission.resolve(true);
+			await flushPromises();
+			expect(eventPayloads(acceptedEvent)).toEqual([
+				{
+					...treatment,
+					onboarding_action: 'build',
+					submission_mode: 'auto',
+					prompt_change: 'unchanged',
+				},
+			]);
+			expect(replaceMock).not.toHaveBeenCalled();
+			expect(view.getByRole('textbox')).toHaveValue('A different task');
+			await user.click(view.getByRole('button', { name: 'Open chat history' }));
+			expect(replaceMock).toHaveBeenCalledWith({ name: INSTANCE_AI_THREADS_VIEW });
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+		});
+
 		it('reopens the same unsent draft on reload', async () => {
 			const first = renderDraft();
 			await flushPromises();
@@ -710,6 +855,8 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 			const first = renderDraft();
 			await flushPromises();
+			expect(first.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+			expect(first.getByRole('textbox', { hidden: true })).not.toBeVisible();
 			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
 			expect(eventPayloads(acceptedEvent)).toEqual([]);
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -855,27 +1002,76 @@ describe('InstanceAiEmptyView', () => {
 			},
 		);
 
-		it('restores the build for manual retry after a refused send and confirmed thread deletion', async () => {
-			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-			vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
-			const view = renderDraft();
-			await flushPromises();
-			expect(thread.sendMessage).toHaveBeenCalledOnce();
-			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
-			expect(view.getByRole('textbox')).toHaveValue(prompt);
-			expect(replaceMock).not.toHaveBeenCalled();
-			expect(eventPayloads(acceptedEvent)).toEqual([]);
-			await fireEvent.click(view.getByTestId('instance-ai-send-button'));
-			await flushPromises();
-			expect(eventPayloads(acceptedEvent)).toEqual([
-				{
-					...treatment,
-					onboarding_action: 'build',
-					submission_mode: 'manual',
-					prompt_change: 'unchanged',
-				},
-			]);
-		});
+		it.each(['before', 'after'])(
+			'restores the draft when the server refuses the send %s the timeout and deletion succeeds',
+			async (timing) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const admission = createDeferredPromise<boolean>();
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(timing === 'after' ? 5000 : 100);
+				if (timing === 'after') {
+					expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+				}
+
+				admission.resolve(false);
+				await flushPromises();
+				expect(view.getByRole('textbox')).toHaveValue(prompt);
+				expect(view.queryByRole('button', { name: 'Open chat history' })).not.toBeInTheDocument();
+				expect(thread.sendMessage).toHaveBeenCalledOnce();
+				expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
+				expect(replaceMock).not.toHaveBeenCalled();
+				expect(eventPayloads(acceptedEvent)).toEqual([]);
+
+				await user.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				expect(thread.sendMessage).toHaveBeenCalledTimes(2);
+				expect(eventPayloads(acceptedEvent)).toEqual([
+					{
+						...treatment,
+						onboarding_action: 'build',
+						submission_mode: 'manual',
+						prompt_change: 'unchanged',
+					},
+				]);
+			},
+		);
+
+		it.each(['typing', 'sending and clearing another draft', 'changing projects'])(
+			'keeps the composer intact when deletion finishes after %s',
+			async (action) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const deletion = createDeferredPromise<boolean>();
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				vi.mocked(thread.sendMessage).mockResolvedValue(false);
+				store.deleteThread.mockReturnValueOnce(deletion.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+
+				const input = view.getByRole('textbox');
+				if (action === 'changing projects') {
+					routeQuery.projectId = 'team-project';
+					await flushPromises();
+				} else {
+					await user.type(input, 'My new task');
+					if (action === 'sending and clearing another draft') {
+						await user.click(view.getByTestId('instance-ai-send-button'));
+						await flushPromises();
+						expect(thread.sendMessage).toHaveBeenLastCalledWith('My new task', expect.anything());
+						await user.clear(input);
+					}
+				}
+
+				deletion.resolve(true);
+				await flushPromises();
+				expect(input).toHaveValue(action === 'typing' ? 'My new task' : '');
+				expect(view.queryByRole('button', { name: 'Open chat history' })).not.toBeInTheDocument();
+			},
+		);
 
 		it.each(['send threw', 'thread deletion failed'])(
 			'directs the owner to chat history when the send is uncertain (%s)',
@@ -1082,8 +1278,15 @@ describe('InstanceAiEmptyView', () => {
 			});
 
 			it('hands the build to the Assistant agent once without a click', async () => {
+				const navigation = createDeferredPromise<void>();
+				router.beforeEach(() => navigation.promise);
 				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-				renderDraft();
+				const view = renderDraft();
+				await flushPromises();
+				expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+				expect(view.getByTestId('chat-input-composer')).not.toBeVisible();
+
+				navigation.resolve();
 				await flushPromises();
 				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
 				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toMatchObject({
@@ -1096,6 +1299,29 @@ describe('InstanceAiEmptyView', () => {
 				router.back();
 				await flushPromises();
 				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
+			});
+
+			it('restores an unconsumed build as a draft when agent navigation times out', async () => {
+				vi.useFakeTimers();
+				const navigation = createDeferredPromise<void>();
+				router.beforeEach((to) =>
+					to.name === INSTANCE_AI_THREAD_VIEW ? navigation.promise : undefined,
+				);
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				const view = renderDraft();
+				await flushPromises();
+				expect(pushMock).toHaveBeenCalledOnce();
+
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.getByText(prompt)).toBeVisible();
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+
+				navigation.resolve();
+				await flushPromises();
+				expect(router.currentRoute.value.fullPath).toBe(`/assistant#onboardingBuild=${id}`);
+				expect(view.getByText(prompt)).toBeVisible();
+				expect(pushMock).toHaveBeenCalledOnce();
+				expect(thread.sendMessage).not.toHaveBeenCalled();
 			});
 
 			it('keeps the owner’s first message when a build arrives during navigation', async () => {
@@ -1222,12 +1448,12 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it.each([draftClaim, buildClaim])(
-			'keeps text typed while the Cloud $intent is loading',
+			'preserves a draft restored while the Cloud $intent is loading',
 			async (result) => {
 				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
-				const input = view.getByRole('textbox');
+				const input = view.getByRole('textbox', { hidden: true });
 				await fireEvent.update(input, 'My own draft');
 				claim.resolve(result);
 				await flushPromises();
@@ -1241,6 +1467,7 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockRejectedValueOnce(new Error('offline'));
 			const first = renderDraft();
 			await flushPromises();
+			expect(first.queryByRole('status')).not.toBeInTheDocument();
 			expect(first.getByRole('textbox')).toHaveValue('');
 			expect(showMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
 			first.unmount();
@@ -1267,6 +1494,7 @@ describe('InstanceAiEmptyView', () => {
 		it.each(['route', 'owner'])(
 			'discards the response if the %s changes during the claim',
 			async (changed) => {
+				vi.useFakeTimers();
 				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
@@ -1274,9 +1502,15 @@ describe('InstanceAiEmptyView', () => {
 				expect(claimOnboardingBuild).toHaveBeenCalledOnce();
 				if (changed === 'route') buildRoute.name = INSTANCE_AI_THREAD_VIEW;
 				else mockedStore(useUsersStore).currentUserId = 'another-owner';
+				await nextTick();
+				expect(view.getByRole('textbox')).toBeVisible();
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
 				claim.resolve(buildClaim);
 				await flushPromises();
 				expect(view.getByRole('textbox')).toHaveValue('');
+				expect(view.getByRole('textbox')).not.toHaveFocus();
 				expect(replaceMock).not.toHaveBeenCalled();
 				expect(thread.sendMessage).not.toHaveBeenCalled();
 			},
@@ -1308,8 +1542,9 @@ describe('InstanceAiEmptyView', () => {
 				if (context === 'self-hosted') appSettingsStoreMock.isCloudDeployment = false;
 				if (context === 'member') mockedStore(useUsersStore).isInstanceOwner = false;
 				if (context === 'arbitrary-prompt') buildRoute.hash = '#onboardingBuild=Build%20this';
-				renderView();
+				const view = renderView();
 				await flushPromises();
+				expect(view.getByTestId('instance-ai-input-stub')).toBeVisible();
 				expect(claimOnboardingBuild).not.toHaveBeenCalled();
 				expect(store.syncThread).not.toHaveBeenCalled();
 			},
