@@ -190,6 +190,10 @@ const bootSystemSource = async () => {
 	await discovery.refresh('n8n-internal');
 };
 
+/** The authentication of a source that can no longer start a redirect login. */
+const withoutClient = (authentication: TrustedSource['config']['authentication']) =>
+	authentication.type === 'oauth2' ? { ...authentication, client: undefined } : authentication;
+
 /** An external issuer, discovered: its JWKS is on file and its status is healthy. */
 const createIdpSource = async (
 	overrides: {
@@ -713,7 +717,7 @@ describe('complete against a registered source', () => {
 		await store.update(source.id, {
 			config: {
 				...source.config,
-				authentication: { ...source.config.authentication, client: undefined },
+				authentication: withoutClient(source.config.authentication),
 			},
 		});
 
@@ -804,7 +808,7 @@ describe('complete against a registered source', () => {
 			await store.update(source.id, {
 				config: {
 					...source.config,
-					authentication: { ...source.config.authentication, client: undefined },
+					authentication: withoutClient(source.config.authentication),
 				},
 			});
 

@@ -47,12 +47,39 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
+import { getBrowserId } from '@n8n/constants';
 import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 export const state = {
 	initialized: false,
 };
 let authenticatedFeaturesInitialized = false;
+let listensToDataWorker = false;
+
+// Sends the data worker its context on each login, since logout replaces the browser ID, or once in
+// preview mode, which has no login. The node types load waits for it, and shows its error if it fails.
+function initializeDataWorker() {
+	if (!isDataWorkerEnabled()) return;
+	connectDataWorker().catch((error: unknown) => {
+		console.error('Failed to connect the data worker', error);
+	});
+}
+
+async function connectDataWorker() {
+	const rootStore = useRootStore();
+	const worker = await import('@/app/workers');
+	await worker.initialize({
+		version: rootStore.versionCli,
+		locale: rootStore.defaultLocale,
+		baseUrl: rootStore.baseUrl,
+		restUrl: rootStore.restUrl,
+		browserId: getBrowserId(),
+	});
+	if (listensToDataWorker) return;
+	listensToDataWorker = true;
+	worker.onNodeTypesChanged(useNodeTypesStore().onDataWorkerNodeTypesChanged);
+}
 
 /** Shows a toast that stays open and tells the user that the editor cannot connect to n8n. */
 function showStartupErrorToast() {
@@ -132,6 +159,8 @@ export async function initializeCore() {
 
 	if (!settingsStore.isPreviewMode) {
 		await usersStore.initialize();
+	} else {
+		initializeDataWorker();
 	}
 
 	// Awaited, so the first page does not show English text first. Without a signed-in user,
@@ -273,6 +302,8 @@ export async function initializeAuthenticatedFeatures(
 		versionsStore.initialize(settingsStore.settings.versionNotifications);
 		void versionsStore.checkForNewVersions();
 	}
+
+	initializeDataWorker();
 
 	// Start to load the node and credential types, but do not wait for them. The pages that need
 	// the types wait for the same load through the stores, so no route waits for them by default.

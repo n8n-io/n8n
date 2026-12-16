@@ -55,7 +55,7 @@ import {
 import { booleanFromString } from '../schemas/boolean-from-string';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../schemas/object-guard.schema';
 import { threadTitleSearchSchema } from '../schemas/thread-title-search.schema';
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import {
 	workflowVersionNameSchema,
 	workflowVersionDescriptionSchema,
@@ -423,8 +423,8 @@ export class CreateAgentDto implements CreateAgent {
 		Object.assign(this, createAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return createAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -806,8 +806,8 @@ export class UpdateAgentDto implements UpdateAgent {
 		Object.assign(this, updateAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -872,8 +872,8 @@ export class UpdateAgentPublicDto implements UpdateAgentPublic {
 		Object.assign(this, updateAgentPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -923,8 +923,8 @@ export class CreateAgentSkillDto extends Z.class(createAgentSkillSchema.shape) {
 		super(createAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return createAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -939,8 +939,8 @@ export class UpdateAgentSkillDto extends Z.class(updateAgentSkillShape) {
 		super(updateAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -955,8 +955,8 @@ export class UpdateAttachedAgentSkillDto extends Z.class(updateAttachedAgentSkil
 		super(updateAttachedAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAttachedAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAttachedAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1102,8 +1102,8 @@ export class AgentChatMessageDto extends Z.class(agentChatMessageShape) {
 		super(agentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1121,8 +1121,8 @@ export class AgentPreviewChatMessageDto extends Z.class(agentPreviewChatMessageS
 		super(agentPreviewChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentPreviewChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentPreviewChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1141,8 +1141,8 @@ export class SystemAgentChatMessageDto extends Z.class(systemAgentChatMessageSha
 		super(systemAgentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return systemAgentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return systemAgentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1231,8 +1231,8 @@ export class AgentConnectIntegrationDto extends Z.class(agentConnectIntegrationS
 		super(agentConnectIntegrationSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentConnectIntegrationSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentConnectIntegrationSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {

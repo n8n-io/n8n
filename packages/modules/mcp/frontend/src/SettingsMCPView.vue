@@ -431,7 +431,7 @@ onBeforeUnmount(() => {
 							/>
 						</template>
 					</N8nSettingsRow>
-					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): keep the row and button; use title/description fallbacks, unwrap connectHint, and restore variant="outline". -->
+					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): keep the row and button; use title/description fallbacks, unwrap connectHint, and remove the variant binding. -->
 					<N8nSettingsRow
 						:title="
 							discoveryOverrides?.clientTitle ?? i18n.baseText('settings.mcp.yourClient.title')
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
 								v-model:dismissed="connectHintDismissed"
 							>
 								<N8nButton
-									:variant="discoveryOverrides?.connectVariant ?? 'outline'"
+									:variant="discoveryOverrides?.connectVariant"
 									size="medium"
 									icon="mcp"
 									:label="i18n.baseText('settings.mcp.yourClient.connect')"

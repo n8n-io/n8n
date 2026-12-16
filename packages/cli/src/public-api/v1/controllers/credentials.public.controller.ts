@@ -464,7 +464,7 @@ export class CredentialsPublicController {
 	@Put('/:credentialId/transfer')
 	@ApiKeyScope('credential:move')
 	@ProjectScope('credential:move')
-	@ApiSummary('Transfer a credential to another project.')
+	@ApiSummary('Transfer a credential to another project')
 	@ApiDescription('Transfer a credential to another project.')
 	@ApiTags(['Credential'])
 	@ApiResponse(204)

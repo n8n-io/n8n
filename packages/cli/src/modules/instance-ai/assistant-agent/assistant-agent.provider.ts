@@ -201,6 +201,8 @@ function openRequestIdsOf(turn: SystemAgentTurn<AssistantSandboxLease>): Set<str
  */
 @Service()
 export class AssistantAgentProvider implements SystemAgentProvider<AssistantSandboxLease> {
+	readonly visibility = 'user';
+
 	readonly agentId = ASSISTANT_AGENT_ID;
 
 	readonly name = ASSISTANT_AGENT_NAME;

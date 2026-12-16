@@ -71,13 +71,15 @@ export const overrides = {
 	uninstallPackage: { exclude: 'Not reviewed yet' },
 	updatePackage: { exclude: 'Not reviewed yet' },
 
-	createCredential: { default: true },
-	getCredential: { exclude: 'Not reviewed yet' },
-	getCredentialDependencies: { exclude: 'Not reviewed yet' },
-	getCredentials: { exclude: 'Not reviewed yet' },
-	testCredential: { exclude: 'Not reviewed yet' },
-	transferCredential: { exclude: 'Not reviewed yet' },
-	updateCredential: { exclude: 'Not reviewed yet' },
+	getCredentials: { default: true },
+	updateCredential: {
+		fields: {
+			isPartialData: { default: true },
+			data: {
+				hint: 'Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.',
+			},
+		},
+	},
 
 	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
@@ -110,22 +112,24 @@ export const overrides = {
 
 	getDiscover: { exclude: 'Not reviewed yet' },
 
-	cancelTestRun: { exclude: 'Not reviewed yet' },
-	createTestRun: { exclude: 'Not reviewed yet' },
-	getTestCases: { exclude: 'Not reviewed yet' },
-	getTestRun: { exclude: 'Not reviewed yet' },
-	getTestRuns: { exclude: 'Not reviewed yet' },
+	getTestRuns: {
+		default: true,
+		fields: { status: { default: 'completed' } },
+	},
 
 	getExecution: { fields: { redactExecutionData: { default: true } } },
-	getExecutionTags: { exclude: 'Not reviewed yet' },
 	getExecutions: {
 		default: true,
 		fields: { redactExecutionData: { default: true }, status: { default: 'success' } },
 	},
-	retryExecution: { exclude: 'Not reviewed yet' },
-	stopExecution: { exclude: 'Not reviewed yet' },
-	stopManyExecutions: { exclude: 'Not reviewed yet' },
-	updateExecutionTags: { exclude: 'Not reviewed yet' },
+	updateExecutionTags: {
+		fields: {
+			body: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
@@ -276,15 +280,15 @@ export const overrides = {
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
-	archiveWorkflow: { exclude: 'Not reviewed yet' },
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
-	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
-	getWorkflowHistory: { exclude: 'Not reviewed yet' },
-	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
-	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	transferWorkflow: { exclude: 'Not reviewed yet' },
-	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
-	updateWorkflowTags: { exclude: 'Not reviewed yet' },
+	updateWorkflowTags: {
+		fields: {
+			body: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the workflow, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 } satisfies Overrides;

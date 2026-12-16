@@ -198,6 +198,7 @@ describe('LeaseClaimer', () => {
 				'Lease claim round failed',
 				expect.objectContaining({ kind: 'test-kind' }),
 			);
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'claim-round']]);
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 		});
 
@@ -649,6 +650,20 @@ describe('LeaseClaimer', () => {
 				'Lease holder failed',
 				expect.objectContaining({ kind: 'test-kind', key: 'a' }),
 			);
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'holder']]);
+		});
+
+		it('counts no holder error when the holder throws after the engine ended its lease', async () => {
+			hold.mockImplementation(async (lease) => {
+				await untilAborted(lease);
+				await lease.ready();
+			});
+			await startAndPoll();
+
+			await claimer.stop();
+
+			expectEnding({ type: 'start-given-back' });
+			expect(metrics.recordError).not.toHaveBeenCalled();
 		});
 
 		it('releases the lease with its fence only after the lease is aborted when the holder waits', async () => {
@@ -674,6 +689,7 @@ describe('LeaseClaimer', () => {
 				'Failed to release lease',
 				expect.objectContaining({ kind: 'test-kind', key: 'a' }),
 			);
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'release']]);
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 			expect(heldLeases()[0].signal.aborted).toBe(false);
 		});
@@ -1181,6 +1197,7 @@ describe('LeaseClaimer', () => {
 				'Gave up held leases after no held lease check succeeded',
 				expect.anything(),
 			);
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'held-check']]);
 			expect(leaseOf('a').signal.aborted).toBe(false);
 		});
 
@@ -1196,6 +1213,7 @@ describe('LeaseClaimer', () => {
 				'Held lease check timed out',
 				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
 			);
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'held-check-timeout']]);
 			expect(leaseOf('a').signal.aborted).toBe(false);
 		});
 
@@ -1226,6 +1244,23 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(2);
 			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
+		});
+
+		it('counts each check skipped behind an abandoned read as a held check timeout', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
+			await beat();
+			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+
+			await beat();
+			await beat();
+
+			expect(metrics.recordError.mock.calls).toEqual([
+				['test-kind', 'held-check-timeout'],
+				['test-kind', 'held-check-timeout'],
+				['test-kind', 'held-check-timeout'],
+			]);
 		});
 
 		it('aborts every held lease with lost when reads keep failing past the fail-safe threshold', async () => {
@@ -1274,6 +1309,9 @@ describe('LeaseClaimer', () => {
 				([message]) => message === 'Gave up held leases after no held lease check succeeded',
 			);
 			expect(giveUpWarnings).toHaveLength(1);
+			expect(metrics.recordError.mock.calls.filter(([, op]) => op === 'fail-safe')).toEqual([
+				['test-kind', 'fail-safe'],
+			]);
 		});
 
 		it('counts the fail-safe threshold from the start of the last successful read', async () => {
@@ -1835,6 +1873,78 @@ describe('LeaseClaimer', () => {
 			await expect(lease.isHeld({})).rejects.toThrow();
 
 			expect(metrics.recordFenceCheck).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('parked counter', () => {
+		const claim = async (failedStartAttemptsBefore: number) => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a', failedStartAttemptsBefore)]);
+			await startAndPoll();
+		};
+
+		it('counts a start failure on the last start attempt of the kind', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+
+			await claim(4);
+
+			expect(metrics.recordParked).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('counts a start timeout on the last start attempt of the kind', async () => {
+			hold.mockImplementation(async (lease) => {
+				(lease as HeldLease).abort('start-timeout');
+			});
+
+			await claim(4);
+
+			expect(metrics.recordParked).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('counts a start failure on the last start attempt when the release fails', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			leases.releaseIfStillHeld.mockRejectedValue(new Error('database unavailable'));
+
+			await claim(4);
+
+			expect(metrics.recordParked).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('counts nothing for a start failure below the limit', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+
+			await claim(3);
+
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ type: 'start-failed' }),
+				{},
+			);
+			expect(metrics.recordParked).not.toHaveBeenCalled();
+		});
+
+		it('counts nothing when the last start attempt is given back', async () => {
+			await claim(4);
+
+			claimer.onSessionLost('session-1');
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
+				expect.anything(),
+				{ type: 'start-given-back' },
+				{},
+			);
+			expect(metrics.recordParked).not.toHaveBeenCalled();
+		});
+
+		it('counts nothing for a kind without a start attempt limit', async () => {
+			claimer = build({ maxFailedStarts: null });
+			hold.mockRejectedValue(new Error('arming failed'));
+
+			await claim(4);
+
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+			expect(metrics.recordParked).not.toHaveBeenCalled();
 		});
 	});
 });

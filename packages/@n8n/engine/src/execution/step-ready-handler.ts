@@ -49,6 +49,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
+import type { StepJournalStore } from './step-journal-store';
 import type {
 	GraphStepRecord,
 	SpawnedStepOutcome,
@@ -119,6 +120,7 @@ export class StepReadyHandler {
 	constructor(
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
+		private readonly stepJournalStore: StepJournalStore,
 		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly dependencies: ExternalDependencies,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
@@ -517,6 +519,8 @@ export class StepReadyHandler {
 				...(actionContext !== undefined ? { actionContext } : {}),
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
+			appendToJournal: async (payloads) =>
+				await this.stepJournalStore.appendEntries(execution.id, step.id, step.attempt, payloads),
 		});
 
 		if (result.wait) validateWaitDeclaration(step.id, result.wait);

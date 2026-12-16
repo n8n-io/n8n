@@ -721,6 +721,22 @@ describe('PublicApiControllerRegistry', () => {
 				.expect(200);
 		});
 
+		it('parses the body with abortEarly so that parsing stops at the first issue', async () => {
+			const safeParse = vi.spyOn(WidgetBodyDto, 'safeParse');
+
+			await request(activate())
+				.post('/api/v1/widgets/required')
+				.set('Content-Type', 'application/json')
+				.send({ name: 'a' })
+				.expect(200);
+
+			expect(safeParse).toHaveBeenCalledWith(
+				{ name: 'a' },
+				expect.objectContaining({ abortEarly: true }),
+			);
+			safeParse.mockRestore();
+		});
+
 		it('accepts application/json with parameters', async () => {
 			await request(activate())
 				.post('/api/v1/widgets/required')

@@ -119,6 +119,7 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
+import { createHttpPolicyReader } from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -1127,11 +1128,19 @@ export class McpService {
 				? this.mcpConfig.maxWorkflowCodeLength
 				: MAX_WORKFLOW_CODE_LENGTH;
 
+		const readCredential = createHttpPolicyReader(
+			user,
+			allowedToolNames,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
+
 		const validateTool = createValidateWorkflowCodeTool(
 			user,
 			this.telemetry,
 			this.nodeTypes,
 			maxWorkflowCodeLength,
+			readCredential,
 		);
 		registerIfAllowed(validateTool);
 
@@ -1151,6 +1160,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				maxWorkflowCodeLength,
 			},
 			this.logger,
@@ -1261,6 +1271,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				readMigrationFindings,
 			},
 			this.logger,

@@ -5194,6 +5194,35 @@ describe('LogStreamingEventRelay', () => {
 
 	describe('trusted source events', () => {
 		it.each([
+			['created', 'n8n.audit.trusted-source.created'],
+			['updated', 'n8n.audit.trusted-source.updated'],
+			['login-removed', 'n8n.audit.trusted-source.updated'],
+			['deleted', 'n8n.audit.trusted-source.deleted'],
+		] as const)(
+			'should log an SSO settings change `%s` as `%s` with the origin',
+			(change, auditEventName) => {
+				eventService.emit('sso-trusted-source-changed', {
+					protocol: 'saml',
+					origin: 'sso-settings',
+					sourceId: 'source-1',
+					issuer: 'https://idp.example.com',
+					change,
+				});
+
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: auditEventName,
+					payload: {
+						sourceId: 'source-1',
+						issuer: 'https://idp.example.com',
+						origin: 'sso-settings',
+						protocol: 'saml',
+						ssoLoginChange: change,
+					},
+				});
+			},
+		);
+
+		it.each([
 			['trusted-source-created', 'n8n.audit.trusted-source.created'],
 			['trusted-source-updated', 'n8n.audit.trusted-source.updated'],
 			['trusted-source-deleted', 'n8n.audit.trusted-source.deleted'],
@@ -5308,6 +5337,12 @@ describe('LogStreamingEventRelay', () => {
 			instanceEnvironmentId: 'env-1',
 			commitSha: 'a'.repeat(40),
 		} as const;
+		const projectUnlink = {
+			environmentId: 'env-2',
+			environmentName: 'Orders',
+			direction: 'promote',
+			projectId: 'project-1',
+		} as const;
 
 		it('should log provider and environment changes without telemetry-only fields', () => {
 			eventService.emit('promotion-provider-created', {
@@ -5340,6 +5375,10 @@ describe('LogStreamingEventRelay', () => {
 				user: user(),
 				...projectLink,
 			});
+			eventService.emit('promotion-environment-project-unlinked', {
+				user: user(),
+				...projectUnlink,
+			});
 
 			expect(vi.mocked(eventBus.sendAuditEvent).mock.calls.map(([event]) => event)).toEqual([
 				{
@@ -5369,6 +5408,10 @@ describe('LogStreamingEventRelay', () => {
 				{
 					eventName: 'n8n.audit.promotions.environment.project-linked',
 					payload: { ...redactedUser, ...projectLink },
+				},
+				{
+					eventName: 'n8n.audit.promotions.environment.project-unlinked',
+					payload: { ...redactedUser, ...projectUnlink },
 				},
 			]);
 		});
@@ -5639,6 +5682,17 @@ describe('LogStreamingEventRelay', () => {
 				{
 					event: 'promotion-environment-project-linked',
 					auditName: 'n8n.audit.promotions.environment.project-linked',
+					payload: {
+						user,
+						environmentId: 'env-1',
+						environmentName: 'Orders',
+						direction: 'apply',
+						projectId: 'project-1',
+					},
+				},
+				{
+					event: 'promotion-environment-project-unlinked',
+					auditName: 'n8n.audit.promotions.environment.project-unlinked',
 					payload: {
 						user,
 						environmentId: 'env-1',

@@ -29,10 +29,11 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
+import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionMissingProjectsDialog from '../components/PromotionMissingProjectsDialog.vue';
 import PromotionProjectEnvironmentsTable from '../components/PromotionProjectEnvironmentsTable.vue';
 import PromotionProjectLinkDialog from '../components/PromotionProjectLinkDialog.vue';
-import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
+import PromotionProjectUnlinkDialog from '../components/PromotionProjectUnlinkDialog.vue';
 import {
 	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
@@ -40,6 +41,7 @@ import {
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironments,
+	type PromotionEnvironmentProject,
 	fetchPromotionApplyPackageProjects,
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
@@ -52,8 +54,8 @@ const rootStore = useRootStore();
 const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
-const { removeEnvironment } = usePromotionEnvironmentRemoval();
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
+const table = useTemplateRef<InstanceType<typeof PromotionProjectEnvironmentsTable>>('table');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);
@@ -61,7 +63,13 @@ const loadError = ref(false);
 const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
+const unlinking = ref<{
+	environment: PromotionEnvironmentSummary;
+	project: PromotionEnvironmentProject;
+}>();
+const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
+let dialogTriggerEnvironmentId: string | undefined;
 const applyLinkingId = ref<string>();
 const missingDialogOpen = ref(false);
 const pendingLink = shallowRef<{
@@ -147,7 +155,14 @@ async function focusAddButton() {
 	addButton.value?.$el?.focus();
 }
 
+async function focusRowMenu() {
+	await nextTick();
+	if (!dialogTriggerEnvironmentId || !table.value?.focusMenuIfPresent(dialogTriggerEnvironmentId))
+		await focusAddButton();
+}
+
 async function openLinkDialog(environment: PromotionEnvironmentSummary) {
+	dialogTriggerEnvironmentId = environment.id;
 	if (environment.direction === 'promote') {
 		linkTrigger = document.activeElement;
 		linking.value = environment;
@@ -196,8 +211,8 @@ async function linkApply(
 		await onApplyLinkFailed(error);
 		return;
 	}
-	await afterLink(environment, project);
 	applyLinkingId.value = undefined;
+	await afterLink(environment, project);
 }
 
 async function onApplyLinkFailed(error: unknown) {
@@ -212,7 +227,7 @@ async function onApplyLinkFailed(error: unknown) {
 async function focusLinkTrigger() {
 	await nextTick();
 	if (linkTrigger instanceof HTMLElement && linkTrigger.isConnected) linkTrigger.focus();
-	else await focusAddButton();
+	else await focusRowMenu();
 }
 
 // The dialog emits `changed` right after it closes, so wait a tick before focus goes back.
@@ -233,7 +248,7 @@ async function linkPending() {
 	await linkApply(pending.environment, pending.project);
 }
 
-// The dialog restores focus while the reload still disables the Link button, so focus it again.
+// The reload still disables the Add project button when the dialog restores focus to it.
 async function onOutdated() {
 	await reloadEnvironments();
 	await focusLinkTrigger();
@@ -253,26 +268,77 @@ async function afterLink(
 	const name =
 		environments.value.find(({ id }) => id === environment?.id)?.projects[0]?.name ?? project.name;
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.link.toast.linked', {
-			interpolate: { project: name, environment: environment?.name ?? '' },
-		}),
+		title: i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.added'),
+		message: environment
+			? i18n.baseText(
+					environment.direction === 'promote'
+						? 'settings.promotions.projectEnvironments.addProject.toast.added.promote'
+						: 'settings.promotions.projectEnvironments.addProject.toast.added.apply',
+					{ interpolate: { project: name, environment: environment.name } },
+				)
+			: undefined,
 		type: 'success',
 	});
-	await focusAddButton();
+	await focusRowMenu();
 }
 
-async function remove(environment: PromotionEnvironmentSummary) {
-	const removed = await removeEnvironment(environment, () => (removing.value = true));
-	if (!removed) {
-		removing.value = false;
-		return;
-	}
+function openUnlinkDialog(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionEnvironmentProject,
+) {
+	dialogTriggerEnvironmentId = environment.id;
+	unlinking.value = { environment, project };
+}
+
+async function onUnlinked() {
+	const current = unlinking.value;
+	unlinking.value = undefined;
+	await reloadEnvironments();
+	toast.showMessage({
+		title: i18n.baseText('settings.promotions.projectEnvironments.removeProject.toast.removed'),
+		message: current ? usesDefaultMessage(current.environment, current.project.name) : undefined,
+		type: 'success',
+	});
+	await focusRowMenu();
+}
+
+function usesDefaultMessage(environment: PromotionEnvironmentSummary, project: string) {
+	return i18n.baseText(
+		environment.direction === 'promote'
+			? 'settings.promotions.projectEnvironments.toast.usesDefault.promote'
+			: 'settings.promotions.projectEnvironments.toast.usesDefault.apply',
+		{ interpolate: { project } },
+	);
+}
+
+function openRemoveDialog(environment: PromotionEnvironmentSummary) {
+	dialogTriggerEnvironmentId = environment.id;
+	removal.value = environment;
+}
+
+async function onRemoveDialogCloseAutoFocus(event: Event) {
+	event.preventDefault();
+	if (dialogTriggerEnvironmentId) await focusRowMenu();
+}
+
+async function onRemoveDialogOutdated() {
+	await reloadEnvironments();
+	await focusRowMenu();
+}
+
+async function onRemoved() {
+	const environment = removal.value;
+	removal.value = undefined;
+	dialogTriggerEnvironmentId = undefined;
+	if (!environment) return;
+	removing.value = true;
 	await load();
 	removing.value = false;
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.environment.toast.removed', {
-			interpolate: { name: environment.name },
-		}),
+		title: i18n.baseText('settings.promotions.environment.toast.removed'),
+		message: environment.projects.length
+			? usesDefaultMessage(environment, environment.projects.map(({ name }) => name).join(', '))
+			: undefined,
 		type: 'success',
 	});
 	await focusAddButton();
@@ -385,13 +451,15 @@ async function remove(environment: PromotionEnvironmentSummary) {
 		</N8nText>
 		<PromotionProjectEnvironmentsTable
 			v-else
+			ref="table"
 			:environments="rows"
 			:loading="isLoading"
 			:busy="busy"
 			:linking-id="applyLinkingId"
 			@edit="edit"
-			@remove="remove"
+			@remove="openRemoveDialog"
 			@link="openLinkDialog"
+			@unlink="openUnlinkDialog"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
 				<div
@@ -442,6 +510,25 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			@update:open="linking = undefined"
 			@linked="onLinked"
 			@outdated="onOutdated"
+		/>
+		<PromotionProjectUnlinkDialog
+			v-if="unlinking"
+			open
+			:environment="unlinking.environment"
+			:project="unlinking.project"
+			@update:open="unlinking = undefined"
+			@unlinked="onUnlinked"
+			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
+		/>
+		<PromotionEnvironmentRemoveDialog
+			v-if="removal"
+			open
+			:environment="removal"
+			@update:open="removal = undefined"
+			@removed="onRemoved"
+			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
 		/>
 	</N8nSettingsLayout>
 </template>
