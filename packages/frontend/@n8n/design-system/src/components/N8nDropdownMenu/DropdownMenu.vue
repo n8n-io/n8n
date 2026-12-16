@@ -105,6 +105,13 @@ let suppressNextCloseAutoFocus = false;
 const isExternalSearchMode = computed(() => props.searchable && props.searchMode === 'external');
 const effectiveModal = computed(() => (isExternalSearchMode.value ? false : props.modal));
 
+/**
+ * Items that keyboard navigation can reach in a searchable menu.
+ * While loading, skeleton rows replace the items, so hidden items must not get the highlight.
+ * An empty list sends ArrowDown and the first highlight to the footer action, which stays visible.
+ **/
+const navigableItems = computed(() => (props.loading ? [] : props.items));
+
 // Track open sub-menu index for non-searchable menus. Searchable menus own this in
 // DropdownMenuSearchableContent because they use virtual keyboard focus.
 const openSubMenuIndex = ref(-1);
@@ -543,7 +550,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						v-if="searchable"
 						ref="searchableContentRef"
 						:open="internalOpen"
-						:items="items"
+						:items="navigableItems"
+						:menu-id="contentId"
 						:search-placeholder="searchPlaceholder"
 						:search-debounce="searchDebounce"
 						:search-mode="searchMode"
@@ -557,6 +565,9 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						</template>
 						<template v-if="slots['search-suffix']" #search-suffix>
 							<slot name="search-suffix" />
+						</template>
+						<template v-if="slots.footer" #footer>
+							<slot name="footer" />
 						</template>
 						<template #default="searchableContent">
 							<DropdownMenuItems
@@ -634,10 +645,10 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								<slot name="item-trailing" v-bind="slotProps" />
 							</template>
 						</DropdownMenuItems>
-						<slot v-if="slots.footer" name="footer" />
+						<div v-if="slots.footer" :class="$style.footer">
+							<slot name="footer" />
+						</div>
 					</div>
-					<!-- A searchable list scrolls inside its own content, so the footer stays below it. -->
-					<slot v-if="searchable && slots.footer" name="footer" />
 				</template>
 			</DropdownMenuContent>
 		</DropdownMenuPortal>
@@ -693,6 +704,12 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 	overflow-y: auto;
 	@include scrollbar-mixins.hoverable-scroll-bar;
 	@include scrollbar-mixins.scroll-mask-when-y;
+}
+
+/** Match the items inset, and divide the footer from the list across the full width **/
+.footer {
+	padding: var(--spacing--4xs);
+	border-top: var(--border);
 }
 
 .content[data-state='open'][data-side='top'] {

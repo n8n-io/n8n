@@ -8,6 +8,7 @@ withDefaults(
 		modelValue?: string;
 		placeholder?: string;
 		ariaActiveDescendant?: string;
+		ariaControls?: string;
 	}>(),
 	{
 		modelValue: '',
@@ -59,6 +60,7 @@ defineExpose({ focus, inputRef });
 			:placeholder="placeholder"
 			:value="modelValue"
 			:aria-activedescendant="ariaActiveDescendant"
+			:aria-controls="ariaControls"
 			@input="handleInput"
 			@keydown.stop="handleKeydown"
 		/>

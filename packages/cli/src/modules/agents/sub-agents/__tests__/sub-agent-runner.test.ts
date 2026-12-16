@@ -1,3 +1,4 @@
+import { getModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../../agent-message-steering.service';
@@ -230,6 +231,76 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('records the model calls of the child for its own agent, thread and execution', async () => {
+		let childScope: unknown;
+		childAgent.stream.mockImplementation(async () => {
+			childScope = getModelCallContext();
+			return makeStreamResult(defaultStreamChunks);
+		});
+		const parentScope = {
+			callerType: 'agent' as const,
+			agentId: parentAgentId,
+			projectId,
+			threadId: parentThreadId,
+			executionId: 'parent-execution-1',
+		};
+
+		await runWithModelCallContext(parentScope, async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'test',
+			});
+			// The scope of the parent turn stays as it was for its next calls.
+			expect(getModelCallContext()).toEqual(parentScope);
+		});
+
+		expect(childScope).toEqual({
+			callerType: 'agent',
+			agentId: 'agent-1',
+			projectId,
+			threadId: expect.any(String),
+			executionId: 'agent-execution-1',
+		});
+		expect(childScope).not.toMatchObject({ threadId: parentThreadId });
+	});
+
+	it('keeps the workflow execution for the model calls of a child inside a workflow', async () => {
+		let childScope: unknown;
+		childAgent.stream.mockImplementation(async () => {
+			childScope = getModelCallContext();
+			return makeStreamResult(defaultStreamChunks);
+		});
+		const workflowScope = {
+			callerType: 'agent' as const,
+			agentId: parentAgentId,
+			projectId,
+			workflowId: 'workflow-1',
+			executionId: '101',
+			nodeName: 'AI Agent',
+		};
+
+		await runWithModelCallContext(workflowScope, async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'test',
+			});
+		});
+
+		expect(childScope).toEqual({
+			callerType: 'agent',
+			agentId: 'agent-1',
+			projectId,
+			workflowId: 'workflow-1',
+			executionId: '101',
+			nodeName: 'AI Agent',
+			threadId: expect.any(String),
+		});
 	});
 
 	it('gives the child the ctx of the parent run for its build and its run', async () => {
@@ -930,6 +1001,7 @@ describe('SubAgentRunner', () => {
 			systemAgents.register({
 				agentId: systemAgentId,
 				name: 'System Agent',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
@@ -959,6 +1031,33 @@ describe('SubAgentRunner', () => {
 					config: { ...instanceSource.source.config, model: 'openai/gpt-4o' },
 				}),
 			);
+		});
+
+		it('keeps the caller of the system agent for the calls of its sub-agent', async () => {
+			registerSystemAgent();
+			let childScope: unknown;
+			childAgent.stream.mockImplementation(async () => {
+				childScope = getModelCallContext();
+				return makeStreamResult(defaultStreamChunks);
+			});
+			const assistantScope = {
+				callerType: 'instance-ai' as const,
+				credential: { managedBy: 'assistant' as const },
+				threadId: parentThreadId,
+			};
+
+			await runWithModelCallContext(assistantScope, async () => {
+				await runner.run(spawnRequest, context());
+			});
+
+			expect(childScope).toEqual({
+				callerType: 'instance-ai',
+				credential: { managedBy: 'assistant' },
+				projectId,
+				threadId: expect.any(String),
+				executionId: 'agent-execution-1',
+				userId: 'user-1',
+			});
 		});
 
 		it('runs the sub-agent for its user when the caller passes no ctx, as a background job does', async () => {
