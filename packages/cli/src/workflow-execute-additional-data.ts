@@ -850,13 +850,7 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
-<<<<<<< HEAD
-=======
 		if (isRefusedForShutdown) fullRunData.status = 'canceled';
-		// The failed run is a new object without the recorded start data.
-		(fullRunData.data.startData ??= {}).triggerNodeType =
-			runData.executionData?.startData?.triggerNodeType;
->>>>>>> 918d02031 (fix(core): Cancel in-process sub-workflows at the worker drain deadline while queued jobs still run (#47137))
 
 		// When failing, we might not have finished the execution
 		// Therefore, database might not contain finished errors.
