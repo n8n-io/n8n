@@ -1281,6 +1281,32 @@ describe('TrustedSourceStore (integration)', () => {
 			expect(await store.removeSsoLogin('saml')).toEqual([]);
 		});
 
+		describe('findSsoLoginSource', () => {
+			it('gives the source that holds the login of the protocol', async () => {
+				await saveSaml();
+				const { id } = await samlRow();
+
+				expect(await store.findSsoLoginSource('saml')).toMatchObject({
+					id,
+					issuer: SAML_ISSUER,
+					type: 'saml',
+				});
+				expect(await store.findSsoLoginSource('oidc')).toBeUndefined();
+			});
+
+			it('gives no source when more than one holds the login', async () => {
+				await saveSaml();
+				// Only a write that is not an SSO save can leave a second holder.
+				await seedRow({
+					type: 'saml',
+					configVersion: 3,
+					config: await cipher.encryptV2(trustedSourceConfigSchemaFor('admin').parse(samlConfig())),
+				});
+
+				expect(await store.findSsoLoginSource('saml')).toBeUndefined();
+			});
+		});
+
 		it.each(['update', 'delete'] as const)(
 			'refuses an API %s of a source of the SAML type',
 			async (action) => {
