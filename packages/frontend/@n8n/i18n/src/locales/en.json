@@ -3225,6 +3225,7 @@
 	"node.disabled": "Deactivated",
 	"node.deprecated": "This node is deprecated and can no longer be edited.",
 	"node.deprecatedWithReplacement": "This node is deprecated and can no longer be edited. Replace it with the {nodeTypeName} node.",
+	"node.deprecatedVersion": "This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.",
 	"node.restricted": "Restricted",
 	"node.restricted.instance.title": "Restricted on this instance",
 	"node.restricted.project.title": "Restricted in this project",

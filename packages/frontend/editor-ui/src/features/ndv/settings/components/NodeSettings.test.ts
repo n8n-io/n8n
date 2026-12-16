@@ -2,7 +2,8 @@ import { describe, it, expect, vi, type MockInstance } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { computed, defineComponent, h, inject, nextTick, ref, shallowRef } from 'vue';
-import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { fireEvent, render, waitFor, within } from '@testing-library/vue';
+import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import {
 	createRunExecutionData,
 	type IConnections,
@@ -36,6 +37,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { ChangeNodeVersionCommand, RenameNodeCommand, historyBus } from '@/app/models/history';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import { useHistoryHelper } from '@/app/composables/useHistoryHelper';
 import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { getUsableCredentials } from '@/features/credentials/credentials.api';
@@ -1700,6 +1702,45 @@ describe('NodeSettings', () => {
 					);
 				});
 
+				it('adds no history entry for a move off a deprecated version, so Undo cannot bring it back', async () => {
+					const { workflowDocumentStore, getByTestId, queryByTestId } = await renderAndUpdate({
+						nodeTypes: [{ ...typeV1, deprecated: true }, typeV2],
+						beforeMount: () =>
+							useHistoryStore().pushUndoableToRedo(new RenameNodeCommand('A', 'B', Date.now())),
+					});
+					const node = () => workflowDocumentStore.getNodeByName(httpNode.name);
+					// Wait for the save after the move, which also hides Undo while it runs.
+					await waitFor(() =>
+						expect(getByTestId('node-version-select')).toHaveAttribute('data-disabled', 'false'),
+					);
+
+					expect(node()?.typeVersion).toBe(2);
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+					expect(useHistoryStore().redoStack).toEqual([]);
+					expect(
+						useHistoryStore().undoStack.some(
+							(command) => command instanceof ChangeNodeVersionCommand,
+						),
+					).toBe(false);
+
+					let undo = async () => {};
+					render(
+						defineComponent({
+							setup() {
+								({ undo } = useHistoryHelper(
+									{ name: 'fake-route', meta: {} } as unknown as RouteLocationNormalizedLoaded,
+									ref(workflowDocumentStore.documentId),
+								));
+								return () => null;
+							},
+						}),
+					);
+					await undo();
+
+					expect(node()?.typeVersion).toBe(2);
+				});
+
 				it('goes back from a deprecated version, where the picker is disabled', async () => {
 					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
 						nodeTypes: [typeV1, { ...typeV2, deprecated: true }],
@@ -1946,6 +1987,52 @@ describe('NodeSettings', () => {
 			});
 		});
 
+		describe('a node on a deprecated version', () => {
+			const deprecatedV1 = { ...typeV1, deprecated: true };
+			const readOnlyStub = {
+				ParameterInputList: {
+					props: ['isReadOnly'],
+					template: '<div data-test-id="parameters-stub" :data-read-only="isReadOnly" />',
+				},
+			};
+			const renderDeprecated = (nodeTypes: INodeTypeDescription[]) =>
+				renderVersioned({ nodeTypes, stubs: { ...pickerStubs, ...readOnlyStub } });
+
+			it('keeps the parameters locked but lets the node move to a supported version', async () => {
+				const { findByTestId, findAllByTestId } = renderDeprecated([deprecatedV1, typeV2]);
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'false');
+				expect(
+					new Set(
+						(await findAllByTestId('parameters-stub')).map((el) =>
+							el.getAttribute('data-read-only'),
+						),
+					),
+				).toEqual(new Set(['true']));
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('locks the picker and keeps the node notice when every version is deprecated', async () => {
+				const { findByTestId } = renderDeprecated([deprecatedV1, { ...typeV2, deprecated: true }]);
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'true');
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This node is deprecated and can no longer be edited.',
+				);
+			});
+
+			it('keeps the node notice when the flag is off', async () => {
+				versionPickerFlag.enabled = false;
+				const { findByTestId } = renderDeprecated([deprecatedV1, typeV2]);
+
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This node is deprecated and can no longer be edited.',
+				);
+			});
+		});
+
 		describe('Settings tab dot', () => {
 			const dot = async (options: RenderOptions = {}) => {
 				const { findByTestId } = renderVersioned({ stubs: {}, ...options });
@@ -1977,6 +2064,23 @@ describe('NodeSettings', () => {
 						nodeTypes: [
 							versionedType(1, { defaultVersion: 1 }),
 							versionedType(2, { defaultVersion: 1 }),
+						],
+					}),
+				).toBeNull();
+			});
+
+			it('shows on a deprecated version that can move to a supported one', async () => {
+				expect(
+					await dot({ nodeTypes: [{ ...typeV1, deprecated: true }, typeV2] }),
+				).toBeInTheDocument();
+			});
+
+			it('does not show when every newer version is deprecated', async () => {
+				expect(
+					await dot({
+						nodeTypes: [
+							{ ...typeV1, deprecated: true },
+							{ ...typeV2, deprecated: true },
 						],
 					}),
 				).toBeNull();
