@@ -3,8 +3,10 @@ import { useResizeObserver } from '@vueuse/core';
 import type { ComponentPublicInstance } from 'vue';
 import { computed, ref } from 'vue';
 
+import { useI18n } from '../../composables/useI18n';
 import type { IMenuItem } from '../../types';
 import N8nBadge from '../N8nBadge';
+import N8nCount from '../N8nCount';
 import N8nIcon from '../N8nIcon';
 import type { IconName } from '../N8nIcon/icons';
 import N8nRoute from '../N8nRoute';
@@ -26,6 +28,8 @@ const props = defineProps<{
 	level?: number;
 	open?: boolean;
 	ariaLabel?: string;
+	/** Show positive counts as a badge, or a dot in compact mode. */
+	count?: number;
 	scrollLabelOnOverflow?: boolean;
 }>();
 
@@ -94,6 +98,16 @@ const iconColor = computed(() => {
 	return props.item.icon?.color;
 });
 
+const { t } = useI18n();
+const visibleCount = computed(() =>
+	props.count !== undefined && props.count > 0 ? props.count : undefined,
+);
+const labelWithCount = computed(() =>
+	visibleCount.value
+		? t('menuItem.withCount', { label: props.item.label, count: String(visibleCount.value) })
+		: props.item.label,
+);
+
 const tooltipDisabled = computed(() => {
 	return !props.compact && !(props.item.disabled && props.item.disabledReason);
 });
@@ -104,7 +118,7 @@ const tooltipContent = computed(() => {
 	}
 
 	if (props.compact) {
-		return props.item.label;
+		return labelWithCount.value;
 	}
 
 	return undefined;
@@ -136,14 +150,17 @@ const tooltipPlacement = computed(() => {
 						[$style.clipOverflowLabel]: props.scrollLabelOnOverflow,
 					},
 				]"
-				:aria-label="props.ariaLabel ?? props.item.label"
+				:aria-label="props.ariaLabel ?? labelWithCount"
 				:aria-disabled="item.disabled"
 				data-test-id="menu-item"
 				@click="handleClick"
 			>
 				<div
 					v-if="item.icon || $slots.icon"
-					:class="[$style.menuItemIcon, { [$style.notification]: item.notification }]"
+					:class="[
+						$style.menuItemIcon,
+						{ [$style.notification]: item.notification || (compact && visibleCount) },
+					]"
 				>
 					<slot name="icon">
 						<N8nText
@@ -184,6 +201,7 @@ const tooltipPlacement = computed(() => {
 							{{ item.label }}
 						</N8nText>
 					</div>
+					<N8nCount v-if="!compact && visibleCount" :count="visibleCount" />
 					<PreviewBadge v-if="!compact && item.preview" />
 					<NewBadge v-if="!compact && item.new" :class="$style.newBadge" />
 					<N8nBadge

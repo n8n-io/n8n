@@ -16,10 +16,7 @@ import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { N8nButton, N8nDropdownMenu, type DropdownMenuItemProps } from '@n8n/design-system';
 import { AGENT_PROMPT_INSPIRATION_TIMING } from '@/app/constants/durations';
-import {
-	AGENT_SETUP_HEADER_EXPERIMENT,
-	AGENTS_INVOCATION_STEP_EXPERIMENT,
-} from '@/app/constants/experiments';
+import { AGENTS_INVOCATION_STEP_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { persistPendingAgent } from '@/features/ai/instanceAi/instanceAi.memory.api';
 import {
@@ -59,13 +56,6 @@ import {
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
 	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '../constants';
-
-const setupHeaderVariant = ref<string | boolean>();
-vi.mock('@/experiments/agentSetupHeader/useAgentSetupHeaderExperiment', () => ({
-	useAgentSetupHeaderExperiment: () => ({
-		isEnabled: computed(() => setupHeaderVariant.value === AGENT_SETUP_HEADER_EXPERIMENT.variant),
-	}),
-}));
 
 const fullWidthAiPanelEnabled = ref(false);
 vi.mock(
@@ -964,12 +954,15 @@ function mockPendingAgentRow(...pendingIds: string[]) {
 }
 
 function resetViewMocks() {
-	setupHeaderVariant.value = undefined;
 	fullWidthAiPanelEnabled.value = false;
 	vi.clearAllMocks();
 	for (let index = localStorage.length - 1; index >= 0; index--) {
 		const key = localStorage.key(index);
-		if (key?.startsWith('N8N_AGENT_PREVIEW_OPEN') || key?.startsWith('N8N_AGENT_BUILDER_')) {
+		if (
+			key?.startsWith('N8N_AGENT_PREVIEW_OPEN') ||
+			key?.startsWith('N8N_AGENT_BUILDER_') ||
+			key?.startsWith('N8N_AGENT_AI_PANEL_OPEN')
+		) {
 			localStorage.removeItem(key);
 		}
 	}
@@ -4239,7 +4232,6 @@ describe('AgentBuilderView — preview routing', () => {
 describe('AgentBuilderView — configuration validation', () => {
 	beforeEach(() => {
 		resetViewMocks();
-		setupHeaderVariant.value = AGENT_SETUP_HEADER_EXPERIMENT.variant;
 		vi.restoreAllMocks();
 		createObjectURLSpy?.mockRestore();
 		revokeObjectURLSpy?.mockRestore();
@@ -4272,52 +4264,28 @@ describe('AgentBuilderView — configuration validation', () => {
 		expect(header.attributes('data-config-validation-status')).toBe('invalid');
 	});
 
-	it.each(
-		[undefined, false, true, 'control', 'variant'].flatMap((variant) =>
-			[false, true].map((artifactMode) => ({ variant, artifactMode })),
-		),
-	)(
-		'places setup tasks for flag $variant (artifact mode: $artifactMode)',
-		async ({ variant, artifactMode }) => {
-			setupHeaderVariant.value = variant;
+	it.each([false, true])(
+		'places setup tasks in the header bar (artifact mode: %s)',
+		async (artifactMode) => {
 			const wrapper = await renderView({
 				props: { artifactMode, artifactProjectId: 'p1', artifactAgentId: 'a1' },
 			});
 			const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-			const host = variant === 'variant' ? editor : header;
-			const other = variant === 'variant' ? header : editor;
 
-			expect(host.props('tasks')).toEqual(
+			expect(header.props('tasks')).toEqual(
 				expect.arrayContaining([expect.objectContaining({ id: 'add-tool' })]),
 			);
-			expect(other.props('tasks')).toBeUndefined();
-			const tasks = host.props('tasks') as SetupTask[];
-			host.vm.$emit(
+			const tasks = header.props('tasks') as SetupTask[];
+			header.vm.$emit(
 				'setup-task-action',
 				tasks.find((task) => task.id === 'test-agent'),
 			);
 			await flushPromises();
 			expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 			await wrapper.setProps({ artifactEditingLocked: true });
-			expect(host.props('tasks')).toBeUndefined();
-			expect(other.props('tasks')).toBeUndefined();
+			expect(header.props('tasks')).toBeUndefined();
 		},
 	);
-
-	it('moves setup tasks when the flag loads after the view', async () => {
-		setupHeaderVariant.value = undefined;
-		const wrapper = await renderView();
-		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(header.props('tasks')).toBeDefined();
-		expect(editor.props('tasks')).toBeUndefined();
-
-		setupHeaderVariant.value = AGENT_SETUP_HEADER_EXPERIMENT.variant;
-		await nextTick();
-		expect(header.props('tasks')).toBeUndefined();
-		expect(editor.props('tasks')).toBeDefined();
-	});
 
 	it('shows setup tasks after the assistant finishes building an agent artifact', async () => {
 		const wrapper = await renderView({
@@ -4328,17 +4296,17 @@ describe('AgentBuilderView — configuration validation', () => {
 				artifactEditingLocked: true,
 			},
 		});
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
+		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
 
-		expect(editor.props('tasks')).toBeUndefined();
+		expect(header.props('tasks')).toBeUndefined();
 
 		await wrapper.setProps({ artifactEditingLocked: false });
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'add-tool', state: 'todo' })]),
 		);
 
 		await wrapper.setProps({ artifactEditingLocked: true });
-		expect(editor.props('tasks')).toBeUndefined();
+		expect(header.props('tasks')).toBeUndefined();
 	});
 
 	it.each([false, true])(
@@ -4353,6 +4321,7 @@ describe('AgentBuilderView — configuration validation', () => {
 			};
 
 			const wrapper = await renderView();
+			const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
 			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
 			const preview = wrapper.findComponent({ name: 'AgentTestDock' });
 			const vm = wrapper.vm as unknown as { setupTasks: SetupTask[] };
@@ -4361,12 +4330,12 @@ describe('AgentBuilderView — configuration validation', () => {
 			expect(editor.props('agent').isRunnable).toBe(isRunnable);
 			expect(preview.props('isOpen')).toBe(false);
 
-			editor.vm.$emit('setup-task-action', testTask);
+			header.vm.$emit('setup-task-action', testTask);
 			await flushPromises();
 
 			expect(preview.props('isOpen')).toBe(isRunnable);
 			expect(testTask).toEqual(expect.objectContaining({ state: 'todo', visible: isRunnable }));
-			const visibleTasks: SetupTask[] = editor.props('tasks') ?? [];
+			const visibleTasks: SetupTask[] = header.props('tasks') ?? [];
 			expect(visibleTasks.some((task) => task.id === 'test-agent' && task.visible)).toBe(
 				isRunnable,
 			);
@@ -4381,34 +4350,31 @@ describe('AgentBuilderView — configuration validation', () => {
 				props: { artifactMode, artifactProjectId: 'p1', artifactAgentId: 'a1' },
 			});
 
-			expect(
-				wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('tasks'),
-			).toBeUndefined();
+			expect(wrapper.findComponent({ name: 'AgentBuilderHeader' }).props('tasks')).toBeUndefined();
 		},
 	);
 
 	it('hides setup tasks when the agent is published', async () => {
 		const wrapper = await renderView();
 		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(editor.props('tasks')).toBeDefined();
+		expect(header.props('tasks')).toBeDefined();
 
 		header.vm.$emit('published', makeAgentResponse({ activeVersionId: 'v1' }));
 		await flushPromises();
 
-		expect(editor.props('tasks')).toBeUndefined();
+		expect(header.props('tasks')).toBeUndefined();
 	});
 
 	it('hides setup tasks while the embedded assistant builds the agent', async () => {
 		const wrapper = await renderView();
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(editor.props('tasks')).toBeDefined();
+		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
+		expect(header.props('tasks')).toBeDefined();
 
 		await wrapper.find('[data-testid="ai-panel-emit-building"]').trigger('click');
-		expect(editor.props('tasks')).toBeUndefined();
+		expect(header.props('tasks')).toBeUndefined();
 
 		await wrapper.find('[data-testid="ai-panel-stop-building"]').trigger('click');
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'add-tool', state: 'todo' })]),
 		);
 	});
@@ -4427,9 +4393,7 @@ describe('AgentBuilderView — configuration validation', () => {
 				},
 			});
 
-			expect(
-				wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('tasks'),
-			).toBeUndefined();
+			expect(wrapper.findComponent({ name: 'AgentBuilderHeader' }).props('tasks')).toBeUndefined();
 			expect(createAgentMock).not.toHaveBeenCalled();
 		},
 	);
@@ -4438,12 +4402,12 @@ describe('AgentBuilderView — configuration validation', () => {
 		'completes the add-tool setup task when adding %s',
 		async (kind) => {
 			const wrapper = await renderView();
-			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
+			const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
 			const vm = wrapper.vm as unknown as {
 				onConfigFieldUpdate: (updates: Partial<AgentJsonConfig>) => void;
 			};
 
-			expect(editor.props('tasks')).toEqual(
+			expect(header.props('tasks')).toEqual(
 				expect.arrayContaining([expect.objectContaining({ id: 'add-tool', state: 'todo' })]),
 			);
 
@@ -4463,14 +4427,14 @@ describe('AgentBuilderView — configuration validation', () => {
 			});
 			await nextTick();
 
-			expect(editor.props('tasks')).toEqual(
+			expect(header.props('tasks')).toEqual(
 				expect.arrayContaining([expect.objectContaining({ id: 'add-tool', state: 'complete' })]),
 			);
 
 			vm.onConfigFieldUpdate({ tools: [], mcpServers: [] });
 			await nextTick();
 
-			expect(editor.props('tasks')).toEqual(
+			expect(header.props('tasks')).toEqual(
 				expect.arrayContaining([expect.objectContaining({ id: 'add-tool', state: 'todo' })]),
 			);
 		},
@@ -4480,24 +4444,23 @@ describe('AgentBuilderView — configuration validation', () => {
 		fetchedSessionThreads.push({ id: 'thread-tested', updatedAt: '2026-01-02T00:00:00Z' });
 
 		const wrapper = await renderView();
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
 		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
 
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'publish-agent', visible: false })]),
 		);
 
 		header.vm.$emit('publish-ready', true);
 		await nextTick();
 
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'publish-agent', visible: true })]),
 		);
 
 		header.vm.$emit('publish-ready', false);
 		await nextTick();
 
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'publish-agent', visible: false })]),
 		);
 	});
@@ -4522,11 +4485,10 @@ describe('AgentBuilderView — configuration validation', () => {
 			},
 		});
 		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
 		header.vm.$emit('publish-ready', true);
 		await nextTick();
 
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
 					id: 'add-trigger',
@@ -4568,11 +4530,10 @@ describe('AgentBuilderView — configuration validation', () => {
 				},
 			});
 			const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
 			header.vm.$emit('publish-ready', true);
 			await nextTick();
 
-			expect(editor.props('tasks')).toEqual(
+			expect(header.props('tasks')).toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({
 						id: 'add-trigger',
@@ -4598,11 +4559,10 @@ describe('AgentBuilderView — configuration validation', () => {
 			},
 		});
 		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
 		header.vm.$emit('publish-ready', true);
 		await nextTick();
 
-		expect(editor.props('tasks')).toEqual(
+		expect(header.props('tasks')).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ id: 'add-trigger', visible: false }),
 				expect.objectContaining({ id: 'publish-agent', visible: true }),
@@ -8302,12 +8262,92 @@ describe('chat-first builder', () => {
 		(wrapper.vm as unknown as { builderContainerWidth: number }).builderContainerWidth = 1440;
 		await nextTick();
 		const assistant = wrapper.getComponent({ name: 'InstanceAiChatPanel' });
-		expect(assistant.props('closable')).toBe(false);
+		expect(assistant.props('closable')).toBe(true);
 		expect(assistant.props('showOpenFullAssistant')).toBe(false);
 		expect(assistant.props('visible')).toBe(true);
 		expect(wrapper.get('[data-testid="agent-builder-container"]').attributes('style')).toContain(
 			'--agent-ai-panel-width: 936px',
 		);
+	});
+
+	it('closes the assistant chat and reopens it from the toggle button and handoffs', async () => {
+		const wrapper = await renderView();
+		(wrapper.vm as unknown as { builderContainerWidth: number }).builderContainerWidth = 1440;
+		await nextTick();
+
+		const assistant = wrapper.getComponent({ name: 'InstanceAiChatPanel' });
+		expect(assistant.props('closable')).toBe(true);
+
+		assistant.vm.$emit('close');
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(false);
+		expect(localStorage.getItem('N8N_AGENT_AI_PANEL_OPEN:p1:a1')).toBe('false');
+
+		await wrapper.get('[data-testid="agent-builder-instance-ai-btn"]').trigger('click');
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+		expect(localStorage.getItem('N8N_AGENT_AI_PANEL_OPEN:p1:a1')).toBe('true');
+
+		// Closing again and sending a handoff from the preview dock reopens the assistant chat.
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('close');
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(false);
+
+		await wrapper.vm.setChatMode('test');
+		await flushPromises();
+		wrapper.getComponent({ name: 'AgentTestDock' }).vm.$emit('send-to-assistant');
+		await flushPromises();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+		expect(handoffMock).toHaveBeenCalled();
+	});
+
+	it('keeps the assistant dock mounted in compact layout even when closed at wide width', async () => {
+		const wrapper = await renderView();
+		const vm = wrapper.vm as unknown as {
+			builderContainerWidth: number;
+			builderHostWidth: number;
+		};
+		vm.builderContainerWidth = 1440;
+		vm.builderHostWidth = 1440;
+		await nextTick();
+
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('close');
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(false);
+
+		// Switching to compact width ignores the saved wide-layout closed state.
+		vm.builderContainerWidth = 500;
+		vm.builderHostWidth = 500;
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+
+		// Widening back out while a build is active keeps the dock mounted so the editing lock stays held.
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:building', true);
+		await nextTick();
+		vm.builderContainerWidth = 1440;
+		vm.builderHostWidth = 1440;
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+	});
+
+	it('blocks closing the assistant chat while a build is running', async () => {
+		const wrapper = await renderView();
+		const vm = wrapper.vm as unknown as {
+			builderContainerWidth: number;
+			toggleAiPanel: () => void;
+		};
+		vm.builderContainerWidth = 1440;
+		await nextTick();
+
+		const assistant = wrapper.getComponent({ name: 'InstanceAiChatPanel' });
+		assistant.vm.$emit('update:building', true);
+		await nextTick();
+
+		expect(assistant.props('closable')).toBe(false);
+		assistant.vm.$emit('close');
+		vm.toggleAiPanel();
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
 	});
 	it('ignores a pending Test transition after the user selects Build', async () => {
 		const wrapper = await renderView();
@@ -8390,8 +8430,8 @@ describe('chat-first builder', () => {
 			},
 		});
 		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(false);
-		expect(wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('chatFirst')).toBe(
-			false,
+		expect(wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('artifactMode')).toBe(
+			true,
 		);
 	});
 

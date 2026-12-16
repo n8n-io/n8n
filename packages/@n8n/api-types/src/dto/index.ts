@@ -10,6 +10,7 @@ export { SetAppBindingsDto } from './app/set-app-bindings.dto';
 export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
 export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';
 export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
+export { McpServerDraftVersionQueryDto } from './mcp-server/mcp-server-draft-version-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
 export { AddMcpServerSkillsDto } from './mcp-server/add-mcp-server-skills.dto';
 export { McpServerSkillCandidatesQueryDto } from './mcp-server/mcp-server-skill-candidates-query.dto';
@@ -222,6 +223,7 @@ export { GetUserQueryDto } from './user/get-user-query.dto';
 export { UserPublicDto, UserListPublicDto, userPublicSchema } from './user/user-public.dto';
 export { CreateUsersPublicDto, InvitedUsersPublicDto } from './user/create-users-public.dto';
 export { DeleteUserQueryPublicDto } from './user/delete-user-query-public.dto';
+export { ChangeUserLocalePublicDto } from './user/change-user-locale-public.dto';
 
 export {
 	ExecutionUsageDto,
@@ -938,7 +940,9 @@ export {
 	PromotionEnvironmentProjectPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
+	PromotionApplyPackageProjectListPublicDto,
 	UpdatePromotionEnvironmentDto,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	promotionEnvironmentRemoteSchema,
 	promotionDirectionSchema,
 	promotionEnvironmentCheckoutSchema,

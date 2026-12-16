@@ -976,7 +976,7 @@ function handleNewThreadClick() {
 										icon-size="large"
 										data-test-id="instance-ai-artifacts-panel-toggle"
 										:aria-label="artifactsPanelToggleLabel"
-										:aria-pressed="showArtifactsPanel"
+										:aria-expanded="showArtifactsPanel"
 										:disabled="!canShowArtifactsPanel"
 										focusable-when-disabled
 										@click="toggleArtifactsPanel"

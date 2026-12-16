@@ -5,7 +5,8 @@ import {
 	type CanvasMenuAction,
 } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useStyles } from '@n8n/composables/useStyles';
-import { watch } from 'vue';
+import { inject, watch } from 'vue';
+import { ContextMenuZIndexKey } from '@/app/constants/injectionKeys';
 import {
 	DropdownMenuContent,
 	DropdownMenuItem,
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 	action: [action: CanvasMenuAction, nodeIds: string[], groupId?: string];
 }>();
 const { APP_Z_INDEXES } = useStyles();
+const zIndex = inject(ContextMenuZIndexKey, APP_Z_INDEXES.CONTEXT_MENU);
 
 // When a selected action hands off to another floating layer (e.g. the sticky
 // color popover), we must not restore focus as the menu closes — otherwise
@@ -80,7 +82,7 @@ function onOpenChange(open: boolean) {
 					:style="{
 						left: `${position[0]}px`,
 						top: `${position[1]}px`,
-						zIndex: APP_Z_INDEXES.CONTEXT_MENU,
+						zIndex,
 					}"
 				/>
 			</DropdownMenuTrigger>
@@ -88,7 +90,7 @@ function onOpenChange(open: boolean) {
 				<DropdownMenuContent
 					:class="$style.content"
 					data-test-id="context-menu"
-					:style="{ zIndex: APP_Z_INDEXES.CONTEXT_MENU }"
+					:style="{ zIndex }"
 					side="right"
 					align="start"
 					:side-offset="2"

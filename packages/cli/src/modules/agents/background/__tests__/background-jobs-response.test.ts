@@ -70,6 +70,26 @@ describe('toBackgroundJobsResponse', () => {
 		]);
 	});
 
+	it('gives a redacted user action in its own field', () => {
+		const [task] = toBackgroundJobsResponse([
+			job({
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.', password: 'hunter2' },
+				},
+			}),
+		]).tasks;
+
+		expect(task.userAction).toEqual({
+			runId: 'background-job-job-1',
+			toolCallId: 'token-1',
+			suspendPayload: { type: 'userAction', reason: 'Sign in.', password: '[REDACTED]' },
+		});
+		expect(task).not.toHaveProperty('approval');
+	});
+
 	it.each([
 		{ planId: 'plan-1', planTaskId: null },
 		{ planId: null, planTaskId: 'task-1' },

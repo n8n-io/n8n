@@ -82,15 +82,12 @@ graph TB
 
 ## Internal self-healing invocation
 
-`InstanceAiService.startSelfHealingRun` registers one internal run in the existing host lifecycle.
-The CLI `SelfHealingAgentService` prepares the captured workflow baseline and calls
-`createSelfHealingAgent` from this package. The dedicated factory selects its prompt, skill,
-restricted tools, and structured output schema together. It uses the shared SDK loop,
-storage, sandbox, tracing, and billing services.
-
-The producer uses `ia-self-healing:<actorId>` as its storage resource.
-The actor remains separate for authorization and billing.
-Existing resource ownership checks exclude the thread from public chat and conversation history.
+The self-healing producer queues one hidden turn with the internal system agent.
+The provider reloads the investigation and checks the actor and workflow baseline.
+The CLI service calls `createSelfHealingAgent` with Agents memory and checkpoints.
+The agent submits the report through a terminal tool. The provider saves the result
+before it releases the workspace. The actor authorizes the investigation. The proxy
+uses a separate billing identity. Internal threads do not appear in chat history.
 This factory is not a selectable chat profile. It requires a backend candidate verifier.
 See the [self-healing contract](../../../cli/src/modules/instance-ai/self-healing/README.md)
 for invocation input, output, cleanup, and result acceptance.

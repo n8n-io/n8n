@@ -32,6 +32,7 @@ import {
 	guardrailAllowedResponses,
 	guardrailAllowedStages,
 	guardrailDefaultResponse,
+	guardrailCreateEvents,
 	guardrailDefaultToolEvents,
 	guardrailEventsForEntry,
 	guardrailKindLabelKey,
@@ -59,7 +60,7 @@ const props = withDefaults(
 		open: boolean;
 		/**
 		 * The side of the entry being edited. Create mode ignores this and starts
-		 * on the kind's default tool events.
+		 * on both model events and the kind's default tool events.
 		 */
 		target?: GuardrailTarget;
 		/** The saved entry in edit mode. Absent in create mode. */
@@ -142,10 +143,13 @@ function resetKindFields() {
 	allowSubdomains.value = false;
 	prompt.value = '';
 	threshold.value = undefined;
-	// The new kind presets its own default response and its default tool events.
+	// The new kind presets its own default response and its create-mode events.
+	// An edit keeps the kind's default tool events.
 	response.value = guardrailDefaultResponse(selectedKind.value);
 	responseStored.value = false;
-	events.value = guardrailDefaultToolEvents(selectedKind.value);
+	events.value = props.guardrail
+		? guardrailDefaultToolEvents(selectedKind.value)
+		: guardrailCreateEvents(selectedKind.value);
 	approvalConfigurationId.value = '';
 	checkWorkflowId.value = '';
 }
@@ -194,10 +198,10 @@ watch(
 		response.value = guardrail?.response ?? guardrailDefaultResponse(selectedKind.value);
 		responseStored.value = guardrail?.response !== undefined;
 		// An edit checks the opened entry's events. The other side starts clear.
-		// Create mode checks the kind's default tool events.
+		// Create mode checks both model events and the kind's default tool events.
 		events.value = guardrail
 			? guardrailEventsForEntry(selectedKind.value, props.target, guardrail.stage)
-			: guardrailDefaultToolEvents(selectedKind.value);
+			: guardrailCreateEvents(selectedKind.value);
 		approvalConfigurationId.value = guardrail?.approvalConfigurationId ?? '';
 		toolScope.value = guardrail?.tools ? 'selected' : 'all';
 		selectedToolKeys.value = (guardrail?.tools ?? []).map(toolRefKey);

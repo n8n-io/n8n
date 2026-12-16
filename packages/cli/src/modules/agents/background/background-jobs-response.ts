@@ -39,6 +39,16 @@ export function toBackgroundJobsResponse(
 						},
 					}
 				: {}),
+			...(job.userAction
+				? {
+						userAction: {
+							...job.userAction,
+							suspendPayload: redactDeep(job.userAction.suspendPayload, {
+								redactSensitiveKeys: true,
+							}).value,
+						},
+					}
+				: {}),
 			startedAt: job.createdAt.toISOString(),
 			...(job.settledAt ? { settledAt: job.settledAt.toISOString() } : {}),
 			...(job.files?.length

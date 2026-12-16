@@ -15,7 +15,7 @@ export * from './agent-skill.schema';
 export * from './skills.schema';
 export * from './skill-names';
 export * from './child-trace';
-export type * from './background-job';
+export * from './background-job';
 export * from './cloud-browser';
 export * from './inline-agent-config.schema';
 export * from './sanitize-agent-json-config';

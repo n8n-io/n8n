@@ -6,7 +6,7 @@ import {
 	RoleService,
 	JwtService,
 	PostHogClient,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthIdentity, OperationContext, Person, PublicUser } from '@n8n/db';
@@ -39,6 +39,7 @@ import {
 import type { IUserSettings } from 'n8n-workflow';
 import { validate as uuidValidate } from 'uuid';
 
+import { LocalesService } from './locales/locales.service';
 import { OwnershipService } from './ownership.service';
 import { ProjectService } from './project.service.ee';
 import { PublicApiKeyService } from './public-api-key.service';
@@ -109,6 +110,7 @@ export class UserService {
 		private readonly scimSwitchReader: ScimSwitchReader,
 		private readonly txRunner: TransactionRunner,
 		private readonly serviceAccountUsage: ServiceAccountUsageProxy,
+		private readonly localesService: LocalesService,
 	) {}
 
 	/** Updates the profile or password of a person. A service account id is a no-op. */
@@ -147,6 +149,23 @@ export class UserService {
 		await this.userRepository.save(account);
 
 		return account.settings;
+	}
+
+	/** Multi-language support is a feature for OEM partners only. The partners maintain the translations. */
+	async changeLocale(userId: string, locale: string | null) {
+		const account = await this.userRepository.findOneBy({ id: userId });
+		if (!account) throw new NotFoundError('User not found');
+
+		const settings = { ...account.settings };
+		delete settings.locale;
+		if (locale !== null) {
+			const code = this.localesService.toAvailableCode(locale);
+			if (code === undefined) throw new BadRequestError(`The locale "${locale}" is not available`);
+			settings.locale = code;
+		}
+
+		account.settings = settings;
+		await this.userRepository.save(account);
 	}
 
 	async findUserWithAuthIdentities(userId: string): Promise<Person> {
@@ -312,7 +331,7 @@ export class UserService {
 						publicApi,
 						emailSent: result.emailSent,
 						inviteeRole: role, // same role for all invited users
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 				} catch (e) {
 					if (e instanceof Error) {
@@ -320,7 +339,7 @@ export class UserService {
 							user: owner,
 							messageType: 'New user invite',
 							publicApi,
-							loginId: loginIdOf(ctx),
+							...loginOf(ctx),
 						});
 						// Do not log inviteAcceptUrl: it contains a live JWT that must not appear in logs
 						this.logger.error('Failed to send email', {
@@ -846,7 +865,7 @@ export class UserService {
 			targetUserKind: userToDelete.kind,
 			migrationStrategy: transferId ? 'transfer_data' : 'delete_data',
 			migrationUserId: transfereeId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		// The cloud hooks are for people. A service account has its own audit event.

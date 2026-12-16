@@ -14,7 +14,7 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
@@ -119,6 +119,7 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
+import { createHttpPolicyReader } from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -452,7 +453,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					return result;
 				} catch (error) {
@@ -465,7 +466,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					throw error;
 				}
@@ -1127,11 +1128,19 @@ export class McpService {
 				? this.mcpConfig.maxWorkflowCodeLength
 				: MAX_WORKFLOW_CODE_LENGTH;
 
+		const readCredential = createHttpPolicyReader(
+			user,
+			allowedToolNames,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
+
 		const validateTool = createValidateWorkflowCodeTool(
 			user,
 			this.telemetry,
 			this.nodeTypes,
 			maxWorkflowCodeLength,
+			readCredential,
 		);
 		registerIfAllowed(validateTool);
 
@@ -1151,6 +1160,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				maxWorkflowCodeLength,
 			},
 			this.logger,
@@ -1261,6 +1271,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				readMigrationFindings,
 			},
 			this.logger,

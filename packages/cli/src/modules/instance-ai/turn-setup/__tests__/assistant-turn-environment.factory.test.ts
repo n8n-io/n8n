@@ -34,7 +34,7 @@ function createFactory(fields: FactoryFields): AssistantTurnEnvironmentFactory {
 	);
 }
 
-function createSetupFactory() {
+function createSetupFactory(promptVersion?: string) {
 	// A plain object, so the test can see which optional hooks the factory sets.
 	const createContext = vi.fn(
 		(): InstanceAiContext => ({
@@ -44,7 +44,7 @@ function createSetupFactory() {
 	);
 	const fields = {
 		logger: { warn: vi.fn(), debug: vi.fn() },
-		instanceAiConfig: {},
+		instanceAiConfig: { promptVersion },
 		aiConfig: {},
 		oauth2CallbackUrl: 'http://localhost/rest/oauth2-credential/callback',
 		defaultTimeZone: 'UTC',
@@ -55,7 +55,6 @@ function createSetupFactory() {
 				configEvalsEnabled: false,
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
-				conciseStyleEnabled: false,
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
@@ -163,19 +162,49 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			abortSignal: new AbortController().signal,
 		};
 
+		it.each(['', '   ', undefined, ' default@1\n'])(
+			'uses the default without fallback for %p',
+			async (pin) => {
+				const { factory } = createSetupFactory(pin);
+				const environment = await factory.create(params, createRuntime());
+				const configuration = environment.orchestrationContext.promptConfiguration;
+				expect(configuration?.version).toBe('default@1');
+				expect(configuration?.fallbackFrom).toBeUndefined();
+			},
+		);
+
+		it('falls back and warns on each turn for an unavailable operator pin', async () => {
+			const { factory, fields } = createSetupFactory(' missing@1 ');
+
+			for (const runId of ['run-1', 'run-2']) {
+				const environment = await factory.create({ ...params, runId }, createRuntime());
+				expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
+					version: 'default@1',
+					fallbackFrom: 'missing@1',
+				});
+			}
+
+			expect(fields.logger.warn).toHaveBeenCalledTimes(2);
+			expect(fields.logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_PROMPT_VERSION'),
+				{ requestedVersion: 'missing@1', fallbackVersion: 'default@1' },
+			);
+		});
+
 		it('reads and stores the turn settings through the runtime', async () => {
 			const { factory } = createSetupFactory();
 			const runtime = createRuntime();
-			vi.mocked(runtime.turnState.getPromptVersion).mockReturnValue('concise@1');
+			vi.mocked(runtime.turnState.getPromptVersion).mockReturnValue('retired@1');
 
 			const environment = await factory.create(params, runtime);
 
 			expect(runtime.turnState.setSetupPanelEnabled).toHaveBeenCalledWith(false);
 			expect(runtime.turnState.setPromptConfiguration).toHaveBeenCalledWith(
-				expect.objectContaining({ version: 'concise@1' }),
+				expect.objectContaining({ version: 'default@1' }),
 			);
 			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
-				version: 'concise@1',
+				version: 'default@1',
+				fallbackFrom: 'retired@1',
 			});
 		});
 
@@ -571,6 +600,17 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
 				user,
 				expect.objectContaining({ nodeVersionChangesEnabled: true }),
+			);
+		});
+
+		it('passes on whether the chat shows the node version change list', async () => {
+			const { factory, fields } = createSetupFactory();
+
+			await factory.create({ ...params, nodeVersionChangesShownInChat: true }, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
 			);
 		});
 

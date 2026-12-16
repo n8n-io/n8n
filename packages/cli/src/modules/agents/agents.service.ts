@@ -669,6 +669,10 @@ export class AgentsService {
 		}
 	}
 
+	async existsByIdAndProjectId(agentId: string, projectId: string): Promise<boolean> {
+		return await this.agentRepository.existsByIdAndProjectId(agentId, projectId);
+	}
+
 	/**
 	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
 	 * resolved by ID alone in Public API, where `@ProjectScope` has already

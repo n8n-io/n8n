@@ -30,12 +30,9 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import LoadingView from '@/app/views/LoadingView.vue';
-import { locale, N8nTooltipProvider } from '@n8n/design-system';
-import { registerTimeAgoLocale } from '@/app/utils/timeAgoLocale';
-import { setLanguage } from '@n8n/i18n';
-// Note: no need to import en.json here; default 'en' is handled via setLanguage
+import { N8nTooltipProvider } from '@n8n/design-system';
+import { switchLocale } from '@/app/init/uiCatalog';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import axios from 'axios';
 import { computed, onMounted, provide, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStyles } from '@n8n/composables/useStyles';
@@ -135,13 +132,8 @@ watch(route, (r) => {
 
 watch(
 	defaultLocale,
-	async (newLocale) => {
-		setLanguage(newLocale);
-
-		axios.defaults.headers.common['Accept-Language'] = newLocale;
-
-		void locale.use(newLocale);
-		registerTimeAgoLocale(newLocale);
+	(newLocale) => {
+		switchLocale(newLocale);
 	},
 	{ immediate: true },
 );
