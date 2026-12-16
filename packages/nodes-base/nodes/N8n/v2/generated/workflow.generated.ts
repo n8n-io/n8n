@@ -15,6 +15,16 @@ export const properties: INodeProperties[] = [
 		},
 		options: [
 			{
+				name: "Archive a Workflow",
+				value: "archiveWorkflow",
+				action: "Archive a workflow",
+				routing: {
+					request: {
+						method: "POST"
+					}
+				}
+			},
+			{
 				name: "Create a Workflow",
 				value: "createWorkflow",
 				action: "Create a workflow",
@@ -32,6 +42,36 @@ export const properties: INodeProperties[] = [
 				routing: {
 					request: {
 						method: "DELETE"
+					}
+				}
+			},
+			{
+				name: "Get Workflow Tags",
+				value: "getWorkflowTags",
+				action: "Get workflow tags",
+				routing: {
+					request: {
+						method: "GET"
+					}
+				}
+			},
+			{
+				name: "List Workflow Dependencies",
+				value: "getWorkflowDependencies",
+				action: "List workflow dependencies",
+				routing: {
+					request: {
+						method: "GET"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "rootProperty",
+								properties: {
+									property: "data"
+								}
+							}
+						]
 					}
 				}
 			},
@@ -87,6 +127,66 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
+				name: "Retrieve the Publication Status of a Workflow",
+				value: "getWorkflowPublicationStatus",
+				action: "Retrieve the publication status of a workflow",
+				routing: {
+					request: {
+						method: "GET"
+					}
+				}
+			},
+			{
+				name: "Retrieve Workflow Version History",
+				value: "getWorkflowHistory",
+				action: "Retrieve workflow version history",
+				routing: {
+					request: {
+						method: "GET"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "rootProperty",
+								properties: {
+									property: "data"
+								}
+							}
+						]
+					}
+				}
+			},
+			{
+				name: "Transfer a Workflow to Another Project",
+				value: "transferWorkflow",
+				action: "Transfer a workflow to another project",
+				routing: {
+					request: {
+						method: "PUT"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "set",
+								properties: {
+									value: "={{ { \"success\": true } }}"
+								}
+							}
+						]
+					}
+				}
+			},
+			{
+				name: "Unarchive a Workflow",
+				value: "unarchiveWorkflow",
+				action: "Unarchive a workflow",
+				routing: {
+					request: {
+						method: "POST"
+					}
+				}
+			},
+			{
 				name: "Unpublish a Workflow",
 				value: "unpublishWorkflow",
 				action: "Unpublish a workflow",
@@ -105,9 +205,93 @@ export const properties: INodeProperties[] = [
 						method: "PUT"
 					}
 				}
+			},
+			{
+				name: "Update Tags of a Workflow",
+				value: "updateWorkflowTags",
+				action: "Update tags of a workflow",
+				routing: {
+					request: {
+						method: "PUT"
+					}
+				}
 			}
 		],
 		default: "getWorkflows"
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/archive"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"archiveWorkflow"
+				]
+			}
+		}
 	},
 	{
 		displayName: "Name",
@@ -516,6 +700,360 @@ export const properties: INodeProperties[] = [
 		]
 	},
 	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/dependencies"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowDependencies"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Return All",
+		name: "returnAll",
+		type: "boolean",
+		default: false,
+		description: "Whether to return all results or only up to a given limit",
+		routing: {
+			send: {
+				paginate: "={{ $value }}"
+			},
+			operations: {
+				pagination: {
+					type: "generic",
+					properties: {
+						continue: "={{ !!$response.body?.nextCursor }}",
+						request: {
+							qs: {
+								limit: "={{ $request.qs?.[\"limit\"] }}",
+								cursor: "={{ $response.body?.nextCursor }}"
+							}
+						}
+					}
+				}
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowDependencies"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Limit",
+		name: "limit",
+		type: "number",
+		default: 100,
+		typeOptions: {
+			minValue: 1,
+			maxValue: 250
+		},
+		description: "Max number of results to return",
+		routing: {
+			send: {
+				type: "query",
+				property: "limit"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowDependencies"
+				],
+				returnAll: [
+					false
+				]
+			}
+		}
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/history"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowHistory"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Return All",
+		name: "returnAll",
+		type: "boolean",
+		default: false,
+		description: "Whether to return all results or only up to a given limit",
+		routing: {
+			send: {
+				paginate: "={{ $value }}"
+			},
+			operations: {
+				pagination: {
+					type: "generic",
+					properties: {
+						continue: "={{ !!$response.body?.nextCursor }}",
+						request: {
+							qs: {
+								limit: "={{ $request.qs?.[\"limit\"] }}",
+								cursor: "={{ $response.body?.nextCursor }}"
+							}
+						}
+					}
+				}
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowHistory"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Limit",
+		name: "limit",
+		type: "number",
+		default: 100,
+		typeOptions: {
+			minValue: 1,
+			maxValue: 250
+		},
+		description: "Max number of results to return",
+		routing: {
+			send: {
+				type: "query",
+				property: "limit"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowHistory"
+				],
+				returnAll: [
+					false
+				]
+			}
+		}
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/publication-status"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowPublicationStatus"
+				]
+			}
+		}
+	},
+	{
 		displayName: "Return All",
 		name: "returnAll",
 		type: "boolean",
@@ -844,6 +1382,80 @@ export const properties: INodeProperties[] = [
 		],
 		routing: {
 			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/tags"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"getWorkflowTags"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
 				url: "=/workflows/{{ toPathSegment($value) }}/versions/{{ toPathSegment($parameter[\"workflowVersionId\"]) }}"
 			}
 		},
@@ -1008,6 +1620,177 @@ export const properties: INodeProperties[] = [
 				}
 			}
 		]
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/transfer"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"transferWorkflow"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Destination Project ID",
+		name: "destinationProjectId",
+		type: "string",
+		default: "",
+		routing: {
+			send: {
+				type: "body",
+				property: "destinationProjectId"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"transferWorkflow"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/unarchive"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"unarchiveWorkflow"
+				]
+			}
+		}
 	},
 	{
 		displayName: "Workflow",
@@ -1368,5 +2151,102 @@ export const properties: INodeProperties[] = [
 				}
 			}
 		]
+	},
+	{
+		displayName: "Workflow",
+		name: "workflowId",
+		type: "resourceLocator",
+		default: {
+			mode: "list",
+			value: ""
+		},
+		description: "The ID of the workflow",
+		modes: [
+			{
+				displayName: "From List",
+				name: "list",
+				type: "list",
+				placeholder: "Select a Workflow...",
+				initType: "workflow",
+				typeOptions: {
+					searchListMethod: "searchWorkflows",
+					searchFilterRequired: false,
+					searchable: true
+				}
+			},
+			{
+				displayName: "By URL",
+				name: "url",
+				type: "string",
+				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+							errorMessage: "Not a valid Workflow URL"
+						}
+					}
+				],
+				extractValue: {
+					type: "regex",
+					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				validation: [
+					{
+						type: "regex",
+						properties: {
+							regex: "[0-9a-zA-Z]{1,}",
+							errorMessage: "Not a valid Workflow ID"
+						}
+					}
+				],
+				placeholder: "1"
+			}
+		],
+		routing: {
+			request: {
+				url: "=/workflows/{{ toPathSegment($value) }}/tags"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"updateWorkflowTags"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Tags",
+		name: "body",
+		type: "json",
+		default: "[]",
+		hint: "Replaces all tags of the workflow, for example [{\"id\": \"2tUt1wbLX592XDdX\"}]",
+		routing: {
+			request: {
+				body: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"workflow"
+				],
+				operation: [
+					"updateWorkflowTags"
+				]
+			}
+		}
 	}
 ];
