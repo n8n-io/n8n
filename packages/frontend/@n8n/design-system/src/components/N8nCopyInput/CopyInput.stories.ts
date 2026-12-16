@@ -10,6 +10,7 @@ import N8nTooltip from '../N8nTooltip';
 
 export default {
 	title: 'Core/CopyInput',
+	tags: ['visual'],
 	component: N8nCopyInput,
 	argTypes: {
 		size: {
@@ -55,6 +56,14 @@ export const Default = Template.bind({});
 Default.args = {
 	label: 'API key',
 	value: 'n8n_api_3f9d2c1b8a7e6f5d4c3b2a1908f7e6d5c4b3a291',
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'input' },
+			{ name: 'focus', action: 'focus', selector: 'button' },
+		],
+	},
 };
 
 export const TruncatedSecret = Template.bind({});

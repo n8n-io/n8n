@@ -5,6 +5,7 @@ import N8nFormInput from './FormInput.vue';
 
 export default {
 	title: 'Core/FormInput',
+	tags: ['visual'],
 	component: N8nFormInput,
 	argTypes: {},
 	parameters: {
@@ -52,4 +53,19 @@ export const Default = SingleFieldTemplate.bind({});
 Default.args = {
 	label: 'Label',
 	placeholder: 'placeholder',
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'input' },
+			{ name: 'focus', action: 'focus', selector: 'input' },
+		],
+	},
+};
+
+export const WithError = SingleFieldTemplate.bind({});
+WithError.args = {
+	...Default.args,
+	required: true,
+	showValidationWarnings: true,
 };

@@ -4,6 +4,7 @@ import N8nKeyboardShortcut from './N8nKeyboardShortcut.vue';
 
 export default {
 	title: 'Core/KeyboardShortcut',
+	tags: ['visual'],
 	component: N8nKeyboardShortcut,
 
 	parameters: {

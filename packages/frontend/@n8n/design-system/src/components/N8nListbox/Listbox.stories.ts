@@ -13,6 +13,7 @@ import N8nListboxItem from './ListboxItem.vue';
 
 const meta = {
 	title: 'Core/Listbox',
+	tags: ['visual'],
 	component: N8nListbox,
 	parameters: {
 		docs: {
@@ -27,6 +28,12 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
 	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[role="option"]' },
+				{ name: 'focus', action: 'focus', selector: '[role="listbox"]' },
+			],
+		},
 		docs: {
 			description: {
 				story:

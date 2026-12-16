@@ -4,6 +4,7 @@ import InlineTextEdit from './InlineTextEdit.vue';
 
 export default {
 	title: 'Core/InlineTextEdit',
+	tags: ['visual'],
 	component: InlineTextEdit,
 
 	parameters: {
@@ -27,6 +28,14 @@ const Template: StoryFn = (args, { argTypes }) => ({
 export const Default = Template.bind({});
 Default.args = {
 	modelValue: 'Test',
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: '[class*="inlineRenameArea"]' },
+			{ name: 'focus', action: 'focus', selector: '[class*="inlineRenameArea"]' },
+		],
+	},
 };
 
 export const placeholder = Template.bind({});

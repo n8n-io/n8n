@@ -5,6 +5,7 @@ import N8nAnimatedHeight from './AnimatedHeight.vue';
 
 const meta = {
 	title: 'Core/AnimatedHeight',
+	tags: ['visual'],
 	component: N8nAnimatedHeight,
 	parameters: {
 		docs: {

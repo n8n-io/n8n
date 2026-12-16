@@ -6,6 +6,7 @@ import N8nIcon from '../N8nIcon';
 
 const meta: Meta<typeof N8nFloatingWindow> = {
 	title: 'Core/FloatingWindow',
+	tags: ['visual'],
 	component: N8nFloatingWindow,
 	argTypes: {
 		width: {

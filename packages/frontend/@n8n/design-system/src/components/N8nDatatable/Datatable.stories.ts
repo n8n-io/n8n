@@ -6,6 +6,7 @@ import N8nDatatable from './Datatable.vue';
 
 export default {
 	title: 'Core/Datatable',
+	tags: ['visual'],
 	component: N8nDatatable,
 
 	parameters: {

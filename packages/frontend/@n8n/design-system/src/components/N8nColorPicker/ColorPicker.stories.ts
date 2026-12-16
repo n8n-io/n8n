@@ -5,6 +5,7 @@ import N8nColorPicker from './ColorPicker.vue';
 
 export default {
 	title: 'Core/ColorPicker',
+	tags: ['visual'],
 	component: N8nColorPicker,
 	argTypes: {
 		disabled: {
