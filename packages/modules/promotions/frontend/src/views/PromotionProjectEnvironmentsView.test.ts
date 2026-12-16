@@ -546,8 +546,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 			// The toast waits for the whole reload, which also reads the instance environments.
 			await waitFor(() =>
 				expect(showMessage).toHaveBeenCalledWith({
-					title: 'Orders now promotes to Orders production',
-					message: REMINDER,
+					title: 'Environment Orders production updated',
+					message: `Orders now promotes to Orders production. ${REMINDER}`,
 					type: 'success',
 				}),
 			);
@@ -595,8 +595,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 			);
 			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Billing removed from Billing production',
-				message: REMINDER,
+				title: 'Environment Billing production updated',
+				message: `Billing removed from Billing production. ${REMINDER}`,
 				type: 'success',
 			});
 		});
@@ -617,8 +617,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 			await waitFor(() =>
 				expect(showMessage).toHaveBeenCalledWith({
-					title: 'Billing now promotes to Orders production',
-					message: REMINDER,
+					title: 'Environment Orders production updated',
+					message: `Billing now promotes to Orders production. ${REMINDER}`,
 					type: 'success',
 				}),
 			);
@@ -719,8 +719,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 				returns.id,
 			);
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Returns now applies from Spare',
-				message: REMINDER,
+				title: 'Environment Spare updated',
+				message: `Returns now applies from Spare. ${REMINDER}`,
 				type: 'success',
 			});
 		});
@@ -744,8 +744,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 				returns.id,
 			);
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Returns now applies from Spare',
-				message: REMINDER,
+				title: 'Environment Spare updated',
+				message: `Returns now applies from Spare. ${REMINDER}`,
 				type: 'success',
 			});
 		});

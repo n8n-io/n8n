@@ -23,7 +23,7 @@ import {
 	N8nTooltip,
 	type SelectValue,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { searchProjects } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -361,28 +361,28 @@ async function afterLink(environment: PromotionEnvironmentSummary, project: { na
 
 const TOAST_KEY = 'settings.promotions.projectEnvironments.project.toast';
 
-// Each toast reminds the admin of linked instances: n8n can't change their environments.
-function showAddedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
+// The title names the environment row that changed. The description says how, and reminds
+// the admin of linked instances: n8n can't change their environments.
+function showProjectToast(
+	environment: PromotionEnvironmentSummary,
+	detailKey: BaseTextKey,
+	project: string,
+) {
+	const interpolate = { project, environment: environment.name };
 	toast.showMessage({
-		title: i18n.baseText(
-			environment.direction === 'promote'
-				? `${TOAST_KEY}.added.promote`
-				: `${TOAST_KEY}.added.apply`,
-			{ interpolate: { project: project.name, environment: environment.name } },
-		),
-		message: i18n.baseText(`${TOAST_KEY}.reminder`),
+		title: i18n.baseText(`${TOAST_KEY}.title`, { interpolate }),
+		message: `${i18n.baseText(detailKey, { interpolate })} ${i18n.baseText(`${TOAST_KEY}.reminder`)}`,
 		type: 'success',
 	});
 }
 
+function showAddedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
+	const direction = environment.direction === 'promote' ? 'promote' : 'apply';
+	showProjectToast(environment, `${TOAST_KEY}.added.${direction}`, project.name);
+}
+
 function showRemovedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
-	toast.showMessage({
-		title: i18n.baseText(`${TOAST_KEY}.removed`, {
-			interpolate: { project: project.name, environment: environment.name },
-		}),
-		message: i18n.baseText(`${TOAST_KEY}.reminder`),
-		type: 'success',
-	});
+	showProjectToast(environment, `${TOAST_KEY}.removed`, project.name);
 }
 
 function usesDefaultMessage(environment: PromotionEnvironmentSummary, project: string) {
