@@ -556,6 +556,8 @@ describe('PromotionsSettingsView', () => {
 				projectEnvironments: true,
 			});
 			await waitFor(() => expect(toggle).toBeChecked());
+			// The switch shows the new state, so success has no toast.
+			expect(showMessage).not.toHaveBeenCalled();
 		});
 
 		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {
@@ -578,7 +580,7 @@ describe('PromotionsSettingsView', () => {
 			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
 		});
 
-		it('says to delete the project environments first when the server refuses to turn them off', async () => {
+		it('says that project environments could not be disabled, and to delete them first, when the server refuses', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -595,7 +597,8 @@ describe('PromotionsSettingsView', () => {
 
 			await waitFor(() => {
 				expect(showMessage).toHaveBeenCalledWith({
-					title: 'Delete the project environments first, then turn off project environments',
+					title: "Couldn't disable project environments",
+					message: 'Delete all project environments first.',
 					type: 'error',
 					duration: 0,
 				});
@@ -603,31 +606,33 @@ describe('PromotionsSettingsView', () => {
 			});
 		});
 
-		it('shows what the server stored and an error when saving fails', async () => {
+		it.each([
+			{ from: false, title: "Couldn't enable project environments" },
+			{ from: true, title: "Couldn't disable project environments" },
+		])('shows what the server stored and "$title" when saving fails', async ({ from, title }) => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
 			]);
+			stored = from;
 			// The server saves the change, but the response fails.
 			updatePromotionSettings.mockImplementation(async () => {
-				stored = true;
+				stored = !from;
 				throw new Error('Request failed');
 			});
 			renderView();
 
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
-			expect(toggle).not.toBeChecked();
+			(from ? expect(toggle) : expect(toggle).not).toBeChecked();
 			await userEvent.click(toggle);
 
 			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(
-					expect.anything(),
-					"Couldn't update the project environments setting",
-					expect.anything(),
-				),
+				expect(showError).toHaveBeenCalledWith(expect.anything(), title, {
+					message: 'Try again. If it keeps failing, check the server logs.',
+				}),
 			);
-			expect(toggle).toBeChecked();
+			(from ? expect(toggle).not : expect(toggle)).toBeChecked();
 		});
 
 		it('keeps the switch disabled and shows an error when loading fails', async () => {

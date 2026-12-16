@@ -675,8 +675,9 @@ describe('PromotionEnvironmentView', () => {
 			);
 			expect(mockShowMessage).toHaveBeenCalledWith(
 				expect.objectContaining({
+					title: "Couldn't connect to Development",
 					type: 'error',
-					message: 'Permission denied (publickey)',
+					message: 'The environment is saved. Permission denied (publickey)',
 					duration: 0,
 				}),
 			);

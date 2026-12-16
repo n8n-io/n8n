@@ -35,10 +35,7 @@ async function save(value: boolean) {
 		enabled.value = (
 			await updatePromotionSettings(rootStore.publicApiContext, { projectEnvironments: value })
 		).projectEnvironments;
-		toast.showMessage({
-			title: i18n.baseText('settings.promotions.projectAccess.toast.saved'),
-			type: 'success',
-		});
+		// No success toast: the switch shows the new state, and the entry row appears below it.
 	} catch (error) {
 		// The server can save the setting and the response can still fail, so show what it stored.
 		enabled.value = await getPromotionSettings(rootStore.publicApiContext)
@@ -47,6 +44,9 @@ async function save(value: boolean) {
 		if (error instanceof ResponseError && error.httpStatusCode === 409) {
 			toast.showMessage({
 				title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.disable'),
+				message: i18n.baseText(
+					'settings.promotions.projectEnvironments.toast.error.disable.description',
+				),
 				type: 'error',
 				duration: 0,
 			});
@@ -54,7 +54,11 @@ async function save(value: boolean) {
 		}
 		toast.showError(
 			error,
-			i18n.baseText('settings.promotions.projectEnvironments.toast.error.save'),
+			i18n.baseText(
+				value
+					? 'settings.promotions.projectEnvironments.toast.error.enable'
+					: 'settings.promotions.projectEnvironments.toast.error.disable',
+			),
 			{ message: i18n.baseText('settings.promotions.projectEnvironments.toast.error.description') },
 		);
 	} finally {

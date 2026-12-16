@@ -335,10 +335,10 @@ async function onRemoved() {
 	await load();
 	removing.value = false;
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.environment.toast.removed'),
-		message: environment.projects.length
-			? usesDefaultMessage(environment, environment.projects.map(({ name }) => name).join(', '))
-			: undefined,
+		title: i18n.baseText('settings.promotions.projectEnvironments.toast.removed', {
+			interpolate: { name: environment.name },
+		}),
+		message: i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
 		type: 'success',
 	});
 	await focusAddButton();

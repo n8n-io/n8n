@@ -498,23 +498,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 		await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
 		expect(screen.queryByTestId('promotion-environment-remove-dialog')).not.toBeInTheDocument();
 		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-git');
-		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
-	});
-
-	it('says in the toast which projects use the default environment again after the removal', async () => {
-		renderView();
-
-		const dialog = await openRemoveDialog('Shared staging');
-		api.fetchPromotionEnvironments.mockResolvedValue([billing, spare, orders]);
-		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
-
-		await waitFor(() =>
-			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Environment removed',
-				message: 'The next Promote of Finance, Marketing uses the default environment again.',
-				type: 'success',
-			}),
-		);
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Environment Spare removed',
+			message: 'Linked any instances? Update their environments too.',
+			type: 'success',
+		});
 	});
 
 	describe('Remove project', () => {
