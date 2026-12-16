@@ -473,9 +473,21 @@ describe('OIDC settings as a trusted source', () => {
 			expect(discoveryMock).not.toHaveBeenCalled();
 		});
 
-		it('refuses the callback when the source is no longer healthy, with no session', async () => {
+		it('logs the user in with the stored documents after a failed discovery run', async () => {
 			const cookies = await startLogin();
+			// A failed run keeps the documents of the last good run.
 			await store.markError(await ssoSource(), 'The provider cannot be reached');
+
+			const response = await callback(cookies);
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+		});
+
+		it('refuses the callback when the source has no stored documents, with no session', async () => {
+			const cookies = await startLogin();
+			// As a source that a save created and that discovery has not read yet.
+			await rows.update({ id: (await ssoSource()).id }, { status: 'unchecked', metadata: null });
 
 			const response = await callback(cookies);
 

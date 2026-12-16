@@ -315,22 +315,22 @@ describe('OidcIdTokenVerifier', () => {
 			expect(discovery.refresh).toHaveBeenCalledTimes(1);
 		});
 
-		it('returns not-healthy when the source is not healthy after the refresh', async () => {
-			store.getById.mockResolvedValue(source({ keys: [RSA_JWK, OTHER_RSA_JWK], status: 'error' }));
+		it('returns unknown-key when the refresh fails and the source keeps its old keys', async () => {
+			store.getById.mockResolvedValue(source({ status: 'error' }));
 
 			expect(await verify(rotated)).toEqual({
 				ok: false,
-				reason: 'not-healthy',
-				detail: 'source status is error',
+				reason: 'unknown-key',
+				detail: 'no JWKS key fits the token',
 			});
 		});
 
-		it('returns not-healthy when the source is gone after the refresh', async () => {
+		it('returns source-not-found when the source is gone after the refresh', async () => {
 			store.getById.mockResolvedValue(undefined);
 
 			expect(await verify(rotated)).toEqual({
 				ok: false,
-				reason: 'not-healthy',
+				reason: 'source-not-found',
 				detail: 'source not found after the JWKS refresh',
 			});
 		});
@@ -419,12 +419,10 @@ describe('OidcIdTokenVerifier', () => {
 
 	describe('source', () => {
 		it.each(['unchecked', 'error'] as const)(
-			'returns not-healthy for a source with status %s',
+			'accepts a token with the stored keys of a source with status %s',
 			async (status) => {
-				expect(await verify(idToken(), { source: source({ status }) })).toEqual({
-					ok: false,
-					reason: 'not-healthy',
-					detail: `source status is ${status}`,
+				expect(await verify(idToken(), { source: source({ status }) })).toMatchObject({
+					ok: true,
 				});
 			},
 		);

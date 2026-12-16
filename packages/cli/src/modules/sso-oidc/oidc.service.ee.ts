@@ -1033,9 +1033,10 @@ export class OidcService {
 
 	/**
 	 * The trusted source that holds the OIDC login, with its settings. Read from the database on
-	 * each call, as the SAML login does, so a save on another instance applies at once. Unlike
-	 * SAML, the source must be healthy, because the login uses the documents that discovery
-	 * stored on it. `cause` is in plain words, because test mode shows it to the admin.
+	 * each call, as the SAML login does, so a save on another instance applies at once. As for
+	 * SAML, the status does not count: a failed discovery run keeps the documents of the last good
+	 * run, and the login uses them. `cause` is in plain words, because test mode shows it to the
+	 * admin.
 	 */
 	private async readLoginSource(): Promise<
 		{ ok: true; source: TrustedSource; settings: OidcConfigDto } | { ok: false; cause: string }
@@ -1047,12 +1048,6 @@ export class OidcService {
 		const settings = source ? toOidcSettings(source.config) : undefined;
 		if (!source || !settings) {
 			return { ok: false, cause: 'no single trusted source holds the OIDC login' };
-		}
-		if (source.status !== 'healthy') {
-			return {
-				ok: false,
-				cause: `the trusted source "${source.name}" is not healthy (status: ${source.status})`,
-			};
 		}
 		return { ok: true, source, settings };
 	}
