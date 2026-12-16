@@ -178,9 +178,7 @@ describe('n8n-docs tool', () => {
 		});
 
 		expect(matches[0].url).toBe(SLACK_CREDENTIALS_URL);
-		expect(matches.findIndex((match) => match.url === SLACK_CREDENTIALS_URL)).toBeLessThan(
-			matches.findIndex((match) => match.url === MICROSOFT_CREDENTIALS_URL),
-		);
+		expect(matches.some((match) => match.url === MICROSOFT_CREDENTIALS_URL)).toBe(false);
 	});
 
 	it('lookup reads Gmail OAuth docs and includes general credential setup docs', async () => {
@@ -528,5 +526,240 @@ describe('n8n-docs tool', () => {
 		expect(result.documents?.[0].truncated).toBe(true);
 		expect(result.documents?.[0].content).toContain('# Create and edit cr');
 		expect(result.documents?.[0].content).not.toContain('abcdefghijklmnopqrstuvwxyz');
+	});
+
+	// ECDC-1295: node and topic lookups against a registry missing the target page
+	// must not return unrelated overview pages (such as Create nodes) solely on
+	// generic tokens like "node", "nodes", or "n8n".
+	it('lookup does not return unrelated Create nodes overview when the requested node page is not in the registry', async () => {
+		const createNodesUrl = 'https://docs.n8n.io/connect/create-nodes.md';
+		const hostN8nUrl = 'https://docs.n8n.io/deploy/host-n8n.md';
+		const n8nApiUrl = 'https://docs.n8n.io/connect/n8n-api.md';
+		const partialRegistry = `# n8n Docs
+
+## All documentation
+
+- [Create nodes](${createNodesUrl}): Overview of creating custom nodes in n8n.
+- [n8n API](${n8nApiUrl}): Interact with n8n via the public REST API.
+- [Host n8n](${hostN8nUrl}): Self-hosting guide for n8n.
+- [Manage credentials](https://docs.n8n.io/administer/manage-credentials.md): Manage stored credentials.
+- [Use n8n Cloud](https://docs.n8n.io/deploy/use-n8n-cloud.md): Hosted n8n Cloud overview.
+`;
+
+		stubFetchWithMap({
+			[N8N_DOCS_REGISTRY_URL]: partialRegistry,
+			[createNodesUrl]: '# Create nodes\n\nBuild your own custom node for n8n.',
+			[hostN8nUrl]: '# Host n8n\n\nSelf-host n8n with Docker.',
+			[n8nApiUrl]: '# n8n API\n\nAuthenticate with an API key.',
+		});
+		const tool = createN8nDocsTool(createMockContext());
+
+		const result = await executeTool<N8nDocsToolResult>(tool, {
+			action: 'lookup',
+			query: 'SSH node upload and command operations',
+			intent: 'node-help',
+			nodeType: 'n8n-nodes-base.ssh',
+		});
+
+		expect(result.matches).toEqual([]);
+		expect(result.documents).toEqual([]);
+	});
+
+	it('follows child llms.txt section indexes and excludes llms.txt links from page entries', async () => {
+		const integrationsIndexUrl = 'https://docs.n8n.io/integrations/llms.txt';
+		const createNodesUrl = 'https://docs.n8n.io/connect/create-nodes.md';
+		const sshNodeUrl = 'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.ssh.md';
+		const publicSshNodeUrl =
+			'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.ssh/';
+		const whatsappCredUrl = 'https://docs.n8n.io/integrations/builtin/credentials/whatsapp.md';
+		const publicWhatsappCredUrl = 'https://docs.n8n.io/integrations/builtin/credentials/whatsapp/';
+
+		const sectionedRootRegistry = `# n8n Docs
+
+## Connect
+
+- [Create nodes](${createNodesUrl}): Overview of creating custom nodes in n8n.
+
+## Nodes
+
+- [Nodes](${integrationsIndexUrl})
+- [Full docs](https://docs.n8n.io/llms-full.txt)
+- [External](https://example.com/llms.txt)
+`;
+
+		const integrationsRegistry = `# Nodes
+
+## Core nodes
+
+- [SSH](${sshNodeUrl}): Execute commands and transfer files over SSH.
+
+## Credentials
+
+- [WhatsApp Business Cloud credentials](${whatsappCredUrl}): Authenticate WhatsApp in n8n.
+`;
+
+		expect(parseN8nDocsRegistry(sectionedRootRegistry, '2026-12-14T00:00:00.000Z').entries).toEqual(
+			[
+				{
+					title: 'Create nodes',
+					url: createNodesUrl,
+					path: '/connect/create-nodes.md',
+					section: 'Connect',
+				},
+			],
+		);
+
+		stubFetchWithMap({
+			[N8N_DOCS_REGISTRY_URL]: sectionedRootRegistry,
+			[integrationsIndexUrl]: integrationsRegistry,
+			[sshNodeUrl]: '# SSH\n\nUpload files and run commands over SSH.',
+			[whatsappCredUrl]: '# WhatsApp Business Cloud credentials\n\nConfigure access token.',
+		});
+		const tool = createN8nDocsTool(createMockContext());
+
+		const lookupResult = await executeTool<N8nDocsToolResult>(tool, {
+			action: 'lookup',
+			query: 'SSH node upload and command operations',
+			intent: 'node-help',
+			nodeType: 'n8n-nodes-base.ssh',
+		});
+
+		expect(lookupResult.matches?.map((match) => match.url)).toEqual([publicSshNodeUrl]);
+		expect(lookupResult.matches?.[0].reason).toContain('node type match');
+		expect(lookupResult.documents?.[0].url).toBe(publicSshNodeUrl);
+		expect(lookupResult.documents?.[0].content).toContain('Upload files and run commands');
+
+		const readResult = await executeTool<N8nDocsToolResult>(tool, {
+			action: 'read',
+			url: publicWhatsappCredUrl,
+		});
+
+		expect(readResult.error).toBeUndefined();
+		expect(readResult.documents).toHaveLength(1);
+		expect(readResult.documents?.[0].url).toBe(publicWhatsappCredUrl);
+		expect(readResult.documents?.[0].content).toContain('Configure access token');
+	});
+
+	it('keeps root registry entries and reports a hint when a child llms.txt fails to load', async () => {
+		const integrationsIndexUrl = 'https://docs.n8n.io/integrations/llms.txt';
+		const createNodesUrl = 'https://docs.n8n.io/connect/create-nodes.md';
+		const sectionedRootRegistry = `# n8n Docs
+
+## Connect
+
+- [Create nodes](${createNodesUrl}): Overview of creating custom nodes in n8n.
+
+## Nodes
+
+- [Nodes](${integrationsIndexUrl})
+`;
+
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: string | URL | Request) => {
+				const url = getFetchUrl(input);
+				if (url === N8N_DOCS_REGISTRY_URL) {
+					return await Promise.resolve(createResponse(url, sectionedRootRegistry));
+				}
+				if (url === integrationsIndexUrl) {
+					return await Promise.resolve(createResponse(url, 'Not found', 404));
+				}
+				throw new Error(`Unexpected fetch: ${url}`);
+			}),
+		);
+		const tool = createN8nDocsTool(createMockContext());
+
+		const result = await executeTool<N8nDocsToolResult>(tool, {
+			action: 'search',
+			query: 'SSH node upload',
+			intent: 'node-help',
+			nodeType: 'n8n-nodes-base.ssh',
+		});
+
+		expect(result.matches).toEqual([]);
+		expect(result.hint).toContain(integrationsIndexUrl);
+		expect(result.hint).toContain('No matching n8n docs page was found');
+	});
+
+	it.each([
+		{
+			label: 'getWorkflowStaticData against Where to get help',
+			input: {
+				action: 'lookup' as const,
+				query: 'getWorkflowStaticData',
+				intent: 'general' as const,
+			},
+		},
+		{
+			label: 'sshPrivateKey against Key concept glossary and Host n8n',
+			input: {
+				action: 'lookup' as const,
+				credentialType: 'sshPrivateKey',
+				intent: 'credential-setup' as const,
+			},
+		},
+		{
+			label: 'N8N_RESTRICT_FILE_ACCESS_TO against Host n8n and MCP',
+			input: {
+				action: 'lookup' as const,
+				query: 'N8N_RESTRICT_FILE_ACCESS_TO',
+				intent: 'hosting' as const,
+			},
+		},
+		{
+			label: 'anthropicApi against n8n API',
+			input: {
+				action: 'lookup' as const,
+				credentialType: 'anthropicApi',
+				intent: 'credential-setup' as const,
+			},
+		},
+	])(
+		'returns no match and a hint instead of weak boilerplate matches for $label',
+		async ({ input }) => {
+			const overviewRegistry = `# n8n Docs
+
+## All documentation
+
+- [Create nodes](https://docs.n8n.io/connect/create-nodes.md)
+- [n8n API](https://docs.n8n.io/connect/n8n-api.md)
+- [Host n8n](https://docs.n8n.io/deploy/host-n8n.md)
+- [Where to get help](https://docs.n8n.io/help-community/where-to-get-help.md)
+- [Key concept glossary](https://docs.n8n.io/glossary/key-concepts.md)
+- [MCP](https://docs.n8n.io/connect/mcp.md)
+- [Create and edit credentials](${CREATE_EDIT_URL})
+`;
+
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: overviewRegistry,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, input);
+
+			expect(result.matches).toEqual([]);
+			expect(result.documents).toEqual([]);
+			expect(result.hint).toContain('No matching n8n docs page was found');
+		},
+	);
+
+	it('still matches overview pages when the query explicitly asks for them', () => {
+		const overviewRegistry = parseN8nDocsRegistry(
+			`# n8n Docs
+
+## Connect
+
+- [Create nodes](https://docs.n8n.io/connect/create-nodes.md)
+- [n8n API](https://docs.n8n.io/connect/n8n-api.md)
+`,
+			'2026-12-14T00:00:00.000Z',
+		);
+
+		expect(rankN8nDocsEntries(overviewRegistry.entries, { query: 'Create nodes' })[0]?.url).toBe(
+			'https://docs.n8n.io/connect/create-nodes.md',
+		);
+		expect(
+			rankN8nDocsEntries(overviewRegistry.entries, { query: 'n8n API', intent: 'api' })[0]?.url,
+		).toBe('https://docs.n8n.io/connect/n8n-api.md');
 	});
 });
