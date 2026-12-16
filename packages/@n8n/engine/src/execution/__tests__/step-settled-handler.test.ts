@@ -1794,7 +1794,7 @@ describe('StepSettledHandler retries', () => {
 
 		it('fails the execution when another handler did not continue and the execution ended', async () => {
 			const stepStore = makeStepStore(
-				{ status: 'failed', error, attempt: 1 },
+				{ status: 'failed', error, attempt: 1, outputs: passedThrough },
 				{ continueStep: vi.fn().mockResolvedValue(false) },
 			);
 			const { handler, executionStore } = makeHandler(stepStore, {
@@ -1808,7 +1808,7 @@ describe('StepSettledHandler retries', () => {
 
 		it('does nothing more when another handler of the same failure continued first', async () => {
 			const stepStore = makeStepStore(
-				{ status: 'failed', error, attempt: 1 },
+				{ status: 'failed', error, attempt: 1, outputs: passedThrough },
 				{ continueStep: vi.fn().mockResolvedValue(false) },
 			);
 			const failed = await stepStore.loadStep('step-a');

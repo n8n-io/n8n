@@ -232,6 +232,10 @@ export class V1StepExecutor implements IStepExecutor {
 						)
 					: run.outputs;
 				const relinked = relinkOutputItems(outputs, links);
+				// A graph stored before retry policies existed has no policy that
+				// continues, so the input items pass through here, as they did then.
+				const policyContinues = request.node.retryPolicy?.onExhausted === 'continue';
+				if (run.failure && !policyContinues) return toStepResult(context, relinked);
 				const failure = run.failure ?? errorItemFailure(request.node, relinked);
 				if (failure === undefined) return toStepResult(context, relinked);
 				// The node's retry policy decides if the node runs again, or if the

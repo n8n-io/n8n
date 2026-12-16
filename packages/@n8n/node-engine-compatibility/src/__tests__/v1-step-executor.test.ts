@@ -1176,6 +1176,26 @@ describe('V1StepExecutor', () => {
 		});
 	});
 
+	it('passes input through when a graph from before retry policies has continueOnFail and no policy', async () => {
+		const workflow = v1Workflow(
+			[
+				{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+				{ id: 'n', name: 'Fails', type: 'test.alwaysFails' },
+			],
+			manualTriggerTo('Fails'),
+		);
+		(workflow.nodes[1] as { continueOnFail?: boolean }).continueOnFail = true;
+		const graph = converter.convert(workflow);
+		// A graph stored before retry policies existed.
+		delete graph.nodes.find((node) => node.id === 'n')!.retryPolicy;
+
+		const result = await testStepExecutor(graph).execute(
+			stepRequest(graph, 'n', items({ keep: 'me' })),
+		);
+
+		expect(result.outputs).toEqual([[{ json: { keep: 'me' }, pairedItem: { item: 0 } }]]);
+	});
+
 	it('honors onError=continueRegularOutput as passthrough', async () => {
 		const workflow = v1Workflow(
 			[
@@ -1397,6 +1417,12 @@ describe('sub-workflows', () => {
 		const subject = graph.nodes.find((node) => node.id === 'n');
 		expect(subject).toBeDefined();
 		(subject!.config as { continueOnFail?: boolean }).continueOnFail = true;
+		// As the converter sets it for a node with continueOnFail.
+		subject!.retryPolicy = {
+			retryOn: 'any-error',
+			stopAfter: { attempts: 1 },
+			onExhausted: 'continue',
+		};
 
 		const error = await failureOf(executor.execute(stepRequest(graph, 'n', input)));
 

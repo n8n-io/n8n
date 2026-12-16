@@ -8,6 +8,7 @@ const run = (overrides: Partial<FailedRun> = {}): FailedRun => ({
 	attempt: 1,
 	error: { name: 'Error', message: 'boom' },
 	resumeCause: null,
+	outputs: [[{ json: { passed: 'through' } }]],
 	...overrides,
 });
 
@@ -78,6 +79,17 @@ describe('continuesPastFailure', () => {
 				run({ error: { name: 'Error', message: 'gone', origin: 'engine' } }),
 			),
 		).toBe(false);
+	});
+
+	it('ends the execution when the failure has no outputs to continue with', () => {
+		// The node never ran, for example because its type is not installed.
+		expect(continuesPastFailure(continuing, run({ outputs: null }))).toBe(false);
+	});
+
+	it('goes on past a failure that the node returned, as v1 accepts its last try', () => {
+		const returned = run({ error: { name: 'Error', message: 'item', returnedOutputs: true } });
+
+		expect(continuesPastFailure(policy, returned)).toBe(true);
 	});
 
 	it('goes on past a step whose sub-execution was cancelled', () => {
