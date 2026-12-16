@@ -76,10 +76,13 @@ describe('Expression.withStandaloneResolver', () => {
 	});
 
 	describe.runIf(isIsolated)('engine failure', () => {
-		const rejectsWithEngineError = async (expression: string) =>
-			await expect(
-				Expression.withStandaloneResolver(async (resolve) => await resolve(expression)),
-			).rejects.toThrow(ExpressionEngineError);
+		const rejectsWithEngineError = async (expression: string) => {
+			const rejection = Expression.withStandaloneResolver(
+				async (resolve) => await resolve(expression),
+			);
+			await expect(rejection).rejects.toThrow(ExpressionEngineError);
+			await expect(rejection).rejects.toMatchObject({ reason: 'evaluation_failed' });
+		};
 
 		it('rejects with an engine error when no isolate is available', async () => {
 			vi.spyOn(Expression['vmEvaluator']!, 'acquire').mockRejectedValue(new IsolateError('down'));
@@ -183,9 +186,11 @@ describe('Expression.withStandaloneResolver', () => {
 		it('rejects instead of using the legacy engine', async () => {
 			Expression.setExpressionEngine('vm');
 
-			await expect(
-				Expression.withStandaloneResolver(async (resolve) => await resolve('{{ 1 + 1 }}')),
-			).rejects.toThrow(ExpressionEngineError);
+			const rejection = Expression.withStandaloneResolver(
+				async (resolve) => await resolve('{{ 1 + 1 }}'),
+			);
+			await expect(rejection).rejects.toThrow(ExpressionEngineError);
+			await expect(rejection).rejects.toMatchObject({ reason: 'not_started' });
 		});
 	});
 });

@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { policyActionSchema, type PolicyAction } from '@n8n/api-types';
-import { N8nIcon, N8nSelect2, N8nSpinner, type IconColor, type IconName } from '@n8n/design-system';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { N8nIcon, N8nSelect2, N8nSpinner, N8nText } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
+
+import { ACCESS_ICON } from '../../policy-access/accessDisplay';
+import { accessLabelKey, type AccessOption } from '../../policy-access/accessOptions';
 
 const {
 	modelValue,
+	options,
 	label,
 	disabled = false,
 	loading = false,
 } = defineProps<{
 	/** `undefined` while the access of the type is not loaded. */
 	modelValue: PolicyAction | undefined;
+	/** The access that the scope of the dialog can set. */
+	options: readonly AccessOption[];
 	/** The name of the type, for the accessible label. */
 	label: string;
 	disabled?: boolean;
@@ -26,37 +32,25 @@ const emit = defineEmits<{ 'update:modelValue': [action: PolicyAction] }>();
 
 const i18n = useI18n();
 
-const ACCESS_LABEL_KEY: Record<PolicyAction, BaseTextKey> = {
-	allow: 'typeAvailabilityPolicies.access.allow',
-	deny: 'typeAvailabilityPolicies.access.deny',
-	delegate: 'typeAvailabilityPolicies.access.delegate',
-};
-
-// The design has no icon for a delegated type.
-const ACCESS_ICON: Partial<Record<PolicyAction, { icon: IconName; color: IconColor }>> = {
-	allow: { icon: 'check', color: 'success' },
-	deny: { icon: 'lock', color: 'danger' },
-};
-
-// The design offers only Allowed and Restricted. A type that the API delegated keeps its value.
-const options = computed<PolicyAction[]>(() =>
-	modelValue === 'delegate' ? ['allow', 'deny', 'delegate'] : ['allow', 'deny'],
-);
-
 const selectedLabel = computed(() =>
-	modelValue ? i18n.baseText(ACCESS_LABEL_KEY[modelValue]) : '',
+	modelValue ? i18n.baseText(accessLabelKey(options, modelValue)) : '',
 );
 
 const items = computed(() =>
-	options.value.map((action) => ({
-		value: action,
-		label: i18n.baseText(ACCESS_LABEL_KEY[action]),
+	options.map((option) => ({
+		value: option.access,
+		label: i18n.baseText(option.label),
 	})),
 );
 
-function iconFor(value: string | number) {
-	if (value !== 'allow' && value !== 'deny') return undefined;
-	return ACCESS_ICON[value];
+function iconOf(value: string | number) {
+	const action = policyActionSchema.safeParse(value);
+	return action.success ? ACCESS_ICON[action.data] : undefined;
+}
+
+function descriptionOf(value: string | number): string | undefined {
+	const option = options.find((entry) => entry.access === value);
+	return option?.description ? i18n.baseText(option.description) : undefined;
 }
 
 function onChange(value: string | number | undefined) {
@@ -76,30 +70,38 @@ function onChange(value: string | number | undefined) {
 			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 		"
 		size="small"
+		menu-width="content"
+		item-overflow="wrap"
 		:class="[$style.select, { [$style.disabled]: disabled }]"
 		data-test-id="type-access-select"
 		@update:model-value="onChange"
 	>
 		<template #default>
-			<span :class="$style.value">
-				<N8nSpinner
-					v-if="loading"
-					type="dots"
-					size="small"
-					data-test-id="type-access-select-loading"
-				/>
-				{{ selectedLabel }}
-			</span>
+			{{ selectedLabel }}
 		</template>
 		<template #item-leading="{ item, ui }">
-			<N8nIcon
-				v-if="!loading && iconFor(item.value)"
-				:icon="iconFor(item.value)?.icon ?? 'check'"
-				:color="iconFor(item.value)?.color"
+			<N8nSpinner
+				v-if="loading && item.value === modelValue"
+				type="dots"
 				size="small"
-				data-test-id="type-access-select-icon"
-				v-bind="ui"
+				data-test-id="type-access-select-loading"
 			/>
+			<N8nIcon
+				v-else-if="iconOf(item.value)"
+				:class="ui.class"
+				:icon="iconOf(item.value)?.icon ?? 'check'"
+				:color="iconOf(item.value)?.color"
+				size="small"
+				:data-test-id="item.value === modelValue ? 'type-access-select-icon' : undefined"
+			/>
+		</template>
+		<template #item-label="{ item }">
+			<span :class="$style.text">
+				{{ item.label }}
+				<N8nText v-if="descriptionOf(item.value)" size="small" color="text-light">
+					{{ descriptionOf(item.value) }}
+				</N8nText>
+			</span>
 		</template>
 	</N8nSelect2>
 </template>
@@ -123,10 +125,9 @@ function onChange(value: string | number | undefined) {
 	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
-.value {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	min-width: 0;
+.text {
+	display: flex;
+	flex-direction: column;
+	line-height: var(--line-height--md);
 }
 </style>

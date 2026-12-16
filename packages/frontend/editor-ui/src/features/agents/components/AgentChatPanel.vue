@@ -49,10 +49,8 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SANDBOX_FILES_FLAG,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -152,6 +150,11 @@ const props = withDefaults(
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
+		/**
+		 * Shows the session files list. Set it when the backend gives this agent
+		 * sandbox files, so that the list can show the files the agent made.
+		 */
+		sessionFilesEnabled?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
 		/** Safe-testing execution mode for preview chats (`'test'` or `'live'`). Omitted when the flag is off. */
@@ -161,6 +164,8 @@ const props = withDefaults(
 		 * new chat gets its first message, and shows that message right away when sent.
 		 */
 		centerEmptyState?: boolean;
+		/** Slides the composer from the centered empty state to the bottom on the first send. */
+		animateComposerMove?: boolean;
 		budgetCards?: boolean;
 		/**
 		 * Persists a raised budget cap. Omitted when the user cannot edit the
@@ -236,6 +241,7 @@ const props = withDefaults(
 		channel: 'chat',
 		chatMode: undefined,
 		centerEmptyState: false,
+		animateComposerMove: false,
 		budgetCards: false,
 		increaseBudget: undefined,
 		clientContext: undefined,
@@ -1371,19 +1377,41 @@ watch(
 	{ flush: 'post' },
 );
 
+function composerElement(): Element | undefined {
+	const composer: unknown = chatInput.value?.$el;
+	return composer instanceof Element ? composer : undefined;
+}
+
+function slideComposerFrom(fromTop: number) {
+	const composer = composerElement();
+	if (typeof composer?.animate !== 'function') return;
+	if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+	const offset = fromTop - composer.getBoundingClientRect().top;
+	if (offset === 0) return;
+	const styles = getComputedStyle(composer);
+	composer.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }], {
+		duration: Number.parseFloat(styles.getPropertyValue('--duration--snappy')) || 200,
+		easing: styles.getPropertyValue('--easing--ease-out').trim() || 'ease-out',
+	});
+}
+
 /**
  * The first send moves the composer from the centered empty state into the
- * scroll area, which mounts a new input. Keep focus on the new input.
+ * scroll area, which mounts a new input. The `pre` flush reads the old input
+ * before it unmounts, so the new input keeps focus and can slide from there.
  */
 watch(
 	isCenteredEmpty,
 	async (centered, wasCentered) => {
 		if (centered || !wasCentered) return;
-		const composer: unknown = chatInput.value?.$el;
-		if (!(composer instanceof Element) || !composer.contains(document.activeElement)) return;
+		const composer = composerElement();
+		if (!composer) return;
+		const hadFocus = composer.contains(document.activeElement);
+		const fromTop = composer.getBoundingClientRect().top;
 		await nextTick();
 		if (disposed) return;
-		focusInput({ preventScroll: true });
+		if (hadFocus) focusInput({ preventScroll: true });
+		if (props.animateComposerMove) slideComposerFrom(fromTop);
 	},
 	{ flush: 'pre' },
 );
@@ -1847,11 +1875,9 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route.
-const posthog = usePostHog();
+// Session files: every channel has the list route. The host decides if the agent has them.
 const showSessionFilesToggle = computed(
-	() =>
-		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
+	() => props.sessionFilesEnabled && Boolean(props.continueSessionId),
 );
 
 const safeTestingFlag = useAgentSafeTestingFlag();

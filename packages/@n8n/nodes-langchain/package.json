@@ -19,6 +19,11 @@
       "import": "./dist/utils/custom-model-endpoint/index.js",
       "require": "./dist/utils/custom-model-endpoint/index.js"
     },
+    "./aws": {
+      "types": "./dist/utils/aws/index.d.ts",
+      "import": "./dist/utils/aws/index.js",
+      "require": "./dist/utils/aws/index.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {

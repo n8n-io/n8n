@@ -93,10 +93,10 @@ describe('ProjectTabs', () => {
 		expect(getByText('Variables')).toBeInTheDocument();
 	});
 
-	it('should render the preview badge only on preview tabs', () => {
+	it('should render the preview badge only on tabs with preview metadata', () => {
 		const { getByTestId, getByText } = renderComponent({
 			props: {
-				additionalTabs: [{ label: 'Agents', value: 'agents', preview: true }],
+				additionalTabs: [{ label: 'Agents', value: 'agents', hasPreviewBadge: true }],
 			},
 		});
 
@@ -115,7 +115,12 @@ describe('ProjectTabs', () => {
 			props: {
 				pageType: 'overview',
 				additionalTabs: [
-					{ label: 'Agents', value: 'agents', preview: true, insertAfter: 'WorkflowsView' },
+					{
+						label: 'Agents',
+						value: 'agents',
+						hasPreviewBadge: true,
+						insertAfter: 'WorkflowsView',
+					},
 					{ label: 'Data tables', value: 'dataTables' },
 				],
 			},

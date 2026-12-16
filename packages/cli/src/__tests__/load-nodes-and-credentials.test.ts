@@ -1233,6 +1233,33 @@ describe('LoadNodesAndCredentials', () => {
 			]);
 		});
 
+		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
+			const customLoader = mock<CustomDirectoryLoader>({
+				packageName: 'CUSTOM',
+				directory: '/custom',
+				known: {
+					nodes: { gatewayChatModel: { className: 'GatewayChatModel', sourcePath: 'a.node.js' } },
+					credentials: {
+						gatewayApi: {
+							className: 'GatewayApi',
+							sourcePath: 'a.credentials.js',
+							supportedNodes: ['gatewayChatModel'],
+						},
+					},
+				},
+				types: { nodes: [{ name: 'gatewayChatModel' }], credentials: [] },
+				ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+			});
+			Object.setPrototypeOf(customLoader, CustomDirectoryLoader.prototype);
+			instance.loaders = { CUSTOM: customLoader };
+
+			await instance.postProcessLoaders();
+
+			expect(instance.knownCredentials.gatewayApi.supportedNodes).toEqual([
+				'CUSTOM.gatewayChatModel',
+			]);
+		});
+
 		describe('atomic registry swap (known, loaded, types)', () => {
 			const createLoader = () =>
 				mock<NodeLoader>({
@@ -1284,7 +1311,11 @@ describe('LoadNodesAndCredentials', () => {
 				known: {
 					nodes: {},
 					credentials: {
-						[credentialType.name]: { className: 'TestApi', sourcePath: 'TestApi.credentials.js' },
+						[credentialType.name]: {
+							className: 'TestApi',
+							sourcePath: 'TestApi.credentials.js',
+							supportedNodes: [],
+						},
 					},
 				},
 				types: { nodes: [], credentials: [] },

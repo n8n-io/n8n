@@ -5,6 +5,12 @@ import { BasePage } from './BasePage';
 type TypeKind = 'node' | 'credential';
 type AccessLabel = 'Allowed' | 'Restricted';
 
+/** An access option starts with its label and goes on with a help line. */
+const ACCESS_OPTION_NAME: Record<AccessLabel, RegExp> = {
+	Allowed: /^Allowed(?!\w)/,
+	Restricted: /^Restricted(?!\w)/,
+};
+
 export class InstancePolicyPage extends BasePage {
 	async goto(tab: TypeKind) {
 		await this.page.goto(`/settings/security/node-and-credential-policies/instance?tab=${tab}`);
@@ -38,9 +44,10 @@ export class InstancePolicyPage extends BasePage {
 	/** Sets the access of a type from the Access menu of its row, found by its display name. */
 	async setRowAccess(displayName: string, access: AccessLabel) {
 		await this.getRowAccess(displayName).click();
+		const name = ACCESS_OPTION_NAME[access];
 		await this.page
-			.getByRole('menuitemcheckbox', { name: access, exact: true })
-			.or(this.page.getByRole('menuitem', { name: access, exact: true }))
+			.getByRole('menuitemcheckbox', { name })
+			.or(this.page.getByRole('menuitem', { name }))
 			.click();
 	}
 
@@ -60,7 +67,7 @@ export class InstancePolicyPage extends BasePage {
 			.getByTestId(`${kind}-type-access-${kind}`)
 			.getByTestId('type-access-select')
 			.click();
-		await this.page.getByRole('option', { name: access, exact: true }).click();
+		await this.page.getByRole('option', { name: ACCESS_OPTION_NAME[access] }).click();
 	}
 
 	/**

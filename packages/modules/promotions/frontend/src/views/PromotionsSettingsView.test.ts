@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	fetchMissingPromotionProjects: vi.fn<typeof PromotionsApi.fetchMissingPromotionProjects>(),
+	fetchPromoteCheck: vi.fn<typeof PromotionsApi.fetchPromoteCheck>(),
 }));
 
 vi.mock('../promotionsSettings.api', () => api);
@@ -157,8 +158,10 @@ describe('PromotionsSettingsView', () => {
 		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
 
 		const reviews = screen.getByTestId('promotion-reviews-section');
+		expect(
+			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
+		).toBeVisible();
 		expect(within(reviews).getByRole('combobox', { name: 'Require approval' })).toBeVisible();
-		expect(within(reviews).getByRole('combobox', { name: 'Who can approve' })).toBeVisible();
 	});
 
 	it('shows the Preview and limited enterprise readiness tags next to the title on enterprise', () => {
@@ -413,6 +416,37 @@ describe('PromotionsSettingsView', () => {
 		expect(screen.getByTestId('promote-instance-button')).toBeEnabled();
 		expect(screen.queryByText(/connected|out of date/i)).not.toBeInTheDocument();
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(1);
+	});
+
+	it('opens the instance promote dialog with the destination environment in its body', async () => {
+		mockedStore(useUsersStore).currentUser = mock<IUser>({
+			globalScopes: ['promotions:promote'],
+		});
+		const promoteEnvironment = {
+			...applyEnvironment,
+			id: 'environment-promote',
+			name: 'Staging',
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
+		} as PromotionEnvironment;
+		api.fetchPromotionEnvironments.mockResolvedValue([promoteEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(promoteEnvironment);
+		api.fetchPromoteCheck.mockResolvedValue({
+			missingDependencies: [],
+			warnings: [],
+			revision: 'a'.repeat(64),
+		});
+		getPromotionSettings.mockResolvedValue({ requireApproval: 'whenConfigured' });
+		renderView();
+
+		await userEvent.click(await screen.findByTestId('promote-instance-button'));
+
+		const dialog = await screen.findByTestId('promote-instance-dialog');
+		await waitFor(() =>
+			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(
+				'This promotes all projects on this instance to Staging on branch release.',
+			),
+		);
 	});
 
 	it('allows a toggle only after the current protection state loads', async () => {

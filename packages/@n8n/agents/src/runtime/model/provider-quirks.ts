@@ -1,3 +1,4 @@
+import { getGoogleVertexUnderlyingProvider, splitModelId } from '@n8n/ai-utilities/agent-config';
 import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
@@ -6,11 +7,13 @@ import type {
 	AnthropicThinkingConfig,
 	GoogleThinkingConfig,
 	JSONObject,
+	ModelConfig,
 	OpenAIReasoningEffort,
 	OpenAIThinkingConfig,
 	ThinkingConfig,
 	XaiThinkingConfig,
 } from '../../types';
+import { getModelIdString } from '../../utils/model';
 
 export interface ProviderQuirks {
 	/**
@@ -46,6 +49,8 @@ export interface ProviderQuirks {
 		modelId: string,
 		endpoint: ThinkingEndpoint,
 	) => Record<string, Record<string, unknown>>;
+	/** Default providerOptions for background side calls (observation, reflection, consolidation, titles). */
+	backgroundCallProviderOptions?: (modelId: string) => Record<string, JSONObject> | undefined;
 }
 
 /** Where the model's requests go, for options that only the provider's own API accepts. */
@@ -85,6 +90,24 @@ function anthropicThinkingToProviderOptions(
 			...(effort !== undefined ? { effort } : {}),
 		},
 	};
+}
+
+/**
+ * Claude 5+ model ids (family name, then major version 5 or later). These models
+ * think by default. Custom aliases such as `claude-team-memory` do not match,
+ * because the model they serve may not accept `effort`.
+ */
+const ANTHROPIC_DEFAULT_THINKING = /claude-[a-z]+-(?:[5-9]|\d{2})/;
+
+/**
+ * Shared Anthropic Messages background-call effort cap (also used by Vertex Anthropic).
+ * Sending only `effort: 'low'` lowers the default thinking depth without turning thinking on.
+ */
+function anthropicBackgroundCallProviderOptions(
+	modelId: string,
+): Record<string, JSONObject> | undefined {
+	if (!ANTHROPIC_DEFAULT_THINKING.test(modelId)) return undefined;
+	return { anthropic: { effort: 'low' } };
 }
 
 /** Anthropic model families that take the adaptive thinking API. */
@@ -173,6 +196,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 				modelId,
 				isOfficialApi ? { prefixMismatchBehavior: 'drop_block' } : undefined,
 			),
+		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	// Vertex Claude uses AnthropicLanguageModel under the hood — providerOptions
 	// stay under the `anthropic` namespace even though the model id prefix differs.
@@ -181,6 +205,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
 		thinkingToProviderOptions: (thinking, modelId) =>
 			anthropicThinkingToProviderOptions(thinking, modelId),
+		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	'aws-bedrock': {
 		providerOptionsNamespace: 'amazonBedrock',
@@ -265,6 +290,21 @@ export function getProviderQuirks(providerId: string): ProviderQuirks {
 	return PROVIDER_QUIRKS[providerId as ProviderId] ?? {};
 }
 
+/** Resolve the quirks entry for a model, unwrapping Google Vertex to its underlying API. */
+export function getModelProviderQuirks(model: ModelConfig): ProviderQuirks {
+	const { provider, model: modelName } = splitModelId(getModelIdString(model));
+	const sdk =
+		typeof model === 'object' && 'sdk' in model && typeof model.sdk === 'string'
+			? model.sdk
+			: undefined;
+	// `googleVertex` is the AI SDK provider prefix of a pre-built Vertex model.
+	const quirksProvider =
+		provider === 'google-vertex' || provider === 'googleVertex'
+			? getGoogleVertexUnderlyingProvider(modelName, sdk)
+			: provider;
+	return getProviderQuirks(quirksProvider);
+}
+
 /**
  * Default completion-token cap for reasoning-heavy models whose providers
  * otherwise apply a much lower fallback.
@@ -333,6 +373,13 @@ export function fitThinkingBudgetIntoOutputLimit(
 		};
 	}
 	return { maxOutputTokens: limit, providerOptions };
+}
+
+/** Resolve providerOptions for background LLM calls via the model's registered provider quirks. */
+export function resolveBackgroundCallProviderOptions(
+	model: ModelConfig,
+): Record<string, JSONObject> | undefined {
+	return getModelProviderQuirks(model).backgroundCallProviderOptions?.(getModelIdString(model));
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */
