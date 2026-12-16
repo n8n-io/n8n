@@ -1,0 +1,50 @@
+packages/cli/src/modules/agents/__tests__/agent-project-cleanup.service.test.ts
+  h_23d60aac2fe72e 18,31,45,118
+packages/cli/src/modules/agents/__tests__/agent-publish.service.test.ts
+  h_23d60aac2fe72e 37,130,163,171,235
+packages/cli/src/modules/agents/__tests__/agent-session-stop.service.test.ts
+  h_23d60aac2fe72e 12,30,42,230-266
+packages/cli/src/modules/agents/__tests__/agent-wakeups.controller.test.ts
+  h_23d60aac2fe72e 1-354
+packages/cli/src/modules/agents/__tests__/agents-service-reconstruct-gating.test.ts
+  h_23d60aac2fe72e 44,1355,1501
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  h_23d60aac2fe72e 73-76,103,106-115,715-735,758-762,931-939,941-963
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 11,87-88,164-165,185,245,858-860,862,868,877,1090-1107,1115-1125,1131-1138,1150-1151,1174-1178,1181-1205
+packages/cli/src/modules/agents/agent-project-cleanup.service.ts
+  h_23d60aac2fe72e 18,35,81-89
+packages/cli/src/modules/agents/agent-publish.service.ts
+  h_23d60aac2fe72e 376-382,928-941
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1912-1923
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  h_23d60aac2fe72e 17,33,54-67,87-94,100-111,133-143,160-162
+packages/cli/src/modules/agents/agent-wakeups.controller.ts
+  h_23d60aac2fe72e 1-254
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 75
+packages/cli/src/modules/agents/agents.service.ts
+  h_23d60aac2fe72e 1106-1107,1286-1299
+packages/cli/src/modules/agents/background/background-jobs-response.ts
+  h_23d60aac2fe72e 1,10,13
+packages/cli/src/modules/agents/scheduling/__tests__/wakeup-timer-tools.test.ts
+  h_23d60aac2fe72e 1-265
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_23d60aac2fe72e 1-195
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  h_23d60aac2fe72e 48-51,82,85-94,394-416,431-435,449-453
+packages/cli/src/modules/agents/utils/thread-detail-response.ts
+  h_23d60aac2fe72e 12,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2aca3de77ccc7f9f22c884ba42a3548e5ebde23a",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
