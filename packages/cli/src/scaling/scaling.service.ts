@@ -283,8 +283,9 @@ export class ScalingService {
 		const shutdownWindowMs =
 			this.globalConfig.generic.gracefulShutdownTimeout * Time.seconds.toMilliseconds;
 
-		// The budget bounds only the in-process wait. The queued-job wait stays
-		// unbounded, so a long queued execution still runs to completion.
+		// After 80% of the shutdown window, the worker cancels the in-process executions
+		// that still run. It does not cancel queued jobs. But a queued job that waits for
+		// a cancelled sub-workflow gets the cancellation as an error.
 		const drainTimeoutMs = shutdownWindowMs * 0.8;
 
 		const hasQueuedJobsToDrain = () => this.getRunningJobsCount() !== 0;
