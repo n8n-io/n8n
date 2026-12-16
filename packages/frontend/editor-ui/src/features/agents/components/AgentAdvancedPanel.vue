@@ -19,6 +19,7 @@ import AgentPanel from './AgentPanel.vue';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import type { AgentJsonConfig } from '../types';
 import { ANTHROPIC_CACHE_TTL_OPTIONS, type AnthropicCacheTtl } from '../provider-capabilities';
+import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
 import { modelToString, parseModelString } from '../utils/model-string';
 import shared from '../styles/agent-panel.module.scss';
 
@@ -256,8 +257,12 @@ function onResponsesApiToggle(enabled: boolean) {
 			clearResponsesApiEnabled();
 			return;
 		}
-		const rest = { ...(props.config?.config ?? {}) };
-		emit('update:config', { config: { ...rest, responsesApiEnabled: false } });
+		const webSearchChanges = normalizeWebSearchForModelChange(props.config, false);
+		const rest = { ...(webSearchChanges.config ?? props.config?.config ?? {}) };
+		emit('update:config', {
+			...webSearchChanges,
+			config: { ...rest, responsesApiEnabled: false },
+		});
 		return;
 	}
 	if (enabled) {

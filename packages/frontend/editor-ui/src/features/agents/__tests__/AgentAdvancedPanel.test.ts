@@ -954,6 +954,68 @@ describe('AgentAdvancedPanel', () => {
 			]);
 		});
 
+		it('disables native web search and strips openai.web_search when turning Responses API off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: true },
+						},
+						providerTools: { 'openai.web_search': { externalWebAccess: true } },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[
+					{
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: false },
+							responsesApiEnabled: false,
+						},
+						providerTools: {},
+					},
+				],
+			]);
+		});
+
+		it('preserves Brave fallback web search when turning Responses API off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' },
+						},
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[
+					{
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' },
+							responsesApiEnabled: false,
+						},
+					},
+				],
+			]);
+		});
+
 		it('removes responsesApiEnabled when the switch turns back on for an OpenAI model', async () => {
 			const wrapper = mount(AgentAdvancedPanel, {
 				props: {
