@@ -470,7 +470,11 @@ export class SelfHealingConfigurationService {
 					ctx,
 				});
 				const { projectId } = configuration;
-				if (workflow && (await userHasScopes(user, ['project:read'], false, { projectId }))) {
+				const manager = this.projects.managerFor(ctx);
+				if (
+					workflow &&
+					(await userHasScopes(user, ['project:read'], false, { projectId }, manager))
+				) {
 					return user;
 				}
 			}

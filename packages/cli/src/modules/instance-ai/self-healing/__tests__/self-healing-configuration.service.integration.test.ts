@@ -1206,6 +1206,26 @@ it('retains archived selections and rejects saving until they are restored or re
 	expect(saved.body.data.workflowIds).toEqual([replacement.id]);
 });
 
+it('resolves the actor when only the transaction connection is available', async () => {
+	const { user, project, workflow, input } = await fixture();
+	const config = await configurations.save(user, project.id, { ...input, enabled: true });
+	await runInTransaction(Container.get(TransactionRunner), {}, async (ctx) => {
+		const current = await repository.findForUpdate(config.id, project.id, ctx);
+		if (!current) throw new Error('Configuration not found.');
+		const createRunner = vi
+			.spyOn(Container.get(DataSource), 'createQueryRunner')
+			.mockImplementation(() => {
+				throw new Error('No spare connection available.');
+			});
+		try {
+			const actor = await configurations.resolveActorOrPause(current, workflow.id, ctx);
+			expect(actor?.id).toBe(user.id);
+		} finally {
+			createRunner.mockRestore();
+		}
+	});
+});
+
 it.each(['workflow', 'project'])('pauses after loss of %s access', async (access) => {
 	const user = await createUser();
 	const replacement = await createUser();
