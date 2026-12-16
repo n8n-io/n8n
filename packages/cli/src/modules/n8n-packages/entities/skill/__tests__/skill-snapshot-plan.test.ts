@@ -174,18 +174,27 @@ it('requires a choice for divergent current content and accepts an explicit reso
 	expect((await planner.plan(user, request)).items[0].preview.name).toBe('Old guide');
 });
 
-it('can create a pin-only Skill after an explicit current choice', async () => {
+it.each([
+	{ pins: [oldId], chosen: oldId },
+	{ pins: [oldId, currentId], chosen: currentId },
+	{ pins: [currentId, oldId], chosen: currentId },
+])('resolves current content for a new Skill with pins $pins', async ({ pins, chosen }) => {
 	skills.findLatest.mockResolvedValue(new Map());
 	delete request.skills[0].skill.currentVersionId;
-	request.agents = [];
+	request.agents = pins.map((versionId, index) => ({
+		id: `agent_${index}`,
+		projectId: 'project',
+		refs: [{ id: 'source_guide', versionId }],
+	}));
 	request.skills[0].current = 'keep';
 	expect((await planner.plan(user, request)).issues[0].message).toBe(
 		'Choose a current snapshot for this new Skill.',
 	);
 	delete request.skills[0].current;
-	expect((await planner.plan(user, request)).issues[0].message).toBe(
-		'Choose a current snapshot for this new Skill.',
-	);
+	const automatic = await planner.plan(user, request);
+	expect(automatic.issues).toEqual([]);
+	expect(automatic.items[0].input.current).toEqual({ originVersionId: chosen });
+	expect(automatic.items[0].input.snapshots).toHaveLength(pins.length);
 	request.skills[0].current = { originVersionId: oldId };
 	const plan = await planner.plan(user, request);
 	expect(plan.issues).toEqual([]);

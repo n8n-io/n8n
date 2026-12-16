@@ -27,5 +27,10 @@ export class ServiceAccountsModule implements ModuleInterface {
 		}
 
 		await import('./service-accounts.controller.js');
+
+		const { ServiceAccountTelemetryEventRelay } = await import(
+			'./service-account-telemetry.event-relay.js'
+		);
+		Container.get(ServiceAccountTelemetryEventRelay).init();
 	}
 }

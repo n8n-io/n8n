@@ -100,6 +100,8 @@ export const MODEL_CREDENTIAL_FORMS: Partial<
 				? { ...saved, projectId: project }
 				: saved,
 	},
+	// Only an old custom endpoint, which is an OpenAI credential with a URL, shows these fields
+	openAiApi: { fields: ['url', 'apiKey'] },
 	azureOpenAiApi: {
 		label: 'instanceAi.onboarding.model.apiKey',
 		fields: ['foundryEndpoint', 'apiKey'],

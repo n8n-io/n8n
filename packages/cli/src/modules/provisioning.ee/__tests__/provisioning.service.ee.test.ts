@@ -1153,6 +1153,12 @@ describe('ProvisioningService', () => {
 			provisioningService.getConfig = originStateGetConfig;
 		});
 
+		it('should reject an invalid patch body with a BadRequestError', async () => {
+			await expect(
+				provisioningService.patchConfig({ scopesProvisionInstanceRole: 'yes' }),
+			).rejects.toThrow(BadRequestError);
+		});
+
 		it('should patch the provisioning config, sending out pubsub updates for other nodes to reload in multi-main setup', async () => {
 			(instanceSettings as any).isMultiMain = true;
 

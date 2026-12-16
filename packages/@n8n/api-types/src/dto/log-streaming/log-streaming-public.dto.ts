@@ -1,5 +1,6 @@
 import '../../openapi-extend';
 
+import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 import {
 	circuitBreakerSchema,
 	MessageEventBusDestinationOptionsSchema,
@@ -27,7 +28,7 @@ import {
 	logStreamingWebhookOptionsFieldDocs,
 } from './log-streaming-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const logStreamingEventTypesPublicSchema = z
 	.object({
@@ -49,16 +50,24 @@ export class LogStreamingTestResultPublicDto extends Z.class(
 // Only the fields the log streaming UI exposes. Credentials and auth settings stay out, so a
 // read never returns them.
 
+// These schemas come from n8n-workflow, which can load before `openapi-extend` patches zod. zod 4
+// gives a schema its methods when it is created, so an earlier schema has no `.openapi()`. The
+// clone is created here, after the patch.
+const withDocs = <T extends z.ZodType>(schema: T, metadata: ZodOpenAPIMetadata): T =>
+	schema.clone().openapi(metadata);
+
 const commonDocs = logStreamingDestinationCommonFieldDocs;
 const baseShape = MessageEventBusDestinationOptionsSchema.shape;
 const circuitBreakerShape = circuitBreakerSchema.unwrap().shape;
 
 const publicCircuitBreakerSchema = z
 	.object({
-		maxFailures: circuitBreakerShape.maxFailures.openapi(
+		maxFailures: withDocs(
+			circuitBreakerShape.maxFailures,
 			logStreamingCircuitBreakerFieldDocs.maxFailures,
 		),
-		failureWindow: circuitBreakerShape.failureWindow.openapi(
+		failureWindow: withDocs(
+			circuitBreakerShape.failureWindow,
 			logStreamingCircuitBreakerFieldDocs.failureWindow,
 		),
 	})
@@ -66,10 +75,11 @@ const publicCircuitBreakerSchema = z
 	.openapi(commonDocs.circuitBreaker);
 
 const publicCommonShape = {
-	label: baseShape.label.openapi(commonDocs.label),
-	enabled: baseShape.enabled.openapi(commonDocs.enabled),
-	subscribedEvents: baseShape.subscribedEvents.openapi(commonDocs.subscribedEvents),
-	anonymizeAuditMessages: baseShape.anonymizeAuditMessages.openapi(
+	label: withDocs(baseShape.label, commonDocs.label),
+	enabled: withDocs(baseShape.enabled, commonDocs.enabled),
+	subscribedEvents: withDocs(baseShape.subscribedEvents, commonDocs.subscribedEvents),
+	anonymizeAuditMessages: withDocs(
+		baseShape.anonymizeAuditMessages,
 		commonDocs.anonymizeAuditMessages,
 	),
 	circuitBreaker: publicCircuitBreakerSchema,
@@ -85,18 +95,20 @@ const socketShape = webhookOptionsShape.socket.unwrap().shape;
 
 const publicWebhookOptionsSchema = z
 	.object({
-		timeout: webhookOptionsShape.timeout.openapi(optionsDocs.timeout),
-		allowUnauthorizedCerts: webhookOptionsShape.allowUnauthorizedCerts.openapi(
+		timeout: withDocs(webhookOptionsShape.timeout, optionsDocs.timeout),
+		allowUnauthorizedCerts: withDocs(
+			webhookOptionsShape.allowUnauthorizedCerts,
 			optionsDocs.allowUnauthorizedCerts,
 		),
-		queryParameterArrays: webhookOptionsShape.queryParameterArrays.openapi(
+		queryParameterArrays: withDocs(
+			webhookOptionsShape.queryParameterArrays,
 			optionsDocs.queryParameterArrays,
 		),
 		redirect: z
 			.object({
 				redirect: z.object({
-					followRedirects: redirectShape.followRedirects.openapi(optionsDocs.followRedirects),
-					maxRedirects: redirectShape.maxRedirects.openapi(optionsDocs.maxRedirects),
+					followRedirects: withDocs(redirectShape.followRedirects, optionsDocs.followRedirects),
+					maxRedirects: withDocs(redirectShape.maxRedirects, optionsDocs.maxRedirects),
 				}),
 			})
 			.optional()
@@ -104,18 +116,18 @@ const publicWebhookOptionsSchema = z
 		proxy: z
 			.object({
 				proxy: z.object({
-					protocol: proxyShape.protocol.openapi(optionsDocs.protocol),
-					host: proxyShape.host.openapi(optionsDocs.host),
-					port: proxyShape.port.openapi(optionsDocs.port),
+					protocol: withDocs(proxyShape.protocol, optionsDocs.protocol),
+					host: withDocs(proxyShape.host, optionsDocs.host),
+					port: withDocs(proxyShape.port, optionsDocs.port),
 				}),
 			})
 			.optional()
 			.openapi(optionsDocs.proxy),
 		socket: z
 			.object({
-				keepAlive: socketShape.keepAlive.openapi(optionsDocs.keepAlive),
-				maxSockets: socketShape.maxSockets.openapi(optionsDocs.maxSockets),
-				maxFreeSockets: socketShape.maxFreeSockets.openapi(optionsDocs.maxFreeSockets),
+				keepAlive: withDocs(socketShape.keepAlive, optionsDocs.keepAlive),
+				maxSockets: withDocs(socketShape.maxSockets, optionsDocs.maxSockets),
+				maxFreeSockets: withDocs(socketShape.maxFreeSockets, optionsDocs.maxFreeSockets),
 			})
 			.optional()
 			.openapi(optionsDocs.socket),
@@ -128,8 +140,8 @@ const publicParameterListSchema = z
 	.object({
 		parameters: z.array(
 			z.object({
-				name: parameterShape.name.openapi(logStreamingParameterFieldDocs.name),
-				value: parameterShape.value.openapi(logStreamingParameterFieldDocs.value),
+				name: withDocs(parameterShape.name, logStreamingParameterFieldDocs.name),
+				value: withDocs(parameterShape.value, logStreamingParameterFieldDocs.value),
 			}),
 		),
 	})
@@ -139,16 +151,16 @@ const publicParameterListSchema = z
 const publicWebhookSchema = z.object({
 	...publicCommonShape,
 	type: z.literal('webhook').openapi(webhookDocs.type),
-	url: webhookShape.url.openapi(webhookDocs.url),
-	method: webhookShape.method.openapi(webhookDocs.method),
-	sendHeaders: webhookShape.sendHeaders.openapi(webhookDocs.sendHeaders),
-	specifyHeaders: webhookShape.specifyHeaders.openapi(webhookDocs.specifyHeaders),
+	url: withDocs(webhookShape.url, webhookDocs.url),
+	method: withDocs(webhookShape.method, webhookDocs.method),
+	sendHeaders: withDocs(webhookShape.sendHeaders, webhookDocs.sendHeaders),
+	specifyHeaders: withDocs(webhookShape.specifyHeaders, webhookDocs.specifyHeaders),
 	headerParameters: publicParameterListSchema,
-	jsonHeaders: webhookShape.jsonHeaders.openapi(webhookDocs.jsonHeaders),
-	sendQuery: webhookShape.sendQuery.openapi(webhookDocs.sendQuery),
-	specifyQuery: webhookShape.specifyQuery.openapi(webhookDocs.specifyQuery),
+	jsonHeaders: withDocs(webhookShape.jsonHeaders, webhookDocs.jsonHeaders),
+	sendQuery: withDocs(webhookShape.sendQuery, webhookDocs.sendQuery),
+	specifyQuery: withDocs(webhookShape.specifyQuery, webhookDocs.specifyQuery),
 	queryParameters: publicParameterListSchema,
-	jsonQuery: webhookShape.jsonQuery.openapi(webhookDocs.jsonQuery),
+	jsonQuery: withDocs(webhookShape.jsonQuery, webhookDocs.jsonQuery),
 	options: publicWebhookOptionsSchema,
 });
 
@@ -158,12 +170,12 @@ const syslogDocs = logStreamingSyslogFieldDocs;
 const publicSyslogSchema = z.object({
 	...publicCommonShape,
 	type: z.literal('syslog').openapi(syslogDocs.type),
-	host: syslogShape.host.openapi(syslogDocs.host),
-	port: syslogShape.port.openapi(syslogDocs.port),
-	protocol: syslogShape.protocol.openapi(syslogDocs.protocol),
-	facility: syslogShape.facility.openapi(syslogDocs.facility),
-	app_name: syslogShape.app_name.openapi(syslogDocs.app_name),
-	tlsCa: syslogShape.tlsCa.openapi(syslogDocs.tlsCa),
+	host: withDocs(syslogShape.host, syslogDocs.host),
+	port: withDocs(syslogShape.port, syslogDocs.port),
+	protocol: withDocs(syslogShape.protocol, syslogDocs.protocol),
+	facility: withDocs(syslogShape.facility, syslogDocs.facility),
+	app_name: withDocs(syslogShape.app_name, syslogDocs.app_name),
+	tlsCa: withDocs(syslogShape.tlsCa, syslogDocs.tlsCa),
 });
 
 const sentryShape = MessageEventBusDestinationSentryOptionsSchema.shape;
@@ -172,7 +184,7 @@ const sentryDocs = logStreamingSentryFieldDocs;
 const publicSentrySchema = z.object({
 	...publicCommonShape,
 	type: z.literal('sentry').openapi(sentryDocs.type),
-	dsn: sentryShape.dsn.openapi(sentryDocs.dsn),
+	dsn: withDocs(sentryShape.dsn, sentryDocs.dsn),
 });
 
 const idSchema = z.string().openapi(commonDocs.id);
@@ -185,19 +197,19 @@ export const logStreamingDestinationPublicSchema = z
 		publicWebhookSchema
 			.extend({
 				id: idSchema,
-				url: storedDestinationHostSchemas.url.openapi(webhookDocs.url),
+				url: withDocs(storedDestinationHostSchemas.url, webhookDocs.url),
 			})
 			.openapi('LogStreamingWebhookDestination'),
 		publicSyslogSchema
 			.extend({
 				id: idSchema,
-				host: storedDestinationHostSchemas.host.openapi(syslogDocs.host),
+				host: withDocs(storedDestinationHostSchemas.host, syslogDocs.host),
 			})
 			.openapi('LogStreamingSyslogDestination'),
 		publicSentrySchema
 			.extend({
 				id: idSchema,
-				dsn: storedDestinationHostSchemas.url.openapi(sentryDocs.dsn),
+				dsn: withDocs(storedDestinationHostSchemas.url, sentryDocs.dsn),
 			})
 			.openapi('LogStreamingSentryDestination'),
 	])
@@ -235,8 +247,8 @@ export type LogStreamingDestinationPublicType = LogStreamingDestinationPublic['t
 export class LogStreamingDestinationPublicDto {
 	static schema = logStreamingDestinationPublicSchema;
 
-	static safeParse(data: unknown) {
-		return logStreamingDestinationPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return logStreamingDestinationPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): LogStreamingDestinationPublic {
@@ -248,8 +260,8 @@ export type CreateLogStreamingDestinationPublicDto = CreateLogStreamingDestinati
 export const CreateLogStreamingDestinationPublicDto = class {
 	static schema = createLogStreamingDestinationPublicSchema;
 
-	static safeParse(data: unknown) {
-		return createLogStreamingDestinationPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createLogStreamingDestinationPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): CreateLogStreamingDestinationPublic {
@@ -261,8 +273,8 @@ export type UpdateLogStreamingDestinationPublicDto = UpdateLogStreamingDestinati
 export const UpdateLogStreamingDestinationPublicDto = class {
 	static schema = updateLogStreamingDestinationPublicSchema;
 
-	static safeParse(data: unknown) {
-		return updateLogStreamingDestinationPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateLogStreamingDestinationPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): UpdateLogStreamingDestinationPublic {

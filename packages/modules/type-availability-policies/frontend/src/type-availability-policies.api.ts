@@ -169,8 +169,6 @@ export async function createProjectPolicy(
 /** The composed policy of one kind in a project. A read returns the warnings that a save returns. */
 export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicy<K>;
 
-export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
-
 /** The policy of one team project. */
 export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
@@ -178,18 +176,6 @@ export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
 	kind: K,
 ): Promise<ProjectPolicy<K>> {
 	return await makeRestApiRequest(context, 'GET', projectPolicyEndpoint(kind, projectId));
-}
-
-/** A project policy always covers both kinds, so a page reads them together. */
-export async function fetchProjectPolicyByKind(
-	context: IRestApiContext,
-	projectId: string,
-): Promise<ProjectPolicyByKind> {
-	const [node, credential] = await Promise.all([
-		fetchProjectPolicy(context, projectId, 'node'),
-		fetchProjectPolicy(context, projectId, 'credential'),
-	]);
-	return { node, credential };
 }
 
 /**
@@ -325,9 +311,8 @@ export function latestVersion(version: unknown): number {
 	return Math.max(0, ...version.filter((value): value is number => typeof value === 'number'));
 }
 
-async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeTypeSummary>> {
-	const types = await readTypesFile(baseUrl, 'types/nodes.json');
-
+/** The summary of the latest version of each node type in a list of node type descriptions. */
+export function summarizeNodeTypes(types: unknown[]): Map<string, NodeTypeSummary> {
 	const latest = new Map<string, { version: number; summary: NodeTypeSummary }>();
 	for (const type of types) {
 		if (!isRecord(type) || typeof type.name !== 'string' || typeof type.displayName !== 'string') {
@@ -352,6 +337,10 @@ async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeT
 	return new Map([...latest].map(([name, { summary }]) => [name, summary]));
 }
 
+async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeTypeSummary>> {
+	return summarizeNodeTypes(await readTypesFile(baseUrl, 'types/nodes.json'));
+}
+
 export const fetchNodeTypeSummaries = readOncePerBaseUrl(readNodeTypeSummaries);
 
 export async function fetchAvailableTypes(
@@ -369,6 +358,26 @@ export async function fetchAvailableCredentialTypes(
 		context,
 		'GET',
 		`/projects/${projectId}/available-credential-types`,
+	);
+}
+
+/** The node types of the workflow's home project. */
+export async function fetchWorkflowAvailableTypes(
+	context: IRestApiContext,
+	workflowId: string,
+): Promise<AvailableTypesResponse> {
+	return await makeRestApiRequest(context, 'GET', `/workflows/${workflowId}/available-types`);
+}
+
+/** The credential types of the workflow's home project. */
+export async function fetchWorkflowAvailableCredentialTypes(
+	context: IRestApiContext,
+	workflowId: string,
+): Promise<AvailableCredentialTypesResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/workflows/${workflowId}/available-credential-types`,
 	);
 }
 

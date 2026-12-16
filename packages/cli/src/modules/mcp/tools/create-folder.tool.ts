@@ -19,7 +19,7 @@ import { folderOutputSchema } from './schemas';
 
 const inputSchema = {
 	resourceType: folderResourceTypeSchema
-		.default('workflow')
+		.prefault('workflow')
 		.describe('The resource tree for the folder'),
 	projectId: z
 		.string()

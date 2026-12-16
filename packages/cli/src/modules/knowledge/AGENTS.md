@@ -19,6 +19,12 @@
 - **Disabled module:** when `N8N_DISABLED_MODULES=knowledge`, TypeORM omits
   knowledge entity metadata — guard any cross-module `KnowledgeFileRepository`
   access through `KnowledgeAvailabilityService`.
+- **Agents switch:** Collections are a Preview feature behind the "Enable
+  Agents" switch. `KnowledgeCollectionUsage.isAgentsEnabled()` reads the
+  database, because workers do not refresh the cached module settings. This
+  dependency is temporary. When knowledge has a consumer other than Agents,
+  remove the Agents check from `isCollectionsEnabled()`, `isAgentsEnabled` from
+  the contract, and the Agents part of `useCollectionsAvailability()`.
 - **Conventions:** import entities via `entities/index.ts`, log with
   `logger.scoped('knowledge')`, read `KNOWLEDGE_COLLECTIONS_FLAG` only through
   `KnowledgeAvailabilityService` / `useIsCollectionsEnabled`, and never mix

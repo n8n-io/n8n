@@ -140,6 +140,8 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 			instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
 				workflowId,
 				workflow: doc.getSnapshot(),
+				// `persistedWorkflow` found this workflow on the server before the hand-off.
+				workflowSaved: true,
 				execution: executionSnapshot?.workflowId === workflowId ? executionSnapshot : undefined,
 			});
 		};
