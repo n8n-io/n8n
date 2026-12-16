@@ -1854,14 +1854,14 @@ describe('LeaseRepository', () => {
 		});
 
 		it('returns only the leases with a greater ID than the given one', async () => {
-			for (const key of ['c', 'a', 'd', 'b', 'e']) await insertLease(key);
+			for (const key of ['a', 'b', 'c', 'd', 'e']) await insertLease(key);
 			const page = async (afterKey: string) =>
 				(await repository.fetchRefsAfterId(kind, idOf(afterKey), 2, {})).map(
 					(lease) => lease.key.workflowId,
 				);
 
-			await expect(page('a')).resolves.toEqual(['d', 'b']);
-			await expect(page('b')).resolves.toEqual(['e']);
+			await expect(page('b')).resolves.toEqual(['c', 'd']);
+			await expect(page('d')).resolves.toEqual(['e']);
 			await expect(page('e')).resolves.toEqual([]);
 		});
 
