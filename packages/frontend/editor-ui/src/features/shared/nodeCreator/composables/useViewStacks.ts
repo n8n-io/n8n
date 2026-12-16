@@ -646,6 +646,8 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 			rootView,
 			// Root search should include all nodes and command items.
 			searchItems: getNodeCreatorSearchItems(nodeCreatorStore.mergedNodes, view.items),
+			// A root view opens the main panel, even on top of a sub-node slot list.
+			showRestrictedNodes: false,
 		};
 	}
 

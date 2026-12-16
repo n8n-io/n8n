@@ -212,8 +212,6 @@ watch(
 			: view.items;
 		pushViewStack({
 			...viewStack({ ...view, items }, selectedView),
-			// A root view opens the main panel, even on top of a sub-node slot list.
-			showRestrictedNodes: false,
 			...additionalOptions[selectedView],
 		});
 
