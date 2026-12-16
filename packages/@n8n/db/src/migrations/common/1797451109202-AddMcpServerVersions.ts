@@ -34,7 +34,7 @@ type ServerRow = {
  * version, and it cannot insert a tool without a version. Do not run both releases at the same
  * time, for example in a rolling deploy.
  */
-export class AddMcpServerVersions1797359385379 implements ReversibleMigration {
+export class AddMcpServerVersions1797451109202 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createVersionTable(context);
 		await this.createPublishEventTable(context);

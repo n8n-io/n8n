@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const migrationName = 'AddMcpServerVersions1797359385379';
+const migrationName = 'AddMcpServerVersions1797451109202';
 
 type Seed = {
 	userId: string;
