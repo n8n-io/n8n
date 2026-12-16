@@ -99,6 +99,35 @@ describe('AgentTimeline settled work', () => {
 		},
 	);
 
+	it.each([
+		{ rootRunId: 'run-1', duration: 'Worked for 1m 12s' },
+		{ rootRunId: 'run-2', duration: 'Worked for 3s' },
+	])(
+		'uses the root times only when the tool calls belong to the root run ($rootRunId)',
+		({ rootRunId, duration }) => {
+			const { getByTestId } = renderComponent({
+				props: {
+					agentNode: agentNode({
+						runId: rootRunId,
+						toolCalls: [
+							{
+								toolCallId: 'tc-1',
+								toolName: 'search-nodes',
+								args: {},
+								isLoading: false,
+								runId: 'run-1',
+								startedAt: '2026-01-01T00:00:05.000Z',
+								completedAt: '2026-01-01T00:00:08.000Z',
+							},
+						],
+					}),
+				},
+			});
+
+			expect(getByTestId('ai-activity-work-group')).toHaveTextContent(duration);
+		},
+	);
+
 	it('keeps the work of a failed turn open', () => {
 		const { queryByTestId, getAllByTestId } = renderComponent({
 			props: { agentNode: agentNode({ status: 'error' }) },

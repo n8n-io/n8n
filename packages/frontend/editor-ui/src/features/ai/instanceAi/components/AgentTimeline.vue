@@ -318,7 +318,13 @@ function workDurationSec(section: AiTurnSection<TurnPart>, isFirst: boolean, isL
 	if (sectionToolCalls.some((toolCall) => toolCall.confirmation !== undefined)) return undefined;
 	if (runIdsOf(sectionToolCalls).size > 1) return undefined;
 
-	const useRootTimes = runIdsOf(props.agentNode.toolCalls).size <= 1;
+	// The root runId is the latest run. A tool call of an earlier run means the
+	// root times also cover the gap before a follow-up run, even a text-only one.
+	const toolCallRunIds = runIdsOf(props.agentNode.toolCalls);
+	const rootRunId = props.agentNode.runId;
+	const useRootTimes = rootRunId
+		? [...toolCallRunIds].every((runId) => runId === rootRunId)
+		: toolCallRunIds.size <= 1;
 	const parts = turnParts.value;
 	const own = toolCallBounds(section.parts);
 	const start =
