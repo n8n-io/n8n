@@ -38,12 +38,27 @@ describe('getInstanceAiModelOptions', () => {
 		]);
 	});
 
-	it('keeps an unknown saved model selectable', () => {
-		const options = getInstanceAiModelOptions('openai', catalog, 'retired-model');
+	it('recommends Sol before Astra and keeps a saved older model selectable', () => {
+		const options = getInstanceAiModelOptions('openai', catalog, 'gpt-6.1-sol');
 
-		expect(options.map(({ id }) => id)).toEqual([
-			...INSTANCE_AI_CURATED_MODELS.openai,
-			'retired-model',
+		expect(options).toEqual([
+			{ id: 'gpt-6.2-sol', name: 'gpt-6.2-sol', recommended: true },
+			{ id: 'gpt-6.3-astra', name: 'gpt-6.3-astra', recommended: false },
+			{ id: 'gpt-6.1-sol', name: 'gpt-6.1-sol', recommended: false },
+		]);
+	});
+
+	it('keeps Claude recommended on OpenRouter and lists Sol before Astra', () => {
+		const options = getInstanceAiModelOptions('openrouter', null, '');
+
+		expect(options[0]).toMatchObject({
+			id: expect.stringMatching(/^anthropic\/claude-/),
+			recommended: true,
+		});
+
+		expect(options.filter(({ id }) => id.startsWith('openai/'))).toEqual([
+			{ id: 'openai/gpt-6.2-sol', name: 'openai/gpt-6.2-sol', recommended: false },
+			{ id: 'openai/gpt-6.3-astra', name: 'openai/gpt-6.3-astra', recommended: false },
 		]);
 	});
 
