@@ -1,10 +1,11 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { configure, screen, waitFor, within } from '@testing-library/vue';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import AgentModelPicker from '@/features/agents/components/model-picker/AgentModelPicker.vue';
+import ModelPickerList from '@/features/agents/components/model-picker/ModelPickerList.vue';
 import {
 	filterModels,
 	getPresets,
@@ -120,6 +121,16 @@ describe('modelPicker.utils', () => {
 			expect(ids(getPresets(models, 'openai/gpt-4o-2024-08-06'))).toEqual([
 				['recommended', 'openai/gpt-4o'],
 			]);
+		});
+
+		it('should suggest the most expensive model of another provider at half the price or less', () => {
+			const models = [
+				model({ id: 'gpt-pro', cost: { input: 2, output: 8 } }),
+				model({ id: 'nano', provider: 'google', cost: { input: 0.05, output: 0.1 } }),
+				model({ id: 'sonnet', provider: 'anthropic', cost: { input: 1, output: 4 } }),
+				model({ id: 'too-close', provider: 'xai', cost: { input: 2, output: 4 } }),
+			];
+			expect(ids(getPresets(models, 'openai/gpt-pro'))[1]).toEqual(['cheaper', 'anthropic/sonnet']);
 		});
 
 		it('should not treat a model without a price as cheaper', () => {
@@ -370,5 +381,70 @@ describe('AgentModelPicker', () => {
 		await user.keyboard('{ArrowDown}{Enter}');
 
 		expect(emitted('selectCredential')).toEqual([['openai', 'openai-1']]);
+	});
+
+	it('should not show the empty state when every model is a dated snapshot', async () => {
+		const user = userEvent.setup();
+		const snapshots = [model({ id: 'gpt-4o-2024-08-06', snapshot: true })];
+		renderComponent({ props: { models: snapshots, selected: null } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		expect(within(dialog).queryByTestId('agent-model-picker-empty')).toBeNull();
+		expect(within(dialog).getByTestId('agent-model-picker-show-all')).toBeInTheDocument();
+	});
+});
+
+describe('ModelPickerList', () => {
+	const observed: Element[] = [];
+	let notify: (target: Element) => void = () => {};
+
+	class FakeIntersectionObserver {
+		constructor(private callback: IntersectionObserverCallback) {}
+		observe(target: Element) {
+			observed.push(target);
+			notify = (element) =>
+				this.callback(
+					[{ target: element, isIntersecting: true } as IntersectionObserverEntry],
+					this as unknown as IntersectionObserver,
+				);
+		}
+		unobserve() {}
+		disconnect() {}
+		takeRecords() {
+			return [];
+		}
+	}
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		observed.length = 0;
+	});
+
+	it('should observe a new sentinel after each page, so a sentinel still in view loads the next page', async () => {
+		vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+		const rows = Array.from({ length: 5 }, (_, index) => ({ model: model({ id: `m${index}` }) }));
+		const renderList = createComponentRenderer(ModelPickerList, {
+			pinia: createTestingPinia(),
+			global: { stubs: { ModelSelectorTriggerIcon: true } },
+		});
+		renderList({
+			props: {
+				rows,
+				variant: 'all',
+				label: 'All',
+				maxima: { context: 1, input: 1, output: 1 },
+				pageSize: 2,
+			},
+		});
+
+		await waitFor(() => expect(observed).toHaveLength(1));
+		notify(observed[0]);
+		await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(4));
+		// The second sentinel is a new element. Its first report loads the last page.
+		await waitFor(() => expect(observed).toHaveLength(2));
+		expect(observed[1]).not.toBe(observed[0]);
+		notify(observed[1]);
+		await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(5));
 	});
 });

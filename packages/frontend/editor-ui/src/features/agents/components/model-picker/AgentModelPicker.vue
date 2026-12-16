@@ -395,7 +395,7 @@ defineExpose({ open: openPicker });
 					@select="selectModel"
 				/>
 				<N8nEmptyState
-					v-else-if="props.models.length > 0"
+					v-else-if="props.models.length > 0 && visibleModels.length === 0"
 					:icon="{ type: 'icon', value: 'funnel' }"
 					:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
 					:description="i18n.baseText('agents.modelPicker.hidden.description')"
@@ -403,7 +403,7 @@ defineExpose({ open: openPicker });
 					data-testid="agent-model-picker-all-hidden"
 				/>
 				<N8nEmptyState
-					v-else-if="!props.isLoading"
+					v-else-if="!props.isLoading && props.models.length === 0"
 					:icon="{ type: 'icon', value: 'key-round' }"
 					:heading="i18n.baseText('agents.modelPicker.empty.heading')"
 					:description="i18n.baseText('agents.modelPicker.empty.description')"
