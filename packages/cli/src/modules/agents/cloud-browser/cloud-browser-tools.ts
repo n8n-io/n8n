@@ -473,15 +473,17 @@ export async function createCloudBrowserTools({
 					const gate = await gateCredentialCreation(threadId, ctx, parsedArgs, credentialApproved);
 					if ('stop' in gate) return gate.stop;
 					toolkitContext = { ...toolkitContext, createCredential: gate.save };
-				} else if (checkHostnames) {
-					// Checked on the session that the call runs on, with the arguments that it runs with.
-					const resources = await tool.getAffectedResources(parsedArgs, toolkitContext);
-					const blocked = await gateHostnames(threadId, ctx, name, resources);
-					if (blocked) return blocked;
+				} else {
+					if (checkHostnames) {
+						// Checked on the session that the call runs on, with the arguments that it runs with.
+						const resources = await tool.getAffectedResources(parsedArgs, toolkitContext);
+						const blocked = await gateHostnames(threadId, ctx, name, resources);
+						if (blocked) return blocked;
+					}
+					// The user can take control while the call waits for the checks above.
+					const waiting = await waitWhileUserInControl(threadId, ctx);
+					if (waiting) return waiting;
 				}
-				// The user can take control while the call waits for the checks above.
-				const waiting = await waitWhileUserInControl(threadId, ctx);
-				if (waiting) return waiting;
 				const result = await tool.execute(parsedArgs, toolkitContext);
 				const windowChange = sessions.readUnreportedWindowChange(threadId);
 				if (!windowChange) return result;
