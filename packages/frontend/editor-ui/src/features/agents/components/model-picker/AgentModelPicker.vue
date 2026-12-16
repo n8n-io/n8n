@@ -2,19 +2,22 @@
 /**
  * Model picker for the agent builder: a trigger row that opens a dialog with the
  * full, filterable model list. The suggested models come first, each with a label.
+ * The providers stand in a column beside the list.
  */
 import {
 	N8nButton,
+	N8nBadge,
 	N8nCheckbox,
-	N8nDropdownMenu,
 	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
 	N8nListbox,
 	N8nListboxItem,
+	N8nPopover,
+	N8nRadioGroup,
+	N8nRadioGroupItem,
 	N8nText,
 	N8nTooltip,
-	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import sortBy from 'lodash/sortBy';
@@ -27,7 +30,6 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { I18nT } from 'vue-i18n';
 
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 
@@ -42,13 +44,17 @@ import shared from '../../styles/agent-panel.module.scss';
 import AgentModalMultiStep from '../modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '../model-selector/ModelSelectorTriggerIcon.vue';
 import { FAKE_MODEL_CATALOG } from './fakeModelCatalog';
+import ModelPickerCredentialMenu from './ModelPickerCredentialMenu.vue';
 import { MODEL_PICKER_SCENARIOS, useModelPickerScenario } from './modelPickerScenarios';
 import {
+	connectionsByProvider,
 	connectionsForModel,
+	defaultConnection,
 	filterModels,
 	getPresets,
 	MODEL_PICKER_FEATURES,
 	pickConnection,
+	splitByProvider,
 	type ModelPickerConnection,
 	type ModelPickerCostFilter,
 	type ModelPickerFeature,
@@ -107,34 +113,67 @@ const open = ref(false);
 const step = ref<'list' | 'credential'>('list');
 
 const { scenario, skipKeyCheck, previewModels } = useModelPickerScenario();
-const startConnections = computed(
-	() => props.connections ?? MODEL_PICKER_SCENARIOS[scenario.value].connections,
+/** Every connection is of one provider: the Gateway credits count as a credential of each provider they pay for. */
+const startConnections = computed(() =>
+	splitByProvider(props.connections ?? MODEL_PICKER_SCENARIOS[scenario.value].connections),
 );
 
 /** Credentials created in the picker. The fake connections do not come from the server, so the picker keeps them. */
 const createdConnections = ref<ModelPickerConnection[]>([]);
 const allConnections = computed(() => [...startConnections.value, ...createdConnections.value]);
 
-/** All gateways, and the first credential of each provider. A provider uses one credential at a time. */
-function defaultEnabledIds(list: ModelPickerConnection[]): string[] {
-	return list
-		.filter(
-			(connection, index, all) =>
-				connection.kind !== 'credential' ||
-				all.findIndex(
-					(other) => other.kind === 'credential' && other.providers[0] === connection.providers[0],
-				) === index,
-		)
-		.map((connection) => connection.id);
+/** A provider uses one connection at a time. It starts on a credential of its own when it has one. */
+function defaultActiveIds(list: ModelPickerConnection[]): string[] {
+	return [...connectionsByProvider(list).values()].flatMap(
+		(connections) => defaultConnection(connections)?.id ?? [],
+	);
 }
-const enabledConnectionIds = ref(defaultEnabledIds(startConnections.value));
+const activeConnectionIds = ref(defaultActiveIds(startConnections.value));
 const filters = reactive<ModelPickerFilters>({ search: '', features: [], cost: 'any' });
 
-const enabledConnections = computed(() =>
-	allConnections.value.filter((connection) => enabledConnectionIds.value.includes(connection.id)),
+/** The connection each provider uses. */
+const activeConnections = computed(() =>
+	allConnections.value.filter((connection) => activeConnectionIds.value.includes(connection.id)),
 );
+
+/** The provider chosen in the provider column. With none, the list shows the models of every connected provider. */
+const providerFilter = ref<AgentModelProvider | null>(null);
+
+/**
+ * The provider column is a rail of icons until its toggle widens it, like the sidebar of
+ * the app. It stays as the person left it while the page is open. The dialog keeps the
+ * standard width either way: beside the rail the list has its full form, and beside the
+ * widened column it makes room by showing its compact form, with narrower number columns.
+ */
+const sidebarOpen = ref(false);
+
+/**
+ * The search names the provider it searches, so a list narrowed to one provider says so
+ * in words while the provider column is a rail of icons.
+ */
+const searchPlaceholder = computed(() =>
+	providerFilter.value
+		? i18n.baseText('agents.modelPicker.search.placeholderProvider', {
+				interpolate: {
+					provider: AGENT_MODEL_PROVIDER_DEFINITIONS[providerFilter.value].displayName,
+				},
+			})
+		: i18n.baseText('agents.modelPicker.search.placeholder'),
+);
+
+/**
+ * The connections behind the list: every provider's, or only the chosen provider's. A
+ * model picked while one provider is chosen runs on that provider, even when another
+ * provider serves it too.
+ */
+const listedConnections = computed(() => {
+	const provider = providerFilter.value;
+	return provider
+		? activeConnections.value.filter((connection) => connection.providers.includes(provider))
+		: activeConnections.value;
+});
 const availableModels = computed(() =>
-	props.models.filter((model) => connectionsForModel(model, enabledConnections.value).length > 0),
+	props.models.filter((model) => connectionsForModel(model, listedConnections.value).length > 0),
 );
 
 const presetRows = computed(() =>
@@ -208,23 +247,41 @@ const modelConnections = computed(() =>
  */
 const credentialDisabled = computed(() => props.disabled || !selectedConnection.value);
 
-const featureItems = computed<DropdownMenuItemProps[]>(() =>
+/**
+ * The layer of the filter panel: the one the design system's menus use, over the dialog.
+ * A popover is under a dialog by default, so inside this one it would open out of sight.
+ */
+const FILTERS_Z_INDEX = 2000;
+
+/** The features and the costs to filter by, for the one filter button of the toolbar. */
+const featureOptions = computed(() =>
 	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
 		id: feature,
 		label: i18n.baseText(MODEL_PICKER_FEATURES[feature].labelKey),
-		checkbox: true,
-		checked: filters.features.includes(feature),
-		keepOpen: true,
 	})),
 );
 
-const costItems = computed<Array<DropdownMenuItemProps<ModelPickerCostFilter>>>(() =>
-	(['any', 'free', 'upTo1', 'upTo5'] as const).map((cost) => ({
+const costOptions = computed(() =>
+	(Object.keys(COST_LABELS) as ModelPickerCostFilter[]).map((cost) => ({
 		id: cost,
 		label: i18n.baseText(COST_LABELS[cost]),
-		checked: filters.cost === cost,
 	})),
 );
+
+/** How many filters narrow the list. The filter button shows it, since its panel is closed most of the time. */
+const activeFilterCount = computed(
+	() => filters.features.length + (filters.cost === 'any' ? 0 : 1),
+);
+
+function setCost(cost: string) {
+	if (cost in COST_LABELS) filters.cost = cost as ModelPickerCostFilter;
+}
+
+/** Clears the features and the cost. The search and the chosen provider stay. */
+function resetFilters() {
+	filters.features = [];
+	filters.cost = 'any';
+}
 
 function openPicker() {
 	if (props.disabled) return;
@@ -244,7 +301,7 @@ function openPicker() {
 function selectModel(modelId: string) {
 	const model = props.models.find((candidate) => candidate.id === modelId);
 	const connection =
-		model && pickConnection(model, enabledConnections.value, selection.value?.connectionId);
+		model && pickConnection(model, listedConnections.value, selection.value?.connectionId);
 	if (!connection) return;
 	selection.value = { modelId, connectionId: connection.id };
 	open.value = false;
@@ -356,7 +413,7 @@ function startCredential(
 	if (!credentialFlow.value.provider) void focusProviderSearch();
 }
 
-/** Starts from the Providers menu or from the hint under the list. */
+/** Starts from the provider column: the menu of one provider, or its plus for any provider. */
 function onProvidersCreate(provider?: AgentModelProvider) {
 	if (step.value === 'credential') return;
 	startCredential(provider ? [provider] : [], 'list');
@@ -417,16 +474,16 @@ function onCredentialCreated(credential: ICredentialsResponse) {
 	};
 	createdConnections.value = [...createdConnections.value, connection];
 	const sameProvider = allConnections.value
-		.filter((other) => other.kind === 'credential' && other.providers[0] === provider)
+		.filter((other) => other.providers.includes(provider))
 		.map((other) => other.id);
-	enabledConnectionIds.value = [
-		...enabledConnectionIds.value.filter((id) => !sameProvider.includes(id)),
+	activeConnectionIds.value = [
+		...activeConnectionIds.value.filter((id) => !sameProvider.includes(id)),
 		connection.id,
 	];
 
 	const model = selectedModel.value;
 	const servesModel = model?.providers.includes(provider);
-	const selectionOff = !enabledConnectionIds.value.includes(selection.value?.connectionId ?? '');
+	const selectionOff = !activeConnectionIds.value.includes(selection.value?.connectionId ?? '');
 	if (model && servesModel && (flow.returnStep === null || selectionOff)) {
 		selection.value = { modelId: model.id, connectionId: connection.id };
 	}
@@ -442,7 +499,9 @@ watch(startConnections, (list) => {
 	step.value = 'list';
 	credentialFlow.value = null;
 	createdConnections.value = [];
-	enabledConnectionIds.value = defaultEnabledIds(list);
+	activeConnectionIds.value = defaultActiveIds(list);
+	providerFilter.value = null;
+	sidebarOpen.value = false;
 	selection.value = null;
 	selectRecommended();
 });
@@ -454,7 +513,7 @@ watch(startConnections, (list) => {
 function selectRecommended() {
 	if (selection.value) return;
 	const recommended = getPresets(availableModels.value).find(({ id }) => id === 'recommended');
-	const connection = recommended && pickConnection(recommended.model, enabledConnections.value);
+	const connection = recommended && pickConnection(recommended.model, activeConnections.value);
 	if (recommended && connection) {
 		selection.value = { modelId: recommended.model.id, connectionId: connection.id };
 	}
@@ -498,21 +557,19 @@ defineExpose({ open: openPicker });
 				</N8nText>
 			</div>
 			<!--
-				The Providers menu of the picker, choosing one credential: the same rows, for the
-				providers that serve the model. Greyed out, a tooltip says what to do first.
+				The connections that can run the model, to choose the one that does. Greyed out,
+				a tooltip says what to do first.
 			-->
 			<N8nTooltip
 				:content="i18n.baseText('agents.modelPicker.credential.unavailable')"
 				:disabled="props.disabled || !!selectedConnection"
 				placement="top"
 			>
-				<ModelPickerProviders
-					v-model="enabledConnectionIds"
-					mode="choose"
+				<ModelPickerCredentialMenu
+					v-model="activeConnectionIds"
 					:connections="modelConnections"
 					:selected-id="selectedConnection?.id"
 					:disabled="credentialDisabled"
-					placement="bottom-start"
 					:menu-class="$style.credentialMenu"
 					@choose="selectConnection"
 					@create-credential="onCredentialFieldCreate"
@@ -541,7 +598,7 @@ defineExpose({ open: openPicker });
 							<N8nIcon icon="chevron-down" size="small" :class="$style.arrow" />
 						</button>
 					</template>
-				</ModelPickerProviders>
+				</ModelPickerCredentialMenu>
 			</N8nTooltip>
 		</div>
 
@@ -640,139 +697,174 @@ defineExpose({ open: openPicker });
 			</div>
 
 			<!--
-				The model list shares the dialog's step frame with the hint below it.
-				Hidden, not removed, on the credential step, so Back finds it as it was.
+				The model list and the provider column share the dialog's step frame.
+				Hidden, not removed, on the credential step, so Back finds them as they were.
+				It also keeps the button of a provider's credential menu on the page: the
+				dialog's focus trap remembers that button while its menu is open, and if the
+				button left the page the trap would pull focus out of the credential step.
 			-->
 			<div v-show="step !== 'credential'" :class="$style.modelSteps">
 				<!--
-					One row for the search and every filter. The row is hidden, not removed, on
-					the credential step: the dialog's focus trap remembers the Providers button
-					while its menu is open, and if the button left the page the trap would pull
-					focus out of the provider search. With nothing connected there is nothing to
-					search or filter, so the row is left out.
+					One row for the search and the filters of the list. With nothing connected
+					there is nothing to search or filter, so the row is left out.
 				-->
 				<div v-if="allConnections.length > 0" :class="$style.toolbar">
 					<N8nInput
 						ref="searchInput"
 						v-model="filters.search"
 						:class="$style.search"
-						:placeholder="i18n.baseText('agents.modelPicker.search.placeholder')"
+						:placeholder="searchPlaceholder"
 						clearable
 						data-agent-modal-autofocus
 						data-testid="agent-model-picker-search"
 					>
 						<template #prefix><N8nIcon icon="search" /></template>
 					</N8nInput>
-					<N8nDropdownMenu :items="featureItems" placement="bottom-end" @select="toggleFeature">
-						<template #trigger>
-							<N8nButton variant="outline" data-testid="agent-model-picker-features">
-								{{
-									filters.features.length > 0
-										? i18n.baseText('agents.modelPicker.filter.featuresCount', {
-												interpolate: { count: String(filters.features.length) },
-											})
-										: i18n.baseText('agents.modelPicker.filter.features')
-								}}
-								<N8nIcon icon="chevron-down" size="small" />
-							</N8nButton>
-						</template>
-						<template #item-leading="{ item, ui }">
-							<!-- The menu item owns the checked state. This box only shows it. -->
-							<N8nCheckbox
-								:model-value="item.checked"
-								:class="[ui.class, $style.passive]"
-								tabindex="-1"
-								aria-hidden="true"
-							/>
-						</template>
-					</N8nDropdownMenu>
-
-					<N8nDropdownMenu
-						:items="costItems"
-						placement="bottom-end"
-						@select="filters.cost = $event"
+					<!--
+						One button for the filters of the list, as in the lists of the product: a
+						funnel that opens a panel, with the number of filters in use on it.
+					-->
+					<N8nPopover
+						side="bottom"
+						align="end"
+						width="calc(var(--spacing--5xl) + var(--spacing--xl))"
+						:z-index="FILTERS_Z_INDEX"
+						show-arrow
 					>
 						<template #trigger>
-							<N8nButton variant="outline" data-testid="agent-model-picker-cost">
-								{{
-									i18n.baseText(
-										filters.cost === 'any'
-											? 'agents.modelPicker.filter.cost'
-											: COST_LABELS[filters.cost],
-									)
-								}}
-								<N8nIcon icon="chevron-down" size="small" />
+							<N8nButton
+								variant="outline"
+								icon="funnel"
+								size="medium"
+								:icon-only="activeFilterCount === 0"
+								:aria-label="i18n.baseText('forms.resourceFiltersDropdown.filters')"
+								data-testid="agent-model-picker-filters"
+							>
+								<N8nBadge
+									v-if="activeFilterCount > 0"
+									variant="primary"
+									:class="$style.filterCount"
+									data-testid="agent-model-picker-filters-count"
+								>
+									{{ activeFilterCount }}
+								</N8nBadge>
 							</N8nButton>
 						</template>
-					</N8nDropdownMenu>
-					<ModelPickerProviders
-						v-model="enabledConnectionIds"
-						:connections="allConnections"
-						@create-credential="onProvidersCreate"
-					/>
+
+						<template #content>
+							<div :class="$style.filterForm" data-testid="agent-model-picker-filters-form">
+								<fieldset :class="$style.filterGroup">
+									<legend>{{ i18n.baseText('agents.modelPicker.filter.features') }}</legend>
+									<N8nCheckbox
+										v-for="feature in featureOptions"
+										:key="feature.id"
+										:model-value="filters.features.includes(feature.id)"
+										:label="feature.label"
+										@update:model-value="toggleFeature(feature.id)"
+									/>
+								</fieldset>
+
+								<fieldset :class="$style.filterGroup">
+									<legend>{{ i18n.baseText('agents.modelPicker.filter.cost') }}</legend>
+									<N8nRadioGroup
+										:model-value="filters.cost"
+										:aria-label="i18n.baseText('agents.modelPicker.filter.cost')"
+										@update:model-value="setCost"
+									>
+										<N8nRadioGroupItem
+											v-for="cost in costOptions"
+											:key="cost.id"
+											:value="cost.id"
+											:label="cost.label"
+										/>
+									</N8nRadioGroup>
+								</fieldset>
+
+								<N8nButton
+									v-if="activeFilterCount > 0"
+									variant="ghost"
+									size="large"
+									:class="$style.filterReset"
+									data-testid="agent-model-picker-filters-reset"
+									@click="resetFilters"
+								>
+									{{ i18n.baseText('forms.resourceFiltersDropdown.reset') }}
+								</N8nButton>
+							</div>
+						</template>
+					</N8nPopover>
 				</div>
 
-				<div :class="[$style.step, $style.listStep]">
-					<N8nEmptyState
-						v-if="allConnections.length === 0"
-						:icon="{ type: 'icon', value: 'key-round' }"
-						:heading="i18n.baseText('agents.modelPicker.empty.heading')"
-						:description="i18n.baseText('agents.modelPicker.empty.description')"
-						:button-text="i18n.baseText('agents.modelSelector.configureCredentials')"
-						button-icon="plus"
-						:class="$style.emptyState"
-						data-testid="agent-model-picker-empty"
-						@click:button="startCredential([], 'list')"
-					/>
-					<div v-else :class="$style.scroll">
-						<ModelPickerList
-							v-if="allRows.length > 0"
-							:rows="allRows"
-							:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
-							:selected-model-id="selection?.modelId"
-							:maxima="maxima"
-							:page-size="100"
-							@select="selectModel"
-						/>
-						<N8nEmptyState
-							v-else-if="availableModels.length > 0"
-							:icon="{ type: 'icon', value: 'search' }"
-							:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
-							:description="i18n.baseText('agents.modelPicker.noMatch.description')"
-							:button-text="i18n.baseText('agents.modelPicker.noMatch.clear')"
-							button-variant="outline"
-							:class="$style.emptyState"
-							data-testid="agent-model-picker-no-match"
-							@click:button="clearFilters"
-						/>
-						<N8nEmptyState
-							v-else
-							:icon="{ type: 'icon', value: 'key-round' }"
-							:heading="i18n.baseText('agents.modelPicker.noProviders.heading')"
-							:description="i18n.baseText('agents.modelPicker.noProviders.description')"
-							:class="$style.emptyState"
-							data-testid="agent-model-picker-no-providers"
+				<div :class="$style.columns">
+					<!--
+						The connected providers, always beside the list: a rail of icons, or a
+						column with their names. A click on one shows only its models. They scroll
+						on their own when there are more than fit, over the way to connect another.
+					-->
+					<div
+						v-if="allConnections.length > 0"
+						:class="[$style.sidebar, { [$style.sidebarRail]: !sidebarOpen }]"
+					>
+						<ModelPickerProviders
+							v-model="activeConnectionIds"
+							v-model:expanded="sidebarOpen"
+							v-model:provider="providerFilter"
+							:connections="allConnections"
+							@create-credential="onProvidersCreate"
 						/>
 					</div>
-				</div>
 
-				<!-- Always in view under the list: more models come from connecting another provider. -->
-				<N8nText
-					v-if="allConnections.length > 0"
-					tag="p"
-					size="small"
-					color="text-light"
-					:class="$style.moreHint"
-					data-testid="agent-model-picker-more-hint"
-				>
-					<I18nT keypath="agents.modelPicker.moreHint.text" scope="global">
-						<template #action>
-							<button type="button" :class="$style.moreHintAction" @click="onProvidersCreate()">
-								{{ i18n.baseText('agents.modelPicker.moreHint.action') }}
-							</button>
-						</template>
-					</I18nT>
-				</N8nText>
+					<div
+						:class="[
+							$style.step,
+							$style.listStep,
+							{ [$style.listRuled]: allConnections.length > 0 && allRows.length > 0 },
+						]"
+					>
+						<N8nEmptyState
+							v-if="allConnections.length === 0"
+							:icon="{ type: 'icon', value: 'key-round' }"
+							:heading="i18n.baseText('agents.modelPicker.empty.heading')"
+							:description="i18n.baseText('agents.modelPicker.empty.description')"
+							:button-text="i18n.baseText('agents.modelSelector.configureCredentials')"
+							button-icon="plus"
+							:class="$style.emptyState"
+							data-testid="agent-model-picker-empty"
+							@click:button="startCredential([], 'list')"
+						/>
+						<div v-else :class="$style.scroll">
+							<ModelPickerList
+								v-if="allRows.length > 0"
+								:rows="allRows"
+								:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
+								:selected-model-id="selection?.modelId"
+								:maxima="maxima"
+								:page-size="100"
+								:compact="sidebarOpen"
+								@select="selectModel"
+							/>
+							<N8nEmptyState
+								v-else-if="availableModels.length > 0"
+								:icon="{ type: 'icon', value: 'search' }"
+								:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
+								:description="i18n.baseText('agents.modelPicker.noMatch.description')"
+								:button-text="i18n.baseText('agents.modelPicker.noMatch.clear')"
+								button-variant="outline"
+								:class="$style.emptyState"
+								data-testid="agent-model-picker-no-match"
+								@click:button="clearFilters"
+							/>
+							<N8nEmptyState
+								v-else
+								:icon="{ type: 'icon', value: 'key-round' }"
+								:heading="i18n.baseText('agents.modelPicker.noModels.heading')"
+								:description="i18n.baseText('agents.modelPicker.noModels.description')"
+								:class="$style.emptyState"
+								data-testid="agent-model-picker-no-models"
+							/>
+						</div>
+					</div>
+				</div>
 			</div>
 
 			<template v-if="step === 'credential' && credentialProvider" #footerActions>
@@ -807,6 +899,15 @@ $list-fade-clearance: calc(var(--spacing--xl) * 2.5);
 $form-fade: var(--spacing--2xl);
 $form-fade-clearance: var(--spacing--xl);
 
+/*
+ * The height of a step: most of the window, up to five tall rows, as the frame of the
+ * Agents dialog has it, rounded up to a whole pixel. The dialog is centred by half of its
+ * own height, so a height with a fraction of a pixel puts everything in it between two
+ * pixels of the screen, and its lines are drawn soft. Rounded up, the step is never
+ * shorter than the frame, so it is the step that sets the height of the dialog.
+ */
+$step-height: round(up, min(60dvh, calc(var(--height--5xl) * 5)), 1px);
+
 .providerChoice {
 	display: flex;
 	flex-direction: column;
@@ -815,7 +916,7 @@ $form-fade-clearance: var(--spacing--xl);
 	 * The same height as the model steps, so the dialog does not shrink while the search
 	 * filters, and the list scrolls under the search.
 	 */
-	height: min(60dvh, calc(var(--height--5xl) * 5));
+	height: $step-height;
 }
 
 .credentialStep {
@@ -833,10 +934,7 @@ $form-fade-clearance: var(--spacing--xl);
 .connectStep {
 	position: relative;
 	box-sizing: border-box;
-	height: calc(
-		min(60dvh, calc(var(--height--5xl) * 5)) - var(--spacing--md) *
-			2 - var(--height--md) - var(--border-width)
-	);
+	height: calc(#{$step-height} - var(--spacing--md) * 2 - var(--height--md) - var(--border-width));
 	margin-inline: calc(-1 * var(--spacing--4xs));
 	padding: 0 var(--spacing--4xs) $form-fade-clearance;
 	overflow-y: auto;
@@ -962,39 +1060,54 @@ $form-fade-clearance: var(--spacing--xl);
 	gap: var(--spacing--2xs);
 }
 
-/* The same height as the step frame of the dialog, so the list scrolls inside it and the hint stays below. */
+/* The same height as the step frame of the dialog, so the columns scroll inside it. */
 .modelSteps {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
-	height: min(60dvh, calc(var(--height--5xl) * 5));
+	height: $step-height;
 }
 
-/* The model list takes the room above the hint. */
-.listStep {
+/*
+ * The providers and the models, side by side under the search. Each column scrolls on its
+ * own. They stand close: each row has its own inset, and the list needs the width.
+ */
+.columns {
+	display: flex;
 	flex: 1;
+	gap: var(--spacing--xs);
 	min-height: 0;
 }
 
-/* In line with the text of the rows above it. */
-.moreHint {
-	flex: none;
-	margin: 0;
-	padding: var(--spacing--2xs) var(--spacing--xs) 0;
+/* The model list takes the room beside the providers. */
+.listStep {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
 }
 
-/* An action inside the sentence. It reads as a link and works as a button. */
-.moreHintAction {
-	padding: 0;
-	border: none;
-	background: none;
-	color: var(--text-color);
-	font: inherit;
-	text-decoration: underline;
-	cursor: pointer;
+/*
+ * The line under the header of the model list, when the list is shown. The step draws it
+ * over the list, and the header leaves its own out. The browser draws a list that scrolls
+ * on a layer of its own, set on whole pixels, and the dialog can stand half a pixel off
+ * them. A line drawn by the header would then be one sharp pixel beside the line under
+ * the providers toggle, which would be two faint ones. Drawn here, the two lines are on
+ * the same layer, at the same height, and always look the same.
+ */
+.listRuled {
+	--model-picker--header-line: transparent;
 
-	&:focus-visible {
-		@include focus.focus-ring;
+	position: relative;
+
+	&::after {
+		content: '';
+		position: absolute;
+		z-index: 2;
+		top: calc(var(--spacing--xl) - var(--border-width));
+		right: 0;
+		left: 0;
+		border-top: var(--border-width) var(--border-style) var(--border-color--subtle);
+		pointer-events: none;
 	}
 }
 
@@ -1030,7 +1143,91 @@ $form-fade-clearance: var(--spacing--xl);
 	@include scrollbar-mixins.scroll-mask(bottom, $list-fade);
 }
 
-.passive {
-	pointer-events: none;
+/*
+ * The provider column, as narrow as the name of a credential under its provider allows,
+ * so the list beside it keeps its names, its features and its numbers in the standard
+ * dialog. It gives its height to the providers, which scroll inside it over the row that
+ * connects another one.
+ */
+.sidebar {
+	position: relative;
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	width: calc(var(--spacing--xl) * 5.25);
+	min-height: 0;
+}
+
+/* The rail: an icon wide, with the inset of a row on each side. */
+.sidebarRail {
+	width: calc(var(--spacing--xl) + var(--spacing--xs));
+}
+
+/*
+ * A faint line between the providers and the models, in the middle of the space between
+ * them. The two lists have rows of different heights. The line makes them two panes, so
+ * the eye does not read across from one row to the other.
+ */
+.sidebar::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: calc(var(--spacing--xs) / -2);
+	bottom: 0;
+	border-right: var(--border-width) var(--border-style) var(--border-color--subtle);
+}
+
+/* A narrow window has no room beside the list, so the providers go above it, a few rows high. */
+@media (max-width: 768px) {
+	.columns {
+		flex-direction: column;
+		gap: var(--spacing--2xs);
+	}
+
+	.sidebar {
+		width: auto;
+		height: calc(var(--spacing--xl) * 7);
+	}
+
+	.sidebar::after {
+		display: none;
+	}
+}
+
+/* The number of filters in use, beside the funnel, as in the filter button of the product's lists. */
+.filterCount > span {
+	font-size: var(--font-size--3xs);
+	font-weight: var(--font-weight--semibold);
+}
+
+/* The panel of the filters. Its scroll area clips its content, so the inset is inside it. */
+.filterForm {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--sm);
+}
+
+/* A labelled group of choices, one under the other. */
+.filterGroup {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: none;
+
+	legend {
+		margin-bottom: var(--spacing--2xs);
+		padding: 0;
+		color: var(--color--text--shade-1);
+		font-size: var(--font-size--2xs);
+	}
+}
+
+.filterReset {
+	align-self: flex-start;
+	padding: 0;
 }
 </style>

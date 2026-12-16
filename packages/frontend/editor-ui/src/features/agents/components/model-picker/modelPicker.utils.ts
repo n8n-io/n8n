@@ -4,7 +4,7 @@ import type { BaseTextKey } from '@n8n/i18n';
 import maxBy from 'lodash/maxBy';
 import minBy from 'lodash/minBy';
 
-import type { AgentModelProvider } from '../../model-providers';
+import { AGENT_MODEL_PROVIDERS, type AgentModelProvider } from '../../model-providers';
 
 /** One model, whatever provider serves it. Field names follow the real catalog. */
 export interface ModelPickerModel
@@ -30,7 +30,10 @@ export interface ModelPickerModel
 	transcription?: boolean;
 }
 
-/** A way to pay for model calls: Gateway credits or one credential. */
+/**
+ * A way to pay for model calls: Gateway credits or one credential. The picker shows the
+ * Gateway credits as a credential of each provider they pay for. See `splitByProvider`.
+ */
 export interface ModelPickerConnection {
 	id: string;
 	name: string;
@@ -123,6 +126,49 @@ export function connectionsForModel(
 	return connections.filter((connection) =>
 		connection.providers.some((provider) => model.providers.includes(provider)),
 	);
+}
+
+/**
+ * One connection for each provider. The Gateway credits pay for several providers. Here
+ * they become a credential of each one, like in the product's model selector, so a
+ * provider uses either the credits or a credential of its own.
+ */
+export function splitByProvider(connections: ModelPickerConnection[]): ModelPickerConnection[] {
+	return connections.flatMap((connection) =>
+		connection.providers.length > 1
+			? connection.providers.map((provider) => ({
+					...connection,
+					id: `${connection.id}:${provider}`,
+					providers: [provider],
+				}))
+			: [connection],
+	);
+}
+
+/**
+ * The connections of each provider that has one, in the order of the product's provider
+ * list. The Gateway credits come first, like in the product's model selector.
+ */
+export function connectionsByProvider(
+	connections: ModelPickerConnection[],
+): Map<AgentModelProvider, ModelPickerConnection[]> {
+	const groups = new Map<AgentModelProvider, ModelPickerConnection[]>();
+	for (const provider of AGENT_MODEL_PROVIDERS) {
+		const own = connections.filter((connection) => connection.providers.includes(provider));
+		if (own.length === 0) continue;
+		groups.set(provider, [
+			...own.filter((connection) => connection.kind === 'gateway'),
+			...own.filter((connection) => connection.kind !== 'gateway'),
+		]);
+	}
+	return groups;
+}
+
+/** The connection a provider starts on: its first credential, or else the Gateway credits. */
+export function defaultConnection(
+	connections: ModelPickerConnection[],
+): ModelPickerConnection | undefined {
+	return connections.find((connection) => connection.kind === 'credential') ?? connections[0];
 }
 
 /** Keeps the current connection when it can serve the model. A credential wins over Gateway credits. */

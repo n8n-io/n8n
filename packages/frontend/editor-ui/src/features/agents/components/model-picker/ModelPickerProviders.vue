@@ -1,351 +1,498 @@
 <script setup lang="ts">
+/**
+ * The connected providers of the picker, in a column beside the model list. It works like
+ * the sidebar of the app: at rest it is a rail of icons, always in view, and its toggle
+ * widens it to show the names. The list shows the models of every provider until one is
+ * chosen here. Then it shows only the models of that provider. Widened, each row names the
+ * connection its provider uses, since that connection decides which models the list
+ * shows: a credential, or the Gateway credits, which are a credential of every provider
+ * they pay for. Its chevron, shown when the row is pointed at, opens the connections of
+ * the provider. The way to connect another provider stays at the bottom of the column, in
+ * view however many providers are connected. The providers scroll above it.
+ */
 import {
 	N8nBadge,
 	N8nButton,
-	N8nCheckbox,
 	N8nDropdownMenu,
 	N8nIcon,
+	N8nIconButton,
+	N8nListbox,
+	N8nListboxItem,
 	N8nText,
+	N8nTooltip,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, reactive } from 'vue';
+import { computed } from 'vue';
 
 import {
 	AGENT_MODEL_PROVIDER_DEFINITIONS,
 	getProviderCredentialTypes,
+	isAgentModelProvider,
 	type AgentModelProvider,
 } from '../../model-providers';
 import ModelSelectorTriggerIcon from '../model-selector/ModelSelectorTriggerIcon.vue';
-import type { ModelPickerConnection } from './modelPicker.utils';
+import {
+	connectionsByProvider,
+	defaultConnection,
+	type ModelPickerConnection,
+} from './modelPicker.utils';
 
-interface ItemData {
-	/** Shows the icon of this credential type. */
-	credentialType?: string;
-	description?: string;
+/** The value of the row that shows every provider. A provider row has the provider as its value. */
+const ALL = 'all';
+
+interface ConnectionItemData {
+	/** Remaining Gateway credits. */
 	balance?: string;
 }
 
-type Item = DropdownMenuItemProps<string, ItemData>;
+/** A provider that has a connection. */
+interface ProviderRow {
+	provider: AgentModelProvider;
+	label: string;
+	/** The provider and its connection, for the tooltip of its icon on the rail. */
+	tooltip: string;
+	/** The connection the provider uses. */
+	connectionName?: string;
+	/** Shows the icon of this credential type. */
+	credentialType?: string;
+	/** The connections of the provider: the one it uses, and a way to add a credential. */
+	connections: {
+		label: string;
+		items: Array<DropdownMenuItemProps<string, ConnectionItemData>>;
+		select: (id: string) => void;
+	};
+}
 
-const props = withDefaults(
-	defineProps<{
-		connections: ModelPickerConnection[];
-		/**
-		 * `filter` turns providers on and off for the picker's lists.
-		 * `choose` picks the one credential that runs a model, from the same rows.
-		 */
-		mode?: 'filter' | 'choose';
-		/** In `choose` mode, the connection in use. */
-		selectedId?: string;
-		placement?: 'bottom-start' | 'bottom-end';
-		disabled?: boolean;
-		/** Class for the menu itself. */
-		menuClass?: string;
-	}>(),
-	{
-		mode: 'filter',
-		selectedId: undefined,
-		placement: 'bottom-end',
-		disabled: false,
-		menuClass: undefined,
-	},
-);
+const props = defineProps<{
+	connections: ModelPickerConnection[];
+}>();
 
-/** IDs of the connections whose models the picker lists. */
-const enabledIds = defineModel<string[]>({ required: true });
+/** IDs of the connection each provider uses. */
+const activeIds = defineModel<string[]>({ required: true });
+
+/** The provider whose models the list shows. Null is every provider. */
+const provider = defineModel<AgentModelProvider | null>('provider', { default: null });
+
+/** Widened, the column shows names. At rest it is a rail of icons. */
+const expanded = defineModel<boolean>('expanded', { default: false });
 
 const emit = defineEmits<{
-	/** `provider` is set when the user starts from the menu of one provider. */
+	/** `provider` is set when the user starts from the credentials of one provider. */
 	createCredential: [provider?: AgentModelProvider];
-	/** In `choose` mode, the connection the user picked. */
-	choose: [connectionId: string];
 }>();
 
 const i18n = useI18n();
 
-function isEnabled(connection: ModelPickerConnection): boolean {
-	return enabledIds.value.includes(connection.id);
+function isActive(connection: ModelPickerConnection): boolean {
+	return activeIds.value.includes(connection.id);
 }
 
-function setEnabled(connections: ModelPickerConnection[], enabled: boolean) {
-	const ids = connections.map((connection) => connection.id);
-	const others = enabledIds.value.filter((id) => !ids.includes(id));
-	enabledIds.value = enabled ? [...others, ...ids] : others;
-}
-
-/** The credential each provider used last, so that turning the provider back on restores it. */
-const lastCredentialIds = reactive(new Map<AgentModelProvider, string>());
-
-/** Turns on one credential of a provider and turns off the others. */
-function selectCredential(
-	provider: AgentModelProvider,
-	credentials: ModelPickerConnection[],
-	connection: ModelPickerConnection,
-) {
-	// One write: the model value only updates after the parent re-renders.
-	const ids = credentials.map((credential) => credential.id);
-	enabledIds.value = [...enabledIds.value.filter((id) => !ids.includes(id)), connection.id];
-	lastCredentialIds.set(provider, connection.id);
-}
-
-/** Turns a provider off, or back on with the credential it used last. */
-function toggleProvider(provider: AgentModelProvider, credentials: ModelPickerConnection[]) {
-	const enabled = credentials.find(isEnabled);
-	if (enabled) {
-		lastCredentialIds.set(provider, enabled.id);
-		setEnabled(credentials, false);
-		return;
-	}
-	const last = credentials.find((connection) => connection.id === lastCredentialIds.get(provider));
-	selectCredential(provider, credentials, last ?? credentials[0]);
-}
-
-const gateways = computed(() =>
-	props.connections.filter((connection) => connection.kind === 'gateway'),
-);
-
-const credentialsByProvider = computed(() => {
-	const groups = new Map<AgentModelProvider, ModelPickerConnection[]>();
-	for (const connection of props.connections) {
-		const provider = connection.providers[0];
-		if (connection.kind !== 'credential' || !provider) continue;
-		groups.set(provider, [...(groups.get(provider) ?? []), connection]);
-	}
-	return groups;
-});
-
-const enabledCount = computed(
-	() =>
-		gateways.value.filter(isEnabled).length +
-		[...credentialsByProvider.value.values()].filter((credentials) => credentials.some(isEnabled))
-			.length,
-);
-
-/** The menu items, and the action that each item ID runs. */
-const menu = computed(() => {
-	const actions = new Map<string, () => void>();
-	const createLabel = i18n.baseText('agents.modelSelector.configureCredentials');
-	const choosing = props.mode === 'choose';
-
-	const gatewayItems = gateways.value.map<Item>((connection) => {
-		actions.set(connection.id, () => {
-			if (!choosing) return setEnabled([connection], !isEnabled(connection));
-			if (!isEnabled(connection)) setEnabled([connection], true);
-			emit('choose', connection.id);
-		});
+const providerRows = computed<ProviderRow[]>(() =>
+	[...connectionsByProvider(props.connections)].map(([rowProvider, connections]) => {
+		const displayName = AGENT_MODEL_PROVIDER_DEFINITIONS[rowProvider].displayName;
+		const createId = `create:${rowProvider}`;
+		const ids = connections.map((connection) => connection.id);
+		const connectionName = (connections.find(isActive) ?? defaultConnection(connections))?.name;
 		return {
-			id: connection.id,
-			label: connection.name,
-			icon: { type: 'icon', value: 'wallet' },
-			// Choosing marks the one connection in use with the menu's check.
-			...(choosing
-				? { checked: connection.id === props.selectedId }
-				: { checkbox: true, checked: isEnabled(connection), keepOpen: true }),
-			data: {
-				balance: connection.balance
-					? i18n.baseText('aiGateway.wallet.balanceRemaining', {
-							interpolate: { balance: connection.balance },
-						})
-					: undefined,
-			},
-		};
-	});
-
-	const providerItems = [...credentialsByProvider.value].map<Item>(([provider, credentials]) => {
-		const displayName = AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName;
-		const credentialType = getProviderCredentialTypes(provider)[0];
-
-		actions.set(`provider:${provider}`, () => toggleProvider(provider, credentials));
-		actions.set(`create:${provider}`, () => emit('createCredential', provider));
-
-		const chosen = choosing
-			? credentials.find((connection) => connection.id === props.selectedId)
-			: undefined;
-
-		return {
-			id: `provider:${provider}`,
+			provider: rowProvider,
 			label: displayName,
-			// A click on the label turns the provider on or off. Choosing, the row only opens its credentials.
-			...(choosing
-				? {}
-				: {
-						checkbox: true,
-						checked: credentials.some(isEnabled),
-						selectable: true,
-						keepOpen: true,
-					}),
-			data: {
-				credentialType,
-				// Choosing, the provider in use names its credential, since the row itself has no check.
-				description:
-					chosen?.name ??
-					i18n.baseText('agents.modelPicker.credentialCount', {
-						adjustToNumber: credentials.length,
-						interpolate: { count: String(credentials.length) },
-					}),
-			},
-			children: [
-				{
-					id: `header:${provider}`,
-					label: i18n.baseText('agents.modelSelector.connectTo', {
-						interpolate: { provider: displayName },
-					}),
-					header: true,
-					disabled: true,
-				},
-				...credentials.map<Item>((connection) => {
-					actions.set(connection.id, () => {
-						// Either way it becomes the credential its provider uses, so the two menus agree.
-						selectCredential(provider, credentials, connection);
-						if (choosing) emit('choose', connection.id);
-					});
-					return {
+			tooltip: connectionName
+				? i18n.baseText('agents.modelPicker.providerTooltip', {
+						interpolate: { provider: displayName, connection: connectionName },
+					})
+				: displayName,
+			connectionName,
+			credentialType: getProviderCredentialTypes(rowProvider)[0],
+			connections: {
+				label: i18n.baseText('agents.modelPicker.providerCredentials', {
+					interpolate: { provider: displayName },
+				}),
+				items: [
+					{
+						id: `header:${rowProvider}`,
+						label: i18n.baseText('agents.modelSelector.connectTo', {
+							interpolate: { provider: displayName },
+						}),
+						header: true,
+						disabled: true,
+					},
+					// A provider uses one connection at a time. The menu marks it with a check.
+					...connections.map((connection) => ({
 						id: connection.id,
 						label: connection.name,
-						// One credential per provider is on. The menu marks it with a check.
-						// Choosing, the check marks the one credential that runs the model.
-						checked: choosing ? connection.id === props.selectedId : isEnabled(connection),
-						keepOpen: !choosing,
-						data: { credentialType },
-					};
-				}),
-				{
-					id: `create:${provider}`,
-					label: createLabel,
-					icon: { type: 'icon', value: 'plus' },
-					divided: true,
-					// The credential step takes focus, so the menu must not hand it back to its button.
-					suppressCloseAutoFocus: true,
+						checked: isActive(connection),
+						keepOpen: true,
+						data: {
+							balance: connection.balance
+								? i18n.baseText('aiGateway.wallet.balanceRemaining', {
+										interpolate: { balance: connection.balance },
+									})
+								: undefined,
+						},
+					})),
+					{
+						id: createId,
+						label: i18n.baseText('agents.modelSelector.configureCredentials'),
+						icon: { type: 'icon', value: 'plus' },
+						divided: true,
+						// The credential step takes focus, so the menu must not hand it back to its button.
+						suppressCloseAutoFocus: true,
+					},
+				],
+				select: (id) => {
+					if (id === createId) {
+						emit('createCredential', rowProvider);
+						return;
+					}
+					// It replaces the other connections of the provider, in one write.
+					if (ids.includes(id)) {
+						activeIds.value = [...activeIds.value.filter((other) => !ids.includes(other)), id];
+					}
 				},
-			],
+			},
 		};
-	});
+	}),
+);
 
-	actions.set('create', () => emit('createCredential'));
-
-	const items: Item[] = [
-		...gatewayItems,
-		...providerItems,
-		{
-			id: 'create',
-			// It leads to the provider list. A provider's own submenu creates a credential for it.
-			label: i18n.baseText('agents.modelPicker.addProvider'),
-			icon: { type: 'icon', value: 'plus' },
-			divided: true,
-			suppressCloseAutoFocus: true,
-		},
-	];
-	return { items, actions };
-});
-
-function onSelect(id: string) {
-	menu.value.actions.get(id)?.();
-}
-
-/**
- * A click on a provider row opens its credentials, so the row cannot also
- * toggle the provider. The checkbox of that row takes the click instead.
- */
-function onCheckboxClick(event: MouseEvent, item: Item) {
-	if (!item.children) return;
-	event.stopPropagation();
-	onSelect(item.id);
+/** A second click on the chosen provider goes back to every provider. */
+function onSelect(value: string | undefined) {
+	provider.value = value && isAgentModelProvider(value) ? value : null;
 }
 </script>
 
 <template>
-	<N8nDropdownMenu
-		:items="menu.items"
-		:placement="props.placement"
-		:disabled="props.disabled"
-		:extra-popper-class="props.menuClass"
-		@select="onSelect"
+	<div
+		:class="[$style.providers, { [$style.rail]: !expanded }]"
+		data-testid="agent-model-picker-providers"
 	>
-		<template #trigger>
-			<slot name="trigger">
-				<N8nButton variant="outline" data-testid="agent-model-picker-providers">
-					{{
-						i18n.baseText('agents.modelPicker.providers', {
-							interpolate: { count: String(enabledCount) },
-						})
-					}}
-					<N8nIcon icon="chevron-down" size="small" />
-				</N8nButton>
-			</slot>
-		</template>
-
-		<template #item-leading="{ item, ui }">
-			<span :class="[ui.class, $style.leading]">
-				<!-- The menu item owns the checked state. This box shows it. On a provider row it also takes the click. -->
-				<span
-					v-if="item.checkbox"
-					:class="$style.checkbox"
-					data-testid="agent-model-picker-provider-checkbox"
-					@click="onCheckboxClick($event, item)"
-				>
-					<N8nCheckbox
-						:model-value="item.checked"
-						:class="$style.passive"
-						tabindex="-1"
-						aria-hidden="true"
-					/>
-				</span>
-				<ModelSelectorTriggerIcon
-					v-if="item.data?.credentialType"
-					:credential-type-name="item.data.credentialType"
-				/>
-				<N8nIcon
-					v-else-if="item.icon?.type === 'icon'"
-					:icon="item.icon.value"
-					color="text-light"
-				/>
-			</span>
-		</template>
-
-		<template #item-label="{ item, ui }">
-			<span :class="[ui.class, $style.label]">
-				<N8nText size="medium" color="text-dark">{{ item.label }}</N8nText>
-				<N8nText v-if="item.data?.description" size="xsmall" color="text-light">
-					{{ item.data.description }}
+		<!-- The providers scroll here, under the band of the column, and fade out at the bottom edge when there are more. -->
+		<div :class="$style.scroll">
+			<!--
+				A band as tall as the header of the model list, over the same line, so the rows
+				below start level with the models. It holds the toggle of the column, the one
+				of the app's own sidebar, and the title of the column when there is room. Like
+				that toggle, it does not stay pressed while the column is wide: the column
+				itself shows that. It stays in view when the providers scroll, like that header.
+			-->
+			<div :class="$style.band">
+				<N8nText v-if="expanded" size="xsmall" color="text-light">
+					{{ i18n.baseText('agents.modelPicker.providers') }}
 				</N8nText>
-			</span>
-		</template>
+				<N8nTooltip
+					:content="
+						i18n.baseText(expanded ? 'mainSidebar.state.collapse' : 'mainSidebar.state.expand')
+					"
+					:placement="expanded ? 'top' : 'right'"
+					:show-after="500"
+				>
+					<N8nIconButton
+						class="n8n-button--highlight"
+						variant="ghost"
+						size="small"
+						icon="panel-left"
+						icon-size="large"
+						:aria-label="i18n.baseText('agents.modelPicker.providers')"
+						data-testid="agent-model-picker-providers-toggle"
+						@click="expanded = !expanded"
+					/>
+				</N8nTooltip>
+			</div>
 
-		<template #item-trailing="{ item, ui }">
-			<N8nBadge v-if="item.data?.balance" :class="ui.class">{{ item.data.balance }}</N8nBadge>
-			<!-- Room for the menu's tick on unticked credentials, so the menu keeps its width when the tick moves. -->
-			<N8nIcon
-				v-else-if="item.checked === false && !item.checkbox"
-				icon="check"
-				size="large"
-				:class="[ui.class, $style.tickSpace]"
-				aria-hidden="true"
-			/>
-		</template>
-	</N8nDropdownMenu>
+			<N8nListbox
+				:model-value="provider ?? ALL"
+				:label="i18n.baseText('agents.modelPicker.providers')"
+				selection-behavior="toggle"
+				@update:model-value="onSelect"
+			>
+				<!-- Every provider: a row like the others, and the one chosen until another is. -->
+				<N8nListboxItem
+					:value="ALL"
+					:aria-label="i18n.baseText('agents.modelPicker.allProviders')"
+					data-testid="agent-model-picker-provider-all"
+				>
+					<template #leading>
+						<!-- On the rail an icon has no name beside it, so its tooltip gives it. -->
+						<N8nTooltip
+							:content="i18n.baseText('agents.modelPicker.allProviders')"
+							placement="right"
+							:disabled="expanded"
+							:show-after="300"
+						>
+							<span :class="$style.icon">
+								<N8nIcon icon="layers" color="text-light" />
+							</span>
+						</N8nTooltip>
+					</template>
+					<template v-if="expanded">
+						<N8nText size="small">{{ i18n.baseText('agents.modelPicker.allProviders') }}</N8nText>
+						<N8nText size="xsmall" color="text-xlight">
+							{{
+								i18n.baseText('agents.modelPicker.allProviders.count', {
+									interpolate: { count: String(providerRows.length) },
+								})
+							}}
+						</N8nText>
+					</template>
+				</N8nListboxItem>
+
+				<N8nListboxItem
+					v-for="row in providerRows"
+					:key="row.provider"
+					:value="row.provider"
+					:class="$style.row"
+					:aria-label="row.label"
+					data-testid="agent-model-picker-provider"
+				>
+					<template #leading>
+						<N8nTooltip
+							:content="row.tooltip"
+							placement="right"
+							:disabled="expanded"
+							:show-after="300"
+						>
+							<span :class="$style.icon">
+								<ModelSelectorTriggerIcon :credential-type-name="row.credentialType" />
+							</span>
+						</N8nTooltip>
+					</template>
+
+					<template v-if="expanded">
+						<N8nText size="small">{{ row.label }}</N8nText>
+						<!-- A step quieter than the other second lines of the picker, so the names lead. -->
+						<N8nText v-if="row.connectionName" size="xsmall" color="text-xlight">
+							{{ row.connectionName }}
+						</N8nText>
+					</template>
+
+					<template v-if="expanded" #trailing>
+						<N8nDropdownMenu
+							:items="row.connections.items"
+							placement="right-start"
+							@select="row.connections.select"
+						>
+							<template #trigger>
+								<!--
+									A chevron, like the provider rows of the product's model selector: the
+									connections open beside the row. A click on it must not choose the row.
+									It shows only on the row in use, so the column stays quiet at rest.
+								-->
+								<N8nButton
+									icon="chevron-right"
+									icon-only
+									variant="ghost"
+									size="xsmall"
+									:class="$style.chevron"
+									:aria-label="row.connections.label"
+									data-testid="agent-model-picker-provider-credentials"
+									@click.stop
+									@keydown.enter.stop
+									@keydown.space.stop
+								/>
+							</template>
+							<template #item-trailing="{ item, ui }">
+								<!-- What is left of the Gateway credits, before the menu's tick, like in the product's model selector. -->
+								<N8nBadge v-if="item.data?.balance" :class="ui.class">
+									{{ item.data.balance }}
+								</N8nBadge>
+								<!-- Room for the menu's tick on unticked connections, so the menu keeps its width when the tick moves. -->
+								<N8nIcon
+									v-if="item.checked === false"
+									icon="check"
+									size="large"
+									:class="[ui.class, $style.tickSpace]"
+									aria-hidden="true"
+								/>
+							</template>
+						</N8nDropdownMenu>
+					</template>
+				</N8nListboxItem>
+			</N8nListbox>
+		</div>
+
+		<!--
+			Always in view under the providers. It is an action, not a provider to show: its
+			place and its plus set it apart.
+		-->
+		<div :class="$style.footer">
+			<!--
+				The create row of the Agent pickers: a plus, what it does, and why, in one row.
+				On the rail it is the plus alone, like the one of the app's sidebar, and its
+				tooltip says both in one line. It leads to the provider list. A provider's own
+				menu creates a credential for it.
+			-->
+			<N8nTooltip
+				:content="i18n.baseText('agents.modelPicker.addProvider.tooltip')"
+				placement="right"
+				:disabled="expanded"
+				:show-after="300"
+			>
+				<button
+					type="button"
+					:class="$style.connect"
+					:aria-label="
+						expanded ? undefined : i18n.baseText('agents.modelPicker.addProvider.tooltip')
+					"
+					data-testid="agent-model-picker-connect-provider"
+					@click="emit('createCredential')"
+				>
+					<span :class="$style.icon">
+						<N8nIcon icon="plus" color="text-light" />
+					</span>
+					<span v-if="expanded" :class="$style.text">
+						<N8nText size="small">{{ i18n.baseText('agents.modelPicker.addProvider') }}</N8nText>
+						<N8nText size="xsmall" color="text-light">
+							{{ i18n.baseText('agents.modelPicker.addProvider.description') }}
+						</N8nText>
+					</span>
+				</button>
+			</N8nTooltip>
+		</div>
+	</div>
 </template>
 
 <style module lang="scss">
-.leading {
+@use '@n8n/design-system/css/mixins/focus';
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
+
+/*
+ * The fade at the bottom edge of the providers, the picker's hint that a list goes on. It
+ * is one provider row long. The longer fade of the model list would cover a third of this
+ * column. The space under the last provider is as long as the fade, so a column that
+ * fits never has a row in it.
+ */
+$fade: var(--spacing--xl);
+
+/* The providers take the height of the column, less the row at its bottom. */
+.providers {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.scroll {
+	flex: 1;
+	min-height: 0;
+	padding-bottom: $fade;
+	overflow-y: auto;
+
+	@include scrollbar-mixins.scroll-bar;
+	@include scrollbar-mixins.scroll-mask(bottom, $fade);
+}
+
+/* Under the providers, which fade out above it, with a little space between. It needs no line of its own. */
+.footer {
+	flex: none;
+	padding-top: var(--spacing--2xs);
+}
+
+/*
+ * The chevron is out of sight, and takes no room, until its row is pointed at, reached
+ * with the keyboard, or has its menu open. The column is narrow, and at rest the names of
+ * the provider and of its connection have the whole row.
+ */
+.chevron {
+	display: none;
+}
+
+.row:hover .chevron,
+.row[data-highlighted] .chevron,
+.row:focus-within .chevron,
+.chevron[aria-expanded='true'] {
+	display: inline-flex;
+}
+
+/*
+ * The band of the column, with its title and its toggle. It has the height of the header
+ * of the model list and the same line under it, and the same space follows before the
+ * first row. The title has the inset of the rows. The toggle stands at the other end.
+ */
+.band {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	box-sizing: border-box;
+	height: var(--spacing--xl);
+	margin-bottom: var(--spacing--2xs);
+	padding: 0 var(--spacing--4xs) 0 var(--spacing--xs);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
+	background-color: light-dark(var(--background--surface), var(--background--subtle));
+}
+
+/* The provider icons have different widths. One slot keeps the names in line. */
+.icon {
+	display: inline-flex;
+	flex-shrink: 0;
+	justify-content: center;
+	width: var(--spacing--md);
+}
+
+/*
+ * An action after the providers. It is a button with the measure and the hover of the
+ * rows above, so its plus and its label are in line with their icons and names.
+ */
+.connect {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	width: 100%;
+	min-height: var(--spacing--xl);
+	padding: var(--spacing--4xs) var(--spacing--xs);
+	border: none;
+	border-radius: var(--radius);
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+
+	&:hover {
+		background-color: var(--background--hover);
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring;
+	}
 }
 
-.checkbox {
-	display: inline-flex;
+/*
+ * The rail: the column at rest, as wide as an icon with the inset of a row on each side.
+ * Nothing stands beside an icon, so a row keeps no space for it. The toggle and the plus
+ * stand over and under the icons, in line with them. An icon takes the whole of its row,
+ * so its tooltip answers the pointer anywhere on the row.
+ */
+.rail {
+	--n8n-listbox-item--gap: 0;
+
+	.band {
+		justify-content: center;
+		padding: 0;
+	}
+
+	.connect {
+		justify-content: center;
+	}
+
+	.icon {
+		box-sizing: content-box;
+		margin: calc(var(--spacing--3xs) * -1) calc(var(--spacing--xs) * -1);
+		padding: var(--spacing--3xs) var(--spacing--xs);
+	}
+}
+
+/* A name over a quieter second line, with the space the rows above have between theirs. */
+.text {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
 }
 
 .tickSpace {
 	visibility: hidden;
-}
-
-.passive {
-	pointer-events: none;
-}
-.label {
-	display: flex;
-	flex-direction: column;
 }
 </style>

@@ -36,8 +36,15 @@ function model(overrides: Partial<ModelPickerModel> & { id: string }): ModelPick
 	};
 }
 
+/** The search of the model list. Its placeholder names the provider when the list is narrowed to one. */
 function listSearch(dialog: HTMLElement) {
-	return within(dialog).getByPlaceholderText('Search all models…');
+	return within(dialog).getByPlaceholderText(/^Search .+ models…$/);
+}
+
+/** Widens the provider column with its toggle, so its rows show their names. At rest it is a rail of icons. */
+async function openProviders(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+	await user.click(within(dialog).getByTestId('agent-model-picker-providers-toggle'));
+	return within(dialog).getByRole('listbox', { name: 'Providers' });
 }
 
 /** The models the default scenario offers: the ones a connected provider serves. */
@@ -244,9 +251,12 @@ describe('AgentModelPicker', () => {
 				entry.providers.includes('mistral'),
 			);
 			expect(within(all).getAllByRole('option')).toHaveLength(Math.min(100, mistralModels.length));
-			expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent(
-				'Providers · 1',
-			);
+			// The provider column lists it as the one provider, under the row for every provider.
+			const providers = await openProviders(user, dialog);
+			const rows = within(providers).getAllByRole('option');
+			expect(rows).toHaveLength(2);
+			expect(rows[0]).toHaveTextContent('All providers');
+			expect(rows[1]).toHaveTextContent('Mistral');
 		});
 
 		it('should search providers by their name only, not by the models they serve', async () => {
@@ -458,43 +468,142 @@ describe('AgentModelPicker', () => {
 		expect(within(restored).getAllByRole('option')).toHaveLength(total);
 	});
 
-	it('should hide the models of a provider that the user turns off', async () => {
+	it('should filter by features and cost from one filter button', async () => {
 		const user = userEvent.setup();
 		renderComponent();
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		const providers = within(dialog).getByTestId('agent-model-picker-providers');
-		expect(providers).toHaveTextContent('Providers · 3');
+		const rows = () => within(dialog).queryAllByTestId('agent-model-picker-row');
+		const all = rows().length;
 
-		// A model that only the Gateway credits serve is in the list.
-		const gateway = FAKE_MODEL_CONNECTIONS.filter((connection) => connection.kind === 'gateway');
-		const credentials = FAKE_MODEL_CONNECTIONS.filter(
-			(connection) => connection.kind === 'credential',
+		// One funnel button opens a panel with both filters. With none in use it shows no number.
+		const button = within(dialog).getByRole('button', { name: 'Filters' });
+		expect(within(button).queryByTestId('agent-model-picker-filters-count')).toBeNull();
+		await user.click(button);
+
+		// A feature narrows the list, and the button counts it.
+		await user.click(await screen.findByRole('checkbox', { name: 'Embeddings' }));
+		expect(within(button).getByTestId('agent-model-picker-filters-count')).toHaveTextContent('1');
+		expect(rows().length).toBeLessThan(all);
+
+		// The second cost is Free. The test environment names a radio by its value, not its label.
+		const costs = within(screen.getByRole('radiogroup', { name: 'Cost' })).getAllByRole('radio');
+		expect(screen.getByText('Free')).toBeInTheDocument();
+		await user.click(costs[1]);
+		expect(costs[1]).toBeChecked();
+		expect(within(button).getByTestId('agent-model-picker-filters-count')).toHaveTextContent('2');
+
+		// One action clears both.
+		await user.click(screen.getByRole('button', { name: 'Reset all' }));
+		expect(within(button).queryByTestId('agent-model-picker-filters-count')).toBeNull();
+		expect(rows()).toHaveLength(all);
+	});
+
+	it('should show only the models of the provider chosen in the provider column', async () => {
+		const user = userEvent.setup();
+		renderComponent();
+
+		const trigger = screen.getByTestId('agent-model-picker-trigger');
+		await user.click(trigger);
+		const dialog = await screen.findByRole('dialog');
+		// At rest the provider column is a rail of icons: every provider is on it, named
+		// for screen readers and by its tooltip, not in words.
+		const rail = within(dialog).getByRole('listbox', { name: 'Providers' });
+		const toggle = within(dialog).getByTestId('agent-model-picker-providers-toggle');
+		expect(toggle).toHaveAccessibleName('Providers');
+		// Like the toggle of the app's sidebar, it has no pressed state, wide or narrow.
+		expect(toggle).not.toHaveAttribute('aria-expanded');
+		expect(within(rail).getAllByRole('option')).toHaveLength(8);
+		expect(rail).not.toHaveTextContent('MiniMax');
+
+		// A click on an icon narrows the list without widening the column. The search says to what.
+		await user.click(within(rail).getByRole('option', { name: 'Google' }));
+		expect(listSearch(dialog)).toHaveAttribute('placeholder', 'Search Google models…');
+		await user.click(within(rail).getByRole('option', { name: 'All providers' }));
+		expect(listSearch(dialog)).toHaveAttribute('placeholder', 'Search all models…');
+
+		// Widened, it shows a row for every provider, then one for each connected provider.
+		// The Gateway credits are not a row of their own: each provider they pay for is a
+		// row, and names them as its connection.
+		const providers = await openProviders(user, dialog);
+		expect(toggle).not.toHaveAttribute('aria-expanded');
+		const all = within(providers).getByRole('option', { name: /^All providers/ });
+		expect(all).toHaveAttribute('aria-selected', 'true');
+		expect(all).toHaveTextContent('7 connected');
+		expect(within(providers).getAllByRole('option')).toHaveLength(8);
+		expect(within(providers).queryByRole('option', { name: /^Gateway credits/ })).toBeNull();
+		const miniMax = within(providers).getByRole('option', { name: /^MiniMax/ });
+		expect(miniMax).toHaveTextContent('Gateway credits');
+		// A provider with a credential of its own starts on it.
+		const openRouter = within(providers).getByRole('option', { name: /^OpenRouter/ });
+		expect(openRouter).toHaveTextContent('OpenRouter account');
+
+		const models = () => within(dialog).queryAllByTestId('agent-model-picker-row');
+		const servedBy = (provider: string) =>
+			FAKE_MODEL_CATALOG.filter((entry) => entry.providers.some((other) => other === provider));
+		expect(models()).toHaveLength(Math.min(100, connectedModels().length));
+
+		// A click on a provider shows only its models.
+		await user.click(miniMax);
+		expect(miniMax).toHaveAttribute('aria-selected', 'true');
+		expect(listSearch(dialog)).toHaveAttribute('placeholder', 'Search MiniMax models…');
+		expect(models()).toHaveLength(Math.min(100, servedBy('minimax').length));
+
+		// A search looks in the chosen provider only.
+		const onlyOpenRouter = servedBy('openrouter').find(
+			(entry) => !entry.providers.includes('minimax'),
 		);
-		const serves = (connections: typeof FAKE_MODEL_CONNECTIONS, entry: ModelPickerModel) =>
-			connections.some((connection) =>
-				connection.providers.some((provider) => entry.providers.includes(provider)),
-			);
-		const gatewayOnly = FAKE_MODEL_CATALOG.find(
-			(entry) => serves(gateway, entry) && !serves(credentials, entry),
-		);
-		if (!gatewayOnly) throw new Error('The fake catalog has no model that only the gateway serves');
-		await user.type(listSearch(dialog), gatewayOnly.id);
-		expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(0);
-
-		await user.click(providers);
-		await user.click(await screen.findByRole('menuitemcheckbox', { name: /Gateway credits/ }));
-
-		expect(providers).toHaveTextContent('Providers · 2');
-		// With the Gateway credits off, the search finds nothing.
+		if (!onlyOpenRouter) throw new Error('The fake catalog has no model that MiniMax lacks');
+		await user.type(listSearch(dialog), onlyOpenRouter.id);
 		expect(within(dialog).getByTestId('agent-model-picker-no-match')).toBeInTheDocument();
+		await user.click(openRouter);
+		expect(models().length).toBeGreaterThan(0);
+		await user.clear(listSearch(dialog));
 
-		// A provider row opens its credentials. Its checkbox turns the provider off.
-		const anthropic = screen.getByRole('menuitem', { name: /Anthropic/ });
-		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
+		// A second click on the chosen provider goes back to every provider.
+		await user.click(openRouter);
+		expect(all).toHaveAttribute('aria-selected', 'true');
+		expect(models()).toHaveLength(Math.min(100, connectedModels().length));
 
-		expect(providers).toHaveTextContent('Providers · 1');
+		// A model picked while one provider is chosen runs on that provider. Anthropic
+		// serves Claude Sonnet 5.5 too, and is the connection the agent started on.
+		expect(screen.getByTestId('agent-model-picker-connection')).toHaveTextContent(
+			'Anthropic account',
+		);
+		await user.click(openRouter);
+		await user.click(within(dialog).getByRole('option', { name: /Claude Sonnet 5\.5/ }));
+		expect(trigger).toHaveTextContent('Claude Sonnet 5.5');
+		expect(screen.getByTestId('agent-model-picker-connection')).toHaveTextContent(
+			'OpenRouter account',
+		);
+	});
+
+	it('should choose the credential of a provider from its row', async () => {
+		const user = userEvent.setup();
+		renderComponent();
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const providers = await openProviders(user, dialog);
+
+		// The button of the row opens the credentials of the provider. The Gateway credits are one of them.
+		await user.click(within(providers).getByRole('button', { name: 'Anthropic credentials' }));
+		expect(await screen.findByRole('menuitem', { name: /Gateway credits/ })).toHaveTextContent(
+			'$1.48 left',
+		);
+		await user.click(screen.getByRole('menuitem', { name: 'Anthropic · Team' }));
+		await user.keyboard('{Escape}');
+		// Neither click chose the row, which now names the chosen credential.
+		const anthropic = await within(providers).findByRole('option', { name: /^Anthropic/ });
+		expect(anthropic).toHaveAttribute('aria-selected', 'false');
+		expect(anthropic).toHaveTextContent('Anthropic · Team');
+
+		// Claude Sonnet 5.5 is selected. The credential of its provider changes with the choice.
+		await user.click(within(dialog).getByRole('option', { name: /Balanced/ }));
+		expect(screen.getByTestId('agent-model-picker-connection')).toHaveTextContent(
+			'Anthropic · Team',
+		);
 	});
 
 	it('should offer every credential of a provider in the Credential field', async () => {
@@ -505,7 +614,7 @@ describe('AgentModelPicker', () => {
 		const credential = screen.getByTestId('agent-model-picker-connection');
 		expect(credential).toHaveTextContent('Anthropic account');
 
-		// The field opens the picker's Providers menu: a provider row opens its credentials.
+		// The field opens a menu of the connections that run the model: a provider row opens its credentials.
 		await user.click(credential);
 		const anthropic = await screen.findByRole('menuitem', { name: /Anthropic/ });
 		// The row names the credential in use.
@@ -513,6 +622,8 @@ describe('AgentModelPicker', () => {
 		anthropic.focus();
 		await user.keyboard('{ArrowRight}');
 		const team = await screen.findByRole('menuitem', { name: 'Anthropic · Team' });
+		// The Gateway credits pay for Anthropic too, so they are among its credentials.
+		expect(screen.getByRole('menuitem', { name: /Gateway credits/ })).toBeInTheDocument();
 		team.focus();
 		await user.keyboard('{Enter}');
 
@@ -534,9 +645,9 @@ describe('AgentModelPicker', () => {
 		await user.click(within(picker).getByRole('option', { name: /Balanced/ }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-		// The credential menu of the model is the picker's Providers menu. It ends with a way to add a provider.
+		// The credential menu of the model ends with a way to add a provider.
 		await user.click(screen.getByTestId('agent-model-picker-connection'));
-		await user.click(await screen.findByRole('menuitem', { name: 'Add provider' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Connect provider' }));
 
 		// Every provider is offered. The ones that serve the model come first.
 		const dialog = await screen.findByRole('dialog');
@@ -567,14 +678,30 @@ describe('AgentModelPicker', () => {
 		);
 	});
 
-	it('should ask for a provider when the Providers menu creates a credential', async () => {
+	it('should ask for a provider when the provider column connects one', async () => {
 		const user = userEvent.setup();
 		renderComponent();
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		await user.click(await screen.findByRole('menuitem', { name: 'Add provider' }));
+
+		// On the rail, the plus leads to the provider list. Back returns to the models.
+		await user.click(
+			within(dialog).getByRole('button', { name: 'Connect provider to access more models' }),
+		);
+		expect(within(dialog).getByRole('listbox', { name: 'Choose a provider' })).toBeVisible();
+		await user.click(within(dialog).getByRole('button', { name: /back/i }));
+		expect(within(dialog).getByRole('listbox', { name: 'All models' })).toBeVisible();
+
+		await openProviders(user, dialog);
+		const providers = within(dialog).getByTestId('agent-model-picker-providers');
+
+		// The column lists the connected providers, then one row that connects another.
+		// That row says what it does and why.
+		expect(within(providers).getAllByRole('option')).toHaveLength(8);
+		const connect = within(providers).getByRole('button', { name: /^Connect provider/ });
+		expect(connect).toHaveTextContent('To access more models');
+		await user.click(connect);
 
 		// The search takes focus and narrows the providers by name.
 		const search = within(dialog).getByPlaceholderText(/Search providers/);
@@ -593,5 +720,11 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByRole('listbox', { name: 'Choose a provider' })).toBeVisible();
 		await user.click(within(dialog).getByRole('button', { name: /back/i }));
 		expect(within(dialog).getByRole('listbox', { name: 'All models' })).toBeVisible();
+		expect(within(dialog).queryByRole('button', { name: /back/i })).toBeNull();
+
+		// The credentials of a connected provider end with a way to add another, for that provider.
+		await user.click(within(providers).getByRole('button', { name: 'OpenRouter credentials' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Create credential' }));
+		expect(within(dialog).getByText('Connect to OpenRouter')).toBeVisible();
 	});
 });

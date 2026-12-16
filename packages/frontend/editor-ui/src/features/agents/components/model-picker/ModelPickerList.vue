@@ -48,6 +48,8 @@ const props = defineProps<{
 	readonly?: boolean;
 	/** Header of the model column, when it is not just "Model". */
 	modelLabel?: string;
+	/** Narrower number columns that stand closer, with shorter bars, for a list with little room. */
+	compact?: boolean;
 }>();
 
 const emit = defineEmits<{ select: [modelId: string] }>();
@@ -149,8 +151,8 @@ const displayRows = computed(() =>
 		iconCredentialType: isAgentModelProvider(model.lab)
 			? getProviderCredentialTypes(model.lab)[0]
 			: null,
-		// Every feature, so each keeps its own place across the rows.
-		features: FEATURES.map((feature) => ({ ...feature, present: feature.has(model) })),
+		// Only the features the model has. One it lacks leaves no mark.
+		features: FEATURES.filter((feature) => feature.has(model)),
 		metrics: columns.value.map((column) => ({ ...column, value: metric(model, column.id) })),
 	})),
 );
@@ -163,7 +165,7 @@ function onSelect(modelId: string | undefined) {
 <template>
 	<div
 		ref="list"
-		:class="$style.list"
+		:class="[$style.list, { [$style.compact]: props.compact }]"
 		:style="{ '--model-picker--feature-count': FEATURES.length }"
 	>
 		<div :class="[$style.grid, $style.header]">
@@ -248,24 +250,22 @@ function onSelect(modelId: string | undefined) {
 						/>
 					</div>
 
-					<!-- Each feature has its own place, so the icons line up down the list. A dot holds the place of one the model lacks. -->
-					<div :class="[$style.features, $style.featureSlots]">
-						<template v-for="feature in row.features" :key="feature.id">
-							<N8nTooltip
-								v-if="feature.present"
-								:content="i18n.baseText(feature.labelKey)"
-								placement="top"
-								:enterable="false"
-							>
-								<N8nIcon
-									:icon="feature.icon"
-									size="small"
-									color="text-light"
-									:aria-label="i18n.baseText(feature.labelKey)"
-								/>
-							</N8nTooltip>
-							<span v-else :class="$style.noFeature" aria-hidden="true" />
-						</template>
+					<!-- The features the model has, one after the other from the left edge of the column. -->
+					<div :class="[$style.features, $style.featureIcons]">
+						<N8nTooltip
+							v-for="feature in row.features"
+							:key="feature.id"
+							:content="i18n.baseText(feature.labelKey)"
+							placement="top"
+							:enterable="false"
+						>
+							<N8nIcon
+								:icon="feature.icon"
+								size="small"
+								color="text-light"
+								:aria-label="i18n.baseText(feature.labelKey)"
+							/>
+						</N8nTooltip>
 					</div>
 
 					<div
@@ -314,7 +314,7 @@ function onSelect(modelId: string | undefined) {
 .list {
 	/* Short bars, so the columns can stand apart and the features have room. */
 	--model-picker--metric-width: calc(var(--spacing--lg) * 3);
-	/* One place for each feature, exactly an icon wide, with a small gap between them. */
+	/* Room for every feature: each an icon wide, with a small gap between them. */
 	--model-picker--feature-slot: var(--spacing--xs);
 	--model-picker--feature-gap: var(--spacing--4xs);
 	--model-picker--features-width: calc(
@@ -342,8 +342,13 @@ function onSelect(modelId: string | undefined) {
 	position: sticky;
 	top: 0;
 	z-index: 1;
+	box-sizing: border-box;
+	/* A set height, so the band over the provider column of the picker can match it. */
+	min-height: var(--spacing--xl);
 	padding: var(--spacing--2xs) var(--spacing--xs);
-	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
+	/* The picker draws this line itself, over the list, and sets the colour here to none. */
+	border-bottom: var(--border-width) var(--border-style)
+		var(--model-picker--header-line, var(--border-color--subtle));
 	background-color: light-dark(var(--background--surface), var(--background--subtle));
 }
 
@@ -456,23 +461,9 @@ function onSelect(modelId: string | undefined) {
 	flex-shrink: 0;
 }
 
-/* The features of a row, each in its own place. */
-.featureSlots {
-	display: grid;
-	grid-template-columns: repeat(
-		var(--model-picker--feature-count),
-		var(--model-picker--feature-slot)
-	);
-	justify-items: center;
+/* The features of a row, close together. The column is wide enough for all of them. */
+.featureIcons {
 	gap: var(--model-picker--feature-gap);
-}
-
-/* A feature the model lacks: a dot as quiet as the tracks of the bars. */
-.noFeature {
-	width: var(--spacing--5xs);
-	height: var(--spacing--5xs);
-	border-radius: var(--radius--full);
-	background-color: var(--text-color--disabled);
 }
 
 .metric {
@@ -513,10 +504,25 @@ function onSelect(modelId: string | undefined) {
 	font-variant-numeric: tabular-nums;
 }
 
-/* A narrow dialog keeps the numbers and the tick, and drops the bars and the features. */
+/* With little room the number columns are narrower and stand closer. Their bars are shorter with them. */
+@mixin tight {
+	--model-picker--metric-width: var(--spacing--2xl);
+
+	.grid {
+		gap: var(--spacing--sm);
+	}
+}
+
+/* The picker asks for it while its provider column stands beside the list. */
+.compact {
+	@include tight;
+}
+
+/* A narrow dialog drops the bars and the features as well. The numbers and the tick stay. */
 @media (max-width: 480px) {
 	.list {
-		--model-picker--metric-width: var(--spacing--2xl);
+		@include tight;
+
 		--model-picker--columns: minmax(0, 1fr) repeat(3, var(--model-picker--metric-width));
 	}
 
