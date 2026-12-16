@@ -7,6 +7,7 @@ import { reconcile } from '@n8n/scheduler';
 import { inc } from 'semver';
 
 import { N8N_VERSION } from '@/constants';
+import { AgentQualityCheckScheduledJobOwner } from '@/scheduling/agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
 import { createScheduledJobOwnerRegistry } from '@/scheduling/scheduled-job-owner-registry';
 import { SystemTaskScheduledJobOwner } from '@/scheduling/system-tasks/system-task-scheduled-job-owner';
@@ -65,6 +66,7 @@ describe('system task reconciliation', () => {
 			Container.get(WorkflowScheduledJobOwner),
 			Container.get(AgentScheduledJobOwner),
 			owner,
+			Container.get(AgentQualityCheckScheduledJobOwner),
 		);
 	});
 
