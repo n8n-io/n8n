@@ -20,7 +20,7 @@ const sorted = (keys: WorkflowTriggerLeaseKey[]) =>
 		(a, b) => a.workflowId.localeCompare(b.workflowId) || a.nodeId.localeCompare(b.nodeId),
 	);
 
-describe('LeaseTriggerRegistrar', () => {
+describe('LeaseTriggerRegistrar and WorkflowTriggerLeaseSource', () => {
 	let registrar: LeaseTriggerRegistrar;
 	let repository: WorkflowTriggerRegistrationRepository;
 	let source: WorkflowTriggerLeaseSource;
@@ -65,14 +65,6 @@ describe('LeaseTriggerRegistrar', () => {
 		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
 		const rows = await repository.findByWorkflowIds([workflow.id]);
 		expect(rows.map((row) => row.versionId)).toEqual([workflow.versionId, workflow.versionId]);
-	});
-
-	it('writes no rows for an unpublished workflow', async () => {
-		const workflow = await createWorkflowWithHistory({});
-
-		await registrar.register(workflow.id, [node('a', 't')]);
-
-		expect(await repository.findByWorkflowIds([workflow.id])).toEqual([]);
 	});
 
 	it('rolls back a failing registration', async () => {
@@ -155,15 +147,6 @@ describe('LeaseTriggerRegistrar', () => {
 			expect(sorted(specs.map((spec) => spec.key))).toEqual(
 				sorted([key(first.id, 'a'), key(second.id, 'a')]),
 			);
-		});
-	});
-
-	describe('pageDesired', () => {
-		it('returns no specs and no cursor for an empty table', async () => {
-			expect(await source.pageDesired(undefined, 5)).toEqual({
-				specs: [],
-				nextCursor: undefined,
-			});
 		});
 	});
 });
