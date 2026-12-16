@@ -1,0 +1,23 @@
+packages/cli/src/modules/source-control.ee/__tests__/source-control-import.service.ee.test.ts
+  s_0c03bfa35e3ddc::t_5412896722bbbf 183-184,3055,3083-3085,3106-3110,5568-5601
+packages/cli/src/modules/source-control.ee/source-control-import.service.ee.ts
+  s_0c03bfa35e3ddc::t_1a1172eadc0331 152-158,869-870,872-876,892-893,952-953,1019-1023,1084-1088,1247-1258,1260-1263,1265-1269,1287,1308,1325-1326,1372-1375,1437,1440,1727,1780-1786
+packages/cli/test/integration/environments/source-control-import.service.test.ts
+  s_0c03bfa35e3ddc::t_f19b6bef5711ba 1527-1553,2641-2692
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0385d736ae56088f6bea0e4093956bc3c1de005d",
+  "prompts": {},
+  "sessions": {
+    "s_0c03bfa35e3ddc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc036323-69c5-4458-ae1b-6eb0535ee06d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
