@@ -14,6 +14,8 @@ import { Wait } from 'n8n-nodes-base/dist/nodes/Wait/Wait.node';
 import type {
 	AINodeConnectionType,
 	CloseFunction,
+	EngineRequest,
+	EngineResponse,
 	ISupplyDataFunctions,
 	SupplyData,
 	IConnections,
@@ -272,7 +274,7 @@ class FailsWithFailingCleanup implements INodeType {
 	}
 }
 
-class ReturnsEngineRequest extends Node {
+export class ReturnsEngineRequest extends Node {
 	description = {
 		displayName: 'Returns Engine Request',
 		name: 'returnsEngineRequest',
@@ -285,11 +287,30 @@ class ReturnsEngineRequest extends Node {
 		properties: [],
 	} as unknown as INodeTypeDescription;
 
-	async execute(): Promise<INodeExecutionData[][]> {
-		return await Promise.resolve({
-			actions: [],
-			metadata: {},
-		} as unknown as INodeExecutionData[][]);
+	static result?: EngineRequest | INodeExecutionData[][];
+	static received: Array<{ argument?: EngineResponse; onContext?: EngineResponse }> = [];
+
+	async execute(
+		context: IExecuteFunctions,
+		response?: EngineResponse,
+	): Promise<INodeExecutionData[][] | EngineRequest> {
+		ReturnsEngineRequest.received.push({
+			argument: response,
+			onContext: (context as ExecuteContext).subNodeExecutionResults,
+		});
+		return await Promise.resolve(ReturnsEngineRequest.result ?? { actions: [], metadata: {} });
+	}
+}
+
+/** The AI Agent is a plain `INodeType`, so the shim calls its `execute` with `this` bound. */
+class ReturnsEngineRequestPlain implements INodeType {
+	description = {
+		...new ReturnsEngineRequest().description,
+		name: 'returnsEngineRequestPlain',
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions, response?: EngineResponse) {
+		return await new ReturnsEngineRequest().execute(this, response);
 	}
 }
 
@@ -657,6 +678,7 @@ const registry = new Map<string, INodeType>([
 	['test.succeedsWithFailingCleanup', new SucceedsWithFailingCleanup()],
 	['test.failsWithFailingCleanup', new FailsWithFailingCleanup()],
 	['test.returnsEngineRequest', new ReturnsEngineRequest() as unknown as INodeType],
+	['test.returnsEngineRequestPlain', new ReturnsEngineRequestPlain()],
 	['test.waitsUntil', new WaitsUntil()],
 	// The shim serves `executeWorkflow` for the Execute Sub-workflow node only, so the
 	// fixtures that call it stand in for that node by its type.

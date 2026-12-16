@@ -118,6 +118,10 @@ export type StreamChunk = ContentMetadata &
 		| { type: 'input'; message: AgentDbMessage }
 		| { type: 'start-step' }
 		| { type: 'finish-step' }
+		| { type: 'model-input-check-start' }
+		| { type: 'model-input-check-end' }
+		| { type: 'model-output-check-start' }
+		| { type: 'model-output-check-end' }
 		| { type: 'usage'; usage: TokenUsage; model: string }
 		| { type: 'text-start'; id: string }
 		| { type: 'text-delta'; id: string; delta: string }
@@ -421,6 +425,8 @@ export interface PromptCachingConfig {
 
 export interface ToolResultEntry {
 	tool: string;
+	/** Real tool name when executed through a dispatcher such as `call_tool`. */
+	dispatchedTool?: string;
 	input: unknown;
 	output: unknown;
 	transformed?: boolean;

@@ -240,6 +240,8 @@ exports[`Scope Information > ensure scopes are defined correctly 1`] = `
   "trustedSource:list",
   "serviceAccount:create",
   "serviceAccount:read",
+  "serviceAccount:update",
+  "serviceAccount:delete",
   "serviceAccount:list",
 ]
 `;

@@ -91,7 +91,10 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
+	ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
 	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	AssistantUsageProjectsQueryDto,
+	type AssistantUsageProjectsSortBy,
 	AssistantUsageQueryDto,
 	AssistantUsageUsersQueryDto,
 	type AssistantUsageUsersSortBy,
@@ -1053,3 +1056,5 @@ export {
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';
 export { CreateServiceAccountDto } from './service-accounts/create-service-account.dto';
+export { UpdateServiceAccountDto } from './service-accounts/update-service-account.dto';
+export { CreateServiceAccountCredentialDto } from './service-accounts/create-service-account-credential.dto';

@@ -39,9 +39,7 @@ const documentTitle = useDocumentTitle();
 const telemetry = useTelemetry();
 const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 // The page redirects when this is false, so it renders nothing in the meantime.
-const canOpen = computed(
-	() => entryRouteName.value === POLICIES_LANDING_VIEW && canManageProjectPolicies.value,
-);
+const canOpen = computed(() => canManageProjectPolicies.value);
 const { projects, instance, load } = useProjectPolicies();
 const typeAccess = useTypeProjectAccess();
 const { picked: pickedType, column: typeAccessColumn } = typeAccess;
@@ -185,6 +183,7 @@ async function confirmDelete() {
 			message: pending.bulk
 				? t('typeAvailabilityPolicies.projectsOverview.bulk.successMessage')
 				: undefined,
+			keepTitleCase: true,
 		});
 		// The table still shows the old list, so it must not look as if the policy is still there.
 		if (!reloaded) {
@@ -331,12 +330,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-
 .header {
 	display: flex;
 	align-items: flex-start;

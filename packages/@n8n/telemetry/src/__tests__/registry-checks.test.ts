@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { collectDuplicateNames, validateEntrySchemas } from '../registry-checks';
+import {
+	collectDuplicateNames,
+	collectSnakeCaseCollisions,
+	validateEntrySchemas,
+} from '../registry-checks';
 import { TELEMETRY_EVENT } from '../telemetry-events';
 
 const WORKFLOWS_FIXTURE = defineTelemetryEvents({
@@ -165,6 +169,10 @@ describe('TELEMETRY_EVENT', () => {
 		expect(collectDuplicateNames(TELEMETRY_EVENT)).toEqual([]);
 	});
 
+	it('has no BigQuery snake_case table name collisions', () => {
+		expect(collectSnakeCaseCollisions(TELEMETRY_EVENT)).toEqual([]);
+	});
+
 	it('has a documented, JSON-Schema-representable schema on every entry', () => {
 		expect(validateEntrySchemas(TELEMETRY_EVENT)).toEqual([]);
 	});
@@ -214,7 +222,7 @@ describe('TELEMETRY_EVENT', () => {
 			model: null,
 			tool_types: [],
 			has_published_version: false,
-			event_version: '2',
+			event_version: '3',
 		};
 		const changedSettings = [
 			'monthly_budget',
