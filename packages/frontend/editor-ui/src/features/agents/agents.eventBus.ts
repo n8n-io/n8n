@@ -32,6 +32,8 @@ export interface AgentUpdatedEvent {
 export interface AgentsEventBusEvents {
 	/** Fired when an agent's config, skills, name or metadata are written */
 	agentUpdated: AgentUpdatedEvent | undefined;
+	/** Opens the version history panel for a mounted agent builder */
+	openVersionHistory: { agentId: string };
 	/** The global credential modal cannot inject the mounted Agent builder. */
 	credentialHelpRequested: AgentCredentialHelpRequest;
 	/** The workflow tool modal cannot inject the mounted Agent builder. */
