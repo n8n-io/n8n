@@ -1,0 +1,39 @@
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPushModal.test.ts
+  s_f8ad5b1f4f02c4::t_d00ec7c7cc9a02 4,131,134,1969,1985-1986
+  s_f8ad5b1f4f02c4::t_6f9fd1c91da44c 1970-1982,1984,1987-1989
+  s_f8ad5b1f4f02c4::t_2e4d5fe5313bbd 1983
+  s_f8ad5b1f4f02c4::t_3e293107eef6c4 1990-1991
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/sourceControl.constants.ts
+  s_f8ad5b1f4f02c4::t_7a365e2808b124 1-2,7-8
+  s_f8ad5b1f4f02c4::t_84c2770ad68b1a 9
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPushModal.vue
+  s_f8ad5b1f4f02c4::t_3e80d8eead42ce 7-10
+  s_9bd7beae1da17e::t_87180b2da96d65 944
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.vue
+  s_9bd7beae1da17e::t_87180b2da96d65 525
+  s_f8ad5b1f4f02c4::t_862aa48cfa7a8c 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08925f5de54e6678bf50ca20d969aaf0f8bcbb7c",
+  "prompts": {},
+  "sessions": {
+    "s_9bd7beae1da17e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8575c5f0-f766-4ebb-9af9-fab003354005",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
+    "s_f8ad5b1f4f02c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b09077f1-4af1-4c44-8fd5-9ed8e4c43e29",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

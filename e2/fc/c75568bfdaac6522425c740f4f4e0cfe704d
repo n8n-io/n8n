@@ -1,0 +1,18 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 64-65,71-74
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 1-10,16-17,36-45
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 81-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e2fcc75568bfdaac6522425c740f4f4e0cfe704d",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
