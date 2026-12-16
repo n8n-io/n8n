@@ -436,7 +436,8 @@ function chooseFirstProvider() {
 
 function chooseCredentialProvider(provider: string | undefined) {
 	if (credentialFlow.value && provider && isAgentModelProvider(provider)) {
-		credentialFlow.value.provider = provider;
+		// A new object, so a credential wait that ends later sees that the flow changed.
+		credentialFlow.value = { ...credentialFlow.value, provider };
 	}
 }
 
@@ -452,7 +453,7 @@ function goBack() {
 	if (step.value !== 'credential' || !flow) return;
 	// A provider that the user chose in this step goes back to the choice.
 	if (flow.provider && flow.returnStep) {
-		flow.provider = undefined;
+		credentialFlow.value = { ...flow, provider: undefined };
 		void focusProviderSearch();
 		return;
 	}

@@ -712,6 +712,41 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByTestId('credential-form')).toHaveTextContent('anthropic');
 	});
 
+	it('should keep a provider that the user chose while a new credential loads', async () => {
+		const user = userEvent.setup();
+		let finishCreated = () => {};
+		const onCredentialCreated = vi.fn(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishCreated = resolve;
+				}),
+		);
+		renderComponent({
+			props: { models, selected: null, providers, canCreateCredential: true, onCredentialCreated },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByRole('button', { name: 'connect another provider' }));
+		await user.click(
+			within(dialog).getByTestId('agent-model-picker-credential-provider-anthropic'),
+		);
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
+		expect(onCredentialCreated).toHaveBeenCalledOnce();
+
+		await user.click(within(dialog).getByTestId('agent-modal-back'));
+		const other = within(dialog)
+			.getAllByTestId(/^agent-model-picker-credential-provider-/)
+			.find((button) => !button.dataset.testId?.endsWith('-anthropic'));
+		await user.click(other!);
+		const form = within(dialog).getByTestId('credential-form');
+		expect(form).not.toHaveTextContent('anthropic');
+
+		finishCreated();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(within(dialog).getByTestId('credential-form')).toHaveTextContent(form.textContent ?? '');
+	});
+
 	it('should open on the model list while the providers still load', async () => {
 		const user = userEvent.setup();
 		renderComponent({
