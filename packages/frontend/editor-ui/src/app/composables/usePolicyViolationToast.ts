@@ -1,5 +1,5 @@
 import { h } from 'vue';
-import type { PolicyViolation } from '@n8n/api-types';
+import { DEPRECATED_NODE_VERSION_CHECK_ID, type PolicyViolation } from '@n8n/api-types';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -17,6 +17,8 @@ import type { INodeUi } from '@/Interface';
 import { hasNodeCredentialFilled } from '@/app/utils/nodes/nodeTransforms';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
 import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
@@ -44,16 +46,21 @@ export function usePolicyViolationToast() {
 	const toast = useToast();
 	const telemetry = useTelemetry();
 	const { labelOf } = usePolicyViolationLabels();
+	const nodeTypesStore = useNodeTypesStore();
+	const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 	function nodeIdsFor(
-		{ subject, subjectType }: PolicyViolationListItem,
+		{ subject, subjectType, checkId }: PolicyViolationListItem,
 		documentId: WorkflowDocumentId,
 	): string[] {
 		const matcher = subjectType ? NODE_MATCHER[subjectType] : undefined;
 		if (subject === undefined || !matcher) return [];
 
+		// Nodes of the same type on a supported version are fine, so the jump skips them.
+		const onlyDeprecated = checkId === DEPRECATED_NODE_VERSION_CHECK_ID;
 		return useWorkflowDocumentStore(documentId)
 			.allNodes.filter(matcher(subject))
+			.filter((node) => !onlyDeprecated || nodeTypesStore.isNodeDeprecated(node))
 			.map((node) => node.id);
 	}
 
@@ -72,6 +79,7 @@ export function usePolicyViolationToast() {
 				message: h(PolicyViolationList, {
 					violations,
 					labelOf,
+					versionMoveHint: isVersionPickerEnabled.value,
 					isJumpable: (violation: PolicyViolationListItem) =>
 						isWorkflowDocumentOpenOnCanvas(documentId) &&
 						nodeIdsFor(violation, documentId).length > 0,

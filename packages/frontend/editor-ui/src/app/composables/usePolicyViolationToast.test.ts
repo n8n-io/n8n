@@ -35,6 +35,12 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: trackSpy }),
 }));
 
+const versionPickerFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async () => {
+	const { computed } = await import('vue');
+	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
+});
+
 const SLACK_NODE_TYPE = 'n8n-nodes-base.slack';
 
 const slackViolation: PolicyViolation = {
@@ -285,6 +291,77 @@ describe('usePolicyViolationToast', () => {
 		);
 		expect(queryByTestId('policy-violation')).toBeInTheDocument();
 		expect(queryByTestId('policy-violation-jump')).not.toBeInTheDocument();
+	});
+
+	describe('a deprecated version that can move', () => {
+		const deprecatedVersionViolation: PolicyViolation = {
+			kind: 'node-type-deprecated',
+			checkId: 'deprecated-node-version',
+			message: 'Version 1 of the Slack node is deprecated. Move "Slack" to a supported version.',
+			subject: SLACK_NODE_TYPE,
+			subjectType: 'nodeType',
+		};
+
+		function showOnSlackNodesOnTwoVersions() {
+			const workflow = createTestWorkflow({
+				id: 'w1',
+				nodes: [
+					createTestNode({ id: 'slack-v1', name: 'Slack', type: SLACK_NODE_TYPE, typeVersion: 1 }),
+					createTestNode({ id: 'slack-v2', name: 'Slack1', type: SLACK_NODE_TYPE, typeVersion: 2 }),
+				],
+			});
+			useWorkflowsStore().setWorkflowId(workflow.id);
+			useWorkflowDocumentStore(createWorkflowDocumentId(workflow.id)).hydrate(workflow);
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({
+					name: SLACK_NODE_TYPE,
+					displayName: 'Slack',
+					version: 1,
+					deprecated: true,
+				}),
+				mockNodeTypeDescription({ name: SLACK_NODE_TYPE, displayName: 'Slack', version: 2 }),
+			]);
+
+			usePolicyViolationToast().showPolicyViolationToast(
+				[deprecatedVersionViolation],
+				'Problem saving',
+				'save',
+				createWorkflowDocumentId('w1'),
+			);
+			return render(defineComponent({ render: () => showMessageSpy.mock.calls[0][0].message }));
+		}
+
+		afterEach(() => {
+			versionPickerFlag.enabled = false;
+		});
+
+		it('points to the Settings tab and jumps only to the nodes on the deprecated version', async () => {
+			versionPickerFlag.enabled = true;
+			const emitSpy = vi.spyOn(canvasEventBus, 'emit');
+
+			const { getByTestId } = showOnSlackNodesOnTwoVersions();
+
+			expect(getByTestId('policy-violation-scope')).toHaveTextContent(
+				"Deprecated version. Move these nodes to a supported version in the node's Settings tab.",
+			);
+
+			await userEvent.click(getByTestId('policy-violation-jump'));
+
+			expect(emitSpy).toHaveBeenCalledWith('nodes:select', {
+				ids: ['slack-v1'],
+				panIntoView: true,
+			});
+
+			emitSpy.mockRestore();
+		});
+
+		it('keeps the deprecated heading when the version picker is off', () => {
+			const { getByTestId } = showOnSlackNodesOnTwoVersions();
+
+			expect(getByTestId('policy-violation-scope')).toHaveTextContent(
+				'Deprecated. Replace or remove these nodes.',
+			);
+		});
 	});
 
 	it('reports the backend messages to error telemetry instead of the rendered list', () => {

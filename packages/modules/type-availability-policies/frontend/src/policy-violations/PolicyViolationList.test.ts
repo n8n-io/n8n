@@ -120,6 +120,58 @@ describe('PolicyViolationList', () => {
 		expect(groupTexts(getAllByTestId('policy-violation-group'))).toEqual([['Function node']]);
 	});
 
+	describe('with the version move hint', () => {
+		const deprecatedType: PolicyViolation = {
+			kind: 'node-type-deprecated',
+			checkId: 'deprecated-nodes',
+			message: 'Cannot use a "n8n-nodes-base.function" node ("Function")',
+			subject: 'n8n-nodes-base.function',
+			subjectType: 'nodeType',
+		};
+		const deprecatedVersion: PolicyViolation = {
+			kind: 'node-type-deprecated',
+			checkId: 'deprecated-node-version',
+			message: 'Version 1 of the Slack node is deprecated. Move "Slack" to a supported version.',
+			subject: SLACK_NODE_TYPE,
+			subjectType: 'nodeType',
+		};
+		const versionHeading =
+			"Deprecated version. Move these nodes to a supported version in the node's Settings tab.";
+		const typeHeading = 'Deprecated. Replace or remove these nodes.';
+
+		function headingsAndTexts(violations: PolicyViolation[], versionMoveHint: boolean) {
+			const { getAllByTestId } = renderComponent({
+				props: { violations, versionMoveHint, labelOf: () => 'Slack' },
+			});
+			return {
+				headings: getAllByTestId('policy-violation-scope').map((heading) => heading.textContent),
+				texts: groupTexts(getAllByTestId('policy-violation-group')),
+			};
+		}
+
+		it('lists a deprecated version under the move heading when the hint is on', () => {
+			expect(headingsAndTexts([deprecatedVersion], true)).toEqual({
+				headings: [versionHeading],
+				texts: [['Slack node']],
+			});
+		});
+
+		it('keeps the deprecated heading for a deprecated version when the hint is off', () => {
+			expect(headingsAndTexts([deprecatedVersion], false).headings).toEqual([typeHeading]);
+		});
+
+		it('keeps the deprecated heading for a deprecated node type when the hint is on', () => {
+			expect(headingsAndTexts([deprecatedType], true).headings).toEqual([typeHeading]);
+		});
+
+		it('splits a mixed list into a version group and a node type group', () => {
+			expect(headingsAndTexts([deprecatedVersion, deprecatedType], true)).toEqual({
+				headings: [versionHeading, typeHeading],
+				texts: [['Slack node'], ['Slack node']],
+			});
+		});
+	});
+
 	it('lists a repeated violation once', () => {
 		const { getAllByTestId } = renderComponent({
 			props: { violations: [slackOnInstance, { ...slackOnInstance }] },

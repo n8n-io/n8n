@@ -3957,6 +3957,7 @@
 	"typeAvailabilityPolicies.violations.nodeType": "{name} node",
 	"typeAvailabilityPolicies.violations.credentialType": "{name} credential",
 	"typeAvailabilityPolicies.violations.deprecatedHeading": "Deprecated. Replace or remove these nodes.",
+	"typeAvailabilityPolicies.violations.deprecatedVersionHeading": "Deprecated version. Move these nodes to a supported version in the node's Settings tab.",
 	"typeAvailabilityPolicies.violations.jump": "Show in workflow",
 	"typeAvailabilityPolicies.violations.publishTitle": "Problem publishing workflow",
 	"typeAvailabilityPolicies.violations.executeTitle": "Problem executing workflow",
