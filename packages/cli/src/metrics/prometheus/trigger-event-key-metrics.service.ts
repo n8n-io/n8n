@@ -30,5 +30,14 @@ export class PrometheusTriggerEventKeyMetricsService implements PrometheusMetric
 		this.eventService.on('trigger-event-key-duplicate', ({ outcome }) => {
 			duplicates.inc({ outcome }, 1);
 		});
+
+		const expiredClaims = new promClient.Counter({
+			name: `${this.config.prefix}trigger_event_key_claims_expired_total`,
+			help: 'Total number of trigger event key claims that expired before their execution was saved; such a run starts without its key.',
+		});
+
+		this.eventService.on('trigger-event-key-claim-expired', () => {
+			expiredClaims.inc(1);
+		});
 	}
 }

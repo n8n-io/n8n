@@ -4,4 +4,5 @@ export type TriggerEventKeyMetricsEventMap = {
 	'trigger-event-key-duplicate': {
 		outcome: TriggerEventDuplicateOutcome;
 	};
+	'trigger-event-key-claim-expired': Record<string, never>;
 };

@@ -44,11 +44,11 @@ describe('PrometheusTriggerEventKeyMetricsService', () => {
 		vi.clearAllMocks();
 	});
 
-	function getDuplicateHandler() {
+	function getHandler(eventName: string) {
 		const calls = eventService.on.mock.calls as unknown as Array<
 			[string, (payload: unknown) => void]
 		>;
-		return calls.find((c) => c[0] === 'trigger-event-key-duplicate')![1];
+		return calls.find((c) => c[0] === eventName)![1];
 	}
 
 	it.each([
@@ -81,8 +81,19 @@ describe('PrometheusTriggerEventKeyMetricsService', () => {
 	it.each(['succeeded', 'in-progress'] as const)('counts a %s duplicate', (outcome) => {
 		service.init();
 
-		getDuplicateHandler()({ outcome });
+		getHandler('trigger-event-key-duplicate')({ outcome });
 
 		expect(counterInc).toHaveBeenCalledWith({ outcome }, 1);
+	});
+
+	it('counts a claim that expired before its execution was saved', () => {
+		service.init();
+
+		getHandler('trigger-event-key-claim-expired')({});
+
+		expect(counterCtor).toHaveBeenCalledWith(
+			expect.objectContaining({ name: 'n8n_trigger_event_key_claims_expired_total' }),
+		);
+		expect(counterInc).toHaveBeenCalledWith(1);
 	});
 });

@@ -1255,6 +1255,7 @@ export class ExecutionPersistence {
 			executionId,
 			workflowId,
 		});
+		this.eventService.emit('trigger-event-key-claim-expired', {});
 	}
 
 	private async trackRead<T>(mode: ExecutionDataStorageLocation, op: () => Promise<T>): Promise<T> {

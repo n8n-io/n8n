@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
+import { EventService } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionData,
@@ -140,6 +141,7 @@ describe('trigger event key write path', () => {
 		});
 
 		it('creates the run without the key when another claim took the key', async () => {
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
 			const claimed = await claimKey('key-1');
 			assert(claimed.kind === 'claimed');
 			await dataSource()
@@ -154,6 +156,8 @@ describe('trigger event key write path', () => {
 			const row = await keyRow('key-1');
 			expect(row?.claimId).toBe('theirs');
 			expect(row?.executionId).toBeNull();
+			expect(emit).toHaveBeenCalledWith('trigger-event-key-claim-expired', {});
+			emit.mockRestore();
 		});
 	});
 
