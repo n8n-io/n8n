@@ -72,7 +72,8 @@ Use these terms in code, comments and reviews. Keep definitions short. Add new t
 | Term | Definition |
 | --- | --- |
 | **Wait** | A pause while a step has no outcome. Its status is `waiting`. |
-| **Wait declaration** | A condition that ends a wait (`WaitDeclaration`). Executors can specify a deadline, a request or whichever comes first (`ExecutorWaitDeclaration`). Only the engine declares waits for sub-executions or rounds. |
+| **Wait declaration** | A condition that ends a wait (`WaitDeclaration`). Executors can specify a deadline, a request or whichever comes first (`ExecutorWaitDeclaration`). Only the engine declares waits for sub-executions, rounds or retries. |
+| **Retry wait** | The wait of a failed step before its next run (`RetryWaitDeclaration`). Only the engine declares it. Its deadline runs the node again. |
 | **Resume** | Move a waiting step back to `queued`. |
 | **Resume cause** | A `ResumeCause` records a deadline, a request or the end of a sub-execution. Round completion has no separate `ResumeCause` variant. |
 | **Resume request** | An external request with a resume token, such as a webhook call, form submission or approval. |
