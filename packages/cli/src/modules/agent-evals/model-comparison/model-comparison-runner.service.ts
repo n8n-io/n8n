@@ -58,6 +58,8 @@ interface Job {
 	spendCapUsd: number | null;
 	/** Set when the runs of the comparison cost the cap. No run starts after that. */
 	capUsedUp: boolean;
+	/** Set when the job ended with the comparison `completed`. Only such a check replaces older ones. */
+	completed: boolean;
 }
 
 /** How a comparison starts. A scheduled check has a cap, so unattended runs cannot spend without end. */
@@ -208,6 +210,7 @@ export class ModelComparisonRunner {
 			trigger: options.trigger ?? 'manual',
 			spendCapUsd: options.spendCapUsd ?? null,
 			capUsedUp: false,
+			completed: false,
 		}).finally(() => this.jobs.delete(comparison.id));
 		this.jobs.set(comparison.id, { controller, done });
 		return { id: comparison.id };
@@ -280,6 +283,7 @@ export class ModelComparisonRunner {
 			trigger: 'manual',
 			spendCapUsd: null,
 			capUsedUp: false,
+			completed: false,
 		}).finally(() => this.jobs.delete(comparisonId));
 		this.jobs.set(comparisonId, { controller, done });
 		return { id: comparisonId };
@@ -429,7 +433,8 @@ export class ModelComparisonRunner {
 		} finally {
 			clearInterval(heartbeat);
 		}
-		if (job.trigger === 'schedule') await this.pruneScheduled(job);
+		// A failed or cancelled check keeps the last good one.
+		if (job.trigger === 'schedule' && job.completed) await this.pruneScheduled(job);
 	}
 
 	/** The job of a replay: new runs of the tried models, which replay the reads of the baseline. */
@@ -487,6 +492,7 @@ export class ModelComparisonRunner {
 				error: SPEND_CAP_USED_UP,
 				finishedAt: new Date(),
 			});
+			job.completed = true;
 		} else if (job.budgetUsedUp) {
 			await this.cancelUnfinished(comparisonId, BUDGET_USED_UP);
 			await this.comparisons.update(comparisonId, {
@@ -496,6 +502,7 @@ export class ModelComparisonRunner {
 			});
 		} else {
 			await this.comparisons.update(comparisonId, { status: 'completed', finishedAt: new Date() });
+			job.completed = true;
 		}
 	}
 
@@ -676,7 +683,8 @@ export class ModelComparisonRunner {
 
 	/**
 	 * `true` when the finished runs of a scheduled check cost its cap. A run with no price counts at the
-	 * cost of the original session of its case, so a model with no price cannot spend without end.
+	 * cost of the original session of its case, so a model with no price cannot spend without end. A run
+	 * that never started a session (cancelled before it ran) spent nothing.
 	 */
 	private async capIsUsedUp(job: Job): Promise<boolean> {
 		if (job.capUsedUp) return true;
@@ -690,7 +698,8 @@ export class ModelComparisonRunner {
 			.reduce(
 				(sum, row) =>
 					sum +
-					(row.costUsd ?? (row.goldCaseId ? (caseCost.get(row.goldCaseId) ?? 0) : 0)) +
+					(row.costUsd ??
+						(row.sessionId && row.goldCaseId ? (caseCost.get(row.goldCaseId) ?? 0) : 0)) +
 					(row.judgeCostUsd ?? 0),
 				0,
 			);

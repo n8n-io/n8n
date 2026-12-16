@@ -1327,5 +1327,54 @@ describe('ModelComparisonRunner', () => {
 			expect(comparisons.remove).not.toHaveBeenCalled();
 			expect(comparisonStatuses().at(-1)).toBe('completed');
 		});
+
+		it('does not charge the cap for runs that were cancelled before they started', async () => {
+			executionRepository.findUsageByThreadId.mockResolvedValue([
+				{ id: 'e1', cost: null, promptTokens: 1, completionTokens: 1, totalTokens: 2, duration: 1 },
+			] as never);
+			const [first] = plan().cases;
+			const second = { ...first, goldCaseId: 'case-2', threadId: 'thread-2' };
+			planner.plan.mockResolvedValue(
+				plan({
+					cases: [
+						{ ...first, originalCostUsd: 1 },
+						{ ...second, originalCostUsd: 1 },
+					],
+				}),
+			);
+			// The recording run of the first case fails, so its 3 other runs are cancelled unstarted.
+			outcome = (index) =>
+				index === 0 ? { stopReason: 'agent_error', error: 'The agent failed.', session: null } : {};
+
+			await startScheduled(3.5);
+			await finished();
+
+			// Only the failed recording run spent money, so the second case still runs.
+			expect(calls).toBeGreaterThan(1);
+		});
+
+		it.each([
+			[
+				'fails',
+				() => {
+					planner.resolveGoals.mockResolvedValue({ cases: [], skipped: [] });
+				},
+			],
+			[
+				'runs out of budget',
+				() => {
+					budget.isUsedUp.mockResolvedValue(true);
+				},
+			],
+		])('keeps the earlier checks when a check %s', async (_name, arrange) => {
+			arrange();
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+
+			await startScheduled(10);
+			await finished();
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(comparisons.remove).not.toHaveBeenCalled();
+		});
 	});
 });
