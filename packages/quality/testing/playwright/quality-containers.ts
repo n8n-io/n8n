@@ -1,20 +1,19 @@
-import { containerFixtures, type ContainerWorkerFixtures } from './fixtures/containers';
 import {
-	observabilityFixtures,
-	type ObservabilityTestFixtures,
-	type ObservabilityWorkerFixtures,
-} from './fixtures/observability';
+	environmentFixtures,
+	type EnvironmentTestFixtures,
+	type EnvironmentWorkerFixtures,
+} from './fixtures/environment';
+import { observabilityFixtures, type ObservabilityTestFixtures } from './fixtures/observability';
 import { test as base } from './quality-test';
 
 export { expect } from './quality-test';
-export type { ContainerWorkerFixtures } from './fixtures/containers';
+export type { EnvironmentWorkerFixtures as ContainerWorkerFixtures } from './fixtures/environment';
 export type { N8NConfig, N8NStack } from 'n8n-containers/stack';
 
 export const test = base.extend<
-	ObservabilityTestFixtures,
-	ContainerWorkerFixtures & ObservabilityWorkerFixtures
+	EnvironmentTestFixtures & ObservabilityTestFixtures,
+	EnvironmentWorkerFixtures
 >({
-	...containerFixtures,
-	sut: [async ({ n8nContainer }, use) => await use({ stack: n8nContainer }), { scope: 'worker' }],
+	...environmentFixtures,
 	...observabilityFixtures,
 });
