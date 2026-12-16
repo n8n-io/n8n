@@ -19,6 +19,7 @@ import {
 	N8nScrollArea,
 	N8nText,
 	N8nTooltip,
+	N8nVisuallyHidden,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
@@ -30,9 +31,11 @@ import {
 	nextTick,
 	reactive,
 	ref,
+	useId,
 	useTemplateRef,
 	watch,
 } from 'vue';
+import { createReusableTemplate } from '@vueuse/core';
 import { I18nT } from 'vue-i18n';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
@@ -285,6 +288,25 @@ const triggerLoading = computed(
 	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
 );
 
+const [DefineCredentialTrigger, ReuseCredentialTrigger] = createReusableTemplate();
+const credentialReasonId = useId();
+
+/** No model is selected yet, so the credential field explains why it waits. */
+const credentialNeedsModel = computed(
+	() => !props.disabled && !triggerLoading.value && !props.selected,
+);
+
+const credentialText = computed(() =>
+	props.selected && credentialLabel.value && !triggerLoading.value
+		? credentialLabel.value
+		: i18n.baseText('agents.modelPicker.credential.placeholder'),
+);
+
+/** The name starts with the text that the trigger shows, for voice control. */
+const credentialAriaLabel = computed(() =>
+	[credentialText.value, modelWarning.value].filter(Boolean).join('. '),
+);
+
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
 	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
 		id: feature,
@@ -524,78 +546,86 @@ defineExpose({ open: openPicker });
 					{{ i18n.baseText('agents.modelPicker.credential.description') }}
 				</N8nText>
 			</div>
-			<N8nTooltip
-				:content="i18n.baseText('agents.modelPicker.credential.unavailable')"
-				:disabled="props.disabled || triggerLoading || Boolean(props.selected)"
-				placement="top"
-			>
-				<N8nDropdownMenu
-					:items="credentialItems"
-					:disabled="credentialDisabled"
-					placement="bottom-start"
-					:extra-popper-class="$style.credentialMenu"
-					@select="selectCredential"
+			<!-- The row's text, in the menu's trigger and in the trigger that waits for a model. -->
+			<DefineCredentialTrigger>
+				<N8nIcon
+					v-if="modelWarning"
+					icon="triangle-alert"
+					size="small"
+					:class="$style.warningIcon"
+				/>
+				<N8nText size="small" bold :class="$style.selectedName">{{ credentialText }}</N8nText>
+				<N8nIcon icon="chevron-down" size="small" :class="$style.arrow" />
+			</DefineCredentialTrigger>
+			<!--
+				Without a model the trigger stays focusable, so the keyboard reaches its reason.
+				A raw button: the trigger is a field row, a shape that no N8nButton variant has.
+			-->
+			<template v-if="credentialNeedsModel">
+				<N8nTooltip
+					:content="i18n.baseText('agents.modelPicker.credential.unavailable')"
+					placement="top"
+					as-child
 				>
-					<template #trigger>
-						<button
-							type="button"
-							:class="[
-								$style.trigger,
-								$style.credentialTrigger,
-								props.credentialMissing && $style.credentialMissing,
-							]"
-							:disabled="credentialDisabled"
-							:data-disabled="credentialDisabled ? '' : undefined"
-							:aria-label="
-								[
-									credentialLabel
-										? i18n.baseText('agents.modelPicker.connection', {
-												interpolate: { name: credentialLabel },
-											})
-										: i18n.baseText('agents.modelPicker.credential.label'),
-									modelWarning,
-								]
-									.filter(Boolean)
-									.join('. ')
-							"
-							data-testid="agent-model-picker-credential"
-						>
-							<N8nIcon
-								v-if="modelWarning"
-								icon="triangle-alert"
-								size="small"
-								:class="$style.warningIcon"
-							/>
-							<N8nText size="small" bold :class="$style.selectedName">
-								{{
-									props.selected && credentialLabel && !triggerLoading
-										? credentialLabel
-										: i18n.baseText('agents.modelPicker.credential.placeholder')
-								}}
-							</N8nText>
-							<N8nIcon icon="chevron-down" size="small" :class="$style.arrow" />
-						</button>
-					</template>
-					<template #item-trailing="{ item, ui }">
-						<N8nBadge
-							v-if="item.data?.balance"
-							:class="ui.class"
-							size="xxsmall"
-							:variant="item.data.balance.type === 'default' ? 'success' : item.data.balance.type"
-						>
-							{{ item.data.balance.text }}
-						</N8nBadge>
-						<!-- Room for the menu's tick on unticked rows, so the menu keeps its width when the tick moves. -->
-						<N8nIcon
-							v-if="item.checked === false"
-							icon="check"
-							size="large"
-							:class="[ui.class, $style.tickSpace]"
-							aria-hidden="true"
-						/>
-					</template>
-				</N8nDropdownMenu>
-			</N8nTooltip>
+					<button
+						type="button"
+						:class="[$style.trigger, $style.credentialTrigger]"
+						aria-disabled="true"
+						data-disabled=""
+						:aria-label="credentialAriaLabel"
+						:aria-describedby="credentialReasonId"
+						data-testid="agent-model-picker-credential"
+					>
+						<ReuseCredentialTrigger />
+					</button>
+				</N8nTooltip>
+				<N8nVisuallyHidden :id="credentialReasonId">
+					{{ i18n.baseText('agents.modelPicker.credential.unavailable') }}
+				</N8nVisuallyHidden>
+			</template>
+			<N8nDropdownMenu
+				v-else
+				:items="credentialItems"
+				:disabled="credentialDisabled"
+				placement="bottom-start"
+				:extra-popper-class="$style.credentialMenu"
+				@select="selectCredential"
+			>
+				<template #trigger>
+					<button
+						type="button"
+						:class="[
+							$style.trigger,
+							$style.credentialTrigger,
+							props.credentialMissing && $style.credentialMissing,
+						]"
+						:disabled="credentialDisabled"
+						:data-disabled="credentialDisabled ? '' : undefined"
+						:aria-label="credentialAriaLabel"
+						data-testid="agent-model-picker-credential"
+					>
+						<ReuseCredentialTrigger />
+					</button>
+				</template>
+				<template #item-trailing="{ item, ui }">
+					<N8nBadge
+						v-if="item.data?.balance"
+						:class="ui.class"
+						size="xxsmall"
+						:variant="item.data.balance.type === 'default' ? 'success' : item.data.balance.type"
+					>
+						{{ item.data.balance.text }}
+					</N8nBadge>
+					<!-- Room for the menu's tick on unticked rows, so the menu keeps its width when the tick moves. -->
+					<N8nIcon
+						v-if="item.checked === false"
+						icon="check"
+						size="large"
+						:class="[ui.class, $style.tickSpace]"
+						aria-hidden="true"
+					/>
+				</template>
+			</N8nDropdownMenu>
 		</div>
 
 		<AgentModalMultiStep
@@ -959,7 +989,8 @@ $form-fade-clearance: var(--spacing--xl);
 		@include focus.focus-ring;
 	}
 
-	&:disabled {
+	&:disabled,
+	&[aria-disabled='true'] {
 		cursor: not-allowed;
 	}
 }

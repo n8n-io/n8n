@@ -261,11 +261,33 @@ describe('AgentModelPicker', () => {
 		expect(credential).toHaveTextContent('OpenAI account');
 	});
 
-	it('should show the credential field greyed out until a model is selected', () => {
+	it('should show the credential field greyed out until a model is selected', async () => {
+		const user = userEvent.setup();
 		renderComponent({ props: { models, selected: null, providers } });
 		const credential = screen.getByTestId('agent-model-picker-credential');
-		expect(credential).toBeDisabled();
 		expect(credential).toHaveTextContent('Select credential');
+		// The keyboard still reaches it, and it says why it waits.
+		expect(credential).toHaveAttribute('aria-disabled', 'true');
+		expect(credential).toHaveAccessibleName('Select credential');
+		expect(credential).toHaveAccessibleDescription('Select a model first');
+		await user.tab();
+		await user.tab();
+		expect(credential).toHaveFocus();
+		await user.keyboard('{Enter}');
+		expect(screen.queryByRole('menu')).toBeNull();
+	});
+
+	it('should start the name of the credential field with the credential that it shows', async () => {
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'OpenAI account',
+				providers,
+			},
+		});
+		const credential = screen.getByTestId('agent-model-picker-credential');
+		await waitFor(() => expect(credential).toHaveAccessibleName('OpenAI account'));
 	});
 
 	it('should list the selected model first, then the suggestions, each with its label', async () => {
@@ -382,8 +404,10 @@ describe('AgentModelPicker', () => {
 		});
 
 		const badge = await screen.findByTestId('agent-model-picker-credential');
-		expect(badge).toHaveAccessibleName(
-			'Credential: OpenAI account. GPT Mini is not available with this credential',
+		await waitFor(() =>
+			expect(badge).toHaveAccessibleName(
+				'OpenAI account. GPT Mini is not available with this credential',
+			),
 		);
 		await user.click(badge);
 		const menu = await screen.findByRole('menu');
