@@ -34,8 +34,6 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
 import { useUsersStore } from '@n8n/stores/users.store';
 import {
@@ -858,15 +856,9 @@ function connectedToolItem(entry: WorkingToolEntry): ToolConnectionItem | null {
 	return item;
 }
 
-/**
- * A Gateway credits action belongs with the other Gateway credits tools, not
- * with the Connectors. Search on "All" then shows it in that group too. While
- * Gateway credits are off that tab is gone, so a saved action stays a Connector.
- */
+// Keep saved actions under Connectors when the experiment hides the actions tab.
 function mcpServerCategory(server: McpRegistryServerResponse | undefined): ToolCategoryKey {
-	return server?.aiGatewayKind === 'action' && settingsStore.isAiGatewayEnabled
-		? 'n8n-connect'
-		: 'mcp';
+	return server?.aiGatewayKind === 'action' && showGatewayActions.value ? 'n8n-connect' : 'mcp';
 }
 
 function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | null {
