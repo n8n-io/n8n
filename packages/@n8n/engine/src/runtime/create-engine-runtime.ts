@@ -27,6 +27,7 @@ import {
 import type { StalenessThresholds } from '../execution';
 import {
 	BatchingLifecycleEventPublisher,
+	GuardedLifecycleEventPublisher,
 	LifecycleEventPublisherFactory,
 	noopLifecycleEventPublisher,
 } from '../lifecycle-events';
@@ -213,8 +214,12 @@ export function createEngineRuntime({
 	const lifecycleEventPublisher: LifecycleEventPublisher = dependencies.lifecycleEventCallback
 		? new BatchingLifecycleEventPublisher(dependencies.lifecycleEventCallback)
 		: noopLifecycleEventPublisher;
+	const localLifecycleEventPublisher = dependencies.localLifecycleEventPublisher
+		? new GuardedLifecycleEventPublisher(dependencies.localLifecycleEventPublisher, logger)
+		: undefined;
 	const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(
 		lifecycleEventPublisher,
+		localLifecycleEventPublisher,
 	);
 
 	// One start path for every execution: the API, a step's sub-execution and an
@@ -409,6 +414,7 @@ export function createEngineRuntime({
 			await Promise.all(workers.map(async (worker) => await worker.stop()));
 			// After the workers are quiet, so the last events still reach the host.
 			await lifecycleEventPublisher.stop();
+			await localLifecycleEventPublisher?.stop();
 		},
 	};
 }
