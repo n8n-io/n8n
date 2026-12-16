@@ -331,12 +331,12 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		await waitFor(() => expect(store.loadModelCatalog).toHaveBeenCalledOnce());
 		await openMenu(await findByTestId('assistant-model-name'));
-		expect(await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended')).toBeVisible();
+		expect(await findByText('claude-sonnet-5-5 · instanceAi.onboarding.recommended')).toBeVisible();
 
 		store.$patch({
 			modelCatalog: {
 				anthropic: [
-					{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+					{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
 					{ id: 'claude-haiku-5', name: 'Claude Haiku 5' },
 				],
 				openai: [],
@@ -344,7 +344,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			},
 		});
 
-		expect(await findByText('Claude Opus 5.5 · instanceAi.onboarding.recommended')).toBeVisible();
+		expect(await findByText('Claude Sonnet 5.5 · instanceAi.onboarding.recommended')).toBeVisible();
 		expect(await findByText('Claude Haiku 5')).toBeVisible();
 
 		await fireEvent.update(inputFor(await findByTestId('assistant-model-api-key')), 'model-key');
@@ -352,7 +352,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		await fireEvent.click(await findByTestId('wizard-primary'));
 		await waitFor(() =>
 			expect(store.verifyModel).toHaveBeenCalledWith(
-				expect.objectContaining({ modelName: 'claude-opus-5-5' }),
+				expect.objectContaining({ modelName: 'claude-sonnet-5-5' }),
 			),
 		);
 	});
@@ -428,7 +428,7 @@ describe('InstanceAiOnboardingWizard', () => {
 					type: 'anthropicApi',
 					data: { apiKey: 'model-key' },
 				},
-				modelName: 'claude-opus-5-5',
+				modelName: 'claude-sonnet-5-5',
 			}),
 		);
 		expect(store.setField).toHaveBeenCalledWith('modelConnection', {
@@ -437,7 +437,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			type: 'anthropicApi',
 			data: { apiKey: 'model-key' },
 		});
-		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-sonnet-5-5');
 		expect(store.save).toHaveBeenCalledWith(false);
 		expect(store.refreshInstanceModelCredentials).toHaveBeenCalled();
 		expect(await findByText('instanceAi.onboarding.model.success')).toBeVisible();
