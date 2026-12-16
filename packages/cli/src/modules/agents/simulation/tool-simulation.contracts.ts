@@ -40,7 +40,8 @@ export interface SimulationBackend {
 
 	/**
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
-	 * as the saved world did. Optional, and only useful together with `saveWorld`.
+	 * as the saved world did. An older copy of the world that this main still holds closes first.
+	 * Optional, and only useful together with `saveWorld`.
 	 */
 	restoreWorld?(worldId: string, saved: unknown, scope?: SimulatorScope): Promise<SimulationWorld>;
 }
