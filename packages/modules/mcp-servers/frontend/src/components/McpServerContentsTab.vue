@@ -390,6 +390,10 @@ async function openSkillPicker() {
 				targetId ? [{ id: targetId, name: toolName }] : [],
 			),
 		onAttach: addSkill,
+		onRemove: async (skillId: string) => {
+			const attached = skillTools.value.find((skill) => skill.targetId === skillId);
+			if (attached) await onRemove(attached);
+		},
 	});
 }
 

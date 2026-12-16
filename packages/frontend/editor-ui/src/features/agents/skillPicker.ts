@@ -52,6 +52,9 @@ export function openSkillPicker(options: SkillPickerOptions) {
 				name: i18n.baseText('agents.builder.skills.defaultName'),
 			}),
 		onAttach: async (skill) => await options.onAttach(skill.id),
+		...(options.onRemove
+			? { onRemove: async (skillId: string) => await options.onRemove?.(skillId) }
+			: {}),
 		// The modal stays open when the create fails, so the user keeps what they typed.
 		onConfirm: async ({ skill, availableTo, method, telemetry }) => {
 			let skillId: string;

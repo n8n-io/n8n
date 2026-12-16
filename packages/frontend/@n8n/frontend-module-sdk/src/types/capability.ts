@@ -299,6 +299,8 @@ export interface SkillPickerOptions {
 	getAttachedSkills(): Array<{ id: string; name: string }>;
 	/** Adds a skill to the target. Shows its own error and does not reject. */
 	onAttach(skillId: string): Promise<void>;
+	/** Removes a skill from the target. With `onAttach`, this shows an attachment switch. */
+	onRemove?(skillId: string): void | Promise<void>;
 }
 
 /**

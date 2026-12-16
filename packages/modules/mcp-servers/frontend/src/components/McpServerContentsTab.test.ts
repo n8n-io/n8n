@@ -2752,6 +2752,22 @@ describe('McpServerContentsTab', () => {
 			expect(api.getMcpServer).toHaveBeenCalledTimes(1);
 		});
 
+		it('removes a skill when the add modal asks for it', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			const [options] = skillPicker.open.mock.calls[0];
+			await options.onRemove?.('skill-1');
+
+			expect(api.removeTool).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+				brandVoice.id,
+			);
+		});
+
 		it('shows an error and keeps the skills when the server refuses a skill', async () => {
 			api.getMcpServer.mockResolvedValue(server([brandVoice]));
 			const refused = new Error('The skill belongs to another project.');
