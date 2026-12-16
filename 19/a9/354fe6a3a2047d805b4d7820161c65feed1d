@@ -1,0 +1,26 @@
+packages/cli/src/services/locales/read-locale-file.ts
+  s_7e9d002e1bb303::t_2dbbb4ca0febf3 41-43
+packages/cli/src/services/locales/__tests__/read-locale-file.test.ts
+  s_7e9d002e1bb303::t_b065edd213ef94 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "19a9354fe6a3a2047d805b4d7820161c65feed1d",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_7e9d002e1bb303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e008c38a-e1d9-47d3-a1ab-b14beb1d4475",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
