@@ -51,17 +51,21 @@ describe('engineV2Check.checkWorkflow', () => {
 describe('engineV2Check.isNodeTypeSupported', () => {
 	it.each([
 		['n8n-nodes-base.formTrigger', 'FORM_NODE'],
-		['@n8n/n8n-nodes-langchain.agent', 'AI_NODE'],
+		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'AI_NODE'],
 		['n8n-nodes-base.kafkaTrigger', 'TRIGGER_WAITS_FOR_RUN'],
 		['n8n-nodes-acme.example', 'COMMUNITY_NODE'],
 	])('reports %s as unsupported (%s)', (type) => {
 		expect(engineV2Check.isNodeTypeSupported(type)).toBe(false);
 	});
 
-	it.each(['n8n-nodes-base.set', 'n8n-nodes-base.webhook', 'n8n-nodes-base.splitInBatches'])(
-		'reports %s as supported',
-		(type) => {
-			expect(engineV2Check.isNodeTypeSupported(type)).toBe(true);
-		},
-	);
+	it.each([
+		'n8n-nodes-base.set',
+		'n8n-nodes-base.webhook',
+		'n8n-nodes-base.splitInBatches',
+		// Type-only: the workflow check refuses an agent before v3 and unsupported sub-nodes.
+		'@n8n/n8n-nodes-langchain.agent',
+		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+	])('reports %s as supported', (type) => {
+		expect(engineV2Check.isNodeTypeSupported(type)).toBe(true);
+	});
 });
