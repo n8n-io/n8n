@@ -363,6 +363,7 @@ watch(
 				<N8nCombobox2
 					:model-value="form.scope"
 					:items="scopeItems"
+					:aria-label="i18n.baseText('settings.context.preferences.modal.scope.label')"
 					:teleported="false"
 					data-test-id="preference-modal-scope-select"
 					@update:model-value="onScopeSelect"
