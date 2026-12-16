@@ -82,10 +82,12 @@ export const workflowWriteForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
 export const credentialUnresolvedFieldDocs = {
 	reason: {
 		description:
-			'For `not_found` of a credential named by id, when the caller can read all ' +
+			'For `not_found` of a credential named by id. When the caller can read all ' +
 			'credentials: `not-on-instance` (no credential has the id), `access-required` (the ' +
 			'credential exists, but it is not shared with the target project), or ' +
-			'`incompatible-usage-scope` (the credential is not a project credential).',
+			'`incompatible-usage-scope` (the credential is not a project credential). For each ' +
+			'caller: `share-forbidden` (an earlier project of the package creates the credential, ' +
+			'but the import cannot share it with this project).',
 	},
 	targetId: {
 		description:

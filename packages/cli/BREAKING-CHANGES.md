@@ -91,6 +91,11 @@ If your pipeline imports packages that publish or unpublish workflows, add these
 Package imports that create a missing credential now require the `credential:create` API key scope in both `create-stub` (default) and `create-with-values` modes.
 If your pipeline imports packages with missing credentials, add this scope to its API key.
 
+When projects of a package use the same missing credential, the import now creates it once and shares it with the other projects.
+Before, the import failed or created one copy for each project.
+A share requires the `credential:move` API key scope and a license that includes credential sharing.
+Without them, the import stops before it writes and reports `credential-unresolved` with the reason `share-forbidden`.
+
 ## Promotions (preview)
 
 The 12 promotion scopes are now 8. Four setup scopes replace the old setup scopes:

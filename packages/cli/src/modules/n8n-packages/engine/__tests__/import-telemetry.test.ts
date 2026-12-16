@@ -203,6 +203,40 @@ function lastImportedPayload(
 }
 
 describe('emitPackageImportedEvent', () => {
+	it('counts a credential once when a later scope shares the one that an earlier scope created', () => {
+		const eventService = mock<EventService>();
+		const credentialResult = (stubbed: string[]) => ({
+			bindings: new Map([['credA', 'shared-a']]),
+			matched: [],
+			stubbed,
+			seeded: [],
+			incomplete: [],
+			updated: [],
+		});
+
+		emitPackageImportedEvent(eventService, {
+			request,
+			manifest,
+			scopes: [
+				scope({
+					projectId: 'P1',
+					outcomes: [],
+					credentialResult: credentialResult(['credA']),
+					requirements: [requirement('credA')],
+				}),
+				scope({
+					projectId: 'P2',
+					outcomes: [],
+					credentialResult: credentialResult(['credA']),
+					requirements: [requirement('credA')],
+				}),
+			],
+		});
+
+		const payload = lastImportedPayload(eventService);
+		expect(payload.credentialIds.created).toEqual(['shared-a']);
+	});
+
 	it('aggregates counts, project ids and credential ids across every scope', () => {
 		const eventService = mock<EventService>();
 

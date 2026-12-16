@@ -260,6 +260,10 @@ export class ImportOrchestrator {
 		if (plans.some(({ credentialPlan }) => credentialPlan.stubIds.size > 0)) {
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, ['credential:create']);
 		}
+		// API keys have no share scope. A share gives a project access, as a move does.
+		if (plans.some(({ credentialPlan }) => (credentialPlan.sharedStubIds?.size ?? 0) > 0)) {
+			assertPackageImportApiKeyScopes(options.apiKeyScopes, ['credential:move']);
+		}
 		if (plans.length > 0) {
 			assertCredentialUpdatesAllowed(
 				options.apiKeyScopes,
@@ -421,6 +425,19 @@ export class ImportOrchestrator {
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
 		for (const input of inputs) plans.push(await this.planScope(input, mode));
+		await this.reconcileCredentialStubs(plans);
+		// After the reconcile: a scope that shares a credential creates nothing, so policy skips it.
+		for (const plan of plans) {
+			plan.blockingIssues.push(
+				...(await this.credentialSavePolicyGate.refusedStubs(
+					plan.input.credentialRequest,
+					plan.credentialPlan,
+					plan.input.context.projectId,
+					{ kind: 'user', user: plan.input.context.user },
+					mode,
+				)),
+			);
+		}
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
 		this.reconcileSkillWrites(plans);
 
@@ -432,6 +449,57 @@ export class ImportOrchestrator {
 			scope.blockingIssues.push(...scope.agentPlan.issues);
 		}
 		return plans;
+	}
+
+	/**
+	 * A missing credential that several project scopes use is created once. The first scope that
+	 * plans it creates it. Each later scope binds to the same id and shares the credential with
+	 * its project. A share that the import cannot do blocks the later scope before any write.
+	 */
+	private async reconcileCredentialStubs(plans: ImportPlan[]): Promise<void> {
+		const creators = new Map<string, ImportPlan>();
+		for (const plan of plans) {
+			const { credentialPlan, input } = plan;
+			const shared: Array<{
+				sourceId: string;
+				ownerProjectId: string;
+				ownerPendingCreation: boolean;
+			}> = [];
+			for (const [sourceId] of credentialPlan.stubIds) {
+				const creator = creators.get(sourceId);
+				if (creator === undefined) {
+					creators.set(sourceId, plan);
+					continue;
+				}
+				const targetId = creator.credentialPlan.stubIds.get(sourceId);
+				if (targetId === undefined) continue;
+				credentialPlan.stubIds.set(sourceId, targetId);
+				shared.push({
+					sourceId,
+					ownerProjectId: creator.input.context.projectId,
+					ownerPendingCreation: creator.input.projectPendingCreation ?? false,
+				});
+			}
+			if (shared.length === 0) continue;
+
+			credentialPlan.sharedStubIds = new Set(shared.map(({ sourceId }) => sourceId));
+			const unshareable = await this.credentialImporter.unshareableStubs(
+				input.context.user,
+				{
+					projectId: input.context.projectId,
+					pendingCreation: input.projectPendingCreation ?? false,
+				},
+				shared,
+			);
+			plan.blockingIssues.push(
+				...unshareable.map((sourceId) =>
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'share-forbidden', sourceId },
+						input.credentialRequest,
+					),
+				),
+			);
+		}
 	}
 
 	/** Applies the skill checks that span the project scopes of one package. */
@@ -556,13 +624,6 @@ export class ImportOrchestrator {
 			actor,
 			mode,
 		);
-		const refusedStubs = await this.credentialSavePolicyGate.refusedStubs(
-			credentialRequest,
-			credentialPlan,
-			context.projectId,
-			actor,
-			mode,
-		);
 
 		const plan = {
 			input,
@@ -580,7 +641,7 @@ export class ImportOrchestrator {
 		};
 		return {
 			...plan,
-			blockingIssues: [...this.collectBlockingIssues(plan), ...refusedByPolicy, ...refusedStubs],
+			blockingIssues: [...this.collectBlockingIssues(plan), ...refusedByPolicy],
 		};
 	}
 
