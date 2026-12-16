@@ -166,13 +166,13 @@ const setAside: NodeVersionChange['setAside'] = [
 	{
 		name: 'rules.values[0].kind',
 		path: ['rules', 'values', 0, 'kind'],
-		displayName: 'Kind',
+		displayName: 'Rules > Rule 1 > Kind',
 		value: 'x',
 	},
 	{
 		name: 'rules.values[1].kind',
 		path: ['rules', 'values', 1, 'kind'],
-		displayName: 'Kind',
+		displayName: 'Rules > Rule 2 > Kind',
 		value: 'y',
 	},
 ];
@@ -257,11 +257,10 @@ describe('NodeVersionChangeBanner', () => {
 
 		const setAsideBucket = getByTestId('node-version-change-set-aside');
 		expect(setAsideBucket.querySelector('summary')).toHaveTextContent("3 values didn't carry over");
-		// Two rows share the label "Kind", so a nested row shows its full name.
 		expect(rowTexts(setAsideBucket)).toEqual([
 			['Legacy Field', 'abc'],
-			['rules.values[0].kind', 'x'],
-			['rules.values[1].kind', 'y'],
+			['Rules > Rule 1 > Kind', 'x'],
+			['Rules > Rule 2 > Kind', 'y'],
 		]);
 
 		const defaultsBucket = getByTestId('node-version-change-defaults');
@@ -424,8 +423,8 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(rowTexts(getByTestId('node-version-change-set-aside'))).toEqual([
 			['Legacy Field', MASK],
-			['rules.values[0].kind', MASK],
-			['rules.values[1].kind', MASK],
+			['Rules > Rule 1 > Kind', MASK],
+			['Rules > Rule 2 > Kind', MASK],
 		]);
 		expect(queryByText('abc')).not.toBeInTheDocument();
 	});
@@ -622,8 +621,8 @@ describe('NodeVersionChangeBanner', () => {
 					'',
 					'Values that did not carry over:',
 					'- Legacy Field ("legacyField"): "abc"',
-					'- "rules.values[0].kind": "x"',
-					'- "rules.values[1].kind": "y"',
+					'- Rules > Rule 1 > Kind ("rules.values[0].kind"): "x"',
+					'- Rules > Rule 2 > Kind ("rules.values[1].kind"): "y"',
 					`- Auth ("auth"): "{\\"user\\":\\"bob\\",\\"password\\":\\"${MASK}\\"}"`,
 					'',
 					'Defaults that changed:',
