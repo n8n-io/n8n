@@ -12,6 +12,7 @@ import type { AgentJsonConfig } from '../types';
 const ensureLoadedMock = vi.fn();
 const selectCredentialMock = vi.fn();
 const fetchUsableCredentialsMock = vi.fn();
+const showErrorMock = vi.fn();
 const getVerifiedModelsMock = vi.fn();
 const loadVerifiedModelsMock = vi.fn();
 // Reactive holder mirroring the real composable, whose verified-default cache
@@ -122,7 +123,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn() }),
+	useToast: () => ({ showError: showErrorMock }),
 }));
 
 vi.mock('@n8n/stores/users.store', () => ({
@@ -1017,6 +1018,22 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		finishModels();
 		await flushPromises();
 		expect(done).toBe(true);
+	});
+
+	it('still selects a new credential when the credential list fails to refresh', async () => {
+		pickerFlag.value = true;
+		const error = new Error('network');
+		fetchUsableCredentialsMock.mockRejectedValueOnce(error);
+		const wrapper = mountModelPanel(config);
+
+		await wrapper.findComponent({ name: 'AgentModelPicker' }).props('onCredentialCreated')(
+			'anthropic',
+			'credential-3',
+		);
+
+		expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String));
+		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('anthropic', 'credential-3');
+		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-3' });
 	});
 
 	it('stops waiting for the models of a new credential after a time limit', async () => {
