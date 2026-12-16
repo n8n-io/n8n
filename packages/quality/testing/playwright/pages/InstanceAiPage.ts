@@ -224,7 +224,7 @@ export class InstanceAiPage extends BasePage {
 	 */
 	getAssistantAnswerText(text: string | RegExp): Locator {
 		return this.getAssistantMessageText(text).and(
-			this.page.locator(':not([data-test-id="ai-thinking-step-label"])'),
+			this.container.locator(':not([data-test-id="ai-thinking-step-label"])'),
 		);
 	}
 
