@@ -833,7 +833,9 @@ describe('InstanceAiInput — inline mentions', () => {
 			createObjectURL: (file: File) => `blob:${file.name}`,
 			revokeObjectURL: vi.fn(),
 		});
-		onTestFinished(() => vi.unstubAllGlobals());
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
 		const { container, emitted, getByTestId, getAllByTestId, findByText } = renderMentionsInput({
 			props: { inlineMentions: true, acceptedMimeTypes: 'image/*' },
 		});
@@ -852,10 +854,10 @@ describe('InstanceAiInput — inline mentions', () => {
 		await waitFor(() => expect(editor.textContent).toBe('Orders Image 1 '));
 		expect(editor.querySelector('img')).toHaveAttribute('src', 'blob:second.png');
 		await userEvent.click(getByTestId('instance-ai-send-button'));
-		await waitFor(() =>
-			expect(emitted().submit?.[0]?.[0]).toBe('[@Orders](n8n-resource://workflow/w1) [Image 1]'),
-		);
-		expect(emitted().submit[0][1]).toEqual([
+		await waitFor(() => expect(emitted().submit).toHaveLength(1));
+		const [message, attachments] = emitted().submit[0] as [string, unknown[]];
+		expect(message).toBe('[@Orders](n8n-resource://workflow/w1) [Image 1]');
+		expect(attachments).toEqual([
 			expect.objectContaining({ type: 'file', fileName: 'second.png' }),
 			{ type: 'workflow', id: 'w1', name: 'Orders' },
 		]);

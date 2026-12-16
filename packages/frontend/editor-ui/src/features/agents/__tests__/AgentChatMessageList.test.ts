@@ -622,7 +622,9 @@ describe('AgentChatMessageList', () => {
 		const file = new File(['image'], 'local.png', { type: 'image/png' });
 		const revokeObjectURL = vi.fn();
 		vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:local', revokeObjectURL });
-		onTestFinished(() => vi.unstubAllGlobals());
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
 				messages: [
