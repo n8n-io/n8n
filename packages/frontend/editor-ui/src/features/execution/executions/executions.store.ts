@@ -306,7 +306,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 	async function annotateExecution(
 		id: string,
 		data: { tags?: string[]; vote?: AnnotationVote | null },
-	): Promise<void> {
+	): Promise<ExecutionSummaryWithScopes> {
 		const updatedExecution: ExecutionSummaryWithScopes = await makeRestApiRequest(
 			rootStore.restApiContext,
 			'PATCH',
@@ -319,6 +319,8 @@ export const useExecutionsStore = defineStore('executions', () => {
 		if (updatedExecution.id === activeExecution.value?.id) {
 			activeExecution.value = updatedExecution;
 		}
+
+		return updatedExecution;
 	}
 
 	type FilterFields = Partial<{

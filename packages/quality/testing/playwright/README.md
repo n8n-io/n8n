@@ -43,12 +43,10 @@ Other private workspaces can declare `n8n-playwright` and the catalog-pinned `@p
 The configuration factory accepts standard Playwright options. It does not start a browser, application, or container stack.
 Reporter paths resolve from this package. Test paths and report outputs resolve from the consuming workspace.
 Supply `reporter` to replace the defaults, or append suite-specific reporters to `qualityReporters()`.
-The product fixtures reuse the shared container lifecycle from `fixtures/containers.ts`.
-
-The container export accepts `containerConfig` at project scope and `capability` through `test.use()`.
-It keeps the same configuration precedence as the product fixtures.
-Request `dbSetup` when a suite needs the reset and seeded database.
-The container fixtures do not launch a browser.
+Product and container tests share one environment per worker through `fixtures/environment.ts`.
+Set `containerConfig` on the project. Use `test.use({ capability: 'observability' })` to add services.
+The container fixtures do not launch a browser. Set `seedDatabase: true` in the project's `use` options to seed a managed database. Product tests do this by default.
+For destructive scenarios, import `test` from `fixtures/containers.ts`. Each test gets a separate stack. These tests skip attached instances.
 
 ### CLI fixture
 

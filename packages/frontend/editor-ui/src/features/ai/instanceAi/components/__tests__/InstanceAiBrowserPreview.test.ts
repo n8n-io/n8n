@@ -261,6 +261,20 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
 		});
 
+		// The server says "taken over" only after a click on "Take over", not for a request.
+		it('keeps the control that came with the request when the live view loads', async () => {
+			const { getByTestId, liveViews } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			liveViews.set('task-1', live);
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-browser-preview-done')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-frame')).not.toHaveClass('viewOnly');
+		});
+
 		it('offers no take over where the view gives no control of the browser', () => {
 			const { getByTestId, queryByTestId } = render(live, {}, { withControl: false });
 
@@ -434,11 +448,14 @@ describe('InstanceAiBrowserPreview', () => {
 
 			await fireEvent.update(textarea, 'x'.repeat(1999));
 			expect(queryByTestId('instance-ai-browser-preview-note-max-length')).not.toBeInTheDocument();
+			expect(textarea).not.toHaveAttribute('aria-describedby');
 
 			await fireEvent.update(textarea, 'x'.repeat(2000));
-			expect(getByTestId('instance-ai-browser-preview-note-max-length')).toHaveTextContent(
-				'Max 2,000 characters',
-			);
+			const warning = getByTestId('instance-ai-browser-preview-note-max-length');
+			expect(warning).toHaveTextContent('Max 2,000 characters');
+			// Screen readers read the warning with the field.
+			expect(textarea).toHaveAttribute('aria-describedby', warning.id);
+			expect(warning.id).not.toBe('');
 		});
 
 		it('moves focus into the note dialog when it opens', async () => {

@@ -57,10 +57,6 @@ withDefaults(
 	flex: 1;
 	min-width: 0;
 	max-width: 80%;
-
-	> span {
-		text-wrap: balance;
-	}
 }
 
 .actions {

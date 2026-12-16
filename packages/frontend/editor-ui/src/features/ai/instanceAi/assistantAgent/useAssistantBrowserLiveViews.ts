@@ -176,9 +176,10 @@ export function useAssistantBrowserLiveViews(
 	function setUserInControl(jobId: string, userInControl: boolean) {
 		const view = views.get(jobId);
 		if (view?.status !== 'live') return;
-		// A request that started before the change gives the old control, so its answer is not used.
-		requests.delete(jobId);
 		views.set(jobId, { ...view, userHasTakenOver: userInControl });
+		// A request that started before the change gives the old control, so its answer is not used.
+		// It can carry a new window, so ask again.
+		if (requests.delete(jobId)) void refresh(jobId);
 	}
 
 	return { views, setUserInControl };

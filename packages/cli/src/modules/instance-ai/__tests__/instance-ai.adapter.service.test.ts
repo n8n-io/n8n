@@ -2017,6 +2017,7 @@ import {
 	AiPreferenceScopeFullError,
 	type AiPreferenceService,
 	ExecutionRedactionServiceProxy,
+	RestrictedNodeTypesProviderProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -2105,9 +2106,11 @@ function createNodeAdapterServiceForTests(
 	const loadNodesAndCredentials = options?.loadNodesAndCredentials ?? {};
 
 	const service = new InstanceAiAdapterService(
-		{ error: vi.fn(), scoped: vi.fn().mockReturnThis() } as unknown as ConstructorParameters<
-			typeof InstanceAiAdapterService
-		>[0],
+		{
+			error: vi.fn(),
+			warn: vi.fn(),
+			scoped: vi.fn().mockReturnThis(),
+		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[0],
 		globalConfigStub(),
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[2],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[3],
@@ -2232,6 +2235,16 @@ describe('createContext node version changes gate', () => {
 		const context = service.createContext(mockUser, { nodeVersionChangesEnabled: false });
 
 		expect(context).not.toHaveProperty('nodeVersionChangesEnabled');
+	});
+
+	it('puts on the context that the chat shows the list, and leaves it off otherwise', () => {
+		const { service, mockUser } = createNodeAdapterServiceForTests([]);
+
+		expect(
+			service.createContext(mockUser, { nodeVersionChangesShownInChat: true })
+				.nodeVersionChangesShownInChat,
+		).toBe(true);
+		expect(service.createContext(mockUser, {})).not.toHaveProperty('nodeVersionChangesShownInChat');
 	});
 });
 
@@ -2545,6 +2558,75 @@ describe('createNodeAdapter', () => {
 		afterEach(() => {
 			Container.get(ModuleRegistry).settings.delete('agents');
 			vi.restoreAllMocks();
+		});
+
+		it('keeps project restrictions out of the shared node catalog', async () => {
+			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
+			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
+			const open = service.createContext(mockUser, { projectId: 'open' }).nodeService;
+			activeModules = ['agents'];
+			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockImplementation(async (projectId, names) =>
+				projectId === 'restricted' && names.includes('n8n-nodes-base.set')
+					? new Map([['n8n-nodes-base.set', reason]])
+					: new Map(),
+			);
+
+			expect((await restricted.listSearchable()).map((n) => n.name)).toEqual([
+				'n8n-nodes-base.messageAnAgent',
+			]);
+			expect((await restricted.listAvailable()).map((n) => n.name)).toEqual([
+				'n8n-nodes-base.messageAnAgent',
+			]);
+			expect((await restricted.getDescription('n8n-nodes-base.set')).unavailable).toBe(reason);
+			expect((await restricted.getNodeTypeDefinition?.('n8n-nodes-base.set'))?.unavailable).toBe(
+				reason,
+			);
+			expect((await open.listSearchable()).map((n) => n.name)).toContain('n8n-nodes-base.set');
+		});
+
+		it('reports each policy restriction once and omits nodes from disabled modules', async () => {
+			const { nodeService } = createNodeAdapterServiceForTests([
+				...gatedNodes,
+				{ ...gatedNodes[1], version: 2 },
+			]);
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockResolvedValue(
+				new Map([
+					['n8n-nodes-base.set', 'Blocked by a project policy'],
+					['n8n-nodes-base.messageAnAgent', 'Blocked by an instance policy'],
+				]),
+			);
+
+			expect(await nodeService.listRestrictedNodes?.()).toEqual([
+				{
+					name: 'n8n-nodes-base.set',
+					displayName: 'Edit Fields',
+					reason: 'Blocked by a project policy',
+				},
+			]);
+		});
+
+		it('keeps node search working when the policy read fails, and reads again next time', async () => {
+			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
+			const nodeService = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
+			activeModules = ['agents'];
+			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			vi.spyOn(Container.get(RestrictedNodeTypesProviderProxy), 'getNodeTypeRestrictions')
+				.mockRejectedValueOnce(new Error('policy read failed'))
+				.mockResolvedValue(new Map([['n8n-nodes-base.set', reason]]));
+
+			expect((await nodeService.listSearchable()).map((n) => n.name)).toContain(
+				'n8n-nodes-base.set',
+			);
+			expect((await nodeService.listSearchable()).map((n) => n.name)).not.toContain(
+				'n8n-nodes-base.set',
+			);
 		});
 
 		it('offers Message an Agent while agents are enabled', async () => {

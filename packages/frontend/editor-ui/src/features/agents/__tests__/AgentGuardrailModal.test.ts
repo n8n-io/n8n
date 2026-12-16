@@ -776,16 +776,31 @@ describe('AgentGuardrailModal', () => {
 		});
 
 		it.each([
-			['keywords', ['beforeTool', 'afterTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['pii', ['beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['jailbreak', ['afterTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['workflow', ['beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-		] as const)('checks the default tool events for %s', (kind, checked, visible) => {
-			const wrapper = mountModal({ kind });
+			[
+				'keywords',
+				['before', 'after', 'beforeTool', 'afterTool'],
+				['before', 'after', 'beforeTool', 'afterTool'],
+			],
+			['pii', ['before', 'after', 'beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
+			[
+				'jailbreak',
+				['before', 'after', 'afterTool'],
+				['before', 'after', 'beforeTool', 'afterTool'],
+			],
+			[
+				'workflow',
+				['before', 'after', 'beforeTool'],
+				['before', 'after', 'beforeTool', 'afterTool'],
+			],
+		] as const)(
+			'checks both model events and the default tool events for %s',
+			(kind, checked, visible) => {
+				const wrapper = mountModal({ kind });
 
-			expect(visibleEvents(wrapper)).toEqual([...visible]);
-			expect(checkedEvents(wrapper)).toEqual([...checked]);
-		});
+				expect(visibleEvents(wrapper)).toEqual([...visible]);
+				expect(checkedEvents(wrapper)).toEqual([...checked]);
+			},
+		);
 
 		it('saves the tool result event as the after stage', async () => {
 			const wrapper = mountModal({
@@ -977,6 +992,7 @@ describe('AgentGuardrailModal', () => {
 			await setEvent(wrapper, 'beforeTool', false);
 			await setEvent(wrapper, 'afterTool', false);
 			await setEvent(wrapper, 'before', true);
+			await setEvent(wrapper, 'after', false);
 			await saveButton(wrapper).trigger('click');
 
 			expect(savedPayload(wrapper).model).toMatchObject({ kind: 'keywords', stage: 'before' });

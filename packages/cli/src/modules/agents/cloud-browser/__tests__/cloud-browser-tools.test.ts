@@ -1085,6 +1085,21 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
+		it('does not wait again when another call of the step waits for the user', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+			sessions.isAgentWaitingForUser.mockReturnValueOnce(true);
+			sessions.requestUserTakeover.mockReturnValue(true);
+
+			expect(await callTool('browser_request_user_action', { reason })).toEqual(
+				failedWith(
+					'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.',
+				),
+			);
+			expect(sessions.isAgentWaitingForUser).toHaveBeenCalledWith('thread-1');
+			expect(sessions.requestUserTakeover).not.toHaveBeenCalled();
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			[
 				'has no session',
@@ -1216,6 +1231,21 @@ describe('createCloudBrowserTools', () => {
 			);
 			expect(suspend).toHaveBeenCalledWith(...waitCard);
 			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('does not run a call when the user takes control while its hostname is checked', async () => {
+			sessions.isUserInControl.mockReturnValue(false);
+			const execute = openSessionWith('browser_click', { content: [] });
+			const tool = toolkits.get('thread-1')!.tools[0];
+			const getAffectedResources = tool.getAffectedResources.bind(tool);
+			vi.spyOn(tool, 'getAffectedResources').mockImplementation(async (...args) => {
+				sessions.isUserInControl.mockReturnValue(true);
+				return await getAffectedResources(...args);
+			});
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...waitCard);
+			expect(execute).not.toHaveBeenCalled();
 		});
 
 		it('runs the call as usual when the user does not have control', async () => {

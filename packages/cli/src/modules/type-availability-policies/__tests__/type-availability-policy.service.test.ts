@@ -3705,6 +3705,76 @@ describe('TypeAvailabilityPolicyService', () => {
 			]);
 		});
 
+		describe('a type that is never policed', () => {
+			const STICKY = 'n8n-nodes-base.stickyNote';
+			const denyByDefault = () => loadedPolicy({ scopeId: 'scope-1', defaultAction: 'deny' });
+
+			beforeEach(() => {
+				Object.defineProperty(loadNodesAndCredentials, 'knownNodes', {
+					configurable: true,
+					value: {
+						[STICKY]: { className: '', sourcePath: '' },
+						[TYPE]: { className: '', sourcePath: '' },
+					},
+				});
+			});
+
+			it('gets no verdict from evaluateComposedTypesFor under a default deny', async () => {
+				givenSnapshotScopes(denyByDefault(), loadedPolicy({ scopeId: 'scope-2' }));
+
+				const result = await service.evaluateComposedTypesFor(KIND, PROJECT_ID, [STICKY, TYPE]);
+
+				expect(result.verdicts).toMatchObject([{ name: TYPE, action: 'deny' }]);
+			});
+
+			it('gets no verdict from evaluateComposedTypesForAllProjects under a default deny', async () => {
+				givenSnapshotScopes(denyByDefault(), loadedPolicy({ scopeId: 'scope-2' }));
+				snapshot.projectScopes.mockReturnValue([
+					{ ...loadedPolicy({ scopeId: 'scope-2' }), projectId: PROJECT_ID } as EffectivePolicy & {
+						projectId: string;
+					},
+				]);
+
+				const result = await service.evaluateComposedTypesForAllProjects(KIND, [STICKY, TYPE]);
+
+				expect(result.withoutProjectPolicy.map(({ name }) => name)).toEqual([TYPE]);
+				expect(result.byProject[0].verdicts.map(({ name }) => name)).toEqual([TYPE]);
+			});
+
+			it('is left out of availabilityFor', async () => {
+				givenSnapshotScopes(denyByDefault(), loadedPolicy({ scopeId: 'scope-2' }));
+
+				const result = await service.availabilityFor(NODE_TYPES_KIND, PROJECT_ID);
+
+				expect(result.map(({ name }) => name)).toEqual([TYPE]);
+			});
+
+			it('is still decided for the credential kind', async () => {
+				givenSnapshotScopes(
+					loadedPolicy({ scopeId: 'scope-1', defaultAction: 'deny' }),
+					loadedPolicy({ scopeId: 'scope-2' }),
+				);
+
+				const result = await service.evaluateComposedTypesFor(CREDENTIAL_TYPES_KIND, PROJECT_ID, [
+					STICKY,
+				]);
+
+				expect(result.verdicts).toMatchObject([{ name: STICKY, action: 'deny' }]);
+			});
+
+			it('keeps the admin per-project access answer', async () => {
+				projectRepository.findTeamProjectIds.mockResolvedValue(['project-a']);
+				snapshot.read.mockReturnValue(denyByDefault());
+				snapshot.projectScopes.mockReturnValue([]);
+
+				const result = await service.getTypeProjectAccess(KIND, STICKY);
+
+				expect(result.projects).toEqual([
+					{ projectId: 'project-a', access: 'deny', source: 'instance-lock' },
+				]);
+			});
+		});
+
 		describe('evaluateComposedTypesForAllProjects', () => {
 			it('uses the snapshot project scopes without reading a repository', async () => {
 				snapshot.read.mockReturnValue(loadedPolicy({ scopeId: 'scope-1' }));

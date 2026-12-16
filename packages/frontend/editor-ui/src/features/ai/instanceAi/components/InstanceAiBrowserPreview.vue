@@ -138,6 +138,8 @@ const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
 
 const NOTE_MAX_LENGTH = 2000;
+const NOTE_MAX_LENGTH_ID = 'instance-ai-browser-note-max-length';
+const isNoteAtMaxLength = computed(() => note.value.length >= NOTE_MAX_LENGTH);
 /** The user took over without the agent asking, so the agent does not know what they changed. */
 const isUserTakeover = computed(() => hasControl.value && !props.userAction);
 
@@ -162,7 +164,10 @@ watch(
 watch(
 	() => (liveView.value?.status === 'live' ? liveView.value.userHasTakenOver === true : undefined),
 	(hasTakenOver) => {
-		if (hasTakenOver !== undefined) hasControl.value = hasTakenOver && control !== undefined;
+		if (hasTakenOver === undefined) return;
+		// The server does not say "taken over" for a request that comes with control.
+		if (props.userAction?.userHasControl) return;
+		hasControl.value = hasTakenOver && control !== undefined;
 	},
 	{ immediate: true },
 );
@@ -474,10 +479,12 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 								:autosize="{ minRows: 3, maxRows: 8 }"
 								:maxlength="NOTE_MAX_LENGTH"
 								:placeholder="i18n.baseText('instanceAi.cloudBrowser.notePlaceholder')"
+								:aria-describedby="isNoteAtMaxLength ? NOTE_MAX_LENGTH_ID : undefined"
 								data-test-id="instance-ai-browser-preview-note-input"
 							/>
 							<N8nText
-								v-if="note.length >= NOTE_MAX_LENGTH"
+								v-if="isNoteAtMaxLength"
+								:id="NOTE_MAX_LENGTH_ID"
 								tag="p"
 								size="small"
 								color="warning"
