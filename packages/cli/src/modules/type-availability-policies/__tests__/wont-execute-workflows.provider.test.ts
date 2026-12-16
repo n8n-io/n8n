@@ -254,22 +254,25 @@ describe('WontExecuteWorkflowsProvider', () => {
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
 		});
 
-		it('lets other work run between batches of a large instance, with the same result', async () => {
-			const credentials = Array.from({ length: 250 }, (_, i) => credential(`c${i}`));
+		it('lets other work run during a long check, with the same result', async () => {
+			const credentials = Array.from({ length: 100 }, (_, i) => credential(`c${i}`));
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue(credentials);
 			let decrypted = 0;
 			credentialsService.decryptOrFail.mockImplementation(async (c) => {
+				// Hold the thread like a slow decrypt, so the check runs past one yield interval.
+				const until = performance.now() + 1;
+				while (performance.now() < until);
 				decrypted++;
-				return { apiKey: c.id === 'c249' ? '' : 'secret' };
+				return { apiKey: c.id === 'c99' ? '' : 'secret' };
 			});
 			let decryptedWhenOtherWorkRan: number | undefined;
 			setImmediate(() => (decryptedWhenOtherWorkRan = decrypted));
 
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
-			expect(decryptedWhenOtherWorkRan).toBeLessThan(250);
+			expect(decryptedWhenOtherWorkRan).toBeLessThan(100);
 			expect(
 				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
-			).toHaveBeenCalledWith(['c249'], {});
+			).toHaveBeenCalledWith(['c99'], {});
 		});
 
 		it('fails the request on an error other than unreadable data', async () => {

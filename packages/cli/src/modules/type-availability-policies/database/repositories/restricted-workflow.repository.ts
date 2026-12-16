@@ -48,15 +48,9 @@ export class RestrictedWorkflowRepository {
 	 * because there are fewer credentials than index rows that use them.
 	 */
 	async findRunningCredentialTypes(ctx: OperationContext): Promise<string[]> {
-		const usedIds = this.runningDependencies(ctx, 'usedCredential', 'credentialId').select(
-			'usedCredential.dependencyKey',
-		);
-		const rows = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(CredentialsEntity, 'credential')
+		const rows = await this.runningCredentials(ctx)
 			.select('credential.type', 'credentialType')
 			.distinct(true)
-			.where(`credential.id IN (${usedIds.getQuery()})`)
 			.getRawMany<{ credentialType: string }>();
 
 		return rows.map(({ credentialType }) => credentialType);
@@ -113,15 +107,8 @@ export class RestrictedWorkflowRepository {
 
 	/** The credentials that the running version of a workflow uses, except private ones. */
 	async findRunningCredentials(ctx: OperationContext): Promise<CredentialsEntity[]> {
-		const usedIds = this.runningDependencies(ctx, 'runningCredential', 'credentialId').select(
-			'runningCredential.dependencyKey',
-		);
-
-		return await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(CredentialsEntity, 'credential')
+		return await this.runningCredentials(ctx)
 			.select(['credential.id', 'credential.name', 'credential.type', 'credential.data'])
-			.where(`credential.id IN (${usedIds.getQuery()})`)
 			.andWhere('credential.isResolvable = :isResolvable', { isResolvable: false })
 			.getMany();
 	}
@@ -140,6 +127,18 @@ export class RestrictedWorkflowRepository {
 			);
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** The credentials, as `credential`, that the running version of a workflow uses. */
+	private runningCredentials(ctx: OperationContext) {
+		const usedIds = this.runningDependencies(ctx, 'usedCredential', 'credentialId').select(
+			'usedCredential.dependencyKey',
+		);
+
+		return this.table
+			.managerFor(ctx)
+			.createQueryBuilder(CredentialsEntity, 'credential')
+			.where(`credential.id IN (${usedIds.getQuery()})`);
 	}
 
 	/**
