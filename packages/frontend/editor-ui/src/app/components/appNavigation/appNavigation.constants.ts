@@ -1,5 +1,6 @@
-/** The width of the rail, in px. Matches `$rail-width` in `AppNavigation.vue`. */
-export const APP_NAV_RAIL_WIDTH = 48;
+/** The width of the rail, in px. Matches `$rail-width` in `AppNavigation.vue`. The icons then sit
+ * at the same x as in the expanded sidebar, so they do not move when it opens. */
+export const APP_NAV_RAIL_WIDTH = 50;
 
 /** The narrowest the user can drag the expanded sidebar, in px. */
 export const APP_NAV_SIDEBAR_MIN_WIDTH = 200;

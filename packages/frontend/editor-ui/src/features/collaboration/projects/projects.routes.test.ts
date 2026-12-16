@@ -8,7 +8,8 @@ import { ProjectTypes } from './projects.types';
 const mocks = vi.hoisted(() => ({
 	isSummaryEnabled: true,
 	execute: vi.fn(),
-	myProjects: [] as Array<{ id: string; type: string; scopes: Scope[] }>,
+	myProjects: [] as Array<{ id: string; type: string; scopes: Scope[]; role?: string }>,
+	selfHealingEnabled: false,
 }));
 
 vi.mock('./projects.store', () => ({
@@ -23,7 +24,13 @@ vi.mock('@n8n/frontend-module-insights', () => ({
 }));
 
 vi.mock('@n8n/stores/settings.store', () => ({
-	useSettingsStore: () => ({ isChatFeatureEnabled: false }),
+	useSettingsStore: () => ({
+		isChatFeatureEnabled: false,
+		isEnterprisePlan: false,
+		moduleSettings: {
+			'instance-ai': { workflowSuggestionsEnabled: mocks.selfHealingEnabled, cloudManaged: false },
+		},
+	}),
 }));
 
 vi.mock('@/app/utils/rbac/checks', async (importOriginal) => ({
@@ -122,15 +129,28 @@ describe('project settings route guard', () => {
 	});
 
 	it('rejects a personal project even when the user has project scopes', () => {
+		mocks.selfHealingEnabled = false;
 		mocks.myProjects = [
 			{
 				id: 'personal-1',
 				type: ProjectTypes.Personal,
+				role: 'project:personalOwner',
 				scopes: ['project:update', 'project:manageMembers'],
 			},
 		];
 
 		expect(canEnterSettings('personal-1')).toBe(false);
+	});
+
+	it('lets the owner into a personal project for its self-healing section', () => {
+		mocks.selfHealingEnabled = true;
+		mocks.myProjects = [
+			{ id: 'personal-1', type: ProjectTypes.Personal, role: 'project:personalOwner', scopes: [] },
+			{ id: 'personal-2', type: ProjectTypes.Personal, role: 'project:viewer', scopes: [] },
+		];
+
+		expect(canEnterSettings('personal-1')).toBe(true);
+		expect(canEnterSettings('personal-2')).toBe(false);
 	});
 
 	it('rejects a project that is not in the list of the user projects', () => {

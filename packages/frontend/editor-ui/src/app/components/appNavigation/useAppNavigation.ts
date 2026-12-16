@@ -3,7 +3,6 @@ import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import type { IconName, IconOrEmoji, IMenuItem, TabOptions } from '@n8n/design-system';
 import { isIconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { INBOX_VIEW, isInboxRoute } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -18,11 +17,7 @@ import {
 	type FavoriteGroupItem,
 } from '@/features/collaboration/projects/composables/useFavoriteNavItems';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
-import {
-	canConfigureSelfHealing,
-	selfHealingLocation,
-} from '@/features/collaboration/projects/projects.utils';
-import { PERSONAL_SELF_HEALING_VIEW } from '@n8n/frontend-constants/self-healing';
+import { hasProjectSettings } from '@/features/collaboration/projects/projects.utils';
 import type { Scope } from '@n8n/permissions';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import {
@@ -222,7 +217,6 @@ const PAGE_ICONS: Record<string, IconName> = {
 	[PROJECT_AGENTS]: 'bot',
 	[DATA_TABLE_VIEW]: 'table',
 	[PROJECT_DATA_TABLES]: 'table',
-	[PERSONAL_SELF_HEALING_VIEW]: 'wrench',
 };
 const DEFAULT_PAGE_ICON: IconName = 'layers';
 
@@ -457,34 +451,15 @@ export function useAppNavigation() {
 			else pages.push(tab);
 		}
 
-		if (project?.type === ProjectTypes.Team) {
-			const permissions = getResourcePermissions(project.scopes);
-			if (
-				permissions.project.update ||
-				permissions.project.manageMembers ||
-				permissions.externalSecretsProvider.read
-			) {
-				pages.push({
-					value: VIEWS.PROJECT_SETTINGS,
-					label: i18n.baseText('projects.settings'),
-					to: { name: VIEWS.PROJECT_SETTINGS, params: { projectId } },
-				});
-			}
-		}
-
-		// The header showed this page as a tab of the personal project only.
-		const personalProject = projectsStore.personalProject;
-		if (
-			projectId &&
-			projectId === personalProject?.id &&
-			selfHealingLocation(personalProject) === 'personalTab' &&
-			canConfigureSelfHealing(personalProject)
-		) {
+		// The personal project has a settings page too, with only the self-healing section.
+		const settingsProject = projectId
+			? projectsStore.myProjects.find((entry) => entry.id === projectId)
+			: undefined;
+		if (projectId && hasProjectSettings(settingsProject)) {
 			pages.push({
-				value: PERSONAL_SELF_HEALING_VIEW,
-				label: i18n.baseText('selfHealing.config.heading'),
-				hasPreviewBadge: true,
-				to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId } },
+				value: VIEWS.PROJECT_SETTINGS,
+				label: i18n.baseText('projects.settings'),
+				to: { name: VIEWS.PROJECT_SETTINGS, params: { projectId } },
 			});
 		}
 
@@ -505,7 +480,8 @@ export function useAppNavigation() {
 
 		// "Project settings" opens the first settings page, which slides over the project's pages.
 		const settingsLink = links.find((link) => link.id === VIEWS.PROJECT_SETTINGS);
-		const firstSettingsPage = project && settingsLink ? settingsPagesFor(project)[0] : undefined;
+		const firstSettingsPage =
+			settingsProject && settingsLink ? settingsPagesFor(settingsProject)[0] : undefined;
 		if (settingsLink && firstSettingsPage) {
 			settingsLink.to = firstSettingsPage.to;
 			settingsLink.drillIn = true;
@@ -531,7 +507,7 @@ export function useAppNavigation() {
 		const projectId = routeProjectId.value;
 		if (routeName.value !== VIEWS.PROJECT_SETTINGS || !projectId) return null;
 		const project = projectsStore.myProjects.find((entry) => entry.id === projectId);
-		if (project?.type !== ProjectTypes.Team) return null;
+		if (!project || !hasProjectSettings(project)) return null;
 		const allPages = settingsPagesFor(project);
 		if (allPages.length === 0) return null;
 		const openPageId =
@@ -539,7 +515,10 @@ export function useAppNavigation() {
 		return {
 			projectId,
 			back: { label: i18n.baseText('appNavigation.back.project'), to: projectRoute(projectId) },
-			title: project.name ?? '',
+			title:
+				project.type === ProjectTypes.Personal
+					? i18n.baseText('projects.menu.personal')
+					: (project.name ?? ''),
 			sections: settingsGroupsFor(project).map((group) => ({
 				id: `project-settings-${group.id}`,
 				title: group.title,
@@ -702,6 +681,12 @@ export function useAppNavigation() {
 		return OVERVIEW_ROUTES.has(routeName.value) ? undefined : projectsStore.currentProject?.id;
 	});
 
+	/** An open favorite is the one highlighted row, so its project row is not highlighted too. */
+	const isFavoriteOpen = computed(() => favoritesSection().links.some((link) => link.active));
+	const highlightedProjectId = computed(() =>
+		isFavoriteOpen.value ? undefined : currentProjectId.value,
+	);
+
 	/** Every project of the user, Personal first, each with its pages */
 	const projects = computed<AppNavProject[]>(() => {
 		const pinned = new Set(favoritesStore.projectFavoriteIds);
@@ -714,7 +699,7 @@ export function useAppNavigation() {
 				icon: { type: 'icon', value: 'user' },
 				isPersonal: true,
 				isPinned: true,
-				isCurrent: currentProjectId.value === personal.id,
+				isCurrent: highlightedProjectId.value === personal.id,
 				to: projectRoute(personal.id),
 				links: pageLinks('project', personal),
 			});
@@ -726,7 +711,7 @@ export function useAppNavigation() {
 				icon: projectIcon(project.icon),
 				isPersonal: false,
 				isPinned: pinned.has(project.id),
-				isCurrent: currentProjectId.value === project.id,
+				isCurrent: highlightedProjectId.value === project.id,
 				to: projectRoute(project.id),
 				links: pageLinks('project', project),
 			});

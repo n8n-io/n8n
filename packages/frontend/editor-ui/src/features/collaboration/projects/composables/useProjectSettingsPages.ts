@@ -5,8 +5,16 @@ import { getResourcePermissions, type Scope } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
-import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
+import {
+	canConfigureSelfHealing,
+	isSelfHealingEnabled,
+} from '@/features/collaboration/projects/projects.utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import {
+	ProjectTypes,
+	type Project,
+	type ProjectListItem,
+} from '@/features/collaboration/projects/projects.types';
 
 export type ProjectSettingsPageId =
 	| 'general'
@@ -45,7 +53,9 @@ const GROUP_TITLES: Record<ProjectSettingsGroupId, BaseTextKey | undefined> = {
 	operations: 'settings.sections.operations',
 };
 
-type SettingsProject = { id: string; scopes?: Scope[] };
+type SettingsProject = Pick<Project, 'id' | 'type'> & {
+	scopes?: Scope[];
+} & Partial<Pick<Project, 'relations'> & Pick<ProjectListItem, 'role'>>;
 
 type PageDefinition = {
 	id: ProjectSettingsPageId;
@@ -58,7 +68,10 @@ type PageDefinition = {
 	available: boolean;
 };
 
-/** The settings pages of a team project that the user can open, in menu order. */
+/**
+ * The settings pages of a project that the user can open, in menu order. A personal
+ * project has only the self-healing page.
+ */
 export function useProjectSettingsPages() {
 	const i18n = useI18n();
 	const settingsStore = useSettingsStore();
@@ -81,10 +94,12 @@ export function useProjectSettingsPages() {
 	}
 
 	function pagesFor(project: SettingsProject): ProjectSettingsPage[] {
+		const isTeam = project.type === ProjectTypes.Team;
 		const permissions = getResourcePermissions(project.scopes);
-		const canUpdate = !!permissions.project.update;
-		const canManageMembers = !!permissions.project.manageMembers;
-		const canListVaults = !!project.scopes?.includes('externalSecretsProvider:list');
+		// A personal project has no team sections, whatever its scopes say.
+		const canUpdate = isTeam && !!permissions.project.update;
+		const canManageMembers = isTeam && !!permissions.project.manageMembers;
+		const canListVaults = isTeam && !!project.scopes?.includes('externalSecretsProvider:list');
 
 		const definitions: PageDefinition[] = [
 			{
@@ -124,7 +139,7 @@ export function useProjectSettingsPages() {
 				icon: 'wrench',
 				group: 'ai',
 				usesForm: false,
-				allowed: canUpdate,
+				allowed: isTeam ? canUpdate : canConfigureSelfHealing(project),
 				available: isSelfHealingEnabled(),
 			},
 			{

@@ -7,7 +7,7 @@ import type { SlotProjectHeaderMainButton, SlotProjectHeaderProps } from '@n8n/f
 import { useI18n } from '@n8n/i18n';
 import { ProjectTypes } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
-import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils';
+import { canConfigureSelfHealing, hasProjectSettings } from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
 import { useAppNavigation } from '@/app/components/appNavigation/useAppNavigation';
 import {
@@ -28,21 +28,20 @@ import type { IUser } from 'n8n-workflow';
 import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { PROJECT_DATA_TABLES } from '@/features/core/dataTable/constants';
-import {
-	PERSONAL_SELF_HEALING_VIEW,
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import ReadyToRunButton from '@/features/workflows/readyToRun/components/ReadyToRunButton.vue';
 import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
 import {
 	N8nButton,
+	N8nDropdownMenu,
 	N8nIcon,
 	N8nIconButton,
 	N8nPreviewBadge,
 	N8nText,
 	N8nTooltip,
+	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -102,11 +101,15 @@ const props = defineProps<
 		hideFolderCreation?: boolean;
 		/** Hide the create button, for a page that does not create resources, such as executions */
 		hideCreateButton?: boolean;
+		/** Actions of the open page, such as MCP access or the open folder. They show in the "…" menu, after the project actions. */
+		menuItems?: Array<DropdownMenuItemProps<string>>;
 	}
 >();
 
 const emit = defineEmits<{
 	createFolder: [];
+	/** The user selected one of `menuItems`. */
+	menuSelect: [id: string];
 }>();
 
 const headerIcon = computed((): IconOrEmoji => {
@@ -157,9 +160,6 @@ const projectName = computed(() => {
 	}
 });
 
-const projectPermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).project,
-);
 const projectVariablePermissions = computed(
 	() => getResourcePermissions(projectsStore.currentProject?.scopes).projectVariable,
 );
@@ -167,19 +167,9 @@ const globalVariablesPermissions = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).variable,
 );
 
-const externalSecretsProviderPermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).externalSecretsProvider,
-);
-
+// Any one section's scope opens the page. A personal project has only the self-healing section.
 const showSettings = computed(
-	() =>
-		!!route?.params?.projectId &&
-		// Each section of the settings page is entered by its own scope, so any one
-		// of them is enough to reach the page.
-		(!!projectPermissions.value.update ||
-			!!projectPermissions.value.manageMembers ||
-			!!externalSecretsProviderPermissions.value.read) &&
-		projectsStore.currentProject?.type === ProjectTypes.Team,
+	() => !!route?.params?.projectId && hasProjectSettings(projectsStore.currentProject),
 );
 
 const showFolders = computed(() => {
@@ -224,25 +214,6 @@ const isPagePathShown = () => pageType.value !== 'shared' && !!projectName.value
 
 type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
 
-const personalSelfHealingTab = computed((): ProjectHeaderTab | null => {
-	const project = projectsStore.currentProject;
-	if (
-		pageType.value !== 'project' ||
-		!project ||
-		project.id !== route?.params?.projectId ||
-		selfHealingLocation(project) !== 'personalTab' ||
-		!canConfigureSelfHealing(project)
-	) {
-		return null;
-	}
-	return {
-		label: i18n.baseText('selfHealing.config.heading'),
-		value: PERSONAL_SELF_HEALING_VIEW,
-		hasPreviewBadge: true,
-		to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: project.id } },
-	};
-});
-
 const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	// Only pick up tabs from active modules
 	const moduleTabs = uiStore.moduleTabs[pageType.value];
@@ -253,7 +224,7 @@ const customProjectTabs = computed((): ProjectHeaderTab[] => {
 			module !== 'agents',
 	);
 	const tabs = activeModules.flatMap((module) => moduleTabs[module]);
-	return personalSelfHealingTab.value ? [...tabs, personalSelfHealingTab.value] : tabs;
+	return tabs;
 });
 
 const ACTION_TYPES = {
@@ -347,7 +318,11 @@ const createSelfHealingButton = computed(() => ({
 	label: i18n.baseText('selfHealing.config.create'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
-	disabled: sourceControlStore.preferences.branchReadOnly || !personalSelfHealingTab.value,
+	// The loaded project must be the one in the route, or the new configuration lands in the wrong one.
+	disabled:
+		sourceControlStore.preferences.branchReadOnly ||
+		projectsStore.currentProject?.id !== route?.params?.projectId ||
+		!canConfigureSelfHealing(projectsStore.currentProject),
 }));
 
 const selectedMainButtonType = computed(() => {
@@ -554,7 +529,7 @@ const actions: Record<ActionTypes, (projectId: string, source: CreateSource) => 
 	},
 	[ACTION_TYPES.SELF_HEALING]: (projectId) => {
 		void router.push({
-			name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+			name: SELF_HEALING_CONFIGURATION_VIEW,
 			params: { projectId, configurationId: 'new' },
 		});
 	},
@@ -577,7 +552,65 @@ const projectDescription = computed(() => {
 	return null;
 });
 
-const favoriteIcon = computed(() => (isProjectFavorited.value ? 'star-filled' : 'star'));
+// One "…" menu holds every action on the project, then the actions of the open page. The
+// project actions show only next to the project name, not in a page path such as a folder.
+const PROJECT_MENU_FAVORITE = 'project-favorite';
+const PROJECT_MENU_SETTINGS = 'project-settings';
+
+const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
+	const settingsItem: DropdownMenuItemProps<string> | null =
+		showSettings.value && route.name !== VIEWS.PROJECT_SETTINGS
+			? {
+					id: PROJECT_MENU_SETTINGS,
+					testId: 'project-settings-btn',
+					label: i18n.baseText('projects.settings'),
+					icon: { type: 'icon', value: 'settings' },
+				}
+			: null;
+	// In a page path, such as a folder, the menu acts on the open page. Project settings is
+	// only a way to the settings page, so it stays at the end. The other project actions are
+	// on the project page, one click away through the project name in the path.
+	if (isPagePathShown()) {
+		const pageItems = props.menuItems ?? [];
+		if (!settingsItem) return pageItems;
+		return [...pageItems, { ...settingsItem, divided: pageItems.length > 0 }];
+	}
+	const projectItems: Array<DropdownMenuItemProps<string>> = [];
+	if (settingsItem) projectItems.push(settingsItem);
+	if (isTeamProject.value) {
+		// The filled star shows that the project is a favorite.
+		projectItems.push({
+			id: PROJECT_MENU_FAVORITE,
+			testId: 'project-favorite-btn',
+			label: i18n.baseText(isProjectFavorited.value ? 'favorites.remove' : 'favorites.add'),
+			icon: { type: 'icon', value: isProjectFavorited.value ? 'star-filled' : 'star' },
+		});
+	}
+	const pageItems = props.menuItems ?? [];
+	if (projectItems.length && pageItems.length) {
+		return [...projectItems, { ...pageItems[0], divided: true }, ...pageItems.slice(1)];
+	}
+	return [...projectItems, ...pageItems];
+});
+
+// The project name in a page path leads back to the project.
+const projectRootRoute = computed(() => ({
+	name: VIEWS.PROJECTS_WORKFLOWS,
+	params: { projectId: route.params?.projectId },
+}));
+
+async function onHeaderMenuSelect(id: string) {
+	if (id === PROJECT_MENU_FAVORITE) {
+		await onToggleProjectFavorite();
+	} else if (id === PROJECT_MENU_SETTINGS) {
+		await router.push({
+			name: VIEWS.PROJECT_SETTINGS,
+			params: { projectId: route.params.projectId },
+		});
+	} else {
+		emit('menuSelect', id);
+	}
+}
 
 const projectHeaderRef = ref<HTMLElement | null>(null);
 const projectInfoRef = ref<HTMLElement | null>(null);
@@ -632,13 +665,14 @@ const onSelect = (action: string, source: CreateSource) => {
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
 						>
-							<span
+							<RouterLink
+								:to="projectRootRoute"
 								:class="$style.pagePathRoot"
 								:title="projectName ?? undefined"
 								data-test-id="project-name"
 							>
 								{{ projectName }}
-							</span>
+							</RouterLink>
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
 							<!-- A page can continue the path, such as a list that shows the open folder. -->
 							<slot name="page" :page="currentPage">
@@ -668,42 +702,23 @@ const onSelect = (action: string, source: CreateSource) => {
 							v-if="isPagePathShown() && currentPage?.pagePreview"
 							data-test-id="project-page-preview"
 						/>
-						<!-- The star belongs to the project, so it shows only next to the project name. -->
-						<N8nIconButton
-							v-if="isTeamProject && !isPagePathShown()"
-							:class="[$style.favoriteBtn, isProjectFavorited && $style.favoriteBtnActive]"
-							:icon="favoriteIcon"
-							:aria-label="i18n.baseText(isProjectFavorited ? 'favorites.remove' : 'favorites.add')"
-							variant="ghost"
-							size="medium"
-							data-test-id="project-favorite-btn"
-							@click.stop="onToggleProjectFavorite"
-						/>
-						<N8nTooltip
-							v-if="showSettings && !isPagePathShown()"
-							:content="i18n.baseText('projects.settings')"
-							placement="bottom"
+						<N8nDropdownMenu
+							v-if="headerMenuItems.length"
+							:items="headerMenuItems"
+							placement="bottom-start"
+							content-test-id="project-header-actions-dropdown"
+							@select="onHeaderMenuSelect"
 						>
-							<N8nIconButton
-								:class="[
-									$style.settingsBtn,
-									route.name === VIEWS.PROJECT_SETTINGS && $style.settingsBtnActive,
-								]"
-								icon="settings"
-								:aria-label="i18n.baseText('projects.settings')"
-								variant="ghost"
-								size="medium"
-								data-test-id="project-settings-btn"
-								@click="
-									router.push({
-										name: VIEWS.PROJECT_SETTINGS,
-										params: { projectId: route.params.projectId },
-									})
-								"
-							/>
-						</N8nTooltip>
-						<!-- More actions for the open page, such as the project menu, next to its name. -->
-						<slot name="actions"></slot>
+							<template #trigger>
+								<N8nIconButton
+									variant="ghost"
+									icon="ellipsis-12"
+									size="medium"
+									:aria-label="i18n.baseText('projects.header.moreActions')"
+									data-test-id="project-header-actions"
+								/>
+							</template>
+						</N8nDropdownMenu>
 						<PromotionPreviewBadges :class="$style.promotionBadges" />
 					</div>
 					<div
@@ -900,17 +915,6 @@ const onSelect = (action: string, source: CreateSource) => {
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
-.favoriteBtn {
-	flex-shrink: 0;
-	cursor: pointer;
-	color: var(--color--text--tint-2);
-	opacity: 0.8;
-
-	&.favoriteBtnActive {
-		color: var(--color--yellow-500);
-	}
-}
-
 .pagePath {
 	display: flex;
 	align-items: center;
@@ -926,8 +930,13 @@ const onSelect = (action: string, source: CreateSource) => {
 	font-size: var(--font-size--xl);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);
+	text-decoration: none;
 	// The project name gives way first, so the page name stays readable.
 	flex-shrink: 1;
+
+	&:hover {
+		color: var(--text-color);
+	}
 }
 
 .pagePathSeparator {
@@ -940,19 +949,6 @@ const onSelect = (action: string, source: CreateSource) => {
 	align-items: center;
 	gap: var(--spacing--2xs);
 	min-height: var(--height--md);
-}
-
-.projectDetails:hover .favoriteBtn {
-	opacity: 1;
-}
-
-.settingsBtn {
-	flex-shrink: 0;
-	color: var(--color--text--tint-1);
-
-	&.settingsBtnActive {
-		color: var(--color--text--shade-1);
-	}
 }
 
 @include breakpoints.breakpoint('xs-only') {

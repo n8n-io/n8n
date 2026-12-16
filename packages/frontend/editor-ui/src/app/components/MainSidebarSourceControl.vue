@@ -19,7 +19,7 @@ const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
-const tooltipOpenDelay = ref(300);
+const tooltipOpenDelay = ref(600);
 const pullReasonId = useId();
 const pushReasonId = useId();
 

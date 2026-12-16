@@ -61,7 +61,6 @@ const emit = defineEmits<{
 	search: [event: MouseEvent];
 	itemClick: [item: AppNavRailItem];
 	navigate: [link: AppNavLink, event?: Event];
-	unfavorite: [link: AppNavLink];
 	createProject: [];
 	insightsClick: [];
 }>();
@@ -130,6 +129,7 @@ const orderedProjects = computed(() => [
 		<slot v-if="$slots.panel" name="panel" />
 		<template v-else>
 			<header :class="$style.header">
+				<!-- The same header over the page as docked: the logo, then search and the toggle. -->
 				<RouterLink
 					:to="{ name: VIEWS.HOMEPAGE }"
 					:class="$style.logo"
@@ -141,7 +141,7 @@ const orderedProjects = computed(() => [
 				<KeyboardShortcutTooltip
 					v-if="!settingsStore.isCanvasOnly"
 					placement="bottom"
-					:show-after="500"
+					:show-after="600"
 					:label="i18n.baseText('nodeView.openCommandBar')"
 					:shortcut="{ keys: ['k'], metaKey: true }"
 				>
@@ -158,7 +158,7 @@ const orderedProjects = computed(() => [
 				</KeyboardShortcutTooltip>
 				<KeyboardShortcutTooltip
 					placement="bottom"
-					:show-after="500"
+					:show-after="600"
 					:label="toggleLabel"
 					:shortcut="{ keys: ['['] }"
 				>
@@ -279,15 +279,6 @@ const orderedProjects = computed(() => [
 									active-state="manual"
 									scroll-label-on-overflow
 								/>
-								<N8nIconButton
-									:class="$style.unfavorite"
-									variant="ghost"
-									size="mini"
-									icon="x"
-									:aria-label="i18n.baseText('favorites.remove')"
-									data-test-id="app-nav-unfavorite"
-									@click.stop.prevent="emit('unfavorite', link)"
-								/>
 							</div>
 						</section>
 
@@ -354,7 +345,7 @@ const orderedProjects = computed(() => [
 										createProjectDisabledReason ?? i18n.baseText('projects.menu.create.project')
 									"
 									placement="right"
-									:show-after="300"
+									:show-after="600"
 								>
 									<N8nIconButton
 										variant="ghost"
@@ -390,7 +381,8 @@ const orderedProjects = computed(() => [
 			</nav>
 		</template>
 
-		<footer :class="$style.footer">
+		<!-- The settings pages fill the sidebar alone: no Insights, source control or account there. -->
+		<footer v-if="!$slots.panel" :class="$style.footer">
 			<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
 			<McpDiscoveryEntry placement="sidebar" :collapsed="false" />
 			<!-- EOF Experiment cleanup -->
@@ -440,7 +432,7 @@ const orderedProjects = computed(() => [
 .header {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--5xs);
+	gap: var(--spacing--3xs);
 	height: var(--spacing--2xl);
 	padding: 0 var(--spacing--2xs) 0 var(--spacing--sm);
 	flex: none;
@@ -606,11 +598,6 @@ const orderedProjects = computed(() => [
 	> :first-child {
 		margin-block-end: 0;
 	}
-
-	&:hover .unfavorite,
-	.unfavorite:focus-visible {
-		opacity: 1;
-	}
 }
 
 // Marks the Inbox while it has open items.
@@ -624,20 +611,6 @@ const orderedProjects = computed(() => [
 	background-color: var(--color--pink-600);
 	transform: translateY(-50%);
 	pointer-events: none;
-}
-
-.unfavorite {
-	position: absolute;
-	top: 50%;
-	inset-inline-end: var(--spacing--4xs);
-	transform: translateY(-50%);
-	opacity: 0;
-}
-
-@media (hover: none) {
-	.unfavorite {
-		opacity: 1;
-	}
 }
 
 .footer {

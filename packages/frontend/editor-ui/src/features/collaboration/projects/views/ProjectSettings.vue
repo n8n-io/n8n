@@ -1082,7 +1082,7 @@ onMounted(async () => {
 				<ProjectExternalSecrets v-if="isPage('external-secrets')" :class="$style.externalSecrets" />
 
 				<ProjectSelfHealingSection
-					v-if="canUpdateProject && isPage('self-healing') && projectsStore.currentProject"
+					v-if="isPage('self-healing') && projectsStore.currentProject"
 					:project-id="projectsStore.currentProject.id"
 				/>
 

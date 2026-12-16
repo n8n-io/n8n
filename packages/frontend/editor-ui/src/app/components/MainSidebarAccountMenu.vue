@@ -336,7 +336,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 			:disabled="!showNameTooltip"
 			:content="fullName"
 			placement="right"
-			:show-after="500"
+			:show-after="600"
 		>
 			<N8nDropdownMenu
 				v-model="isOpen"
@@ -355,8 +355,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 						data-test-id="main-sidebar-account-trigger"
 					>
 						<span :class="$style.avatar">
-							<!-- The avatar is the row's icon, so it takes the icon's 16px in both states. -->
-							<N8nAvatar :first-name="user?.firstName" :last-name="user?.lastName" size="xxsmall" />
+							<!-- The avatar is the row's icon. It is 20px in both states, a step up from the icons. -->
+							<N8nAvatar :first-name="user?.firstName" :last-name="user?.lastName" size="xsmall" />
 							<span
 								v-if="hasUnread"
 								:class="[$style.dot, $style.unreadDot]"
@@ -367,7 +367,6 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 							<span ref="nameEl" :class="$style.name" data-test-id="main-sidebar-account-name">{{
 								fullName
 							}}</span>
-							<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
 						</template>
 					</button>
 				</template>
@@ -381,7 +380,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 								:disabled="!isHeaderNameTruncated"
 								:content="fullName"
 								placement="top-start"
-								:show-after="500"
+								:show-after="600"
 							>
 								<span
 									ref="headerNameEl"
@@ -395,7 +394,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 								:disabled="!isHeaderEmailTruncated"
 								:content="email"
 								placement="top-start"
-								:show-after="500"
+								:show-after="600"
 							>
 								<span
 									ref="headerEmailEl"
@@ -507,7 +506,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 @use '@n8n/design-system/css/mixins/utils';
 
 .account {
-	padding: var(--spacing--3xs);
+	// No side inset: the row lines up with the nav items above, edge to edge.
+	padding: var(--spacing--3xs) 0 0;
 	// A hairline at half strength: the row belongs to the block above, it is not a new section.
 	border-top: var(--border-width) var(--border-style)
 		color-mix(in srgb, var(--border-color) 50%, transparent);
@@ -530,15 +530,14 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	}
 }
 
-// Same box, padding, gap and text as the menu items above, so the row reads as one of them.
+// Same box, padding, gap, text and hover as the nav items above, so the row reads as one of them.
 .trigger {
 	display: flex;
 	align-items: center;
-	// The icon column and the label start where they start in the rows above.
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--4xs);
 	width: 100%;
 	height: var(--spacing--xl);
-	padding: var(--spacing--4xs) var(--spacing--xs) var(--spacing--4xs) var(--spacing--5xs);
+	padding: var(--spacing--4xs);
 	border: 1px solid transparent;
 	border-radius: var(--radius);
 	background: none;
@@ -553,12 +552,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 	&:hover,
 	&[data-state='open'] {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--hover);
 		color: var(--color--text--shade-1);
-
-		.chevron {
-			color: var(--color--text--shade-1);
-		}
 	}
 
 	// Pressed: a nudge, not a bounce. The release snaps back with the same curve.
@@ -579,11 +574,6 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 		gap: 0;
 		border-radius: var(--radius);
 		justify-content: center;
-
-		&:hover,
-		&[data-state='open'] {
-			background-color: var(--background--hover);
-		}
 	}
 }
 
@@ -593,9 +583,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	// The icon column of the rows above: 16px, the size of their icons.
-	width: var(--spacing--sm);
-	height: var(--spacing--sm);
+	// The icon box of the nav items. The 20px avatar sits centered in it, so the name starts
+	// where their labels start.
+	width: var(--spacing--lg);
+	height: var(--spacing--lg);
 }
 
 .dot {
@@ -620,12 +611,6 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--font-size--lg);
-}
-
-.chevron {
-	flex: none;
-	color: var(--n8n-menu-item--icon-color, var(--icon-color--subtle));
-	transition: color var(--duration--snappy) var(--easing--ease-out);
 }
 
 /*
@@ -707,8 +692,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.trigger,
-	.chevron {
+	.trigger {
 		transition: none;
 	}
 

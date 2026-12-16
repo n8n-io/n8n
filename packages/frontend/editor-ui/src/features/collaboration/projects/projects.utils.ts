@@ -153,8 +153,35 @@ export function canConfigureSelfHealing(
 	);
 }
 
-export function selfHealingLocation(project: Pick<Project, 'type'>): SelfHealingLocation {
-	return project.type === ProjectTypes.Personal ? 'personalTab' : 'projectSettings';
+/**
+ * Every project keeps self-healing on its settings page, the personal project too.
+ * The old personal routes redirect there.
+ */
+export function selfHealingLocation(_project: Pick<Project, 'type'>): SelfHealingLocation {
+	return 'projectSettings';
+}
+
+/**
+ * Tells whether the user can open the project's settings page. A team project needs one
+ * section's scope. A personal project has only the self-healing section, so its owner
+ * gets the page when self-healing is on.
+ */
+export function hasProjectSettings(
+	project:
+		| (Pick<Project, 'type'> &
+				Partial<Pick<Project, 'scopes' | 'relations'> & Pick<ProjectListItem, 'role'>>)
+		| null
+		| undefined,
+): boolean {
+	if (!project) return false;
+	if (project.type === ProjectTypes.Personal) return canConfigureSelfHealing(project);
+	if (project.type !== ProjectTypes.Team) return false;
+	const permissions = getResourcePermissions(project.scopes);
+	return (
+		!!permissions.project.update ||
+		!!permissions.project.manageMembers ||
+		!!permissions.externalSecretsProvider.read
+	);
 }
 
 export async function canOpenSelfHealingRoute(

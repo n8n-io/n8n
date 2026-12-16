@@ -465,27 +465,31 @@ describe('useAppNavigation', () => {
 			});
 		});
 
-		it('adds Self-healing to the Personal project when the owner can configure it', () => {
-			projectsStore.personalProject = {
-				...personal,
-				relations: [{ id: 'user-1', role: 'project:personalOwner' }],
-			} as Project;
-			mockedStore(useUsersStore).currentUserId = 'user-1';
+		it('adds Project settings to the Personal project when the owner can configure self-healing', () => {
+			projectsStore.myProjects = [
+				...projectsStore.myProjects,
+				{ ...personal, role: 'project:personalOwner', scopes: [] } as unknown as ProjectListItem,
+			];
 			settingsStore.moduleSettings = {
 				'instance-ai': { workflowSuggestionsEnabled: true },
 			} as typeof settingsStore.moduleSettings;
 
 			const [section] = setup().nav.sectionsFor(projectItemId('personal-1'));
+			const links = section.links.map((link) => link.id);
 
-			expect(section.links.at(-1)).toMatchObject({
-				id: PERSONAL_SELF_HEALING_VIEW,
-				to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: 'personal-1' } },
-				// The page title shows the Preview tag, so the link does not
-				pagePreview: true,
-			});
-			expect(section.links.at(-1)?.preview).toBeUndefined();
-			const [teamSection] = setup().nav.sectionsFor(projectItemId('team-a'));
-			expect(teamSection.links.map((link) => link.id)).not.toContain(PERSONAL_SELF_HEALING_VIEW);
+			expect(links).toContain(VIEWS.PROJECT_SETTINGS);
+			expect(links).not.toContain(PERSONAL_SELF_HEALING_VIEW);
+		});
+
+		it('leaves Project settings out of the Personal project when self-healing is off', () => {
+			projectsStore.myProjects = [
+				...projectsStore.myProjects,
+				{ ...personal, role: 'project:personalOwner', scopes: [] } as unknown as ProjectListItem,
+			];
+
+			const [section] = setup().nav.sectionsFor(projectItemId('personal-1'));
+
+			expect(section.links.map((link) => link.id)).not.toContain(VIEWS.PROJECT_SETTINGS);
 		});
 
 		it('gives the Assistant a New chat link and the recent chats', () => {
@@ -529,6 +533,22 @@ describe('useAppNavigation', () => {
 				{ label: 'Sync orders', icon: 'workflow', active: true },
 			]);
 			expect(favorites.links[1].favorite).toEqual({ resourceId: 'wf-1', resourceType: 'workflow' });
+		});
+
+		it('highlights an open favorite workflow, not also the project it lives in', () => {
+			mockedStore(useFavoritesStore).favorites = [favorite('wf-1', 'workflow', 'Sync orders')];
+			projectsStore.currentProject = { id: 'team-a', type: 'team' } as Project;
+			route.current.name = VIEWS.WORKFLOW;
+			route.current.params = { workflowId: 'wf-1' };
+			const { nav } = setup();
+
+			const [, favorites] = nav.sectionsFor(OVERVIEW_ITEM_ID);
+			expect(favorites.links[0].active).toBe(true);
+			expect(nav.projects.value.some((project) => project.isCurrent)).toBe(false);
+
+			// The same workflow opened another way, not starred, still marks its project.
+			mockedStore(useFavoritesStore).favorites = [];
+			expect(nav.projects.value.find((project) => project.isCurrent)?.id).toBe('team-a');
 		});
 
 		it('keeps an empty Favorites section with a hint when nothing is starred', () => {

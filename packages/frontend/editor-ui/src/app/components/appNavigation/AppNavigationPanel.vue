@@ -30,13 +30,14 @@ const props = defineProps<{
 	owner?: string;
 	/** The panel stays open whatever the dock setting, so it offers no collapse button. */
 	fixed?: boolean;
+	/** Leave out the title and the search button, such as on the settings pages. */
+	hideHeader?: boolean;
 }>();
 
 const emit = defineEmits<{
 	toggle: [];
 	search: [event: MouseEvent];
 	navigate: [link: AppNavLink, event?: Event];
-	unfavorite: [link: AppNavLink];
 }>();
 
 const i18n = useI18n();
@@ -99,8 +100,10 @@ function restoreFocus(pane: Element) {
 </script>
 
 <template>
-	<div :class="$style.panel" data-test-id="app-nav-panel">
-		<header :class="$style.header">
+	<div :class="[$style.panel, { [$style.headless]: hideHeader }]" data-test-id="app-nav-panel">
+		<!-- Without a header, the title stays for screen readers only. -->
+		<h2 v-if="hideHeader" :class="$style.visuallyHidden">{{ title }}</h2>
+		<header v-else :class="$style.header">
 			<!-- The title changes places with the pages under it. -->
 			<div :class="$style.titleSlot">
 				<Transition
@@ -132,7 +135,7 @@ function restoreFocus(pane: Element) {
 			<KeyboardShortcutTooltip
 				v-if="!settingsStore.isCanvasOnly"
 				placement="bottom"
-				:show-after="500"
+				:show-after="600"
 				:label="i18n.baseText('nodeView.openCommandBar')"
 				:shortcut="{ keys: ['k'], metaKey: true }"
 			>
@@ -150,7 +153,7 @@ function restoreFocus(pane: Element) {
 			<KeyboardShortcutTooltip
 				v-if="!fixed"
 				placement="bottom"
-				:show-after="500"
+				:show-after="600"
 				:label="
 					isExpanded
 						? i18n.baseText('mainSidebar.state.collapse')
@@ -248,16 +251,6 @@ function restoreFocus(pane: Element) {
 										:class="$style.drillInChevron"
 										data-test-id="app-nav-drill-in"
 									/>
-									<N8nIconButton
-										v-if="link.favorite"
-										:class="$style.unfavorite"
-										variant="ghost"
-										size="mini"
-										icon="x"
-										:aria-label="i18n.baseText('favorites.remove')"
-										data-test-id="app-nav-unfavorite"
-										@click.stop.prevent="emit('unfavorite', link)"
-									/>
 								</div>
 							</section>
 						</nav>
@@ -335,6 +328,11 @@ function restoreFocus(pane: Element) {
 .backBar {
 	flex: none;
 	padding: 0 var(--spacing--2xs) var(--spacing--2xs);
+
+	// With no header above, the back row keeps some room from the top edge.
+	.headless & {
+		padding-top: var(--spacing--2xs);
+	}
 }
 
 .back {
@@ -536,12 +534,6 @@ $slide-easing: var(--easing--ease-out-quint);
 	> :first-child {
 		margin-block-end: 0;
 	}
-
-	// The unstar button shows on hover, over the end of the row.
-	&:hover .unfavorite,
-	.unfavorite:focus-visible {
-		opacity: 1;
-	}
 }
 
 // The label stops short of the chevron.
@@ -556,20 +548,6 @@ $slide-easing: var(--easing--ease-out-quint);
 	transform: translateY(-50%);
 	color: var(--text-color--subtler);
 	pointer-events: none;
-}
-
-.unfavorite {
-	position: absolute;
-	top: 50%;
-	inset-inline-end: var(--spacing--4xs);
-	transform: translateY(-50%);
-	opacity: 0;
-}
-
-@media (hover: none) {
-	.unfavorite {
-		opacity: 1;
-	}
 }
 
 .emptyText {

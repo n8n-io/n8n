@@ -28,7 +28,7 @@ const label = computed(
 	<N8nPopover v-if="isConnected" side="right" align="end" width="240px">
 		<template #trigger>
 			<span :class="$style.wrapper">
-				<N8nTooltip :content="label" placement="right" :show-after="300">
+				<N8nTooltip :content="label" placement="right" :show-after="600">
 					<button
 						type="button"
 						:class="$style.trigger"

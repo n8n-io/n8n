@@ -193,7 +193,7 @@ describe('FolderCard', () => {
 			props: { showMcpAccessActions: true },
 		});
 		await userEvent.click(getByRole('button', { name: 'More' }));
-		await userEvent.hover(getByRole('menuitem', { name: 'Manage MCP access' }));
+		await userEvent.hover(getByRole('menuitem', { name: 'MCP access' }));
 		await userEvent.click(await findByTestId('action-enableMcpAccess'));
 
 		expect(emitted('action')).toEqual([[{ action: 'enableMcpAccess', folderId: '1' }]]);

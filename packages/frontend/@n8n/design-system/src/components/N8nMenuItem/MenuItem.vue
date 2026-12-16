@@ -117,7 +117,7 @@ const tooltipPlacement = computed(() => {
 
 <template>
 	<div :data-test-id="item.id" :class="$style.menuItemWrapper">
-		<N8nTooltip :placement="tooltipPlacement" :disabled="tooltipDisabled" :show-after="500">
+		<N8nTooltip :placement="tooltipPlacement" :disabled="tooltipDisabled" :show-after="600">
 			<template #content>
 				{{ tooltipContent }}
 			</template>

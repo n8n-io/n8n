@@ -347,11 +347,21 @@ function getIsAtDirectionLimit(direction: Direction): DirectionLimit {
 		background-color: var(--resizer--indicator--color);
 		opacity: 0;
 		pointer-events: none;
+		transition: opacity var(--n8n-resize-wrapper--indicator--fade, 0s) var(--easing--ease-out);
 	}
 
-	&:hover::after,
+	// A caller can delay the line on hover, so it does not flash while the pointer passes the
+	// edge, and fade it in and out. The cursor still changes at once.
+	&:hover::after {
+		opacity: 1;
+		transition: opacity var(--n8n-resize-wrapper--indicator--fade, 0s) var(--easing--ease-out)
+			var(--n8n-resize-wrapper--indicator--delay, 0s);
+	}
+
+	// While the user drags, the line shows at once.
 	&.active::after {
 		opacity: 1;
+		transition: none;
 	}
 }
 

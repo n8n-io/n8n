@@ -654,8 +654,9 @@
 	/* stylelint-disable-next-line @n8n/css-var-naming */
 	--app-shell--surface--radius: var(--radius--sm);
 	// A hairline ring and a soft blur on all sides, so the edge and the rounded corners show on the frame.
+	// The blur stays faint, so the nav reads as the same plane as the frame.
 	/* stylelint-disable-next-line @n8n/css-var-naming */
-	--app-shell--surface--shadow: 0 0 0 0.5px oklch(0% 0 0 / 0.08), 0 1px 12px oklch(0% 0 0 / 0.06);
+	--app-shell--surface--shadow: 0 0 0 0.5px oklch(0% 0 0 / 0.08), 0 1px 12px oklch(0% 0 0 / 0.03);
 
 	// Params
 	--icon--color: var(--color--text--tint-1);
@@ -1279,7 +1280,7 @@
 	--app-shell--content--color--background: var(--color--neutral-900);
 	/* stylelint-disable-next-line @n8n/css-var-naming */
 	--app-shell--surface--shadow:
-		0 0 0 0.5px var(--color--white-alpha-50), 0 1px 12px oklch(0% 0 0 / 0.35);
+		0 0 0 0.5px var(--color--white-alpha-50), 0 1px 12px oklch(0% 0 0 / 0.175);
 
 	/* Ag Grid */
 	--grid--row--color--background--selected: var(--color--purple-900);

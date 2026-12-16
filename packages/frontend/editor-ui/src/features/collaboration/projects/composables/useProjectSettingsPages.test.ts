@@ -4,7 +4,7 @@ import { setActivePinia } from 'pinia';
 import type { Scope } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import { ProjectTypes, type Project } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useProjectSettingsPages } from './useProjectSettingsPages';
 
@@ -21,9 +21,11 @@ vi.mock('@/features/workflow-reviews/composables/useWorkflowReviewsFeature', () 
 }));
 
 const selfHealingEnabled = vi.fn(() => false);
+const canConfigureSelfHealing = vi.fn(() => false);
 vi.mock('@/features/collaboration/projects/projects.utils', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/features/collaboration/projects/projects.utils')>()),
 	isSelfHealingEnabled: () => selfHealingEnabled(),
+	canConfigureSelfHealing: () => canConfigureSelfHealing(),
 }));
 
 const ALL_FEATURES_PAGES = [
@@ -38,7 +40,7 @@ const ALL_FEATURES_PAGES = [
 
 const pageIds = (scopes: Scope[]) =>
 	useProjectSettingsPages()
-		.pagesFor({ id: 'project-1', scopes })
+		.pagesFor({ id: 'project-1', type: ProjectTypes.Team, scopes })
 		.map((page) => page.id);
 
 describe('useProjectSettingsPages', () => {
@@ -132,6 +134,7 @@ describe('useProjectSettingsPages', () => {
 	it('groups the pages and leaves out empty groups', () => {
 		const groups = useProjectSettingsPages().groupsFor({
 			id: 'project-1',
+			type: ProjectTypes.Team,
 			scopes: ['project:update'],
 		});
 
@@ -139,5 +142,24 @@ describe('useProjectSettingsPages', () => {
 			['general', ['general']],
 			['people', ['members']],
 		]);
+	});
+
+	it('shows only the self-healing page in a personal project, to an owner who can configure it', () => {
+		enableAllFeatures();
+		const personalPageIds = () =>
+			useProjectSettingsPages()
+				.pagesFor({
+					id: 'project-1',
+					type: ProjectTypes.Personal,
+					// A personal owner's scopes must not open the team sections.
+					scopes: ['project:update', 'project:manageMembers', 'externalSecretsProvider:list'],
+				})
+				.map((page) => page.id);
+
+		canConfigureSelfHealing.mockReturnValue(true);
+		expect(personalPageIds()).toEqual(['self-healing']);
+
+		canConfigureSelfHealing.mockReturnValue(false);
+		expect(personalPageIds()).toEqual([]);
 	});
 });

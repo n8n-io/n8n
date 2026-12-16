@@ -14,7 +14,7 @@ import type { Project, ProjectListItem } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { PERSONAL_SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -26,6 +26,7 @@ import { mock } from 'vitest-mock-extended';
 import type { IUser } from '@n8n/rest-api-client';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useFavoritesStore } from '@/app/stores/favorites.store';
 
 const mockPush = vi.fn();
 const createAppMock = vi.fn();
@@ -191,13 +192,37 @@ describe('ProjectHeader', () => {
 		expect(queryByTestId('project-header-list-search')).not.toBeInTheDocument();
 	});
 
-	it('should show the page actions in the title row, not next to the main button', async () => {
-		const { getByTestId } = renderComponent({
-			slots: { actions: '<button data-test-id="page-actions" />' },
+	it('should show the project actions and the page actions in one menu in the title row', async () => {
+		projectsStore.currentProject = { id: 'p1', name: 'My Project', type: 'team' } as Project;
+		const favoritesStore = mockedStore(useFavoritesStore);
+		const { getByTestId, emitted } = renderComponent({
+			props: { menuItems: [{ id: 'mcp', testId: 'action-mcp', label: 'MCP access' }] },
 		});
 
-		const actions = getByTestId('page-actions');
-		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(actions);
+		const trigger = getByTestId('project-header-actions');
+		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(trigger);
+
+		await userEvent.click(trigger);
+		const menu = await waitFor(() => getByTestId('project-header-actions-dropdown'));
+		expect(within(menu).getByTestId('project-favorite-btn')).toBeInTheDocument();
+
+		await userEvent.click(within(menu).getByTestId('action-mcp'));
+		expect(emitted('menuSelect')).toEqual([['mcp']]);
+
+		await userEvent.click(trigger);
+		await userEvent.click(
+			within(await waitFor(() => getByTestId('project-header-actions-dropdown'))).getByTestId(
+				'project-favorite-btn',
+			),
+		);
+		expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p1', 'project');
+	});
+
+	it('should show no menu when the header has no actions', () => {
+		projectsStore.currentProject = { id: 'p1', name: 'Personal', type: 'personal' } as Project;
+		const { queryByTestId } = renderComponent();
+
+		expect(queryByTestId('project-header-actions')).not.toBeInTheDocument();
 	});
 
 	it('should put one list toolbar on the shared pages too', async () => {
@@ -364,6 +389,38 @@ describe('ProjectHeader', () => {
 
 			expect(getByTestId('page-slot')).toHaveTextContent('Credentials › Folder');
 			expect(queryByTestId('project-page-name')).not.toBeInTheDocument();
+		});
+
+		it('links the project name and ends the page menu with Project settings', async () => {
+			uiStore.sidebarMenuCollapsed = true;
+			route.params.projectId = 'p1';
+			projectsStore.currentProject = createTestProject({
+				id: 'p1',
+				name: 'My Project',
+				type: ProjectTypes.Team,
+				scopes: ['project:update'],
+			});
+			const { getByTestId } = renderComponent({
+				props: { menuItems: [{ id: 'rename', testId: 'action-rename', label: 'Rename' }] },
+				slots: {
+					page: '<template #page="{ page }"><span data-test-id="page-slot">Folder</span></template>',
+				},
+			});
+
+			expect(getByTestId('project-name').tagName).toBe('A');
+
+			await userEvent.click(getByTestId('project-header-actions'));
+			const menu = await waitFor(() => getByTestId('project-header-actions-dropdown'));
+			const items = within(menu).getAllByRole('menuitem');
+			expect(items.map((item) => item.textContent?.trim())).toEqual(['Rename', 'Project settings']);
+			// The project star stays on the project page.
+			expect(within(menu).queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
+
+			await userEvent.click(within(menu).getByTestId('project-settings-btn'));
+			expect(mockPush).toHaveBeenCalledWith({
+				name: VIEWS.PROJECT_SETTINGS,
+				params: { projectId: 'p1' },
+			});
 		});
 
 		it('shows only the project when the navigation has no page for the route', () => {
@@ -815,10 +872,30 @@ describe('ProjectHeader', () => {
 			await userEvent.click(getByRole('button', { name: 'Add configuration' }));
 
 			expect(mockPush).toHaveBeenCalledWith({
-				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				name: SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'project', configurationId: 'new' },
 			});
 			expect(getByTestId('menu-workflow')).toBeInTheDocument();
+		});
+
+		it('opens the personal project settings from the header menu', async () => {
+			setProject(ProjectTypes.Personal, true);
+			const { getByTestId } = renderComponent();
+
+			await userEvent.click(getByTestId('project-header-actions'));
+			const menu = await waitFor(() => getByTestId('project-header-actions-dropdown'));
+			await userEvent.click(within(menu).getByTestId('project-settings-btn'));
+
+			expect(mockPush).toHaveBeenCalledWith(
+				expect.objectContaining({ params: { projectId: 'project' } }),
+			);
+		});
+
+		it('leaves settings out of the personal project menu when self-healing is off', () => {
+			setProject(ProjectTypes.Personal, false);
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('project-header-actions')).not.toBeInTheDocument();
 		});
 
 		it('disables configuration creation when the current project does not match the route', () => {

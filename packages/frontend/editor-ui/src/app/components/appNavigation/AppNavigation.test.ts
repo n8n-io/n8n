@@ -333,18 +333,10 @@ describe('AppNavigation', () => {
 		}
 	});
 
-	it('unstars a favorite from its row in the panel', async () => {
-		const { getAllByTestId } = setup({
-			collapsed: false,
-			before: () => {
-				mockedStore(useFavoritesStore).toggleFavorite = vi.fn(async () => {});
-			},
-		});
+	it('shows no unstar button on the favorite rows', () => {
+		const { queryByTestId } = setup({ collapsed: false });
 
-		const [unstar] = getAllByTestId('app-nav-unfavorite');
-		await fireEvent.click(unstar);
-
-		expect(mockedStore(useFavoritesStore).toggleFavorite).toHaveBeenCalledWith('wf-1', 'workflow');
+		expect(queryByTestId('app-nav-unfavorite')).not.toBeInTheDocument();
 	});
 
 	describe('projects', () => {

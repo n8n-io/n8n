@@ -77,6 +77,8 @@ import AgentFolderDialog, {
 } from '@/features/agents/components/AgentFolderDialog.vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import type { AgentListItem } from '@/features/agents/agent.types';
 import type { AgentListRowResource } from '@/features/agents/types';
 import {
@@ -471,6 +473,24 @@ const hasPermissionToUpdateWorkflows = computed(() => {
 
 const currentProject = computed(() => projectsStore.currentProject);
 
+const { createAgent } = useCreateAgent();
+const emptyStateAgentProjectId = computed(
+	() => currentProject.value?.id ?? projectsStore.personalProject?.id,
+);
+const { canCreate: canCreateAgentFromEmptyState } = useAgentPermissions(emptyStateAgentProjectId);
+const showEmptyStateAgentButton = computed(
+	() => settingsStore.isAgentsEnabled && !readOnlyEnv.value && canCreateAgentFromEmptyState.value,
+);
+const onEmptyStateCreateAgent = () => {
+	if (!emptyStateAgentProjectId.value) return;
+	createAgent(
+		'empty_state_blank',
+		emptyStateAgentProjectId.value,
+		undefined,
+		currentFolderId.value ?? undefined,
+	);
+};
+
 const currentBreadcrumbsProject = computed(
 	() => currentProject.value ?? projectsStore.personalProject,
 );
@@ -572,22 +592,46 @@ const mcpAccessBreadcrumbsAction = computed<BreadcrumbAction | null>(() => {
 	};
 });
 
-type HeaderMenuItem = DropdownMenuItemProps<string, { tooltip?: string }>;
+type HeaderMenuItem = DropdownMenuItemProps<string>;
+
+// The header menu shows an icon on each action, like the project actions in it.
+const HEADER_MENU_ICONS: Record<string, string> = {
+	[FOLDER_LIST_ITEM_ACTIONS.CREATE]: 'folder-plus',
+	[FOLDER_LIST_ITEM_ACTIONS.CREATE_WORKFLOW]: 'workflow',
+	[FOLDER_LIST_ITEM_ACTIONS.RENAME]: 'pen',
+	[FOLDER_LIST_ITEM_ACTIONS.MOVE]: 'arrow-corner-up-right',
+	[FOLDER_LIST_ITEM_ACTIONS.CHOWN]: 'user',
+	[FOLDER_LIST_ITEM_ACTIONS.TAGS]: 'tag',
+	[FOLDER_LIST_ITEM_ACTIONS.DELETE]: 'trash-2',
+	[MCP_ACCESS_ACTIONS.MANAGE]: 'mcp',
+};
+
+function headerMenuIcon(value: string): HeaderMenuItem['icon'] {
+	if (value === FOLDER_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE) {
+		const isFavorite = currentFolder.value
+			? favoritesStore.isFavorite(currentFolder.value.id, 'folder')
+			: false;
+		return { type: 'icon', value: isFavorite ? 'star-filled' : 'star' };
+	}
+	const icon = HEADER_MENU_ICONS[value];
+	return icon ? ({ type: 'icon', value: icon } as HeaderMenuItem['icon']) : undefined;
+}
 
 function toHeaderMenuItem(action: BreadcrumbAction): HeaderMenuItem {
 	return {
 		id: action.value,
+		icon: headerMenuIcon(action.value),
 		testId: `action-${action.value}`,
 		label: action.label,
 		disabled: action.disabled,
 		children: action.children?.map(toHeaderMenuItem),
-		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		hoverTooltip: action.tooltip,
 		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
 	};
 }
 
-// The page header holds the actions of the open folder. The project root has its own
-// header, so there it holds only the MCP access action.
+// The header's "…" menu adds the actions of the open folder. At the project root the header
+// holds the project actions itself, so the page adds only the MCP access action.
 const projectHeaderMenuItems = computed<HeaderMenuItem[]>(() => {
 	if (showMainBreadcrumbs.value) return breadcrumbsActions.value.map(toHeaderMenuItem);
 	const mcpAction = mcpAccessBreadcrumbsAction.value;
@@ -2628,7 +2672,9 @@ const onNameSubmit = async (name: string) => {
 		<template #header>
 			<ProjectHeader
 				:has-active-callouts="hasActiveCallouts"
+				:menu-items="projectHeaderMenuItems"
 				@create-folder="createFolderInCurrent"
+				@menu-select="onBreadCrumbsAction"
 			>
 				<template
 					v-if="showMainBreadcrumbs && currentFolder && currentBreadcrumbsProject"
@@ -2656,41 +2702,6 @@ const onNameSubmit = async (name: string) => {
 					:summary="insightsStore.weeklySummary.state"
 					time-range="week"
 				/>
-				<template v-if="projectHeaderMenuItems.length" #actions>
-					<N8nDropdownMenu
-						:items="projectHeaderMenuItems"
-						placement="bottom-start"
-						content-test-id="project-header-actions-dropdown"
-						@select="onBreadCrumbsAction"
-					>
-						<template #trigger>
-							<N8nIconButton
-								variant="ghost"
-								icon="ellipsis-12"
-								size="medium"
-								:aria-label="i18n.baseText('projects.header.moreActions')"
-								data-test-id="project-header-actions"
-							/>
-						</template>
-						<template #item-label="{ item, ui }">
-							<N8nTooltip
-								:disabled="!item.data?.tooltip"
-								:content="item.data?.tooltip"
-								placement="left"
-								:show-after="300"
-								teleported
-							>
-								<N8nText
-									:class="ui.class"
-									size="medium"
-									:color="item.disabled ? 'text-light' : 'text-dark'"
-								>
-									{{ item.label }}
-								</N8nText>
-							</N8nTooltip>
-						</template>
-					</N8nDropdownMenu>
-				</template>
 			</ProjectHeader>
 		</template>
 		<template #callout>
@@ -2896,7 +2907,12 @@ const onNameSubmit = async (name: string) => {
 					:disabled-tooltip-text="
 						readOnlyEnv ? i18n.baseText('readOnlyEnv.cantAdd.workflow') : undefined
 					"
+					:secondary-button-text="
+						showEmptyStateAgentButton ? i18n.baseText('projects.header.create.agent') : undefined
+					"
+					secondary-button-icon="robot"
 					@click:button="addWorkflow"
+					@click:secondary-button="onEmptyStateCreateAgent"
 				/>
 				<TemplateRecommendationV3 v-if="showTemplateRecommendationV3" />
 				<TemplateRecommendationV2 v-else-if="showTemplateRecommendationV2" />

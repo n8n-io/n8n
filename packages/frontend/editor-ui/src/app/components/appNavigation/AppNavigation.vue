@@ -16,9 +16,6 @@ import {
 	N8nLogo,
 	N8nResizeWrapper,
 	N8nTooltip,
-	isBrandIcon,
-	updatedIconSet,
-	withBrandIconStyle,
 	type IconOrEmoji,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -29,7 +26,6 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
@@ -191,21 +187,19 @@ const isOverlayOpen = computed(
 const overlayRef = ref<HTMLElement | null>(null);
 const OVERLAY_POPUP_SELECTOR = '[role="menu"], [role="dialog"], [data-reka-popper-content-wrapper]';
 
-// The overlay covers the rail. When Escape closes it, the pointer is on the rail again, and
-// the rail must not open it again until the pointer leaves.
+// Only the expand toggle opens the sidebar over the page. The rest of the rail are plain links,
+// so a pointer that passes over the rail opens nothing.
+// The overlay covers the toggle. When Escape closes it, the pointer is on the toggle again, and
+// the toggle must not open it again until the pointer leaves.
 let isRailOpenSuppressed = false;
 
-function onRailEnter(event: MouseEvent) {
+function onToggleEnter(event: MouseEvent) {
 	// A drag that crosses the rail, for example on the canvas, opens nothing.
 	if (event.buttons !== 0 || isRailOpenSuppressed || isOverlayOpen.value) return;
-	// The logo turns into the expand toggle on hover, so the sidebar must not cover it there.
-	if (event.target instanceof Element && event.target.closest('[data-test-id="app-nav-expand"]'))
-		return;
-	// The sidebar floats over the page at once: a delay made the rail feel unresponsive.
 	peek.open(SIDEBAR_OVERLAY_ID);
 }
 
-function onRailLeave() {
+function onToggleLeave() {
 	isRailOpenSuppressed = false;
 	peek.onLeave();
 }
@@ -294,18 +288,20 @@ const favoritesSection = computed(
 		},
 );
 
-/** The active item shows the solid twin of its icon, when the icon set has one */
-function railIcon(icon: IconOrEmoji, isActive: boolean): IconOrEmoji {
-	if (!isActive || icon.type !== 'icon') return icon;
-	// Every n8n icon from the icon picker has a filled version.
-	if (isBrandIcon(icon.value)) return { ...icon, value: withBrandIconStyle(icon.value, 'filled') };
-	const filled = `${icon.value}-filled`;
-	return filled in updatedIconSet ? { ...icon, value: filled } : icon;
-}
+// The rail uses the outline icons of the sidebar, also for the active item, so the icons look the
+// same in both states.
+const insightsIcon: IconOrEmoji = { type: 'icon', value: 'chart-column-decreasing' };
+
+// The sidebar fades in over the rail and out to it. The overlay already shows the whole sidebar,
+// so a dock from the overlay shows the docked sidebar at once. A drag on the edge also changes
+// the state at once: the sidebar follows the pointer, and the edge line must not stay behind.
+const skipSwapFade = ref(false);
+watch(isDocked, () => (skipSwapFade.value = false), { flush: 'post' });
 
 function toggle() {
 	// The settings list stays open, so the collapse setting has nothing to change there.
 	if (settingsPanel.value) return;
+	skipSwapFade.value = isOverlayOpen.value;
 	pinnedItemId.value = null;
 	peek.close();
 	uiStore.toggleSidebarMenuCollapse();
@@ -331,6 +327,7 @@ function onSidebarResize(event: { width: number; x: number }) {
 	) {
 		isResizing.value = false;
 		toggle();
+		skipSwapFade.value = true;
 		return;
 	}
 	uiStore.navigationWidth = event.width;
@@ -349,9 +346,42 @@ function onRailResize(event: { x: number }) {
 		Math.max(pointerWidth, APP_NAV_SIDEBAR_MIN_WIDTH),
 		APP_NAV_SIDEBAR_MAX_WIDTH,
 	);
-	isResizing.value = false;
 	toggle();
+	skipSwapFade.value = true;
+	continueRailDrag();
 }
+
+// The rail's resize handle unmounts when the sidebar docks, and that stops its drag. These
+// listeners continue the same drag on the docked sidebar until the user releases the button.
+let stopRailDrag: (() => void) | undefined;
+
+function continueRailDrag() {
+	stopRailDrag?.();
+	isResizing.value = true;
+	const onMove = (event: MouseEvent) => {
+		// The rail's handle sends its end event when it unmounts, so set the flag again.
+		isResizing.value = true;
+		const left = navigationRef.value?.getBoundingClientRect().left ?? 0;
+		const width = Math.min(
+			Math.max(event.clientX - left, APP_NAV_SIDEBAR_MIN_WIDTH),
+			APP_NAV_SIDEBAR_MAX_WIDTH,
+		);
+		onSidebarResize({ width, x: event.clientX });
+		// A drag back past the collapse point collapses the sidebar and ends the drag.
+		if (!isDocked.value) stopRailDrag?.();
+	};
+	const stop = () => {
+		window.removeEventListener('mousemove', onMove);
+		window.removeEventListener('mouseup', stop);
+		isResizing.value = false;
+		stopRailDrag = undefined;
+	};
+	window.addEventListener('mousemove', onMove);
+	window.addEventListener('mouseup', stop);
+	stopRailDrag = stop;
+}
+
+onBeforeUnmount(() => stopRailDrag?.());
 
 function onSidebarItemClick(item: AppNavRailItem) {
 	keepProjectsPanel = false;
@@ -416,13 +446,6 @@ function openProjectsPage() {
 	if (!target || router.resolve(target).fullPath === route.fullPath) return;
 	keepProjectsPanel = true;
 	void router.push(target);
-}
-
-const favoritesStore = useFavoritesStore();
-
-async function onUnfavorite(link: AppNavLink) {
-	if (!link.favorite) return;
-	await favoritesStore.toggleFavorite(link.favorite.resourceId, link.favorite.resourceType);
 }
 
 function onLinkNavigate(link: AppNavLink, event?: Event) {
@@ -587,169 +610,196 @@ onBeforeUnmount(() => {
 		@focusout="onFocusOut"
 		@keydown.esc="closeOverlay"
 	>
-		<!-- A drag on the rail's edge expands the sidebar again. -->
-		<N8nResizeWrapper
-			v-if="!isDocked"
-			:class="[$style.rail, { [$style.resizing]: isResizing }]"
-			:width="railWidth"
-			:min-width="railWidth"
-			:max-width="APP_NAV_SIDEBAR_MAX_WIDTH"
-			:supported-directions="['right']"
-			:grid-size="1"
-			:show-tooltip="false"
-			data-test-id="app-nav-rail"
-			@resizestart="isResizing = true"
-			@resize="onRailResize"
-			@resizeend="isResizing = false"
-			@mouseover="onRailEnter"
-			@mouseleave="onRailLeave"
+		<!-- The rail stays under the sidebar while the sidebar fades in or out. The icons are at the
+		same places in both, so only the content that the rail does not show fades. -->
+		<Transition
+			:css="!skipSwapFade"
+			:enter-from-class="$style.swapEnterFrom"
+			:enter-active-class="$style.swapEntering"
+			:leave-active-class="$style.swapLeaving"
+			:leave-to-class="$style.swapLeaveTo"
 		>
-			<N8nTooltip
-				:content="i18n.baseText('mainSidebar.state.expand')"
-				placement="right"
-				:show-after="300"
+			<!-- A drag on the rail's edge expands the sidebar again. -->
+			<N8nResizeWrapper
+				v-if="!isDocked"
+				:class="[$style.rail, { [$style.resizing]: isResizing }]"
+				:width="railWidth"
+				:min-width="railWidth"
+				:max-width="APP_NAV_SIDEBAR_MAX_WIDTH"
+				:supported-directions="['right']"
+				:grid-size="1"
+				:show-tooltip="false"
+				data-test-id="app-nav-rail"
+				@resizestart="isResizing = true"
+				@resize="onRailResize"
+				@resizeend="isResizing = false"
 			>
+				<!-- No tooltip: hovering the logo opens the sidebar right away. The label names the action. -->
 				<button
 					type="button"
 					:class="[$style.railItem, $style.railToggle]"
 					:aria-label="i18n.baseText('mainSidebar.state.expand')"
 					data-test-id="app-nav-expand"
+					@mouseenter="onToggleEnter"
+					@mouseleave="onToggleLeave"
 					@click="toggle"
 				>
-					<!-- The n8n mark. On hover and keyboard focus it turns into the expand icon. -->
+					<!-- The n8n mark stays on the rail. Hovering it opens the sidebar over the page. -->
 					<span :class="[$style.railIcon, $style.railLogo]">
 						<N8nLogo size="small" :collapsed="true" />
 					</span>
-					<span :class="[$style.railIcon, $style.railToggleIcon]">
-						<N8nIcon icon="panel-left" size="large" />
-					</span>
 				</button>
-			</N8nTooltip>
-			<div :class="$style.railGroup">
-				<N8nTooltip
-					v-for="item in railMainItems"
-					:key="item.id"
-					:content="item.label"
-					placement="right"
-					:disabled="false"
-					:show-after="300"
-				>
-					<!-- An item without a page, such as Projects, is a button that opens its panel. -->
-					<component
-						:is="item.to ? RouterLink : 'button'"
-						:to="item.to"
-						:type="item.to ? undefined : 'button'"
-						:class="[
-							$style.railItem,
-							{
-								[$style.railItemActive]: item.id === selectedItemId,
-								[$style.railItemPeeked]:
-									item.id !== selectedItemId && item.id === peek.peekItemId.value,
-							},
-						]"
-						:aria-label="item.label"
-						:aria-current="item.id === activeItemId ? 'page' : undefined"
-						:aria-expanded="item.to ? undefined : item.id === peek.peekItemId.value"
-						:data-test-id="item.testId"
-						:data-item-id="item.id"
-						@click="onRailItemClick(item)"
+				<div :class="$style.railGroup">
+					<N8nTooltip
+						v-for="item in railMainItems"
+						:key="item.id"
+						:content="item.label"
+						placement="right"
+						:disabled="false"
+						:show-after="600"
 					>
-						<span :class="$style.railIcon">
-							<ProjectIcon
-								:icon="railIcon(item.icon, item.id === selectedItemId)"
-								size="small"
-								border-less
-								:color="item.id === selectedItemId ? 'text-dark' : 'text-light'"
-							/>
-							<span
-								v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
-								:class="$style.railDot"
-								data-test-id="app-nav-inbox-dot"
-							/>
-						</span>
-					</component>
-				</N8nTooltip>
-			</div>
-			<div :class="$style.account">
-				<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
-				<McpDiscoveryEntry placement="sidebar" collapsed @mouseenter="peek.onLeave" />
-				<!-- EOF Experiment cleanup -->
-				<!-- The lock links to the docs, so the tooltip holds only text. -->
-				<N8nTooltip
-					v-if="sourceControlStore.preferences.branchReadOnly"
-					:content="i18n.baseText('appNavigation.readOnly.tooltip')"
-					placement="right"
-					as-child
-				>
-					<a
-						:href="PROTECTED_INSTANCE_DOCS_URL"
-						target="_blank"
-						rel="noopener noreferrer"
-						:class="$style.readOnly"
-						:aria-label="i18n.baseText('appNavigation.readOnly.tooltip')"
-						data-test-id="read-only-env-icon"
-						@mouseenter="peek.onLeave"
+						<!-- An item without a page, such as Projects, is a button that opens its panel. -->
+						<component
+							:is="item.to ? RouterLink : 'button'"
+							:to="item.to"
+							:type="item.to ? undefined : 'button'"
+							:class="[
+								$style.railItem,
+								{
+									[$style.railItemActive]: item.id === selectedItemId,
+									[$style.railItemPeeked]:
+										item.id !== selectedItemId && item.id === peek.peekItemId.value,
+								},
+							]"
+							:aria-label="item.label"
+							:aria-current="item.id === activeItemId ? 'page' : undefined"
+							:aria-expanded="item.to ? undefined : item.id === peek.peekItemId.value"
+							:data-test-id="item.testId"
+							:data-item-id="item.id"
+							@click="onRailItemClick(item)"
+						>
+							<span :class="$style.railIcon">
+								<ProjectIcon
+									:icon="item.icon"
+									size="small"
+									border-less
+									:color="item.id === selectedItemId ? 'text-dark' : 'text-light'"
+								/>
+								<span
+									v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
+									:class="$style.railDot"
+									data-test-id="app-nav-inbox-dot"
+								/>
+							</span>
+						</component>
+					</N8nTooltip>
+				</div>
+				<div :class="$style.account">
+					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
+					<McpDiscoveryEntry placement="sidebar" collapsed @mouseenter="peek.onLeave" />
+					<!-- EOF Experiment cleanup -->
+					<!-- Insights has no pages to list, so it is a plain link, as in the sidebar footer. -->
+					<N8nTooltip
+						v-if="isInsightsAvailable"
+						:content="i18n.baseText('mainSidebar.insights')"
+						placement="right"
+						:show-after="600"
 					>
-						<N8nIcon icon="lock" size="small" />
-					</a>
-				</N8nTooltip>
-				<SourceControlRailButton />
-				<div :class="$style.divider" role="separator" />
-				<MainSidebarAccountMenu :is-collapsed="true" :show-divider="false" />
-			</div>
-		</N8nResizeWrapper>
+						<RouterLink
+							:to="{ name: VIEWS.INSIGHTS }"
+							:class="[$style.railItem, { [$style.railItemActive]: isInsightsSelected }]"
+							:aria-label="i18n.baseText('mainSidebar.insights')"
+							:aria-current="isInsightsActive ? 'page' : undefined"
+							data-test-id="app-nav-insights"
+							@click="onInsightsClick"
+						>
+							<span :class="$style.railIcon">
+								<ProjectIcon
+									:icon="insightsIcon"
+									size="small"
+									border-less
+									:color="isInsightsSelected ? 'text-dark' : 'text-light'"
+								/>
+							</span>
+						</RouterLink>
+					</N8nTooltip>
+					<!-- The lock links to the docs, so the tooltip holds only text. -->
+					<N8nTooltip
+						v-if="sourceControlStore.preferences.branchReadOnly"
+						:content="i18n.baseText('appNavigation.readOnly.tooltip')"
+						placement="right"
+						:show-after="600"
+						as-child
+					>
+						<a
+							:href="PROTECTED_INSTANCE_DOCS_URL"
+							target="_blank"
+							rel="noopener noreferrer"
+							:class="$style.readOnly"
+							:aria-label="i18n.baseText('appNavigation.readOnly.tooltip')"
+							data-test-id="read-only-env-icon"
+							@mouseenter="peek.onLeave"
+						>
+							<N8nIcon icon="lock" size="small" />
+						</a>
+					</N8nTooltip>
+					<SourceControlRailButton />
+					<MainSidebarAccountMenu :is-collapsed="true" :show-divider="false" />
+				</div>
+			</N8nResizeWrapper>
 
-		<N8nResizeWrapper
-			v-if="isDocked"
-			:class="[$style.docked, { [$style.resizing]: isResizing }]"
-			:style="{ width: `${sidebarWidth}px` }"
-			:width="sidebarWidth"
-			:min-width="APP_NAV_SIDEBAR_MIN_WIDTH"
-			:max-width="APP_NAV_SIDEBAR_MAX_WIDTH"
-			:supported-directions="['right']"
-			:grid-size="1"
-			:show-tooltip="false"
-			data-test-id="app-nav-docked"
-			@resizestart="isResizing = true"
-			@resize="onSidebarResize"
-			@resizeend="isResizing = false"
-		>
-			<AppNavigationSidebar
-				:items="sidebarItems"
-				:selected-item-id="sidebarSelectedId"
-				:selected-sections="[]"
-				:chats="chatsSection"
-				:favorites="favoritesSection"
-				:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled && !isSolo"
-				:projects="isSolo ? [] : projects"
-				:show-create-project="showCreateProject"
-				:create-project-disabled-reason="createProjectDisabledReason"
-				:has-open-inbox-items="hasOpenInboxItems"
-				:is-insights-available="isInsightsAvailable"
-				:is-insights-selected="isInsightsSelected"
-				@toggle="toggle"
-				@search="openCommandBar"
-				@item-click="onSidebarItemClick"
-				@navigate="onLinkNavigate"
-				@unfavorite="onUnfavorite"
-				@create-project="onCreateProject"
-				@insights-click="onInsightsClick"
+			<N8nResizeWrapper
+				v-else
+				:class="[$style.docked, { [$style.resizing]: isResizing }]"
+				:style="{ width: `${sidebarWidth}px` }"
+				:width="sidebarWidth"
+				:min-width="APP_NAV_SIDEBAR_MIN_WIDTH"
+				:max-width="APP_NAV_SIDEBAR_MAX_WIDTH"
+				:supported-directions="['right']"
+				:grid-size="1"
+				:show-tooltip="false"
+				data-test-id="app-nav-docked"
+				@resizestart="isResizing = true"
+				@resize="onSidebarResize"
+				@resizeend="isResizing = false"
 			>
-				<!-- A slot always counts as given, so the v-if sits on the template. -->
-				<template v-if="showsSettings && settingsPanel" #panel>
-					<AppNavigationPanel
-						:title="settingsPanel.title"
-						:sections="settingsPanel.sections"
-						:back="homeBack"
-						:owner="SETTINGS_PANEL_ID"
-						:is-expanded="true"
-						fixed
-						@search="openCommandBar"
-						@navigate="onLinkNavigate"
-					/>
-				</template>
-			</AppNavigationSidebar>
-		</N8nResizeWrapper>
+				<AppNavigationSidebar
+					:items="sidebarItems"
+					:selected-item-id="sidebarSelectedId"
+					:selected-sections="[]"
+					:chats="chatsSection"
+					:favorites="favoritesSection"
+					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled && !isSolo"
+					:projects="isSolo ? [] : projects"
+					:show-create-project="showCreateProject"
+					:create-project-disabled-reason="createProjectDisabledReason"
+					:has-open-inbox-items="hasOpenInboxItems"
+					:is-insights-available="isInsightsAvailable"
+					:is-insights-selected="isInsightsSelected"
+					@toggle="toggle"
+					@search="openCommandBar"
+					@item-click="onSidebarItemClick"
+					@navigate="onLinkNavigate"
+					@create-project="onCreateProject"
+					@insights-click="onInsightsClick"
+				>
+					<!-- A slot always counts as given, so the v-if sits on the template. -->
+					<template v-if="showsSettings && settingsPanel" #panel>
+						<AppNavigationPanel
+							:title="settingsPanel.title"
+							:sections="settingsPanel.sections"
+							:back="homeBack"
+							:owner="SETTINGS_PANEL_ID"
+							:is-expanded="true"
+							fixed
+							hide-header
+							@search="openCommandBar"
+							@navigate="onLinkNavigate"
+						/>
+					</template>
+				</AppNavigationSidebar>
+			</N8nResizeWrapper>
+		</Transition>
 
 		<!-- Collapsed: the whole sidebar floats over the page while the pointer is on the rail or on it. -->
 		<Transition
@@ -785,7 +835,6 @@ onBeforeUnmount(() => {
 					@search="openCommandBar"
 					@item-click="onSidebarItemClick"
 					@navigate="onLinkNavigate"
-					@unfavorite="onUnfavorite"
 					@create-project="onCreateProject"
 					@insights-click="onInsightsClick"
 				/>
@@ -798,7 +847,7 @@ onBeforeUnmount(() => {
 @use '@n8n/design-system/css/mixins/focus';
 
 // Match the constants in `appNavigation.constants.ts`.
-$rail-width: 48px;
+$rail-width: 50px;
 $panel-width: 240px;
 
 .navigation {
@@ -843,23 +892,6 @@ $panel-width: 240px;
 	position: relative;
 	// The first place starts at the height of the first row of the expanded sidebar.
 	margin-block-end: var(--spacing--xs);
-
-	.railToggleIcon {
-		position: absolute;
-		inset: 0;
-		opacity: 0;
-	}
-
-	&:hover,
-	&:focus-visible {
-		.railLogo {
-			opacity: 0;
-		}
-
-		.railToggleIcon {
-			opacity: 1;
-		}
-	}
 }
 
 .railLogo {
@@ -950,23 +982,22 @@ $panel-width: 240px;
 	width: 100%;
 }
 
-.divider {
-	flex: none;
-	width: var(--spacing--md);
-	height: var(--border-width);
-	margin: var(--spacing--2xs) 0;
-	background-color: var(--border-color);
-}
-
 .account {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: var(--spacing--4xs);
+	// The items follow the rows of the sidebar footer: Insights, the branch and the account. So
+	// they stay in place when the sidebar opens over the rail.
+	gap: 0;
 	margin-top: auto;
 	padding-top: var(--spacing--2xs);
-	// Some room under the avatar, so it does not sit on the window's edge.
-	padding-bottom: var(--spacing--3xs);
+
+	> :last-child {
+		margin-top: var(--spacing--4xs);
+	}
+	// Some room under the avatar, so it does not sit on the window's edge. The avatar sits at the
+	// height of the sidebar's account row, so it stays in place when the sidebar opens.
+	padding-bottom: var(--spacing--4xs);
 }
 
 .docked {
@@ -987,6 +1018,10 @@ $panel-width: 240px;
 	--resizer--size: var(--spacing--2xs);
 	--resizer--indicator--thickness: var(--border-width, 1px);
 	--resizer--indicator--color: var(--border-color--strong);
+	// The line waits a moment, so it does not flash while the pointer moves over the sidebar,
+	// and then fades in.
+	--n8n-resize-wrapper--indicator--delay: var(--duration--base);
+	--n8n-resize-wrapper--indicator--fade: var(--duration--snappy);
 }
 
 // The resize wrapper fills its parent, so the rail keeps its own width with the extra class.
@@ -996,6 +1031,8 @@ $panel-width: 240px;
 	--resizer--size: var(--spacing--2xs);
 	--resizer--indicator--thickness: var(--border-width, 1px);
 	--resizer--indicator--color: var(--border-color--strong);
+	--n8n-resize-wrapper--indicator--delay: var(--duration--base);
+	--n8n-resize-wrapper--indicator--fade: var(--duration--snappy);
 }
 
 // While the user drags the edge, the text does not get selected and the cursor stays the same.
@@ -1015,8 +1052,8 @@ $panel-width: 240px;
 	inset-inline-start: 0;
 	display: flex;
 	background-color: var(--app-shell--color--background);
-	border-start-end-radius: var(--app-shell--surface--radius);
-	border-end-end-radius: var(--app-shell--surface--radius);
+	// Square corners and a hairline on the open edge mark where the sidebar ends over the page.
+	border-inline-end: var(--border-width) var(--border-style) var(--border-color--subtle);
 	box-shadow: var(--shadow--md);
 	overflow: hidden;
 
@@ -1026,27 +1063,78 @@ $panel-width: 240px;
 	}
 }
 
-// Opens on hover, so the motion stays short and small. It closes faster than it opens.
+// The sidebar grows out of the rail: the reveal starts at the rail's width and moves to the right
+// edge, and the content does not move. So the rail icons stay in place under the sidebar's icons.
+// The sidebar also fades, and the rail stays under it, so only the content that the rail does
+// not show fades. It closes faster than it opens.
 .overlayEntering {
 	transition:
-		opacity var(--duration--snappy) var(--easing--ease-out-quint),
-		transform var(--duration--snappy) var(--easing--ease-out-quint);
+		clip-path var(--duration--snappy) var(--easing--ease-out-quint),
+		opacity var(--duration--snappy) var(--easing--ease-out);
 }
 
 .overlayLeaving {
 	transition:
-		opacity calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint),
-		transform calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint);
+		clip-path calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint),
+		opacity calc(var(--duration--snappy) * 0.6) var(--easing--ease-out);
+}
+
+// The open state leaves room past the right edge, so the end of the reveal shows the shadow.
+.overlayEntering,
+.overlayLeaving {
+	clip-path: inset(0 calc(var(--spacing--lg) * -1) 0 0);
+
+	[dir='rtl'] & {
+		clip-path: inset(0 0 0 calc(var(--spacing--lg) * -1));
+	}
 }
 
 .overlayHidden {
-	--overlay--offset: calc(var(--spacing--xs) * -1);
 	opacity: 0;
-	transform: translateX(var(--overlay--offset));
+	clip-path: inset(0 calc(100% - var(--rail-width)) 0 0);
 
 	[dir='rtl'] & {
-		--overlay--offset: var(--spacing--xs);
+		clip-path: inset(0 0 0 calc(100% - var(--rail-width)));
 	}
+}
+
+// The fade between the rail and the docked sidebar. The rail stays out of the layout under the
+// sidebar for the whole fade, so the sidebar keeps its place.
+.rail.swapEntering,
+.rail.swapLeaving {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 0;
+	height: 100%;
+}
+
+// The rail shows until the sidebar has faded in. The transition only sets how long it stays.
+.rail.swapLeaving {
+	transition: visibility 0s linear var(--duration--snappy);
+}
+
+.rail.swapEntering {
+	transition: visibility 0s linear calc(var(--duration--snappy) * 0.6);
+}
+
+.rail.swapLeaveTo {
+	visibility: hidden;
+}
+
+.docked.swapEntering {
+	transition: opacity var(--duration--snappy) var(--easing--ease-out);
+}
+
+// It closes faster than it opens, like the overlay.
+.docked.swapLeaving {
+	position: relative;
+	z-index: 1;
+	transition: opacity calc(var(--duration--snappy) * 0.6) var(--easing--ease-out);
+}
+
+.docked.swapEnterFrom,
+.docked.swapLeaveTo {
+	opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1055,9 +1143,14 @@ $panel-width: 240px;
 		transition: none;
 	}
 
-	// Keeps the fade, which tells that the sidebar opens, and drops the movement.
-	.overlayHidden {
-		transform: none;
+	// The sidebar shows at once, with no reveal or fade.
+	.overlayEntering,
+	.overlayLeaving,
+	.rail.swapEntering,
+	.rail.swapLeaving,
+	.docked.swapEntering,
+	.docked.swapLeaving {
+		transition: none;
 	}
 }
 </style>

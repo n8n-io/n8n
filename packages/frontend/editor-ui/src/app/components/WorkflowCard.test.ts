@@ -29,10 +29,7 @@ import { SURFACE_MCP_ONBOARDING_MODAL_KEY } from '@/experiments/surfaceMcpToNewC
 import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
 import { INSTANCE_AI_NEW_VIEW } from '@/features/ai/instanceAi/constants';
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
-import {
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-	SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
 import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
@@ -1944,7 +1941,7 @@ describe('WorkflowCard', () => {
 			});
 		});
 
-		it('opens the personal self-healing configuration view for a personal workflow', async () => {
+		it('opens the self-healing configuration in the personal project settings', async () => {
 			await seedStatus('1');
 
 			const { getByTestId } = renderComponent({
@@ -1955,7 +1952,7 @@ describe('WorkflowCard', () => {
 			await userEvent.click(within(menu).getByTestId('action-configureSelfHealing'));
 
 			expect(router.push).toHaveBeenCalledWith({
-				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				name: SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'proj-personal', configurationId: 'new' },
 				query: { scope: 'selected', workflowIds: ['1'] },
 			});
