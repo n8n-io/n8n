@@ -141,7 +141,7 @@ defineExpose({ forceFocus, forceCancel });
 			<EditableInput
 				ref="editableInput"
 				as="textarea"
-				rows="2"
+				rows="3"
 				:aria-label="label"
 				:aria-describedby="hint ? hintId : undefined"
 				:class="$style.input"
@@ -249,12 +249,12 @@ defineExpose({ forceFocus, forceCancel });
 	color: var(--color--text--tint-2);
 }
 
-// The text box grows with its text, so the edit keeps the size of the preview.
+// The text box opens with 3 lines and grows with its text.
 .input:not([hidden]) {
 	display: block;
 	width: 100%;
 	field-sizing: content;
-	min-height: 1lh;
+	min-height: 3lh;
 	padding: 0;
 	border: none;
 	outline: none;
@@ -263,6 +263,11 @@ defineExpose({ forceFocus, forceCancel });
 	color: inherit;
 	font: inherit;
 	line-height: inherit;
+
+	// The box grows with its text, so it never needs a scrollbar.
+	@supports (field-sizing: content) {
+		overflow: hidden;
+	}
 
 	// Without `field-sizing`, the box does not grow, so the user can enlarge it.
 	@supports not (field-sizing: content) {
