@@ -364,13 +364,15 @@ export class McpServerToolsService {
 			tools.flatMap((tool) => (tool.kind === kind && tool.targetId ? tool.targetId : []));
 		const workflowIds = idsOf('workflow');
 		const agentIds = idsOf('agent');
-		const [workflowVersions, agentVersions] = await Promise.all([
+		const skillIds = idsOf('skill');
+		const [workflowVersions, agentVersions, skillVersions] = await Promise.all([
 			workflowIds.length > 0
 				? this.workflows.publishedVersionIds(projectId, workflowIds)
 				: new Map<string, string | null>(),
 			agentIds.length > 0
 				? this.agents.publishedVersionIds(projectId, agentIds)
 				: new Map<string, string | null>(),
+			skillIds.length > 0 ? this.skills.liveVersionIds(skillIds) : new Map<string, string>(),
 		]);
 		return [
 			...workflowIds.map((id) => ({
@@ -383,8 +385,12 @@ export class McpServerToolsService {
 				id,
 				versionId: agentVersions.get(id) ?? null,
 			})),
-			// A skill has no version pointer: a server serves the current content of the skill.
-			...idsOf('skill').map((id) => ({ kind: 'skill' as const, id, versionId: null })),
+			// A server serves the latest version of a skill, so the event records that version.
+			...skillIds.map((id) => ({
+				kind: 'skill' as const,
+				id,
+				versionId: skillVersions.get(id) ?? null,
+			})),
 		];
 	}
 

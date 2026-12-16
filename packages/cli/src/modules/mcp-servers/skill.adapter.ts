@@ -55,6 +55,11 @@ export class SkillAdapter extends SkillPort {
 		return await this.skillService.checkForMcpServer(projectId, skillIds, reader);
 	}
 
+	async liveVersionIds(skillIds: string[]): Promise<Map<string, string>> {
+		if (!this.skillsActive) return new Map();
+		return await this.skillService.latestVersionIdsForMcpServer(skillIds);
+	}
+
 	async search(
 		user: User,
 		projectId: string,

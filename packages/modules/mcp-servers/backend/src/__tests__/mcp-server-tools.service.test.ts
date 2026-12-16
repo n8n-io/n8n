@@ -1934,3 +1934,34 @@ describe('McpServerToolsService builder action failure events', () => {
 		});
 	});
 });
+
+describe('McpServerToolsService.liveDependencies', () => {
+	it('records the latest version of each skill, and null for a deleted skill', async () => {
+		const tools = mock<McpServerToolRepository>();
+		const skills = mock<SkillPort>();
+		const { workflows: ports, textDrafts } = mockMcpServerPorts();
+		tools.listByVersion.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-1' }),
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-gone' }),
+		]);
+		skills.liveVersionIds.mockResolvedValue(new Map([['skill-1', 'skill-version-3']]));
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			tools,
+			ports,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
+			skills,
+			fakeMcpServerDrafts(),
+		);
+
+		await expect(service.liveDependencies(PROJECT_ID, 'version-1')).resolves.toEqual([
+			{ kind: 'skill', id: 'skill-1', versionId: 'skill-version-3' },
+			{ kind: 'skill', id: 'skill-gone', versionId: null },
+		]);
+		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone']);
+	});
+});
