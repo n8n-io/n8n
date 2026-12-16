@@ -33,14 +33,15 @@ describe('PaginationHandler', () => {
 			expect(extractItemsFromResponse(response)).toEqual([{ ID: '1', Name: 'Test' }]);
 		});
 
-		it('should handle raw array response', () => {
-			const response = [{ ID: '1' }, { ID: '2' }];
-			expect(extractItemsFromResponse(response as any)).toEqual([{ ID: '1' }, { ID: '2' }]);
-		});
-
-		it('should wrap non-array raw response', () => {
-			const response = { ID: '1', Name: 'Test' };
-			expect(extractItemsFromResponse(response)).toEqual([{ ID: '1', Name: 'Test' }]);
+		// The HTTP helper hands back a 200 with an empty body as ''
+		it.each([
+			['an empty body', ''],
+			['an empty object', {}],
+			['an object without d or value', { ID: '1', Name: 'Test' }],
+		])('should throw for %s', (_label, response) => {
+			expect(() =>
+				extractItemsFromResponse(response as unknown as Record<string, unknown>),
+			).toThrow('page without OData content');
 		});
 
 		it('should preserve expanded navigation properties in items', () => {

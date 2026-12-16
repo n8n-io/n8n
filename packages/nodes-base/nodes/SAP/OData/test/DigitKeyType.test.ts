@@ -19,10 +19,11 @@ const V2_METADATA = `<?xml version="1.0" encoding="utf-8"?>
 <edmx:DataServices m:DataServiceVersion="2.0">
 <Schema Namespace="ZMOCK_SRV" xmlns="http://schemas.microsoft.com/ado/2008/09/edm">
 <EntityType Name="Partner"><Key><PropertyRef Name="BusinessPartner"/></Key><Property Name="BusinessPartner" Type="Edm.String" Nullable="false"/></EntityType>
+<EntityType Name="Ledger"><Key><PropertyRef Name="ID"/></Key><Property Name="ID" Type="Edm.Int64" Nullable="false"/></EntityType>
 <EntityType Name="Counter"><Key><PropertyRef Name="ID"/></Key><Property Name="ID" Type="Edm.Int32" Nullable="false"/></EntityType>
 <EntityType Name="OrderItem"><Key><PropertyRef Name="SalesOrder"/><PropertyRef Name="SalesOrderItem"/></Key><Property Name="SalesOrder" Type="Edm.String" Nullable="false"/><Property Name="SalesOrderItem" Type="Edm.Int32" Nullable="false"/></EntityType>
 <EntityContainer Name="ZMOCK_SRV_Entities" m:IsDefaultEntityContainer="true">
-<EntitySet Name="Partners" EntityType="ZMOCK_SRV.Partner"/><EntitySet Name="Counters" EntityType="ZMOCK_SRV.Counter"/><EntitySet Name="OrderItems" EntityType="ZMOCK_SRV.OrderItem"/>
+<EntitySet Name="Partners" EntityType="ZMOCK_SRV.Partner"/><EntitySet Name="Counters" EntityType="ZMOCK_SRV.Counter"/><EntitySet Name="Ledgers" EntityType="ZMOCK_SRV.Ledger"/><EntitySet Name="OrderItems" EntityType="ZMOCK_SRV.OrderItem"/>
 </EntityContainer>
 </Schema>
 </edmx:DataServices>
@@ -132,5 +133,47 @@ describe('key of digits through node execution', () => {
 		expect(metadataCalls()).toBe(0);
 		await new SapOData().execute.call(context({ entitySet: 'Partners', entityKey: '11' }));
 		expect(metadataCalls()).toBe(1);
+	});
+});
+
+// A string key such as 100D, 1e5 or a GUID looks like another type; $metadata
+// decides the literal
+describe('V2 key that looks like another type through node execution', () => {
+	it.each([
+		['Partners', '100D', "GET /Partners('100D')"],
+		['Partners', '123L', "GET /Partners('123L')"],
+		['Ledgers', '123L', 'GET /Ledgers(123L)'],
+		['Unknown', '123L', "GET /Unknown('123L')"],
+		[
+			'Partners',
+			'12345678-abcd-ef01-2345-6789abcdef01',
+			"GET /Partners('12345678-abcd-ef01-2345-6789abcdef01')",
+		],
+		[
+			'OrderItems',
+			'SalesOrder=1e5,SalesOrderItem=10',
+			"GET /OrderItems(SalesOrder='1e5',SalesOrderItem=10)",
+		],
+	])('%s(%s) → %s', async (entitySet, entityKey, expected) => {
+		serve(V2_METADATA);
+		await new SapOData().execute.call(context({ entitySet, entityKey }));
+		expect(sent()).toEqual([expected]);
+	});
+
+	it('quotes the value when $metadata is unavailable', async () => {
+		serve(Object.assign(new Error('Not Found'), { httpCode: '404' }));
+		await new SapOData().execute.call(context({ entitySet: 'Ledgers', entityKey: '123L' }));
+		expect(sent()).toEqual(["GET /Ledgers('123L')"]);
+	});
+
+	it('keeps a suffixed number of an entity URL as written when $metadata is unavailable', async () => {
+		serve(Object.assign(new Error('Not Found'), { httpCode: '404' }));
+		await new SapOData().execute.call(
+			context({
+				entitySet: 'Ledgers',
+				entityKey: { mode: 'url', value: `${HOST}/service/Ledgers(123L)` },
+			}),
+		);
+		expect(sent()).toEqual(['GET /Ledgers(123L)']);
 	});
 });

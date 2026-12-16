@@ -278,14 +278,21 @@ export function buildRequestOptions(config: IRequestConfig): IHttpRequestOptions
 					: credentials.customHeaders;
 
 			// Validate custom headers for security
-			// Authentication, session and the ICF logon fields never come from custom headers
+			// Authentication, session and the ICF logon fields never come from custom headers.
+			// Neither do routing and method override headers: behind a Web Dispatcher or
+			// API Management that routes by host, they could send the credential to
+			// another backend or turn a read into a write.
 			const forbiddenHeaders = [
 				'authorization',
+				'proxy-authorization',
 				'x-csrf-token',
 				'cookie',
 				'set-cookie',
+				'host',
+				'forwarded',
 				...ICF_LOGON_FIELDS,
 			];
+			const forbiddenHeaderPrefixes = ['x-forwarded-', 'x-http-method'];
 			if (apiKeyHeader) {
 				forbiddenHeaders.push(apiKeyHeader.name.toLowerCase());
 			}
@@ -301,7 +308,10 @@ export function buildRequestOptions(config: IRequestConfig): IHttpRequestOptions
 				}
 
 				// Block forbidden headers that could interfere with security
-				if (forbiddenHeaders.includes(headerName)) {
+				if (
+					forbiddenHeaders.includes(headerName) ||
+					forbiddenHeaderPrefixes.some((prefix) => headerName.startsWith(prefix))
+				) {
 					// Forbidden header - skip
 					continue;
 				}

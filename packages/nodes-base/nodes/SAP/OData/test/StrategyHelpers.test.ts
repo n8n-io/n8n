@@ -310,7 +310,7 @@ describe('validateAndFormatKey with OData literals', () => {
 			"Key='A',Changed=datetimeoffset'2026-12-31T10:00:00%2B01:00'",
 		],
 		['v2', "Key='A',Start=time'PT09H15M00S'", "Key='A',Start=time'PT09H15M00S'"],
-		['v2', "Key='A',Id=123L,Price=1.5M", "Key='A',Id=123L,Price=1.5M"],
+		['v2', "Key='A',Id=123L,Price=1.5M", "Key='A',Id='123L',Price='1.5M'"],
 		['v2', "Key='A',Raw=X'0AFF'", "Key='A',Raw=X'0AFF'"],
 		['v2', "Key='2026-12-31',Flag=false", "Key='2026-12-31',Flag=false"],
 	] as const)('%s %s → %s', (version, key, expected) => {
@@ -325,11 +325,45 @@ describe('validateAndFormatKey with OData literals', () => {
 			"datetimeoffset'2026-12-31T10:00:00%2B01:00'",
 		],
 		['v2', "time'PT09H15M00S'", "time'PT09H15M00S'"],
-		['v2', '123L', '123L'],
+		['v2', '123L', "'123L'"],
+		['v2', '100D', "'100D'"],
 		['v4', '123L', "'123L'"],
 		['v4', "duration'P1D'", "duration'P1D'"],
 	] as const)('simple key %s %s → %s', (version, key, expected) => {
 		expect(validateAndFormatKey(key, node, version)).toBe(expected);
+	});
+
+	it.each([
+		['123L', { ID: 'Edm.Int64' }, '123L'],
+		['15M', { ID: 'Edm.Decimal' }, '15M'],
+		['100D', { ID: 'Edm.Double' }, '100D'],
+		['100D', { ID: 'Edm.String' }, "'100D'"],
+		["Key='A',Id=123L", { Key: 'Edm.String', Id: 'Edm.Int64' }, "Key='A',Id=123L"],
+		["Key='A',Id=123L", { Key: 'Edm.String', Id: 'Edm.String' }, "Key='A',Id='123L'"],
+	] as const)('V2 suffixed number %s with types %j → %s', (key, types, expected) => {
+		expect(validateAndFormatKey(key, node, 'v2', types)).toBe(expected);
+	});
+
+	const GUID_LIKE = '12345678-abcd-ef01-2345-6789abcdef01';
+	it.each([
+		['v2', 'ID=100D', "ID='100D'"],
+		['v4', 'ID=100D', "ID='100D'"],
+		['v2', 'ID=1e5', "ID='1e5'"],
+		['v4', 'ID=1e5', "ID='1e5'"],
+		['v2', 'ID=true', "ID='true'"],
+		['v4', 'ID=true', "ID='true'"],
+		['v4', 'ID=2026-12-31T10:00:00%2B01:00', "ID='2026-12-31T10%3A00%3A00%2B01%3A00'"],
+		['v2', `ID=${GUID_LIKE}`, `ID='${GUID_LIKE}'`],
+		['v2', GUID_LIKE, `'${GUID_LIKE}'`],
+		['v4', GUID_LIKE, `'${GUID_LIKE}'`],
+	] as const)('quotes %s %s for a key declared as Edm.String', (version, key, expected) => {
+		expect(validateAndFormatKey(key, node, version, { ID: 'Edm.String' })).toBe(expected);
+	});
+
+	it('keeps the GUID literal for a key declared as Edm.Guid', () => {
+		const types = { ID: 'Edm.Guid' };
+		expect(validateAndFormatKey(GUID_LIKE, node, 'v2', types)).toBe(`guid'${GUID_LIKE}'`);
+		expect(validateAndFormatKey(GUID_LIKE, node, 'v4', types)).toBe(GUID_LIKE);
 	});
 
 	it('keeps the convenience rule for simple keys that look like dates or booleans', () => {

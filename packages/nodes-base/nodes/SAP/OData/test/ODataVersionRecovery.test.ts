@@ -52,7 +52,7 @@ function context(servicePath = '/odata/v4/zmock/', version = 'auto'): IExecuteFu
 			name: 'SAP OData',
 			credentials: { sapODataApi: { id: 'cred-1', name: 'SAP' } },
 		}),
-		logger: { debug: vi.fn() },
+		logger: { debug: vi.fn(), warn: vi.fn() },
 	} as unknown as IExecuteFunctions;
 }
 
@@ -123,6 +123,25 @@ describe('OData version from the schema cache', () => {
 		now.mockReturnValue(1_000 + 60_001);
 		expect(await version(ctx)).toBe('v4');
 		expect(request).toHaveBeenCalledTimes(2);
+	});
+
+	it('logs one warning per service when it falls back to V2', async () => {
+		request.mockRejectedValue(new Error('Metadata request failed'));
+		const ctx = context();
+		await version(ctx, '/a/');
+		await version(ctx, '/a/');
+		await version(ctx, '/b/');
+		const { warn } = ctx.logger as unknown as { warn: Mock };
+		expect(warn).toHaveBeenCalledTimes(2);
+		expect(warn.mock.calls[0][0]).toContain('/a/');
+		expect(warn.mock.calls[0][0]).toContain('treated as OData V2');
+	});
+
+	it('logs no warning when $metadata is read', async () => {
+		request.mockResolvedValue(v2Metadata);
+		const ctx = context();
+		await version(ctx);
+		expect((ctx.logger as unknown as { warn: Mock }).warn).not.toHaveBeenCalled();
 	});
 
 	it.each([

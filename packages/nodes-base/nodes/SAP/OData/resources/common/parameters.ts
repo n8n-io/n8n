@@ -130,7 +130,7 @@ export const advancedOptionsParameter: INodeProperties = {
 			default: '{}',
 			placeholder: '{"Prefer": "odata.maxpagesize=100"}',
 			description:
-				'Additional HTTP headers for every request as a JSON object, for non-authentication headers such as Prefer or X-Requested-With. Authorization, cookie and CSRF headers are ignored.',
+				'Additional HTTP headers for every request as a JSON object, for non-authentication headers such as Prefer or X-Requested-With. Authorization, cookie, CSRF, Host, forwarding and method override headers are ignored.',
 		},
 
 		// Data Type Conversion

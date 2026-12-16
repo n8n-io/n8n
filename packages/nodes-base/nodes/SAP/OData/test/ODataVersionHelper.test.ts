@@ -49,16 +49,16 @@ describe('ODataVersionHelper', () => {
 	describe('getTotalCount', () => {
 		it('should return V2 count from d.__count', () => {
 			const response = { d: { results: [], __count: 42 } };
-			expect(ODataVersionHelper.getTotalCount(response, 'v2')).toBe(42);
+			expect(ODataVersionHelper.getTotalCount(response)).toBe(42);
 		});
 
 		it('should return V4 count from @odata.count', () => {
 			const response = { '@odata.count': 42, value: [] };
-			expect(ODataVersionHelper.getTotalCount(response, 'v4')).toBe(42);
+			expect(ODataVersionHelper.getTotalCount(response)).toBe(42);
 		});
 
 		it('accepts numeric strings and rejects anything that is not a non-negative safe integer', () => {
-			expect(ODataVersionHelper.getTotalCount({ d: { __count: ' 7 ' } }, 'v2')).toBe(7);
+			expect(ODataVersionHelper.getTotalCount({ d: { __count: ' 7 ' } })).toBe(7);
 			for (const bad of [
 				'42xyz',
 				'-1',
@@ -72,14 +72,14 @@ describe('ODataVersionHelper', () => {
 				true,
 				null,
 			]) {
-				expect(ODataVersionHelper.getTotalCount({ d: { __count: bad } }, 'v2')).toBeUndefined();
-				expect(ODataVersionHelper.getTotalCount({ '@odata.count': bad }, 'v4')).toBeUndefined();
+				expect(ODataVersionHelper.getTotalCount({ d: { __count: bad } })).toBeUndefined();
+				expect(ODataVersionHelper.getTotalCount({ '@odata.count': bad })).toBeUndefined();
 			}
 		});
 
 		it('should return undefined when no count present', () => {
-			expect(ODataVersionHelper.getTotalCount({ d: { results: [] } }, 'v2')).toBeUndefined();
-			expect(ODataVersionHelper.getTotalCount({ value: [] }, 'v4')).toBeUndefined();
+			expect(ODataVersionHelper.getTotalCount({ d: { results: [] } })).toBeUndefined();
+			expect(ODataVersionHelper.getTotalCount({ value: [] })).toBeUndefined();
 		});
 	});
 });

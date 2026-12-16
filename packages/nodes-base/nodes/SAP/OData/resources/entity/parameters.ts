@@ -106,6 +106,7 @@ export const entityParameters: INodeProperties[] = [
 			{
 				displayName: 'Apply',
 				name: '$apply',
+				displayOptions: { show: { '/operation': ['getAll'] } },
 				type: 'string',
 				default: '',
 				description:
@@ -132,6 +133,7 @@ export const entityParameters: INodeProperties[] = [
 			{
 				displayName: 'Filter',
 				name: '$filter',
+				displayOptions: { show: { '/operation': ['getAll'] } },
 				type: 'string',
 				default: '',
 				description:
@@ -141,6 +143,7 @@ export const entityParameters: INodeProperties[] = [
 			{
 				displayName: 'Sort',
 				name: '$orderby',
+				displayOptions: { show: { '/operation': ['getAll'] } },
 				type: 'string',
 				default: '',
 				description: 'Order results by specific properties (OData $orderby)',
@@ -149,6 +152,7 @@ export const entityParameters: INodeProperties[] = [
 			{
 				displayName: 'Search',
 				name: '$search',
+				displayOptions: { show: { '/operation': ['getAll'] } },
 				type: 'string',
 				default: '',
 				description:
@@ -167,6 +171,7 @@ export const entityParameters: INodeProperties[] = [
 			{
 				displayName: 'Batch Size',
 				name: 'batchSize',
+				displayOptions: { show: { '/operation': ['getAll'], '/returnAll': [true] } },
 				type: 'number',
 				default: DEFAULT_PAGE_SIZE,
 				description:

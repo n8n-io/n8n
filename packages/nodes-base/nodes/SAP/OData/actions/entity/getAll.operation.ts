@@ -57,7 +57,7 @@ async function executeGetAll(
 	// follows a next link when the server pages below it and stops at it.
 	// The count comes with the first page and covers the whole result set.
 	const onPage = (response: Record<string, unknown>, pageNumber: number) => {
-		if (pageNumber === 1) totalCount = ODataVersionHelper.getTotalCount(response, odataVersion);
+		if (pageNumber === 1) totalCount = ODataVersionHelper.getTotalCount(response);
 	};
 	const result = await sapODataApiRequestAllItems.call(
 		context,

@@ -30,3 +30,22 @@ describe('labels of the query options', () => {
 		expect(labels.filter((label) => label.startsWith('$'))).toEqual([]);
 	});
 });
+
+// Get reads one entity: filter, sort, search, apply and batch size only make
+// sense for Get Many, batch size only with Return All
+describe('query options per operation', () => {
+	const show = (name: string) =>
+		queryOptions.find((option) => option.name === name)?.displayOptions?.show;
+
+	it.each(['$apply', '$filter', '$orderby', '$search'])('shows %s for Get Many only', (name) => {
+		expect(show(name)).toEqual({ '/operation': ['getAll'] });
+	});
+
+	it('shows Batch Size for Get Many with Return All only', () => {
+		expect(show('batchSize')).toEqual({ '/operation': ['getAll'], '/returnAll': [true] });
+	});
+
+	it.each(['$select', '$expand'])('shows %s for Get as well', (name) => {
+		expect(show(name)).toBeUndefined();
+	});
+});

@@ -231,6 +231,13 @@ describe('convertTyped', () => {
 		expect(Date.now() - start).toBeLessThan(1000);
 	});
 
+	it('keeps an Edm.Decimal that does not fit a double as a string', () => {
+		expect(convertTyped('12345678901234567.89', 'Edm.Decimal', schema)).toBe(
+			'12345678901234567.89',
+		);
+		expect(convertTyped('175.50', 'Edm.Decimal', schema)).toBe(175.5);
+	});
+
 	it('still reads a 34-digit Edm.Decimal value as a number', () => {
 		expect(hasNumericStrings('-12345678901234567890123456789012.34')).toBe(true);
 	});

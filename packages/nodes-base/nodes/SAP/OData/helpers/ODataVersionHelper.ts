@@ -1,5 +1,6 @@
 import type { IExecuteFunctions, IDataObject } from 'n8n-workflow';
 import { getSapCredentialInfo } from './CredentialResolver';
+import { sanitizeErrorMessage } from './SecurityUtils';
 import { metadataDocument } from '../transport/MetadataLoader';
 
 /**
@@ -17,6 +18,25 @@ export function unwrapV4Value(response: Record<string, unknown>): unknown {
 	return hasProperties ? response : response.value;
 }
 
+/** Service paths already warned about, per execution, so many items log one line */
+const warnedServices = new WeakMap<object, Set<string>>();
+
+function warnVersionFallback(
+	context: IExecuteFunctions,
+	servicePath: string | undefined,
+	error: unknown,
+): void {
+	const path = servicePath ?? '';
+	const warned = warnedServices.get(context) ?? new Set<string>();
+	if (warned.has(path)) return;
+	warned.add(path);
+	warnedServices.set(context, warned);
+	const reason = sanitizeErrorMessage(error instanceof Error ? error.message : String(error));
+	context.logger?.warn(
+		`SAP OData: $metadata of ${path || 'the service'} cannot be read, so the service is treated as OData V2. Set the OData version in the node options if it is V4. Reason: ${reason}`,
+	);
+}
+
 /**
  * Helper class for handling OData V2 and V4 version-specific logic.
  * Provides methods for version detection, query parameter mapping,
@@ -28,8 +48,8 @@ export class ODataVersionHelper {
 	 * connection options, else the Version of the service's $metadata. The
 	 * document comes from the schema cache, so the version, the type
 	 * conversion and the key types share one download. Without a readable
-	 * $metadata the version is V2; the schema cache retries a failed lookup
-	 * after a short delay, not for every item.
+	 * $metadata the version is V2, with a warning in the log; the schema cache
+	 * retries a failed lookup after a short delay, not for every item.
 	 *
 	 * @param context - Execution context
 	 * @param servicePath - Optional pre-resolved service path; resolved from
@@ -53,7 +73,8 @@ export class ODataVersionHelper {
 		try {
 			const { lists } = await metadataDocument(context, itemIndex, servicePath);
 			return lists.odataVersion ?? 'v2';
-		} catch {
+		} catch (error) {
+			warnVersionFallback(context, servicePath, error);
 			return 'v2';
 		}
 	}
@@ -92,21 +113,16 @@ export class ODataVersionHelper {
 	}
 
 	/**
-	 * Get total count from response
+	 * Get total count from response, by its shape like the rows, whatever
+	 * version was detected
 	 *
 	 * @param response - OData response
-	 * @param version - OData version
 	 * @returns Total count or undefined
 	 */
-	static getTotalCount(
-		response: Record<string, unknown>,
-		version: 'v2' | 'v4',
-	): number | undefined {
+	static getTotalCount(response: Record<string, unknown>): number | undefined {
 		// V2: d.__count, delivered as a string by SAP; V4: @odata.count as a number
 		const raw =
-			version === 'v2'
-				? (response.d as Record<string, unknown> | undefined)?.__count
-				: response['@odata.count'];
+			(response.d as Record<string, unknown> | undefined)?.__count ?? response['@odata.count'];
 		// Only a non-negative safe integer is a count; anything else is reported as missing
 		const value =
 			typeof raw === 'string'

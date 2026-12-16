@@ -189,12 +189,12 @@ export async function getEntityKey(context: IExecuteFunctions, itemIndex: number
  *
  * GUID syntax differs between versions: V2 uses guid'...'; V4 expects the bare
  * UUID without prefix or quotes. Already-quoted values, typed literals
- * (datetime'…', time'…' …) pass through; digits are a number only for a
- * numeric declared type and are quoted otherwise. Inside a composite key
- * the value was written as a literal, so unquoted dates, times and booleans
- * pass through as well; a simple key keeps the convenience rule and
- * quotes them, except V2 suffixed numbers such as 123L. Everything else is
- * treated as a string key and quoted.
+ * (datetime'…', time'…' …) pass through. Any other value of a key declared
+ * as Edm.String is quoted. Digits and V2 suffixed numbers such as 123L are a
+ * number only for a numeric declared type and are quoted otherwise. Inside a
+ * composite key the value was written as a literal, so unquoted dates, times
+ * and booleans pass through as well; a simple key keeps the convenience rule
+ * and quotes them. Everything else is treated as a string key and quoted.
  */
 function formatKeyValue(
 	value: string,
@@ -209,21 +209,24 @@ function formatKeyValue(
 
 	if (/^'.*'$/.test(value)) return value;
 
+	if (TYPED_KEY_LITERAL_REGEX.test(value)) return value;
+
+	// A declared string is quoted whatever the value looks like: 100D, 1e5,
+	// true, a date or a GUID
+	if (declaredType === 'Edm.String') return `'${decodePlus(value)}'`;
+
 	if (GUID_REGEX.test(value)) {
 		return version === 'v4' ? value : `guid'${value}'`;
 	}
 
-	if (TYPED_KEY_LITERAL_REGEX.test(value)) return value;
-
-	// SAP numbers and codes are mostly Edm.String: digits are a number only
-	// when $metadata declares a numeric key property
-	if (DIGITS_REGEX.test(value)) {
+	// SAP numbers and codes are mostly Edm.String: digits, and V2 suffixed
+	// numbers such as 100D or 123L, are a number only when $metadata declares
+	// a numeric key property
+	if (DIGITS_REGEX.test(value) || (version === 'v2' && SUFFIXED_NUMBER_REGEX.test(value))) {
 		return declaredType !== undefined && NUMERIC_KEY_TYPES.has(declaredType) ? value : `'${value}'`;
 	}
 
 	if (composite && isUnquotedKeyLiteral(value)) return value;
-
-	if (version === 'v2' && SUFFIXED_NUMBER_REGEX.test(value)) return value;
 
 	return `'${value}'`;
 }
@@ -270,6 +273,10 @@ export type KeyTypes = Record<string, string>;
 
 const DIGITS_REGEX = /^\d+(\.\d+)?$/;
 
+/** A key value that may be a number: digits, or a V2 number with type suffix (123L, 1.5M, 1.5D, 1.5F) */
+const isNumberLike = (value: string): boolean =>
+	DIGITS_REGEX.test(value) || SUFFIXED_NUMBER_REGEX.test(value);
+
 /** Key types whose literal is a bare number */
 const NUMERIC_KEY_TYPES = new Set([
 	'Edm.Byte',
@@ -298,11 +305,12 @@ function keyParts(key: string): Array<[string, string]> {
 
 /**
  * Types for a key taken from an entity URL when $metadata cannot be read.
- * The URL holds literals, so digits written without quotes are a number.
+ * The URL holds literals, so digits or a suffixed number written without
+ * quotes are a number.
  */
 function typesAsWritten(key: string): KeyTypes {
 	return Object.fromEntries(
-		keyParts(key).map(([name, value]) => [name, DIGITS_REGEX.test(value) ? 'Edm.Int32' : '']),
+		keyParts(key).map(([name, value]) => [name, isNumberLike(value) ? 'Edm.Int32' : '']),
 	);
 }
 
@@ -326,9 +334,9 @@ const decodePlus = (value: string): string => value.replace(/%2B/gi, '+');
 
 /**
  * Declared types of the key properties of an entity set, when the key
- * holds a value of digits or a simple key looks like a date, time,
- * timestamp or boolean. Only then is $metadata consulted; any other key
- * costs no lookup. Returns undefined without a schema or without a plain
+ * holds an unquoted value that looks like a number, date, time, timestamp,
+ * boolean or GUID. Only then is $metadata consulted; any other key costs no
+ * lookup. Returns undefined without a schema or without a plain
  * key; a key from an entity URL then keeps its digits as written. A key
  * property whose type cannot be read has an empty type.
  */
@@ -340,10 +348,12 @@ export async function declaredKeyTypes(
 ): Promise<KeyTypes | undefined> {
 	if (typeof key !== 'string') return undefined;
 	const value = decodePlus(key.normalize('NFC'));
-	const hasDigits = keyParts(value).some(([, part]) => DIGITS_REGEX.test(part));
-	if (!isSingleKeyLiteral(value) && !hasDigits) return undefined;
+	const parts = keyParts(value).map(([, part]) => part);
+	if (!parts.some((part) => isUnquotedKeyLiteral(part) || GUID_REGEX.test(part))) return undefined;
 	const fallback =
-		hasDigits && isKeyFromUrl(context, itemIndex) ? typesAsWritten(value) : undefined;
+		parts.some(isNumberLike) && isKeyFromUrl(context, itemIndex)
+			? typesAsWritten(value)
+			: undefined;
 	const schema = await resolveSchema(context, itemIndex);
 	const typeRef = schema?.entitySets[entitySet];
 	const type = schema && typeRef ? resolveStructuredType(schema, typeRef) : undefined;

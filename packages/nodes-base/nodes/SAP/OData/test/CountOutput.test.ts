@@ -75,6 +75,21 @@ describe('count option on Get Many', () => {
 		expect(sentQuery()).toMatchObject({ $count: true });
 	});
 
+	it('reads the count by the shape of the answer when the version is wrong', async () => {
+		request.mockResolvedValue({ '@odata.count': 12, value: [{ ID: 'A' }] });
+		const [items] = await new SapOData().execute.call(context('v2', 'getAll', { $count: true }));
+		expect(jsons(items)).toEqual([{ ID: 'A', _count: 12 }]);
+	});
+
+	it('fails Return All when a later page has an empty body', async () => {
+		request
+			.mockResolvedValueOnce({ d: { results: [{ ID: 'A' }], __next: 'https://sap.example.com/2' } })
+			.mockResolvedValueOnce('');
+		await expect(
+			new SapOData().execute.call(context('v2', 'getAll', {}, { returnAll: true })),
+		).rejects.toThrow('page without OData content');
+	});
+
 	it('returns no item and no count without entities', async () => {
 		request.mockResolvedValue({ d: { results: [], __count: '0' } });
 		const [zero] = await new SapOData().execute.call(context('v2', 'getAll', { $count: true }));
