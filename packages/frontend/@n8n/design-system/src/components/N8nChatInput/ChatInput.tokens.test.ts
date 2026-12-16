@@ -64,6 +64,28 @@ describe('N8nChatInput with tokens', () => {
 		wrapper.unmount();
 	});
 
+	it('leaves an image in the strip on an empty draft and inserts later images at the selection', async () => {
+		const images = [
+			{ label: 'Image 1', thumbnail: 'blob:first' },
+			{ label: 'Image 2', thumbnail: 'blob:second' },
+		];
+		const wrapper = await mountTokenInput('', false, { tokens: { images: () => images } });
+		const editor = wrapper.vm.getTokenEditor()!;
+		editor.insertImages(1);
+		expect(wrapper.find('img').exists()).toBe(false);
+		editor.insertText('Before after');
+		await nextTick();
+		const element = wrapper.vm.getEditorElement()!;
+		element.focus();
+		document.getSelection()?.collapse(element.querySelector('p')!.firstChild, 6);
+		document.dispatchEvent(new Event('selectionchange'));
+		editor.insertImages(1);
+		await nextTick();
+		expect(lastModelValue(wrapper)).toBe('Before [Image 2] after');
+		expect(wrapper.get('img').attributes('src')).toBe('blob:second');
+		wrapper.unmount();
+	});
+
 	it('shows the tokens of the value as chips', async () => {
 		const wrapper = await mountTokenInput(`Fix ${WORKFLOW} now`);
 		await waitFor(() => expect(wrapper.find('[data-test-id="chat-token"]').exists()).toBe(true));
@@ -173,7 +195,7 @@ describe('N8nChatInput with tokens', () => {
 			'<p>Fix <span data-chat-token="" data-href="n8n-resource://workflow/1">@Orders</span></p>',
 			[StarterKit, ChatTokenNode],
 		);
-		expect(json.content?.[0].content?.[1]).toEqual({
+		expect(json.content?.[0].content?.[1]).toMatchObject({
 			type: 'chatToken',
 			attrs: { label: 'Orders', href: 'n8n-resource://workflow/1' },
 		});

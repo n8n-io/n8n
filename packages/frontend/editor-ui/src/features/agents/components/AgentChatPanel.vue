@@ -896,7 +896,10 @@ const attachedFiles = ref<File[]>([]);
 /** Files and chip ids whose card plays its removal. */
 const removingAttachments = ref(new Set<File | string>());
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
+const composerTokens = computed(
+	() => props.inlineTokens && { ...props.inlineTokens, images: inlineImages },
+);
 const draftFileKeys = new WeakMap<File, number>();
 let nextDraftFileKey = 0;
 
@@ -1051,6 +1054,12 @@ const acceptedMimeTypes = computed(() => {
 });
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
+	stageFiles(files);
+	getTokenEditor()?.insertImages(inlineImages().length - previousCount);
+}
+
+function stageFiles(files: File[]) {
 	for (const file of files) {
 		if (attachedFiles.value.length >= MAX_AGENT_CHAT_ATTACHMENTS_PER_MESSAGE) {
 			toast.showMessage({
@@ -1821,7 +1830,7 @@ function sendMessageFromOutside(
 	// Staged as the composer's own attachments, with the same count and size checks
 	// as a picked file: `onSubmit` reads `attachedFiles`, so they ride along with
 	// every retry `submitQueuedExternalMessage` makes while blocked.
-	if (files?.length) handleFilesSelected(files);
+	if (files?.length) stageFiles(files);
 	handoffPreview = previewFirstMessage(message, attachedFiles.value);
 	// A previewed message already shows as a bubble; `submitQueuedExternalMessage` fills
 	// the composer itself right before it submits.
@@ -2284,7 +2293,7 @@ onBeforeUnmount(() => {
 						"
 						:composer-height="composerHeight"
 						:max-length="maxLength"
-						:tokens="inlineTokens"
+						:tokens="composerTokens"
 						:is-streaming="false"
 						:show-stop-button="showStop"
 						show-voice

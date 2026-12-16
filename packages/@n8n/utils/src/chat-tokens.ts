@@ -17,7 +17,10 @@ export interface ChatToken {
 }
 
 /** A piece of message text: plain text or a token. */
-export type ChatTokenSegment = { type: 'text'; text: string } | ({ type: 'token' } & ChatToken);
+export type ChatTokenSegment =
+	| { type: 'text'; text: string }
+	| { type: 'image'; imageNumber: number }
+	| ({ type: 'token' } & ChatToken);
 
 const MAX_LABEL_LENGTH = 200;
 const MAX_HREF_LENGTH = 1000;
@@ -53,13 +56,22 @@ export function formatChatToken(token: ChatToken): string {
 }
 
 /** Splits message text into plain text and tokens, in order. */
-export function splitChatTokens(text: string): ChatTokenSegment[] {
+export function splitChatTokens(text: string, imageCount = 0): ChatTokenSegment[] {
 	const segments: ChatTokenSegment[] = [];
 	let last = 0;
-	for (const match of text.matchAll(tokenPattern())) {
+	const pattern = imageCount
+		? new RegExp(`${tokenPattern().source}|\\[Image ([1-9]\\d*)\\]`, 'g')
+		: tokenPattern();
+	for (const match of text.matchAll(pattern)) {
+		const imageNumber = Number(match[3] ?? 0);
+		if (imageNumber > imageCount) continue;
 		const index = match.index ?? 0;
 		if (index > last) segments.push({ type: 'text', text: text.slice(last, index) });
-		segments.push({ type: 'token', label: match[1], href: match[2] });
+		segments.push(
+			imageNumber
+				? { type: 'image', imageNumber }
+				: { type: 'token', label: match[1], href: match[2] },
+		);
 		last = index + match[0].length;
 	}
 	if (last < text.length) segments.push({ type: 'text', text: text.slice(last) });

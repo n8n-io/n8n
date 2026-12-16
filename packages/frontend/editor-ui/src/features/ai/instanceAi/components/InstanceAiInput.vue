@@ -195,7 +195,7 @@ watch(
 	},
 );
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
 const fileIds = new WeakMap<File, number>();
 let nextFileId = 0;
 
@@ -545,7 +545,7 @@ const inlineMentionMode: ComposerMentionMode = {
 		reference: inlineMentions.menuAnchor.value ?? composerRef.value,
 		inputElement: chatInputRef.value?.getEditorElement() ?? null,
 	}),
-	tokens: () => inlineMentions.tokenOptions.value,
+	tokens: () => ({ ...inlineMentions.tokenOptions.value, images: inlineImages }),
 	close: () => inlineMentions.close(),
 	handleTextChange: (text) => {
 		inputText.value = text;
@@ -916,7 +916,9 @@ function handleTabAutocomplete() {
 }
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
 	attachedFiles.value.push(...files);
+	chatInputRef.value?.getTokenEditor()?.insertImages(inlineImages().length - previousCount);
 }
 
 function handleFilesRejected(files: File[]) {

@@ -825,6 +825,42 @@ describe('InstanceAiInput — inline mentions', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('keeps pasted images at the caret and renumbers them when a card is removed', async ({
+		onTestFinished,
+	}) => {
+		vi.stubGlobal('URL', {
+			...URL,
+			createObjectURL: (file: File) => `blob:${file.name}`,
+			revokeObjectURL: vi.fn(),
+		});
+		onTestFinished(() => vi.unstubAllGlobals());
+		const { container, emitted, getByTestId, getAllByTestId, findByText } = renderMentionsInput({
+			props: { inlineMentions: true, acceptedMimeTypes: 'image/*' },
+		});
+		await waitFor(() => expect(container.querySelector('[contenteditable]')).not.toBeNull());
+		await userEvent.click(getByTestId('mention-picker-select'));
+		const editor = container.querySelector<HTMLElement>('[contenteditable]')!;
+		for (const name of ['first.png', 'second.png']) {
+			const file = new File(['image'], name, { type: 'image/png' });
+			await fireEvent.paste(editor, { clipboardData: { files: [file], getData: () => '' } });
+		}
+		expect((await findByText('Image 2')).parentElement?.querySelector('img')).toHaveAttribute(
+			'src',
+			'blob:second.png',
+		);
+		await userEvent.click(getAllByTestId('attachment-remove')[0]);
+		await waitFor(() => expect(editor.textContent).toBe('Orders Image 1 '));
+		expect(editor.querySelector('img')).toHaveAttribute('src', 'blob:second.png');
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() =>
+			expect(emitted().submit?.[0]?.[0]).toBe('[@Orders](n8n-resource://workflow/w1) [Image 1]'),
+		);
+		expect(emitted().submit[0][1]).toEqual([
+			expect.objectContaining({ type: 'file', fileName: 'second.png' }),
+			{ type: 'workflow', id: 'w1', name: 'Orders' },
+		]);
+	});
+
 	it('keeps a picked mention in the text and sends what it points to', async () => {
 		const { container, emitted, findByTestId, getByTestId, queryByTestId } = renderMentionsInput({
 			props: { inlineMentions: true },
