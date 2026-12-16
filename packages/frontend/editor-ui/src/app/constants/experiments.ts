@@ -300,6 +300,12 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+export const TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT = createExperiment(
+	'167_trigger_picker_schedule_first',
+);
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
@@ -359,5 +365,8 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT.name,
 	// EOF Experiment cleanup
 ];
