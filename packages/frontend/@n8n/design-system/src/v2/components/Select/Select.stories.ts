@@ -564,8 +564,21 @@ export const Multiple = {
 	},
 } satisfies Story;
 
+/** Longer than the timers of the async stories, so their `play` sees the loaded state. */
+const ASYNC_LOAD_TIMEOUT_MS = 5000;
+
 export const AsyncItems = {
 	name: 'Async Items',
+	// The items load after a timer. Wait for them, so the screenshot shows the loaded state.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(
+					within(canvasElement).getByRole('button', { name: 'Reload items' }),
+				).toBeVisible(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Select, N8nButton, N8nText },
 		setup() {
