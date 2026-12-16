@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { effectScope } from 'vue';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { McpRegistryServerResponse } from '@n8n/api-types';
 
 const fetchMcpRegistryCatalog = vi.fn();
@@ -21,15 +22,23 @@ const searchTheWeb = {
 } as unknown as McpRegistryServerResponse;
 
 describe('useGatewayActionChips', () => {
+	let scope: ReturnType<typeof effectScope>;
+	function setup() {
+		const catalog = scope.run(() => useGatewayActionChips());
+		if (!catalog) throw new Error('Missing scope');
+		return catalog;
+	}
+	afterEach(() => scope.stop());
 	beforeEach(() => {
+		scope = effectScope();
 		fetchMcpRegistryCatalog.mockReset();
 	});
 
 	it('loads the actions once for calls that run at the same time', async () => {
 		fetchMcpRegistryCatalog.mockResolvedValue([searchTheWeb]);
-		const { actions, load } = useGatewayActionChips();
+		const { actions, load } = setup();
 
-		await Promise.all([load(), load()]);
+		await Promise.all([load(), setup().load()]);
 
 		expect(fetchMcpRegistryCatalog).toHaveBeenCalledTimes(1);
 		expect(actions.value.map(({ slug }) => slug)).toEqual([searchTheWeb.slug]);
@@ -37,7 +46,7 @@ describe('useGatewayActionChips', () => {
 
 	it('keeps a loaded list, so a later call sends no request', async () => {
 		fetchMcpRegistryCatalog.mockResolvedValue([searchTheWeb]);
-		const { load } = useGatewayActionChips();
+		const { load } = setup();
 
 		await load();
 		await load();
@@ -49,7 +58,7 @@ describe('useGatewayActionChips', () => {
 	it('leaves the list empty after a failed load, and tries again on the next call', async () => {
 		fetchMcpRegistryCatalog.mockRejectedValueOnce(new Error('offline'));
 		fetchMcpRegistryCatalog.mockResolvedValueOnce([searchTheWeb]);
-		const { actions, load } = useGatewayActionChips();
+		const { actions, load } = setup();
 
 		await load();
 		expect(actions.value).toEqual([]);

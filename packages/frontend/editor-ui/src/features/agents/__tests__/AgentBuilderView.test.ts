@@ -7376,6 +7376,20 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(vm.localConfig.tools).toEqual(tools);
 	});
 
+	it('offers Gateway credits actions to a blank Agent only outside the Assistant', async () => {
+		const offersActions = (wrapper: Awaited<ReturnType<typeof renderView>>) =>
+			wrapper.findComponent({ name: 'AgentCapabilitiesSection' }).props('offerGatewayActions');
+
+		const standalone = await renderView();
+		expect(offersActions(standalone)).toBe(true);
+		standalone.unmount();
+
+		const artifact = await renderView({
+			props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+		});
+		expect(offersActions(artifact)).toBe(false);
+	});
+
 	it('shows applied skills and opens a skill modal from the Skills section', async () => {
 		const skill = {
 			name: 'summarize_notes',

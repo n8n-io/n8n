@@ -84,7 +84,6 @@ import {
 } from '../composables/useAgentToolCatalog';
 import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
 import {
-	defaultAgentMcpToolPermissions,
 	isMcpRelatedNodeType,
 	isMcpRegistryNodeType,
 	mcpServerToNode,
@@ -102,7 +101,7 @@ import { useAgentMcpDiscovery } from '../composables/useAgentMcpDiscovery';
 import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
 import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';
 import {
-	DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
+	registryMcpDefaults,
 	type AgentRegistryMcpDraft,
 } from '../composables/useAgentRegistryMcpConfig';
 import type { ToolPickerMode } from './AgentCapabilitiesSection.types';
@@ -1011,9 +1010,7 @@ function connectRegistryItem(
 		),
 		description: registryServer.description,
 		...auth,
-		metadata: { nodeTypeName: registryServer.nodeTypeName },
-		toolPermissions: defaultAgentMcpToolPermissions(props.data.supportsToolApproval !== false),
-		connectionTimeoutMs: DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
+		...registryMcpDefaults(registryServer.nodeTypeName, props.data.supportsToolApproval),
 	};
 	openConfigModal({
 		kind: 'registryMcpServer',
