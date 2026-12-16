@@ -139,6 +139,39 @@ type ExternalHooksMap = {
 		workflowContext: WorkflowHookContextService,
 		actor?: WorkflowLifecycleHookActor,
 	];
+	/**
+	 * Runs after the publication was applied, fully or partially, so the version
+	 * runs on the leader. Needs the workflow publication service, and runs on the
+	 * leader main. A failure is logged and does not change the publication status.
+	 * A partial publication gives the same payload as a full one: the hook does
+	 * not tell which triggers failed. The workflow stays published. n8n retries
+	 * failed triggers whose error can be retried, without firing the hook again.
+	 * See `PublicationLifecycleHooks` for when it fires, including a retry that
+	 * applies a failed publish.
+	 */
+	'workflow.afterActivate': [
+		/** Published state: `activeVersionId`, the nodes and the connections belong to the running version. */
+		activatedWorkflow: IWorkflowBase,
+		workflowContext: WorkflowHookContextService,
+		actor?: WorkflowLifecycleHookActor,
+	];
+	/**
+	 * Runs after the unpublish was applied and the triggers stopped. Needs the
+	 * workflow publication service, and runs on the leader main. A failure is
+	 * logged and does not change the publication status. The actor is absent for
+	 * a system unpublish. Archiving a published workflow also fires it, unlike
+	 * `workflow.deactivate`: `workflow.afterArchive` runs when the unpublish is
+	 * queued, so this hook is the signal that the triggers stopped. The payload
+	 * does not reliably show the archive. See
+	 * `PublicationLifecycleHooks` for when it fires, including a retry that
+	 * applies a failed unpublish.
+	 */
+	'workflow.afterDeactivate': [
+		/** Unpublished state (`active` is `false`), carrying the version that was deactivated. */
+		deactivatedWorkflow: IWorkflowBase,
+		workflowContext: WorkflowHookContextService,
+		actor?: WorkflowLifecycleHookActor,
+	];
 	'workflow.update': [
 		updatedWorkflow: IWorkflowBase,
 		workflowContext: WorkflowHookContextService,

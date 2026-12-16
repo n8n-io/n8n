@@ -20,5 +20,6 @@ it('uses separate start and build timeouts from the app config', async () => {
 	expect(versions.failInterruptedBuilds).toHaveBeenCalledWith(
 		new Date(now - 900),
 		new Date(now - 2000),
+		{},
 	);
 });

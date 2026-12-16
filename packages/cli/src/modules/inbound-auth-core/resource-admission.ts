@@ -74,6 +74,7 @@ export class InboundResourceAdmission extends ResourceAdmission {
 			sourceId: context?.subjectClaim?.sourceId,
 			authMethod: context?.authMethod,
 			userId: context?.subject.id,
+			loginId: context?.subIdentityId,
 			reason,
 		});
 		return { ok: false, reason, advertised: advertisedOf(inbound), ...(context && { context }) };

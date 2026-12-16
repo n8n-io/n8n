@@ -2,7 +2,7 @@ import { FoldStepRegistry, UNREADABLE_ROWS_STEP } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BaseCommand } from '../base-command';
 
@@ -31,7 +31,7 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 
 		if (!this.moduleRegistry.eligibleModules.includes('execution-ledger')) {
 			throw new UserError(
-				'The execution-ledger module is disabled. Enable it with N8N_ENABLED_MODULES=execution-ledger and run this command again.',
+				'The execution-ledger module is disabled. Remove it from N8N_DISABLED_MODULES and run this command again.',
 			);
 		}
 

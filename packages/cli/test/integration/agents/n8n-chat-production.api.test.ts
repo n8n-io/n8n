@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { linkUserToProject, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { createAgent as createTestAgent } from '@test-integration/db/agents';
 
+import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
-import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { AgentMessageQueueRepository } from '@/modules/agents/repositories/agent-message-queue.repository';
@@ -300,7 +301,7 @@ describe('production n8n Chat HTTP route', () => {
 	});
 
 	async function seedBackgroundJob(agentId: string, threadId: string, ownerId: string) {
-		const repository = Container.get(AgentBackgroundJobRepository);
+		const repository = Container.get(DataSource).getRepository(AgentBackgroundJob);
 		return await repository.save(
 			repository.create({
 				id: randomUUID(),

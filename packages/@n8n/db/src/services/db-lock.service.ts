@@ -28,6 +28,7 @@ export const enum DbLock {
 	EXECUTION_LEDGER_FOLD = 1011,
 	SKILL_NAMES = 1012,
 	EXECUTION_LIMITS = 1013,
+	TRUSTED_SOURCE_WRITE = 1014,
 	/** Reserved for integration tests — never use in production code */
 	TEST = 9999,
 }
