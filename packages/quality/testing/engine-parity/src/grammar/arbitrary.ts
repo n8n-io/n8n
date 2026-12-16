@@ -15,7 +15,7 @@ export interface GeneratedCase {
 	main: Block;
 	items: IrItem[];
 	/** More triggers. Each one has its own branch, or connects into a node of the main flow. */
-	extraTriggers: Array<{ block: Block | null; attach: number | null }>;
+	extraTriggers: Array<{ block: Block } | { attach: number }>;
 	/** Which trigger fires, modulo the count of triggers. 0 is the main trigger. */
 	fired: number;
 }
@@ -148,26 +148,34 @@ export function generatedCaseArb(rules: ParityRules): fc.Arbitrary<GeneratedCase
 		)
 		.map((blocks): Block => ({ kind: 'chain', blocks }));
 
-	return fc.record({
-		// The main trigger counts as one node.
-		main: block.filter((main) => blockSize(main) <= rules.limits.nodes - 1),
+	const { multiTrigger } = rules.features;
+	const budget = rules.limits.nodes - 1; // Reserve the main trigger.
+	if (multiTrigger && budget < 2) {
+		throw new Error('A multi-trigger workflow needs two triggers and a main node');
+	}
+	const cases = fc.record({
+		main: block.filter((main) => blockSize(main) <= budget),
 		items: triggerItemsArb(rules.limits.items),
-		extraTriggers: rules.features.multiTrigger
-			? fc.array(
-					fc.record({
-						block: fc.option(nodeChain, { nil: null }),
-						attach: fc.option(pick, { nil: null }),
-					}),
-					{ maxLength: 2 },
-				)
+		extraTriggers: multiTrigger
+			? fc.array(fc.oneof(fc.record({ block: nodeChain }), fc.record({ attach: pick })), {
+					minLength: 1,
+					maxLength: 2,
+				})
 			: fc.constant([]),
 		fired: fc.nat({ max: 2 }),
 	});
+	if (!multiTrigger) return cases;
+	return cases.filter(({ main, extraTriggers }) => {
+		let size = blockSize(main) + extraTriggers.length;
+		for (const extra of extraTriggers) {
+			if ('block' in extra) size += blockSize(extra.block);
+		}
+		return size <= budget;
+	});
 }
 
-function pickFrom<T>(list: T[], fraction: number): T | undefined {
-	if (list.length === 0) return undefined;
-	return list[Math.min(list.length - 1, Math.floor(fraction * list.length))];
+function pickFrom<T>(list: T[], fraction: number): T {
+	return list[Math.floor(fraction * list.length)];
 }
 
 function descendants(key: string, edges: IrEdge[]): Set<string> {
@@ -249,11 +257,12 @@ export function toIr(generated: GeneratedCase): IrWorkflow {
 	generated.extraTriggers.forEach((extra, i) => {
 		const key = `${MAIN_TRIGGER} ${i + 2}`;
 		triggers.push({ key, catalogId: 'trigger.manual', params: {}, via: 'trigger' });
-		const target = extra.attach === null ? undefined : pickFrom(mainNodes, extra.attach);
-		if (target !== undefined) {
-			connect(state, [{ from: key, out: 0 }], target, 0);
-		} else if (extra.block) {
+		if ('block' in extra) {
 			lowerBlock(extra.block, { ends: [{ from: key, out: 0 }], upstream: [key] }, state);
+		} else {
+			// Only one trigger fires, so only one path reaches this input.
+			const target = pickFrom(mainNodes, extra.attach);
+			connect(state, [{ from: key, out: 0 }], target, 0);
 		}
 	});
 
