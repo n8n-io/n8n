@@ -1,7 +1,7 @@
 import type { ModelConfig } from '@n8n/agents';
 import {
-	AGENT_MODEL_STRING_REGEX,
 	CHAT_MODEL_NODE_PROVIDER,
+	isAgentModelString,
 	type AgentChatModelNode,
 } from '@n8n/api-types';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
@@ -130,7 +130,7 @@ export function listChatModelNodes(): AgentChatModelNode[] {
 function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
 	return options
 		.map(({ name, value }) => ({ name, value: String(value) }))
-		.filter(({ value }) => AGENT_MODEL_STRING_REGEX.test(`${CHAT_MODEL_NODE_PROVIDER}/${value}`));
+		.filter(({ value }) => isAgentModelString(`${CHAT_MODEL_NODE_PROVIDER}/${value}`));
 }
 
 type ModelListSource =

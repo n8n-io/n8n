@@ -6,7 +6,7 @@ import { z, type ZodError } from 'zod';
 import { isDraftAgentConfig } from './agent-config-lifecycle';
 import { AgentIntegrationConfigSchema } from './agent-integration.schema';
 import { AgentApprovalRouteSchema, AgentHitlConfigurationSchema } from './agent-hitl.schema';
-import { AGENT_MODEL_STRING_REGEX } from './model-providers';
+import { isAgentModelString } from './model-id';
 import { AGENT_REASONING_LEVELS } from './reasoning';
 import { sanitizeAgentToolName } from './sanitize-agent-tool-name';
 /**
@@ -27,8 +27,8 @@ export const MANAGED_CREDENTIAL_TOKEN = 'managed' as const;
 export const AgentModelSchema = z
 	.string()
 	.min(1)
-	.regex(
-		AGENT_MODEL_STRING_REGEX,
+	.refine(
+		isAgentModelString,
 		'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-5-5" or "openrouter/amazon/nova-micro-v1")',
 	);
 
