@@ -387,7 +387,12 @@ describe('parseProviderUsage', () => {
 					],
 					usage: { input_tokens: 10, output_tokens: 20 },
 				},
-				{ provider: 'anthropic', providerResponseId: 'msg_big', outputTokens: 20 },
+				{
+					provider: 'anthropic',
+					providerResponseId: 'msg_big',
+					model: 'claude-sonnet-4-5',
+					outputTokens: 20,
+				},
 			],
 			[
 				'a Gemini stream returned as one JSON array',
