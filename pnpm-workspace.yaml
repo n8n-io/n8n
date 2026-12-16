@@ -349,7 +349,7 @@ catalogs:
     '@testing-library/vue': ^8.1.0
     '@types/dateformat': ^3.0.0
     '@vitejs/plugin-vue': ^6.1.1
-    '@vue/compiler-dom': ^3.5.13
+    '@vue/compiler-dom': ^3.5.47
     '@vue/language-core': ^3.3.11
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
@@ -551,6 +551,8 @@ overrides:
   # The editor schema and DOM parser must use the same model classes.
   prosemirror-model: 1.25.12
   'prosemirror-view@<1.42.3': 1.42.3
+  '@vue/compiler-dom@<3.5.46': catalog:frontend
+  '@vue/shared@<3.5.46': 3.5.47
   # Only the pdf-parse CommonJS build loads this copy. Match pdfjs-dist so the image ships one binary.
   'pdf-parse>@napi-rs/canvas': 'catalog:'
   # The @icetee/ftp patch replaces xregexp with native RegExp.

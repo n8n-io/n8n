@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<ItemProps>(), {
 	description: undefined,
 	descriptionLines: 2,
 	orientation: 'horizontal',
+	stackBelow: 'default',
 	size: 'medium',
 	actionsVisibility: 'always',
 });
@@ -30,9 +31,12 @@ const group = inject(itemGroupContextKey, null);
 const tag = computed(() => (group?.as.value === 'ul' ? 'li' : 'div'));
 
 /** `auto` uses the horizontal layout and adds the rules that stack it in a narrow item. */
-const orientationClasses = computed(() =>
-	props.orientation === 'auto' ? ['horizontal', 'auto'] : [props.orientation],
-);
+const orientationClasses = computed(() => {
+	if (props.orientation !== 'auto') return [props.orientation];
+	return props.stackBelow === 'compact'
+		? ['horizontal', 'auto', 'autoCompact']
+		: ['horizontal', 'auto', 'autoDefault'];
+});
 
 const hasTitle = computed(() => Boolean(slots.title ?? props.title));
 const hasDescription = computed(() => Boolean(slots.description ?? props.description));
@@ -64,6 +68,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 		:is="tag"
 		:class="[$style.item, ...orientationClasses.map((name) => $style[name]), $style[size]]"
 		:data-orientation="orientation"
+		:data-stack-below="orientation === 'auto' ? stackBelow : undefined"
 		data-item
 	>
 		<slot v-if="slots.default" />
@@ -215,11 +220,25 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
  * 34.5rem fits a 16rem label, a 17.5rem control and the gap.
  */
 @container n8n-item (width < 34.5rem) {
-	.auto > .actions {
+	.autoDefault > .actions {
 		flex-basis: 100%;
 		max-width: 100%;
 		justify-content: flex-start;
 		padding-block-end: var(--spacing--xs);
+	}
+}
+
+/* Compact `auto` item: keeps compact actions beside the content down to 25rem (400px). */
+@container n8n-item (width < 25rem) {
+	.autoCompact > .content {
+		padding-block-end: var(--spacing--2xs);
+	}
+
+	.autoCompact > .actions {
+		flex-basis: 100%;
+		max-width: 100%;
+		justify-content: flex-start;
+		padding-block-end: var(--spacing--sm);
 	}
 }
 
