@@ -70,7 +70,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 			const response = await agent().get(scopePath);
 
 			expect(response.statusCode).toBe(200);
-			expect(response.body).toEqual({ policyId: null, policyName: null });
+			expect(response.body).toEqual({ policy: null });
 		},
 	);
 
@@ -78,7 +78,9 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		'assigns a named policy to %s, then removes it with null',
 		async (scopePath) => {
 			const policyId = await createPolicy('Standard');
-			const expected = { policyId, policyName: 'Standard' };
+			const expected = {
+				policy: { id: policyId, name: 'Standard', periodUnit: 'month', maxExecutions: 1000 },
+			};
 
 			const assigned = await agent().put(scopePath).send({ policyId });
 			expect(assigned.statusCode).toBe(200);
@@ -87,8 +89,8 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 
 			const removed = await agent().put(scopePath).send({ policyId: null });
 			expect(removed.statusCode).toBe(200);
-			expect(removed.body).toEqual({ policyId: null, policyName: null });
-			expect((await agent().get(scopePath)).body).toEqual({ policyId: null, policyName: null });
+			expect(removed.body).toEqual({ policy: null });
+			expect((await agent().get(scopePath)).body).toEqual({ policy: null });
 		},
 	);
 
@@ -126,7 +128,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		const response = await agent().put(NEW_PROJECTS).send({ policyId: randomUUID() });
 
 		expect(response.statusCode).toBe(404);
-		expect((await agent().get(NEW_PROJECTS)).body.policyId).toBe(policyId);
+		expect((await agent().get(NEW_PROJECTS)).body.policy.id).toBe(policyId);
 	});
 
 	test('rejects the project-specific limits of a project with 400', async () => {
@@ -141,7 +143,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		const response = await agent().put(NEW_PROJECTS).send({ policyId: own.id });
 
 		expect(response.statusCode).toBe(400);
-		expect((await agent().get(NEW_PROJECTS)).body.policyId).toBeNull();
+		expect((await agent().get(NEW_PROJECTS)).body.policy).toBeNull();
 	});
 
 	test('rejects a body with no policyId or with unknown fields with 400', async () => {
