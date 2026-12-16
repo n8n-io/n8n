@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ScopeResult } from './scope-analyzer.js';
@@ -5,9 +6,12 @@ import {
 	parseDryRun,
 	parseTestRunArgs,
 	runTestRun,
+	testCommands,
 	type DryRunTask,
 	type TestRunDeps,
 } from './test-run.js';
+
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn() }));
 
 const task = (
 	name: string,
@@ -168,5 +172,95 @@ describe('test-run', () => {
 
 		runTestRun(parseTestRunArgs(['--full-task=test:unit', '--filter=n8n', '--only']), d);
 		expect(run.mock.calls).toEqual([['test:unit', [], ['--filter=n8n'], []]]);
+	});
+
+	describe('coverage cache inputs', () => {
+		const files = [
+			'packages/scoped/src/file.ts',
+			'packages/covered/src/file.ts',
+			'packages/covered/README.md',
+			'packages/covered/src/file.test.ts',
+			'packages/covered/src/[id].ts',
+			'packages/covered/src/file.ts',
+			'packages/other/file.test.ts',
+		];
+		const env = {
+			COVERAGE_ENABLED: 'true',
+			COVERAGE_SCOPE: 'changed-files',
+			CHANGED_FILES: files.join('\n'),
+		};
+		const commands = testCommands('/repo', args.fullTask, files, env);
+		const spawn = vi.mocked(spawnSync);
+		const plan = (...tasks: DryRunTask[]) =>
+			({ status: 0, stdout: JSON.stringify({ tasks }) }) as never;
+
+		it('rechecks only packages with coverage and keeps the original files for scoped tests', () => {
+			spawn
+				.mockReset()
+				.mockReturnValueOnce(
+					plan(
+						task('other', args.fullTask, 'HIT'),
+						task('covered', args.fullTask),
+						task('scoped', args.fullTask, 'HIT'),
+					),
+				)
+				.mockReturnValueOnce(plan(task('covered', args.fullTask, 'HIT')))
+				.mockReturnValueOnce(plan(task('scoped', args.fullTask)))
+				.mockReturnValueOnce(plan(task('scoped', 'test:unit:changed')))
+				.mockReturnValueOnce({ status: 0 } as never)
+				.mockReturnValueOnce({ status: 7 } as never)
+				.mockReturnValueOnce({ status: 0 } as never);
+			const decide = vi.fn<TestRunDeps['decide']>().mockReturnValue({ kind: 'scoped', files });
+
+			expect(runTestRun(args, { ...commands, decide, log: vi.fn() })).toBe(7);
+			expect(decide).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ package: 'scoped' }),
+			);
+			const coveredFiles = 'packages/covered/src/[id].ts\npackages/covered/src/file.ts';
+			expect(
+				spawn.mock.calls.map(([, argv, options]) => [
+					argv?.filter((arg) => arg.startsWith('--filter=')),
+					options?.env?.CHANGED_FILES,
+				]),
+			).toEqual([
+				[args.filters, '.github/cache-warm'],
+				[['--filter=covered'], coveredFiles],
+				[['--filter=scoped'], 'packages/scoped/src/file.ts'],
+				[args.filters, env.CHANGED_FILES],
+				[['--filter=other'], '.github/cache-warm'],
+				[['--filter=covered'], coveredFiles],
+				[['--filter=scoped'], env.CHANGED_FILES],
+			]);
+		});
+
+		it('uses the real coverage inputs for all packages if the second plan is incomplete', () => {
+			spawn
+				.mockReset()
+				.mockReturnValueOnce(plan(task('covered', args.fullTask, 'HIT')))
+				.mockReturnValueOnce(plan())
+				.mockReturnValueOnce({ status: 11 } as never);
+			expect(runTestRun(args, { ...commands, decide: vi.fn(), log: vi.fn() })).toBe(11);
+			expect(spawn.mock.calls.at(-1)?.[1]).toContain(args.filters[0]);
+			expect(spawn.mock.calls.at(-1)?.[2]?.env?.CHANGED_FILES).toBe(
+				[...new Set(files)].sort().join('\n'),
+			);
+		});
+
+		it.each([
+			{ ...env, COVERAGE_SCOPE: 'all' },
+			{ ...env, COVERAGE_ENABLED: 'false' },
+			{ ...env, CHANGED_FILES: '' },
+		])('omits the full task file list when it cannot affect coverage: %o', (options) => {
+			spawn.mockReset().mockReturnValueOnce(plan());
+			const job = testCommands(
+				'/repo',
+				args.fullTask,
+				options.CHANGED_FILES ? files : null,
+				options,
+			);
+			expect(job.coverage).toBeUndefined();
+			job.dryRun(args.fullTask, [], [], []);
+			expect(spawn.mock.calls[0][2]?.env?.CHANGED_FILES).toBeUndefined();
+		});
 	});
 });
