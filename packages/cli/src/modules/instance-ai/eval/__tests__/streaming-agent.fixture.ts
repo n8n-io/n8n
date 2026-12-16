@@ -55,7 +55,12 @@ function toolChunks(result: GenerateResult, emit: Handler): StreamChunk[] {
 			? { tool: call.dispatchedTool, arguments: call.input }
 			: call.input;
 		const isError = call.error !== undefined;
-		emit({ type: AgentEvent.ToolExecutionStart, toolCallId, toolName: call.tool, args: input });
+		emit({
+			type: AgentEvent.ToolExecutionStart,
+			toolCallId,
+			toolName: call.tool,
+			args: call.input,
+		});
 		emit({
 			type: AgentEvent.ToolExecutionEnd,
 			toolCallId,

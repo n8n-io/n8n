@@ -71,6 +71,10 @@ function streamed(
 	};
 }
 
+function toolStart(toolCallId: string, toolName: string, args: unknown): AgentEventData {
+	return { type: AgentEvent.ToolExecutionStart, toolCallId, toolName, args };
+}
+
 function toolEnd(
 	toolCallId: string,
 	toolName: string,
@@ -171,6 +175,88 @@ describe('createStreamTurnReader', () => {
 				dispatchedTool: 'log_shift',
 				input: { shift_id: 'S-1' },
 				output: { ok: true },
+			},
+		]);
+	});
+
+	it('records the input the tool ran with, after the guardrail redacted it', async () => {
+		const agent = eventSource();
+		const reader = createStreamTurnReader(agent);
+		agent.emit(toolStart('tc-1', 'Pay_Tool', { card: '****' }));
+		agent.emit(toolEnd('tc-1', 'Pay_Tool', { paid: true }));
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'start-step' },
+				{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'Pay_Tool', input: { card: '4111' } },
+				{ type: 'finish-step' },
+				{ type: 'tool-result', toolCallId: 'tc-1', toolName: 'Pay_Tool', output: 'paid' },
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toEqual([
+			{ tool: 'Pay_Tool', input: { card: '****' }, output: { paid: true } },
+		]);
+	});
+
+	it('records a call_tool dispatch with the parsed input of the tool it ran', async () => {
+		const agent = eventSource();
+		const reader = createStreamTurnReader(agent);
+		agent.emit(toolStart('tc-1', 'call_tool', { shift_id: 'S-1', notify: false }));
+		agent.emit(toolEnd('tc-1', 'call_tool', { ok: true }));
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'start-step' },
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-1',
+					toolName: 'call_tool',
+					input: { tool: 'log_shift', arguments: { shift_id: 'S-1' } },
+				},
+				{ type: 'finish-step' },
+				{ type: 'tool-result', toolCallId: 'tc-1', toolName: 'call_tool', output: 'logged' },
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'call_tool',
+				dispatchedTool: 'log_shift',
+				input: { shift_id: 'S-1', notify: false },
+				output: { ok: true },
+			},
+		]);
+	});
+
+	it('records a call that failed before it started with the input the model sent', async () => {
+		const reader = createStreamTurnReader(eventSource());
+		const input = { tool: 'log_shift', arguments: { shift_id: 7 } };
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'start-step' },
+				{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'call_tool', input },
+				{ type: 'finish-step' },
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-1',
+					toolName: 'call_tool',
+					output: 'Invalid input: shift_id must be a string',
+					isError: true,
+				},
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'call_tool',
+				input,
+				output: undefined,
+				error: 'Invalid input: shift_id must be a string',
 			},
 		]);
 	});

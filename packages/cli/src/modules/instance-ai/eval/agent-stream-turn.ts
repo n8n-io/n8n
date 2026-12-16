@@ -55,17 +55,35 @@ export interface StreamTurnReader {
  * events from now on, so create it before the turn starts.
  */
 export function createStreamTurnReader(agent: Pick<RuntimeAgent, 'on'>): StreamTurnReader {
-	const rawOutputs = new Map<string, unknown>();
+	const events = listenToToolEvents(agent);
 	const inputs = new Map<string, unknown>();
-	agent.on(AgentEvent.ToolExecutionEnd, (data) => {
-		if (data.type === AgentEvent.ToolExecutionEnd) rawOutputs.set(data.toolCallId, data.result);
-	});
 	return {
 		async read(streamed, onFirstToken) {
 			const segment = await readSegment(streamed.stream, inputs, onFirstToken);
-			return segmentResult(streamed, segment, rawOutputs);
+			return segmentResult(streamed, segment, events);
 		},
 	};
+}
+
+/** What the runtime reports of the calls it runs, by call id. */
+interface ToolEvents {
+	/** The input the tool ran with: validated, with schema defaults, after the guardrails. */
+	startedWith: Map<string, unknown>;
+	/** The raw tool output, as `generate()` reports it. */
+	rawOutputs: Map<string, unknown>;
+}
+
+function listenToToolEvents(agent: Pick<RuntimeAgent, 'on'>): ToolEvents {
+	const events: ToolEvents = { startedWith: new Map(), rawOutputs: new Map() };
+	agent.on(AgentEvent.ToolExecutionStart, (data) => {
+		if (data.type === AgentEvent.ToolExecutionStart)
+			events.startedWith.set(data.toolCallId, data.args);
+	});
+	agent.on(AgentEvent.ToolExecutionEnd, (data) => {
+		if (data.type === AgentEvent.ToolExecutionEnd)
+			events.rawOutputs.set(data.toolCallId, data.result);
+	});
+	return events;
 }
 
 async function readSegment(
@@ -155,18 +173,38 @@ function pendingSuspendOf(chunk: Extract<StreamChunk, { type: 'tool-call-suspend
  * The tool calls `generate()` reports: the runtime's errors, and the calls it
  * ran with their raw output from the tool event.
  */
-function toolCallsOf(segment: SegmentRead, rawOutputs: Map<string, unknown>): ToolCallEntry[] {
+function toolCallsOf(segment: SegmentRead, events: ToolEvents): ToolCallEntry[] {
 	return segment.toolResults.flatMap((chunk): ToolCallEntry[] => {
-		const base = toolCallBase(chunk.toolName, segment.inputs.get(chunk.toolCallId));
-		if (chunk.isError) return [{ ...base, output: undefined, error: errorMessage(chunk.output) }];
-		if (!rawOutputs.has(chunk.toolCallId)) return [];
-		const output = rawOutputs.get(chunk.toolCallId);
-		return [{ ...base, output, ...(chunk.canceled ? { canceled: true } : {}) }];
+		const sent = segment.inputs.get(chunk.toolCallId);
+		if (chunk.isError) return [failedCall(chunk, sent)];
+		if (!events.rawOutputs.has(chunk.toolCallId)) return [];
+		return [ranCall(chunk, sent, events)];
 	});
 }
 
+/** An error entry has the input the model sent, as `generate()` reports it. */
+function failedCall(chunk: ToolResultChunk, sent: unknown): ToolCallEntry {
+	return {
+		tool: chunk.toolName,
+		input: sent,
+		output: undefined,
+		error: errorMessage(chunk.output),
+	};
+}
+
+function ranCall(chunk: ToolResultChunk, sent: unknown, events: ToolEvents): ToolCallEntry {
+	const base = toolCallBase(chunk.toolName, sent);
+	const { toolCallId } = chunk;
+	const input = events.startedWith.has(toolCallId)
+		? events.startedWith.get(toolCallId)
+		: base.input;
+	const output = events.rawOutputs.get(toolCallId);
+	return { ...base, input, output, ...(chunk.canceled ? { canceled: true } : {}) };
+}
+
 /** A `call_tool` dispatch names the tool it ran and passes that tool's
- *  arguments, as `generate()` reports it. */
+ *  arguments, as `generate()` reports it. A call that started has the input
+ *  it ran with instead; a denied call never starts. */
 function toolCallBase(
 	tool: string,
 	input: unknown,
@@ -192,10 +230,10 @@ function messagesOf(state: SerializableAgentState, text: string): AgentMessage[]
 function segmentResult(
 	streamed: StreamResult,
 	segment: SegmentRead,
-	rawOutputs: Map<string, unknown>,
+	events: ToolEvents,
 ): GenerateResult {
 	const { finish, pendingSuspend } = segment;
-	const toolCalls = toolCallsOf(segment, rawOutputs);
+	const toolCalls = toolCallsOf(segment, events);
 	const usage = finish?.usage ?? segment.usage;
 	return {
 		runId: streamed.runId,
