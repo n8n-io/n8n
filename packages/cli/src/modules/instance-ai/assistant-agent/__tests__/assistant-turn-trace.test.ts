@@ -177,6 +177,25 @@ describe('AssistantTurnTrace', () => {
 		expect(releaseTraceClient).toHaveBeenCalledWith('ls-trace-1');
 	});
 
+	it('keeps the text of each step apart in the reply', async () => {
+		const { context, rootRun, finishRun } = traceContext();
+		const trace = new AssistantTurnTrace(context, 'run-1', logger());
+		await trace.startOrchestratorRun();
+
+		trace.observeChunk({ type: 'text-delta', id: 't-1', delta: 'Saving the fix now.' });
+		trace.observeChunk({ type: 'finish-step' });
+		trace.observeChunk({ type: 'start-step' });
+		trace.observeChunk({ type: 'text-delta', id: 't-2', delta: 'The fix is saved.' });
+		await trace.finish({ status: 'completed' });
+
+		expect(finishRun).toHaveBeenCalledWith(
+			rootRun,
+			expect.objectContaining({
+				outputs: expect.objectContaining({ response: 'Saving the fix now.\n\nThe fix is saved.' }),
+			}),
+		);
+	});
+
 	it('finishes a suspended turn with the tool that waits for the user', async () => {
 		const { context, rootRun, finishRun } = traceContext();
 		const trace = new AssistantTurnTrace(context, 'run-1', logger());

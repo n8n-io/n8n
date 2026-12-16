@@ -70,6 +70,7 @@ type VerifyBuiltWorkflowOutput = {
 	claim?: VerificationClaim;
 	data?: Record<string, unknown>;
 	remediation?: { category: string; shouldEdit: boolean; reason?: string };
+	guidance?: string;
 };
 
 function createContext(overrides: Partial<OrchestrationContext> = {}): OrchestrationContext {
@@ -741,6 +742,41 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 			}),
 		);
 	});
+
+	it.each([
+		{ setupRoutedAt: undefined, asksForSetup: true },
+		{ setupRoutedAt: '2026-12-16T08:00:00.000Z', asksForSetup: false },
+	])(
+		'asks for setup before the reply only while setup is not routed (routed at $setupRoutedAt)',
+		async ({ setupRoutedAt, asksForSetup }) => {
+			const { ctx } = makeContext(
+				makeBuildOutcome({
+					setupRequirement: {
+						status: 'required',
+						reason: 'workflow-needs-setup',
+						guidance: 'Route the workflow through setup.',
+					},
+				}),
+				{ executionId: 'exec-1', status: 'success', data: { 'Manual Trigger': [{ ok: true }] } },
+			);
+			vi.mocked(ctx.workflowTaskService!.getWorkflowLoopState).mockResolvedValue({
+				workItemId: 'wi-1',
+				threadId: 'thread-1',
+				runId: 'run-1',
+				workflowId: 'wf-1',
+				phase: 'verifying',
+				status: 'active',
+				source: 'create',
+				rebuildAttempts: 0,
+				setupRoutedAt,
+			});
+
+			const result = await runTool(ctx, { workItemId: 'wi-1', workflowId: 'wf-1' });
+
+			expect(result.success).toBe(true);
+			expect(result.guidance?.includes('`setup_workflow`') ?? false).toBe(asksForSetup);
+		},
+	);
 
 	it('increments the verify attempt count on the build outcome each run', async () => {
 		const { ctx, updateBuildOutcome } = makeContext(makeBuildOutcome({ verifyAttempts: 2 }), {

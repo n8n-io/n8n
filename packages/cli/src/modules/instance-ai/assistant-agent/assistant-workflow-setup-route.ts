@@ -65,6 +65,7 @@ function buildSetupInstruction(obligation: WorkflowVerificationObligation): stri
 		'',
 		'The verification of this built workflow is done, and the saved workflow still needs credentials or values from the user.',
 		'Your first action is `setup_workflow` with this `workflowId`. Do not write a message first, do not ask a question and do not verify again.',
+		'Your earlier reply in this turn already covered the build and the test. When `setup_workflow` returns, reply only about the setup state, in one or two sentences, and do not repeat that earlier reply.',
 	].join('\n');
 }
 
