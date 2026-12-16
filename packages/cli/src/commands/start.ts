@@ -497,6 +497,8 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			// @OnLeaderStepdown and @OnShutdown handlers. Nothing else loads this module.
 			await import('@/workflows/publication/published-workflow-trigger-deactivator.js');
 
+			// After crash-loop recovery, because a claimed lease can arm a trigger and start
+			// executions, and before the outbox consumer and reconciler activate any trigger.
 			if (this.moduleRegistry.isActive('durable-leases')) {
 				const { LeasedTriggerWiring } = await import(
 					'@/workflows/triggers/leased-trigger-wiring.js'

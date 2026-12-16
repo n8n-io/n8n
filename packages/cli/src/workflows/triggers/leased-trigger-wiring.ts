@@ -24,6 +24,7 @@ export class LeasedTriggerWiring {
 	}
 
 	init(): void {
+		// Not awaited: startup must set the registrar before the first activation.
 		this.leaseService
 			.registerKind({
 				...workflowTriggerLeaseKindDefinition,
