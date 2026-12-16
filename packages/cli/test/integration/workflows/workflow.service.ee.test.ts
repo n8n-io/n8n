@@ -46,6 +46,8 @@ describe('EnterpriseWorkflowService', () => {
 			mock(), // nodeTypes
 			mock(), // credentialsPermissionChecker
 			mock(), // workflowHistoryRepository
+			mock(), // workflowsConfig
+			mock(), // workflowTransferService
 		);
 	});
 
