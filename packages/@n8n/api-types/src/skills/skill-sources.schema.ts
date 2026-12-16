@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { optionalSkillTelemetry } from './skill-telemetry.schema';
 
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
 import type { ProjectIcon } from '../schemas/project.schema';
 
@@ -127,6 +127,16 @@ const skillSourceDuplicateSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('blocked'),
 		where: z.enum(['global', 'scope']),
 		sourceId: z.string().nullable(),
+		/** True when the blocking source covers a different folder in the same repository. */
+		overlap: z.literal(true).optional(),
+		/** Display summary of the blocking source when it differs and the user can access it. */
+		existingSource: z
+			.object({
+				label: z.string(),
+				ref: z.string().nullable(),
+				path: z.string(),
+			})
+			.optional(),
 	}),
 	z.object({
 		kind: z.literal('warning'),
@@ -485,12 +495,12 @@ const acceptSkillSourceUpdatesShape = {
 	newSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
+		.prefault([]),
 	skippedNewSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
-	reviewedWarnings: z.boolean().default(false),
+		.prefault([]),
+	reviewedWarnings: z.boolean().prefault(false),
 };
 const acceptSkillSourceUpdatesSchema = z.object(acceptSkillSourceUpdatesShape).refine((value) => {
 	const keys = [...value.newSkills, ...value.skippedNewSkills].map(({ key }) => key);
@@ -505,8 +515,8 @@ export class AcceptSkillSourceUpdatesDto extends Z.class(acceptSkillSourceUpdate
 	constructor(data: z.infer<typeof acceptSkillSourceUpdatesSchema>) {
 		super(acceptSkillSourceUpdatesSchema.parse(data));
 	}
-	static override safeParse(data: unknown) {
-		return acceptSkillSourceUpdatesSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return acceptSkillSourceUpdatesSchema.safeParse(data, params);
 	}
 	static override parse(data: unknown) {
 		return acceptSkillSourceUpdatesSchema.parse(data);

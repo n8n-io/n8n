@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { User, UserRepository } from '@n8n/db';
+import type { Project, User, UserRepository } from '@n8n/db';
 import { ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -35,15 +35,18 @@ describe('CloudBrowserCredentialService', () => {
 			{ displayName: 'Name', name: 'name', type: 'string', default: '' },
 			{ displayName: 'Value', name: 'value', type: 'string', default: '' },
 		]);
-		credentialsService.createUnmanagedCredential.mockResolvedValue({
-			id: 'cred-1',
-			name: 'Acme API',
-			type: 'httpHeaderAuth',
-		} as never);
-		credentialsService.findCredentialOwningProject.mockResolvedValue({
-			id: 'team-project-1',
-			type: 'team',
-		} as never);
+		credentialsService.createUnmanagedCredential.mockResolvedValue(
+			mock<Awaited<ReturnType<CredentialsService['createUnmanagedCredential']>>>({
+				id: 'cred-1',
+				name: 'Acme API',
+				type: 'httpHeaderAuth',
+				description: '',
+				isResolvable: false,
+			}),
+		);
+		credentialsService.findCredentialOwningProject.mockResolvedValue(
+			mock<Project>({ id: 'team-project-1', type: 'team' }),
+		);
 	});
 
 	it('saves the credential as the user, in the project', async () => {

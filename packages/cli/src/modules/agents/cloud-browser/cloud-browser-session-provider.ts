@@ -26,7 +26,11 @@ export type CloudBrowserCredentialPolicy = 'require_approval' | 'blocked';
 export interface CloudBrowserAllowedCredentials {
 	/** The project that each credential is created in. */
 	projectId: string;
-	credentials: Array<{ type: string; name: string }>;
+	credentials: Array<{
+		type: string;
+		name: string;
+		secretFields: string[];
+	}>;
 }
 
 /** The user, the agent and the thread that a session is for. The thread owns the session. */

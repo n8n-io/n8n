@@ -1,7 +1,7 @@
-import type { AgentBackgroundJobDto, CloudBrowserLiveView } from '@n8n/api-types';
+import type { AgentBackgroundJobDto, CloudBrowserLiveView, PushMessage } from '@n8n/api-types';
 import { effectScope, nextTick, ref } from 'vue';
 
-import { useAssistantBrowserLiveViews } from '../useAssistantBrowserLiveViews';
+import { useAssistantBrowserLiveViews } from '@/features/ai/instanceAi/assistantAgent/useAssistantBrowserLiveViews';
 
 const { getSystemAgentBackgroundJobLiveView } = vi.hoisted(() => ({
 	getSystemAgentBackgroundJobLiveView: vi.fn(),
@@ -12,6 +12,17 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest', pushRef: 'x' } }),
+}));
+
+// Holds the listeners, so a test can send a push message to them.
+const pushListeners = vi.hoisted(() => new Set<(event: PushMessage) => void>());
+vi.mock('@/app/stores/pushConnection.store', () => ({
+	usePushConnectionStore: () => ({
+		addEventListener: (listener: (event: PushMessage) => void) => {
+			pushListeners.add(listener);
+			return () => pushListeners.delete(listener);
+		},
+	}),
 }));
 
 const RETRY_MS = 3_000;
@@ -30,7 +41,7 @@ const LIVE_VIEW = {
 	userHasTakenOver: false,
 };
 
-type Job = Pick<AgentBackgroundJobDto, 'id' | 'status'>;
+type Job = Pick<AgentBackgroundJobDto, 'id' | 'status' | 'childThreadId'>;
 
 const scopes: Array<ReturnType<typeof effectScope>> = [];
 
@@ -38,13 +49,20 @@ function setup(jobs: Job[]) {
 	const current = ref(jobs);
 	const scope = effectScope();
 	scopes.push(scope);
-	const { views } = scope.run(() =>
+	const { views, setUserInControl } = scope.run(() =>
 		useAssistantBrowserLiveViews(
 			() => current.value,
 			() => 'thread-1',
 		),
 	)!;
-	return { views, current, scope };
+	return { views, setUserInControl, current, scope };
+}
+
+/** The server tells that a window of the browser on `threadId` opened or closed. */
+function sendWindowChanged(threadId: string) {
+	for (const listener of pushListeners) {
+		listener({ type: 'agentCloudBrowserWindowChanged', data: { threadId } });
+	}
 }
 
 /** Lets the pending requests answer and Vue apply what they set. */
@@ -142,6 +160,24 @@ describe('useAssistantBrowserLiveViews', () => {
 		expect(views.get('job-1')).toEqual(LIVE_VIEW);
 	});
 
+	it('keeps a live view when a request fails, and asks again also when the job waits', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views, current } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		getSystemAgentBackgroundJobLiveView.mockRejectedValueOnce(new Error('Network error'));
+		current.value = [{ id: 'job-1', status: 'suspended' }];
+		await settle();
+		expect(views.get('job-1')).toEqual(LIVE_VIEW);
+
+		const NEXT = { status: 'live', liveViewUrl: 'https://live.example.com/2' } as const;
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(NEXT);
+		await vi.advanceTimersByTimeAsync(RETRY_MS);
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(3);
+		expect(views.get('job-1')).toEqual({ ...NEXT, windowId: 'job-1' });
+	});
+
 	it('keeps the newer answer when an older request answers last', async () => {
 		let answerOld: (view: CloudBrowserLiveView) => void = () => {};
 		getSystemAgentBackgroundJobLiveView
@@ -155,6 +191,71 @@ describe('useAssistantBrowserLiveViews', () => {
 		await settle();
 
 		expect(views.get('job-1')).toEqual(LIVE_VIEW);
+	});
+
+	it('shows at once that the user took control, and that they gave it back', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views, setUserInControl } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		setUserInControl('job-1', true);
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: true });
+
+		setUserInControl('job-1', false);
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: false });
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(1);
+	});
+
+	it('shows no control for a browser that is not live yet', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({ status: 'starting' });
+		const { views, setUserInControl } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		setUserInControl('job-1', true);
+
+		expect(views.get('job-1')).toEqual({ status: 'starting' });
+	});
+
+	it('keeps a change of control when a request that started before it answers', async () => {
+		let answerOld: (view: CloudBrowserLiveView) => void = () => {};
+		getSystemAgentBackgroundJobLiveView.mockResolvedValueOnce(LIVE);
+		const { views, setUserInControl } = setup([
+			{ id: 'job-1', status: 'running', childThreadId: 'child-1' },
+		]);
+		await settle();
+		getSystemAgentBackgroundJobLiveView.mockReturnValueOnce(
+			new Promise((resolve) => (answerOld = resolve)),
+		);
+		sendWindowChanged('child-1');
+		await settle();
+		// The request that the change of control drops was for a new window, so it is asked again.
+		const POPUP = { ...LIVE, windowId: 'page-2', liveViewUrl: 'https://live.example.com/popup' };
+		getSystemAgentBackgroundJobLiveView.mockResolvedValueOnce({ ...POPUP, userInControl: true });
+
+		setUserInControl('job-1', true);
+		answerOld(POPUP);
+		await settle();
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(3);
+		expect(views.get('job-1')).toEqual({
+			...LIVE_VIEW,
+			liveViewUrl: 'https://live.example.com/popup',
+			userHasTakenOver: true,
+		});
+	});
+
+	it('asks for no new view on a change of control when no request runs', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValueOnce(LIVE);
+		const { views, setUserInControl } = setup([
+			{ id: 'job-1', status: 'running', childThreadId: 'child-1' },
+		]);
+		await settle();
+
+		setUserInControl('job-1', true);
+		await settle();
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(1);
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: true });
 	});
 
 	it('drops the view of a job that ends, and does not ask for it again', async () => {
@@ -186,6 +287,38 @@ describe('useAssistantBrowserLiveViews', () => {
 
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
 		expect(views.get('job-1')).toEqual({ status: 'disconnected', reason: 'idleTimeout' });
+	});
+
+	it("shows the current window of a job when a window of the job's thread opens", async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views } = setup([
+			{ id: 'job-1', status: 'running', childThreadId: 'child-thread-1' },
+			{ id: 'job-2', status: 'running', childThreadId: 'child-thread-2' },
+		]);
+		await settle();
+		const POPUP = { ...LIVE, windowId: 'page-2', liveViewUrl: 'https://live.example.com/popup' };
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(POPUP);
+
+		// A thread without a shown job, such as one whose job ended.
+		sendWindowChanged('child-thread-3');
+		await settle();
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
+
+		sendWindowChanged('child-thread-1');
+		await settle();
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(3);
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenLastCalledWith(
+			{ baseUrl: '/rest', pushRef: 'x' },
+			'assistant',
+			'thread-1',
+			'job-1',
+		);
+		expect(views.get('job-1')).toEqual({
+			...LIVE_VIEW,
+			liveViewUrl: 'https://live.example.com/popup',
+		});
+		expect(views.get('job-2')).toEqual({ ...LIVE_VIEW, windowId: 'job-2' });
 	});
 
 	it('keeps the link of a window when its job is suspended and runs again', async () => {

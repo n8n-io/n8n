@@ -23,7 +23,7 @@ import {
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Delete, Get, Param, Patch, Post, Query, RestController } from '@n8n/decorators';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Response } from 'express';
 
@@ -39,6 +39,7 @@ import { AgentBackgroundJobService } from '../background/agent-background-job.se
 import { toBackgroundJobsResponse } from '../background/background-jobs-response';
 import { BACKGROUND_APPROVAL_RUN_PREFIX } from '../background/sub-agent-background-state';
 import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
+import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { AgentExecutionThreadKeyset } from '../repositories/agent-execution-thread.repository';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -49,6 +50,12 @@ import { ownCheckpoint, threadMessagesResponse } from '../utils/messages-envelop
 import { parseThreadListLimit } from '../utils/parse-thread-list-limit';
 import { toThreadDetailResponse } from '../utils/thread-detail-response';
 import { SystemAgentExecutionService } from './system-agent-execution.service';
+
+const ACTIVE_JOB_STATUSES: ReadonlySet<AgentBackgroundJob['status']> = new Set([
+	'running',
+	'suspended',
+	'paused',
+]);
 
 /**
  * Chat routes of code-defined system agents. They are not project routes: the
@@ -519,27 +526,44 @@ export class SystemAgentChatController {
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
 		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
 		if (!job) throw new NotFoundError('Background job not found');
+		const userAction = await this.findOpenUserAction(job);
+		// A call of the agent waits for the user, but its job is not saved as suspended yet. If
+		// control went back now, nothing would answer the job after it. The user tries again.
+		if (
+			!userAction &&
+			job.status === 'running' &&
+			job.childThreadId &&
+			this.cloudBrowserSessions.isAgentWaitingForUser(job.childThreadId)
+		) {
+			throw new ConflictError('The agent is busy. Try again in a moment.');
+		}
 		// Marked while the user still has control. The login is saved when the session ends.
 		const loginWillBeSaved =
 			payload.shouldSaveLogin === true && job.childThreadId
 				? await this.cloudBrowserSessions.markLoginToSave(job.childThreadId, req.user.id)
 				: false;
-		const openSuspension =
-			job.status === 'suspended' && !job.pauseRequestId
-				? await this.backgroundJobService.getOpenSuspension(job)
-				: undefined;
-		if (openSuspension?.kind === 'userAction') {
+		if (userAction) {
 			await this.systemAgents.resumeBackgroundJob({
 				user: req.user,
 				thread,
 				job,
-				toolCallId: openSuspension.token,
+				toolCallId: userAction.token,
 				resumeData: { returned: true, ...(payload.note && { note: payload.note }) },
 			});
-		} else if (job.childThreadId) {
+			// The resumed call gives control back later. Until then the live view must not say "user".
+			if (job.childThreadId) this.cloudBrowserSessions.returnControlToAgent(job.childThreadId);
+		} else if (job.childThreadId && ACTIVE_JOB_STATUSES.has(job.status)) {
+			// A job that ended has no agent that can read a note.
 			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId, payload.note);
 		}
 		return { userInControl: false, loginWillBeSaved };
+	}
+
+	/** A job that a stop paused does not wait on a user action. */
+	private async findOpenUserAction(job: AgentBackgroundJob) {
+		if (job.status !== 'suspended' || job.pauseRequestId) return undefined;
+		const openSuspension = await this.backgroundJobService.getOpenSuspension(job);
+		return openSuspension?.kind === 'userAction' ? openSuspension : undefined;
 	}
 
 	@Get('/:agentId/chat/:threadId/usage')

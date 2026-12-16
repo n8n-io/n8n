@@ -10,10 +10,12 @@ export const CLOUD_BROWSER_START_SESSION_TOOL_NAME = 'browser_start_session';
 
 export const CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME = 'browser_request_user_action';
 
+export const CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME = 'browser_create_credential';
+
 /** Toolkit tools that capture secrets and create credentials. A captured secret stays in the session. */
 export const CLOUD_BROWSER_CREDENTIAL_TOOLS: ReadonlySet<string> = new Set([
 	'browser_capture_secret',
-	'browser_create_credential',
+	CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
 ]);
 
 /**

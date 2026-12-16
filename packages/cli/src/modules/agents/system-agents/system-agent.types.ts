@@ -57,7 +57,7 @@ export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteAppro
 /** How the cloud browser handles credential creation. See `cloudBrowserCredentialPolicy`. */
 export type { CloudBrowserCredentialPolicy as SystemAgentCloudBrowserCredentialPolicy } from '../cloud-browser/cloud-browser-session-provider';
 
-/** The credentials that a cloud browser run can create. See `cloudBrowserAllowedCredentials`. */
+/** The credentials that a cloud browser run can create. See `SystemAgentBackgroundJobRequest`. */
 export type { CloudBrowserAllowedCredentials as SystemAgentCloudBrowserAllowedCredentials } from '../cloud-browser/cloud-browser-session-provider';
 
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
@@ -563,26 +563,12 @@ export interface SystemAgentProvider<TLease = unknown> {
 	): CloudBrowserSiteApprovalPolicy | Promise<CloudBrowserSiteApprovalPolicy>;
 	/**
 	 * The credential creation policy of the cloud browser of `agentId`. Read at each
-	 * credential the browser creates. Without this hook, the user is asked for each one.
+	 * credential the browser creates. Without this hook, the cloud browser of this agent and
+	 * its sub-agents cannot capture secrets or create credentials.
 	 */
 	cloudBrowserCredentialPolicy?(
 		agentId: string,
 	): CloudBrowserCredentialPolicy | Promise<CloudBrowserCredentialPolicy>;
-	/**
-	 * The credentials that the cloud browser run of `threadId` can create, and their project.
-	 * Without this hook, the cloud browser of this agent and its sub-agents cannot capture
-	 * secrets or create credentials. When it returns `undefined`, the run creates none.
-	 */
-	cloudBrowserAllowedCredentials?(scope: {
-		agentId: string;
-		/** The thread of the run that creates the credentials. */
-		threadId: string;
-		/** The thread of the turn that delegated the run, when a turn delegated it. */
-		parentThreadId?: string;
-	}):
-		| CloudBrowserAllowedCredentials
-		| undefined
-		| Promise<CloudBrowserAllowedCredentials | undefined>;
 	/**
 	 * Whether the user can save a cloud browser login for `domain`, a registrable domain such
 	 * as "github.com", and use it in a later session of `agentId`. Called at each check, so a
@@ -670,6 +656,11 @@ export interface SystemAgentBackgroundJobRequest {
 	title: string;
 	goal: string;
 	context?: string;
+	/**
+	 * The credentials that the cloud browser of the job can create, and their project. Needs
+	 * `cloudBrowserCredentialPolicy`. Without it, the job creates none.
+	 */
+	cloudBrowserAllowedCredentials?: CloudBrowserAllowedCredentials;
 }
 
 /** What happened to one cloud browser login when its session ended. */

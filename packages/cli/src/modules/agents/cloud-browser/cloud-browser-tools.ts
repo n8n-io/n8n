@@ -16,7 +16,7 @@ import {
 import type { Logger } from '@n8n/backend-common';
 import {
 	APPROVAL_RESUME_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	type ApprovalResumePayload,
 	Tool,
 } from '@n8n/agents/tool';
@@ -33,7 +33,8 @@ import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { escapeXmlText } from '@n8n/utils/string/escape-xml';
-import { z } from 'zod';
+import { z as z4 } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	safeErrorDetails,
@@ -50,6 +51,7 @@ import type {
 	CloudBrowserSiteApprovalPolicy,
 } from './cloud-browser-session-provider';
 import {
+	CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
 	CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME,
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_CREDENTIAL_TOOLS,
@@ -60,7 +62,6 @@ import {
 import { registrableDomainOf } from './registrable-domain';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
-const CREATE_CREDENTIAL_TOOL_NAME = 'browser_create_credential';
 const CAPTURE_SECRET_TOOL_NAME = 'browser_capture_secret';
 
 const START_SESSION_DESCRIPTION =
@@ -87,7 +88,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 /** Only a run that may create credentials gets these rules, with the tools. */
 const CREDENTIAL_INSTRUCTION = `
 - To keep a secret that a page shows, for example an API key, capture it with browser_capture_secret. Use one credentialsKey for each credential. The browser keeps the value for this session and you never see it. Never write a secret in a message or a result.
-- Create a credential with ${CREATE_CREDENTIAL_TOOL_NAME} only when the task lists it, with its type and name exactly as listed. Read the description of each field for its format. Put the captured fields in resolveData, and values that are not secret in data. If a secret goes inside a json field, put that field in resolveData as an object with the same shape.
+- Create a credential with ${CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME} only when the task lists it, with its type and name exactly as listed. Read the description of each field for its format. Put the captured fields in resolveData, and values that are not secret in data. If a secret goes inside a json field, put that field in resolveData as an object with the same shape.
 - Never type or paste a secret into a page.
 - The user approves each credential. If they do not allow it, do not try again, and say so in your report. In your report, name the credentials that you created.`;
 
@@ -176,15 +177,17 @@ const CLOSE_FIRST_WINDOW_MESSAGE =
  * The card of a browser tool that asks the user about a hostname. The hostname is beside the
  * approval fields, not in `args`: the chat shows `args` to the user as JSON.
  */
-const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA.extend(cloudBrowserApprovalSchema.shape);
+const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
+	cloudBrowserApprovalSchema.shape,
+);
 
 /**
  * A browser tool waits for the user's answer about a hostname or a new credential, or for the
  * user to give control back. The hostname card comes first, so it keeps its hostname.
  */
-const BROWSER_TOOL_SUSPEND_SCHEMA = z.union([
+const BROWSER_TOOL_SUSPEND_SCHEMA = z4.union([
 	HOSTNAME_APPROVAL_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	agentUserActionSuspendSchema,
 ]);
 
@@ -212,7 +215,7 @@ export interface CloudBrowserCredentialOptions {
 	/** Read at each credential that the browser creates. */
 	policy: () => Promise<CloudBrowserCredentialPolicy>;
 	/** The credentials that the run of the thread can create. Without them, it creates none. */
-	allowed: (threadId: string) => Promise<CloudBrowserAllowedCredentials | undefined>;
+	allowed: (threadId: string) => CloudBrowserAllowedCredentials | undefined;
 	/** Saves a credential as the user, in the project. */
 	create: (
 		userId: string,
@@ -222,7 +225,7 @@ export interface CloudBrowserCredentialOptions {
 }
 
 type BrowserToolRunContext = InterruptibleToolContext<
-	z.infer<typeof BROWSER_TOOL_SUSPEND_SCHEMA>,
+	z4.infer<typeof BROWSER_TOOL_SUSPEND_SCHEMA>,
 	ApprovalResumePayload | AgentUserActionResumePayload
 >;
 
@@ -382,10 +385,14 @@ export async function createCloudBrowserTools({
 		if (!userId || !request.success) return { stop: errorResult(NOT_AVAILABLE_MESSAGE) };
 		const { credentialsKey, type, name, data, resolveData } = request.data;
 
-		const allowed = await credentials.allowed(threadId);
-		if (!allowed?.credentials.some((listed) => listed.type === type && listed.name === name)) {
-			return { stop: errorResult(notListedMessage(allowed)) };
-		}
+		const allowed = credentials.allowed(threadId);
+		const listed = allowed?.credentials.find(
+			(credential) => credential.type === type && credential.name === name,
+		);
+		if (!allowed || !listed) return { stop: errorResult(notListedMessage(allowed)) };
+		// The card shows `data`, so a secret must come from a captured field.
+		const secretInData = listed.secretFields.find((field) => data?.[field] !== undefined);
+		if (secretInData) return { stop: errorResult(secretInDataMessage(secretInData)) };
 		const captured = sessions.secretsBuffer(threadId)?.getFields(credentialsKey);
 		if (!captured) {
 			return {
@@ -398,6 +405,13 @@ export async function createCloudBrowserTools({
 		if (!resolveData || !hasLeaf(resolveData)) {
 			return { stop: errorResult(NO_SECRET_FIELDS_MESSAGE) };
 		}
+		// A secret in a field that n8n does not hide would show as plain text.
+		const notSecret = Object.keys(resolveData).find(
+			(field) => !listed.secretFields.includes(field),
+		);
+		if (notSecret) {
+			return { stop: errorResult(notSecretFieldMessage(notSecret, type, listed.secretFields)) };
+		}
 		// The toolkit would refuse the call after the user approved it.
 		const notCaptured = firstNotCapturedLeaf(resolveData, captured);
 		if (notCaptured) return { stop: errorResult(notCapturedMessage(notCaptured)) };
@@ -407,7 +421,7 @@ export async function createCloudBrowserTools({
 				stop: await ctx.suspend(
 					{
 						type: 'approval',
-						toolName: CREATE_CREDENTIAL_TOOL_NAME,
+						toolName: CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
 						displayName: 'Create credential',
 						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
@@ -470,21 +484,26 @@ export async function createCloudBrowserTools({
 				// A secret is kept only for a credential that the run can create.
 				if (
 					name === CAPTURE_SECRET_TOOL_NAME &&
-					!(await credentials?.allowed(threadId))?.credentials.length
+					!credentials?.allowed(threadId)?.credentials.length
 				) {
 					return errorResult(NO_CREDENTIALS_TO_CREATE_MESSAGE);
 				}
 				let toolkitContext = toolkitContextOf(threadId, adapter.getPageUrl(activePageId));
-				if (name === CREATE_CREDENTIAL_TOOL_NAME) {
+				if (name === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
 					// The call writes a credential and touches no page, so it has its own gate.
 					const gate = await gateCredentialCreation(threadId, ctx, parsedArgs, credentialApproved);
 					if ('stop' in gate) return gate.stop;
 					toolkitContext = { ...toolkitContext, createCredential: gate.save };
-				} else if (checkHostnames) {
-					// Checked on the session that the call runs on, with the arguments that it runs with.
-					const resources = await tool.getAffectedResources(parsedArgs, toolkitContext);
-					const blocked = await gateHostnames(threadId, ctx, name, resources);
-					if (blocked) return blocked;
+				} else {
+					if (checkHostnames) {
+						// Checked on the session that the call runs on, with the arguments that it runs with.
+						const resources = await tool.getAffectedResources(parsedArgs, toolkitContext);
+						const blocked = await gateHostnames(threadId, ctx, name, resources);
+						if (blocked) return blocked;
+					}
+					// The user can take control while the call waits for the checks above.
+					const waiting = await waitWhileUserInControl(threadId, ctx);
+					if (waiting) return waiting;
 				}
 				const result = await tool.execute(parsedArgs, toolkitContext);
 				const windowChange = sessions.readUnreportedWindowChange(threadId);
@@ -492,7 +511,7 @@ export async function createCloudBrowserTools({
 				const pageUrl = adapter.getPageUrl(windowChange.pageId);
 				return withWindowChangeNote(result, windowChangeNote(windowChange, pageUrl));
 			} catch (error) {
-				if (name === CREATE_CREDENTIAL_TOOL_NAME) {
+				if (name === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
 					// A save error has a fixed text by now. The toolkit's own errors of this tool name only
 					// keys and fields of the call, never a value, so the model can correct its call.
 					return errorResult(ensureError(error).message);
@@ -526,8 +545,12 @@ export async function createCloudBrowserTools({
 			return errorResult(credentialDeniedMessage(credentialDecision));
 		}
 		ctx.abortSignal?.throwIfAborted();
-		const waiting = await waitWhileUserInControl(threadId, ctx);
-		if (waiting) return waiting;
+		// A new credential uses only the captured secrets, not the page. So it does not wait for
+		// control, and an approval is not lost in that wait.
+		if (name !== CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
+			const waiting = await waitWhileUserInControl(threadId, ctx);
+			if (waiting) return waiting;
+		}
 		// The gate runs again after an answer: the page can be on another hostname by now.
 		return await runOnSession(ctx, threadId, name, args, {
 			credentialApproved: credentialDecision?.approved === true,
@@ -631,7 +654,7 @@ export async function createCloudBrowserTools({
 				return undefined;
 			}
 			// The project of a new credential comes from the run, so the model does not get the field.
-			if (definition.name === CREATE_CREDENTIAL_TOOL_NAME) {
+			if (definition.name === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME) {
 				delete inputSchema.properties?.projectId;
 			}
 			return new Tool(definition.name)
@@ -676,6 +699,10 @@ export async function createCloudBrowserTools({
 					};
 				}
 
+				// Another call of the step waits for the user already, and the user gives control back once.
+				if (sessions.isAgentWaitingForUser(threadId)) {
+					throw new OperationalError(USER_IN_CONTROL_MESSAGE);
+				}
 				// The user took control before the agent asked, so the agent only waits for them.
 				const userTookControl = sessions.isUserInControl(threadId);
 				if (!sessions.requestUserTakeover(threadId, { isLoginRequest })) {
@@ -763,8 +790,9 @@ function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | un
  */
 function readCredentialDecision(ctx: BrowserToolRunContext): ApprovalResumePayload | undefined {
 	if (HOSTNAME_APPROVAL_SCHEMA.safeParse(ctx.suspendPayload).success) return undefined;
-	const card = APPROVAL_SUSPEND_SCHEMA.safeParse(ctx.suspendPayload);
-	if (!card.success || card.data.toolName !== CREATE_CREDENTIAL_TOOL_NAME) return undefined;
+	const card = APPROVAL_SUSPEND_SCHEMA_V4.safeParse(ctx.suspendPayload);
+	if (!card.success || card.data.toolName !== CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME)
+		return undefined;
 	return APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData).data ?? { approved: false };
 }
 
@@ -809,6 +837,14 @@ function credentialCardDescription(name: string, type: string, sourceHostnames: 
 	return sourceHostnames.length > 0
 		? `${credential}, with a secret from ${sourceHostnames.join(', ')}`
 		: credential;
+}
+
+function secretInDataMessage(field: string): string {
+	return `data.${field} is a secret field, so it cannot have a value that you wrote. Capture its value with browser_capture_secret, and put the captured field in resolveData.${field}.`;
+}
+
+function notSecretFieldMessage(field: string, type: string, secretFields: string[]): string {
+	return `resolveData.${field} is not a secret field of ${type}. A captured field can go only into a secret field: ${secretFields.join(', ')}. Put values that are not secret in data.`;
 }
 
 function notListedMessage(allowed: CloudBrowserAllowedCredentials | undefined): string {

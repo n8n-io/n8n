@@ -4,7 +4,6 @@ import {
 	type MoveSkillSourceDto,
 	type SkillSourceCredentialOption,
 	type SkillSourceListItem,
-	type SkillListItem,
 	type SkillSourceMovePreview,
 } from '@n8n/api-types';
 import { computed, ref, useId, watch } from 'vue';
@@ -19,17 +18,25 @@ import {
 	N8nCallout,
 	N8nDialog,
 	N8nDialogBody,
+	N8nDialogDescription,
 	N8nDialogFooter,
+	N8nDialogHeader,
+	N8nDialogTitle,
 	N8nIcon,
 	N8nSelect2,
 	N8nText,
-	type SelectOptionBase,
 } from '@n8n/design-system';
+import { I18nT } from 'vue-i18n';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
-import { useSkillsStore } from '../skills.store';
-import SkillScopeBadge from './SkillScopeBadge.vue';
-import { parseScope, PROJECT_SCOPE_PREFIX } from '../skills.utils';
+import { useSkillsStore } from '@/features/settings/context/skills.store';
+import { resolveBlockedDuplicate } from '@/features/settings/context/skillSourceReview.utils';
+import {
+	parseScope,
+	PROJECT_SCOPE_PREFIX,
+	useSkillScopeDisplay,
+} from '@/features/settings/context/skills.utils';
+import SkillScopePicker from './SkillScopePicker.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -51,35 +58,31 @@ const error = ref('');
 const credentialError = ref(false);
 const previewFetch = useLatestFetch();
 const credentialsFetch = useLatestFetch();
-const scopeLabelId = useId();
 const credentialLabelId = useId();
 const NONE = '__none__';
 
-const scopeItems = computed<SelectOptionBase[]>(() =>
-	props.scopeOptions
-		.filter(
-			(option) =>
-				option.value !==
-				(props.source.projectId ? `${PROJECT_SCOPE_PREFIX}${props.source.projectId}` : 'instance'),
-		)
-		.map((option) => ({
-			value: option.value,
-			label: option.label,
-			icon: { type: 'icon', value: option.icon },
-		})),
+/** Where the source can move. The scope it is in now is not a destination. */
+const destinationOptions = computed(() =>
+	props.scopeOptions.filter(
+		(option) =>
+			option.value !==
+			(props.source.projectId ? `${PROJECT_SCOPE_PREFIX}${props.source.projectId}` : 'instance'),
+	),
 );
 const destinationLabel = computed(
-	() => scopeItems.value.find(({ value }) => value === scope.value)?.label ?? scope.value,
+	() => destinationOptions.value.find(({ value }) => value === scope.value)?.label ?? scope.value,
 );
-const currentScope = computed<
-	Pick<SkillListItem, 'scope' | 'projectId' | 'projectName' | 'projectType' | 'projectIcon'>
->(() => ({
-	scope: props.source.projectId ? 'project' : 'instance',
-	projectId: props.source.projectId,
-	projectName: props.source.projectName,
-	projectType: props.source.projectType,
-	projectIcon: props.source.projectIcon,
-}));
+/** The label of the scope the source is in now, for the move message. */
+const { scopeDisplay } = useSkillScopeDisplay();
+const currentScopeLabel = computed(
+	() =>
+		scopeDisplay({
+			scope: props.source.projectId ? 'project' : 'instance',
+			projectId: props.source.projectId,
+			projectName: props.source.projectName,
+			projectType: props.source.projectType,
+		}).label,
+);
 const credentialItems = computed(() => [
 	{ value: NONE, label: i18n.baseText('settings.context.skills.moveSource.credential.none') },
 	...credentials.value.map(({ id, name }) => ({ value: id, label: name })),
@@ -87,6 +90,53 @@ const credentialItems = computed(() => [
 const canMove = computed(
 	() => !!scope.value && preview.value?.canMove && !checking.value && !moving.value,
 );
+const blockedDuplicate = computed(() => {
+	const dup = preview.value?.duplicate;
+	if (dup?.kind !== 'blocked') return null;
+	const { overlap, existingLine } = resolveBlockedDuplicate(dup, props.source, skillsStore.sources);
+	if (overlap) {
+		const message = existingLine
+			? dup.where === 'global'
+				? i18n.baseText('settings.context.skills.moveSource.overlapGlobal', {
+						interpolate: { source: props.source.label, existing: existingLine },
+					})
+				: i18n.baseText('settings.context.skills.moveSource.overlap', {
+						interpolate: {
+							source: props.source.label,
+							existing: existingLine,
+							scope: destinationLabel.value,
+						},
+					})
+			: dup.where === 'global'
+				? i18n.baseText('settings.context.skills.moveSource.overlapGlobalUnknown', {
+						interpolate: { source: props.source.label },
+					})
+				: i18n.baseText('settings.context.skills.moveSource.overlapUnknown', {
+						interpolate: { source: props.source.label, scope: destinationLabel.value },
+					});
+		return {
+			title: i18n.baseText('settings.context.skills.moveSource.overlapTitle'),
+			message,
+		};
+	}
+	return {
+		title: i18n.baseText('settings.context.skills.moveSource.duplicateTitle'),
+		message: i18n.baseText(
+			dup.where === 'global'
+				? 'settings.context.skills.moveSource.duplicateGlobal'
+				: 'settings.context.skills.moveSource.duplicate',
+			{
+				interpolate: {
+					source: props.source.label,
+					scope:
+						dup.where === 'global'
+							? i18n.baseText('settings.context.skills.scope.instance')
+							: destinationLabel.value,
+				},
+			},
+		),
+	};
+});
 
 function payload(): MoveSkillSourceDto {
 	return {
@@ -213,51 +263,35 @@ function close(open: boolean) {
 </script>
 
 <template>
-	<N8nDialog
-		:open="open"
-		:header="i18n.baseText('settings.context.skills.moveSource.action')"
-		size="large"
-		data-test-id="skill-source-move-dialog"
-		@update:open="close"
-	>
+	<N8nDialog :open="open" size="large" data-test-id="skill-source-move-dialog" @update:open="close">
+		<N8nDialogHeader>
+			<N8nDialogTitle>{{
+				i18n.baseText('settings.context.skills.moveSource.title')
+			}}</N8nDialogTitle>
+		</N8nDialogHeader>
 		<N8nDialogBody :class="$style.body">
-			<div :class="$style.sourceSummary">
-				<div :class="$style.entity">
-					<N8nIcon icon="git-branch" size="medium" />
-					<N8nText :bold="true" :class="$style.entityName">{{ source.label }}</N8nText>
-				</div>
-				<div :class="$style.currentScope">
-					<N8nText size="small" color="text-light">{{
-						i18n.baseText('settings.context.skills.moveSource.currentScope')
-					}}</N8nText>
-					<SkillScopeBadge :skill="currentScope" />
-				</div>
-			</div>
-			<N8nText size="small" color="text-light">{{
-				i18n.baseText('settings.context.skills.moveSource.description')
-			}}</N8nText>
-			<div :class="$style.field">
-				<label
-					:id="scopeLabelId"
-					:for="`${scopeLabelId}-select`"
-					@click.prevent="focusSelect(`${scopeLabelId}-select`)"
-				>
-					<N8nText :bold="true">{{
-						i18n.baseText('settings.context.skills.connect.scope.label')
-					}}</N8nText>
-				</label>
-				<N8nSelect2
-					:id="`${scopeLabelId}-select`"
-					:aria-labelledby="scopeLabelId"
-					:model-value="scope"
-					@update:model-value="scope = String($event ?? '')"
-					:items="scopeItems"
+			<N8nDialogDescription>
+				<I18nT keypath="settings.context.skills.moveSource.message" scope="global">
+					<template #source>
+						<strong>{{ source.label }}</strong>
+					</template>
+					<template #scope>{{ currentScopeLabel }}</template>
+				</I18nT>
+			</N8nDialogDescription>
+			<div>
+				<N8nText color="text-dark">
+					{{ i18n.baseText('settings.context.skills.moveSource.destination.label') }}
+				</N8nText>
+				<SkillScopePicker
+					v-model="scope"
+					class="pt-2xs"
+					:scope-options="destinationOptions"
 					:disabled="moving"
 					:placeholder="i18n.baseText('settings.context.skills.moveSource.scope.placeholder')"
 					data-test-id="source-move-scope"
 				/>
 			</div>
-			<N8nText v-if="scopeItems.length === 0">{{
+			<N8nText v-if="destinationOptions.length === 0">{{
 				i18n.baseText('settings.context.skills.moveSource.noScopes')
 			}}</N8nText>
 			<template v-if="scope">
@@ -302,27 +336,10 @@ function close(open: boolean) {
 							}}</span>
 						</div>
 					</N8nCallout>
-					<N8nCallout v-if="preview.duplicate.kind === 'blocked'" theme="danger" icon="git-branch">
+					<N8nCallout v-if="blockedDuplicate" theme="danger" icon="git-branch">
 						<div :class="$style.message">
-							<strong>{{
-								i18n.baseText('settings.context.skills.moveSource.duplicateTitle')
-							}}</strong>
-							<span>{{
-								i18n.baseText(
-									preview.duplicate.where === 'global'
-										? 'settings.context.skills.moveSource.duplicateGlobal'
-										: 'settings.context.skills.moveSource.duplicate',
-									{
-										interpolate: {
-											source: source.label,
-											scope:
-												preview.duplicate.where === 'global'
-													? i18n.baseText('settings.context.skills.scope.instance')
-													: destinationLabel,
-										},
-									},
-								)
-							}}</span>
+							<strong>{{ blockedDuplicate.title }}</strong>
+							<span>{{ blockedDuplicate.message }}</span>
 						</div>
 					</N8nCallout>
 					<N8nCallout v-if="preview.duplicate.kind === 'warning'" theme="warning" icon="git-branch">
@@ -456,7 +473,7 @@ function close(open: boolean) {
 			<N8nCallout v-if="error" theme="danger" role="alert">{{ error }}</N8nCallout>
 		</N8nDialogBody>
 		<N8nDialogFooter>
-			<N8nButton variant="ghost" :disabled="moving" @click="close(false)">{{
+			<N8nButton variant="outline" :disabled="moving" @click="close(false)">{{
 				i18n.baseText('generic.cancel')
 			}}</N8nButton>
 			<N8nButton
@@ -468,12 +485,13 @@ function close(open: boolean) {
 				>{{ i18n.baseText('settings.context.skills.moveSource.recheck') }}</N8nButton
 			>
 			<N8nButton
+				variant="solid"
 				:disabled="!canMove"
 				:loading="moving"
 				data-test-id="source-move-submit"
 				data-attr="source-move-submit"
 				@click="move"
-				>{{ i18n.baseText('settings.context.skills.moveSource.action') }}</N8nButton
+				>{{ i18n.baseText('settings.context.skills.moveSource.confirm') }}</N8nButton
 			>
 		</N8nDialogFooter>
 	</N8nDialog>
@@ -493,7 +511,6 @@ function close(open: boolean) {
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 }
-.sourceSummary,
 .conflict {
 	flex-shrink: 0;
 	border: var(--border);
@@ -501,13 +518,6 @@ function close(open: boolean) {
 	background: var(--background--surface);
 	overflow: hidden;
 }
-.sourceSummary {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs);
-}
-.currentScope,
 .entity,
 .entities {
 	display: flex;
@@ -515,7 +525,6 @@ function close(open: boolean) {
 	gap: var(--spacing--2xs);
 	min-width: 0;
 }
-.currentScope,
 .entities {
 	flex-wrap: wrap;
 }

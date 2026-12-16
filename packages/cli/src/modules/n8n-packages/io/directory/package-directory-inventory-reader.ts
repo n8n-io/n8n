@@ -139,8 +139,8 @@ export class PackageDirectoryInventoryReader {
 	) {}
 
 	/**
-	 * Tag files are read only with `includeTags`. Apply does not use them, so a bad
-	 * tag file must not block it.
+	 * Tag files are read only with `includeTags`. The derived promotion package reads them,
+	 * so a damaged tag file stops a promotion Apply and names the file.
 	 */
 	async read(
 		source: PackageFileSource,
@@ -178,14 +178,14 @@ export class PackageDirectoryInventoryReader {
 		files: EntityFile[],
 	): Promise<InventoryProject[]> {
 		const projects: InventoryProject[] = [];
-		const seenIds = new Set<string>();
+		const pathById = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'projects')) {
 			if (file.projectDir === null || file.segments.length !== 1) {
 				throw unsupportedLocation(file);
 			}
 			const project = await this.readEntity(source, file, serializedProjectSchema);
-			assertUnseen(seenIds, project.id, 'project id');
+			assertUnclaimed(pathById, project.id, 'project id', file.path);
 			projects.push({ path: file.projectDir, ...project });
 		}
 
@@ -198,7 +198,7 @@ export class PackageDirectoryInventoryReader {
 		projectIdOf: (file: EntityFile) => string | null,
 	): Promise<InventoryWorkflow[]> {
 		const workflows: InventoryWorkflow[] = [];
-		const seenIds = new Set<string>();
+		const pathById = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'workflows')) {
 			if (!isWorkflowLocation(file.segments)) throw unsupportedLocation(file);
@@ -208,14 +208,14 @@ export class PackageDirectoryInventoryReader {
 			}
 
 			const serialized = await this.readEntity(source, file, serializedWorkflowSchema);
-			assertUnseen(seenIds, serialized.id, 'workflow id');
+			assertUnclaimed(pathById, serialized.id, 'workflow id', file.path);
 			workflows.push({
 				path: file.path,
 				projectId,
 				id: serialized.id,
 				name: serialized.name,
 				tagIds: serialized.tagIds ?? [],
-				content: this.workflowSerializer.deserialize(serialized),
+				content: namedOnOverflow(file, () => this.workflowSerializer.deserialize(serialized)),
 			});
 		}
 
@@ -228,7 +228,7 @@ export class PackageDirectoryInventoryReader {
 		projectIdOf: (file: EntityFile) => string | null,
 	): Promise<InventoryFolder[]> {
 		const folders: InventoryFolder[] = [];
-		const seenIds = new Set<string>();
+		const pathById = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'folders')) {
 			if (!isFolderLocation(file.segments)) throw unsupportedLocation(file);
@@ -237,7 +237,7 @@ export class PackageDirectoryInventoryReader {
 				throw new UserError(`Package folder file at ${file.path} is not inside a project.`);
 			}
 			const folder = await this.readEntity(source, file, serializedFolderSchema);
-			assertUnseen(seenIds, folder.id, 'folder id');
+			assertUnclaimed(pathById, folder.id, 'folder id', file.path);
 			folders.push({ path: file.path, projectId, folder });
 		}
 
@@ -250,16 +250,16 @@ export class PackageDirectoryInventoryReader {
 		projectIdOf: (file: EntityFile) => string | null,
 	): Promise<InventoryCredential[]> {
 		const credentials: InventoryCredential[] = [];
-		const seenIds = new Set<string>();
+		const pathById = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'credentials')) {
 			if (!isCollectionLocation(file.segments, 'credentials')) throw unsupportedLocation(file);
 			// The Apply preview shows this data in the editor, so it follows the same rule as the import.
-			const { credential } = dropUnshareableCredentialData(
-				await this.readEntity(source, file, serializedCredentialSchema),
-				this.credentialTypes,
+			const serialized = await this.readEntity(source, file, serializedCredentialSchema);
+			const { credential } = namedOnOverflow(file, () =>
+				dropUnshareableCredentialData(serialized, this.credentialTypes),
 			);
-			assertUnseen(seenIds, credential.id, 'credential id');
+			assertUnclaimed(pathById, credential.id, 'credential id', file.path);
 			credentials.push({ path: file.path, projectId: projectIdOf(file), credential });
 		}
 
@@ -272,16 +272,17 @@ export class PackageDirectoryInventoryReader {
 		projectIdOf: (file: EntityFile) => string | null,
 	): Promise<InventoryVariable[]> {
 		const variables: InventoryVariable[] = [];
-		const seenNames = new Set<string>();
+		const pathByName = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'variables')) {
 			if (!isCollectionLocation(file.segments, 'variables')) throw unsupportedLocation(file);
 			const projectId = projectIdOf(file);
 			const variable = await this.readEntity(source, file, serializedVariableSchema);
-			assertUnseen(
-				seenNames,
+			assertUnclaimed(
+				pathByName,
 				JSON.stringify([projectId, variable.name]),
 				'variable name in one scope',
+				file.path,
 				`${projectId ?? ''}/${variable.name}`,
 			);
 			variables.push({ path: file.path, projectId, variable });
@@ -296,17 +297,17 @@ export class PackageDirectoryInventoryReader {
 		projectIdOf: (file: EntityFile) => string | null,
 	): Promise<InventoryDataTable[]> {
 		const dataTables: InventoryDataTable[] = [];
-		const seenIds = new Set<string>();
-		const seenColumnIds = new Set<string>();
+		const pathById = new Map<string, string>();
+		const pathByColumnId = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'dataTables')) {
 			if (!isCollectionLocation(file.segments, 'dataTables')) throw unsupportedLocation(file);
 			// Nothing reads the owner, but a project directory still needs its project file.
 			projectIdOf(file);
 			const dataTable = await this.readEntity(source, file, serializedDataTableSchema);
-			assertUnseen(seenIds, dataTable.id, 'data table id');
+			assertUnclaimed(pathById, dataTable.id, 'data table id', file.path);
 			for (const { id } of dataTable.columns) {
-				if (id) assertUnseen(seenColumnIds, id, 'data table column id');
+				if (id) assertUnclaimed(pathByColumnId, id, 'data table column id', file.path);
 			}
 			dataTables.push({ path: file.path, dataTable });
 		}
@@ -316,7 +317,7 @@ export class PackageDirectoryInventoryReader {
 
 	private async readTags(source: PackageFileSource, files: EntityFile[]): Promise<InventoryTag[]> {
 		const tags: InventoryTag[] = [];
-		const seenIds = new Set<string>();
+		const pathById = new Map<string, string>();
 
 		for (const file of files.filter((f) => f.kind === 'tags')) {
 			// Tags live only at the package root (`tags/<dir>/tag.json`), never under a project.
@@ -324,34 +325,37 @@ export class PackageDirectoryInventoryReader {
 				throw unsupportedLocation(file);
 			}
 			const tag = await this.readEntity(source, file, serializedTagSchema);
-			assertUnseen(seenIds, tag.id, 'tag id');
+			assertUnclaimed(pathById, tag.id, 'tag id', file.path);
 			tags.push({ path: file.path, tag });
 		}
 
 		return tags;
 	}
 
-	private async readEntity<TSchema extends z.ZodTypeAny>(
+	private async readEntity<TSchema extends z.ZodType>(
 		source: PackageFileSource,
 		file: EntityFile,
 		schema: TSchema,
 	): Promise<z.infer<TSchema>> {
 		const label = LABELS[file.kind];
 		const raw = await source.readFile(file.path);
-		const wire = jsonParse<unknown>(raw.toString('utf-8'), {
-			errorMessage: `Package ${label} file at ${file.path} is not valid JSON.`,
-		});
 
-		try {
-			return schema.parse(wire);
-		} catch (cause) {
-			if (cause instanceof ZodError) {
-				throw new UserError(`Package ${label} file at ${file.path} failed schema validation.`, {
-					cause,
-				});
+		return namedOnOverflow(file, () => {
+			const wire = jsonParse<unknown>(raw.toString('utf-8'), {
+				errorMessage: `Package ${label} file at ${file.path} is not valid JSON.`,
+			});
+
+			try {
+				return schema.parse(wire);
+			} catch (cause) {
+				if (cause instanceof ZodError) {
+					throw new UserError(`Package ${label} file at ${file.path} failed schema validation.`, {
+						cause,
+					});
+				}
+				throw cause;
 			}
-			throw cause;
-		}
+		});
 	}
 }
 
@@ -395,6 +399,41 @@ function unsupportedLocation(file: EntityFile): UserError {
 	return new UserError(
 		`Package ${LABELS[file.kind]} file at ${file.path} is not in a supported location.`,
 	);
+}
+
+/**
+ * Recursive parsers and schemas overflow the stack on a very deep file. Name the file instead
+ * of a bare `RangeError`, so callers can report it as a damaged package.
+ */
+function namedOnOverflow<T>(file: EntityFile, read: () => T): T {
+	try {
+		return read();
+	} catch (cause) {
+		if (!(cause instanceof RangeError)) throw cause;
+		throw new UserError(
+			`Package ${LABELS[file.kind]} file at ${file.path} is nested too deeply to read.`,
+			{ cause },
+		);
+	}
+}
+
+/** Like {@link assertUnseen}, and names both files that claim the key. */
+function assertUnclaimed(
+	pathByKey: Map<string, string>,
+	key: string,
+	label: string,
+	filePath: string,
+	displayKey = key,
+): void {
+	const other = pathByKey.get(key);
+	if (other !== undefined) {
+		const where =
+			other === filePath
+				? `The file at ${filePath} uses it more than once.`
+				: `The files at ${other} and ${filePath} both use it.`;
+		throw new UserError(`Package contains a duplicate ${label}: ${displayKey}. ${where}`);
+	}
+	pathByKey.set(key, filePath);
 }
 
 export function assertUnseen(

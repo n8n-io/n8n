@@ -5,7 +5,7 @@ import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import { agentUserActionResumeSchema } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
 import type {
@@ -31,7 +31,7 @@ describe('createCloudBrowserTools', () => {
 	let allowedCredentials: CloudBrowserAllowedCredentials | undefined;
 	const credentials = {
 		policy: vi.fn(async () => credentialPolicy),
-		allowed: vi.fn(async (_threadId: string) => allowedCredentials),
+		allowed: vi.fn((_threadId: string) => allowedCredentials),
 		create: vi.fn(async () => ({ credentialId: 'cred-1' })),
 	};
 	const isSavedLoginAllowed = vi.fn(async () => false);
@@ -143,7 +143,10 @@ describe('createCloudBrowserTools', () => {
 		credentialPolicy = 'require_approval';
 		allowedCredentials = {
 			projectId: 'team-project-1',
-			credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+			credentials: [
+				{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] },
+				{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] },
+			],
 		};
 		credentials.create.mockResolvedValue({ credentialId: 'cred-1' });
 		windows = ['page-1'];
@@ -466,6 +469,14 @@ describe('createCloudBrowserTools', () => {
 			data: { url: 'https://api.openai.com/v1' },
 			resolveData: { apiKey: 'apiKey' },
 		};
+		/** A credential that keeps its secrets in a json field that n8n hides. */
+		const customAuthInput = {
+			credentialsKey: 'openai',
+			type: 'httpCustomAuth',
+			name: 'Custom',
+			data: {},
+			resolveData: { json: { headers: { Authorization: 'apiKey' } } },
+		};
 		const buffer = {
 			capture: vi.fn(),
 			getFields: vi.fn(() => new Map([['apiKey', 'sk-secret']])),
@@ -554,6 +565,21 @@ describe('createCloudBrowserTools', () => {
 			expect(output).toEqual(modelText('{"ok":true,"credentialId":"cred-1"}'));
 		});
 
+		it('saves a credential that the user allowed while they have control of the browser', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+			sessions.markAgentWaitingForUser.mockReturnValue(true);
+
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: true }),
+			);
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(credentials.create).toHaveBeenCalledTimes(1);
+			expect(output).toEqual(modelText('{"ok":true,"credentialId":"cred-1"}'));
+		});
+
 		it('tells the model when the user did not allow the credential, with their reason', async () => {
 			const output = await callTool(
 				'browser_create_credential',
@@ -581,10 +607,25 @@ describe('createCloudBrowserTools', () => {
 
 			expect(output).toEqual(
 				failedWith(
-					'This task can create only these credentials: "OpenAI" (openAiApi). Use the type and name exactly as listed.',
+					'This task can create only these credentials: "OpenAI" (openAiApi), "Custom" (httpCustomAuth). Use the type and name exactly as listed.',
 				),
 			);
 			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('refuses a value that the model wrote for a secret field, without asking', async () => {
+			const output = await callTool('browser_create_credential', {
+				...createInput,
+				data: { url: 'https://api.openai.com/v1', apiKey: 'sk-typed-by-the-model' },
+			});
+
+			expect(output).toEqual(
+				failedWith(
+					'data.apiKey is a secret field, so it cannot have a value that you wrote. Capture its value with browser_capture_secret, and put the captured field in resolveData.apiKey.',
+				),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+			expect(credentials.create).not.toHaveBeenCalled();
 		});
 
 		it('refuses every credential in a run that lists none', async () => {
@@ -609,21 +650,31 @@ describe('createCloudBrowserTools', () => {
 
 		it.each([
 			{
-				resolveData: { headers: { values: [{ name: 'Authorization', value: 'apiKey' }] } },
-				reference: 'resolveData.headers.values is a list',
+				input: customAuthInput,
+				resolveData: {
+					json: { headers: { values: [{ name: 'Authorization', value: 'apiKey' }] } },
+				},
+				reference: 'resolveData.json.headers.values is a list',
 			},
 			{
-				resolveData: { auth: { name: 'Authorization', value: 'apiKey' } },
-				reference: 'resolveData.auth.name is a string',
+				input: customAuthInput,
+				resolveData: { json: { headers: { Authorization: 'Bearer' } } },
+				reference: 'resolveData.json.headers.Authorization is a string',
 			},
-			{ resolveData: { apiKey: 'sk-typed-by-model' }, reference: 'resolveData.apiKey is a string' },
-			{ resolveData: { apiKey: 5 }, reference: 'resolveData.apiKey is a number' },
+			{
+				input: createInput,
+				resolveData: { apiKey: 'sk-typed-by-model' },
+				reference: 'resolveData.apiKey is a string',
+			},
+			{
+				input: createInput,
+				resolveData: { apiKey: 5 },
+				reference: 'resolveData.apiKey is a number',
+			},
 		])(
 			'does not ask when $reference, which is not a captured field',
-			async ({ resolveData, reference }) => {
-				expect(
-					await callTool('browser_create_credential', { ...createInput, resolveData }),
-				).toEqual(
+			async ({ input, resolveData, reference }) => {
+				expect(await callTool('browser_create_credential', { ...input, resolveData })).toEqual(
 					failedWith(
 						`${reference}, which is not a captured field. Each value in resolveData must be a field that you captured with browser_capture_secret. Put values that are not secret in data.`,
 					),
@@ -658,12 +709,40 @@ describe('createCloudBrowserTools', () => {
 
 		it('asks about a secret in a nested field that names a captured field', async () => {
 			await callTool('browser_create_credential', {
-				...createInput,
-				resolveData: { placeholderValues: { apiKey: 'apiKey' } },
+				...customAuthInput,
+				resolveData: { json: { headers: { Authorization: 'apiKey' } } },
 			});
 
 			expect(suspend).toHaveBeenCalledOnce();
 		});
+
+		it.each([
+			{
+				input: createInput,
+				resolveData: { url: 'apiKey' },
+				field: 'url',
+				type: 'openAiApi',
+				allowed: 'apiKey',
+			},
+			{
+				input: customAuthInput,
+				resolveData: { headers: { Authorization: 'apiKey' } },
+				field: 'headers',
+				type: 'httpCustomAuth',
+				allowed: 'json',
+			},
+		])(
+			'does not ask when a captured field goes into resolveData.$field, which n8n does not hide',
+			async ({ input, resolveData, field, type, allowed }) => {
+				expect(await callTool('browser_create_credential', { ...input, resolveData })).toEqual(
+					failedWith(
+						`resolveData.${field} is not a secret field of ${type}. A captured field can go only into a secret field: ${allowed}. Put values that are not secret in data.`,
+					),
+				);
+				expect(suspend).not.toHaveBeenCalled();
+				expect(credentials.create).not.toHaveBeenCalled();
+			},
+		);
 
 		it('refuses without asking when the admin blocks credential creation', async () => {
 			credentialPolicy = 'blocked';
@@ -1073,6 +1152,23 @@ describe('createCloudBrowserTools', () => {
 			},
 		);
 
+		it('does not wait again when another call of the step waits for the user', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+			sessions.isAgentWaitingForUser.mockReturnValueOnce(true);
+			sessions.requestUserTakeover.mockReturnValue(true);
+
+			expect(
+				await callTool('browser_request_user_action', { reason, isLoginRequest: false }),
+			).toEqual(
+				failedWith(
+					'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.',
+				),
+			);
+			expect(sessions.isAgentWaitingForUser).toHaveBeenCalledWith('thread-1');
+			expect(sessions.requestUserTakeover).not.toHaveBeenCalled();
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			[
 				'has no session',
@@ -1204,6 +1300,21 @@ describe('createCloudBrowserTools', () => {
 			);
 			expect(suspend).toHaveBeenCalledWith(...waitCard);
 			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('does not run a call when the user takes control while its hostname is checked', async () => {
+			sessions.isUserInControl.mockReturnValue(false);
+			const execute = openSessionWith('browser_click', { content: [] });
+			const tool = toolkits.get('thread-1')!.tools[0];
+			const getAffectedResources = tool.getAffectedResources.bind(tool);
+			vi.spyOn(tool, 'getAffectedResources').mockImplementation(async (...args) => {
+				sessions.isUserInControl.mockReturnValue(true);
+				return await getAffectedResources(...args);
+			});
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...waitCard);
+			expect(execute).not.toHaveBeenCalled();
 		});
 
 		it('runs the call as usual when the user does not have control', async () => {

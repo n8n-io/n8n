@@ -22,6 +22,7 @@ import type { AgentChatExecutionService } from '../../agent-chat-execution.servi
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
 import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
 import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
+import type { CloudBrowserSessionManager } from '../../cloud-browser/cloud-browser-session-manager';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
@@ -197,6 +198,7 @@ function setup(
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
 	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -222,6 +224,7 @@ function setup(
 		agentRunTracing,
 		cloudBrowserAvailability,
 		backgroundJobService,
+		cloudBrowserSessions,
 	);
 
 	return {
@@ -230,6 +233,7 @@ function setup(
 		agentRunTracing,
 		backgroundJobService,
 		cloudBrowserAvailability,
+		cloudBrowserSessions,
 		provider,
 		handle,
 		onChunk,
@@ -754,6 +758,46 @@ describe('SystemAgentExecutionService', () => {
 					user,
 				},
 			);
+		});
+
+		const allowedCredentials = {
+			projectId: 'project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+		};
+
+		it('lets the cloud browser of the job create the credentials of the request', async () => {
+			const { service, provider, backgroundRunner, cloudBrowserSessions } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob({
+				...request,
+				cloudBrowserAllowedCredentials: allowedCredentials,
+			});
+
+			expect(cloudBrowserSessions.setAllowedCredentials).toHaveBeenCalledWith(
+				'job-thread-1',
+				allowedCredentials,
+			);
+		});
+
+		it('keeps no credentials for a job that did not start', async () => {
+			const { service, provider, backgroundRunner, cloudBrowserSessions } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({ status: 'limit-reached' });
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob({
+				...request,
+				cloudBrowserAllowedCredentials: allowedCredentials,
+			});
+
+			expect(cloudBrowserSessions.setAllowedCredentials).not.toHaveBeenCalled();
 		});
 
 		it('refuses a sub-agent that the provider does not declare', async () => {

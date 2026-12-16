@@ -1137,6 +1137,73 @@ describe('N8nMemoryImpl', () => {
 			});
 		});
 
+		describe('memory clock', () => {
+			const pinned = new Date('2025-03-01T09:00:00.000Z');
+			const pinnedMemory = () => Container.get(N8nMemory).getImplementation(agentId, () => pinned);
+
+			it('dates capture candidates with the memory clock', async () => {
+				const store = pinnedMemory();
+				await store.saveThread({ id: scope.threadId, resourceId: scope.resourceId });
+
+				const candidate = await store.episodic.enqueueCaptureCandidate({
+					...scope,
+					sourceMessageId: null,
+					runId: crypto.randomUUID(),
+					toolCallId: 'call-1',
+					content: 'User prefers concise reports.',
+					evidenceText: 'User prefers concise reports.',
+					kind: 'preference',
+				});
+
+				expect(candidate.createdAt).toEqual(pinned);
+			});
+
+			it('dates capture candidates with the real clock when no memory clock is set', async () => {
+				const before = Date.now();
+				await memory.saveThread({ id: scope.threadId, resourceId: scope.resourceId });
+
+				const candidate = await memory.episodic.enqueueCaptureCandidate({
+					...scope,
+					sourceMessageId: null,
+					runId: crypto.randomUUID(),
+					toolCallId: 'call-1',
+					content: 'User prefers concise reports.',
+					evidenceText: 'User prefers concise reports.',
+					kind: 'preference',
+				});
+
+				// The database may store whole seconds.
+				expect(candidate.createdAt.getTime()).toBeGreaterThanOrEqual(before - 1_000);
+			});
+
+			it('dates the sources that a merge copies with the memory clock', async () => {
+				const store = pinnedMemory();
+				const { entry: old } = await captureEntry(store, scope, 'Acme renewal is on 1 March.', {
+					createdAt: pinned,
+					lastSeenAt: pinned,
+				});
+
+				const result = await store.episodic.applyReflection(scope, {
+					drop: [],
+					merge: [
+						{
+							supersedes: [old.id],
+							entry: {
+								resourceId: scope.resourceId,
+								content: 'Acme renewal is on 15 March.',
+								createdAt: pinned,
+								lastSeenAt: pinned,
+							},
+						},
+					],
+				});
+
+				const sources = await store.episodic.getEntrySources([result.inserted[0].id]);
+				expect(sources).toHaveLength(1);
+				expect(sources[0].createdAt).toEqual(pinned);
+			});
+		});
+
 		describe('capture deletion', () => {
 			async function enqueue(content = 'User prefers concise reports.', toolCallId = 'call-1') {
 				await memory.saveThread({ id: scope.threadId, resourceId: scope.resourceId });

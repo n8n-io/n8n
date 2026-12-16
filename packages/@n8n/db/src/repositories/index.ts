@@ -75,6 +75,7 @@ export {
 	type FencedTransactionLimits,
 	type HeldLeaseToken,
 	type LeaseAssignment,
+	type LeaseHoldEnding,
 	type LeaseHolderFence,
 	type StoredLeaseDigest,
 } from './lease.repository';
@@ -136,6 +137,11 @@ export {
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
 export { WorkflowPublicationRetryStateRepository } from './workflow-publication-retry-state.repository';
+export {
+	WorkflowTriggerRegistrationRepository,
+	type WorkflowTriggerRegistrationPosition,
+	type WorkflowTriggerRegistrationRow,
+} from './workflow-trigger-registration.repository';
 export {
 	WorkflowPublicationTriggerStatusRepository,
 	type TriggerStatusRow,

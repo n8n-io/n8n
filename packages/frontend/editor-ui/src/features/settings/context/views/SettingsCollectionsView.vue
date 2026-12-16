@@ -5,7 +5,13 @@ import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nPreviewBadge,
+	N8nSettingsLayout,
+	N8nSettingsPageHeader,
+	N8nText,
+} from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -13,6 +19,7 @@ import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import CollectionsSandboxCallout from '@/features/shared/knowledge/CollectionsSandboxCallout.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
+import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
@@ -31,6 +38,7 @@ const modalOpen = ref(false);
 /** The collection the dialog edits. None means the dialog creates one. */
 const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
+const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 const loadFailed = ref(false);
 const { next: nextLoad } = useLatestFetch();
 
@@ -75,7 +83,7 @@ function openEditModal(collection: KnowledgeCollectionDto) {
 async function openCollection(collection: KnowledgeCollectionDto) {
 	await router.push({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: collection.homeProject.id, collectionId: collection.id },
+		params: { collectionProjectId: collection.homeProject.id, collectionId: collection.id },
 	});
 }
 
@@ -95,6 +103,14 @@ function closeDeleteDialog() {
 async function onDeleted() {
 	closeDeleteDialog();
 	await load();
+}
+
+function openMoveDialog(collection: KnowledgeCollectionDto) {
+	movingCollection.value = collection;
+}
+
+function closeMoveDialog() {
+	movingCollection.value = null;
 }
 
 async function goBack() {
@@ -123,7 +139,11 @@ onMounted(async () => {
 			:title="i18n.baseText('settings.context.collections.title')"
 			:description="i18n.baseText('settings.context.collections.description')"
 			:show-docs-link="false"
-		/>
+		>
+			<template #titleTrailing>
+				<N8nPreviewBadge size="xsmall" data-test-id="collections-preview-badge" />
+			</template>
+		</N8nSettingsPageHeader>
 
 		<CollectionsSandboxCallout v-if="!sandboxConfigured" />
 
@@ -141,6 +161,7 @@ onMounted(async () => {
 			:show-empty="showEmptyState"
 			@open="openCollection"
 			@edit="openEditModal"
+			@move="openMoveDialog"
 			@delete="openDeleteDialog"
 		>
 			<template #empty>
@@ -173,6 +194,13 @@ onMounted(async () => {
 			:collection="deletingCollection"
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
+		/>
+		<!-- The store puts the moved collection in the list, so the page needs no reload. -->
+		<MoveCollectionDialog
+			v-if="movingCollection"
+			:collection="movingCollection"
+			@close="closeMoveDialog"
+			@moved="closeMoveDialog"
 		/>
 	</N8nSettingsLayout>
 </template>
