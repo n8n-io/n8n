@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import {
-	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
-	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
-} from '@n8n/api-types';
+import { KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH } from '@n8n/api-types';
 import type {
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
@@ -13,7 +10,6 @@ import {
 	N8nDropdownMenu,
 	N8nIconButton,
 	N8nInlineTextEdit,
-	N8nInlineTextareaEdit,
 	N8nSettingsLayout,
 	N8nText,
 } from '@n8n/design-system';
@@ -37,6 +33,7 @@ import ProjectCardBadge from '@/features/collaboration/projects/components/Proje
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import CollectionDescriptionPanel from '@/features/settings/context/components/CollectionDescriptionPanel.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
@@ -49,7 +46,7 @@ import {
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 import type { KnowledgeCollectionResource } from '@/features/shared/knowledge/types';
 
-type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
+type CollectionAction = 'rename' | 'move' | 'delete';
 
 const props = defineProps<{
 	projectId: string;
@@ -81,8 +78,8 @@ const uploadDisabledReason = computed(() =>
 
 // The name edit gets the saved name, so a refused name stays in its text and the user can send it again.
 const nameEdit = useTemplateRef<InstanceType<typeof N8nInlineTextEdit>>('nameEdit');
-const descriptionEdit =
-	useTemplateRef<InstanceType<typeof N8nInlineTextareaEdit>>('descriptionEdit');
+const descriptionPanel =
+	useTemplateRef<InstanceType<typeof CollectionDescriptionPanel>>('descriptionPanel');
 // Each edit waits only for its own save, so the user can move from one to the other.
 const renaming = ref(false);
 const savingDescription = ref(false);
@@ -100,13 +97,6 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 		label: i18n.baseText('generic.rename'),
 		icon: { type: 'icon', value: 'pencil' },
 		// The focus moves to the name edit. Back on the trigger, it would end the edit.
-		suppressCloseAutoFocus: true,
-	},
-	{
-		id: 'edit-description',
-		label: i18n.baseText('settings.context.collections.actions.editDescription'),
-		icon: { type: 'icon', value: 'square-pen' },
-		// The focus moves to the description edit. Back on the trigger, it would end the edit.
 		suppressCloseAutoFocus: true,
 	},
 	{
@@ -244,12 +234,6 @@ async function onRename(name: string) {
 	}
 }
 
-// Make sure an open name edit saves and closes when the user starts the description edit.
-// A click on the description does not close the name edit by itself, so close it here.
-function onDescriptionFocus() {
-	nameEdit.value?.forceSubmit();
-}
-
 async function onDescriptionSave(description: string) {
 	if (!collection.value) {
 		return;
@@ -272,9 +256,9 @@ async function onDescriptionSave(description: string) {
 		collection.value = { ...latest, description: updated.description };
 	} catch (error) {
 		toast.showError(error, i18n.baseText('settings.context.collections.error.update'));
-		// A page that changed or closed has no description edit to put back.
+		// A page that changed or closed has no description text to put back.
 		if (isCurrent(projectId, collectionId)) {
-			descriptionEdit.value?.forceCancel();
+			descriptionPanel.value?.cancel();
 		}
 	} finally {
 		if (isCurrent(projectId, collectionId)) {
@@ -291,8 +275,6 @@ function onAction(action: CollectionAction) {
 
 	if (action === 'rename') {
 		nameEdit.value?.forceFocus();
-	} else if (action === 'edit-description') {
-		descriptionEdit.value?.forceFocus();
 	} else if (action === 'move') {
 		movingCollection.value = current;
 	} else {
@@ -615,33 +597,17 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 				>
 					{{ renameError }}
 				</N8nText>
-				<!-- A user who cannot change the collection sees the description as plain text. -->
-				<N8nInlineTextareaEdit
-					v-if="canEdit"
-					ref="descriptionEdit"
-					:model-value="collection.description"
-					:disabled="savingDescription"
-					:max-length="KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH"
-					:placeholder="
-						i18n.baseText('settings.context.collections.collection.descriptionPlaceholder')
-					"
-					:label="i18n.baseText('settings.context.collections.modal.description.label')"
-					:hint="i18n.baseText('settings.context.collections.modal.description.hint')"
-					:preview-lines="2"
-					:class="$style.descriptionEdit"
-					data-test-id="collection-description"
-					@update:model-value="onDescriptionSave"
-					@focusin="onDescriptionFocus"
-				/>
-				<N8nText
-					v-else-if="collection.description"
-					color="text-light"
-					:class="$style.description"
-					data-test-id="collection-description"
-				>
-					{{ collection.description }}
-				</N8nText>
 			</div>
+
+			<!-- A user who cannot change the collection reads the description as text. -->
+			<CollectionDescriptionPanel
+				ref="descriptionPanel"
+				:model-value="collection.description"
+				:can-edit="canEdit"
+				:disabled="savingDescription"
+				data-test-id="collection-description"
+				@update:model-value="onDescriptionSave"
+			/>
 
 			<AgentPanel
 				:header="i18n.baseText('settings.context.collections.contents.title')"
@@ -719,8 +685,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 .heading {
 	display: flex;
 	flex-direction: column;
-	// Keep the edit boxes of the name and the description apart.
-	gap: var(--spacing--md);
+	gap: var(--spacing--4xs);
 	overflow-wrap: anywhere;
 }
 
@@ -742,15 +707,6 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 // Keep the line height of the heading around the inline edit.
 .titleEdit {
 	--n8n-inline-text-edit--line-height: var(--line-height--xl);
-}
-
-// Keep the line breaks of a saved description.
-.description {
-	white-space: pre-line;
-}
-
-.descriptionEdit {
-	color: var(--color--text--tint-1);
 }
 
 .pills {

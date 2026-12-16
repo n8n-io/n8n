@@ -5339,7 +5339,6 @@
 	"settings.context.collections.count": "None yet | {count} collection | {count} collections",
 	"settings.context.collections.actions.create": "Create collection",
 	"settings.context.collections.actions.edit": "Edit",
-	"settings.context.collections.actions.editDescription": "Edit description",
 	"settings.context.collections.actions.delete": "Delete",
 	"settings.context.collections.columns.collection": "Collection",
 	"settings.context.collections.columns.project": "Project",

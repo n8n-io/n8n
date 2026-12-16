@@ -62,8 +62,8 @@ export const wrappedComponentBans = [
 	{
 		library: 'reka-ui',
 		prefixes: ['Editable'],
-		allowedFolders: ['components/N8nInlineTextEdit', 'components/N8nInlineTextareaEdit'],
-		replacement: ['N8nInlineTextEdit', 'N8nInlineTextareaEdit'],
+		allowedFolders: ['components/N8nInlineTextEdit'],
+		replacement: 'N8nInlineTextEdit',
 	},
 	{
 		library: 'reka-ui',

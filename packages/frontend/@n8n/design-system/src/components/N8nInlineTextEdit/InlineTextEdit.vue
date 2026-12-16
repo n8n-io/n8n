@@ -89,15 +89,6 @@ function forceCancel() {
 	}
 }
 
-const isEditing = ref(false);
-
-// Save an open edit, as a click outside does. A closed edit sends nothing.
-function forceSubmit() {
-	if (isEditing.value) {
-		editableRoot.value?.submit();
-	}
-}
-
 function onSubmit() {
 	const trimmed = editingValue.value.trim();
 	if (!trimmed) {
@@ -114,14 +105,12 @@ function onInput(value: string) {
 }
 
 function onStateChange(state: string) {
-	isEditing.value = state === 'edit';
-
 	if (state === 'cancel') {
 		editingValue.value = props.modelValue;
 	}
 }
 
-defineExpose({ forceFocus, forceCancel, forceSubmit });
+defineExpose({ forceFocus, forceCancel });
 </script>
 
 <template>
