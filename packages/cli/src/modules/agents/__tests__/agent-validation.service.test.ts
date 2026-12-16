@@ -1910,16 +1910,18 @@ describe('AgentValidationService — structured issues', () => {
 			],
 			state = 'valid',
 			scope = 'publish',
+			enabled = true,
 		}: {
 			alertConfigurationId?: string | undefined;
 			hitlConfigurations?: unknown[];
 			state?: ReviewState;
 			scope?: 'publish' | 'runtime';
+			enabled?: boolean;
 		} = {}) {
 			setToolGuardrailsEnabled(true);
 			const { service, agentRepository, workflowRepository } = makeService();
 			const budget = {
-				enabled: true,
+				enabled,
 				monthlyBudgetUsd: 20,
 				alertThresholdPercent: 80,
 				...(alertConfigurationId !== undefined ? { alertConfigurationId } : {}),
@@ -2024,6 +2026,10 @@ describe('AgentValidationService — structured issues', () => {
 			await expect(
 				validateBudgetAlert({ alertConfigurationId: undefined, state: 'missing' }),
 			).resolves.toEqual([]);
+		});
+
+		it('skips the check when the budget is disabled', async () => {
+			await expect(validateBudgetAlert({ enabled: false, state: 'missing' })).resolves.toEqual([]);
 		});
 
 		it('skips the check when the alert threshold is off but a stale review ref remains', async () => {

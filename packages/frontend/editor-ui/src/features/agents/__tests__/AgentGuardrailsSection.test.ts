@@ -54,6 +54,8 @@ vi.mock('../components/AgentBudgetPanel.vue', () => ({
 			agentId: { type: String, default: '' },
 			disabled: { type: Boolean, default: false },
 			embedded: { type: Boolean, default: false },
+			approvalConfigurations: { type: Array, default: () => [] },
+			approvalContext: { type: Object, default: undefined },
 		},
 		emits: ['update:config'],
 		template: '<div data-testid="agent-budget-panel-stub" />',
@@ -545,6 +547,41 @@ describe('AgentGuardrailsSection', () => {
 
 		expect(wrapper.emitted('update:budget-config')?.[0]).toEqual([changes]);
 		expect(wrapper.emitted('update:config')).toBeUndefined();
+	});
+
+	it('hides retained review configurations from the budget panel when approval is off', () => {
+		const review = {
+			id: 'approval',
+			name: 'Finance check',
+			method: 'workflow' as const,
+			workflowId: 'wf',
+		};
+		const withReview = config([KEYWORDS_GUARDRAIL], { hitlConfigurations: [review] });
+		const approvalContext: AgentHitlContext = { getConfig: () => null, saveConfiguration: vi.fn() };
+
+		const hidden = mountSection({
+			toolGuardrailsEnabled: false,
+			config: withReview,
+			approvalContext,
+		});
+		const shown = mountSection({
+			toolGuardrailsEnabled: true,
+			config: withReview,
+			approvalContext,
+		});
+
+		expect(hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations')).toEqual(
+			[],
+		);
+		expect(
+			hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext'),
+		).toBeUndefined();
+		expect(shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations')).toEqual([
+			review,
+		]);
+		expect(shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext')).toStrictEqual(
+			approvalContext,
+		);
 	});
 
 	it('forwards the review context and configurations into the guardrail modal', () => {

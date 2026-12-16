@@ -1101,7 +1101,15 @@ export class AgentValidationService {
 	): Promise<void> {
 		const budget = ctx.config.config?.guardrails?.budget;
 		const configurationId = budget?.alertConfigurationId;
-		if (budget?.alertThresholdPercent === undefined || configurationId === undefined) return;
+		// A disabled budget does not fire the alert, so a leftover review
+		// reference must not block publish.
+		if (
+			budget?.enabled !== true ||
+			budget.alertThresholdPercent === undefined ||
+			configurationId === undefined
+		) {
+			return;
+		}
 
 		const path = 'config.guardrails.budget.alertConfigurationId';
 		const capability: AgentConfigValidationIssue['capability'] = {
