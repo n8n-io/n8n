@@ -153,7 +153,7 @@ export class SidebarPage extends BasePage {
 	}
 
 	async openAboutModalViaShortcut(): Promise<void> {
-		await this.page.keyboard.press('Alt+Meta+o');
+		await this.page.keyboard.press('ControlOrMeta+Alt+o');
 	}
 
 	async closeAboutModal(): Promise<void> {
