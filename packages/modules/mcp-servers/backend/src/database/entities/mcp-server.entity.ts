@@ -18,14 +18,16 @@ export class McpServer extends WithTimestamps {
 	projectId: string;
 
 	/**
-	 * Mirror column: a copy of the published version (or else the draft) for the previous release
-	 * during a rolling deploy. n8n writes it but never reads it. A later migration drops it.
+	 * Mirror column: a copy of the published version (or else the draft), so the down migration
+	 * has the value. n8n writes it but never reads it. A later migration drops it.
 	 */
 	@Column({ type: 'varchar', length: 128 })
 	name: string;
 
-	/** Mirror column, see `name`. `mcp_server_reserved_slug` decides which server owns a slug. */
-	@Index({ unique: true })
+	/**
+	 * Mirror column, see `name`. Not unique: `mcp_server_reserved_slug` decides which server owns a
+	 * slug.
+	 */
 	@Column({ type: 'varchar', length: 128 })
 	slug: string;
 
@@ -34,10 +36,12 @@ export class McpServer extends WithTimestamps {
 	description: string;
 
 	/** The version that the editor and the preview show. `null` only inside the insert transaction. */
+	@Index()
 	@Column({ type: 'uuid', nullable: true })
 	draftVersionId: string | null;
 
 	/** The version that the server URL serves. `null` when the server is not published. */
+	@Index()
 	@Column({ type: 'uuid', nullable: true })
 	publishedVersionId: string | null;
 

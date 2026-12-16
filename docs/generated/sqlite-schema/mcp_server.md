@@ -43,8 +43,9 @@ CREATE TABLE "mcp_server" ("id" varchar PRIMARY KEY NOT NULL, "projectId" varcha
 | Name | Definition |
 | ---- | ---------- |
 | IDX_6f64b29cefbc1d0aa5ae1ecc78 | CREATE INDEX "IDX_6f64b29cefbc1d0aa5ae1ecc78" ON "mcp_server" ("createdById")  |
-| IDX_c70bcc8686212f76f1d03a9bba | CREATE UNIQUE INDEX "IDX_c70bcc8686212f76f1d03a9bba" ON "mcp_server" ("slug")  |
 | IDX_dd85c7c51f3c8137aecb1cafd3 | CREATE INDEX "IDX_dd85c7c51f3c8137aecb1cafd3" ON "mcp_server" ("projectId")  |
+| IDX_mcp_server_draftVersionId | CREATE INDEX "IDX_mcp_server_draftVersionId" ON "mcp_server" ("draftVersionId")  |
+| IDX_mcp_server_publishedVersionId | CREATE INDEX "IDX_mcp_server_publishedVersionId" ON "mcp_server" ("publishedVersionId")  |
 | sqlite_autoindex_mcp_server_1 | PRIMARY KEY (id) |
 
 ## Relations

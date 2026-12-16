@@ -31,6 +31,8 @@ function serverRow(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
 		projectId: PROJECT_ID,
 		name: 'Sales tools',
 		slug: 'sales-tools',
+		publishedSlug: 'sales-tools',
+		pointer: 'draft',
 		description: 'Old description',
 		createdById: 'user-1',
 		createdAt: new Date('2026-12-04T11:00:00.000Z'),
@@ -57,10 +59,13 @@ function setup() {
 		server: serverRow(changes),
 		previous: serverRow(),
 		result: apply
-			? await apply({ serverId: SERVER_ID, versionId: 'new-draft', ctx: {} })
+			? await apply({ serverId: SERVER_ID, versionId: 'new-draft', previous: serverRow(), ctx: {} })
 			: undefined,
 	}));
 	resources.serverUrl.mockImplementation(({ slug }) => `https://n8n.test/mcp-servers/${slug}`);
+	resources.publishedUrl.mockImplementation(({ publishedSlug }) =>
+		publishedSlug === null ? null : `https://n8n.test/mcp-servers/${publishedSlug}`,
+	);
 	servers.withProjects.mockImplementation(async (rows) =>
 		rows.map((server) => ({ server, project: { name: 'Marketing', type: 'team' as const } })),
 	);

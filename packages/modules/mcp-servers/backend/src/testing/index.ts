@@ -107,7 +107,7 @@ export async function createMcpServer({ published = true, ...fixture }: McpServe
 			userId: fixture.createdById ?? null,
 		});
 	}
-	if (fixture.deletedAt) await servers.markDeleted(row.id);
+	if (fixture.deletedAt) await servers.markDeleted(row.id, fixture.deletedAt);
 	return await findMcpServerOrFail(row.id);
 }
 
@@ -132,6 +132,11 @@ export async function softDeleteMcpServer(where: { id: string } | { slug: string
 /** The versions of a server, oldest first. */
 export async function findMcpServerVersions(serverId: string) {
 	return await Container.get(McpServerVersionRepository).listByServer(serverId);
+}
+
+/** Gives a version the next number of its server, as a publish does. */
+export async function publishMcpServerVersion(serverId: string, versionId: string) {
+	return await Container.get(McpServerVersionRepository).assignNextNumber(serverId, versionId);
 }
 
 /** The publish events of a server, oldest first. */
@@ -159,9 +164,16 @@ export async function createMcpServerConnection(fixture: McpServerConnectionFixt
 	return await Container.get(McpServerConnectionRepository).insertFixture(fixture);
 }
 
-/** Reads one connection row by server, user, and OAuth client ID. */
-export async function findMcpServerConnection(key: McpServerConnectionKey) {
-	return await Container.get(McpServerConnectionRepository).findForClient(key);
+/** A connection key whose target defaults to the server URL. */
+type McpServerConnectionLookup = Omit<McpServerConnectionKey, 'target'> &
+	Partial<Pick<McpServerConnectionKey, 'target'>>;
+
+/** Reads one connection row by server, user, OAuth client ID, and target. */
+export async function findMcpServerConnection(key: McpServerConnectionLookup) {
+	return await Container.get(McpServerConnectionRepository).findForClient({
+		target: 'published',
+		...key,
+	});
 }
 
 /** Lists all connections of one server, or every connection across all servers. */
@@ -172,10 +184,13 @@ export async function findMcpServerConnections(serverId?: string) {
 
 /** Sets the `lastUsedAt` timestamp of one connection row. */
 export async function updateMcpServerConnectionLastUsedAt(
-	key: McpServerConnectionKey,
+	key: McpServerConnectionLookup,
 	lastUsedAt: Date,
 ): Promise<void> {
-	await Container.get(McpServerConnectionRepository).setLastUsedAt(key, lastUsedAt);
+	await Container.get(McpServerConnectionRepository).setLastUsedAt(
+		{ target: 'published', ...key },
+		lastUsedAt,
+	);
 }
 
 /** Inserts a block row and reads it back. Omitted `blockedAt` keeps its database default. */

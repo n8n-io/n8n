@@ -20,14 +20,15 @@ import { fakeDraft, fakeMcpServerDrafts } from './test-utils/drafts';
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+const VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03';
 const actor = { userId: 'user-1', source: 'ui' as const };
 const user = mock<User>({ id: 'user-1' });
 
 function skillRow(skillId: string, overrides: Partial<McpServerTool> = {}): McpServerTool {
 	return {
 		id: `row-${skillId}`,
-		key: `row-${skillId}`,
-		versionId: 'version-1',
+		key: overrides.key ?? overrides.id ?? `row-${skillId}`,
+		versionId: VERSION_ID,
 		serverId: SERVER_ID,
 		kind: 'skill',
 		targetId: skillId,
@@ -51,10 +52,15 @@ function setup(rows: McpServerTool[] = []) {
 	const tools = mock<McpServerToolRepository>();
 	const events = mock<EventService>();
 	const ports = mockMcpServerPorts();
-	servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
-	tools.listByVersion.mockResolvedValue(rows);
-	tools.listByVersionAndKind.mockImplementation(async (_serverId, kind) =>
-		rows.filter((row) => row.kind === kind),
+	servers.findInProject.mockResolvedValue(
+		mock<McpServerRecord>({ id: SERVER_ID, projectId: PROJECT_ID, versionId: VERSION_ID }),
+	);
+	// Only the version of the server has rows, so a read of the wrong version finds none.
+	tools.listByVersion.mockImplementation(async (versionId) =>
+		versionId === VERSION_ID ? rows : [],
+	);
+	tools.listByVersionAndKind.mockImplementation(async (versionId, kind) =>
+		versionId === VERSION_ID ? rows.filter((row) => row.kind === kind) : [],
 	);
 	tools.addSkills.mockImplementation(async (_serverId, items) =>
 		items.map((item, index) =>

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
@@ -13,13 +15,21 @@ import { McpServerToolRepository } from '../database/repositories/mcp-server-too
 import { McpServerVersionRepository } from '../database/repositories/mcp-server-version.repository';
 import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error';
 
-/** The new draft that a save writes to. */
-export type McpServerDraft = { serverId: string; versionId: string; ctx: OperationContext };
+/** The new draft that a save writes to, and the server as the locked read saw it. */
+export type McpServerDraft = {
+	serverId: string;
+	versionId: string;
+	previous: McpServerRecord;
+	ctx: OperationContext;
+};
 
 export type McpServerDraftSave = {
 	/** The draft version id that the client last saw. A save refuses a draft that moved since. */
 	seenDraftVersionId?: string;
+	/** The slug that the client last saw. A save refuses a draft whose slug changed since. */
+	expectedSlug?: string;
 	userId: string | null;
 	/** Changes of the server fields. Fields that are left out keep the value of the old draft. */
 	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>>;
@@ -61,6 +71,9 @@ export type McpServerDraftPublishResult<T> = {
  */
 @Service()
 export class McpServerDraftsService {
+	/** The draft that the last save of the current `capture` wrote. */
+	private readonly savedDrafts = new AsyncLocalStorage<{ draftVersionId?: string }>();
+
 	constructor(
 		private readonly servers: McpServerRepository,
 		private readonly versions: McpServerVersionRepository,
@@ -91,21 +104,35 @@ export class McpServerDraftsService {
 	}
 
 	/**
+	 * Runs `fn` and returns the draft version id of the last save that `fn` committed. Each write
+	 * route returns that id, so the client can send it with its next save. `undefined` when `fn`
+	 * saved nothing.
+	 */
+	async capture<T>(fn: () => Promise<T>): Promise<{ result: T; draftVersionId?: string }> {
+		const store: { draftVersionId?: string } = {};
+		const result = await this.savedDrafts.run(store, fn);
+		return { result, draftVersionId: store.draftVersionId };
+	}
+
+	/**
 	 * Saves a change to the draft in one transaction. `apply` writes the change of the tools to the
 	 * new draft. A save with a stale `seenDraftVersionId` answers 409.
 	 */
 	async save<T = undefined>(
 		projectId: string,
 		serverId: string,
-		{ seenDraftVersionId, userId, changes = {} }: McpServerDraftSave,
+		{ seenDraftVersionId, expectedSlug, userId, changes = {} }: McpServerDraftSave,
 		apply?: (draft: McpServerDraft) => Promise<T>,
 	): Promise<McpServerDraftSaveResult<T>> {
-		return await this.txRunner.run({}, async (ctx) => {
+		const saved = await this.txRunner.run({}, async (ctx) => {
 			const row = await this.servers.lockInProject(projectId, serverId, ctx);
 			if (!row) throw new McpServerNotFoundError();
 			const previous = await this.read(projectId, serverId, ctx);
 			if (seenDraftVersionId !== undefined && seenDraftVersionId !== previous.draftVersionId) {
 				throw new McpServerDraftChangedError();
+			}
+			if (expectedSlug !== undefined && expectedSlug !== previous.slug) {
+				throw new McpServerUrlChangedError();
 			}
 
 			const slug = changes.slug ?? previous.slug;
@@ -122,7 +149,7 @@ export class McpServerDraftsService {
 			);
 			await this.tools.copyVersion(serverId, previous.draftVersionId, version.id, ctx);
 			const result = apply
-				? await apply({ serverId, versionId: version.id, ctx })
+				? await apply({ serverId, versionId: version.id, previous, ctx })
 				: (undefined as T);
 			// The fence: if another save moved the draft after the read, nothing changes.
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {
@@ -130,6 +157,10 @@ export class McpServerDraftsService {
 			}
 			return { server: await this.read(projectId, serverId, ctx), previous, result };
 		});
+		// Only after the commit: a rolled back save leaves the draft where it was.
+		const store = this.savedDrafts.getStore();
+		if (store) store.draftVersionId = saved.server.draftVersionId;
+		return saved;
 	}
 
 	/**

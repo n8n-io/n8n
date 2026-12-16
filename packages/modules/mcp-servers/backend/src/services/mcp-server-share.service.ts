@@ -65,8 +65,9 @@ export class McpServerShareService {
 		const share = await this.toPublic(server);
 		if (!share || !(await this.resources.canConnect(server, user))) return share;
 
-		// A broken tool fails on each call, so the page does not offer it.
-		const tools = await this.tools.listTools(server.projectId, server.id);
+		// A broken tool fails on each call, so the page does not offer it. The page shows the tools
+		// of the published version, which the server URL serves.
+		const tools = await this.tools.listToolsOf(server);
 		return {
 			...share,
 			canConnect: true,

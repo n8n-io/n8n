@@ -11,7 +11,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -142,6 +142,19 @@ export class McpServerToolRepository {
 			.groupBy('tool.versionId')
 			.getRawMany<{ versionId: string; count: string | number }>();
 		return new Map(rows.map((row) => [row.versionId, Number(row.count)]));
+	}
+
+	/**
+	 * The stable key of each tool row. The tools API names a tool by its key, a call log row by
+	 * the row id of the version that ran. A deleted row is not in the map.
+	 */
+	async keysByRowIds(rowIds: string[], ctx: OperationContext = {}): Promise<Map<string, string>> {
+		const ids = [...new Set(rowIds)];
+		if (ids.length === 0) return new Map();
+		const rows = await this.table
+			.managerFor(ctx)
+			.find(McpServerTool, { select: { id: true, key: true }, where: { id: In(ids) } });
+		return new Map(rows.map((row) => [row.id, row.key]));
 	}
 
 	async findInVersion(

@@ -26,6 +26,16 @@ import { FAKE_DRAFT_VERSION_ID, fakeDraft, fakeMcpServerDrafts } from './test-ut
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+/** The draft that the server has before a save. A save writes to `FAKE_DRAFT_VERSION_ID`. */
+const SERVER_VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a0d';
+
+function serverRecord() {
+	return mock<McpServerRecord>({
+		id: SERVER_ID,
+		projectId: PROJECT_ID,
+		versionId: SERVER_VERSION_ID,
+	});
+}
 
 function workflow(workflowId: string, name: string, description: string | null = null) {
 	return { workflowId, name, description } satisfies WorkflowToolListItem;
@@ -35,7 +45,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
 	const { workflows: ports, textDrafts } = mockMcpServerPorts();
-	servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+	servers.findInProject.mockResolvedValue(serverRecord());
 	tools.listByVersion.mockResolvedValue(
 		added.map((targetId) => mock<McpServerTool>({ targetId, kind: 'workflow' })),
 	);
@@ -174,7 +184,7 @@ describe('McpServerToolsService.listTools', () => {
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.listByVersion.mockResolvedValue([
 			mock<McpServerTool>({
 				id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a04',
@@ -217,7 +227,7 @@ describe('McpServerToolsService.listTools', () => {
 			const tools = mock<McpServerToolRepository>();
 			const { workflows, textDrafts } = mockMcpServerPorts();
 			const now = new Date();
-			servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+			servers.findInProject.mockResolvedValue(serverRecord());
 			tools.listByVersion.mockResolvedValue([
 				mock<McpServerTool>({
 					id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05',
@@ -313,7 +323,7 @@ describe('McpServerToolsService.updateTool', () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(tool);
 		tools.updateInVersion.mockImplementation(
 			async (_serverId, _toolId, changes) => ({ ...tool, ...changes }) as McpServerTool,
@@ -515,7 +525,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(tool);
 		tools.listByVersion.mockResolvedValue([]);
 		// The write reads the row again. By default the row did not change since the draft started.
@@ -560,6 +570,21 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		await expect(draft()).rejects.toBeInstanceOf(BadRequestError);
 		expect(textDrafts.draft).not.toHaveBeenCalled();
 		expect(events.emit).not.toHaveBeenCalled();
+	});
+
+	it('reads the tool from the current draft and writes the draft text to the new draft', async () => {
+		const { draft, tools, tool } = setupDraft();
+		tools.updateInVersion.mockResolvedValue(tool);
+
+		await draft();
+
+		expect(tools.findInVersion).toHaveBeenCalledWith(SERVER_VERSION_ID, TOOL_ID);
+		expect(tools.updateInVersionFromCurrent).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			expect.any(Function),
+			{},
+		);
 	});
 
 	it('sends the draft event with the stage "tool"', async () => {
@@ -915,7 +940,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			key: 'other-tool',
 			toolName: 'get_campaign',
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(tool);
 		tools.listByVersion.mockResolvedValue([tool, competing]);
 		textDrafts.isAvailable.mockResolvedValue(true);
@@ -970,7 +995,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const user = mock<User>();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(
 			mock<McpServerTool>({
 				id: TOOL_ID,
@@ -1044,7 +1069,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(
 			mock<McpServerTool>({
 				id: TOOL_ID,
@@ -1114,7 +1139,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(
 			mock<McpServerTool>({
 				id: TOOL_ID,
@@ -1165,7 +1190,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.listByVersion.mockResolvedValue([]);
 		tools.addWorkflowTools.mockImplementation(async ({ serverId }, items) =>
 			items.map((item, position) =>
@@ -1331,7 +1356,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 		const servers = mock<McpServerRepository>();
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.listByVersion.mockResolvedValue([mock<McpServerTool>({ toolName: 'get_campaign' })]);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
@@ -1389,7 +1414,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 		const servers = mock<McpServerRepository>();
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.listByVersion.mockResolvedValue([]);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
@@ -1473,7 +1498,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			createdAt: now,
 			updatedAt: now,
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.findInVersion.mockResolvedValue(tool);
 		tools.updateInVersion.mockImplementation(async (_serverId, _toolId, changes) => ({
 			...tool,
@@ -1594,7 +1619,7 @@ describe('McpServerToolsService.removeTool', () => {
 			const tools = mock<McpServerToolRepository>();
 			const events = mock<EventService>();
 			const { workflows, textDrafts } = mockMcpServerPorts();
-			servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+			servers.findInProject.mockResolvedValue(serverRecord());
 			tools.findInVersion.mockResolvedValue(
 				mock<McpServerTool>({
 					id: TOOL_ID,
@@ -1646,7 +1671,7 @@ describe('McpServerToolsService builder action failure events', () => {
 		const { workflows, textDrafts, agents, nodes, skills } = mockMcpServerPorts();
 		const events = mock<EventService>();
 
-		servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+		servers.findInProject.mockResolvedValue(serverRecord());
 		tools.listByVersion.mockResolvedValue([]);
 		tools.listByVersionAndKind.mockResolvedValue([]);
 		agents.canAddAgents.mockResolvedValue(true);

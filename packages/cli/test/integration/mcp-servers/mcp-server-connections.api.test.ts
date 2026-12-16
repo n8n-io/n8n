@@ -66,7 +66,13 @@ async function createServer(slug: string) {
 		.post(`/projects/${project.id}/mcp-servers`)
 		.send({ name: 'Support desk', slug })
 		.expect(200);
-	return response.body.data as { id: string; slug: string };
+	const created = response.body.data as { id: string; slug: string; draftVersionId: string };
+	// People connect only to a published server.
+	await ownerAgent
+		.post(`/projects/${project.id}/mcp-servers/${created.id}/publish`)
+		.send({ draftVersionId: created.draftVersionId, versionName: 'First version' })
+		.expect(200);
+	return created;
 }
 
 async function addConnection(

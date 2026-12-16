@@ -27,7 +27,13 @@ export class McpServerConnectionRecorder {
 	) {}
 
 	async recordUse(server: McpServerRecord, userId: string, clientId: string): Promise<void> {
-		const key = { serverId: server.id, userId, oauthClientId: clientId };
+		// Only the server URL records connections today. The preview URL will pass `preview`.
+		const key = {
+			serverId: server.id,
+			userId,
+			oauthClientId: clientId,
+			target: 'published' as const,
+		};
 		const now = new Date();
 		const existing = await this.connections.findForClient(key);
 		if (existing) {
