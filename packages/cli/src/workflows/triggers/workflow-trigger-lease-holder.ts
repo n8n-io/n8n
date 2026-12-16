@@ -25,6 +25,9 @@ import { createTriggerWorkflow } from './trigger-workflow';
 /** Arms the trigger node of a claimed lease and disarms it when the lease ends or the trigger fails. */
 @Service()
 export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction> {
+	// A share must see every node of the workflow that is still arming, so arming runs one node at a time per workflow.
+	private readonly armingTurns = new Map<string, Promise<void>>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly repository: WorkflowTriggerRegistrationRepository,
@@ -129,22 +132,24 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 
 		if (lease.signal.aborted) return;
 
-		await workflow.expression.acquireIsolate();
-		try {
-			this.registry.shareStaticData(workflow, new Set([nodeId]));
-			await this.registry.addTriggers(
-				workflowId,
-				workflow,
-				[nodeId],
-				additionalData,
-				'trigger',
-				'activate',
-				getTriggerFunctions,
-				getPollFunctions,
-			);
-		} finally {
-			await workflow.expression.releaseIsolate();
-		}
+		await this.inArmingTurn(workflowId, async () => {
+			await workflow.expression.acquireIsolate();
+			try {
+				this.registry.shareStaticData(workflow, new Set([nodeId]));
+				await this.registry.addTriggers(
+					workflowId,
+					workflow,
+					[nodeId],
+					additionalData,
+					'trigger',
+					'activate',
+					getTriggerFunctions,
+					getPollFunctions,
+				);
+			} finally {
+				await workflow.expression.releaseIsolate();
+			}
+		});
 		await this.workflowStaticDataService.saveStaticData(workflow);
 
 		try {
@@ -163,6 +168,24 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 				this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
 			}
 			await this.workflowStaticDataService.saveStaticData(workflow);
+		}
+	}
+
+	private async inArmingTurn(workflowId: string, arm: () => Promise<void>): Promise<void> {
+		const previous = this.armingTurns.get(workflowId);
+		const turn = (async () => {
+			await previous;
+			await arm();
+		})();
+		const settled = turn.then(
+			() => {},
+			() => {},
+		);
+		this.armingTurns.set(workflowId, settled);
+		try {
+			await turn;
+		} finally {
+			if (this.armingTurns.get(workflowId) === settled) this.armingTurns.delete(workflowId);
 		}
 	}
 
