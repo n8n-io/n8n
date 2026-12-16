@@ -114,6 +114,49 @@ describe('withModelUsageReporting', () => {
 		expect(records).toEqual([]);
 	});
 
+	it('reports 0 for the token count that a call leaves out', async () => {
+		const onlyInput: CallUsage = {
+			...noUsage,
+			inputTokens: { ...noUsage.inputTokens, total: 10 },
+		};
+		const onlyOutput: CallUsage = {
+			...noUsage,
+			outputTokens: { ...noUsage.outputTokens, total: 5 },
+		};
+
+		await generateText({ model: withModelUsageReporting(mockModel(onlyInput)), prompt: 'hi' });
+		await generateText({ model: withModelUsageReporting(mockModel(onlyOutput)), prompt: 'hi' });
+
+		expect(records).toEqual([
+			expect.objectContaining({ inputTokens: 10, outputTokens: 0 }),
+			expect.objectContaining({ inputTokens: 0, outputTokens: 5 }),
+		]);
+	});
+
+	it('names the configured model when the response names none', async () => {
+		const model = new MockLanguageModelV3({
+			provider: 'proxy.chat',
+			modelId: 'claude-x',
+			doGenerate: async () => ({ ...generateResult(), response: { timestamp: new Date() } }),
+			doStream: async () => ({
+				stream: convertArrayToReadableStream([
+					{ type: 'stream-start', warnings: [] },
+					{ type: 'response-metadata' },
+					{ type: 'finish', finishReason, usage },
+				]),
+			}),
+		});
+		const wrapped = withModelUsageReporting(model);
+
+		await generateText({ model: wrapped, prompt: 'hi' });
+		await streamText({ model: wrapped, prompt: 'hi' }).consumeStream();
+
+		expect(records).toEqual([
+			expect.objectContaining({ model: 'claude-x', providerResponseId: undefined }),
+			expect.objectContaining({ model: 'claude-x', providerResponseId: undefined }),
+		]);
+	});
+
 	it('does not change the text, the stream or the errors of the model', async () => {
 		const plain = await generateText({ model: mockModel(), prompt: 'hi' });
 		const wrapped = await generateText({
@@ -236,6 +279,19 @@ describe('withModelUsageReporting', () => {
 
 			expect(seen).toEqual(['stream-start', 'response-metadata', 'text-start', 'text-delta']);
 			expect(records).toEqual([recovered]);
+		});
+
+		it('reports nothing when the consumer stops the stream before any usage arrives', async () => {
+			const { wrapped } = anthropicModel(() =>
+				convertArrayToReadableStream(stoppedParts.filter((part) => part.type !== 'raw')),
+			);
+			const { stream } = await wrapped.doStream({ prompt: [] } as never);
+			const reader = stream.getReader();
+
+			await reader.read();
+			await reader.cancel();
+
+			expect(records).toEqual([]);
 		});
 
 		it('reports the usage streamed so far when the provider stream fails, and keeps the error', async () => {
