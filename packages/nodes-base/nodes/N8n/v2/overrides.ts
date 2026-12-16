@@ -110,11 +110,10 @@ export const overrides = {
 
 	getDiscover: { exclude: 'Not reviewed yet' },
 
-	cancelTestRun: { exclude: 'Not reviewed yet' },
-	createTestRun: { exclude: 'Not reviewed yet' },
-	getTestCases: { exclude: 'Not reviewed yet' },
-	getTestRun: { exclude: 'Not reviewed yet' },
-	getTestRuns: { exclude: 'Not reviewed yet' },
+	getTestRuns: {
+		default: true,
+		fields: { status: { default: 'completed' } },
+	},
 
 	getExecution: { fields: { redactExecutionData: { default: true } } },
 	getExecutionTags: { exclude: 'Not reviewed yet' },
