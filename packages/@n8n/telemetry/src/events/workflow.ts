@@ -26,6 +26,15 @@ const unpublishedWorkflowsReminderTreatmentProperties = {
 };
 // EOF Experiment cleanup
 
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingVariant = z
+	.enum(['control', 'variant-a', 'variant-b'])
+	.describe('Variant of the 169_clarify_publishing feature flag');
+const clarifyPublishingVariantA = z
+	.enum(['variant-a'])
+	.describe('The variant of the 169_clarify_publishing feature flag that shows the button');
+// EOF Experiment cleanup
+
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_GROUPED_NODES: {
 		name: 'User grouped nodes',
@@ -333,6 +342,38 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			resumed: z
 				.boolean()
 				.describe('true when it reopened the Assistant thread that an earlier click started'),
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPOSED: {
+		name: 'Clarify publishing exposed',
+		description:
+			'A user in the clarify publishing experiment met the criteria of one of its two treatments. Fires at most once for each criteria in a page load. Fires for the control variant too, which meets the same criteria and sees no change. Use it as the exposure of the experiment, filtered by `criteria`.',
+		properties: z.object({
+			criteria: z
+				.enum(['first_publish', 'wording'])
+				.describe(
+					"'first_publish' = the workflow in the editor can be published now, was never published, and had a successful full manual run by the user in this page load. `variant-a` then highlights the Publish button, shows a message next to it, and adds a Publish workflow button to the success toast. Sent for `control` and `variant-a`. 'wording' = a surface with publish wording was shown, such as the workflows list or the editor header. `variant-b` shows Turn on, Turn off and On there. Sent for `control` and `variant-b`",
+				),
+			workflow_id: z
+				.string()
+				.optional()
+				.describe("The workflow that met the criteria. Sent for 'first_publish' only"),
+			variant: clarifyPublishingVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/169_clarify_publishing': clarifyPublishingVariant,
+		}),
+	},
+	USER_CLICKED_SUCCESS_TOAST_PUBLISH_WORKFLOW: {
+		name: 'User clicked publish workflow CTA on success toast',
+		description:
+			'The user clicked the Publish workflow button on the success toast of a manual run. Only `variant-a` of the clarify publishing experiment shows the button. The click starts the publish flow of the editor header. It does not mean that the workflow was published.',
+		properties: z.object({
+			workflow_id: z.string(),
+			variant: clarifyPublishingVariantA,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/169_clarify_publishing': clarifyPublishingVariantA,
 		}),
 	},
 	// EOF Experiment cleanup

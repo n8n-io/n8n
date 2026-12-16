@@ -1,5 +1,7 @@
 // Experiment cleanup (169_clarify_publishing)
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createPinia, setActivePinia } from 'pinia';
+import { nextTick } from 'vue';
 
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -11,6 +13,11 @@ function setFlag(value: string | boolean | undefined) {
 }
 
 const mockGetPublishTimeline = vi.fn();
+const trackMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track: trackMock }),
+}));
 
 vi.mock('@/features/workflows/workflowHistory/workflowHistory.store', () => ({
 	useWorkflowHistoryStore: () => ({ getPublishTimeline: mockGetPublishTimeline }),
@@ -20,6 +27,7 @@ describe('clarifyPublishing store', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		mockGetPublishTimeline.mockReset().mockResolvedValue([]);
+		trackMock.mockReset();
 	});
 
 	it.each([
@@ -310,6 +318,155 @@ describe('clarifyPublishing store', () => {
 			store.setWorkflowPublishable('wf-1', false);
 
 			expect(store.isToastNudgeActive('wf-2')).toBe(true);
+		});
+
+		it('reports a click on the button', () => {
+			setFlag('variant-a');
+
+			useClarifyPublishingStore().trackToastPublishClick('wf-1');
+
+			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.WORKFLOW.USER_CLICKED_SUCCESS_TOAST_PUBLISH_WORKFLOW,
+				{
+					workflow_id: 'wf-1',
+					variant: 'variant-a',
+					'$feature/169_clarify_publishing': 'variant-a',
+				},
+			);
+		});
+
+		it.each([['control'], ['variant-b'], [undefined]] as const)(
+			'reports no click outside the variant-a arm (flag=%s)',
+			(flag) => {
+				setFlag(flag);
+
+				useClarifyPublishingStore().trackToastPublishClick('wf-1');
+
+				expect(trackMock).not.toHaveBeenCalled();
+			},
+		);
+	});
+
+	describe('exposure', () => {
+		const meetFirstPublishCriteria = (
+			store: ReturnType<typeof useClarifyPublishingStore>,
+			workflowId: string,
+		) => {
+			store.publishedBefore = { ...store.publishedBefore, [workflowId]: false };
+			store.setWorkflowPublishable(workflowId, true);
+			store.recordSuccessfulManualExecution(workflowId);
+		};
+
+		it.each([['variant-a'], ['control']] as const)(
+			'reports the first-publish criteria once for %s, when the last condition is met',
+			async (flag) => {
+				setFlag(flag);
+				const store = useClarifyPublishingStore();
+				// It is not known yet whether the workflow was published before.
+				store.setWorkflowPublishable('wf-1', true);
+				store.recordSuccessfulManualExecution('wf-1');
+				await nextTick();
+				expect(trackMock).not.toHaveBeenCalled();
+
+				store.publishedBefore = { 'wf-1': false };
+				await nextTick();
+				meetFirstPublishCriteria(store, 'wf-2');
+				await nextTick();
+
+				expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
+					{
+						criteria: 'first_publish',
+						workflow_id: 'wf-1',
+						variant: flag,
+						'$feature/169_clarify_publishing': flag,
+					},
+				);
+			},
+		);
+
+		it.each([['variant-b'], [undefined], [true]] as const)(
+			'does not report the first-publish criteria for %s',
+			async (flag) => {
+				setFlag(flag);
+				meetFirstPublishCriteria(useClarifyPublishingStore(), 'wf-1');
+				await nextTick();
+
+				expect(trackMock).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([['variant-b'], ['control']] as const)(
+			'reports the wording criteria once for %s, when a surface shows the wording',
+			async (flag) => {
+				setFlag(flag);
+				const store = useClarifyPublishingStore();
+				await nextTick();
+				expect(trackMock).not.toHaveBeenCalled();
+
+				store.reportWordingShown();
+				await nextTick();
+				store.reportWordingShown();
+				await nextTick();
+
+				expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
+					{
+						criteria: 'wording',
+						variant: flag,
+						'$feature/169_clarify_publishing': flag,
+					},
+				);
+			},
+		);
+
+		it.each([['variant-a'], [undefined], [true]] as const)(
+			'does not report the wording criteria for %s',
+			async (flag) => {
+				setFlag(flag);
+				useClarifyPublishingStore().reportWordingShown();
+				await nextTick();
+
+				expect(trackMock).not.toHaveBeenCalled();
+			},
+		);
+
+		it('reports both criteria for control, which is the baseline of both variants', async () => {
+			setFlag('control');
+			const store = useClarifyPublishingStore();
+
+			store.reportWordingShown();
+			meetFirstPublishCriteria(store, 'wf-1');
+			await nextTick();
+
+			expect(trackMock).toHaveBeenCalledTimes(2);
+			expect(trackMock).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
+				expect.objectContaining({ criteria: 'first_publish', variant: 'control' }),
+			);
+			expect(trackMock).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
+				expect.objectContaining({ criteria: 'wording', variant: 'control' }),
+			);
+		});
+
+		it('reports criteria that were met before the flag loaded, once the variant arrives', async () => {
+			const store = useClarifyPublishingStore();
+			store.reportWordingShown();
+			await nextTick();
+			expect(trackMock).not.toHaveBeenCalled();
+
+			setFlag('variant-b');
+			await nextTick();
+
+			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
+				{
+					criteria: 'wording',
+					variant: 'variant-b',
+					'$feature/169_clarify_publishing': 'variant-b',
+				},
+			);
 		});
 	});
 });

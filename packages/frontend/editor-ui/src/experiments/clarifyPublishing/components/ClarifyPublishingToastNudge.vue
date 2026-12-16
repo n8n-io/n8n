@@ -101,6 +101,7 @@ function stopTracking() {
 }
 
 function onPublish() {
+	clarifyPublishingStore.trackToastPublishClick(currentWorkflowId.value);
 	// The header runs its own publish flow: save, checks and the publish dialog.
 	nodeViewEventBus.emit('publishWorkflow');
 }

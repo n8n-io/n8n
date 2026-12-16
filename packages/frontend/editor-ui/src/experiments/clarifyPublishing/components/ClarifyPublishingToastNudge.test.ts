@@ -102,13 +102,15 @@ describe('ClarifyPublishingToastNudge', () => {
 		expect(button.getAttribute('style') ?? '').not.toMatch(/--button--/);
 	});
 
-	it('opens the publish flow of the header when the button is clicked', async () => {
+	it('opens the publish flow of the header and reports the click when the button is clicked', async () => {
 		const emit = vi.spyOn(nodeViewEventBus, 'emit');
-		const { root } = await setup();
+		const { root, store } = await setup();
+		const trackClick = vi.spyOn(store, 'trackToastPublishClick');
 
 		await userEvent.click(root.getByTestId('clarify-publishing-toast-action'));
 
 		expect(emit).toHaveBeenCalledWith('publishWorkflow');
+		expect(trackClick).toHaveBeenCalledExactlyOnceWith(WORKFLOW_ID);
 	});
 
 	it.each<[string, Options]>([

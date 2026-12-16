@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
 import { useClarifyPublishingI18n } from './useClarifyPublishingI18n';
 
 function setFlag(value: string | undefined) {
@@ -27,6 +28,14 @@ describe('useClarifyPublishingI18n', () => {
 		expect(i18n.baseText('workflows.unpublish')).toBe('Unpublish');
 		expect(i18n.baseText('generic.published')).toBe('Published');
 		expect(i18n.baseText('activationModal.workflowPublished')).toBe('Workflow published');
+	});
+
+	it('tells the store that a surface shows the wording, for the exposure', () => {
+		const reportWordingShown = vi.spyOn(useClarifyPublishingStore(), 'reportWordingShown');
+
+		useClarifyPublishingI18n();
+
+		expect(reportWordingShown).toHaveBeenCalledTimes(1);
 	});
 
 	it('uses the Turn on wording for variant-b', () => {

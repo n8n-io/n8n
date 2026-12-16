@@ -1023,16 +1023,16 @@ onBeforeUnmount(() => clarifyPublishingStore.setWorkflowPublishable(props.id, fa
 
 // The experience is for the first publish only. A published version proves a past publish. For
 // an unpublished workflow, the publish history tells it. The prefetch has the answer ready
-// before the first run.
+// before the first run. Control needs the answer too, to report its exposure.
 watch(
 	[
 		() => props.id,
 		() => props.isNewWorkflow,
 		() => !!activeVersion.value,
-		() => clarifyPublishingStore.isVariantAEnabled,
+		() => clarifyPublishingStore.needsFirstPublishState,
 	],
-	([id, isNew, isPublished, enrolled]) => {
-		if (!enrolled || isNew || !id) return;
+	([id, isNew, isPublished, needsState]) => {
+		if (!needsState || isNew || !id) return;
 
 		if (isPublished) clarifyPublishingStore.markPublished(id);
 		else void clarifyPublishingStore.loadPublishHistory(id);

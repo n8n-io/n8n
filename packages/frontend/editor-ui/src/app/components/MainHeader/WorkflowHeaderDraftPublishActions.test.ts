@@ -3192,16 +3192,27 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expectNudgeHidden(renderComponent());
 		});
 
-		it('reads the publish history of an unpublished workflow, for variant-a only', () => {
+		// Control reports its exposure at the same moment as variant-a, so it needs the same answer.
+		it.each([['variant-a'], ['control']])(
+			'reads the publish history of an unpublished workflow for %s',
+			(flag) => {
+				clarifyPublishingStore.publishedBefore = {};
+				const load = vi.spyOn(clarifyPublishingStore, 'loadPublishHistory').mockResolvedValue();
+				setFlag(flag);
+
+				renderComponent();
+
+				expect(load).toHaveBeenCalledExactlyOnceWith('1');
+			},
+		);
+
+		it.each([['variant-b'], [undefined]])('does not read the publish history for %s', (flag) => {
 			clarifyPublishingStore.publishedBefore = {};
 			const load = vi.spyOn(clarifyPublishingStore, 'loadPublishHistory').mockResolvedValue();
+			setFlag(flag);
 
 			renderComponent();
-			expect(load).toHaveBeenCalledWith('1');
 
-			load.mockClear();
-			setFlag('control');
-			renderComponent();
 			expect(load).not.toHaveBeenCalled();
 		});
 
