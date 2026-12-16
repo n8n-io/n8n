@@ -10,7 +10,8 @@ const violationsSchema = policyViolationSchema.array().nonempty();
 export type PolicyViolationListItem = Pick<
 	PolicyViolation,
 	'kind' | 'subject' | 'subjectType' | 'scope'
-> & { message?: string; checkId?: string };
+> &
+	Partial<Pick<PolicyViolation, 'message' | 'checkId'>>;
 
 /**
  * A refused request carries the violations under `meta`, but a refused manual run is stored on
