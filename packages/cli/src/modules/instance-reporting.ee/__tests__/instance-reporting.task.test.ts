@@ -52,11 +52,7 @@ describe('InstanceReportingTask', () => {
 	});
 
 	describe('runner placement', () => {
-		function setupRunner(
-			isLeader: boolean,
-			schedulerActive: boolean,
-			enabledForSystemTasks: boolean,
-		) {
+		function setupRunner(isLeader: boolean, schedulerActive: boolean) {
 			const harness = setup();
 			Container.set(InstanceReportingTask, harness.task);
 			const metadata = new SystemTaskMetadata();
@@ -70,7 +66,7 @@ describe('InstanceReportingTask', () => {
 				scheduler,
 				registrar,
 				new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>()),
-				mock<GlobalConfig>({ generic: { timezone: 'UTC' }, scheduler: { enabledForSystemTasks } }),
+				mock<GlobalConfig>({ generic: { timezone: 'UTC' } }),
 				mock<InstanceSettings>({
 					instanceType: 'main',
 					instanceRole: isLeader ? 'leader' : 'follower',
@@ -84,29 +80,18 @@ describe('InstanceReportingTask', () => {
 			return { ...harness, runner, scheduler, registrar };
 		}
 
-		it.each([
-			[false, false],
-			[true, false],
-			[false, true],
-		])(
-			'catches up on the leader timer with scheduler=%s and systemTasks=%s',
-			async (schedulerActive, enabledForSystemTasks) => {
-				const { runner, service, scheduler } = setupRunner(
-					true,
-					schedulerActive,
-					enabledForSystemTasks,
-				);
-				await runner.init();
-				await vi.advanceTimersByTimeAsync(0);
-				expect(service.sendDueReport).toHaveBeenCalledTimes(1);
-				await vi.advanceTimersByTimeAsync(15 * Time.minutes.toMilliseconds);
-				expect(service.sendDueReport).toHaveBeenCalledTimes(2);
-				expect(scheduler.registerTaskHandler).not.toHaveBeenCalled();
-			},
-		);
+		it('catches up on the leader timer while the durable scheduler is inactive', async () => {
+			const { runner, service, scheduler } = setupRunner(true, false);
+			await runner.init();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(service.sendDueReport).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(15 * Time.minutes.toMilliseconds);
+			expect(service.sendDueReport).toHaveBeenCalledTimes(2);
+			expect(scheduler.registerTaskHandler).not.toHaveBeenCalled();
+		});
 
 		it('keeps a follower idle in timer mode and catches up on takeover', async () => {
-			const { runner, service } = setupRunner(false, false, false);
+			const { runner, service } = setupRunner(false, false);
 			await runner.init();
 			await vi.advanceTimersByTimeAsync(15 * Time.minutes.toMilliseconds);
 			expect(service.sendDueReport).not.toHaveBeenCalled();
@@ -121,7 +106,7 @@ describe('InstanceReportingTask', () => {
 		it.each([true, false])(
 			'provisions a durable task without starting a timer when isLeader=%s',
 			async (isLeader) => {
-				const { runner, service, task, scheduler, registrar } = setupRunner(isLeader, true, true);
+				const { runner, service, task, scheduler, registrar } = setupRunner(isLeader, true);
 				await runner.init();
 				await vi.advanceTimersByTimeAsync(15 * Time.minutes.toMilliseconds);
 				expect(service.sendDueReport).not.toHaveBeenCalled();

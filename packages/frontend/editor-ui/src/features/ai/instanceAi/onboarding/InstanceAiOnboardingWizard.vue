@@ -930,7 +930,8 @@ async function verifyExistingCredential(): Promise<InstanceAiVerificationRespons
 			};
 }
 
-async function runVerification(): Promise<InstanceAiVerificationResponse | null> {
+/** `skipped` means that no check runs for the choice, so the wizard shows no success message. */
+async function runVerification(): Promise<InstanceAiVerificationResponse | 'skipped' | null> {
 	// The model check sends a real request, which the test of a credential does not always do
 	if (props.step === 'model' && selectedExistingCredentialId.value) {
 		return await store.verifyModel({
@@ -955,7 +956,7 @@ async function runVerification(): Promise<InstanceAiVerificationResponse | null>
 		if (sandboxEnvManaged.value) {
 			return await store.verifySandbox({ provider: store.settings?.sandboxProvider });
 		}
-		if (isProxyDaytonaSelection.value) return { ok: true };
+		if (isProxyDaytonaSelection.value) return 'skipped';
 		const connection = sandboxConnection();
 		if (!connection || !sandboxProvider.value) return null;
 		return await store.verifySandbox({
@@ -967,11 +968,11 @@ async function runVerification(): Promise<InstanceAiVerificationResponse | null>
 		});
 	}
 	if (props.step === 'search') {
-		if (searchEnvManaged.value || searchProvider.value === 'disabled') return { ok: true };
+		if (searchEnvManaged.value || searchProvider.value === 'disabled') return 'skipped';
 		const connection = searchConnection();
 		return connection ? await store.verifySearch({ connection }) : null;
 	}
-	return { ok: true };
+	return 'skipped';
 }
 
 async function handlePrimary(): Promise<void> {
@@ -989,7 +990,7 @@ async function handlePrimary(): Promise<void> {
 	success.value = null;
 	try {
 		const result = await runVerification();
-		if (!result?.ok) {
+		if (result !== 'skipped' && !result?.ok) {
 			failure.value = result?.failure ?? 'provider_error';
 			failureDetail.value = result?.ok === false ? (result.error ?? null) : null;
 			return;
@@ -1014,10 +1015,12 @@ async function handlePrimary(): Promise<void> {
 			saved = await saveSearchDecision(searchConnection());
 		}
 		if (saved) {
-			success.value = result;
-			if (props.surface === 'onboarding') {
-				await nextTick();
-				await new Promise((resolve) => window.setTimeout(resolve, SUCCESS_PAUSE_MS));
+			if (result !== 'skipped') {
+				success.value = result;
+				if (props.surface === 'onboarding') {
+					await nextTick();
+					await new Promise((resolve) => window.setTimeout(resolve, SUCCESS_PAUSE_MS));
+				}
 			}
 			emit('advance');
 		}

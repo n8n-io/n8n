@@ -179,16 +179,8 @@ export class DeprecationService {
 		},
 		{
 			envVar: 'N8N_SCHEDULER_SYSTEM_TASKS_ENABLED',
-			message: `Durable system tasks are now on by default. ${SAFE_TO_REMOVE}`,
-			checkValue: (value?: string) =>
-				value !== undefined && !['false', '0'].includes(value.toLowerCase()),
-		},
-		{
-			envVar: 'N8N_SCHEDULER_SYSTEM_TASKS_ENABLED',
-			message:
-				'The in-process system task timers are deprecated and will be removed in a future version, together with this variable. Remove this variable to run system tasks on the durable scheduler, which is the default.',
-			checkValue: (value?: string) =>
-				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
+			message: `System tasks always run on the durable scheduler while N8N_SCHEDULER_ENABLED is on. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) => value !== undefined,
 		},
 		{
 			envVar: 'N8N_SCHEDULER_AGENT_TASKS_ENABLED',

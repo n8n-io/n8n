@@ -19,7 +19,9 @@ defineProps<DialogTitleProps>();
 
 <style module>
 .title {
+	min-width: 0;
 	margin: 0;
+	overflow-wrap: anywhere;
 	font-size: var(--font-size--lg);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--xl);
