@@ -11,6 +11,7 @@ import { UnexpectedError } from '@n8n/errors';
 import { DataSource, In, IsNull, type EntityManager } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
+import { McpServerDraftChangedError } from '../../errors/mcp-server-draft-changed.error';
 import { McpServerUrlReservedError } from '../../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../../errors/mcp-server-url-taken.error';
 import { McpServerPublishEvent } from '../entities/mcp-server-publish-event.entity';
@@ -181,7 +182,7 @@ export class McpServerRepository {
 		return record ?? null;
 	}
 
-	/** Reads a server row and locks it for update on Postgres, so that saves serialize. */
+	/** Reads a server row and locks it for update on Postgres. A row that another write locked answers 409. */
 	async lockInProject(
 		projectId: string,
 		serverId: string,
@@ -194,10 +195,16 @@ export class McpServerRepository {
 				'server.id = :serverId AND server.projectId = :projectId AND server.deletedAt IS NULL',
 				{ serverId, projectId },
 			);
-		if (manager.connection.options.type === 'postgres') {
-			query.setLock('pessimistic_write');
+		if (manager.connection.options.type !== 'postgres') return await query.getOne();
+		// A second write of the same server fails at once and does not wait. A wait holds a pool
+		// connection, and the first write can need another connection to finish.
+		query.setLock('pessimistic_write').setOnLocked('nowait');
+		try {
+			return await query.getOne();
+		} catch (error) {
+			if (isLockNotAvailable(error)) throw new McpServerDraftChangedError();
+			throw error;
 		}
-		return await query.getOne();
 	}
 
 	/**
@@ -466,4 +473,10 @@ export class McpServerRepository {
 	private slugError(status: Exclude<McpServerSlugStatus, 'free'>) {
 		return status === 'taken' ? new McpServerUrlTakenError() : new McpServerUrlReservedError();
 	}
+}
+
+/** Postgres code 55P03: a `NOWAIT` lock found the row locked. */
+function isLockNotAvailable(error: unknown): boolean {
+	const driverError = (error as { driverError?: { code?: unknown } } | null)?.driverError;
+	return driverError?.code === '55P03';
 }
