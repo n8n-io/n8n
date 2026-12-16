@@ -12,8 +12,7 @@ describe('GMAIL_GUIDE', () => {
 	});
 
 	it('distinguishes recoverable trash from permanent delete', () => {
-		expect(GMAIL_GUIDE.content).toContain('operation: "trash"');
-		expect(GMAIL_GUIDE.content).toContain('operation: "delete"');
-		expect(GMAIL_GUIDE.content).toMatch(/permanently deletes/i);
+		expect(GMAIL_GUIDE.content).toContain('operation "trash"');
+		expect(GMAIL_GUIDE.content).toContain('Operation "delete" permanently deletes');
 	});
 });

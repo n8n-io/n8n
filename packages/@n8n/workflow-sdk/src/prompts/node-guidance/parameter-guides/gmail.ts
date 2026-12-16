@@ -51,8 +51,8 @@ NOT just: "subject:delivery" (misses many relevant emails)
    - Pass full email data to AI Agent
 
 3. **Moving to Trash vs. Permanent Delete**:
-   - Use \`operation: "trash"\` (on \`message\` or \`thread\`) when the user wants to move mail to Trash so it stays recoverable
-   - \`operation: "delete"\` permanently deletes the message or thread without moving it to Trash — use it only when the user explicitly asks for permanent deletion
+   - Use operation "trash" on resource "message" or "thread" when the user wants to move mail to Trash so it stays recoverable
+   - Operation "delete" permanently deletes the message or thread without moving it to Trash — use it only when the user explicitly asks for permanent deletion
 
 4. **Using Expressions**:
    - Can use expressions: "={{ $('Previous Node').item.json.email }}"

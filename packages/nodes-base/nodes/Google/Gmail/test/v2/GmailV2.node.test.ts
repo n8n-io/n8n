@@ -426,9 +426,8 @@ describe('Test Gmail Node v2', () => {
 			);
 		};
 
-		it('exposes message trash and untrash operations on v2 and scopes delete-vs-trash guidance to v2', () => {
+		it('exposes message trash and untrash operations on v2 and scopes delete-vs-trash guidance to v2 and later', () => {
 			const gmail = new Gmail();
-			const v1Description = gmail.nodeVersions[1].description;
 			const v2Description = gmail.nodeVersions[2.2].description;
 			const messageOps = getMessageOperations(v2Description.properties);
 
@@ -436,34 +435,21 @@ describe('Test Gmail Node v2', () => {
 			const untrashOp = messageOps.find((op) => op.value === 'untrash');
 			const deleteOp = messageOps.find((op) => op.value === 'delete');
 
-			expect(trashOp).toBeDefined();
 			expect(trashOp?.description).toMatch(/trash/i);
-			expect(untrashOp).toBeDefined();
 			expect(untrashOp?.description).toMatch(/trash/i);
 			expect(deleteOp?.description).toMatch(/permanently/i);
 			expect(deleteOp?.builderHint?.propertyHint).toMatch(/trash/i);
 			expect(v2Description.builderHint?.searchHint).toMatch(/trash/i);
-			expect(
-				v1Description.builderHint?.extraTypeDefContent?.some((entry) =>
-					entry.content.includes("operation: 'trash'"),
-				),
-			).toBe(false);
-			expect(
-				v2Description.builderHint?.extraTypeDefContent?.some(
+
+			for (const resource of ['message', 'thread']) {
+				const hint = v2Description.builderHint?.extraTypeDefContent?.find(
 					(entry) =>
-						entry.displayOptions?.show?.resource?.includes('message') &&
-						entry.displayOptions?.show?.operation?.includes('delete') &&
-						entry.content.includes("operation: 'trash'"),
-				),
-			).toBe(true);
-			expect(
-				v2Description.builderHint?.extraTypeDefContent?.some(
-					(entry) =>
-						entry.displayOptions?.show?.resource?.includes('thread') &&
-						entry.displayOptions?.show?.operation?.includes('delete') &&
-						entry.content.includes("operation: 'trash'"),
-				),
-			).toBe(true);
+						entry.displayOptions?.show?.resource?.includes(resource) &&
+						entry.displayOptions.show.operation?.includes('delete'),
+				);
+				expect(hint?.displayOptions?.show?.['@version']).toEqual([{ _cnd: { gte: 2 } }]);
+				expect(hint?.content).toContain(`resource: '${resource}', operation: 'trash'`);
+			}
 
 			const messageIdField = v2Description.properties.find(
 				(property) =>
