@@ -417,11 +417,11 @@ describe('Promotions in Public API', () => {
 		const projectEnvironmentsOf = async (agent: Agent) =>
 			(await agent.get(path)).body.projectEnvironments;
 
-		it('reads off when no value was saved', async () => {
+		it('reads on when no value was saved', async () => {
 			const response = await testServer.publicApiAgentFor(owner).get(path);
 
 			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body.projectEnvironments).toBe(false);
+			expect(response.body.projectEnvironments).toBe(true);
 		});
 
 		it('saves each change and reports it as an instance policy change', async () => {
@@ -430,29 +430,9 @@ describe('Promotions in Public API', () => {
 			onTestFinished(() => emit.mockRestore());
 			const user = expect.objectContaining({ id: owner.id });
 
-			const on = await agent.patch(path).send({ projectEnvironments: true });
-			expect(on.status, JSON.stringify(on.body)).toBe(200);
-			expect(on.body.projectEnvironments).toBe(true);
-			expect(await projectEnvironmentsOf(agent)).toBe(true);
-			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
-				user,
-				settingName: 'promotions_project_environments',
-				value: true,
-			});
-			expect(emit).toHaveBeenCalledWith('promotion-settings-updated', {
-				user,
-				before: { projectEnvironments: false },
-				after: { projectEnvironments: true },
-			});
-			emit.mockClear();
-
-			expect((await agent.patch(path).send({ projectEnvironments: true })).status).toBe(200);
-			expect(emit).not.toHaveBeenCalledWith(
-				'instance-policies-updated',
-				expect.objectContaining({ settingName: 'promotions_project_environments' }),
-			);
-
+			// The setting starts on, so the first change turns it off.
 			const off = await agent.patch(path).send({ projectEnvironments: false });
+			expect(off.status, JSON.stringify(off.body)).toBe(200);
 			expect(off.body.projectEnvironments).toBe(false);
 			expect(await projectEnvironmentsOf(agent)).toBe(false);
 			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
@@ -460,22 +440,43 @@ describe('Promotions in Public API', () => {
 				settingName: 'promotions_project_environments',
 				value: false,
 			});
+			expect(emit).toHaveBeenCalledWith('promotion-settings-updated', {
+				user,
+				before: { projectEnvironments: true },
+				after: { projectEnvironments: false },
+			});
+			emit.mockClear();
+
+			expect((await agent.patch(path).send({ projectEnvironments: false })).status).toBe(200);
+			expect(emit).not.toHaveBeenCalledWith(
+				'instance-policies-updated',
+				expect.objectContaining({ settingName: 'promotions_project_environments' }),
+			);
+
+			const on = await agent.patch(path).send({ projectEnvironments: true });
+			expect(on.body.projectEnvironments).toBe(true);
+			expect(await projectEnvironmentsOf(agent)).toBe(true);
+			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
+				user,
+				settingName: 'promotions_project_environments',
+				value: true,
+			});
 		});
 
 		it('returns a value that another instance saved', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			expect(await projectEnvironmentsOf(agent)).toBe(false);
-
-			await Container.get(SettingsRepository).upsertByKey(key, 'true', false, {});
-
 			expect(await projectEnvironmentsOf(agent)).toBe(true);
+
+			await Container.get(SettingsRepository).upsertByKey(key, 'false', false, {});
+
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 		});
 
 		it('rejects an invalid value', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 
 			expect((await agent.patch(path).send({ projectEnvironments: 'yes' })).status).toBe(400);
-			expect(await projectEnvironmentsOf(agent)).toBe(false);
+			expect(await projectEnvironmentsOf(agent)).toBe(true);
 		});
 
 		it('requires the promotions license', async () => {
@@ -486,7 +487,7 @@ describe('Promotions in Public API', () => {
 			expect((await agent.patch(path).send({ projectEnvironments: true })).status).toBe(403);
 
 			testServer.license.enable('feat:promotions');
-			expect(await projectEnvironmentsOf(agent)).toBe(false);
+			expect(await projectEnvironmentsOf(agent)).toBe(true);
 		});
 	});
 

@@ -132,7 +132,7 @@ const shownNames = () =>
 	environments.map(({ name }) => name).filter((name) => screen.queryByText(name));
 
 const searchFor = async (text: string) => {
-	const input = screen.getByRole('textbox', { name: 'Search by name or project' });
+	const input = screen.getByRole('textbox', { name: 'Search environments' });
 	await userEvent.clear(input);
 	if (text) await userEvent.type(input, text);
 };
@@ -226,13 +226,17 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 	});
 
-	it('finds environments by name and by linked project, in any case, and filters by direction', async () => {
+	it('finds environments by name, linked project, repository and branch, in any case, and filters by direction', async () => {
 		renderView();
 		await screen.findByText('Spare');
 
 		await searchFor('SPARE');
 		expect(shownNames()).toEqual(['Spare']);
 		await searchFor('market');
+		expect(shownNames()).toEqual(['Shared staging']);
+		await searchFor('ACME/BILLING');
+		expect(shownNames()).toEqual(environments.map(({ name }) => name));
+		await searchFor('release');
 		expect(shownNames()).toEqual(['Shared staging']);
 		await searchFor('');
 		await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
@@ -253,18 +257,23 @@ describe('PromotionProjectEnvironmentsView', () => {
 		).not.toBeInTheDocument();
 	});
 
-	it('shows an empty state with an add button when there is no project environment', async () => {
+	it('shows an empty state with one add button and hides the table and toolbar when there is no project environment', async () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		renderView();
 
 		const empty = await screen.findByTestId('promotion-project-environments-empty');
-		expect(
-			within(empty).getByRole('heading', { name: 'No project environments yet' }),
-		).toBeVisible();
+		expect(within(empty).getByText('No environments yet')).toBeVisible();
 		expect(empty).toHaveTextContent(
-			'Add a project environment to give team projects their own repository and branch.',
+			'Add an environment, then choose the projects that can use it.',
 		);
-		await userEvent.click(within(empty).getByRole('button', { name: 'Add project environment' }));
+		expect(screen.queryByRole('table')).not.toBeInTheDocument();
+		expect(screen.queryByRole('textbox', { name: 'Search environments' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Filters' })).not.toBeInTheDocument();
+		const addButtons = screen.getAllByRole('button', { name: 'Add environment' });
+		expect(addButtons).toHaveLength(1);
+		expect(empty).toContainElement(addButtons[0]);
+
+		await userEvent.click(addButtons[0]);
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Apply' }));
 
 		expect(push).toHaveBeenCalledWith({
@@ -297,7 +306,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 	it('opens the add page for the chosen direction, and goes back to the Environments page', async () => {
 		renderView();
 
-		await userEvent.click(await screen.findByRole('button', { name: 'Add project environment' }));
+		await userEvent.click(await screen.findByRole('button', { name: 'Add environment' }));
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Promote' }));
 		expect(push).toHaveBeenCalledWith({
 			name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
@@ -370,7 +379,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 					'environment-spare',
 				);
 				await waitFor(() =>
-					expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
+					expect(screen.getByRole('button', { name: 'Add environment' })).toHaveFocus(),
 				);
 			} else {
 				await flushPromises();
@@ -379,6 +388,22 @@ describe('PromotionProjectEnvironmentsView', () => {
 			}
 		},
 	);
+
+	it('switches to the empty state and focuses its add button after removing the last environment', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([spare]);
+		renderView();
+
+		const dialog = await openRemoveDialog('Spare');
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+
+		const empty = await screen.findByTestId('promotion-project-environments-empty');
+		expect(screen.queryByRole('table')).not.toBeInTheDocument();
+		expect(screen.queryByRole('textbox', { name: 'Search environments' })).not.toBeInTheDocument();
+		await waitFor(() =>
+			expect(within(empty).getByRole('button', { name: 'Add environment' })).toHaveFocus(),
+		);
+	});
 
 	it.each([
 		{ dialog: 'the environment removal', close: 'Cancel' },

@@ -11,6 +11,7 @@ import {
 	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
+	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
@@ -46,6 +47,7 @@ import {
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
+import { promotionEnvironmentBranch, promotionRepositoryLabel } from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -55,6 +57,7 @@ const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
+const emptyAddButton = useTemplateRef<{ $el?: HTMLElement }>('emptyAddButton');
 const table = useTemplateRef<InstanceType<typeof PromotionProjectEnvironmentsTable>>('table');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
@@ -94,14 +97,21 @@ const rows = computed(() => {
 	return environments.value.filter(
 		(environment) =>
 			(!direction.value || environment.direction === direction.value) &&
-			[environment.name, ...environment.projects.map((project) => project.name)].some((text) =>
-				text.toLowerCase().includes(term),
-			),
+			// Match the texts that the table shows, so a search finds what the user sees.
+			[
+				environment.name,
+				promotionRepositoryLabel(environment.remote),
+				promotionEnvironmentBranch(environment),
+				...environment.projects.map((project) => project.name),
+			].some((text) => text.toLowerCase().includes(term)),
 	);
 });
 
 const busy = computed(
 	() => removing.value || reloading.value || applyLinkingId.value !== undefined,
+);
+const isEmpty = computed(
+	() => !isLoading.value && !loadError.value && environments.value.length === 0,
 );
 
 const promoteProjectIds = computed(() =>
@@ -152,7 +162,7 @@ async function reloadEnvironments() {
 
 async function focusAddButton() {
 	await nextTick();
-	addButton.value?.$el?.focus();
+	(addButton.value ?? emptyAddButton.value)?.$el?.focus();
 }
 
 async function focusRowMenu() {
@@ -360,7 +370,7 @@ async function onRemoved() {
 			:show-docs-link="false"
 		/>
 
-		<div :class="$style.toolbar">
+		<div v-if="!isEmpty" :class="$style.toolbar">
 			<N8nInput
 				v-model="search"
 				:class="$style.search"
@@ -449,6 +459,32 @@ async function onRemoved() {
 		>
 			{{ i18n.baseText('settings.promotions.environments.error.title') }}
 		</N8nText>
+		<N8nEmptyState
+			v-else-if="isEmpty"
+			:heading="i18n.baseText('settings.promotions.projectEnvironments.empty')"
+			:description="i18n.baseText('settings.promotions.projectEnvironments.empty.description')"
+			data-test-id="promotion-project-environments-empty"
+		>
+			<template #additionalContent>
+				<N8nActionDropdown
+					:items="addItems"
+					placement="bottom"
+					data-test-id="promotion-project-environments-empty-add"
+					@select="add"
+				>
+					<template #activator>
+						<N8nButton
+							ref="emptyAddButton"
+							size="large"
+							data-test-id="promotion-project-environments-empty-add-button"
+						>
+							{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
+							<N8nIcon icon="chevron-down" size="small" />
+						</N8nButton>
+					</template>
+				</N8nActionDropdown>
+			</template>
+		</N8nEmptyState>
 		<PromotionProjectEnvironmentsTable
 			v-else
 			ref="table"
@@ -462,32 +498,7 @@ async function onRemoved() {
 			@unlink="openUnlinkDialog"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
-				<div
-					v-if="environments.length === 0"
-					:class="$style.empty"
-					data-test-id="promotion-project-environments-empty"
-				>
-					<N8nText tag="h2" step="md" bold>
-						{{ i18n.baseText('settings.promotions.projectEnvironments.empty') }}
-					</N8nText>
-					<N8nText color="text-light">
-						{{ i18n.baseText('settings.promotions.projectEnvironments.empty.description') }}
-					</N8nText>
-					<N8nActionDropdown
-						:items="addItems"
-						placement="bottom"
-						data-test-id="promotion-project-environments-empty-add"
-						@select="add"
-					>
-						<template #activator>
-							<N8nButton data-test-id="promotion-project-environments-empty-add-button">
-								{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
-								<N8nIcon icon="chevron-down" size="small" />
-							</N8nButton>
-						</template>
-					</N8nActionDropdown>
-				</div>
-				<N8nText v-else color="text-light" data-test-id="promotion-project-environments-no-match">
+				<N8nText color="text-light" data-test-id="promotion-project-environments-no-match">
 					{{ i18n.baseText('settings.promotions.projectEnvironments.noMatch') }}
 				</N8nText>
 			</template>
@@ -566,16 +577,5 @@ async function onRemoved() {
 
 .trigger[data-state='open'] {
 	background-color: var(--button--color--background-active);
-}
-
-/* flex: 1 fills the table's cover row, so the block centers. */
-.empty {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--spacing--xs);
-	padding: var(--spacing--2xl) var(--spacing--md);
-	text-align: center;
 }
 </style>

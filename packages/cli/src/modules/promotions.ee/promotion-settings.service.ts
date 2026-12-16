@@ -61,6 +61,12 @@ const readRequireApproval = (value: string | undefined) => {
 /** Reviews stay on without a stored row, so environments keep their review setting. */
 const readReviewsEnabled = (value: string | undefined) => value !== 'false';
 
+/**
+ * Project environments are on without a stored row: the settings page has no switch for them.
+ * Only an API call can turn them off.
+ */
+const readProjectEnvironments = (value: string | undefined) => value !== 'false';
+
 @Service()
 export class PromotionSettingsService {
 	constructor(
@@ -77,7 +83,9 @@ export class PromotionSettingsService {
 			...readPromotionProjectAccess(rows),
 			reviewsEnabled: readReviewsEnabled(rows.find((r) => r.key === REVIEWS_ENABLED_KEY)?.value),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
-			projectEnvironments: rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value === 'true',
+			projectEnvironments: readProjectEnvironments(
+				rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value,
+			),
 		};
 	}
 
@@ -110,13 +118,13 @@ export class PromotionSettingsService {
 				// Lock whenever the request carries the switch, so concurrent changes take the row in one order.
 				const stored = await this.settingsRepository.getOrCreateWithWriteLock(
 					PROJECT_ENVIRONMENTS_KEY,
-					'false',
+					'true',
 					false,
 					trxCtx,
 				);
 				if (
 					!settings.projectEnvironments &&
-					stored.value === 'true' &&
+					readProjectEnvironments(stored.value) &&
 					(await this.environmentRepository.hasProjectEnvironments(trxCtx))
 				) {
 					throw new ConflictError(
@@ -154,16 +162,16 @@ export class PromotionSettingsService {
 	async isProjectEnvironmentsEnabled(ctx: OperationContext = {}): Promise<boolean> {
 		if (!isProjectEnvironmentsAvailable()) return false;
 		// In a transaction, hold a read lock until it commits, so turning the setting off waits for it.
-		// The locked read inserts a 'false' row when none exists, because a lock needs a row.
+		// The locked read inserts a 'true' row when none exists, because a lock needs a row.
 		const row = ctx.trx
 			? await this.settingsRepository.getOrCreateWithReadLock(
 					PROJECT_ENVIRONMENTS_KEY,
-					'false',
+					'true',
 					false,
 					ctx,
 				)
 			: await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
-		return row?.value === 'true';
+		return readProjectEnvironments(row?.value);
 	}
 
 	/**

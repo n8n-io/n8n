@@ -265,6 +265,14 @@ describe('PromotionEnvironmentResolver', () => {
 		it.each([{ enabled: false }, { enabled: true }])(
 			'leaves out the projects with their own Promote environment only while project environments are on (on: $enabled)',
 			async ({ enabled }) => {
+				vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+				onTestFinished(() => {
+					vi.unstubAllEnvs();
+				});
+				// Set it before the environments exist: turning it off is refused while one exists.
+				await Container.get(PromotionSettingsService).update(owner, {
+					projectEnvironments: enabled,
+				});
 				const { environment: projectPromote } = await createEnvironment({
 					name: 'teamPromote',
 					scope: 'projects',
@@ -278,13 +286,6 @@ describe('PromotionEnvironmentResolver', () => {
 				const applyLinked = await createTeamProject('Billing', owner);
 				await linkRepository.linkProject(promoteLinked.id, projectPromote.id, 'promote');
 				await linkRepository.linkProject(applyLinked.id, projectApply.id, 'apply');
-				vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
-				onTestFinished(() => {
-					vi.unstubAllEnvs();
-				});
-				await Container.get(PromotionSettingsService).update(owner, {
-					projectEnvironments: enabled,
-				});
 
 				const covered = await resolver.findInstanceEnvironmentProjectIds('promote');
 

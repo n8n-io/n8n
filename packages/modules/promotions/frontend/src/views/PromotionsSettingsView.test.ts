@@ -1,12 +1,13 @@
 import { capabilities, capabilityRegistry, type ProjectContext } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
-import { ResponseError, type IUser } from '@n8n/rest-api-client';
+import type { IUser } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { flushPromises } from '@vue/test-utils';
 import { mock } from 'vitest-mock-extended';
 import { computed, reactive, ref } from 'vue';
 
@@ -518,154 +519,68 @@ describe('PromotionsSettingsView', () => {
 		expect(toggle).toBeChecked();
 	});
 
-	describe('project environments setting', () => {
-		// What the server stored. The Project access rows read the same settings.
-		let stored: boolean;
+	describe('project environments row', () => {
+		const storedSettings = (projectEnvironments: boolean) => ({
+			whoCanPromote: 'projectAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
+			requireApproval: 'whenConfigured',
+			projectEnvironments,
+		});
 
 		beforeEach(() => {
-			stored = false;
-			getPromotionSettings.mockImplementation(async () => ({
-				whoCanPromote: 'instanceAdmins',
-				whoCanApprove: 'instanceAdmins',
-				whoCanApply: 'instanceAdmins',
-				reviewsEnabled: true,
-				requireApproval: 'whenConfigured',
-				projectEnvironments: stored,
-			}));
 			api.fetchPromotionEnvironments.mockResolvedValue([]);
+			getPromotionSettings.mockResolvedValue(storedSettings(true));
 			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
 
-		it('turns project environments on for a user who manages environments', async () => {
+		it('shows Project environments in its own box without a switch, and opens the page from the row', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
 			]);
-			updatePromotionSettings.mockImplementation(async (_context, changes) => {
-				stored = changes.projectEnvironments;
-				return await getPromotionSettings();
-			});
 			renderView();
 
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
-			await waitFor(() => expect(toggle).toBeEnabled());
-			expect(toggle).not.toBeChecked();
-			await userEvent.click(toggle);
+			const row = await screen.findByTestId('promotion-project-environments-row');
+			expect(row).toHaveTextContent('Project environments');
+			expect(row).toHaveTextContent(
+				'Let projects independently configure how their work moves between instances.',
+			);
+			expect(
+				screen.queryByRole('switch', { name: 'Project environments' }),
+			).not.toBeInTheDocument();
+			const protectedSwitch = screen.getByRole('switch', { name: 'Protected instance' });
+			expect(row.closest('[data-test-id="settings-row-group"]')).not.toContainElement(
+				protectedSwitch,
+			);
 
-			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
-				projectEnvironments: true,
-			});
-			await waitFor(() => expect(toggle).toBeChecked());
-			// The switch shows the new state, so success has no toast.
-			expect(showMessage).not.toHaveBeenCalled();
-		});
-
-		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {
-			useRBACStore().setGlobalScopes([
-				...PROMOTIONS_SETTINGS_SCOPES,
-				'promotions:manageEnvironments',
-			]);
-			updatePromotionSettings.mockImplementation(async (_context, changes) => {
-				stored = changes.projectEnvironments;
-				return await getPromotionSettings();
-			});
-			renderView();
-
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
-			await waitFor(() => expect(toggle).toBeEnabled());
-			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
-			await userEvent.click(toggle);
-			await userEvent.click(await screen.findByTestId('promotion-project-environments-row'));
-
+			await userEvent.click(row);
 			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
 		});
 
-		it('says that project environments could not be disabled, and to delete them first, when the server refuses', async () => {
-			useRBACStore().setGlobalScopes([
-				...PROMOTIONS_SETTINGS_SCOPES,
-				'promotions:manageEnvironments',
-			]);
-			stored = true;
-			updatePromotionSettings.mockRejectedValue(
-				new ResponseError('Conflict', { httpStatusCode: 409 }),
-			);
-			renderView();
-
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
-			await waitFor(() => expect(toggle).toBeEnabled());
-			await userEvent.click(toggle);
-
-			await waitFor(() => {
-				expect(showMessage).toHaveBeenCalledWith({
-					title: "Couldn't disable project environments",
-					message: 'Delete all project environments first.',
-					type: 'error',
-					duration: 0,
-				});
-				expect(toggle).toBeChecked();
-			});
-		});
-
-		it.each([
-			{ from: false, title: "Couldn't enable project environments" },
-			{ from: true, title: "Couldn't disable project environments" },
-		])('shows what the server stored and "$title" when saving fails', async ({ from, title }) => {
-			useRBACStore().setGlobalScopes([
-				...PROMOTIONS_SETTINGS_SCOPES,
-				'promotions:manageEnvironments',
-			]);
-			stored = from;
-			// The server saves the change, but the response fails.
-			updatePromotionSettings.mockImplementation(async () => {
-				stored = !from;
-				throw new Error('Request failed');
-			});
-			renderView();
-
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
-			await waitFor(() => expect(toggle).toBeEnabled());
-			(from ? expect(toggle) : expect(toggle).not).toBeChecked();
-			await userEvent.click(toggle);
-
-			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(expect.anything(), title, {
-					message: 'Try again. If it keeps failing, check the server logs.',
-				}),
-			);
-			(from ? expect(toggle).not : expect(toggle)).toBeChecked();
-		});
-
-		it('keeps the switch disabled and shows an error when loading fails', async () => {
-			useRBACStore().setGlobalScopes([
-				...PROMOTIONS_SETTINGS_SCOPES,
-				'promotions:manageEnvironments',
-			]);
-			getPromotionSettings.mockRejectedValue(new Error('Request failed'));
-			renderView();
-
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
-			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(
-					expect.anything(),
-					"Couldn't load the project environments setting",
-					expect.anything(),
-				),
-			);
-			expect(toggle).toBeDisabled();
-		});
-
-		it('hides the setting from a user who cannot manage environments', async () => {
+		it('hides the row from a user who cannot manage environments', async () => {
 			useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES]);
 			renderView();
 
 			await screen.findByRole('switch', { name: 'Protected instance' });
-			expect(
-				screen.queryByRole('switch', { name: 'Project environments' }),
-			).not.toBeInTheDocument();
-			expect(getPromotionSettings).not.toHaveBeenCalled();
+			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
 		});
 
-		it('hides the setting when project environments are not available', async () => {
+		it('hides the row while the stored setting is off, because the page would send the admin back', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			getPromotionSettings.mockResolvedValue(storedSettings(false));
+			renderView();
+
+			await screen.findByRole('switch', { name: 'Protected instance' });
+			await flushPromises();
+			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
+		});
+
+		it('hides the row when project environments are not available', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -674,9 +589,7 @@ describe('PromotionsSettingsView', () => {
 			renderView();
 
 			await screen.findByRole('switch', { name: 'Protected instance' });
-			expect(
-				screen.queryByRole('switch', { name: 'Project environments' }),
-			).not.toBeInTheDocument();
+			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
 		});
 	});
 });
