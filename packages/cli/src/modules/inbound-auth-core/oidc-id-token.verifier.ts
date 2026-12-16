@@ -17,7 +17,7 @@ import { TrustedSourceDbStore } from './trusted-source.store';
 
 /** Why the check failed. The login writes it to the log, and test mode shows it to the admin. */
 export type OidcIdTokenFailureReason =
-	| 'not-healthy'
+	| 'source-not-found'
 	| 'metadata-unusable'
 	| 'unknown-key'
 	| 'id-token-invalid';
@@ -219,17 +219,15 @@ export class OidcIdTokenVerifier {
 		if (!refreshed) {
 			return {
 				ok: false,
-				reason: 'not-healthy',
+				reason: 'source-not-found',
 				detail: 'source not found after the JWKS refresh',
 			};
 		}
 		return this.verifyWith(refreshed, input);
 	}
 
+	/** The status does not count: a failed discovery run keeps the keys of the last good run. */
 	private verifyWith(source: TrustedSource, input: OidcIdTokenInput): OidcIdTokenVerification {
-		if (source.status !== 'healthy') {
-			return { ok: false, reason: 'not-healthy', detail: `source status is ${source.status}` };
-		}
 		const { authentication } = source.config;
 		if (authentication.type !== 'oauth2') {
 			return { ok: false, reason: 'metadata-unusable', detail: 'not an OAuth2 trusted source' };

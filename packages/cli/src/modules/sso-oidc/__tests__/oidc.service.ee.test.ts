@@ -1855,11 +1855,6 @@ describe('OidcService', () => {
 				'no single trusted source holds the OIDC login',
 			],
 			[
-				'the source is not healthy',
-				() => store.findSsoLoginSource.mockResolvedValue(sourceWith({ status: 'error' })),
-				'the trusted source "SSO (OIDC)" is not healthy (status: error)',
-			],
-			[
 				'the source has no discovery document',
 				() => store.findSsoLoginSource.mockResolvedValue(sourceWith({ metadata: null })),
 				'the trusted source has no OIDC discovery document',
@@ -1896,6 +1891,19 @@ describe('OidcService', () => {
 			expect(client.discovery).not.toHaveBeenCalled();
 			expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
 		});
+
+		it.each(['error', 'unchecked'] as const)(
+			'logs the user in with the stored documents of a source with status %s',
+			async (status) => {
+				store.findSsoLoginSource.mockResolvedValue(sourceWith({ status }));
+				const { state, nonce } = await startLogin();
+
+				await expect(oidcService.loginUser(callbackUrl, state, nonce)).resolves.toEqual({
+					user,
+					idToken: 'id-token',
+				});
+			},
+		);
 
 		it.each([
 			[
@@ -1973,19 +1981,21 @@ describe('OidcService', () => {
 				await expect(oidcService.generateEndSessionUrl('stored-id-token')).resolves.toBeUndefined();
 			});
 
-			it.each([
-				['the source is not healthy', () => sourceWith({ status: 'unchecked' })],
-				['the source has no discovery document', () => sourceWith({ metadata: null })],
-			])('keeps the sign-out local and warns when %s', async (_case, source) => {
-				store.findSsoLoginSource.mockResolvedValue(source());
+			it.each([['the source has no discovery document', () => sourceWith({ metadata: null })]])(
+				'keeps the sign-out local and warns when %s',
+				async (_case, source) => {
+					store.findSsoLoginSource.mockResolvedValue(source());
 
-				await expect(oidcService.generateEndSessionUrl('stored-id-token')).resolves.toBeUndefined();
+					await expect(
+						oidcService.generateEndSessionUrl('stored-id-token'),
+					).resolves.toBeUndefined();
 
-				expect(logger.warn).toHaveBeenCalledWith(
-					expect.stringMatching(/^OIDC RP-initiated logout skipped: /),
-				);
-				expect(client.discovery).not.toHaveBeenCalled();
-			});
+					expect(logger.warn).toHaveBeenCalledWith(
+						expect.stringMatching(/^OIDC RP-initiated logout skipped: /),
+					);
+					expect(client.discovery).not.toHaveBeenCalled();
+				},
+			);
 		});
 
 		describe('test mode', () => {
