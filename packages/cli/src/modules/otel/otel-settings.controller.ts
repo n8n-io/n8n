@@ -2,7 +2,7 @@ import { TestOtelTraceDto, UpdateOtelSettingsDto } from '@n8n/api-types';
 import { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, GlobalScope, Post, Put, RestController } from '@n8n/decorators';
 
-import { OtelSettingsService } from './otel-settings.service';
+import { OtelSettingsService, type OtelSettingsPageResponse } from './otel-settings.service';
 import { OtelService } from './otel.service';
 
 @RestController('/otel')
@@ -15,7 +15,7 @@ export class OtelSettingsController {
 	@Get('/settings')
 	@GlobalScope('otel:manage')
 	getSettings(_req: AuthenticatedRequest) {
-		return this.otelSettingsService.getSettings();
+		return this.settingsResponse();
 	}
 
 	@Put('/settings')
@@ -27,7 +27,7 @@ export class OtelSettingsController {
 	) {
 		await this.otelSettingsService.saveSettings(dto);
 		await this.otelService.applyAfterSave();
-		return this.otelSettingsService.getSettings();
+		return this.settingsResponse();
 	}
 
 	@Post('/test-trace')
@@ -35,5 +35,12 @@ export class OtelSettingsController {
 	async testTrace(_req: AuthenticatedRequest, _res: Response, @Body dto: TestOtelTraceDto) {
 		const connection = this.otelSettingsService.resolveTestConnection(dto);
 		return await this.otelService.sendTestTrace(connection);
+	}
+
+	private settingsResponse(): OtelSettingsPageResponse {
+		return {
+			...this.otelSettingsService.getSettings(),
+			samplerUsesSampleRate: this.otelService.samplerUsesSampleRate,
+		};
 	}
 }

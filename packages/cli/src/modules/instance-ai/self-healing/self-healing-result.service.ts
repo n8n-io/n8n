@@ -1,9 +1,13 @@
 import {
+	type ExecutionSelfHealingStatusBatchResponse,
 	type InboxSelfHealingItem,
 	type SelfHealingResultUsage,
+	type WorkflowSelfHealingStatus,
+	type WorkflowSelfHealingStatusBatchResponse,
 	type WorkflowSuggestionGraph,
 	selfHealingResultContentSchema,
 	type SelfHealingExecutionReference,
+	type SelfHealingOriginalAction,
 	type SelfHealingResultDetail,
 	type SelfHealingResultActionResponse,
 	type SelfHealingResultWorkflow,
@@ -12,7 +16,7 @@ import {
 	type WorkflowSuggestionBaseline,
 	type WorkflowSuggestionProposalDetail,
 } from '@n8n/api-types';
-import { RoleService } from '@n8n/backend-services';
+import { RoleService, TelemetryProxy } from '@n8n/backend-services';
 import {
 	SharedWorkflowRepository,
 	TransactionRunner,
@@ -24,12 +28,14 @@ import {
 import { Service } from '@n8n/di';
 import type { SelfHealingOutput } from '@n8n/instance-ai';
 import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import sortBy from 'lodash/sortBy';
 import uniqBy from 'lodash/uniqBy';
 
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { InboxSourceQuery } from '../../inbox/inbox-source.registry';
+import { afterCommit, runInTransaction } from '../after-commit';
 import { WorkflowSuggestionActionsService } from '../workflow-suggestions/workflow-suggestion-actions.service';
 import { hasGraphChanges } from '../workflow-suggestions/workflow-suggestion-graph';
 import {
@@ -40,7 +46,10 @@ import type { SelfHealingResult } from './database/self-healing-result.entity';
 import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
-import { SelfHealingResultRepository } from './database/self-healing-result.repository';
+import {
+	SelfHealingResultRepository,
+	type SelfHealingInboxAccess,
+} from './database/self-healing-result.repository';
 import {
 	REVIEWER_SCOPES,
 	SelfHealingConfigurationService,
@@ -79,18 +88,47 @@ export class SelfHealingResultService {
 		private readonly configurationService: SelfHealingConfigurationService,
 		private readonly dependencies: WorkflowDependencyRepository,
 		private readonly workflowFinder: WorkflowFinderService,
+		private readonly telemetry: TelemetryProxy,
 	) {}
+
+	private trackState(
+		result: SelfHealingResult,
+		newState: SelfHealingResultDetail['reviewState'],
+		changedWorkflowCount: number,
+		change: {
+			userId?: string;
+			originalAction?: SelfHealingOriginalAction;
+			published?: boolean;
+		} = {},
+	) {
+		this.telemetry.track(TELEMETRY_EVENT.SELF_HEALING.SELF_HEALING_CHANGED_RESULT_STATE, {
+			result_id: result.id,
+			workflow_id: result.workflowId,
+			project_id: result.projectId,
+			result_kind: result.outcome,
+			new_state: newState,
+			// A system change is attributed to the user who enabled the configuration.
+			user_id: change.userId ?? result.backgroundUserId,
+			original_action: change.originalAction ?? null,
+			changed_workflow_count: changedWorkflowCount,
+			published: change.published ?? null,
+		});
+	}
+
+	/** Report a result that closed because one of its workflows changed. */
+	async trackOutdated(resultId: string) {
+		const result = await this.results.findById(resultId);
+		if (!result) return;
+		const suggestions = await this.suggestions.getForResult(resultId);
+		this.trackState(result, 'outdated', suggestions.length);
+	}
 
 	private async getInboxAccess(userId: string) {
 		const user = await this.users.findByIdWithRole(userId);
 		if (!user || user.disabled) {
 			throw new ForbiddenError('Workflow edit access is required.');
 		}
-		const [projectRoles, workflowRoles] = await Promise.all([
-			this.roles.rolesWithScope('project', REVIEWER_SCOPES),
-			this.roles.rolesWithScope('workflow', REVIEWER_SCOPES),
-		]);
-		return { user, globalScopes: REVIEWER_SCOPES, projectRoles, workflowRoles };
+		return await this.getReviewerAccess(user);
 	}
 
 	async listForInbox(user: User, query: InboxSourceQuery): Promise<InboxSelfHealingItem[]> {
@@ -109,6 +147,88 @@ export class SelfHealingResultService {
 	async countForInbox(user: User) {
 		const access = await this.getInboxAccess(user.id);
 		return await this.results.countForInbox(access);
+	}
+
+	private async getReviewerAccess(user: User): Promise<SelfHealingInboxAccess> {
+		const [projectRoles, workflowRoles] = await Promise.all([
+			this.roles.rolesWithScope('project', REVIEWER_SCOPES),
+			this.roles.rolesWithScope('workflow', REVIEWER_SCOPES),
+		]);
+		return { user, globalScopes: REVIEWER_SCOPES, projectRoles, workflowRoles };
+	}
+
+	async getWorkflowStatuses(
+		user: User,
+		workflowIds: string[],
+	): Promise<WorkflowSelfHealingStatusBatchResponse> {
+		if (user.disabled || !(await this.configurationService.isEnabled())) return {};
+
+		const readableIds = [
+			...(await this.workflowFinder.findWorkflowIdsWithScopeForUser(
+				[...new Set(workflowIds)],
+				user,
+				['workflow:read'],
+			)),
+		];
+		if (readableIds.length === 0) return {};
+
+		const access = await this.getReviewerAccess(user);
+		const [covering, openSummaries] = await Promise.all([
+			this.configurations.findCoveringByWorkflowIds(readableIds),
+			this.results.findOpenSummaryByWorkflowIds(access, readableIds),
+		]);
+		const coveringByWorkflowId = new Map(covering.map((row) => [row.workflowId, row]));
+		const configurableProjects = await this.configurationService.canConfigureProjects(
+			user,
+			covering.map((row) => row.projectId),
+		);
+
+		const entries: Array<[string, WorkflowSelfHealingStatus]> = [];
+		for (const workflowId of readableIds) {
+			const match = coveringByWorkflowId.get(workflowId);
+			const covered = match?.enabled ?? false;
+			const configurationId =
+				match && configurableProjects.has(match.projectId) ? match.configurationId : null;
+			const openSummary = openSummaries.get(workflowId);
+			const openFixCount = openSummary?.openFixCount ?? 0;
+			const latestOpenFix = openSummary?.latestOpenFix ?? null;
+
+			if (covered || configurationId !== null || openFixCount > 0) {
+				entries.push([workflowId, { covered, configurationId, openFixCount, latestOpenFix }]);
+			}
+		}
+		// Imported workflow IDs are free-form, so plain key assignment could hit `__proto__`.
+		return Object.fromEntries(entries);
+	}
+
+	async getExecutionStatuses(
+		user: User,
+		executionIds: string[],
+	): Promise<ExecutionSelfHealingStatusBatchResponse> {
+		if (user.disabled || !(await this.configurationService.isEnabled())) return {};
+
+		const access = await this.getReviewerAccess(user);
+		const byExecutionId = await this.results.findOpenByExecutionIds(access, [
+			...new Set(executionIds),
+		]);
+		if (byExecutionId.size === 0) return {};
+
+		// The result detail shows the execution only with `execution:read`, so the link does too.
+		const workflowIds = [...new Set([...byExecutionId.values()].map((s) => s.workflowId))];
+		const executionReadable = await this.workflowFinder.findWorkflowIdsWithScopeForUser(
+			workflowIds,
+			user,
+			['workflow:read', 'execution:read'],
+		);
+		return Object.fromEntries(
+			[...byExecutionId].filter(([, status]) => executionReadable.has(status.workflowId)),
+		);
+	}
+
+	/** Saved results stay open for review even when self-healing is off or its check fails. */
+	async isInboxAvailable(): Promise<boolean> {
+		if (await this.results.hasAnyResults()) return true;
+		return await this.configurationService.isEnabled();
 	}
 
 	async complete({
@@ -139,7 +259,7 @@ export class SelfHealingResultService {
 		const { content, completedAt, suggestions } = await this.prepareResult(investigation, input);
 		signal?.throwIfAborted();
 
-		return await this.txRunner.run({}, async (ctx) => {
+		return await runInTransaction(this.txRunner, {}, async (ctx) => {
 			const configuration = await this.configurations.findForUpdate(
 				investigation.configurationId,
 				investigation.projectId,
@@ -192,6 +312,7 @@ export class SelfHealingResultService {
 			await this.investigations.completeWithResult(investigationId, result.id, ctx);
 			// Abort before commit so the result and its suggestions roll back together.
 			signal?.throwIfAborted();
+			afterCommit(ctx, () => this.trackState(result, result.reviewState, suggestions.length));
 			return result;
 		});
 	}
@@ -316,7 +437,7 @@ export class SelfHealingResultService {
 		const visited = new Set([workflowId]);
 		let frontier = [workflowId];
 		for (let depth = 0; depth < MAX_HIERARCHY_DEPTH && frontier.length > 0; depth++) {
-			const found = await this.dependencies.findWorkflowCalls(frontier);
+			const found = await this.dependencies.findWorkflowCalls(frontier, {});
 			const owners = await this.ownership.findOwnerProjectsByWorkflowIds(
 				found.map(({ calledWorkflowId }) => calledWorkflowId),
 			);
@@ -368,6 +489,7 @@ export class SelfHealingResultService {
 		resultId: string,
 		action: WorkflowSuggestionAppliedVersion['action'],
 		clientId?: string,
+		originalAction?: SelfHealingOriginalAction,
 	): Promise<SelfHealingResultActionResponse> {
 		const { result, reviewer, suggestions } = await this.getResultForEditor(
 			user,
@@ -394,6 +516,14 @@ export class SelfHealingResultService {
 			result.executionId,
 		);
 		const current = await this.results.getResult(resultId, { projectId, workflowId });
+		// An outdated close is reported where it occurs.
+		if (result.reviewState === 'open' && current.reviewState === 'applied') {
+			this.trackState(current, 'applied', suggestions.length, {
+				userId: reviewer.id,
+				originalAction,
+				published: action === 'approve-and-publish' && publication.publishError === undefined,
+			});
+		}
 		const proposals = await this.suggestions.getProposals(
 			reviewer,
 			projectId,
@@ -406,8 +536,14 @@ export class SelfHealingResultService {
 		};
 	}
 
-	async dismiss(user: User, projectId: string, workflowId: string, resultId: string) {
-		const outcome = await this.txRunner.run({}, async (ctx) => {
+	async dismiss(
+		user: User,
+		projectId: string,
+		workflowId: string,
+		resultId: string,
+		originalAction?: SelfHealingOriginalAction,
+	) {
+		const outcome = await runInTransaction(this.txRunner, {}, async (ctx) => {
 			const { result, reviewer, suggestions } = await this.getResultForEditor(
 				user,
 				projectId,
@@ -420,15 +556,22 @@ export class SelfHealingResultService {
 			if (!suggestions.some((suggestion) => suggestion.workflowId === workflowId)) {
 				await this.requireCurrentProject(workflowId, projectId, ctx);
 			}
+			const trackDismissed = () =>
+				afterCommit(ctx, () =>
+					this.trackState(result, 'dismissed', suggestions.length, {
+						userId: user.id,
+						originalAction,
+					}),
+				);
 			if (suggestions.length > 0) {
-				return await this.actions.discardPending(reviewer, projectId, suggestions, ctx);
+				const discard = await this.actions.discardPending(reviewer, projectId, suggestions, ctx);
+				if (discard === 'discarded') trackDismissed();
+				return discard;
 			}
-			if (
-				result.reviewState !== 'closed' &&
-				!(await this.results.closeResult(result.id, 'dismissed', ctx))
-			) {
-				return 'already_closed';
-			}
+			// A Could not fix result is created closed. A dismiss request changes nothing.
+			if (result.reviewState === 'closed') return 'dismissed';
+			if (!(await this.results.closeResult(result.id, 'dismissed', ctx))) return 'already_closed';
+			trackDismissed();
 			return 'dismissed';
 		});
 

@@ -2,9 +2,7 @@ import type { PushPayload } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-
-import { Push } from '@/push';
-import { Publisher } from '@n8n/backend-services';
+import { Publisher, PushProxy } from '@n8n/backend-services';
 
 import { AgentClusterService } from './agent-cluster.service';
 import { AgentPushRecipientsService } from './agent-push-recipients.service';
@@ -16,7 +14,7 @@ export class AgentUpdateBroadcaster {
 	constructor(
 		private readonly logger: Logger,
 		private readonly recipients: AgentPushRecipientsService,
-		private readonly push: Push,
+		private readonly push: PushProxy,
 		private readonly publisher: Publisher,
 		private readonly cluster: AgentClusterService,
 	) {

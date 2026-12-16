@@ -1,5 +1,8 @@
+import type { ChannelHitlDefinition } from './channel-hitl';
+import type { ChatAccessConversation } from './channel-chat-access';
 import {
 	AgentIntegrationConfig,
+	type AgentIntegrationAccountResponse,
 	type AgentIntegrationDisconnectWarning,
 	type AgentMessageAuthor,
 	type AgentMessageIntegrationOrigin,
@@ -23,6 +26,7 @@ import {
 	resolveIntegrationContextQueryDefinitions,
 } from './integration-tool-definitions';
 import type {
+	ConversationToolName,
 	IntegrationAction,
 	IntegrationActionDefinition,
 	IntegrationActionParams,
@@ -30,6 +34,7 @@ import type {
 	IntegrationContextQuery,
 	IntegrationContextQueryDefinition,
 	IntegrationContextQueryParams,
+	IntegrationMessageContext,
 	IntegrationPlatformMessageContext,
 	ReplyExpectation,
 } from './integration-tools';
@@ -74,8 +79,10 @@ export interface EpisodicScopeContext {
 }
 
 /** Per-connection context handed to AgentChatIntegration hooks. */
-export interface AgentChatIntegrationContext extends AgentChannelPreconditionContext {
-	integration: AgentIntegrationConfig;
+export interface AgentChatIntegrationContext<
+	Config extends AgentIntegrationConfig = AgentIntegrationConfig,
+> extends AgentChannelPreconditionContext {
+	integration: Config;
 	credential: Record<string, unknown>;
 	/** Whether this connection may receive events from the external platform. */
 	ingressEnabled: boolean;
@@ -128,6 +135,12 @@ export interface AgentChatIntegrationBuilderGuidance {
 	capabilities: string[];
 	useIntegrationWhen: string[];
 	useNodeToolWhen: string[];
+	/**
+	 * What the user needs and does to connect this channel, in plain words, for
+	 * the Agent Builder to relay. Only the Agent Builder gets these: they
+	 * describe n8n's channel setup, not the MCP connect flow.
+	 */
+	setupSteps?: string[];
 }
 
 /** One send posts at most this many messages of files, so a runaway call cannot flood the conversation. */
@@ -228,13 +241,15 @@ export type BridgeResumeExecutionContext = Pick<
 	'forceBuffered' | 'statusHandle'
 >;
 
-export interface BridgeMessageContextParams {
+export interface BridgeMessageContextParams<
+	Config extends AgentIntegrationConfig = AgentIntegrationConfig,
+> {
 	/** Capture durable input without showing processing status while it waits. */
 	startStatus?: boolean;
 	chat: ChatInstance;
 	thread: Thread<unknown, unknown>;
 	message: Message<unknown>;
-	integration: AgentIntegrationConfig;
+	integration: Config;
 	logger: Logger;
 	agentId: string;
 	statusRetry?: AbortController;
@@ -286,6 +301,8 @@ export type SettleActionMessage = (params: SettleActionMessageParams) => Promise
  * The concrete subclasses live under `./platforms/`.
  */
 export abstract class AgentChatIntegration {
+	readonly hitl: ChannelHitlDefinition = { supported: false };
+
 	/** Platform identifier (`'slack'`, `'telegram'`, …). */
 	abstract readonly type: string;
 
@@ -376,6 +393,16 @@ export abstract class AgentChatIntegration {
 	}
 
 	/**
+	 * Eager conversation tools use the channel's existing action handlers.
+	 * New channels declare the silence action to opt in.
+	 */
+	get conversationTools(): ConversationToolName[] {
+		const tools: ConversationToolName[] = [];
+		if (this.actions.includes('do_not_respond')) tools.push('do_not_respond');
+		return tools;
+	}
+
+	/**
 	 * True if this platform has a small callback_data limit (Telegram: 64 bytes).
 	 * When true, buttons encode a short key that the bridge resolves via the
 	 * CallbackStore instead of carrying the full payload.
@@ -427,6 +454,13 @@ export abstract class AgentChatIntegration {
 	readonly maxMessageLength: number | undefined = undefined;
 
 	/**
+	 * How long a message from another bot must go without an edit before the
+	 * agent answers it, for platforms where bots stream by post-and-edit and the
+	 * first post holds only the first chunk. `undefined` (default) answers at once.
+	 */
+	readonly botMessageSettleMs: number | undefined = undefined;
+
+	/**
 	 * True when this integration is an internal channel (e.g. the in-app n8n
 	 * chat) that must not appear in the public integrations catalog or the
 	 * add-trigger UI.
@@ -438,6 +472,12 @@ export abstract class AgentChatIntegration {
 	 * inbound webhooks carry nothing that tells two connections apart.
 	 */
 	readonly singleConnectionPerAgent: boolean = false;
+
+	/**
+	 * True when the platform sends its events to this instance's webhook URL,
+	 * so the channel gets no messages unless that URL is public HTTPS.
+	 */
+	readonly needsPublicWebhookUrl: boolean = false;
 
 	/**
 	 * True when this integration needs a platform Chat SDK instance (adapter +
@@ -490,6 +530,15 @@ export abstract class AgentChatIntegration {
 		input: OriginInput,
 		origin: AgentMessageIntegrationOrigin,
 	): Promise<OriginNames | undefined>;
+
+	/**
+	 * Looks up the bot name and workspaces of a credential for display labels.
+	 * The caller caches the result and treats a rejection as "unknown".
+	 * Channels without a mention model leave this undefined.
+	 */
+	describeAccount?(
+		credential: Record<string, unknown>,
+	): Promise<AgentIntegrationAccountResponse | undefined>;
 
 	/**
 	 * Decides who owns the episodic memories of an incoming chat turn. Every
@@ -603,6 +652,17 @@ export abstract class AgentChatIntegration {
 	}
 
 	/**
+	 * Refuses a send to a recipient that the run may not message. Return the
+	 * reason in words the agent can act on, or undefined to allow the send.
+	 */
+	checkActionRecipient?(params: {
+		action: IntegrationAction;
+		input: Record<string, unknown>;
+		resourceId?: string;
+		currentMessageContext?: IntegrationMessageContext;
+	}): string | undefined;
+
+	/**
 	 * Explains a failed send in words the agent can act on, for errors where the
 	 * platform message alone gives the model nothing to do next. Return
 	 * undefined to keep the default error.
@@ -688,6 +748,7 @@ export abstract class AgentChatIntegration {
 		author: Author,
 		settings: AgentIntegrationConfig | undefined,
 		sender?: VerifiedSender,
+		conversation?: ChatAccessConversation,
 	): boolean;
 
 	/**
@@ -696,6 +757,14 @@ export abstract class AgentChatIntegration {
 	 * individual user as its sender.
 	 */
 	verifiedSender?(raw: unknown): VerifiedSender | undefined;
+
+	/** Controls how the bridge reads and enforces the channel's chat access settings. */
+	chatAccess?: {
+		refreshSettings?: boolean;
+		notifyOnDenial?: boolean;
+		/** True only if the source thread is a one-to-one conversation with the sender. */
+		isOneToOneThread?: (threadId: string) => boolean;
+	};
 
 	/**
 	 * Optional platform context needed by the bridge before execution. Slack uses
@@ -714,6 +783,12 @@ export abstract class AgentChatIntegration {
 		thread: Thread<unknown, unknown>;
 		message: Message<unknown>;
 	}): Promise<Attachment[]>;
+
+	/**
+	 * Puts a user ID given to `send_dm` into the form the platform uses for
+	 * inbound messages, so one person always maps to one thread and session.
+	 */
+	normalizeUserId?(userId: string): string;
 
 	/**
 	 * Optional per-message reply policy (see `ReplyExpectation`).
@@ -759,6 +834,7 @@ export abstract class AgentChatIntegration {
 	shouldSubscribeToNewMention?(params: {
 		thread: Thread<unknown, unknown>;
 		message: Message<unknown>;
+		integration?: AgentIntegrationConfig;
 	}): boolean;
 
 	/**

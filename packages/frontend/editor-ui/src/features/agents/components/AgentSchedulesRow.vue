@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import type { AgentConfigValidationIssue, AgentJsonTaskConfig, AgentTaskDto } from '@n8n/api-types';
+import type { AgentConfigValidationIssue, AgentJsonTaskConfig } from '@n8n/api-types';
 import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useToast } from '@n8n/composables/useToast';
-import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
-import { useUIStore } from '@/app/stores/ui.store';
-import { deleteAgentTask, getAgentTasks } from '../composables/useAgentApi';
-import { AGENT_TASK_MODAL_KEY } from '../constants';
+import { computed } from 'vue';
+import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 import { describeSchedule, getNextScheduleOccurrence } from '../utils/scheduleBuilder';
-import { resolveAgentValidationIssueMessageKey } from '../utils/agentValidationIssueMessages';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 
@@ -27,8 +24,11 @@ const props = withDefaults(
 		ensureAgentPersisted?: () => Promise<void>;
 		validationIssues?: AgentConfigValidationIssue[];
 		previewDisabledReason?: string;
+		/** Hides the add buttons, for when the parent supplies its own. */
+		hideAdd?: boolean;
 	}>(),
 	{
+		hideAdd: false,
 		taskRefs: () => [],
 		disabled: false,
 		isRunnable: false,
@@ -39,136 +39,46 @@ const props = withDefaults(
 const emit = defineEmits<{
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 }>();
 
 const i18n = useI18n();
 const rootStore = useRootStore();
-const uiStore = useUIStore();
-const toast = useToast();
 
-const taskBodies = ref<AgentTaskDto[]>([]);
-const taskErrorMessage = ref('');
-const removingTaskId = ref<string | null>(null);
-let active = true;
-
-onBeforeUnmount(() => {
-	active = false;
-});
-
-function isCurrentAgent(projectId: string, agentId: string) {
-	return active && props.projectId === projectId && props.agentId === agentId;
-}
-
-type TaskRow = AgentTaskDto & {
-	enabled: boolean;
-	invalid: boolean;
-	invalidReasons: string[];
-};
-
-const taskIssueMessages = computed(() => {
-	const messages = new Map<string, string[]>();
-	for (const issue of props.validationIssues) {
-		if (issue.capability.kind !== 'task' || !issue.capability.id) continue;
-		const message = i18n.baseText(resolveAgentValidationIssueMessageKey(issue), {
-			interpolate: { id: issue.capability.id },
-		});
-		messages.set(issue.capability.id, [
-			...new Set([...(messages.get(issue.capability.id) ?? []), message]),
-		]);
-	}
-	return messages;
-});
-
-const taskRows = computed<TaskRow[]>(() => {
-	const refsById = new Map(props.taskRefs.map((taskRef) => [taskRef.id, taskRef]));
-	return taskBodies.value.map((body) => {
-		const taskRef = refsById.get(body.id);
-		const invalidReasons = taskIssueMessages.value.get(body.id) ?? [];
-		return {
-			...body,
-			enabled: taskRef?.enabled ?? true,
-			invalid: invalidReasons.length > 0,
-			invalidReasons,
-		};
+const { taskRows, taskErrorMessage, removingTaskId, toggleTask, removeTask, openTaskModal } =
+	useAgentTasks({
+		projectId: () => props.projectId,
+		agentId: () => props.agentId,
+		taskRefs: () => props.taskRefs,
+		validationIssues: () => props.validationIssues,
+		disabled: () => props.disabled,
+		isPublished: () => props.isPublished,
+		isRunnable: () => props.isRunnable,
+		reloadKey: () => props.reloadKey,
+		agentUnsaved: () => props.agentUnsaved,
+		previewDisabledReason: () => props.previewDisabledReason,
+		getEnsureAgentPersisted: () => props.ensureAgentPersisted,
+		onToggle: (payload) => emit('toggle-task', payload),
+		onChanged: () => emit('tasks-changed'),
+		onPreview: (request) => emit('preview-task', request),
+		onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 	});
-});
 
-async function reloadTasks() {
-	const { projectId, agentId } = props;
-	taskErrorMessage.value = '';
-	if (props.agentUnsaved) {
-		taskBodies.value = [];
-		return;
-	}
+// Same readiness rules as the Test button beside the agent title.
+const testDisabled = computed(() => !props.isRunnable || Boolean(props.previewDisabledReason));
+const testTooltip = computed(() =>
+	testDisabled.value
+		? (props.previewDisabledReason ?? i18n.baseText('agents.builder.preview.disabledTooltip'))
+		: i18n.baseText('agents.builder.tasks.test.tooltip'),
+);
 
-	try {
-		const tasks = await getAgentTasks(rootStore.restApiContext, projectId, agentId);
-		if (isCurrentAgent(projectId, agentId)) taskBodies.value = tasks;
-	} catch (error) {
-		if (!isCurrentAgent(projectId, agentId)) return;
-		taskErrorMessage.value =
-			error instanceof Error && error.message
-				? error.message
-				: i18n.baseText('agents.builder.tasks.loadError');
-	}
+function testTask(task: AgentTaskRow) {
+	if (props.disabled || testDisabled.value || removingTaskId.value !== null) return;
+	emit('preview-task', { objective: task.objective, taskId: task.id, source: 'schedule' });
 }
 
-function onTasksChanged() {
-	void reloadTasks();
-	emit('tasks-changed');
-}
-
-function toggleTask(task: TaskRow, enabled: boolean) {
-	if (props.disabled || removingTaskId.value) return;
-	emit('toggle-task', { id: task.id, enabled });
-}
-
-async function removeTask(task: TaskRow) {
-	if (props.disabled || removingTaskId.value) return;
-	const { projectId, agentId } = props;
-	removingTaskId.value = task.id;
-	try {
-		await deleteAgentTask(rootStore.restApiContext, projectId, agentId, task.id);
-		if (!isCurrentAgent(projectId, agentId)) return;
-		taskBodies.value = taskBodies.value.filter(({ id }) => id !== task.id);
-		onTasksChanged();
-	} catch (error) {
-		if (isCurrentAgent(projectId, agentId)) {
-			toast.showError(error, i18n.baseText('agents.builder.tasks.removeError'));
-		}
-	} finally {
-		removingTaskId.value = null;
-	}
-}
-
-function openTaskModal(task: TaskRow | null) {
-	const { projectId, agentId } = props;
-	uiStore.openModalWithData({
-		name: AGENT_TASK_MODAL_KEY,
-		data: {
-			projectId: props.projectId,
-			agentId: props.agentId,
-			ensureAgentPersisted: props.ensureAgentPersisted,
-			task,
-			isPublished: props.isPublished,
-			isRunnable: props.isRunnable,
-			validationIssues: props.validationIssues,
-			getPreviewDisabledReason: () => props.previewDisabledReason,
-			taskState: task
-				? {
-						enabled: task.enabled,
-					}
-				: undefined,
-			onPreview: (instructions: string) => emit('preview-task', instructions),
-			onSaved: () => {
-				if (isCurrentAgent(projectId, agentId)) onTasksChanged();
-			},
-		},
-	});
-}
-
-function taskScheduleTooltip(task: TaskRow): string {
+function taskScheduleTooltip(task: AgentTaskRow): string {
 	const timezone = task.timezone ?? rootStore.timezone;
 	const description = getNextScheduleOccurrence(task.cronExpression, timezone)
 		? describeSchedule(task.cronExpression)
@@ -181,21 +91,16 @@ function taskScheduleTooltip(task: TaskRow): string {
 	return description;
 }
 
-onMounted(reloadTasks);
+/** Opens the modal to create a new schedule. */
+function openAddSchedule() {
+	openTaskModal(null);
+}
 
-watch(
-	[
-		toRef(props, 'reloadKey'),
-		toRef(props, 'projectId'),
-		toRef(props, 'agentId'),
-		toRef(props, 'agentUnsaved'),
-	],
-	reloadTasks,
-);
+defineExpose({ openAddSchedule });
 </script>
 
 <template>
-	<div :class="$style.scheduleRow" :inert="props.disabled || undefined">
+	<div v-if="!props.hideAdd || taskRows.length > 0 || taskErrorMessage" :class="$style.scheduleRow">
 		<N8nText v-if="taskRows.length > 0" bold :class="$style.rowLabel">
 			{{ i18n.baseText('agents.builder.tasks.title') }}
 		</N8nText>
@@ -205,8 +110,14 @@ watch(
 				<AgentItemContextMenu
 					:disabled="props.disabled || removingTaskId !== null"
 					:enabled="task.enabled"
+					:testable="!testDisabled"
+					:test-disabled-reason="testDisabled ? testTooltip : undefined"
+					:test-disabled-issues="
+						testDisabled && !props.previewDisabledReason ? props.validationIssues : []
+					"
 					@update:enabled="toggleTask(task, $event)"
 					@remove="removeTask(task)"
+					@test="testTask(task)"
 				>
 					<N8nTooltip :content="taskScheduleTooltip(task)" placement="top" as-child>
 						<AgentChipButton
@@ -225,7 +136,8 @@ watch(
 				</AgentItemContextMenu>
 
 				<N8nTooltip
-					v-if="taskIndex === taskRows.length - 1"
+					v-if="!props.hideAdd && taskIndex === taskRows.length - 1"
+					as-child
 					:content="i18n.baseText('agents.builder.tasks.add')"
 					placement="top"
 				>
@@ -234,6 +146,8 @@ watch(
 						size="medium"
 						icon-only
 						:disabled="props.disabled"
+						focusable-when-disabled
+						:aria-label="i18n.baseText('agents.builder.tasks.add')"
 						data-testid="agent-capabilities-add-task"
 						@click="openTaskModal(null)"
 					>
@@ -245,7 +159,7 @@ watch(
 			</div>
 
 			<N8nButton
-				v-if="taskRows.length === 0"
+				v-if="!props.hideAdd && taskRows.length === 0"
 				:class="$style.addButtonEmpty"
 				variant="ghost"
 				size="medium"
@@ -321,6 +235,18 @@ watch(
 }
 
 @media (max-width: 768px) {
+	.scheduleRow {
+		flex-direction: column;
+		gap: var(--spacing--xs);
+	}
+
+	.rowLabel {
+		flex-basis: auto;
+		line-height: var(--line-height--sm);
+	}
+}
+
+@container agent-editor (max-width: 25rem) {
 	.scheduleRow {
 		flex-direction: column;
 		gap: var(--spacing--xs);

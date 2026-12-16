@@ -1,8 +1,11 @@
 import {
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	isSafeObjectKey,
 	setupItemsPayloadSchema,
 	tasksUpdatePayloadSchema,
+	unwrapToolCatalogCall,
 	workflowsArchivedPayloadSchema,
+	type InstanceAiSetupItem,
 	type TaskList,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
@@ -39,10 +42,15 @@ function toolCallError(toolCall: DeepReadonly<ToolCall>): string | undefined {
 
 export function toArtifactToolCall(toolCall: DeepReadonly<ToolCall>): ArtifactToolCall {
 	const error = toolCallError(toolCall);
+	// The readers match tool names, so read a tool catalog `call_tool` call as the tool it runs.
+	const { toolName, args } = unwrapToolCatalogCall(
+		toolCall.tool,
+		isRecord(toolCall.input) ? toolCall.input : {},
+	);
 	return {
 		toolCallId: toolCall.toolCallId,
-		toolName: toolCall.tool,
-		args: isRecord(toolCall.input) ? toolCall.input : {},
+		toolName,
+		args,
 		// A failed call has no result. The readers check `result.success` and would
 		// read an error payload as a result.
 		...(error === undefined ? { result: toolCall.output } : { error }),
@@ -66,10 +74,12 @@ function appendToolCalls(turnCalls: ArtifactToolCall[], next: ArtifactToolCall[]
 			continue;
 		}
 		const previous = turnCalls[index];
-		turnCalls[index] = {
-			...toolCall,
-			args: Object.keys(toolCall.args).length > 0 ? toolCall.args : previous.args,
-		};
+		// A copy without input cannot name the tool that a `call_tool` call runs,
+		// so keep the earlier name together with the earlier arguments.
+		turnCalls[index] =
+			Object.keys(toolCall.args).length > 0
+				? toolCall
+				: { ...toolCall, toolName: previous.toolName, args: previous.args };
 	}
 }
 
@@ -100,6 +110,26 @@ export function findArchivedAssistantWorkflowIds(messages: ReadonlyChatMessages)
 		}
 	}
 	return workflowIds;
+}
+
+/** The latest setup checklist of each workflow, from the `setup-items` host events. */
+export function findLatestAssistantSetupItems(
+	messages: ReadonlyChatMessages,
+): Record<string, InstanceAiSetupItem[]> {
+	const result: Record<string, InstanceAiSetupItem[]> = {};
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const events = messages[i].hostEvents ?? [];
+		for (let j = events.length - 1; j >= 0; j--) {
+			if (events[j].name !== 'setup-items') continue;
+			const parsed = setupItemsPayloadSchema.safeParse(events[j].payload);
+			if (!parsed.success) continue;
+			const { workflowId, items } = parsed.data;
+			if (isSafeObjectKey(workflowId) && !Object.hasOwn(result, workflowId)) {
+				result[workflowId] = items;
+			}
+		}
+	}
+	return result;
 }
 
 /** The latest workflow of the turn's `setup-items` host events. */

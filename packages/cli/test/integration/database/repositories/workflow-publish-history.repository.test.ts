@@ -96,6 +96,25 @@ describe('WorkflowPublishHistoryRepository', () => {
 
 			expect(createQueryBuilder).not.toHaveBeenCalled();
 		});
+
+		it('should return the version-scoped settings of each version', async () => {
+			const repository = Container.get(WorkflowPublishHistoryRepository);
+			const workflow = await createWorkflowWithHistory({});
+			await Container.get(WorkflowHistoryRepository).update(
+				{ versionId: workflow.versionId },
+				{ settings: { engineType: 'v2' } },
+			);
+			await repository.addRecord({
+				workflowId: workflow.id,
+				versionId: workflow.versionId,
+				event: 'activated',
+				userId: null,
+			});
+
+			const [event] = await repository.findTimelinePage(workflow.id, { offset: 0, limit: 10 });
+
+			expect(event.workflowHistory?.settings).toEqual({ engineType: 'v2' });
+		});
 	});
 
 	describe('addRecord', () => {
@@ -403,6 +422,40 @@ describe('WorkflowPublishHistoryRepository', () => {
 			const result = await repository.findPublisherUserId(workflow.id, workflow.versionId);
 
 			expect(result).toBeUndefined();
+		});
+	});
+
+	describe('findLatestEvent', () => {
+		it('returns the newest event of the version', async () => {
+			const repository = Container.get(WorkflowPublishHistoryRepository);
+			const first = await createUser();
+			const second = await createUser();
+			const workflow = await createWorkflowWithHistory();
+			const version = { workflowId: workflow.id, versionId: workflow.versionId };
+
+			await createWorkflowPublishHistoryItem(version, { userId: first.id });
+			const newest = await createWorkflowPublishHistoryItem(version, { userId: second.id });
+
+			await expect(
+				repository.findLatestEvent(workflow.id, workflow.versionId, 'activated'),
+			).resolves.toEqual({ id: newest.id, userId: second.id });
+		});
+
+		it('keeps a row without a user apart from no row', async () => {
+			const repository = Container.get(WorkflowPublishHistoryRepository);
+			const workflow = await createWorkflowWithHistory();
+			const version = { workflowId: workflow.id, versionId: workflow.versionId };
+			const systemPublish = await createWorkflowPublishHistoryItem(version, { userId: null });
+
+			await expect(
+				repository.findLatestEvent(workflow.id, workflow.versionId, 'activated'),
+			).resolves.toEqual({ id: systemPublish.id, userId: null });
+			await expect(
+				repository.findLatestEvent(workflow.id, workflow.versionId, 'deactivated'),
+			).resolves.toBeNull();
+			await expect(
+				repository.findLatestEvent(workflow.id, uuid(), 'activated'),
+			).resolves.toBeNull();
 		});
 	});
 

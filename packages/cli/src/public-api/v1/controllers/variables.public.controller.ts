@@ -93,16 +93,20 @@ export class VariablesPublicController {
 	): Promise<void> {
 		const { key, value, projectId } = payload;
 
-		await this.variablesService.create(req.user, {
-			key,
-			value,
-			// The public spec marks `type` read-only, so the caller never sends it.
-			type: VARIABLE_TYPE_DEFAULT,
-			projectId,
-		});
+		await this.variablesService.create(
+			req.user,
+			{
+				key,
+				value,
+				// The public spec marks `type` read-only, so the caller never sends it.
+				type: VARIABLE_TYPE_DEFAULT,
+				projectId,
+			},
+			req.ctx,
+		);
 	}
 
-	@Put('/:id')
+	@Put('/:variableId')
 	@Licensed(LICENSE_FEATURES.VARIABLES)
 	@ApiKeyScope('variable:update')
 	@ApiSummary('Update a variable')
@@ -113,19 +117,24 @@ export class VariablesPublicController {
 	async updateVariable(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Param('id', variableIdParamSchema) id: string,
+		@Param('variableId', variableIdParamSchema) variableId: string,
 		@Body payload: UpdateVariablePublicDto,
 	): Promise<void> {
 		const { key, value, projectId } = payload;
 
-		await this.variablesService.update(req.user, id, {
-			key,
-			value,
-			projectId,
-		});
+		await this.variablesService.update(
+			req.user,
+			variableId,
+			{
+				key,
+				value,
+				projectId,
+			},
+			req.ctx,
+		);
 	}
 
-	@Delete('/:id')
+	@Delete('/:variableId')
 	@Licensed(LICENSE_FEATURES.VARIABLES)
 	@ApiKeyScope('variable:delete')
 	@ApiSummary('Delete a variable')
@@ -136,8 +145,8 @@ export class VariablesPublicController {
 	async deleteVariable(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Param('id', variableIdParamSchema) id: string,
+		@Param('variableId', variableIdParamSchema) variableId: string,
 	): Promise<void> {
-		await this.variablesService.deleteForUser(req.user, id);
+		await this.variablesService.deleteForUser(req.user, variableId, req.ctx);
 	}
 }

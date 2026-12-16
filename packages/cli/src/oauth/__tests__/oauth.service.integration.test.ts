@@ -11,7 +11,6 @@ import type { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import type { GlobalConfig, SsrfProtectionConfig } from '@n8n/config';
 import type { CredentialsRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
-import type { Cipher } from 'n8n-core';
 import type { IncomingHttpHeaders } from 'node:http';
 
 import type { AuthService } from '@/auth/auth.service';
@@ -52,7 +51,6 @@ function buildService() {
 		mock<UrlService>(),
 		mock<GlobalConfig>(),
 		mock<ExternalHooks>(),
-		mock<Cipher>(),
 		mock<DynamicCredentialsProxy>(),
 		mock<AuthService>(),
 		mock<OAuthJweServiceProxy>(),

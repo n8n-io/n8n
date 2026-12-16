@@ -5,11 +5,12 @@ import {
 	mintResumeToken,
 	mintStepBoundResumeToken,
 } from '../../auth/resume-token';
-import type { StepMessage, WorkQueue } from '../../queue';
+import type { StepMessage } from '../../queue';
 import { ExecutionNotFoundError, type ExecutionStore } from '../execution-store';
 import type { ExecutionStatus } from '../execution.types';
 import { ResumeRequestService, type ResumeHold } from '../resume-request.service';
 import { StepNotFoundError, type StepRecord, type StepStore } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const secret = 'a'.repeat(32);
 const executionId = '0199a1b2-0000-7000-8000-000000000001';
@@ -22,10 +23,13 @@ const accepting = (id: string): StepRecord => ({
 	executionId,
 	nodeId: `node-${id}`,
 	iteration: 0,
+	kind: 'graph',
 	status: 'waiting',
 	outputs: null,
+	outputSources: null,
 	waitDeclaration: { resumeBinding: 'execution' },
 	resumeCause: null,
+	attempt: 1,
 });
 
 const stepId = '0199a1b2-0000-7000-8000-0000000000aa';
@@ -36,11 +40,12 @@ const stepTokens = [
 	['an approval callback', mintApprovalCallback(secret, stepId, 'a')],
 ] as const;
 
-const stepBound = (overrides: Partial<StepRecord> = {}): StepRecord => ({
-	...accepting(stepId),
-	waitDeclaration: { resumeBinding: 'step' },
-	...overrides,
-});
+const stepBound = (overrides: Partial<StepRecord> = {}): StepRecord =>
+	({
+		...accepting(stepId),
+		waitDeclaration: { resumeBinding: 'step' },
+		...overrides,
+	}) as StepRecord;
 
 const deadlineOnly: StepRecord = {
 	...accepting('deadline'),
@@ -79,7 +84,7 @@ function setup({
 			return { status };
 		}),
 	} as unknown as ExecutionStore;
-	const stepQueue = { publish: vi.fn() } as unknown as WorkQueue<StepMessage>;
+	const stepQueue = fakeWorkQueuePublisher<StepMessage>();
 
 	const service = new ResumeRequestService(
 		executionStore,

@@ -1,11 +1,14 @@
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
+import { useInstanceAiSettingsStore } from '../../instanceAiSettings.store';
 import { resolveAuthorship, USER_TYPED_MESSAGE } from '../../prefills';
+import { useAssistantAgentThreadsStore } from '../assistantAgentThreads.store';
 import { useAssistantAgentMessageTelemetry } from '../useAssistantAgentMessageTelemetry';
 
 const { telemetryTrack } = vi.hoisted(() => ({ telemetryTrack: vi.fn() }));
@@ -32,7 +35,13 @@ function sending(text: string, extra: { isFirstMessage?: boolean; files?: File[]
 
 describe('useAssistantAgentMessageTelemetry', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia({ stubActions: false }));
+		// With loaded preferences, a send reports its telemetry at once.
+		setActivePinia(
+			createTestingPinia({
+				stubActions: false,
+				initialState: { instanceAiSettings: { preferencesLoaded: true } },
+			}),
+		);
 		useRootStore().setInstanceId('instance-1');
 		telemetryTrack.mockReset();
 	});
@@ -52,12 +61,75 @@ describe('useAssistantAgentMessageTelemetry', () => {
 			prefill_type: null,
 			prefill_id: null,
 			prompt_modified: null,
+			approval_mode: 'manual',
 			mention_counts: EMPTY_ASSISTANT_MENTION_COUNTS,
 			attachment_count: 3,
 			selected_element_count: 1,
 			runtime: 'agents',
 		});
 	});
+
+	test.each([
+		{ attachesAgent: false, metadata: undefined, expected: 'auto' },
+		{ attachesAgent: true, metadata: undefined, expected: 'auto' },
+		{
+			attachesAgent: false,
+			metadata: { instanceAiAgentBuilderTarget: { agentId: 'agent-1', projectId: 'p1' } },
+			expected: 'auto',
+		},
+	])(
+		'reports the approval mode $expected (agent attached: $attachesAgent)',
+		({ attachesAgent, metadata, expected }) => {
+			const settingsStore = useInstanceAiSettingsStore();
+			settingsStore.approvalMode = 'auto';
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: null,
+					updatedAt: '2026-11-16T10:00:00.000Z',
+					projectId: 'p1',
+					metadata,
+				},
+			];
+			const telemetry = useAssistantAgentMessageTelemetry('thread-1');
+
+			telemetry.trackSend({
+				text: 'Add a Slack tool',
+				files: [],
+				clientContext: {
+					attachments: attachesAgent ? [{ type: 'agent', id: 'agent-1', projectId: 'p1' }] : [],
+				},
+				isFirstMessage: false,
+			});
+
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				EVENT,
+				expect.objectContaining({ approval_mode: expected }),
+			);
+		},
+	);
+
+	test.each([
+		{ loads: true, expected: 'auto' },
+		{ loads: false, expected: undefined },
+	])(
+		'waits for the preferences of a message sent before they load (loads: $loads)',
+		async ({ loads, expected }) => {
+			const settingsStore = useInstanceAiSettingsStore();
+			settingsStore.preferencesLoaded = false;
+			vi.mocked(settingsStore.ensurePreferences).mockImplementation(async () => {
+				settingsStore.approvalMode = 'auto';
+				settingsStore.preferencesLoaded = loads;
+			});
+			const telemetry = useAssistantAgentMessageTelemetry('thread-1');
+
+			telemetry.trackSend(sending('Add a Slack tool'));
+			expect(telemetryTrack).not.toHaveBeenCalled();
+			await flushPromises();
+
+			expect(telemetryTrack.mock.calls[0][1].approval_mode).toBe(expected);
+		},
+	);
 
 	it('reports a pre-fill, and whether the user edited it, until the composer text is cleared', () => {
 		const telemetry = useAssistantAgentMessageTelemetry('thread-1');
@@ -76,6 +148,26 @@ describe('useAssistantAgentMessageTelemetry', () => {
 			{ prefill_type: 'handoff_agent_change_request', prompt_modified: true },
 			{ prefill_type: null, prompt_modified: null },
 		]);
+	});
+
+	it('reports the setup panel state, except on the message that reports a panel run', () => {
+		const setupContext = {
+			workflow_id: 'wf-1',
+			pending_credential_count: 1,
+			pending_parameter_count: 2,
+		};
+		const telemetry = useAssistantAgentMessageTelemetry('thread-1', () => setupContext);
+		telemetry.expectHostSend({
+			text: 'I ran the workflow',
+			authorship: { kind: 'prefill', prefillType: 'handoff_setup_panel_execute' },
+		});
+
+		telemetry.trackSend(sending('I ran the workflow'));
+		telemetry.trackSend(sending('Connect Slack'));
+
+		const [panelRun, typed] = telemetryTrack.mock.calls.map(([, props]) => props);
+		expect(panelRun).not.toHaveProperty('workflow_id');
+		expect(typed).toMatchObject({ ...setupContext, thread_id: 'thread-1' });
 	});
 
 	it('reports the authorship and mentions of a host send once', () => {

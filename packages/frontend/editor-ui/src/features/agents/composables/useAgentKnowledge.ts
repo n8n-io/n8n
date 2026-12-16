@@ -1,25 +1,22 @@
 import { ref, type ComputedRef, type Ref } from 'vue';
-import {
-	MAX_AGENT_FILE_SIZE_BYTES,
-	MAX_AGENT_FILE_SIZE_MB,
-	MAX_AGENT_FILES_PER_UPLOAD,
-	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
-	MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB,
-	type AgentFileDto,
-} from '@n8n/api-types';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
+import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
+import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
 import {
 	deleteAgentFile,
+	getAgentFileContent,
 	listAgentFiles,
 	uploadAgentFiles,
 	warmAgentKnowledgeSandbox,
 } from './useKnowledgeApi';
 import type { AgentResource } from '../types';
+import type { KnowledgeFileSummary } from '../utils/knowledgeFile';
 
 /**
  * Telemetry seam for the knowledge file actions.
@@ -61,6 +58,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const rootStore = useRootStore();
 	const { showError, showMessage } = useToast();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
+	const { checkUpload } = useKnowledgeUploadChecks();
 
 	const agentFiles = ref<AgentFileDto[]>([]);
 	const agentFilesLoading = ref(false);
@@ -91,58 +89,23 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		if (files.length === 0) return;
 		deps.telemetry.trackStartedFileUpload(files.length);
 
-		const oversizedFiles = files.filter((file) => file.size > MAX_AGENT_FILE_SIZE_BYTES);
-		if (oversizedFiles.length > 0) {
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadFileTooLarge.message', {
-						interpolate: { name: oversizedFiles[0].name, size: String(MAX_AGENT_FILE_SIZE_MB) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadFileTooLarge.title'),
-			);
-		}
-		// Make sure each upload reports one client rejection at most: report the oversized files
-		// only when no later check rejects the upload.
-		const filesWithinLimit = files.filter((file) => file.size <= MAX_AGENT_FILE_SIZE_BYTES);
-		if (filesWithinLimit.length === 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', oversizedFiles.length);
-			return;
-		}
-
-		if (filesWithinLimit.length > MAX_AGENT_FILES_PER_UPLOAD) {
-			deps.telemetry.trackRejectedFileUpload('too_many_files', filesWithinLimit.length);
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadTooManyFiles.message' as BaseTextKey, {
-						interpolate: { max: String(MAX_AGENT_FILES_PER_UPLOAD) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadTooManyFiles.title' as BaseTextKey),
-			);
-			return;
-		}
-
-		const existingTotalSizeBytes = agentFiles.value.reduce(
+		const existingSizeBytes = agentFiles.value.reduce(
 			(total, file) => total + file.fileSizeBytes,
 			0,
 		);
-		const uploadTotalSizeBytes = filesWithinLimit.reduce((total, file) => total + file.size, 0);
-		if (existingTotalSizeBytes + uploadTotalSizeBytes > MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES) {
-			deps.telemetry.trackRejectedFileUpload('total_limit', filesWithinLimit.length);
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadTotalTooLarge.message' as BaseTextKey, {
-						interpolate: { size: String(MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadTotalTooLarge.title' as BaseTextKey),
-			);
+		const check = checkUpload(files, existingSizeBytes, {
+			title: 'agents.builder.files.uploadTotalTooLarge.title',
+			message: 'agents.builder.files.uploadTotalTooLarge.message',
+		});
+		const { accepted, rejection } = check;
+		for (const { reason, fileCount } of uploadRejectionReports(check)) {
+			deps.telemetry.trackRejectedFileUpload(reason, fileCount);
+		}
+		if (rejection) {
 			return;
 		}
-
-		if (oversizedFiles.length > 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', oversizedFiles.length);
+		if (accepted.length === 0) {
+			return;
 		}
 
 		const targetProjectId = deps.projectId.value;
@@ -154,7 +117,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				rootStore.restApiContext,
 				targetProjectId,
 				targetAgentId,
-				filesWithinLimit,
+				accepted,
 			);
 			if (deps.isStaleAgentTarget(targetProjectId, targetAgentId)) return;
 			const existingById = new Map(agentFiles.value.map((file) => [file.id, file]));
@@ -180,7 +143,10 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	async function deleteFile(file: AgentFileDto) {
 		if (deletingAgentFileId.value !== null) return;
 
-		const confirmed = await openAgentConfirmationModal({
+		// The confirmation stays open when the route changes, so delete from the agent that the user saw.
+		const targetProjectId = deps.projectId.value;
+		const targetAgentId = deps.agentId.value;
+		const confirmation = await openAgentConfirmationModal({
 			title: locale.baseText('agents.builder.files.deleteModal.title', {
 				interpolate: { name: file.fileName },
 			}),
@@ -190,10 +156,8 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 			confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
 			cancelButtonText: locale.baseText('generic.cancel'),
 		});
-		if (confirmed !== MODAL_CONFIRM) return;
+		if (confirmation !== MODAL_CONFIRM) return;
 
-		const targetProjectId = deps.projectId.value;
-		const targetAgentId = deps.agentId.value;
 		deletingAgentFileId.value = file.id;
 		try {
 			await deleteAgentFile(rootStore.restApiContext, targetProjectId, targetAgentId, file.id);
@@ -232,6 +196,15 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		);
 	}
 
+	async function loadFileContent(file: KnowledgeFileSummary): Promise<KnowledgeFileContentDto> {
+		return await getAgentFileContent(
+			rootStore.restApiContext,
+			deps.projectId.value,
+			deps.agentId.value,
+			file.id,
+		);
+	}
+
 	/** Clears the files state when the host switches to another agent. */
 	function reset() {
 		agentFiles.value = [];
@@ -248,6 +221,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		fetchAgentFiles,
 		uploadFiles,
 		deleteFile,
+		loadFileContent,
 		warmKnowledgeSandbox,
 		reset,
 	};

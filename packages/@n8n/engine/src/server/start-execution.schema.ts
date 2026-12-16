@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { jsonValueSchema } from '../common';
 import { MAX_SLOT_INDEX } from '../graph';
@@ -13,6 +13,7 @@ const graphNodeSchema = z.object({
 	name: z.string().min(1),
 	type: stepTypeSchema,
 	config: z.unknown().optional(),
+	idempotent: z.boolean().optional(),
 });
 
 const graphEdgeSchema = z.object({

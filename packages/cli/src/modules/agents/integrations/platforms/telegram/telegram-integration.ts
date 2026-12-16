@@ -1,3 +1,4 @@
+import { telegramHitl } from './telegram-hitl';
 import { AgentIntegrationConfig } from '@n8n/api-types';
 import type { RichCardComponentType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -12,6 +13,7 @@ import { BadRequestError, UnexpectedError } from '@n8n/errors';
 import { UrlService } from '@n8n/backend-services';
 
 import { AgentRepository } from '../../../repositories/agent.repository';
+import { isIntegrationOfType } from '../../../utils/agent-channel';
 import {
 	AgentChatIntegration,
 	type AgentChannelPreconditionContext,
@@ -62,6 +64,7 @@ const ALLOWED_UPDATES = [
  */
 @Service()
 export class TelegramIntegration extends AgentChatIntegration {
+	readonly hitl = telegramHitl;
 	readonly type = 'telegram';
 
 	readonly credentialTypes = ['telegramApi'];
@@ -88,6 +91,12 @@ export class TelegramIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Telegram is only a backend API step and the agent does not need to be connected as a Telegram chat surface.',
 			'The Telegram operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Telegram bot, so setup always creates a new credential. Telegram sends a bot’s incoming messages to one receiver only: connecting a bot that a workflow or another Agent uses moves its incoming messages to this Agent.',
+			'In Telegram, open a chat with @BotFather and send /newbot. Enter a display name, then a username that ends in "bot". BotFather replies with the bot token.',
+			'In the card, click New credential, paste the bot token as the Access Token and save.',
+			'Choose the access mode. Private lets only the listed Telegram users or usernames chat with the Agent. Public lets anyone who finds the bot chat with it. Then click Connect.',
 		],
 	};
 
@@ -308,9 +317,9 @@ export class TelegramIntegration extends AgentChatIntegration {
 		sender?: VerifiedSender,
 	): boolean {
 		if (!integration) return true;
-		if (integration?.type !== 'telegram') {
+		if (!isIntegrationOfType(integration, this.type)) {
 			throw new UnexpectedError(
-				`TelegramIntegration received settings with type "${integration?.type}"`,
+				`TelegramIntegration received settings with type "${integration.type}"`,
 			);
 		}
 		if (!integration.settings) return true;

@@ -1,11 +1,13 @@
 import type { EnvironmentsVersion } from '@n8n/api-types';
-import { N8nExternalLink, useMessage } from '@n8n/design-system';
+import { N8nExternalLink } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { computed, h, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import {
 	ENVIRONMENTS_UPGRADE_DOCS_URL,

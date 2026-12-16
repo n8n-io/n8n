@@ -1,7 +1,11 @@
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
+	AgentExecutionLiveness,
+} from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentInterruptedExecutionSweeper } from '../agent-interrupted-execution-sweeper';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
@@ -10,23 +14,35 @@ import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import { testCluster, type TestClusterOptions } from './test-utils/cluster';
 
-function setup(options: { backgroundTasksEnabled?: boolean; cluster?: TestClusterOptions } = {}) {
+/**
+ * Without `cluster`, a mocked liveness returns one fixed cutoff. With
+ * `cluster`, the real liveness rules of that topology apply.
+ */
+function setup(options: { cluster?: TestClusterOptions } = {}) {
 	const repository = mock<AgentExecutionRepository>();
 	const executionService = mock<AgentExecutionService>();
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const agentWakeService = mock<AgentWakeService>();
-	const agentsConfig = mock<AgentsConfig>({
-		backgroundTasksEnabled: options.backgroundTasksEnabled ?? false,
-	});
 	const logger = mockLogger();
+	const cluster = testCluster(options.cluster);
+	let liveness: AgentExecutionLiveness;
+	if (options.cluster) {
+		liveness = new AgentExecutionLiveness(cluster);
+	} else {
+		const cutoff = new Date('2026-01-01T00:00:00.000Z');
+		const fixed = mock<AgentExecutionLiveness>();
+		fixed.abandonedBefore.mockReturnValue(cutoff);
+		fixed.ownerGoneAbandonedBefore.mockReturnValue(cutoff);
+		liveness = fixed;
+	}
 	const sweeper = new AgentInterruptedExecutionSweeper(
 		logger,
 		repository,
 		executionService,
 		backgroundJobService,
 		agentWakeService,
-		agentsConfig,
-		testCluster(options.cluster),
+		liveness,
+		cluster,
 	);
 	return {
 		sweeper,
@@ -49,11 +65,7 @@ function staleExecution(id: string): AgentExecution {
 }
 
 describe('AgentInterruptedExecutionSweeper', () => {
-	afterEach(() => vi.useRealTimers());
-
 	it('terminalizes an abandoned running execution', async () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date('2026-01-01T00:02:00.000Z'));
 		const { sweeper, repository, executionService } = setup();
 		const execution = {
 			id: 'execution-1',
@@ -72,17 +84,15 @@ describe('AgentInterruptedExecutionSweeper', () => {
 		});
 	});
 
-	it('leaves a recently active execution running in another process', async () => {
+	it('leaves an execution that is newer than the liveness cutoff running', async () => {
 		const { sweeper, repository, executionService } = setup();
 		repository.findRunning.mockResolvedValue([
 			{
 				id: 'execution-1',
 				threadId: 'thread-1',
 				status: 'running',
-				startedAt: new Date(
-					Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * 2 * 1000,
-				),
-				updatedAt: new Date(),
+				startedAt: new Date(0),
+				updatedAt: new Date('2026-01-01T00:00:01.000Z'),
 			} as AgentExecution,
 		]);
 
@@ -93,6 +103,11 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 	describe('owner check', () => {
 		const now = new Date('2026-01-01T00:10:00.000Z');
+		const queueCluster = (activeInstanceKeys: string[]) => ({
+			queue: true,
+			instanceKey: 'main-a',
+			activeInstanceKeys,
+		});
 		const ownedRow = (ownerKey: string, secondsAgo: number) =>
 			({
 				id: `execution-${ownerKey}`,
@@ -108,9 +123,11 @@ describe('AgentInterruptedExecutionSweeper', () => {
 			vi.setSystemTime(now);
 		});
 
+		afterEach(() => vi.useRealTimers());
+
 		it('interrupts a turn whose owner left the registry after the short grace', async () => {
 			const { sweeper, repository, executionService } = setup({
-				cluster: { instanceKey: 'main-a', activeInstanceKeys: ['main-a'] },
+				cluster: queueCluster(['main-a']),
 			});
 			const row = ownedRow('worker-gone', 50);
 			repository.findRunning.mockResolvedValue([row]);
@@ -118,15 +135,27 @@ describe('AgentInterruptedExecutionSweeper', () => {
 			await sweeper.sweep();
 
 			expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(row, {
-				staleBefore: new Date(
-					now.getTime() - AgentInterruptedExecutionSweeper.OWNER_GONE_GRACE_SECONDS * 1000,
-				),
+				staleBefore: new Date(now.getTime() - AGENT_EXECUTION_OWNER_GONE_GRACE_MS),
+			});
+		});
+
+		it('interrupts a turn whose owner is alive only after the liveness grace', async () => {
+			const { sweeper, repository, executionService } = setup({
+				cluster: queueCluster(['main-a', 'worker-b']),
+			});
+			const row = ownedRow('worker-b', 100);
+			repository.findRunning.mockResolvedValue([row]);
+
+			await sweeper.sweep();
+
+			expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(row, {
+				staleBefore: new Date(now.getTime() - AGENT_EXECUTION_LIVENESS_GRACE_MS),
 			});
 		});
 
 		it('keeps a turn whose owner left the registry but still heartbeats the row', async () => {
 			const { sweeper, repository, executionService } = setup({
-				cluster: { instanceKey: 'main-a', activeInstanceKeys: ['main-a'] },
+				cluster: queueCluster(['main-a']),
 			});
 			repository.findRunning.mockResolvedValue([ownedRow('worker-gone', 10)]);
 
@@ -137,7 +166,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		it('uses the liveness grace for a turn whose owner is alive', async () => {
 			const { sweeper, repository, executionService } = setup({
-				cluster: { instanceKey: 'main-a', activeInstanceKeys: ['main-a', 'worker-b'] },
+				cluster: queueCluster(['main-a', 'worker-b']),
 			});
 			repository.findRunning.mockResolvedValue([ownedRow('worker-b', 50)]);
 
@@ -148,7 +177,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		it('ignores the registry when its read does not contain this process', async () => {
 			const { sweeper, repository, executionService } = setup({
-				cluster: { instanceKey: 'main-a', activeInstanceKeys: [] },
+				cluster: queueCluster([]),
 			});
 			repository.findRunning.mockResolvedValue([ownedRow('worker-b', 50)]);
 
@@ -158,18 +187,11 @@ describe('AgentInterruptedExecutionSweeper', () => {
 		});
 	});
 
-	it('runs full reconciliation when the feature is on, and still reconciles workflow jobs when it is off', async () => {
-		const disabled = setup();
-		disabled.repository.findRunning.mockResolvedValue([]);
-		await disabled.sweeper.sweep();
-		expect(disabled.backgroundJobService.reconcile).not.toHaveBeenCalled();
-		expect(disabled.backgroundJobService.reconcileWorkflowJobs).toHaveBeenCalled();
-
-		const enabled = setup({ backgroundTasksEnabled: true });
-		enabled.repository.findRunning.mockResolvedValue([]);
-		await enabled.sweeper.sweep();
-		expect(enabled.backgroundJobService.reconcile).toHaveBeenCalled();
-		expect(enabled.backgroundJobService.reconcileWorkflowJobs).not.toHaveBeenCalled();
+	it('always runs full reconciliation so sub-agent and workflow jobs never strand', async () => {
+		const { sweeper, repository, backgroundJobService } = setup();
+		repository.findRunning.mockResolvedValue([]);
+		await sweeper.sweep();
+		expect(backgroundJobService.reconcile).toHaveBeenCalled();
 	});
 
 	it('checks for pending job results after reconciliation', async () => {
@@ -210,14 +232,12 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		await sweeper.sweep(run.signal);
 
-		expect(backgroundJobService.reconcileWorkflowJobs).not.toHaveBeenCalled();
+		expect(backgroundJobService.reconcile).not.toHaveBeenCalled();
 		expect(agentWakeService.drainUnconsumed).not.toHaveBeenCalled();
 	});
 
 	it('skips the wake drain and logs the stop once reconciliation aborts the run', async () => {
-		const { sweeper, repository, backgroundJobService, agentWakeService, logger } = setup({
-			backgroundTasksEnabled: true,
-		});
+		const { sweeper, repository, backgroundJobService, agentWakeService, logger } = setup();
 		const run = new AbortController();
 		repository.findRunning.mockResolvedValue([]);
 		backgroundJobService.reconcile.mockImplementation(async () => {
@@ -233,7 +253,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 	});
 
 	it('hands the signal to reconciliation', async () => {
-		const { sweeper, repository, backgroundJobService } = setup({ backgroundTasksEnabled: true });
+		const { sweeper, repository, backgroundJobService } = setup();
 		const { signal } = new AbortController();
 		repository.findRunning.mockResolvedValue([]);
 

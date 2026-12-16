@@ -46,7 +46,6 @@ import {
 } from '@/app/utils/expressions';
 import { useRedactionHint } from './useRedactionHint';
 import { isCredentialsModalOpen } from '../plugins/codemirror/completions/utils';
-import { usesDeprecatedExpressionFunction } from '../plugins/codemirror/expressionDeprecations';
 import { closeCompletion, completionStatus } from '@codemirror/autocomplete';
 import {
 	Compartment,
@@ -408,12 +407,6 @@ export const useExpressionEditor = ({
 		const isCredentialModal = !expressionLocalResolveContext.value && isCredentialsModalOpen();
 
 		try {
-			// Deprecated functions still resolve on the backend, but we surface them
-			// as an error in the editor preview to steer users off them.
-			if (usesDeprecatedExpressionFunction(resolvable)) {
-				throw new Error(i18n.baseText('expressionEditor.deprecated.getPairedItem'));
-			}
-
 			if (expressionLocalResolveContext.value) {
 				result.resolved = await workflowHelpers.resolveExpression('=' + resolvable, undefined, {
 					...expressionLocalResolveContext.value,
@@ -423,8 +416,10 @@ export const useExpressionEditor = ({
 				isCredentialModal ||
 				(!ndvStore.value.activeNode && toValue(targetNodeParameterContext) === undefined)
 			) {
-				// e.g. credential modal
-				result.resolved = Expression.resolveWithoutWorkflow(resolvable, toValue(additionalData));
+				// e.g. credential modal. Evaluate in the active engine, as with a workflow.
+				result.resolved = await Expression.withStandaloneResolver(
+					async (resolveStandalone) => await resolveStandalone(resolvable, toValue(additionalData)),
+				);
 			} else {
 				let opts: ResolveParameterOptions = {
 					additionalKeys: toValue(additionalData),

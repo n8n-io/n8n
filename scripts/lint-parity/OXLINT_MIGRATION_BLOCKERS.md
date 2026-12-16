@@ -1,6 +1,6 @@
 # Oxlint migration blockers
 
-Last reviewed: 2026-11-11
+Last reviewed: 2026-11-12
 Oxlint version: 1.78.0
 Vize version: 0.715.0
 
@@ -78,10 +78,10 @@ Reconsider this exception only if the package removal plan changes.
 
 ## Frontend: Oxlint and Vize
 
-The frontend packages that dropped ESLint run two tools:
+The frontend packages (`packages/frontend/` and `packages/modules/*/frontend`) do not run ESLint. Each one runs Oxlint. The packages that have Vue SFCs also run Vize:
 
-- Oxlint lints the TypeScript files and the `<script>` blocks of each SFC, through `@n8n/oxlint-config/frontend`.
-- Native `vize lint` lints the Vue templates and the SFC structure, through `@n8n/oxlint-config/vize`. Each package passes a config file to `vize lint -c`. Vize does not read a file named `vize.config.*` as a `-c` file.
+- Oxlint lints the TypeScript files and the `<script>` blocks of each SFC, through `@n8n/oxlint-config/frontend`. `@n8n/eslint-plugin-design-system` extends no layer, because `@n8n/oxlint-config` depends on it.
+- Native `vize lint` lints the Vue templates and the SFC structure, through `@n8n/oxlint-config/vize`. Each of these packages passes a config file to `vize lint -c`. Vize does not read a file named `vize.config.*` as a `-c` file.
 
 Vize is pinned exactly (`vize: 0.715.0` in the catalog), because Vize is alpha software and releases often.
 
@@ -105,6 +105,18 @@ Do these checks for each package that runs `vize lint`, before you change the `v
 3. Run `oxlint-parity.mjs` with `--vize`, as above. It must pass.
 4. Try `vue/valid-attribute-name` and `vue/valid-template-root` the same way. If the new version reports them, turn them on in `@n8n/oxlint-config/vize` and remove their entries from `oxlint-gap.json`.
 
+Then do these checks for `vize check`, the type check that `@n8n/oxlint-config/vize-check` configures. Read memory as the maximum resident set size of `/usr/bin/time -l` (macOS, in bytes) or `/usr/bin/time -v` (Linux, in kilobytes). Time the `node_modules/.bin/vize` binary directly, not `pnpm`, because pnpm reports its own process. In a package that does not run `vize check` yet, run `vize check --no-config` instead, with `CORSA_PATH` set to `vizeCheckConfig().vue.typeChecker.corsaPath`.
+
+5. Run the type-error probes. In `src/__probe__/` of a package that depends on `@n8n/design-system`, add one file for each case below. Each file has one type error. Run the check. It must fail and name each file. Then delete the directory.
+   - In `<script setup lang="ts">`: a wrong type (`const n: number = 'x'`), a missing module, and an implicit `any` parameter.
+   - In a plain `.ts` file: a wrong type.
+   - In a template: an unknown name, a property that does not exist on a `ref`, on a `v-for` item and on a slot prop, a call with too many arguments, and a narrowed type in `v-if`.
+   - On a child component: a wrong prop type, a missing required prop, a handler with a wrong parameter type for an emit or for `@click`, a wrong `v-model` type, and a wrong prop on a design-system component, such as `<N8nButton :size="42" />`.
+   - An unused `<!-- @vue-expect-error -->`, an Options API component (`defineComponent` in `<script lang="ts">`) and a generic component (`generic="T extends { id: number }"`).
+   - In `@n8n/design-system`: `<ElTag :type="42" />`, and a wrong type for an import from `element-plus` and from `element-plus/es/components/tooltip/index`.
+6. Run the `element-plus` case. In `packages/frontend/@n8n/composables`, remove the `element-plus` entries from `paths` in `tsconfig.json`. Add `src/__probe__/m.ts` with only `import 'element-plus';`. Run `vize check --no-config src/__probe__/m.ts`, with `CORSA_PATH` set as above. Vize 0.715.0 needs 16.6 GB and 10.6 s. Then restore `tsconfig.json` and delete the directory. If the new version needs much less memory, the `paths` entries may not be necessary.
+7. In `packages/frontend/editor-ui`, run `vize check` with the pinned version and with the new version. Compare the errors and the memory. With the `element-plus` entries in `paths`, Vize 0.715.0 needs 28 s and 3.9 GB. Do not raise the pin if the new version reports errors in correct code or needs much more memory.
+
 ### Frontend: rules dropped in the move to Oxlint and Vize
 
 Measured with Oxlint 1.78.0 and Vize 0.715.0. ESLint enforced these rules at `error` in the frontend packages. They have no home, or only a partial one, after the move. Each was dropped on purpose. Each row has an entry in `oxlint-gap.json`.
@@ -125,6 +137,8 @@ Measured with Oxlint 1.78.0 and Vize 0.715.0. ESLint enforced these rules at `er
 | `unused-imports/no-unused-imports` | `.vue` | Oxlint sees only the script block, so an import that only the template uses reads as unused: 531 false positives in 7 modules. | `frontend/vue-unused-imports` |
 
 `n8n-local-rules/require-macro-variable-name` is the Oxlint port of `vue/require-macro-variable-name`. It checks the `<script setup>` block, as the original does.
+
+editor-ui test files (`*.test.ts`) keep the coverage that they had before the move, and no more. The old Oxlint pass skipped them, and the old ESLint pass turned off the rules that Oxlint ran. So rules such as `eqeqeq`, `prefer-const` and `no-floating-promises` do not run on them. The `**/*.test.ts` override in `packages/frontend/editor-ui/oxlint.config.mts` lists these rules.
 
 The parity check compares a union of rules across a package's sample files, so it cannot see a rule that still runs on some files but not on others. The `frontend/*` entries with a `rules` list record these partial gaps. The parity check does not read them.
 
@@ -165,7 +179,6 @@ The main exceptions are:
 3. Audit and reduce `naming-convention` package overrides.
 4. Re-test the two nursery rules.
 5. Migrate the remaining package-specific AST selector restrictions.
-6. Move the remaining frontend packages to Oxlint and Vize.
 
 ## Validation commands
 
@@ -185,7 +198,7 @@ node scripts/lint-parity/majority.mjs
 Before changing the config, create the baseline snapshot. After the change, create the second snapshot and compare them:
 
 ```sh
-pnpm turbo run build --filter=@n8n/eslint-config
+pnpm turbo run build:lint-config --filter=@n8n/eslint-config
 node scripts/lint-parity/snapshot.mjs --out /tmp/lint-before.json
 # Change the config.
 node scripts/lint-parity/snapshot.mjs --out /tmp/lint-after.json

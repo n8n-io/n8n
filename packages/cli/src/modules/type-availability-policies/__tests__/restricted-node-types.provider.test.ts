@@ -50,6 +50,29 @@ describe('NodeTypePolicyRestrictedTypesProvider', () => {
 		});
 	});
 
+	it('reports only denied node types with the policy that blocks each one', async () => {
+		service.evaluateComposedTypesFor.mockResolvedValue({
+			versions: [],
+			verdicts: [
+				...verdicts([CODE]).filter(({ name }) => name !== SLACK),
+				{
+					name: SLACK,
+					action: 'deny',
+					scope: 'project',
+					matchedRuleId: null,
+					optInAvailable: false,
+				},
+			],
+		});
+
+		expect(await provider.getNodeTypeRestrictions('project-1', IN_USE)).toEqual(
+			new Map([
+				[CODE, 'Node type "n8n-nodes-base.code" is blocked by an instance policy'],
+				[SLACK, 'Node type "n8n-nodes-base.slack" is blocked by a project policy'],
+			]),
+		);
+	});
+
 	it('names only the projects whose policy changes the shared outcome, grouped by outcome', async () => {
 		service.evaluateComposedTypesForAllProjects.mockResolvedValue({
 			withoutProjectPolicy: verdicts([CODE]),
@@ -64,14 +87,18 @@ describe('NodeTypePolicyRestrictedTypesProvider', () => {
 		await expect(provider.findRestrictedWorkflowIds()).resolves.toBe(QUERY);
 
 		expect(service.evaluateComposedTypesForAllProjects).toHaveBeenCalledWith('node-types', IN_USE);
-		expect(restrictedWorkflowRepository.restrictedWorkflowIdsQuery).toHaveBeenCalledWith({
-			shared: [CODE],
-			byProjects: [
-				{ projectIds: ['denies-set-1', 'denies-set-2'], nodeTypes: [SET, CODE] },
-				{ projectIds: ['denies-nothing'], nodeTypes: [] },
-			],
-			nodeTypesInUse: IN_USE,
-		});
+		expect(restrictedWorkflowRepository.findRunningNodeTypes).toHaveBeenCalledWith({});
+		expect(restrictedWorkflowRepository.restrictedWorkflowIdsQuery).toHaveBeenCalledWith(
+			{
+				shared: [CODE],
+				byProjects: [
+					{ projectIds: ['denies-set-1', 'denies-set-2'], nodeTypes: [SET, CODE] },
+					{ projectIds: ['denies-nothing'], nodeTypes: [] },
+				],
+				nodeTypesInUse: IN_USE,
+			},
+			{},
+		);
 	});
 
 	it('reports nothing when the license has lapsed, as enforcement stops too', async () => {

@@ -1,3 +1,5 @@
+import type { EventService } from '@n8n/backend-services';
+import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
 	AgentSessionOrigin,
@@ -12,8 +14,16 @@ import {
 	type CredentialProvider,
 } from '@n8n/agents';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
-import { AgentsConfig, AiConfig, GlobalConfig } from '@n8n/config';
-import { SettingsRepository, UserRepository, type OperationContext, type User } from '@n8n/db';
+import { AgentsConfig, AiConfig } from '@n8n/config';
+import {
+	ServiceAccountRepository,
+	SettingsRepository,
+	UserRepository,
+	type AgentExecutionStatisticsRepository,
+	type FolderRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, EntityManager, type Repository } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
@@ -25,12 +35,18 @@ import { jsonParse } from 'n8n-workflow';
 import { createRequire } from 'node:module';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-import type { Telemetry } from '@/telemetry';
+import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
+
+import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
+import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
+import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
 import { testCluster } from '@/modules/agents/__tests__/test-utils/cluster';
 import type { ExternalHooks } from '@/external-hooks';
+import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
+import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
 import { SubAgentBackgroundRunner } from '@/modules/agents/background/sub-agent-background-runner';
@@ -52,7 +68,8 @@ import {
 	encodeAgentSandboxHostMetadata,
 	hashAgentSandboxPrincipal,
 } from '@/modules/agents/agent-sandbox-principal';
-import type { IntegrationMessageContextService } from '@/modules/agents/integrations/integration-message-context.service';
+import { IntegrationMessageContextService } from '@/modules/agents/integrations/integration-message-context.service';
+import { AgentResourceRepository } from '@/modules/agents/repositories/agent-resource.repository';
 import type { AgentChatAttachmentService } from '@/modules/agents/agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '@/modules/agents/agent-chat-execution.service';
 import { buildInboundUserMessage } from '@/modules/agents/utils/inbound-attachments';
@@ -61,6 +78,10 @@ import { formatPreviewSessionContext } from '@/modules/agents/format-agent-sessi
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AgentExecutionLiveness,
+} from '@/modules/agents/agent-execution-liveness';
 import { AgentInterruptedExecutionSweeper } from '@/modules/agents/agent-interrupted-execution-sweeper';
 import { AgentTurnExecutionService } from '@/modules/agents/agent-turn-execution.service';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
@@ -93,7 +114,6 @@ import { AgentCheckpointRepository } from '@/modules/agents/repositories/agent-c
 import { AgentChatAttachment } from '@/modules/agents/entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
-import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentChatAttachmentRepository } from '@/modules/agents/repositories/agent-chat-attachment.repository';
 import { AgentUserDeletionRepository } from '@/modules/agents/repositories/agent-user-deletion.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
@@ -146,14 +166,13 @@ describe('AgentExecutionRepository', () => {
 		const project = await createTeamProject();
 		projectId = project.id;
 
-		const agent = agentRepo.create({
+		const agent = await createAgent({
 			id: uuid(),
 			name: 'Test Agent',
 			projectId,
 			integrations: [],
 			tools: {},
-		} as Partial<Agent>);
-		await agentRepo.save(agent);
+		});
 		agentId = agent.id;
 	});
 
@@ -180,7 +199,13 @@ describe('AgentExecutionRepository', () => {
 			connection ?? repository.manager.connection,
 			mockLogger(),
 		);
-		const executions = connection ? new AgentExecutionRepository(connection, txRunner) : repository;
+		const executions = connection
+			? new AgentExecutionRepository(
+					connection,
+					txRunner,
+					new AgentAttentionFlagRepository(connection, txRunner),
+				)
+			: repository;
 		const threads = connection
 			? new AgentExecutionThreadRepository(
 					connection,
@@ -215,7 +240,7 @@ describe('AgentExecutionRepository', () => {
 			executions,
 			threads,
 			memory,
-			mock<Telemetry>(),
+			mock<AgentUsageTelemetryService>(),
 			attachmentService,
 			executionLogStore,
 			mock<StorageConfig>({ modeTag: 'db' }),
@@ -227,6 +252,16 @@ describe('AgentExecutionRepository', () => {
 			messageRepository,
 			systemAgents,
 			Container.get(AgentProjectDeletionRepository),
+			new AgentAttentionFlagRepository(connection ?? repository.manager.connection, txRunner),
+			new IntegrationMessageContextService(
+				new AgentThreadRepository(connection ?? repository.manager.connection, txRunner),
+				new AgentResourceRepository(connection ?? repository.manager.connection),
+				mockLogger(),
+			),
+			mock<AgentExecutionMetrics>(),
+			mock<AgentGoalBasedTelemetryService>(),
+			mock<AgentTraceCollectionService>(),
+			mock<EventService>(),
 			testCluster(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
@@ -259,7 +294,12 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			checkpointStorage,
 			connection
-				? new AgentRepository(connection, txRunner, Container.get(GlobalConfig))
+				? new AgentRepository(
+						connection,
+						txRunner,
+						mock<FolderRepository>(),
+						Container.get(ServiceAccountRepository),
+					)
 				: agentRepo,
 			attachmentService,
 			queueUpdates,
@@ -267,6 +307,7 @@ describe('AgentExecutionRepository', () => {
 			steering,
 			settingsService,
 			systemAgents,
+			mock<AgentGoalBasedTelemetryService>(),
 			testCluster(),
 			mock<Publisher>(),
 			mockLogger(),
@@ -300,6 +341,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 		};
 	}
@@ -417,7 +459,7 @@ describe('AgentExecutionRepository', () => {
 
 		afterEach(async () => {
 			vi.restoreAllMocks();
-			await Container.get(AgentBackgroundJobRepository).delete({});
+			await Container.get(DataSource).getRepository(AgentBackgroundJob).delete({});
 		});
 
 		async function startBackgroundChild(gates = 1) {
@@ -526,6 +568,8 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
+					mock<EventService>(),
+					new SystemAgentRegistry(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -539,6 +583,7 @@ describe('AgentExecutionRepository', () => {
 						mock<SystemAgentUsageRelay>(),
 						mock<AgentChatAttachmentService>({ returnToParent: async () => [] }),
 						mock<AgentSandboxFilesService>(),
+						new SystemAgentRegistry(),
 					),
 					service,
 					mockLogger(),
@@ -563,18 +608,20 @@ describe('AgentExecutionRepository', () => {
 			);
 			if (receipt.status !== 'started') throw new Error('Expected a started child');
 			const readApproval = async () => {
-				const job = await jobs.findOneByOrFail({ id: receipt.jobId });
-				const approval = await main.service.getApproval(job);
+				const job = await Container.get(DataSource)
+					.getRepository(AgentBackgroundJob)
+					.findOneByOrFail({ id: receipt.jobId });
+				const approval = await main.service.getOpenSuspension(job);
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};
 			// spawn returns before the child suspends. Read the job row before the
 			// wake assertion so a failed child is distinct from a late wake.
 			const deadline = Date.now() + childSettleTimeoutMs;
-			let suspendedJob = await jobs.findById(receipt.jobId);
+			let suspendedJob = await jobs.findById(receipt.jobId, {});
 			while (suspendedJob?.status === 'running' && Date.now() < deadline) {
 				await new Promise((resolve) => setTimeout(resolve, 50));
-				suspendedJob = await jobs.findById(receipt.jobId);
+				suspendedJob = await jobs.findById(receipt.jobId, {});
 			}
 			const jobState = [
 				`status=${suspendedJob?.status ?? 'missing'}`,
@@ -594,7 +641,7 @@ describe('AgentExecutionRepository', () => {
 					{ cause: error },
 				);
 			}
-			expect(await jobs.findById(receipt.jobId)).toMatchObject({
+			expect(await jobs.findById(receipt.jobId, {})).toMatchObject({
 				status: 'suspended',
 				error: null,
 			});
@@ -631,7 +678,7 @@ describe('AgentExecutionRepository', () => {
 				});
 
 				// Recover the window after checkpoint persistence and before the job was parked.
-				await jobs.resumeIfSuspended(job.id, new Date(Date.now() - 1));
+				await jobs.resumeIfSuspended(job.id, new Date(Date.now() - 1), {});
 				const recovered = fixture.createMain();
 				await recovered.service.reconcile();
 				const current = await fixture.readApproval();
@@ -644,7 +691,7 @@ describe('AgentExecutionRepository', () => {
 				);
 				await vi.waitFor(
 					async () =>
-						expect(await jobs.findById(job.id)).toMatchObject({
+						expect(await jobs.findById(job.id, {})).toMatchObject({
 							status: 'completed',
 							childThreadId: job.childThreadId,
 						}),
@@ -701,8 +748,8 @@ describe('AgentExecutionRepository', () => {
 					{ status: 'suspended', timeoutAt: job.timeoutAt },
 				),
 			).toBe(false);
-			await jobs.markApprovalDelivered(job.id, approval.runId, approval.serializedState);
-			expect((await jobs.findById(job.id))?.notifiedAt).toBeNull();
+			await jobs.markApprovalDelivered(job.id, approval.runId, approval.serializedState, {});
+			expect((await jobs.findById(job.id, {}))?.notifiedAt).toBeNull();
 			await expect(
 				runner.resume(
 					next.job,
@@ -717,7 +764,7 @@ describe('AgentExecutionRepository', () => {
 				context,
 			);
 			await vi.waitFor(
-				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				async () => expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'completed' }),
 				{ timeout: childSettleTimeoutMs },
 			);
 			expect(fixture.action).toHaveBeenCalledTimes(2);
@@ -730,7 +777,7 @@ describe('AgentExecutionRepository', () => {
 			await expect(
 				runner.resume(job, { token: approval.token, resumeData: { approved: true } }, context),
 			).rejects.toThrow('Database unavailable');
-			expect(await jobs.findById(job.id)).toMatchObject({ status: 'suspended', error: null });
+			expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'suspended', error: null });
 			expect(action).not.toHaveBeenCalled();
 			const runs = await repository.findByThreadIdOrdered(job.childThreadId!);
 			expect(runs).toHaveLength(2);
@@ -751,7 +798,7 @@ describe('AgentExecutionRepository', () => {
 				context,
 			);
 			await vi.waitFor(
-				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				async () => expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'completed' }),
 				{ timeout: childSettleTimeoutMs },
 			);
 			expect(action).toHaveBeenCalledOnce();
@@ -790,7 +837,7 @@ describe('AgentExecutionRepository', () => {
 				await expire(runId, owner);
 			});
 			await service.cancel(job.parentThreadId, job.id);
-			expect(await jobs.findById(job.id)).toMatchObject({ status: 'cancelled' });
+			expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'cancelled' });
 			expect(await checkpoints.findByRunId(approval.runId)).toMatchObject({ expired: false });
 			await createMain().service.reconcile();
 			for (const runId of [approval.runId, childRunId]) {
@@ -801,18 +848,19 @@ describe('AgentExecutionRepository', () => {
 		it.each(['cancel', 'expire', 'cancel parent'] as const)(
 			'clears a pending child approval on %s',
 			async (reason) => {
-				const { job, approval, runner, service, context, jobs, action, wake } =
+				const { job, approval, runner, service, context, action, wake } =
 					await startBackgroundChild();
+				const jobTable = Container.get(DataSource).getRepository(AgentBackgroundJob);
 				wake.requestWake.mockClear();
 				if (reason === 'expire') {
-					await jobs.update(job.id, { timeoutAt: new Date(Date.now() - 1) });
+					await jobTable.update(job.id, { timeoutAt: new Date(Date.now() - 1) });
 					await service.reconcile();
 				} else if (reason === 'cancel parent') {
 					await service.cancelForParent(agentId, job.parentThreadId, job.parentResourceId);
 				} else {
 					await service.cancel(job.parentThreadId, job.id);
 				}
-				const ended = await jobs.findOneByOrFail({ id: job.id });
+				const ended = await jobTable.findOneByOrFail({ id: job.id });
 				expect(ended.status).toBe(reason === 'expire' ? 'failed' : 'cancelled');
 				if (reason === 'expire') {
 					expect(ended.error).toBe('Approval expired');
@@ -1081,15 +1129,13 @@ describe('AgentExecutionRepository', () => {
 		const nestedRunId = uuid();
 		const otherThreadRunId = uuid();
 		const otherAgentRunId = uuid();
-		const otherAgent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Other Agent',
-				projectId,
-				integrations: [],
-				tools: {},
-			}),
-		);
+		const otherAgent = await createAgent({
+			id: uuid(),
+			name: 'Other Agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
 		const childThread = await createThread({
 			id: uuid(),
 			agentId: otherAgent.id,
@@ -1542,7 +1588,7 @@ describe('AgentExecutionRepository', () => {
 				storage,
 				executionService,
 				turns,
-				mock<Telemetry>(),
+				mock<AgentUsageTelemetryService>(),
 				runtimeCache,
 				mock<IntegrationMessageContextService>(),
 				mock<AgentRunTracingService>(),
@@ -1556,6 +1602,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentsSettingsService>(),
 				mock<AgentSkillRefsService>(),
 				mock<UserRepository>(),
+				mock<AgentExecutionStatisticsRepository>(),
 			);
 			const resume = async (
 				user: User,
@@ -1648,9 +1695,7 @@ describe('AgentExecutionRepository', () => {
 			timeline,
 		});
 		await repository.update(executionId, {
-			updatedAt: new Date(
-				Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * 1000 - 1,
-			),
+			updatedAt: new Date(Date.now() - AGENT_EXECUTION_LIVENESS_GRACE_MS - 1),
 		});
 		const sweeper = new AgentInterruptedExecutionSweeper(
 			mockLogger(),
@@ -1658,7 +1703,7 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentsConfig(),
+			new AgentExecutionLiveness(testCluster()),
 			testCluster(),
 		);
 		await sweeper.sweep();
@@ -2936,10 +2981,12 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
+					visibility: 'user',
+					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
 				});
-				await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 				return recordingServices(undefined, undefined, registry);
 			}
 
@@ -2999,7 +3046,7 @@ describe('AgentExecutionRepository', () => {
 
 			it('refuses a system message for an agent without a registered provider', async () => {
 				const services = recordingServices();
-				await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 
 				await expect(services.queue.enqueue(systemInput(uuid(), 'Hello', 'new'))).rejects.toThrow(
 					'Agent not found',
@@ -3009,7 +3056,7 @@ describe('AgentExecutionRepository', () => {
 			it('refuses a system message without a provider while custom agents are turned off', async () => {
 				const services = recordingServices();
 				await services.settingsService.setEnabled(false);
-				await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 
 				await expect(services.queue.enqueue(systemInput(uuid(), 'Hello', 'new'))).rejects.toThrow(
 					'Agent not found',
@@ -3124,10 +3171,12 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
+				visibility: 'user',
+				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});
-			await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+			await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 			const services = recordingServices(undefined, undefined, registry);
 			const threadId = uuid();
 			const target = {
@@ -4246,15 +4295,13 @@ describe('AgentExecutionRepository', () => {
 		const owner = await createMember();
 		const other = await createAdmin();
 		const otherProject = await createTeamProject();
-		const otherAgent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Other agent',
-				projectId,
-				integrations: [],
-				tools: {},
-			}),
-		);
+		const otherAgent = await createAgent({
+			id: uuid(),
+			name: 'Other agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
 		const { executionService, txRunner } = recordingServices();
 		const access = { accessScope: 'user' as const, ownerId: owner.id };
 		const { thread } = await txRunner.run(
@@ -4729,9 +4776,15 @@ describe('AgentExecutionRepository', () => {
 				threadId: running.id,
 				status: 'running',
 				failureSummary: null,
+				timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 10 }],
 				createdAt: new Date('2026-01-02T00:00:00Z'),
 			});
-			await createExecution({ threadId: succeeded.id, status: 'success', failureSummary: null });
+			await createExecution({
+				threadId: succeeded.id,
+				status: 'success',
+				failureSummary: null,
+				timeline: [{ type: 'text', content: 'Private response', timestamp: 20 }],
+			});
 			await createExecution({
 				threadId: recovered.id,
 				status: 'success',
@@ -4757,8 +4810,16 @@ describe('AgentExecutionRepository', () => {
 			expect(new Set(await idsFor('succeeded'))).toEqual(new Set([succeeded.id, recovered.id]));
 			expect(await idsFor('error')).toEqual([errored.id]);
 
-			const latestStatuses = await repository.findLatestStatusesByThreadIds([running.id]);
-			expect(latestStatuses.get(running.id)).toBe('running');
+			const latestStatuses = await repository.findLatestStatusesByThreadIds([
+				running.id,
+				succeeded.id,
+			]);
+			expect(latestStatuses.get(running.id)).toEqual({
+				status: 'running',
+				timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 10 }],
+			});
+			expect(latestStatuses.get(succeeded.id)).toEqual({ status: 'success', timeline: null });
+			expect(await repository.findLatestStatusesByThreadIds([])).toEqual(new Map());
 		});
 
 		it('mirrors the displayed origin precedence', async () => {

@@ -1,14 +1,38 @@
-import type { AgentJsonConfig, AgentJsonWorkflowToolConfig } from '@n8n/api-types';
+import type {
+	AgentJsonConfig,
+	AgentJsonWorkflowToolConfig,
+	AgentModelGuardrailConfig,
+	AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 
 /**
- * Every workflow reference in an agent config. Only workflow tools carry one
- * today. Add a new location here and the runtime, the validation and the
- * dependency index pick it up together.
+ * Workflow-tool references in an agent config. Guardrail check workflows are
+ * a separate list: {@link extractGuardrailCheckWorkflowIds}.
  */
 export function extractAgentWorkflowRefs(
 	config: Pick<AgentJsonConfig, 'tools'> | null | undefined,
 ): AgentJsonWorkflowToolConfig[] {
 	return (config?.tools ?? []).filter(
 		(tool): tool is AgentJsonWorkflowToolConfig => tool.type === 'workflow',
+	);
+}
+
+/**
+ * Check-workflow ids of workflow guardrails.
+ * Tool guardrails and model guardrails both contribute.
+ * Validation, draft save, the dependency index, and package import and export use this list.
+ */
+export function extractGuardrailCheckWorkflowIds(
+	config: Pick<AgentJsonConfig, 'config'> | null | undefined,
+): string[] {
+	const guardrails = config?.config?.guardrails;
+	return [...workflowGuardrailIds(guardrails?.tools), ...workflowGuardrailIds(guardrails?.main)];
+}
+
+function workflowGuardrailIds(
+	guardrails: readonly (AgentToolGuardrailConfig | AgentModelGuardrailConfig)[] | undefined,
+): string[] {
+	return (guardrails ?? []).flatMap((guardrail) =>
+		guardrail.kind === 'workflow' ? [guardrail.workflowId] : [],
 	);
 }

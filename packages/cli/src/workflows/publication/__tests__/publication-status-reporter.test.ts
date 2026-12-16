@@ -7,12 +7,22 @@ import type {
 	WorkflowPublicationRetryStateRepository,
 	WorkflowPublicationTriggerStatusRepository,
 } from '@n8n/db';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import type { ErrorReporter } from 'n8n-core';
+import { WebhookPathTakenError, WorkflowActivationError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActivationErrorsService } from '@/activation-errors.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import type {
+	LifecycleHookCall,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type { Push } from '@/push';
+import type {
+	PublicationResult,
+	TriggerPublicationStatus,
+} from '@/workflows/publication/publication-result';
 import { PublicationStatusReporter } from '@/workflows/publication/publication-status-reporter';
 import { TriggerNodeIdTooLongError } from '@/workflows/publication/trigger-node-id-too-long.error';
 import { WorkflowPushNotifier } from '@/workflows/workflow-push-notifier.service';
@@ -33,6 +43,7 @@ describe('PublicationStatusReporter', () => {
 	const operationContext: OperationContext = {};
 	const workflowSharingService = mock<WorkflowSharingService>();
 	const workflowPushNotifier = new WorkflowPushNotifier(push, workflowSharingService);
+	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 
 	const reporter = new PublicationStatusReporter(
 		logger,
@@ -44,6 +55,7 @@ describe('PublicationStatusReporter', () => {
 		publisher,
 		triggerStatusRepository,
 		workflowPushNotifier,
+		lifecycleHooks,
 	);
 
 	function makeRecord(
@@ -133,6 +145,111 @@ describe('PublicationStatusReporter', () => {
 		});
 	});
 
+	describe('lifecycle hooks', () => {
+		const activated: TriggerPublicationStatus = {
+			nodeId: 'a',
+			nodeName: 'Schedule',
+			status: 'activated',
+			triggerKind: 'in-memory',
+		};
+
+		const call = mock<LifecycleHookCall>();
+
+		beforeEach(() => {
+			lifecycleHooks.prepareAfterActivate.mockResolvedValue(call);
+			lifecycleHooks.prepareAfterDeactivate.mockResolvedValue(call);
+		});
+
+		/** The hook reads the retry note, so it is prepared before completing; it runs after. */
+		function expectPreparedBeforeAndDispatchedAfter(
+			prepare: { mock: { invocationCallOrder: number[] } },
+			terminalWrite: { mock: { invocationCallOrder: number[] } },
+		) {
+			expect(lifecycleHooks.dispatch).toHaveBeenCalledWith(call);
+			expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
+				terminalWrite.mock.invocationCallOrder[0],
+			);
+			expect(terminalWrite.mock.invocationCallOrder[0]).toBeLessThan(
+				lifecycleHooks.dispatch.mock.invocationCallOrder[0],
+			);
+		}
+
+		test('completed prepares workflow.afterActivate and dispatches it once the record is completed', async () => {
+			const record = makeRecord();
+			await reporter.report(record, { type: 'completed', triggerStatuses: [activated] });
+
+			expect(lifecycleHooks.prepareAfterActivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterActivate,
+				outboxRepository.markCompleted,
+			);
+			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
+		});
+
+		test('partial prepares workflow.afterActivate, because the version stays published', async () => {
+			const record = makeRecord();
+			await reporter.report(record, {
+				type: 'partial',
+				triggerStatuses: [
+					activated,
+					{
+						nodeId: 'b',
+						nodeName: 'Broken',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'boom',
+					},
+				],
+				error: new Error('boom'),
+			});
+
+			expect(lifecycleHooks.prepareAfterActivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterActivate,
+				outboxRepository.markPartialSuccess,
+			);
+		});
+
+		test('unpublished prepares workflow.afterDeactivate and dispatches it once the record is completed', async () => {
+			const record = makeRecord();
+			const result: PublicationResult = { type: 'unpublished' };
+			await reporter.report(record, result);
+
+			expect(lifecycleHooks.prepareAfterDeactivate).toHaveBeenCalledWith(record, result);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterDeactivate,
+				outboxRepository.markCompleted,
+			);
+			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
+		});
+
+		test.each<PublicationResult>([
+			{ type: 'failed', error: new Error('registration failed') },
+			{ type: 'version-missing' },
+			{ type: 'skipped', reason: 'workflow-not-found' },
+		])('$type runs no lifecycle hook', async (result) => {
+			await reporter.report(makeRecord(), result);
+
+			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
+			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
+			expect(lifecycleHooks.dispatch).not.toHaveBeenCalledWith(expect.anything());
+		});
+
+		test.each<PublicationResult>([
+			{ type: 'completed', triggerStatuses: [activated] },
+			{ type: 'unpublished' },
+		])(
+			'$type dispatches the hook when clearing the activation errors fails after the commit',
+			async (result) => {
+				activationErrorsService.deregister.mockRejectedValueOnce(new Error('LOADING'));
+
+				await expect(reporter.report(makeRecord(), result)).rejects.toThrow('LOADING');
+
+				expect(lifecycleHooks.dispatch).toHaveBeenCalledWith(call);
+			},
+		);
+	});
+
 	describe('external teardown failures', () => {
 		const failure = { nodeName: 'Trello Trigger', error: new Error('remote unreachable') };
 
@@ -182,6 +299,7 @@ describe('PublicationStatusReporter', () => {
 						errorMessage: 'boom',
 					},
 				],
+				error: new Error('boom'),
 				teardownFailures: [failure],
 			});
 
@@ -217,7 +335,7 @@ describe('PublicationStatusReporter', () => {
 				'registration failed',
 				operationContext,
 			);
-			expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
+			expect(retryStateRepository.scheduleRetry).toHaveBeenCalledWith(
 				'wf-1',
 				'v-2',
 				operationContext,
@@ -345,7 +463,7 @@ describe('PublicationStatusReporter', () => {
 			'registration failed',
 			operationContext,
 		);
-		expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
+		expect(retryStateRepository.scheduleRetry).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
 			operationContext,
@@ -366,6 +484,30 @@ describe('PublicationStatusReporter', () => {
 			},
 		});
 	});
+
+	test.each([
+		['publish', true],
+		['reconcile', false],
+		['transfer', false],
+	] as const)(
+		'failed %s record marks the retry note as from a user request: %s',
+		async (reason, marked) => {
+			await reporter.report(makeRecord({ reason }), {
+				type: 'failed',
+				error: new Error('registration failed'),
+			});
+
+			if (marked) {
+				expect(retryStateRepository.markFromUserRequest).toHaveBeenCalledWith(
+					'wf-1',
+					'v-2',
+					operationContext,
+				);
+			} else {
+				expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
+			}
+		},
+	);
 
 	// An expected denial: the record must still fail and the UI must still be told,
 	// but it is not a fault to report.
@@ -392,22 +534,26 @@ describe('PublicationStatusReporter', () => {
 		);
 	});
 
-	test('failed with triggerStatuses writes rows before marking failed', async () => {
-		const error = new Error('partial registration failed');
+	test('failed with trigger state writes rows before marking failed', async () => {
+		const error = new Error('cron unavailable');
 
 		await reporter.report(makeRecord(), {
 			type: 'failed',
 			error,
-			triggerStatuses: [
-				{ nodeId: 'a', nodeName: 'Webhook', status: 'activated', triggerKind: 'persisted' },
-				{
-					nodeId: 'b',
-					nodeName: 'Schedule',
-					status: 'failed',
-					triggerKind: 'in-memory',
-					errorMessage: 'cron unavailable',
-				},
-			],
+			nodeId: 'b',
+			triggerState: {
+				versionId: 'v-2',
+				triggerStatuses: [
+					{ nodeId: 'a', nodeName: 'Webhook', status: 'activated', triggerKind: 'persisted' },
+					{
+						nodeId: 'b',
+						nodeName: 'Schedule',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'cron unavailable',
+					},
+				],
+			},
 		});
 
 		expect(triggerStatusRepository.replaceForWorkflow).toHaveBeenCalledWith(
@@ -432,10 +578,10 @@ describe('PublicationStatusReporter', () => {
 		);
 		expect(outboxRepository.markFailed).toHaveBeenCalledWith(
 			1,
-			'partial registration failed',
+			'cron unavailable',
 			operationContext,
 		);
-		expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
+		expect(retryStateRepository.scheduleRetry).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
 			operationContext,
@@ -443,11 +589,69 @@ describe('PublicationStatusReporter', () => {
 		expect(push.sendToUsers).toHaveBeenCalledWith(
 			{
 				type: 'workflowFailedToActivate',
-				data: { workflowId: 'wf-1', errorMessage: 'partial registration failed', nodeId: 'b' },
+				data: { workflowId: 'wf-1', errorMessage: 'cron unavailable', nodeId: 'b' },
 			},
 			userIds,
 		);
 	});
+
+	test.each(['v-1', 'v-2'])(
+		'preserves running %s trigger rows while reporting a refused request',
+		async (versionId) => {
+			const error = new UserError('Credential access changed');
+			await reporter.report(makeRecord(), {
+				type: 'failed',
+				error,
+				triggerState: {
+					versionId,
+					triggerStatuses: [
+						{ nodeId: 'a', nodeName: 'Live', status: 'activated', triggerKind: 'in-memory' },
+						{
+							nodeId: 'c',
+							nodeName: 'Missing',
+							status: 'failed',
+							triggerKind: 'in-memory',
+							errorMessage: 'Trigger is not registered',
+						},
+					],
+				},
+			});
+
+			expect(triggerStatusRepository.replaceForWorkflow).toHaveBeenCalledWith(
+				'wf-1',
+				[
+					{
+						nodeId: 'a',
+						versionId,
+						status: 'activated',
+						triggerKind: 'in-memory',
+						errorMessage: null,
+					},
+					{
+						nodeId: 'c',
+						versionId,
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'Trigger is not registered',
+					},
+				],
+				operationContext,
+			);
+			expect(outboxRepository.markFailed).toHaveBeenCalledWith(1, error.message, operationContext);
+			expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
+				'wf-1',
+				'v-2',
+				operationContext,
+			);
+			expect(push.sendToUsers).toHaveBeenCalledWith(
+				{
+					type: 'workflowFailedToActivate',
+					data: { workflowId: 'wf-1', errorMessage: error.message },
+				},
+				userIds,
+			);
+		},
+	);
 
 	test('failed with several failed triggers pushes no nodeId', async () => {
 		const errorMessage =
@@ -456,22 +660,25 @@ describe('PublicationStatusReporter', () => {
 		await reporter.report(makeRecord(), {
 			type: 'failed',
 			error: new Error(errorMessage),
-			triggerStatuses: [
-				{
-					nodeId: 'b',
-					nodeName: 'Schedule',
-					status: 'failed',
-					triggerKind: 'in-memory',
-					errorMessage: 'cron unavailable',
-				},
-				{
-					nodeId: 'c',
-					nodeName: 'Cron',
-					status: 'failed',
-					triggerKind: 'in-memory',
-					errorMessage: 'bad cron',
-				},
-			],
+			triggerState: {
+				versionId: 'v-2',
+				triggerStatuses: [
+					{
+						nodeId: 'b',
+						nodeName: 'Schedule',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'cron unavailable',
+					},
+					{
+						nodeId: 'c',
+						nodeName: 'Cron',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'bad cron',
+					},
+				],
+			},
 		});
 
 		expect(push.sendToUsers).toHaveBeenCalledWith(
@@ -486,15 +693,19 @@ describe('PublicationStatusReporter', () => {
 		await reporter.report(makeRecord(), {
 			type: 'failed',
 			error,
-			triggerStatuses: [
-				{
-					nodeId: 'fitting',
-					nodeName: 'Fitting',
-					status: 'failed',
-					triggerKind: 'in-memory',
-					errorMessage: error.message,
-				},
-			],
+			nodeId: 'too-long',
+			triggerState: {
+				versionId: 'v-2',
+				triggerStatuses: [
+					{
+						nodeId: 'fitting',
+						nodeName: 'Fitting',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: error.message,
+					},
+				],
+			},
 		});
 
 		expect(push.sendToUsers).toHaveBeenCalledWith(
@@ -515,15 +726,18 @@ describe('PublicationStatusReporter', () => {
 		await reporter.report(makeRecord(), {
 			type: 'failed',
 			error,
-			triggerStatuses: [
-				{
-					nodeId: 'fitting',
-					nodeName: 'Fitting',
-					status: 'failed',
-					triggerKind: 'in-memory',
-					errorMessage: error.message,
-				},
-			],
+			triggerState: {
+				versionId: 'v-2',
+				triggerStatuses: [
+					{
+						nodeId: 'fitting',
+						nodeName: 'Fitting',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: error.message,
+					},
+				],
+			},
 		});
 
 		expect(push.sendToUsers).toHaveBeenCalledWith(
@@ -535,25 +749,30 @@ describe('PublicationStatusReporter', () => {
 		);
 	});
 
-	// A policy refusal marks every trigger failed with the policy error, so the
-	// one failed row is not the node whose own error this is.
-	test('failed by policy with one failed row pushes no nodeId', async () => {
-		const error = new PolicyViolationError([
-			{ kind: 'node-type-unavailable', checkId: 'check-1', message: 'Blocked by policy' },
-		]);
-
+	test.each([
+		{
+			cause: 'policy',
+			error: new PolicyViolationError([
+				{ kind: 'node-type-unavailable', checkId: 'check-1', message: 'Blocked by policy' },
+			]),
+		},
+		{ cause: 'credential access', error: new UserError('Credential access changed') },
+	])('failed by $cause with one failed row pushes no nodeId', async ({ error }) => {
 		await reporter.report(makeRecord(), {
 			type: 'failed',
 			error,
-			triggerStatuses: [
-				{
-					nodeId: 'b',
-					nodeName: 'Schedule',
-					status: 'failed',
-					triggerKind: 'in-memory',
-					errorMessage: error.message,
-				},
-			],
+			triggerState: {
+				versionId: 'v-2',
+				triggerStatuses: [
+					{
+						nodeId: 'b',
+						nodeName: 'Schedule',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: error.message,
+					},
+				],
+			},
 		});
 
 		expect(push.sendToUsers).toHaveBeenCalledWith(
@@ -585,6 +804,10 @@ describe('PublicationStatusReporter', () => {
 					errorMessage: 'broker down',
 				},
 			],
+			error: new AggregateError(
+				[new Error('cron unavailable'), new Error('broker down')],
+				'Triggers failed to activate',
+			),
 		});
 
 		const expectedMessage =
@@ -595,8 +818,9 @@ describe('PublicationStatusReporter', () => {
 			expectedMessage,
 			operationContext,
 		);
-		expect(retryStateRepository.clearRetrySuppression).toHaveBeenCalledWith(
+		expect(retryStateRepository.scheduleRetry).toHaveBeenCalledWith(
 			'wf-1',
+			'v-2',
 			operationContext,
 		);
 		expect(triggerStatusRepository.replaceForWorkflow).toHaveBeenCalledWith(
@@ -712,5 +936,213 @@ describe('PublicationStatusReporter', () => {
 			userIds,
 		);
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
+	});
+
+	const failedRow = (triggerKind: 'in-memory' | 'persisted'): TriggerPublicationStatus => ({
+		nodeId: `${triggerKind}-node`,
+		nodeName: `${triggerKind} node`,
+		status: 'failed',
+		triggerKind,
+		errorMessage: 'activation failed',
+	});
+
+	const failedState = (
+		...triggerStatuses: TriggerPublicationStatus[]
+	): { versionId: string; triggerStatuses: TriggerPublicationStatus[] } => ({
+		versionId: 'v-2',
+		triggerStatuses,
+	});
+
+	const PERMANENT_FAILURES: Array<[string, PublicationResult]> = [
+		['a missing version', { type: 'version-missing' }],
+		[
+			'an oversized node id with no storable trigger',
+			{
+				type: 'failed',
+				error: new TriggerNodeIdTooLongError([{ id: 'too-long', name: 'Long' }]),
+				triggerState: failedState(),
+			},
+		],
+		[
+			'a user error wrapped by trigger activation',
+			{
+				type: 'failed',
+				error: new WorkflowActivationError('There was a problem activating the workflow', {
+					cause: new UserError('The polling interval is too short.'),
+				}),
+				triggerState: failedState(failedRow('in-memory')),
+			},
+		],
+		[
+			'a serialized policy refusal',
+			{
+				type: 'failed',
+				error: Object.assign(new Error('Blocked by policy'), { isPolicyRefusal: true }),
+			},
+		],
+		[
+			'a webhook path conflict',
+			{
+				type: 'failed',
+				error: new WebhookPathTakenError('Webhook'),
+				triggerState: failedState(failedRow('persisted')),
+			},
+		],
+	];
+
+	test.each(PERMANENT_FAILURES)('keeps permanent failures suppressed: %s', async (_, result) => {
+		await reporter.report(makeRecord(), result);
+
+		expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
+			'wf-1',
+			'v-2',
+			operationContext,
+		);
+	});
+
+	const unreachable = (): Error =>
+		Object.assign(new Error('connect EHOSTUNREACH 10.0.0.1:993'), { code: 'EHOSTUNREACH' });
+
+	const RETRY_FAILURES: Array<[string, PublicationResult]> = [
+		[
+			'an unreachable host for an in-memory trigger',
+			{ type: 'failed', error: unreachable(), triggerState: failedState(failedRow('in-memory')) },
+		],
+		[
+			'an external webhook registration during an outage',
+			{
+				type: 'failed',
+				error: new Error('Failed to register the webhook: socket hang up'),
+				triggerState: failedState(failedRow('persisted')),
+			},
+		],
+		[
+			'an unreachable host for an in-memory and a webhook trigger',
+			{
+				type: 'failed',
+				error: unreachable(),
+				triggerState: failedState(failedRow('in-memory'), failedRow('persisted')),
+			},
+		],
+		[
+			'a webhook path conflict next to an unreachable host',
+			{
+				type: 'failed',
+				error: new AggregateError(
+					[new WebhookPathTakenError('Webhook'), unreachable()],
+					'Triggers failed to activate',
+				),
+				triggerState: failedState(failedRow('persisted'), failedRow('in-memory')),
+			},
+		],
+		[
+			'an auth failure from the server',
+			{
+				type: 'failed',
+				error: new WorkflowActivationError('There was a problem activating the workflow', {
+					cause: new Error('Invalid credentials'),
+				}),
+				triggerState: failedState(failedRow('in-memory')),
+			},
+		],
+		[
+			'a deadline abort before reporting',
+			{
+				type: 'failed',
+				error: new OperationalError('Workflow publication processing exceeded its deadline'),
+			},
+		],
+		[
+			'an unexpected applier failure',
+			{
+				type: 'failed',
+				error: new UnexpectedError('Unexpected: applier failed', {
+					cause: new Error('applier failed'),
+				}),
+			},
+		],
+	];
+
+	test.each(RETRY_FAILURES)(
+		'schedules a retry for a failure that is not permanent: %s',
+		async (_, result) => {
+			await reporter.report(makeRecord(), result);
+
+			expect(retryStateRepository.scheduleRetry).toHaveBeenCalledWith(
+				'wf-1',
+				'v-2',
+				operationContext,
+			);
+		},
+	);
+
+	test.each(['in-memory', 'persisted'] as const)(
+		'partial schedules a retry for a failure that is not permanent: %s',
+		async (triggerKind) => {
+			await reporter.report(makeRecord(), {
+				type: 'partial',
+				triggerStatuses: [
+					{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+					failedRow(triggerKind),
+				],
+				error: unreachable(),
+			});
+
+			expect(retryStateRepository.scheduleRetry).toHaveBeenCalledWith(
+				'wf-1',
+				'v-2',
+				operationContext,
+			);
+		},
+	);
+
+	// The partial result fires workflow.afterActivate itself, so a later retry must not fire it again.
+	test('partial user publish does not mark the retry note as from a user request', async () => {
+		await reporter.report(makeRecord({ reason: 'publish' }), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: unreachable(),
+		});
+
+		expect(retryStateRepository.scheduleRetry).toHaveBeenCalled();
+		expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
+	});
+
+	// A retry of a failed user publish fired workflow.afterActivate on this partial result,
+	// so the later retries of the failed triggers must not fire it again.
+	test('partial retry clears the user-request mark on the retry note', async () => {
+		await reporter.report(makeRecord({ reason: 'reconcile' }), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: unreachable(),
+		});
+
+		expect(retryStateRepository.unmarkFromUserRequest).toHaveBeenCalledWith(
+			'wf-1',
+			operationContext,
+		);
+	});
+
+	test('partial keeps a permanent failure suppressed', async () => {
+		await reporter.report(makeRecord(), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: new WebhookPathTakenError('Webhook'),
+		});
+
+		expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
+			'wf-1',
+			'v-2',
+			operationContext,
+		);
 	});
 });

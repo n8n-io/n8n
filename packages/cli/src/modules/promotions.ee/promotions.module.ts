@@ -1,3 +1,4 @@
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
@@ -9,6 +10,13 @@ import { Container } from '@n8n/di';
 	instanceTypes: ['main'],
 })
 export class PromotionsModule implements ModuleInterface {
+	async settings() {
+		const { isProjectEnvironmentsAvailable } = await import('./project-environments-flag.js');
+		return {
+			projectEnvironmentsAvailable: isProjectEnvironmentsAvailable(),
+		} satisfies FrontendModuleSettings['promotions'];
+	}
+
 	async init() {
 		await import('./promotion-reviews.controller.js');
 

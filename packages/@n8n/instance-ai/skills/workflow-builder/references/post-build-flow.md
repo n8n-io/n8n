@@ -2,7 +2,7 @@
 name: post-build-flow
 description: >-
   Load after a direct workflow_builder_build_workflow succeeds, or when the
-  message contains workflow-verification-follow-up or workflow-setup-required.
+  message contains workflow-setup-required.
   One-off builds use one-off-operations instead.
 recommended_tool_groups:
   - workflows
@@ -13,8 +13,7 @@ recommended_tool_groups:
 
 Use this skill after `workflow_builder_build_workflow` succeeds on a direct orchestrator build,
 especially when the build result contains `postBuildFlow.required: true`, or when
-the current message contains `<workflow-verification-follow-up>` or
-`<workflow-setup-required>`.
+the current message contains `<workflow-setup-required>`.
 
 One-off builds (`postBuildFlow.reason: "direct-one-off-build-succeeded"`) hand
 off to the `one-off-operations` skill instead. If both sets of instructions are
@@ -92,14 +91,6 @@ Do not proactively offer, recommend, or mention publishing until a successful
 execution has run every required node on the claimed path without mocked
 credentials, simulated node output, fixture overrides, or temporary pin data.
 
-## Verification follow-up
-
-When the current message contains `<workflow-verification-follow-up>`, verify
-from the payload's `obligation`. If it is `ready_to_verify` or `verifying`, call
-`workflow_builder_verify_built_workflow`. Do not declare the
-workflow finished while `outcome.setupRequirement.status === "required"`. For a
-multi-trigger outcome, verify every trigger without a recorded successful pass.
-
 ## Setup follow-up
 
 When the current message contains `<workflow-setup-required>`, call
@@ -118,7 +109,7 @@ setup returns `announced: true`, or the current user input contains
 - Verify what can be simulated before asking the user to finish setup. Missing
   credentials do not block this. A simulated result is not a live connection.
 - After `announced: true`, summarize open items and validation warnings, then
-  end the turn. Do not wait, poll, or open a trigger-test card.
+  end the turn. Do not wait or poll.
 - On a later turn, trust `<workflow-setup-state>` over earlier results. When
   nothing is open and there are no warnings, verify the saved configuration
   again with `workflow_builder_verify_built_workflow`.
@@ -128,8 +119,7 @@ setup returns `announced: true`, or the current user input contains
   output; for failures, use `debug_execution` and fix the same workflow from the
   current saved source, check artifacts from the failed run, then test again.
 
-A setup card that was already open keeps its apply and trigger-test resume
-flow.
+A setup card that was already open keeps its apply resume flow.
 
 ## Mocked verification live-test follow-up
 

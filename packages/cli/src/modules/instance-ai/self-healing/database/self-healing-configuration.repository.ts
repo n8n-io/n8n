@@ -7,6 +7,7 @@ import {
 	Project,
 	ProjectRelation,
 	SharedWorkflow,
+	SharedWorkflowRepository,
 	TransactionRunner,
 	User,
 	WorkflowEntity,
@@ -23,6 +24,7 @@ import { SelfHealingConfiguration } from './self-healing-configuration.entity';
 import { SelfHealingConfigurationReviewer } from './self-healing-configuration-reviewer.entity';
 import { SelfHealingConfigurationWorkflow } from './self-healing-configuration-workflow.entity';
 import { SelfHealingInvestigation } from './self-healing-investigation.entity';
+import type { SelfHealingInboxAccess } from './self-healing-result.repository';
 
 type ReviewerRoles = {
 	projectRoleSlugs: string[];
@@ -153,7 +155,11 @@ function whereCoversWorkflow<T extends ObjectLiteral>(
 
 @Service()
 export class SelfHealingConfigurationRepository extends BaseRepository<SelfHealingConfiguration> {
-	constructor(dataSource: DataSource, tx: TransactionRunner) {
+	constructor(
+		dataSource: DataSource,
+		tx: TransactionRunner,
+		private readonly sharedWorkflows: SharedWorkflowRepository,
+	) {
 		super(SelfHealingConfiguration, dataSource.manager, tx);
 	}
 
@@ -219,11 +225,82 @@ export class SelfHealingConfigurationRepository extends BaseRepository<SelfHeali
 		});
 	}
 
-	async findForWorkflow(projectId: string, workflowId: string) {
-		const query = this.createQueryBuilder('configuration')
+	async findForWorkflow(projectId: string, workflowId: string, ctx: OperationContext = {}) {
+		const query = this.managerFor(ctx)
+			.createQueryBuilder(SelfHealingConfiguration, 'configuration')
 			.where('configuration.projectId = :projectId', { projectId })
 			.setParameter('workflowId', workflowId);
 		return await whereCoversWorkflow(query, 'configuration', ':workflowId').getOne();
+	}
+
+	/** Covering configuration per non-archived workflow (at most one per workflow). */
+	async findCoveringByWorkflowIds(
+		workflowIds: string[],
+	): Promise<
+		Array<{ workflowId: string; projectId: string; configurationId: number; enabled: boolean }>
+	> {
+		if (workflowIds.length === 0) return [];
+
+		const rows = await this.coveredWorkflowsQuery()
+			.select('workflow.id', 'workflowId')
+			.addSelect('owner.projectId', 'projectId')
+			.addSelect('configuration.id', 'configurationId')
+			.addSelect('configuration.enabled', 'enabled')
+			.andWhere('workflow.id IN (:...workflowIds)', { workflowIds })
+			.getRawMany<{
+				workflowId: string;
+				projectId: string;
+				configurationId: number;
+				enabled: boolean | number;
+			}>();
+
+		return rows.map((row) => ({ ...row, enabled: Boolean(row.enabled) }));
+	}
+
+	/** Non-archived workflows joined to the configuration of their owner project that covers them. */
+	private coveredWorkflowsQuery() {
+		const query = this.manager
+			.createQueryBuilder(WorkflowEntity, 'workflow')
+			.innerJoin(SharedWorkflow, 'owner', 'owner.workflowId = workflow.id AND owner.role = :role', {
+				role: 'workflow:owner',
+			})
+			.innerJoin(
+				SelfHealingConfiguration,
+				'configuration',
+				'configuration.projectId = owner.projectId',
+			)
+			.where('workflow.isArchived = :archived', { archived: false });
+		return whereCoversWorkflow(query, 'configuration', 'workflow.id');
+	}
+
+	async hasConfiguration(projectId: string) {
+		return await this.existsBy({ projectId });
+	}
+
+	/** Count the workflows that an enabled configuration covers. */
+	private async countWatchedWorkflows() {
+		// One configuration covers a workflow, so no workflow is counted twice.
+		return await this.coveredWorkflowsQuery()
+			.andWhere('configuration.enabled = :enabled', { enabled: true })
+			.getCount();
+	}
+
+	/** Current adoption counts for the daily telemetry snapshot. */
+	async getAdoptionCounts() {
+		const configurations = await this.find({
+			select: { projectId: true, scope: true, enabled: true, includeSubWorkflows: true },
+		});
+		const enabled = configurations.filter((configuration) => configuration.enabled);
+		const watchedWorkflowCount = enabled.length > 0 ? await this.countWatchedWorkflows() : 0;
+		return {
+			configurationCount: configurations.length,
+			enabledProjectCount: new Set(enabled.map(({ projectId }) => projectId)).size,
+			allScopeCount: enabled.filter(({ scope }) => scope === 'all').length,
+			selectedScopeCount: enabled.filter(({ scope }) => scope === 'selected').length,
+			includeSubWorkflowsCount: enabled.filter(({ includeSubWorkflows }) => includeSubWorkflows)
+				.length,
+			watchedWorkflowCount,
+		};
 	}
 
 	async listProjectWorkflows(projectId: string, workflowIds?: string[]) {
@@ -418,6 +495,27 @@ export class SelfHealingConfigurationRepository extends BaseRepository<SelfHeali
 
 	async deleteConfiguration(id: number, ctx: OperationContext) {
 		await this.managerFor(ctx).delete(SelfHealingConfiguration, { id });
+	}
+
+	/**
+	 * Tells whether a configuration can send a result to the user. The user must be a
+	 * reviewer and must have edit access to a workflow that the configuration covers.
+	 */
+	async canReceiveResults({ user, ...roles }: SelfHealingInboxAccess) {
+		const accessible = this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
+		const query = this.manager
+			.createQueryBuilder(SelfHealingConfiguration, 'configuration')
+			.innerJoin(
+				SharedWorkflow,
+				'owner',
+				'owner.projectId = configuration.projectId AND owner.role = :ownerRole',
+				{ ownerRole: 'workflow:owner' },
+			)
+			.where(`owner.workflowId IN (${accessible.getQuery()})`)
+			.setParameters(accessible.getParameters())
+			.setParameter('reviewerId', user.id);
+		whereCoversWorkflow(query, 'configuration', 'owner.workflowId');
+		return await whereReviewer(query, 'configuration', ':reviewerId').getExists();
 	}
 
 	async isReviewer(configurationId: number, userId: string, ctx: OperationContext) {

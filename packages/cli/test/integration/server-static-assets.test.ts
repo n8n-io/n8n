@@ -46,6 +46,8 @@ type Mount = (typeof MOUNTS)[number];
 const ICON_MARKER = 'node-icon-marker';
 const SCHEMA_MARKER = 'node-schema-marker';
 const BROWSER_ID = 'test-browser-id';
+const CATALOG_FILE = 'de.6fa8ce5ab2f85192.json';
+const CATALOG_CONTENT = '{"generic.save":"Speichern"}';
 
 const PUBLIC_SETTINGS = {
 	settingsMode: 'public',
@@ -123,6 +125,11 @@ describe('Server static assets', () => {
 		);
 		writeFileSync(path.join(staticCacheDir, 'public-asset.txt'), 'public');
 		writeFileSync(path.join(staticCacheDir, 'types-extra.txt'), 'extra');
+		mkdirSync(path.join(staticCacheDir, 'locales'));
+		writeFileSync(path.join(staticCacheDir, 'locales', CATALOG_FILE), CATALOG_CONTENT);
+		mkdirSync(path.join(staticCacheDir, 'assets'));
+		writeFileSync(path.join(staticCacheDir, 'assets', 'emscripten-module-uFzwHH0Y.wasm'), 'wasm');
+		writeFileSync(path.join(staticCacheDir, 'assets', 'index-uFzwHH0Y.js'), 'js');
 
 		const resolvedDir = path.join(staticCacheDir, 'resolved');
 		mkdirSync(resolvedDir);
@@ -137,7 +144,7 @@ describe('Server static assets', () => {
 		mockInstance(PostHogClient);
 		mockInstance(Push);
 		mockInstance(Telemetry);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(MessageEventBus);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(CredentialsOverwrites);
@@ -217,6 +224,16 @@ describe('Server static assets', () => {
 			expect(headers['cache-control']).toBeUndefined();
 		});
 
+		test.each([
+			['/assets/emscripten-module-uFzwHH0Y.wasm', 'public, max-age=31536000, immutable'],
+			['/assets/index-uFzwHH0Y.js', 'public, max-age=86400'],
+		])('serves %s with the cache header %s', async (requestPath, cacheControl) => {
+			const { statusCode, headers } = await get(requestPath, ports[mount]);
+
+			expect(statusCode).toBe(200);
+			expect(headers['cache-control']).toBe(cacheControl);
+		});
+
 		describe('type files', () => {
 			const assertProtected = async (requestPath: string, method = 'GET') => {
 				const { statusCode, body } = await request(method, requestPath, ports[mount]);
@@ -276,6 +293,31 @@ describe('Server static assets', () => {
 				expect(statusCode).toBe(401);
 				expect(headers['set-cookie']).toBeUndefined();
 			});
+		});
+
+		describe('locale catalogs', () => {
+			test('serves a catalog without authentication and lets the browser keep it', async () => {
+				const { statusCode, headers, body } = await get(`/locales/${CATALOG_FILE}`, ports[mount], {
+					accept: 'application/json, text/plain, */*',
+				});
+
+				expect(statusCode).toBe(200);
+				expect(body).toBe(CATALOG_CONTENT);
+				expect(headers['content-type']).toContain('application/json');
+				expect(headers['cache-control']).toBe('public, max-age=31536000, immutable');
+			});
+
+			test.each(['/locales/de.ffffffffffffffff.json', '/locales/', '/locales'])(
+				'answers %s with 404, not with the editor page',
+				async (requestPath) => {
+					const { statusCode, body } = await get(requestPath, ports[mount], {
+						accept: 'text/html, */*',
+					});
+
+					expect(statusCode).toBe(404);
+					expect(body).not.toContain('<html');
+				},
+			);
 		});
 
 		describe('node icons', () => {

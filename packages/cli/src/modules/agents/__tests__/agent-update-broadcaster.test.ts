@@ -2,8 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { UserRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import type { Push } from '@/push';
-import type { RoleService, Publisher } from '@n8n/backend-services';
+import type { Publisher, PushProxy, RoleService } from '@n8n/backend-services';
 
 import { AgentPushRecipientsService } from '../agent-push-recipients.service';
 import { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
@@ -15,7 +14,7 @@ describe('AgentUpdateBroadcaster', () => {
 	const logger = mock<Logger>();
 	const userRepository = mock<UserRepository>();
 	const roleService = mock<RoleService>();
-	const push = mock<Push>();
+	const push = mock<PushProxy>();
 	const publisher = mock<Publisher>();
 	let broadcaster: AgentUpdateBroadcaster;
 

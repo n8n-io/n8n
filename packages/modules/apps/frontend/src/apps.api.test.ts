@@ -164,7 +164,7 @@ describe('apps.api', () => {
 			context,
 			'GET',
 			'/projects/project-1/agents/v2',
-			{ take: 100, sortBy: 'name:asc', filter: { query: sanitizedLikeQuery } },
+			{ limit: 100, sortBy: 'name:asc', filter: { query: sanitizedLikeQuery } },
 		);
 	});
 
@@ -198,12 +198,12 @@ describe('apps.api', () => {
 			context,
 			'GET',
 			'/projects/project-1/agents/v2',
-			{ take: 100, sortBy: 'name:asc' },
+			{ limit: 100, sortBy: 'name:asc' },
 		);
 	});
 
 	it('publishes a version of an app with its details', async () => {
-		const publication = { versionId: 'v-1', label: 'Launch', visibility: 'instance' as const };
+		const publication = { versionId: 'v-1', label: 'Launch' };
 
 		await publishApp(context, 'project-1', 'app-1', publication);
 

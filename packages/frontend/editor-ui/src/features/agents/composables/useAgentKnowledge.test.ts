@@ -8,6 +8,7 @@ import {
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB,
 	type AgentFileDto,
+	type FrontendModuleSettings,
 } from '@n8n/api-types';
 
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -24,6 +25,13 @@ vi.mock('@n8n/i18n', () => ({
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: 'http://localhost:5678' } }),
+}));
+
+const { settingsStoreState } = vi.hoisted(() => ({
+	settingsStoreState: { moduleSettings: {} as FrontendModuleSettings },
+}));
+vi.mock('@n8n/stores/settings.store', () => ({
+	useSettingsStore: () => settingsStoreState,
 }));
 
 const { showErrorSpy, showMessageSpy } = vi.hoisted(() => ({
@@ -43,17 +51,24 @@ vi.mock('./useAgentConfirmationModal', () => ({
 	}),
 }));
 
-const { listAgentFilesMock, uploadAgentFilesMock, deleteAgentFileMock, warmSandboxMock } =
-	vi.hoisted(() => ({
-		listAgentFilesMock: vi.fn(),
-		uploadAgentFilesMock: vi.fn(),
-		deleteAgentFileMock: vi.fn(),
-		warmSandboxMock: vi.fn(),
-	}));
+const {
+	listAgentFilesMock,
+	uploadAgentFilesMock,
+	deleteAgentFileMock,
+	getAgentFileContentMock,
+	warmSandboxMock,
+} = vi.hoisted(() => ({
+	listAgentFilesMock: vi.fn(),
+	uploadAgentFilesMock: vi.fn(),
+	deleteAgentFileMock: vi.fn(),
+	getAgentFileContentMock: vi.fn(),
+	warmSandboxMock: vi.fn(),
+}));
 vi.mock('./useKnowledgeApi', () => ({
 	listAgentFiles: listAgentFilesMock,
 	uploadAgentFiles: uploadAgentFilesMock,
 	deleteAgentFile: deleteAgentFileMock,
+	getAgentFileContent: getAgentFileContentMock,
 	warmAgentKnowledgeSandbox: warmSandboxMock,
 }));
 
@@ -109,6 +124,7 @@ function setup(overrides: Partial<UseAgentKnowledgeDeps> = {}) {
 describe('useAgentKnowledge', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		settingsStoreState.moduleSettings = {};
 		listAgentFilesMock.mockResolvedValue([]);
 		uploadAgentFilesMock.mockResolvedValue([]);
 		deleteAgentFileMock.mockResolvedValue(undefined);
@@ -215,6 +231,40 @@ describe('useAgentKnowledge', () => {
 			expect(uploadAgentFilesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', [small]);
 		});
 
+		it('rejects a file with a type that is not allowed and uploads the rest', async () => {
+			const { knowledge, telemetry } = setup();
+			const notes = makeFile('notes.txt');
+
+			await knowledge.uploadFiles([makeFile('setup.exe'), notes]);
+
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadFileType.message', {
+				interpolate: { name: 'setup.exe' },
+			});
+			expect(showErrorSpy).toHaveBeenCalledWith(
+				expect.any(Error),
+				'agents.builder.files.uploadFileType.title',
+			);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledTimes(1);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_type', 1);
+			expect(uploadAgentFilesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', [notes]);
+		});
+
+		it('reports the files of a wrong type and the oversized files as two rejections', async () => {
+			const { knowledge, telemetry } = setup();
+
+			await knowledge.uploadFiles([
+				makeFile('a.exe'),
+				makeFile('b.exe'),
+				makeFile('big.txt', MAX_AGENT_FILE_SIZE_BYTES + 1),
+			]);
+
+			expect(showErrorSpy).toHaveBeenCalledTimes(3);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledTimes(2);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_type', 2);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_size', 1);
+			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
+		});
+
 		it('accepts a file exactly at the size limit', async () => {
 			const { knowledge, telemetry } = setup();
 			const file = makeFile('exact.txt', MAX_AGENT_FILE_SIZE_BYTES);
@@ -280,7 +330,7 @@ describe('useAgentKnowledge', () => {
 			await knowledge.uploadFiles([makeFile('notes.txt')]);
 
 			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
-				interpolate: { size: String(MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB) },
+				interpolate: { size: `${MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB} GB` },
 			});
 			expect(showErrorSpy).toHaveBeenCalledWith(
 				expect.any(Error),
@@ -323,6 +373,128 @@ describe('useAgentKnowledge', () => {
 		});
 	});
 
+	describe('upload limits from the module settings', () => {
+		const MB = 1024 * 1024;
+
+		it('rejects a file above a lower configured size limit before the request, with the limit in the message', async () => {
+			settingsStoreState.moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 5 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 1536 * MB },
+				},
+			};
+			const { knowledge, telemetry } = setup();
+
+			await knowledge.uploadFiles([makeFile('big.txt', 5 * MB + 1)]);
+
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadFileTooLarge.message', {
+				interpolate: { name: 'big.txt', size: '5' },
+			});
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_size', 1);
+			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
+		});
+
+		it('accepts a file above the default size limit when the configured limit is higher', async () => {
+			settingsStoreState.moduleSettings = {
+				knowledge: {
+					limits: {
+						maxFileSizeBytes: 50 * MB,
+						maxFilesPerUpload: 10,
+						maxTotalSizeBytes: 1536 * MB,
+					},
+				},
+			};
+			const { knowledge, telemetry } = setup();
+			const file = makeFile('big.txt', MAX_AGENT_FILE_SIZE_BYTES + 1);
+
+			await knowledge.uploadFiles([file]);
+
+			expect(telemetry.trackRejectedFileUpload).not.toHaveBeenCalled();
+			expect(uploadAgentFilesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', [file]);
+		});
+
+		it('rejects more files than a lower configured count limit, with the limit in the message', async () => {
+			settingsStoreState.moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 3, maxTotalSizeBytes: 1536 * MB },
+				},
+			};
+			const { knowledge, telemetry } = setup();
+
+			await knowledge.uploadFiles([
+				makeFile('1.txt'),
+				makeFile('2.txt'),
+				makeFile('3.txt'),
+				makeFile('4.txt'),
+			]);
+
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTooManyFiles.message', {
+				interpolate: { max: '3' },
+			});
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('too_many_files', 4);
+			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
+		});
+
+		it('rejects a total above a lower configured total limit, with the limit in megabytes', async () => {
+			settingsStoreState.moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 500 * MB },
+				},
+			};
+			const { knowledge, telemetry } = setup();
+			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 500 * MB })];
+
+			await knowledge.uploadFiles([makeFile('notes.txt')]);
+
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
+				interpolate: { size: '500 MB' },
+			});
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
+			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
+		});
+
+		it('states a configured total limit above one gigabyte in gigabytes', async () => {
+			settingsStoreState.moduleSettings = {
+				knowledge: {
+					limits: {
+						maxFileSizeBytes: 25 * MB,
+						maxFilesPerUpload: 10,
+						maxTotalSizeBytes: 2000 * MB,
+					},
+				},
+			};
+			const { knowledge } = setup();
+			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 2000 * MB })];
+
+			await knowledge.uploadFiles([makeFile('notes.txt')]);
+
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
+				interpolate: { size: '1.95 GB' },
+			});
+		});
+
+		it('accepts a total above the default limit when the configured total limit is higher', async () => {
+			settingsStoreState.moduleSettings = {
+				knowledge: {
+					limits: {
+						maxFileSizeBytes: 25 * MB,
+						maxFilesPerUpload: 10,
+						maxTotalSizeBytes: 2000 * MB,
+					},
+				},
+			};
+			const { knowledge, telemetry } = setup();
+			knowledge.agentFiles.value = [
+				makeAgentFile({ fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES }),
+			];
+			const file = makeFile('notes.txt');
+
+			await knowledge.uploadFiles([file]);
+
+			expect(telemetry.trackRejectedFileUpload).not.toHaveBeenCalled();
+			expect(uploadAgentFilesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', [file]);
+		});
+	});
+
 	describe('deleteFile', () => {
 		it('deletes the file after the user confirms', async () => {
 			const { knowledge } = setup();
@@ -355,6 +527,22 @@ describe('useAgentKnowledge', () => {
 			expect(knowledge.agentFiles.value).toEqual([file]);
 		});
 
+		it('deletes the confirmed file from the old agent when the page opens another agent', async () => {
+			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
+			openAgentConfirmationModalSpy.mockReturnValue(confirmation.promise);
+			const { knowledge, agentId } = setup();
+			const file = makeAgentFile();
+			knowledge.agentFiles.value = [file];
+
+			const deleting = knowledge.deleteFile(file);
+			agentId.value = 'a2';
+			confirmation.resolve(MODAL_CONFIRM);
+			await deleting;
+
+			expect(deleteAgentFileMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', 'file-1');
+			expect(knowledge.agentFiles.value).toEqual([file]);
+		});
+
 		it('ignores a second delete while one is running', async () => {
 			const { knowledge } = setup();
 			knowledge.deletingAgentFileId.value = 'other';
@@ -378,6 +566,25 @@ describe('useAgentKnowledge', () => {
 			);
 			expect(knowledge.agentFiles.value).toEqual([file]);
 			expect(knowledge.deletingAgentFileId.value).toBeNull();
+		});
+	});
+
+	describe('loadFileContent', () => {
+		it('loads the text of a file of the current agent', async () => {
+			getAgentFileContentMock.mockResolvedValue({ content: 'Step 1: restart', truncated: false });
+			const { knowledge, agentId } = setup();
+			agentId.value = 'a2';
+
+			await expect(knowledge.loadFileContent(makeAgentFile())).resolves.toEqual({
+				content: 'Step 1: restart',
+				truncated: false,
+			});
+			expect(getAgentFileContentMock).toHaveBeenCalledWith(
+				{ baseUrl: 'http://localhost:5678' },
+				'p1',
+				'a2',
+				'file-1',
+			);
 		});
 	});
 

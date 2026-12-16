@@ -12,7 +12,10 @@ import {
 	PROJECT_EDITOR_ROLE_SLUG,
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
-	EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING,
+	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	GLOBAL_OWNER_ROLE_SLUG,
+	GLOBAL_ADMIN_ROLE_SLUG,
+	GLOBAL_MEMBER_ROLE_SLUG,
 } from '@n8n/permissions';
 import type { EntityManager, FindManyOptions, Repository } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
@@ -481,6 +484,42 @@ describe('AuthRolesService', () => {
 			});
 		});
 
+		describe('canvas-only user languages', () => {
+			/** The scope slugs the sync gives a global role on a fresh instance. */
+			async function syncedGlobalRoleScopes(slug: string): Promise<string[]> {
+				setupDefaultMocks(createAllScopes());
+				await authRolesService.init();
+
+				const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
+				expect(call).toBeDefined();
+				return (call?.[0] as Role).scopes.map((s: Scope) => s.slug);
+			}
+
+			test.each([GLOBAL_OWNER_ROLE_SLUG, GLOBAL_ADMIN_ROLE_SLUG])(
+				'should give %s the user:changeLocale scope when canvas-only mode is on',
+				async (slug) => {
+					globalConfig.canvasOnly.enabled = true;
+
+					expect(await syncedGlobalRoleScopes(slug)).toContain('user:changeLocale');
+				},
+			);
+
+			test.each([GLOBAL_OWNER_ROLE_SLUG, GLOBAL_ADMIN_ROLE_SLUG])(
+				'should not give %s the user:changeLocale scope when canvas-only mode is off',
+				async (slug) => {
+					expect(await syncedGlobalRoleScopes(slug)).not.toContain('user:changeLocale');
+				},
+			);
+
+			test('should not give the member role the user:changeLocale scope', async () => {
+				globalConfig.canvasOnly.enabled = true;
+
+				expect(await syncedGlobalRoleScopes(GLOBAL_MEMBER_ROLE_SLUG)).not.toContain(
+					'user:changeLocale',
+				);
+			});
+		});
+
 		describe('personal space settings', () => {
 			beforeEach(() => {
 				roleRepository.create.mockClear();
@@ -842,23 +881,25 @@ describe('AuthRolesService', () => {
 			});
 
 			describe('external secrets system roles', () => {
-				function mockExternalSecretsEnabled(enabled: boolean | null): void {
-					if (enabled === null) {
-						mockEntityManager.findOneBy.mockResolvedValue(null);
-					} else {
-						mockEntityManager.findOneBy.mockResolvedValue({
-							key: EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.key,
-							value: enabled ? 'true' : 'false',
-							loadOnStartup: true,
-						});
-					}
-				}
+				const ADMIN_EXTERNAL_SECRETS_SCOPES = [
+					'externalSecretsProvider:create',
+					'externalSecretsProvider:read',
+					'externalSecretsProvider:update',
+					'externalSecretsProvider:delete',
+					'externalSecretsProvider:list',
+					'externalSecretsProvider:sync',
+					'externalSecret:list',
+				];
+				const EDITOR_EXTERNAL_SECRETS_SCOPES = [
+					'externalSecretsProvider:read',
+					'externalSecretsProvider:list',
+					'externalSecret:list',
+				];
 
-				test('should add external secrets scopes to admin role when setting is true', async () => {
+				test('should always add external secrets scopes to admin role', async () => {
 					const allScopes = createAllScopes();
 					setupDefaultMocks(allScopes);
 					mockPersonalSpaceSettings(false, false);
-					mockExternalSecretsEnabled(true);
 
 					await authRolesService.init();
 
@@ -867,18 +908,15 @@ describe('AuthRolesService', () => {
 					);
 					expect(adminCall).toBeDefined();
 					const scopeSlugs = (adminCall?.[0] as Role).scopes.map((s: Scope) => s.slug);
-					for (const scope of EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap[
-						PROJECT_ADMIN_ROLE_SLUG
-					]) {
+					for (const scope of ADMIN_EXTERNAL_SECRETS_SCOPES) {
 						expect(scopeSlugs).toContain(scope);
 					}
 				});
 
-				test('should add external secrets scopes to editor role when setting is true', async () => {
+				test('should always add external secrets scopes to editor role', async () => {
 					const allScopes = createAllScopes();
 					setupDefaultMocks(allScopes);
 					mockPersonalSpaceSettings(false, false);
-					mockExternalSecretsEnabled(true);
 
 					await authRolesService.init();
 
@@ -887,66 +925,15 @@ describe('AuthRolesService', () => {
 					);
 					expect(editorCall).toBeDefined();
 					const scopeSlugs = (editorCall?.[0] as Role).scopes.map((s: Scope) => s.slug);
-					for (const scope of EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap[
-						PROJECT_EDITOR_ROLE_SLUG
-					]) {
+					for (const scope of EDITOR_EXTERNAL_SECRETS_SCOPES) {
 						expect(scopeSlugs).toContain(scope);
 					}
 				});
 
-				test('should NOT add external secrets scopes when setting is false', async () => {
+				test('should not add external secrets scopes to the personal owner role', async () => {
 					const allScopes = createAllScopes();
 					setupDefaultMocks(allScopes);
 					mockPersonalSpaceSettings(false, false);
-					mockExternalSecretsEnabled(false);
-
-					await authRolesService.init();
-
-					const externalSecretsScopes = [
-						...new Set(
-							Object.values(EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap).flat(),
-						),
-					];
-
-					const adminCall = roleRepository.create.mock.calls.find(
-						(call) => (call[0] as Role).slug === PROJECT_ADMIN_ROLE_SLUG,
-					);
-					expect(adminCall).toBeDefined();
-					const adminScopeSlugs = (adminCall?.[0] as Role).scopes.map((s: Scope) => s.slug);
-					for (const scope of externalSecretsScopes) {
-						expect(adminScopeSlugs).not.toContain(scope);
-					}
-				});
-
-				test('should NOT add external secrets scopes when setting is missing (null)', async () => {
-					const allScopes = createAllScopes();
-					setupDefaultMocks(allScopes);
-					mockPersonalSpaceSettings(false, false);
-					mockExternalSecretsEnabled(null);
-
-					await authRolesService.init();
-
-					const externalSecretsScopes = [
-						...new Set(
-							Object.values(EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap).flat(),
-						),
-					];
-
-					const adminCall = roleRepository.create.mock.calls.find(
-						(call) => (call[0] as Role).slug === PROJECT_ADMIN_ROLE_SLUG,
-					);
-					expect(adminCall).toBeDefined();
-					const adminScopeSlugs = (adminCall?.[0] as Role).scopes.map((s: Scope) => s.slug);
-					for (const scope of externalSecretsScopes) {
-						expect(adminScopeSlugs).not.toContain(scope);
-					}
-				});
-
-				test('should return empty scopes for role not in roleScopeMap', async () => {
-					const allScopes = createAllScopes();
-					setupDefaultMocks(allScopes);
-					mockPersonalSpaceSettings(false, false);
-					mockExternalSecretsEnabled(true);
 
 					await authRolesService.init();
 
@@ -956,12 +943,49 @@ describe('AuthRolesService', () => {
 					expect(personalOwnerCall).toBeDefined();
 					const scopeSlugs = (personalOwnerCall?.[0] as Role).scopes.map((s: Scope) => s.slug);
 					const externalSecretsScopes = [
-						...new Set(
-							Object.values(EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap).flat(),
-						),
+						...new Set([...ADMIN_EXTERNAL_SECRETS_SCOPES, ...EDITOR_EXTERNAL_SECRETS_SCOPES]),
 					];
 					for (const scope of externalSecretsScopes) {
 						expect(scopeSlugs).not.toContain(scope);
+					}
+				});
+			});
+
+			describe('promotion project access', () => {
+				test('should give admin and editor roles exactly the promotion scopes of the stored settings', async () => {
+					const allScopes = createAllScopes();
+					setupDefaultMocks(allScopes);
+					mockEntityManager.findBy.mockResolvedValue([
+						{
+							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanPromote,
+							value: 'projectAdmins',
+							loadOnStartup: true,
+						},
+						{
+							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
+							value: 'projectAdminsAndEditors',
+							loadOnStartup: true,
+						},
+					]);
+
+					await authRolesService.init();
+
+					// No apply row is stored, so nobody below instance admin gets `promotions:apply`.
+					const expected = {
+						[PROJECT_ADMIN_ROLE_SLUG]: [
+							'promotions:approveReviews',
+							'promotions:promote',
+							'promotions:readReviews',
+						],
+						[PROJECT_EDITOR_ROLE_SLUG]: ['promotions:approveReviews', 'promotions:readReviews'],
+					};
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG] as const) {
+						const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
+						const promotionScopes = (call?.[0] as Role).scopes
+							.map((s: Scope) => s.slug)
+							.filter((scope) => scope.startsWith('promotions:'))
+							.sort();
+						expect(promotionScopes).toEqual(expected[slug]);
 					}
 				});
 			});

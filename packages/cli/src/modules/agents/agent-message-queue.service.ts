@@ -20,6 +20,7 @@ import { AgentMessageSteeringService } from './agent-message-steering.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentMessageQueue } from './entities/agent-message-queue.entity';
 import type { AgentTaskStopSurface } from './types/agent-task-stop';
@@ -93,6 +94,7 @@ export class AgentMessageQueueService {
 		private readonly steering: AgentMessageSteeringService,
 		private readonly settingsService: AgentsSettingsService,
 		private readonly systemAgents: SystemAgentRegistry,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly cluster: AgentClusterService,
 		private readonly publisher: Publisher,
 		private readonly logger: Logger,
@@ -137,10 +139,12 @@ export class AgentMessageQueueService {
 
 		const messageId = queuedMessageId(input.agentId, input.threadId, payload);
 		let item: AgentMessageQueue;
+		let threadCreated = false;
 		try {
 			item = await this.txRunner.run({}, async (ctx) => {
 				await this.settingsService.assertEnabledFor(input.agentId, ctx);
-				await this.executionService.prepareThread(
+				const testTaskId = payload.kind === 'preview' ? payload.taskId : undefined;
+				const { thread, created } = await this.executionService.prepareThread(
 					{
 						...input,
 						agentName: agent.name,
@@ -150,9 +154,11 @@ export class AgentMessageQueueService {
 							payload.kind === 'integration'
 								? { accessScope: 'project', ownerId: null }
 								: { accessScope: 'user', ownerId: payload.userId },
+						...(testTaskId ? { threadMetadata: { testTaskId } } : {}),
 					},
 					ctx,
 				);
+				threadCreated = created;
 				const inserted = await this.enqueueMessage(
 					input.threadId,
 					input.source,
@@ -160,6 +166,19 @@ export class AgentMessageQueueService {
 					ctx,
 					messageId,
 				);
+				// A schedule test runs once, like the scheduled run. `executeForChat` refuses
+				// every other turn. This check also refuses a follow-up before it is stored,
+				// so it can never steer into the running test turn. It runs after the
+				// insert, so a re-sent first message still counts as a duplicate.
+				if (!created && thread.testTaskId && payload.kind !== 'integration' && !payload.hidden) {
+					throw new UserError(
+						'A schedule test runs once. Start a new session to chat with the agent.',
+					);
+				}
+				// The client picks the session ID. A test must not land in an existing chat.
+				if (!created && testTaskId) {
+					throw new UserError('A schedule test must start a new session');
+				}
 				// Register delivery before another main can see the committed item.
 				onInserted?.(inserted.id);
 				return inserted;
@@ -170,6 +189,15 @@ export class AgentMessageQueueService {
 				return { status: 'duplicate' };
 			}
 			throw error;
+		}
+		if (threadCreated && payload.kind !== 'system' && !this.systemAgents.has(input.agentId)) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: input.agentId,
+				threadId: input.threadId,
+				userId: payload.kind === 'integration' ? undefined : payload.userId,
+				runType: payload.kind === 'preview' ? 'test' : 'production',
+				source: input.source,
+			});
 		}
 		if (payload.kind !== 'integration') this.updates.notifyQueueUpdated(item.threadId);
 		this.announceAvailable(item.threadId);
@@ -250,6 +278,10 @@ export class AgentMessageQueueService {
 				kind: dispatch.kind,
 				...(dispatch.stopReportId ? { stopReportId: dispatch.stopReportId } : {}),
 				...(dispatch.options ? { options: dispatch.options } : {}),
+				...(dispatch.mode ? { mode: dispatch.mode } : {}),
+				...(dispatch.backgroundJobSignal
+					? { backgroundJobSignal: dispatch.backgroundJobSignal }
+					: {}),
 			};
 
 			if (dispatch.hidden) origin.hidden = true;
@@ -272,7 +304,7 @@ export class AgentMessageQueueService {
 	/** Call after authorizing session access. Clear future turns before aborting the current turn. */
 	async prepareSessionStop(
 		threadId: string,
-		options: { preserveInput?: boolean } = {},
+		options: { preserveInput?: boolean; agentId?: string } = {},
 	): Promise<{
 		executionIds: string[];
 		queueIds: string[];
@@ -280,7 +312,9 @@ export class AgentMessageQueueService {
 	}> {
 		const result = await this.txRunner.run({}, async (ctx) => {
 			const thread = await this.threadRepository.lockById(threadId, ctx);
-			if (!thread) throw new NotFoundError('Session not found');
+			if (!thread || (options.agentId !== undefined && thread.agentId !== options.agentId)) {
+				throw new NotFoundError('Session not found');
+			}
 			const running = await this.executionRepository.findRunningByThread(threadId, ctx);
 			const pending = await this.repository.listPending(threadId, ctx);
 			// The owner's heartbeat applies the stop if the pub/sub message is lost.
@@ -428,6 +462,11 @@ export class AgentMessageQueueService {
 			const item = await this.repository.findItem(thread.id, input.queueId, ctx);
 			if (item?.payload.kind !== input.kind || isHidden(item))
 				throw new ConflictError('This message is no longer available');
+			// Steering skips the checks a turn of its own makes. A message that asked for a test
+			// run must never join a live run, so only a test chat's run can take it.
+			if (item.payload.mode === 'test' && !thread.testChat) {
+				throw new ConflictError('This chat runs live. Start a new chat to run a test.');
+			}
 			const execution = await this.steering.findEligible(thread, ctx);
 			if (
 				execution?.id !== input.executionId ||
@@ -665,7 +704,9 @@ export class AgentMessageQueueService {
 	private async isBlocked(thread: AgentExecutionThread, ctx: OperationContext): Promise<boolean> {
 		if (await this.executionRepository.existsRunningByThread(thread.id, ctx)) return true;
 		return (
-			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx)) !== null
+			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx, {
+				includeBackground: false,
+			})) !== null
 		);
 	}
 

@@ -4,6 +4,7 @@ import type {
 	InstanceAiEvent,
 	InstanceAiQuestion,
 } from '@n8n/api-types';
+import { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { accountSummary } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -11,10 +12,9 @@ import { ASK_USER_TOOL_ID, orchestratorAgentId } from '@n8n/instance-ai';
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { nanoid } from 'nanoid';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BadRequestError } from '@n8n/errors';
-import { Telemetry } from '@/telemetry';
 
 import { DurableEventLog } from './event-bus/durable-event-log';
 import { InProcessEventBus } from './event-bus/in-process-event-bus';
@@ -138,7 +138,7 @@ export class InstanceAiOnboardingService {
 		private readonly eventBus: InProcessEventBus,
 		private readonly eventLog: DurableEventLog,
 		private readonly pendingConfirmationRepo: InstanceAiPendingConfirmationRepository,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	async ensureThread(
@@ -261,6 +261,7 @@ export class InstanceAiOnboardingService {
 						.map((answer) => answer.customText?.trim())
 						.filter(Boolean)
 						.join('\n'),
+					{ redactDates: true },
 				) || null,
 		});
 		// The card showed only what the survey left open; the agent gets every line, in opening order.

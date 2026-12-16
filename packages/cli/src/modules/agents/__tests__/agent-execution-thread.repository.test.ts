@@ -67,7 +67,9 @@ describe('AgentExecutionThreadRepository', () => {
 		it('writes the title and emoji only to a thread without a title', async () => {
 			entityManager.update.mockResolvedValue({ affected: 1, raw: [], generatedMaps: [] });
 
-			await repository.setGeneratedTitle('thread-1', 'Weekly digest', '📰');
+			await expect(repository.setGeneratedTitle('thread-1', 'Weekly digest', '📰')).resolves.toBe(
+				true,
+			);
 
 			expect(entityManager.update).toHaveBeenCalledWith(
 				AgentExecutionThread,
@@ -79,7 +81,10 @@ describe('AgentExecutionThreadRepository', () => {
 		it('leaves the emoji alone when there is none', async () => {
 			entityManager.update.mockResolvedValue({ affected: 0, raw: [], generatedMaps: [] });
 
-			await repository.setGeneratedTitle('thread-1', 'Weekly digest', null);
+			// No row changed: the thread already had a title.
+			await expect(repository.setGeneratedTitle('thread-1', 'Weekly digest', null)).resolves.toBe(
+				false,
+			);
 
 			expect(entityManager.update).toHaveBeenCalledWith(
 				AgentExecutionThread,
@@ -131,8 +136,29 @@ describe('AgentExecutionThreadRepository', () => {
 				sessionNumber: 8,
 				parentThreadId: null,
 				parentAgentId: null,
+				testTaskId: null,
 			});
 			expect(result).toEqual({ thread: saved, created: true });
+		});
+
+		it('marks a new thread as a schedule test', async () => {
+			const saved = mock<AgentExecutionThread>({ id: 'thread-1', sessionNumber: 8 });
+			const scopedRepository = makeScopedRepository(saved);
+			entityManager.getRepository.mockReturnValue(scopedRepository as never);
+
+			await repository.findOrCreate(
+				'thread-1',
+				'agent-1',
+				'Support agent',
+				'project-1',
+				access,
+				{},
+				{ testTaskId: 'task-1' },
+			);
+
+			expect(scopedRepository.createQueryBuilder().values).toHaveBeenCalledWith(
+				expect.objectContaining({ taskId: null, testTaskId: 'task-1' }),
+			);
 		});
 
 		it('stores subagent origin metadata when creating a thread', async () => {
@@ -172,6 +198,7 @@ describe('AgentExecutionThreadRepository', () => {
 				sessionNumber: 8,
 				parentThreadId: 'parent-thread-1',
 				parentAgentId: 'parent-agent-1',
+				testTaskId: null,
 			});
 		});
 

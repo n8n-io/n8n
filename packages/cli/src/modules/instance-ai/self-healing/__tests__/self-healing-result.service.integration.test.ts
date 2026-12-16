@@ -6,7 +6,7 @@ import {
 	mockInstance,
 	shareWorkflowWithUsers,
 } from '@n8n/backend-test-utils';
-import { GlobalConfig } from '@n8n/config';
+import { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import {
 	ExecutionRepository,
 	GLOBAL_ADMIN_ROLE,
@@ -29,6 +29,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ConflictError, NotFoundError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { INode } from 'n8n-workflow';
@@ -39,7 +40,7 @@ import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { CollaborationService } from '@/collaboration/collaboration.service';
 import { ControllerRegistry } from '@/controller.registry';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
-import { WorkflowPublishGuardProxy } from '@n8n/backend-services';
+import { EventService, WorkflowPublishGuardProxy, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowValidationService } from '@/workflows/workflow-validation.service';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -49,7 +50,7 @@ import { createUser } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
 import { InstanceAiSettingsService } from '../../instance-ai-settings.service';
-import { InstanceAiService } from '../../instance-ai.service';
+import { SystemAgentConversationService } from '@/modules/agents/system-agents/system-agent-conversation.service';
 import { WorkflowSuggestionActivity } from '../../workflow-suggestions/database/workflow-suggestion-activity.entity';
 import { WorkflowSuggestionRepository } from '../../workflow-suggestions/database/workflow-suggestion.repository';
 import { WorkflowSuggestionEventRelay } from '../../workflow-suggestions/workflow-suggestion-event-relay.service';
@@ -57,28 +58,57 @@ import { WorkflowSuggestionActionsService } from '../../workflow-suggestions/wor
 import { WorkflowSuggestionService } from '../../workflow-suggestions/workflow-suggestion.service';
 import { SelfHealingResultRepository } from '../database/self-healing-result.repository';
 import { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
-import type { SelfHealingRunResult } from '../self-healing-agent.service';
+import type { SelfHealingRunResult } from '../self-healing-run';
 import { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
 import {
 	SELF_HEALING_CANNOT_FIX_COOLDOWN_MS,
 	SelfHealingInvestigationService,
 } from '../self-healing-investigation.service';
 import { SelfHealingResultService } from '../self-healing-result.service';
+import { SelfHealingTelemetryEventRelay } from '../self-healing-telemetry.event-relay';
 import { SelfHealingConfigurationService } from '../self-healing-configuration.service';
 import { SelfHealingConfigurationRepository } from '../database/self-healing-configuration.repository';
 import { SelfHealingConfigurationReviewer } from '../database/self-healing-configuration-reviewer.entity';
 import { createConfiguration, addReviewer, disableInstanceAdmins } from './support/configuration';
 
 mockInstance(ActiveWorkflowManager);
+mockInstance(TelemetryProxy);
 mockInstance(WorkflowPublicationNotifier);
 const validation = mockInstance(WorkflowValidationService);
-const runtime = mockInstance(InstanceAiService);
+const runtime = mockInstance(SystemAgentConversationService);
+
+// Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
+Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	modules: ['instance-ai'],
 	endpointGroups: ['instance-ai'],
 	setupTimeout: 30_000,
 });
+
+async function loadTurn({
+	options,
+	threadId,
+	projectId,
+	user,
+}: Parameters<SystemAgentConversationService['startInternalTurn']>[0]) {
+	return await Container.get(SelfHealingInvestigationService).loadClaim({
+		investigationId: String(options.investigationId),
+		threadId,
+		projectId,
+		userId: user.id,
+	});
+}
+
+function runQueuedTurn(settle: (turn: Awaited<ReturnType<typeof loadTurn>>) => Promise<void>) {
+	runtime.startInternalTurn.mockImplementation(async (turn) => {
+		const loaded = await loadTurn(turn);
+		// The queue returns before the provider settles the report.
+		void settle(loaded).catch(() => {
+			/* The investigation handles completion errors. */
+		});
+	});
+}
 
 let service: SelfHealingResultService;
 let results: SelfHealingResultRepository;
@@ -105,8 +135,15 @@ beforeAll(async () => {
 beforeEach(() => {
 	Container.get(GlobalConfig).workflows.useWorkflowPublicationService = true;
 	Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled = true;
-	runtime.startSelfHealingRun.mockReset();
-	runtime.routeCancelRun.mockReset();
+	const instanceAiSettings = Container.get(InstanceAiSettingsService);
+	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
+	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
+	vi.spyOn(
+		Container.get(SelfHealingConfigurationService),
+		'canStartInvestigation',
+	).mockResolvedValue(true);
+	runtime.startInternalTurn.mockReset();
+	runtime.cancelInternalTurn.mockReset();
 	validation.validateTriggerNodeIds.mockReturnValue({ isValid: true });
 	validation.validateForActivation.mockResolvedValue({ isValid: true });
 	validation.validateDynamicCredentials.mockResolvedValue({ isValid: true });
@@ -313,7 +350,7 @@ it.each(['same', 'different'] as const)(
 			// Both callers must pass the initial lookup before either can claim the workflow.
 			await validationReady.promise;
 		});
-		runtime.startSelfHealingRun.mockImplementation(async (_input, lifecycle) => {
+		runQueuedTurn(async ({ lifecycle }) => {
 			await stopRun.promise;
 			const result: SelfHealingRunResult = {
 				threadId: lifecycle.threadId,
@@ -323,7 +360,6 @@ it.each(['same', 'different'] as const)(
 			};
 			try {
 				await lifecycle.onComplete(result, new AbortController().signal);
-				return result;
 			} finally {
 				runFinished.resolve();
 			}
@@ -336,12 +372,12 @@ it.each(['same', 'different'] as const)(
 			expect(first).toEqual(second);
 			expect(first?.kind).toBe('investigation');
 			expect(await investigations.count()).toBe(1);
-			await vi.waitFor(() => expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1));
+			await vi.waitFor(() => expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1));
 			expect(await results.count()).toBe(0);
 			expect(await suggestions.count()).toBe(0);
 		} finally {
 			stopRun.resolve();
-			if (runtime.startSelfHealingRun.mock.calls.length > 0) await runFinished.promise;
+			if (runtime.startInternalTurn.mock.calls.length > 0) await runFinished.promise;
 		}
 	},
 );
@@ -399,17 +435,17 @@ describe('investigation eligibility after a result', () => {
 				kind: 'result',
 				resultId: result.id,
 			});
-			expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+			expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
 			await service.dismiss(user, project.id, original.id, result.id);
 
-			expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+			expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
 			await expect(producer.start(failure)).resolves.toMatchObject({ kind: 'investigation' });
-			expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+			expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 
 			await expect(producer.start(input)).resolves.toMatchObject({ kind: 'investigation' });
-			expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+			expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 		},
 	);
 
@@ -427,13 +463,13 @@ describe('investigation eligibility after a result', () => {
 		expect(await results.findOneByOrFail({ id: result.id })).toEqual(result);
 		expect(await investigations.count()).toBe(1);
 		expect(await results.count()).toBe(1);
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
 		now.mockReturnValue(expiresAt);
 		await expect(producer.start(await nextFailure(input))).resolves.toMatchObject({
 			kind: 'investigation',
 		});
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+		expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 	});
 
 	it('starts a new cooldown from the latest accepted cannot-fix result', async () => {
@@ -455,13 +491,13 @@ describe('investigation eligibility after a result', () => {
 		const nextExpiresAt = completedAt + SELF_HEALING_CANNOT_FIX_COOLDOWN_MS;
 		now.mockReturnValue(nextExpiresAt - 1);
 		await expect(producer.start(await nextFailure(input))).resolves.toBeNull();
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+		expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 
 		now.mockReturnValue(nextExpiresAt);
 		await expect(producer.start(await nextFailure(input))).resolves.toMatchObject({
 			kind: 'investigation',
 		});
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(2);
+		expect(runtime.startInternalTurn).toHaveBeenCalledTimes(2);
 	});
 
 	it.each(['before expiry', 'at expiry', 'new publication'] as const)(
@@ -487,10 +523,10 @@ describe('investigation eligibility after a result', () => {
 
 			if (scenario === 'before expiry') {
 				expect(response).toBeNull();
-				expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+				expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 			} else {
 				expect(response).toMatchObject({ kind: 'investigation' });
-				expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+				expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 			}
 		},
 	);
@@ -508,7 +544,7 @@ describe('investigation eligibility after a result', () => {
 
 		expect(admitted[0]).toMatchObject({ kind: 'investigation' });
 		expect(admitted[1]).toEqual(admitted[0]);
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+		expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 		expect(await investigations.count()).toBe(2);
 	});
 
@@ -529,7 +565,7 @@ describe('investigation eligibility after a result', () => {
 			Container.get(SelfHealingInvestigationService).start(await nextFailure(input)),
 		).resolves.toBeNull();
 		expect(await results.findOneByOrFail({ id: result.id })).toEqual(result);
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('skips a cooldown failure with a saved draft before capturing a baseline', async () => {
@@ -542,7 +578,7 @@ describe('investigation eligibility after a result', () => {
 			Container.get(SelfHealingInvestigationService).start(await nextFailure(input)),
 		).resolves.toBeNull();
 		expect(captureBaseline).not.toHaveBeenCalled();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it.each(['could_not_fix', 'fix_ready'] as const)(
@@ -553,7 +589,7 @@ describe('investigation eligibility after a result', () => {
 			await workflows.update(original.id, { versionId, activeVersionId: versionId });
 			const producer = Container.get(SelfHealingInvestigationService);
 			await expect(producer.start(await nextFailure(input))).rejects.toThrow('fully published');
-			expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+			expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
 			await markTriggerActivated(original, versionId);
 
@@ -561,7 +597,7 @@ describe('investigation eligibility after a result', () => {
 			const response = await producer.start(failure);
 
 			expect(response?.kind).toBe('investigation');
-			expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+			expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 			if (outcome === 'fix_ready') {
 				const suggestion = await suggestions.findOneByOrFail({ id: suggestionId! });
 				expect(suggestion.closedReason).toBe('outdated');
@@ -582,7 +618,7 @@ describe('investigation eligibility after a result', () => {
 		const failureAfterApply = await nextFailure(input);
 
 		await expect(producer.start(failureAfterApply)).rejects.toThrow('fully published');
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
 		const draft = await workflows.findOneByOrFail({ id: original.id });
 		await workflows.update(original.id, { activeVersionId: draft.versionId });
@@ -602,7 +638,7 @@ describe('investigation eligibility after a result', () => {
 				},
 			],
 		);
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
 		const failureAfterPublication = await nextFailure(input);
 		await expect(producer.start(failureAfterPublication)).resolves.toMatchObject({
@@ -659,7 +695,7 @@ describe('investigation eligibility after a result', () => {
 		expect(cooldown).toHaveBeenCalledTimes(2);
 		await expect(cooldown.mock.results[1].value).resolves.toBe(true);
 
-		await configurationService.remove(project.id, input.configurationId);
+		await configurationService.remove(user, project.id, input.configurationId);
 
 		await expect(producer.start(input)).resolves.toMatchObject({ kind: 'investigation' });
 		expect(await results.findOneBy({ id: result.id })).toBeNull();
@@ -685,7 +721,7 @@ describe('investigation eligibility after a result', () => {
 		async (reason) => {
 			const { input } = await prepareFixture();
 			const producer = Container.get(SelfHealingInvestigationService);
-			runtime.startSelfHealingRun.mockImplementation(async (_input, lifecycle) => {
+			runQueuedTurn(async ({ lifecycle }) => {
 				const run: SelfHealingRunResult = {
 					threadId: lifecycle.threadId,
 					runId: lifecycle.runId,
@@ -694,7 +730,6 @@ describe('investigation eligibility after a result', () => {
 					usage: { credits: 1, turns: 3, durationSeconds: 10 },
 				};
 				await lifecycle.onComplete(run, new AbortController().signal);
-				return run;
 			});
 
 			const first = await producer.start(input);
@@ -703,7 +738,7 @@ describe('investigation eligibility after a result', () => {
 			);
 
 			await expect(producer.start(input)).resolves.toEqual(first);
-			expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+			expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 
 			const failure = await nextFailure(input);
 			await expect(producer.start(failure)).resolves.toMatchObject({
@@ -712,7 +747,7 @@ describe('investigation eligibility after a result', () => {
 			await vi.waitFor(async () =>
 				expect(await investigations.getUnfinishedForWorkflow(input.workflowId)).toBeNull(),
 			);
-			expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(2);
+			expect(runtime.startInternalTurn).toHaveBeenCalledTimes(2);
 			expect(await results.count()).toBe(0);
 		},
 	);
@@ -787,7 +822,7 @@ it('rolls back all completion writes and releases the claim on failure', async (
 	const { input, original, graph } = await prepareFixture('fix_ready');
 	const value = ['xoxb', '1234567890', 'abcdefghij'].join('-');
 	let completedRun: Promise<SelfHealingRunResult> | undefined;
-	runtime.startSelfHealingRun.mockImplementation(async (runInput, lifecycle) => {
+	runQueuedTurn(async ({ input: runInput, lifecycle }) => {
 		const run: SelfHealingRunResult = {
 			threadId: lifecycle.threadId,
 			runId: lifecycle.runId,
@@ -819,7 +854,7 @@ it('rolls back all completion writes and releases the claim on failure', async (
 			],
 		};
 		completedRun = lifecycle.onComplete(run, new AbortController().signal).then(() => run);
-		return await completedRun;
+		await completedRun;
 	});
 	const completeWithResult = investigations.completeWithResult.bind(investigations);
 	vi.spyOn(investigations, 'completeWithResult').mockImplementationOnce(async (...args) => {
@@ -840,7 +875,7 @@ it('rolls back all completion writes and releases the claim on failure', async (
 			finishedAt: expect.any(Date),
 		});
 	});
-	expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+	expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 });
 
 it('rejects a changed baseline when saving a completed report', async () => {
@@ -1339,7 +1374,7 @@ describe('suggestion groups', () => {
 				executionId: execution.id,
 			}),
 		).resolves.toEqual({ kind: 'result', resultId: result.id });
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('does not discard a group with an outdated suggestion', async () => {
@@ -1832,6 +1867,7 @@ describe('call hierarchy', () => {
 		await Container.get(WorkflowDependencyRepository).updateDependenciesForWorkflow(
 			workflow.id,
 			dependencies,
+			{},
 		);
 	}
 
@@ -1931,7 +1967,10 @@ describe('call hierarchy', () => {
 
 	it('uses the current calls of an unchanged workflow', async () => {
 		const { original, chain, getDetail, unchanged, changedLeaf } = await hierarchyFixture();
-		await Container.get(WorkflowDependencyRepository).removeDependenciesForWorkflow(chain[0].id);
+		await Container.get(WorkflowDependencyRepository).removeDependenciesForWorkflow(
+			chain[0].id,
+			{},
+		);
 
 		expect(await getDetail()).toMatchObject({
 			workflows: [unchanged(original), changedLeaf],
@@ -2131,7 +2170,6 @@ it.each([
 	'lets a project viewer who edits through a share continue $reviewState',
 	async ({ outcome, action, reviewState }) => {
 		testServer.license.enable('feat:advancedPermissions');
-		vi.spyOn(Container.get(InstanceAiSettingsService), 'isInstanceAiEnabled').mockReturnValue(true);
 		const { user, original, project, result, url } = await fixture(
 			outcome,
 			outcome === 'fix_ready',
@@ -2242,6 +2280,32 @@ it('returns report details without changing the result or workflow', async () =>
 });
 
 describe('Inbox source reads', () => {
+	it('skips the self-healing check when saved results exist', async () => {
+		const isEnabled = vi
+			.spyOn(Container.get(SelfHealingConfigurationService), 'isEnabled')
+			.mockRejectedValue(new Error('PostHog unavailable'));
+
+		await fixture('needs_you', false);
+		await expect(service.isInboxAvailable()).resolves.toBe(true);
+		expect(isEnabled).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['enabled', true],
+		['disabled', false],
+	])('follows self-healing when %s and no results are saved', async (_, enabled) => {
+		vi.spyOn(Container.get(SelfHealingConfigurationService), 'isEnabled').mockResolvedValue(
+			enabled,
+		);
+		await expect(service.isInboxAvailable()).resolves.toBe(enabled);
+	});
+
+	it('reports a failed self-healing check when no results are saved', async () => {
+		const error = new Error('PostHog unavailable');
+		vi.spyOn(Container.get(SelfHealingConfigurationService), 'isEnabled').mockRejectedValue(error);
+		await expect(service.isInboxAvailable()).rejects.toBe(error);
+	});
+
 	async function addResult({
 		original,
 		baseline,
@@ -2507,7 +2571,7 @@ describe('Inbox source reads', () => {
 			// A global role gives the enabler access without project membership, so only the
 			// shared member keeps the project group eligible.
 			const enablerRole = await createCustomRoleWithScopeSlugs(
-				['workflow:read', 'workflow:update', 'execution:read'],
+				['project:read', 'workflow:read', 'workflow:update', 'execution:read'],
 				{ roleType: 'global' },
 			);
 			const enabler = await createUser({ role: enablerRole });
@@ -2756,7 +2820,7 @@ describe('configuration lifecycle', () => {
 		);
 
 		expect(await producer.start(failure)).toBeNull();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 		expect(await configurations.get(project.id, result.configurationId)).toMatchObject({
 			enabled: false,
 			enabledById: user.id,
@@ -2781,7 +2845,7 @@ describe('configuration lifecycle', () => {
 		});
 		await configurations.setEnabled(user, project.id, result.configurationId, true);
 		expect(await producer.start(failure)).toMatchObject({ kind: 'investigation' });
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledTimes(1);
+		expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
 	});
 
 	it('pauses when the sole reviewer is deleted between admission and claim', async () => {
@@ -2809,7 +2873,7 @@ describe('configuration lifecycle', () => {
 		});
 
 		expect(await Container.get(SelfHealingInvestigationService).start(input)).toBeNull();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 		expect(await investigations.getForExecution(original.id, input.executionId)).toBeNull();
 		expect(await configurations.get(project.id, input.configurationId)).toMatchObject({
 			enabled: false,
@@ -2874,7 +2938,7 @@ describe('configuration lifecycle', () => {
 		const releaseRun = createDeferredPromise();
 		const destinationUser = await createUser();
 		const destination = await createTeamProject(undefined, destinationUser);
-		runtime.startSelfHealingRun.mockImplementation(async (_input, lifecycle) => {
+		runQueuedTurn(async ({ lifecycle }) => {
 			await releaseRun.promise;
 			const run: SelfHealingRunResult = {
 				threadId: lifecycle.threadId,
@@ -2890,7 +2954,6 @@ describe('configuration lifecycle', () => {
 				usage: { credits: null, turns: null, durationSeconds: null },
 			};
 			await lifecycle.onComplete(run, new AbortController().signal);
-			return run;
 		});
 		const started = await Container.get(SelfHealingInvestigationService).start(input);
 		if (started?.kind !== 'investigation') throw new Error('Expected an investigation.');
@@ -2931,12 +2994,18 @@ describe('configuration lifecycle', () => {
 		const { user, project, original, investigation, completion } = await prepareInvestigation();
 		const configurations = Container.get(SelfHealingConfigurationService);
 		const abort = new AbortController();
-		runtime.routeCancelRun.mockImplementationOnce(async () => abort.abort());
+		runtime.cancelInternalTurn.mockImplementationOnce(async () => {
+			abort.abort();
+			return 'running';
+		});
 
 		await configurations.setEnabled(user, project.id, investigation.configurationId, false);
 		await configurations.setEnabled(user, project.id, investigation.configurationId, true);
 
-		expect(runtime.routeCancelRun).toHaveBeenCalledExactlyOnceWith(investigation.threadId);
+		expect(runtime.cancelInternalTurn).toHaveBeenCalledExactlyOnceWith(
+			'self-healing',
+			investigation.threadId,
+		);
 		await expect(
 			service.complete({
 				investigationId: investigation.id,
@@ -2944,7 +3013,7 @@ describe('configuration lifecycle', () => {
 				signal: abort.signal,
 			}),
 		).rejects.toThrow();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 		expect(await suggestions.getPendingForWorkflow(original.id)).toBeNull();
 		expect(await results.count()).toBe(0);
 	});
@@ -2968,7 +3037,7 @@ describe('configuration lifecycle', () => {
 			if (action === 'pause') {
 				await configurations.setEnabled(user, project.id, investigation.configurationId, false);
 			} else {
-				await configurations.remove(project.id, investigation.configurationId);
+				await configurations.remove(user, project.id, investigation.configurationId);
 			}
 			resume.resolve();
 			expect(await completing).toBeNull();
@@ -2978,13 +3047,17 @@ describe('configuration lifecycle', () => {
 	);
 
 	it('deletes unfinished investigations and ignores late output', async () => {
-		const { project, original, investigation, completion } = await prepareInvestigation();
+		const { user, project, original, investigation, completion } = await prepareInvestigation();
 		await Container.get(SelfHealingConfigurationService).remove(
+			user,
 			project.id,
 			investigation.configurationId,
 		);
 		expect(await investigations.findInvestigation(investigation.id)).toBeNull();
-		expect(runtime.routeCancelRun).toHaveBeenCalledExactlyOnceWith(investigation.threadId);
+		expect(runtime.cancelInternalTurn).toHaveBeenCalledExactlyOnceWith(
+			'self-healing',
+			investigation.threadId,
+		);
 		expect(await service.complete({ investigationId: investigation.id, ...completion })).toBeNull();
 		expect(await investigations.getUnfinishedForWorkflow(original.id)).toBeNull();
 		expect(await suggestions.getPendingForWorkflow(original.id)).toBeNull();
@@ -2996,7 +3069,7 @@ describe('configuration lifecycle', () => {
 		await configurations.setEnabled(user, project.id, result.configurationId, false);
 		expect(await service.countForInbox(user)).toEqual({ open: 1, closed: 0 });
 		await testServer.authAgentFor(user).get(url).expect(200);
-		await configurations.remove(project.id, result.configurationId);
+		await configurations.remove(user, project.id, result.configurationId);
 		expect(await results.findOneBy({ id: result.id })).toBeNull();
 		expect(await suggestions.getPendingForWorkflow(original.id)).toBeNull();
 		expect(await suggestions.findOneBy({ id: suggestionId! })).toBeNull();
@@ -3005,7 +3078,7 @@ describe('configuration lifecycle', () => {
 		expect(await service.listForInbox(user, { state: 'open', limit: 10 })).toEqual([]);
 		await testServer.authAgentFor(user).get(url).expect(404);
 		await testServer.authAgentFor(user).post(`${url}/apply`).expect(404);
-		expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+		expect(runtime.cancelInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('deletes the suggestions of a deleted result', async () => {
@@ -3030,6 +3103,7 @@ describe('configuration lifecycle', () => {
 		const second = await fixture('fix_ready', true);
 
 		await Container.get(SelfHealingConfigurationService).remove(
+			first.user,
 			first.project.id,
 			first.result.configurationId,
 		);
@@ -3061,7 +3135,11 @@ describe('configuration lifecycle', () => {
 		const { user, project, original, result, suggestionId } = await fixture('fix_ready', true);
 		await service.act(user, project.id, original.id, result.id, 'apply');
 		const applied = await workflows.findOneByOrFail({ id: original.id });
-		await Container.get(SelfHealingConfigurationService).remove(project.id, result.configurationId);
+		await Container.get(SelfHealingConfigurationService).remove(
+			user,
+			project.id,
+			result.configurationId,
+		);
 		expect(await results.findOneBy({ id: result.id })).toBeNull();
 		expect(await suggestions.findOneBy({ id: suggestionId! })).toBeNull();
 		expect(await workflows.findOneByOrFail({ id: original.id })).toMatchObject({
@@ -3110,5 +3188,151 @@ describe('configuration lifecycle', () => {
 				id: investigation.configurationId,
 			}),
 		).toMatchObject({ enabled: true, enabledById: replacement.id });
+	});
+});
+
+describe('result state telemetry', () => {
+	const event = TELEMETRY_EVENT.SELF_HEALING.SELF_HEALING_CHANGED_RESULT_STATE;
+
+	beforeAll(() => {
+		// The module registers the relay only when the rollout flag is on at start.
+		if (Container.get(EventService).listenerCount('self-healing-result-outdated') === 0) {
+			Container.get(SelfHealingTelemetryEventRelay).init();
+		}
+	});
+
+	/** Collect the state changes that the code sends from now on. */
+	function trackStateChanges() {
+		// The test replaces TelemetryProxy with a mock.
+		const track = vi.mocked(Container.get(TelemetryProxy).track);
+		track.mockClear();
+		return () => {
+			const calls: unknown[][] = track.mock.calls;
+			return calls.filter(([sent]) => sent === event).map(([, properties]) => properties);
+		};
+	}
+
+	it.each([
+		['fix_ready', 'open', true],
+		['could_not_fix', 'closed', false],
+	] as const)('reports a new %s result as %s', async (outcome, state, withSuggestion) => {
+		const sent = trackStateChanges();
+		const { result, user, project, original } = await fixture(outcome, withSuggestion);
+
+		const properties = {
+			result_id: result.id,
+			workflow_id: original.id,
+			project_id: project.id,
+			result_kind: outcome,
+			new_state: state,
+			user_id: user.id,
+			original_action: null,
+			changed_workflow_count: withSuggestion ? 1 : 0,
+			published: null,
+		};
+		expect(sent()).toEqual([properties]);
+		expect(event.getValidationError(properties)).toBeNull();
+	});
+
+	it.each([
+		['apply', false],
+		['approve-and-publish', true],
+	] as const)('reports %s with published=%s', async (action, published) => {
+		const { user, result, url } = await fixture('fix_ready', true);
+		const sent = trackStateChanges();
+
+		const originalAction = published ? 'publish' : 'open_editor';
+		await testServer
+			.authAgentFor(user)
+			.post(`${url}/${action}`)
+			.send({ originalAction })
+			.expect(200);
+
+		expect(sent()).toEqual([
+			expect.objectContaining({
+				result_id: result.id,
+				new_state: 'applied',
+				user_id: user.id,
+				original_action: originalAction,
+				changed_workflow_count: 1,
+				published,
+			}),
+		]);
+	});
+
+	it('reports a publish request error as not published', async () => {
+		const { user, url } = await fixture('fix_ready', true);
+		vi.spyOn(Container.get(WorkflowPublishGuardProxy), 'assertCanPublish').mockRejectedValueOnce(
+			new Error('An open review blocks publication.'),
+		);
+		const sent = trackStateChanges();
+
+		await testServer.authAgentFor(user).post(`${url}/approve-and-publish`).expect(200);
+
+		expect(sent()).toEqual([expect.objectContaining({ new_state: 'applied', published: false })]);
+	});
+
+	it('reports one change for a result that changes two workflows', async () => {
+		const context = await fixture('fix_ready', true, { inTeamProject: true });
+		await addGroupMember(context);
+		const sent = trackStateChanges();
+
+		await testServer.authAgentFor(context.user).post(`${context.url}/dismiss`).expect(200);
+
+		expect(sent()).toEqual([
+			expect.objectContaining({
+				result_id: context.result.id,
+				new_state: 'dismissed',
+				user_id: context.user.id,
+				changed_workflow_count: 2,
+				published: null,
+			}),
+		]);
+	});
+
+	it('reports the button that closed a Needs you result', async () => {
+		const { user, url } = await fixture('needs_you', false);
+		const sent = trackStateChanges();
+
+		await testServer
+			.authAgentFor(user)
+			.post(`${url}/dismiss`)
+			.send({ originalAction: 'continue' })
+			.expect(200);
+
+		expect(sent()).toEqual([
+			expect.objectContaining({
+				new_state: 'dismissed',
+				original_action: 'continue',
+				changed_workflow_count: 0,
+			}),
+		]);
+	});
+
+	it('reports no change when a dismiss request closes nothing', async () => {
+		const { user, url } = await fixture('could_not_fix', false);
+		const sent = trackStateChanges();
+
+		await testServer.authAgentFor(user).post(`${url}/dismiss`).expect(200);
+
+		expect(sent()).toEqual([]);
+	});
+
+	it('reports a result as outdated when its workflow changed', async () => {
+		const { user, result, original, url } = await fixture('fix_ready', true);
+		await workflows.update(original.id, { settings: { executionTimeout: 60 } });
+		const sent = trackStateChanges();
+
+		await testServer.authAgentFor(user).post(`${url}/apply`).expect(200);
+
+		await vi.waitFor(() => expect(sent()).toHaveLength(1));
+		expect(sent()).toEqual([
+			expect.objectContaining({
+				result_id: result.id,
+				new_state: 'outdated',
+				user_id: result.backgroundUserId,
+				changed_workflow_count: 1,
+			}),
+		]);
 	});
 });

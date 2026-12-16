@@ -3,25 +3,16 @@ import { DialogContent, DialogTitle, DialogDescription } from 'reka-ui';
 import { computed, provide, useCssModule } from 'vue';
 
 import N8nVisuallyHidden from '../N8nVisuallyHidden';
+import type { DialogSize } from './Dialog.types';
 import N8nDialogClose from './DialogClose.vue';
 import { dialogCloseButtonKey } from './dialogContext';
-
-export type DialogContentSize =
-	| 'small'
-	| 'medium'
-	| 'large'
-	| 'xlarge'
-	| '2xlarge'
-	| 'fit'
-	| 'full'
-	| 'cover';
 
 export interface DialogContentProps {
 	/**
 	 * Dialog width preset
 	 * @default 'base'
 	 */
-	size?: DialogContentSize;
+	size?: DialogSize;
 	/**
 	 * Force mount for animation control
 	 */
@@ -87,12 +78,14 @@ const emit = defineEmits<DialogContentEmits>();
 
 const $style = useCssModule();
 
-const sizeClasses: Record<DialogContentSize, string> = {
+const sizeClasses: Record<DialogSize, string> = {
 	small: $style.small,
 	medium: $style.medium,
 	large: $style.large,
 	xlarge: $style.xlarge,
 	'2xlarge': $style['2xlarge'],
+	'3xlarge': $style['3xlarge'],
+	'4xlarge': $style['4xlarge'],
 	fit: $style.fit,
 	full: $style.full,
 	cover: $style.cover,
@@ -113,11 +106,13 @@ const needsFallbackDescription = computed(() => !!props.ariaDescription);
  * It is mounted outside the dialog, so a click on it looks like an outside click.
  *
  * Element Plus dropdowns teleport to the body. CodeMirror suggestion tooltips
- * mount in `#cm-tooltip-container`.
+ * mount in `#cm-tooltip-container`. Toasts mount on the body too. Closing a
+ * toast must not close the dialog.
  *
  * TODO: Drop the Element Plus selectors once those components use Reka UI.
  */
-const PORTALED_INTERACTIVE_SELECTOR = '.el-popper, .el-select-dropdown, .el-overlay, .cm-tooltip';
+const PORTALED_INTERACTIVE_SELECTOR =
+	'.el-popper, .el-select-dropdown, .el-overlay, .el-notification, .cm-tooltip';
 
 function handleInteractOutside(e: Event) {
 	const target = e.target instanceof Element ? e.target : null;
@@ -131,6 +126,11 @@ function handleInteractOutside(e: Event) {
 }
 
 function handleEscapeKeyDown(event: KeyboardEvent) {
+	// Escape inside a message box mounted in this dialog closes only the message box.
+	if (event.target instanceof Element && event.target.closest('.el-message-box')) {
+		event.preventDefault();
+		return;
+	}
 	if (!props.closeOnEscape) {
 		event.preventDefault();
 	}
@@ -143,6 +143,7 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 		:force-mount="forceMount"
 		:trap-focus="trapFocus"
 		:disable-outside-pointer-events="disableOutsidePointerEvents"
+		data-n8n-dialog-content
 		:class="[$style.content, sizeClass, stacked && $style.stacked]"
 		@escape-key-down="handleEscapeKeyDown"
 		@interact-outside="handleInteractOutside"
@@ -319,6 +320,22 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 	}
 }
 
+.\33xlarge {
+	--dialog--max-width: calc(100dvw - var(--spacing--lg));
+
+	@media (min-width: 640px) {
+		--dialog--max-width: 920px;
+	}
+}
+
+.\34xlarge {
+	--dialog--max-width: calc(100dvw - var(--spacing--lg));
+
+	@media (min-width: 640px) {
+		--dialog--max-width: 1060px;
+	}
+}
+
 .fit {
 	--dialog--max-width: calc(100dvw - var(--spacing--lg));
 	width: fit-content;
@@ -347,6 +364,7 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
    That closes a CodeMirror suggestion list without applying the selected value,
    and the list cannot scroll. */
 .el-popper,
+.el-notification,
 .cm-tooltip {
 	pointer-events: auto;
 }

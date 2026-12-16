@@ -10,6 +10,7 @@ import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
 
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentCustomToolsService } from '../agent-custom-tools.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
@@ -44,7 +45,7 @@ function makeAgent(overrides: AgentFixtureOverrides = {}): ProjectAgent {
 		activeVersionId: 'version-1',
 		schema: {
 			name: 'Support Agent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'Help users',
 			tools: [],
 			skills: [],
@@ -71,6 +72,7 @@ function makeService() {
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			mock<AgentSkillVersionTelemetryService>(),
 		),
 		createAgentSkillRefsService(),
 		mock<AgentDefinitionService>(),
@@ -175,7 +177,7 @@ describe('AgentCustomToolsService', () => {
 			},
 			schema: {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Help users',
 				tools: [
 					{ type: 'custom', id: 'tool_keep' },
@@ -229,7 +231,7 @@ describe('AgentCustomToolsService', () => {
 			service.snapshotConfiguredTools(
 				{
 					name: 'Support Agent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Help users',
 					tools: [
 						{ type: 'custom', id: 'tool_keep' },
@@ -258,7 +260,7 @@ describe('AgentCustomToolsService', () => {
 			service.snapshotConfiguredTools(
 				{
 					name: 'Support Agent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Help users',
 					tools: [{ type: 'custom', id: 'tool_missing' }],
 				},

@@ -1,5 +1,5 @@
 import { MAX_AGENT_CHAT_ATTACHMENTS_PER_MESSAGE } from '../agent-chat-attachments.constants';
-import { AgentChatMessageDto } from '../dto';
+import { AgentChatMessageDto, AgentPreviewChatMessageDto, SystemAgentChatMessageDto } from '../dto';
 
 describe('AgentChatMessageDto', () => {
 	const attachment = {
@@ -99,5 +99,85 @@ describe('AgentChatMessageDto', () => {
 				attachments: [{ ...attachment, mimeType: '' }],
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe('schedule test fields', () => {
+	const attachment = {
+		fileName: 'photo.png',
+		mimeType: 'image/png',
+		data: Buffer.from([1, 2, 3]).toString('base64'),
+	};
+
+	it('accepts a task id only on the first message of a new session', () => {
+		expect(
+			AgentPreviewChatMessageDto.safeParse({
+				message: 'Summarize',
+				newSession: true,
+				testTaskId: 'task-1',
+			}).success,
+		).toBe(true);
+		expect(
+			AgentPreviewChatMessageDto.safeParse({ message: 'Summarize', testTaskId: 'task-1' }).success,
+		).toBe(false);
+		expect(
+			AgentPreviewChatMessageDto.safeParse({
+				message: 'Summarize',
+				newSession: true,
+				testTaskId: '',
+			}).success,
+		).toBe(false);
+	});
+
+	it('accepts only the schedule objective with a task id', () => {
+		const test = { newSession: true, testTaskId: 'task-1' };
+		expect(AgentPreviewChatMessageDto.safeParse({ ...test, message: '  ' }).success).toBe(false);
+		expect(
+			AgentPreviewChatMessageDto.safeParse({ ...test, message: '', attachments: [attachment] })
+				.success,
+		).toBe(false);
+		expect(
+			AgentPreviewChatMessageDto.safeParse({
+				...test,
+				message: 'Summarize',
+				attachments: [attachment],
+			}).success,
+		).toBe(false);
+	});
+
+	it('drops the schedule test field from an n8n Chat message', () => {
+		const parsed = AgentChatMessageDto.parse({
+			message: 'Summarize',
+			newSession: true,
+			testTaskId: 'task-1',
+		});
+		expect(parsed).not.toHaveProperty('testTaskId');
+	});
+});
+
+describe('chat message mode', () => {
+	it('accepts a test run only in the preview chat', () => {
+		expect(AgentPreviewChatMessageDto.parse({ message: 'Hi', mode: 'test' })).toMatchObject({
+			mode: 'test',
+		});
+		expect(AgentPreviewChatMessageDto.safeParse({ message: 'Hi', mode: 'live' }).success).toBe(
+			true,
+		);
+	});
+
+	it.each([
+		['n8n Chat', AgentChatMessageDto],
+		['a system agent', SystemAgentChatMessageDto],
+	])('rejects a test run in %s instead of running it live', (_surface, dto) => {
+		const payload = { message: 'Hi', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e' };
+		expect(dto.safeParse({ ...payload, mode: 'test' }).success).toBe(false);
+		expect(dto.safeParse({ ...payload, mode: 'live' }).success).toBe(true);
+		expect(dto.safeParse(payload).success).toBe(true);
+	});
+
+	it('keeps the message rules in the preview chat', () => {
+		expect(AgentPreviewChatMessageDto.safeParse({ message: '  ', mode: 'test' }).success).toBe(
+			false,
+		);
 	});
 });

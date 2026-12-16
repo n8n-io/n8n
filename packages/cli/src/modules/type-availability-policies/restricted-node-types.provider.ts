@@ -17,6 +17,7 @@ import {
 	TypeAvailabilityPolicyService,
 	type ComposedTypeVerdict,
 } from './type-availability-policy.service';
+import { NODE_TYPE_SUBJECT, typeViolationMessage } from './type-violation';
 
 const deniedNames = (verdicts: ComposedTypeVerdict[]) =>
 	verdicts.filter((verdict) => verdict.action === 'deny').map((verdict) => verdict.name);
@@ -26,7 +27,9 @@ export class NodeTypePolicyRestrictedTypesProvider implements RestrictedNodeType
 	readonly findRestrictedWorkflowIds = singleFlight(async (): Promise<WorkflowIdsQuery | null> => {
 		const restricted = await this.findRestrictedNodeTypes();
 
-		return restricted && this.restrictedWorkflowRepository.restrictedWorkflowIdsQuery(restricted);
+		return (
+			restricted && this.restrictedWorkflowRepository.restrictedWorkflowIdsQuery(restricted, {})
+		);
 	});
 
 	constructor(
@@ -36,6 +39,29 @@ export class NodeTypePolicyRestrictedTypesProvider implements RestrictedNodeType
 		private readonly policyEnforcementService: PolicyEnforcementService,
 	) {}
 
+	async getNodeTypeRestrictions(
+		projectId: string | null,
+		names: readonly string[],
+	): Promise<ReadonlyMap<string, string>> {
+		const restrictions = new Map<string, string>();
+		if (
+			!this.licenseState.isLicensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES) ||
+			!this.policyEnforcementService.hasChecksFor('workflowSave')
+		)
+			return restrictions;
+
+		const { verdicts } = await this.service.evaluateComposedTypesFor(
+			NODE_TYPES_KIND,
+			projectId,
+			names,
+		);
+		for (const verdict of verdicts) {
+			if (verdict.action === 'deny')
+				restrictions.set(verdict.name, typeViolationMessage(NODE_TYPE_SUBJECT, verdict));
+		}
+		return restrictions;
+	}
+
 	private async findRestrictedNodeTypes(): Promise<RestrictedNodeTypes | null> {
 		if (
 			!this.licenseState.isLicensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES) ||
@@ -44,7 +70,7 @@ export class NodeTypePolicyRestrictedTypesProvider implements RestrictedNodeType
 			return null;
 		}
 
-		const inUse = await this.restrictedWorkflowRepository.findRunningNodeTypes();
+		const inUse = await this.restrictedWorkflowRepository.findRunningNodeTypes({});
 		if (inUse.length === 0) return null;
 
 		const { withoutProjectPolicy, byProject } =

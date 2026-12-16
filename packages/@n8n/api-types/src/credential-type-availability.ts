@@ -1,3 +1,5 @@
+import type { NodeTypeAvailability } from './node-type-availability';
+
 /** The scope whose policy decided a credential type's availability. */
 export type CredentialTypeAvailabilityScope = 'instance' | 'project';
 
@@ -17,5 +19,16 @@ export type CredentialTypeAvailability = {
 	optInAvailable?: boolean;
 };
 
-/** Response of `GET /projects/:projectId/available-credential-types`. */
+/**
+ * Response of `GET /projects/:projectId/available-credential-types` and
+ * `GET /workflows/:workflowId/available-credential-types`.
+ */
 export type AvailableCredentialTypesResponse = CredentialTypeAvailability[];
+
+export type CredentialRestriction =
+	| { reason: 'typeRestricted'; restriction: CredentialTypeAvailability }
+	| {
+			reason: 'nodesRestricted';
+			restriction: NodeTypeAvailability;
+			nodeTypes: string[];
+	  };

@@ -1,4 +1,4 @@
-import { LockNamespace } from '@n8n/backend-common';
+import { LockAcquisitionTimeoutError, LockNamespace } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import type { Redis as SingleNodeClient } from 'ioredis';
@@ -18,8 +18,19 @@ const expectedKey = (key: string) =>
 
 const flush = async () => await Promise.resolve();
 
+type SetNxPx = (
+	key: string,
+	value: string,
+	px: 'PX',
+	ttl: number,
+	nx: 'NX',
+) => Promise<'OK' | null>;
+
 describe('RedisLockService', () => {
 	const client = mock<SingleNodeClient>();
+	// ioredis v6's last `set` overload omits NX/PX and returns `'OK'`, which
+	// vitest-mock-extended picks up; narrow the spy to the NX/PX overload used here.
+	const setSpy = vi.mocked<SetNxPx>(client.set);
 	const logger = mockLogger();
 	const globalConfig = mock<GlobalConfig>({ redis: { prefix: PREFIX } });
 	const redisClientService = mock<RedisClientService>();
@@ -48,7 +59,7 @@ describe('RedisLockService', () => {
 
 	describe('withLease', () => {
 		it('should acquire with NX/PX, run fn, then release with the owner token', async () => {
-			client.set.mockResolvedValue('OK');
+			setSpy.mockResolvedValue('OK');
 			client.eval.mockResolvedValue(1);
 			const fn = vi.fn().mockResolvedValue('result');
 
@@ -56,7 +67,7 @@ describe('RedisLockService', () => {
 
 			expect(result).toBe('result');
 
-			const [key, token, px, ttl, nx] = client.set.mock.calls[0];
+			const [key, token, px, ttl, nx] = setSpy.mock.calls[0];
 			expect(key).toBe(expectedKey('my-key'));
 			expect(typeof token).toBe('string');
 			expect([px, ttl, nx]).toEqual(['PX', 30_000, 'NX']);
@@ -71,7 +82,7 @@ describe('RedisLockService', () => {
 		});
 
 		it('should use a caller-supplied leaseTtlMs', async () => {
-			client.set.mockResolvedValue('OK');
+			setSpy.mockResolvedValue('OK');
 			client.eval.mockResolvedValue(1);
 
 			await service.withLease(NS, 'k', vi.fn(), { leaseTtlMs: 5_000 });
@@ -86,7 +97,7 @@ describe('RedisLockService', () => {
 		});
 
 		it('should throw OperationalError and never run fn when waiting times out', async () => {
-			client.set.mockResolvedValue(null); // never acquired
+			setSpy.mockResolvedValue(null); // never acquired
 			const fn = vi.fn();
 
 			await expect(service.withLease(NS, 'k', fn, { waitTimeoutMs: 50 })).rejects.toThrow(
@@ -95,8 +106,51 @@ describe('RedisLockService', () => {
 			expect(fn).not.toHaveBeenCalled();
 		});
 
+		it('should make one attempt and not retry when waitTimeoutMs is 0', async () => {
+			vi.useFakeTimers({ toFake: ['Date'] }); // same ms for every check; sleep() keeps real timers
+			setSpy.mockResolvedValueOnce(null).mockResolvedValue('OK'); // busy, then free
+			client.eval.mockResolvedValue(1);
+			const fn = vi.fn();
+
+			const attempt = service.withLease(NS, 'k', fn, { waitTimeoutMs: 0 });
+
+			await expect(attempt).rejects.toMatchObject({ sawContention: true });
+			expect(client.set).toHaveBeenCalledTimes(1);
+			expect(fn).not.toHaveBeenCalled();
+		});
+
+		it('should report contention when an attempt saw the lock held', async () => {
+			setSpy.mockResolvedValue(null); // held by another owner
+
+			const attempt = service.withLease(NS, 'k', vi.fn(), { waitTimeoutMs: 50 });
+
+			await expect(attempt).rejects.toBeInstanceOf(LockAcquisitionTimeoutError);
+			await expect(attempt).rejects.toMatchObject({ sawContention: true });
+		});
+
+		it('should report no contention when every attempt failed in Redis', async () => {
+			const redisError = new Error('Command timed out');
+			setSpy.mockRejectedValue(redisError);
+			const fn = vi.fn();
+
+			const attempt = service.withLease(NS, 'k', fn, { waitTimeoutMs: 50 });
+
+			await expect(attempt).rejects.toBeInstanceOf(LockAcquisitionTimeoutError);
+			await expect(attempt).rejects.toMatchObject({ sawContention: false, cause: redisError });
+			expect(fn).not.toHaveBeenCalled();
+		});
+
+		it('should report contention when one attempt saw the lock held and another failed in Redis', async () => {
+			setSpy.mockResolvedValueOnce(null).mockRejectedValue(new Error('Command timed out'));
+
+			const attempt = service.withLease(NS, 'k', vi.fn(), { waitTimeoutMs: 50 });
+
+			await expect(attempt).rejects.toBeInstanceOf(LockAcquisitionTimeoutError);
+			await expect(attempt).rejects.toMatchObject({ sawContention: true });
+		});
+
 		it('should release the lock when fn throws and propagate the error', async () => {
-			client.set.mockResolvedValue('OK');
+			setSpy.mockResolvedValue('OK');
 			client.eval.mockResolvedValue(1);
 			const fn = vi.fn().mockRejectedValue(new Error('boom'));
 
@@ -110,7 +164,7 @@ describe('RedisLockService', () => {
 		});
 
 		it('should still return fn result when release fails (best-effort)', async () => {
-			client.set.mockResolvedValue('OK');
+			setSpy.mockResolvedValue('OK');
 			client.eval.mockRejectedValue(new Error('redis down'));
 			const fn = vi.fn().mockResolvedValue('result');
 
@@ -120,7 +174,7 @@ describe('RedisLockService', () => {
 
 		it('should renew the lease via watchdog and abort the signal when the lock is lost', async () => {
 			vi.useFakeTimers();
-			client.set.mockResolvedValue('OK');
+			setSpy.mockResolvedValue('OK');
 
 			// Distinguish renewal (PEXPIRE) from release (del): renew succeeds once, then loses.
 			let renewals = 0;

@@ -82,6 +82,22 @@ describe('parseCliArgs --prebuilt-workflows', () => {
 	});
 });
 
+describe('parseCliArgs --mocking', () => {
+	it('uses the LLM mock by default', () => {
+		expect(parseCliArgs([]).mocking).toBe('llm');
+	});
+
+	it('takes sim with its data and example folders', () => {
+		const args = parseCliArgs(['--mocking', 'sim', '--sim-data', '/data', '--sim-examples', '/ex']);
+		expect(args).toMatchObject({ mocking: 'sim', simData: '/data', simExamples: '/ex' });
+	});
+
+	it('refuses another mode, and a sim folder without sim mode', () => {
+		expect(() => parseCliArgs(['--mocking', 'real'])).toThrow();
+		expect(() => parseCliArgs(['--sim-data', '/data'])).toThrow(/only apply with --mocking sim/);
+	});
+});
+
 describe('parseCliArgs --exclude', () => {
 	it('is undefined by default', () => {
 		expect(parseCliArgs([]).exclude).toBeUndefined();
@@ -303,5 +319,48 @@ describe('parseCliArgs --build-via-mcp', () => {
 
 	it('rejects a non-integer --build-max-attempts', () => {
 		expect(() => parseCliArgs(['--build-max-attempts', 'lots'])).toThrow();
+	});
+});
+
+describe('parseCliArgs --assistant-runtime', () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it('defaults to instance-ai', () => {
+		expect(parseCliArgs([]).assistantRuntime).toBe('instance-ai');
+	});
+
+	it.each(['instance-ai', 'agents'] as const)('accepts %s', (runtime) => {
+		expect(parseCliArgs(['--assistant-runtime', runtime]).assistantRuntime).toBe(runtime);
+	});
+
+	it('rejects an unknown runtime', () => {
+		expect(() => parseCliArgs(['--assistant-runtime', 'v1'])).toThrow();
+	});
+
+	it('requires a value', () => {
+		expect(() => parseCliArgs(['--assistant-runtime'])).toThrow(
+			'Missing value for --assistant-runtime',
+		);
+	});
+
+	it('rejects the agents runtime with --build-via-mcp', () => {
+		vi.stubEnv('LANGSMITH_API_KEY', 'test-key');
+		vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+		expect(() => parseCliArgs(['--build-via-mcp', '--assistant-runtime', 'agents'])).toThrow(
+			/--assistant-runtime applies to Assistant builds/,
+		);
+	});
+
+	it('rejects the agents runtime with --prebuilt-workflows', () => {
+		expect(() =>
+			parseCliArgs(['--prebuilt-workflows', 'manifest.json', '--assistant-runtime', 'agents']),
+		).toThrow(/--prebuilt-workflows grades existing workflows/);
+	});
+
+	it('accepts the instance-ai runtime with --prebuilt-workflows', () => {
+		expect(
+			parseCliArgs(['--prebuilt-workflows', 'manifest.json', '--assistant-runtime', 'instance-ai'])
+				.assistantRuntime,
+		).toBe('instance-ai');
 	});
 });

@@ -21,9 +21,9 @@ export class WebhookIntegration extends AgentChatIntegration {
 
 	readonly credentialTypes = ['httpHeaderAuth', 'jwtAuth'];
 
-	readonly displayLabel = 'Webhook';
+	readonly displayLabel = 'API';
 
-	readonly displayIcon = 'webhook';
+	readonly displayIcon = 'plug';
 
 	readonly requiresChatInstance = false;
 
@@ -48,6 +48,10 @@ export class WebhookIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'The agent itself must call an external HTTP API. Use an HTTP Request node tool for that.',
 		],
+		setupSteps: [
+			'Choose who can send messages: None lets anyone with the URL, Header Auth and JWT Auth need a credential. For a credential, click New credential in the card.',
+			'Send POST requests to the endpoint URL from the card. The response contains the reply and a conversation ID. The Agent answers only after it is published.',
+		],
 	};
 
 	acceptedCredentialTypes(integration: AgentIntegrationConfig): string[] {
@@ -61,14 +65,14 @@ export class WebhookIntegration extends AgentChatIntegration {
 		if (integration.type !== this.type) return;
 		const authentication = webhookAuthentication(integration);
 		if (!authentication) {
-			throw new BadRequestError('Webhook authentication is required');
+			throw new BadRequestError('Choose an authentication for the API channel');
 		}
 		const hasCredential = integration.credentialId.trim() !== '';
 		if (authentication === 'none' && hasCredential) {
-			throw new BadRequestError('A webhook without authentication takes no credential');
+			throw new BadRequestError('An API channel without authentication takes no credential');
 		}
 		if (authentication !== 'none' && !hasCredential) {
-			throw new BadRequestError('This webhook authentication needs a credential');
+			throw new BadRequestError('This API channel authentication needs a credential');
 		}
 	}
 

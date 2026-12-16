@@ -6,7 +6,8 @@ import type { ITemplatesWorkflow } from '@n8n/rest-api-client/api/templates';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
-import { N8nButton, N8nHeading, N8nIcon, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 const i18n = useI18n();
 
 const nodesToBeShown = 5;
@@ -58,7 +59,7 @@ function onCardClick(e: MouseEvent) {
 			<N8nLoading :rows="2" :shrink-last="false" :loading="loading" />
 		</div>
 		<div v-else-if="workflow">
-			<N8nHeading :bold="true" size="small">{{ workflow.name }}</N8nHeading>
+			<N8nText :bold="true" step="sm">{{ workflow.name }}</N8nText>
 			<div v-if="!simpleView" :class="$style.content">
 				<span v-if="workflow.totalViews">
 					<N8nText size="small" color="text-light">

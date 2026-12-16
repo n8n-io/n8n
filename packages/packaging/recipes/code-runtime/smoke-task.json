@@ -1,0 +1,113 @@
+{
+	"version": 1,
+	"taskId": "smoke",
+	"language": "javascript",
+	"code": "return [{ json: { sum: 1 + 2 } }];",
+	"nodeMode": "runOnceForAllItems",
+	"continueOnFail": false,
+	"data": {
+		"workflow": {
+			"id": "wf",
+			"name": "My workflow",
+			"active": false,
+			"nodes": [
+				{
+					"id": "1",
+					"name": "Trigger",
+					"type": "n8n-nodes-base.manualTrigger",
+					"typeVersion": 1,
+					"position": [0, 0],
+					"parameters": {}
+				},
+				{
+					"id": "2",
+					"name": "Code",
+					"type": "n8n-nodes-base.code",
+					"typeVersion": 1,
+					"position": [0, 0],
+					"parameters": {}
+				}
+			],
+			"connections": {
+				"Trigger": {
+					"main": [
+						[
+							{
+								"node": "Code",
+								"type": "main",
+								"index": 0
+							}
+						]
+					]
+				}
+			}
+		},
+		"inputData": {
+			"main": [[]]
+		},
+		"connectionInputSource": {
+			"main": [
+				{
+					"previousNode": "Trigger"
+				}
+			]
+		},
+		"node": {
+			"id": "2",
+			"name": "Code",
+			"type": "n8n-nodes-base.code",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"parameters": {}
+		},
+		"runExecutionData": {
+			"version": 1,
+			"startData": {},
+			"resultData": {
+				"runData": {
+					"Trigger": [
+						{
+							"startTime": 0,
+							"executionTime": 0,
+							"executionIndex": 0,
+							"source": [],
+							"data": {
+								"main": [[]]
+							}
+						}
+					]
+				}
+			},
+			"executionData": {
+				"contextData": {},
+				"nodeExecutionStack": [],
+				"metadata": {},
+				"waitingExecution": {},
+				"waitingExecutionSource": {}
+			}
+		},
+		"runIndex": 0,
+		"itemIndex": 0,
+		"activeNodeName": "Code",
+		"siblingParameters": {},
+		"mode": "manual",
+		"envProviderState": {
+			"env": {},
+			"isEnvAccessBlocked": true,
+			"isProcessAvailable": true
+		},
+		"defaultReturnRunIndex": -1,
+		"selfData": {},
+		"contextNodeName": "Code",
+		"additionalData": {
+			"executionId": "exec",
+			"restApiUrl": "",
+			"instanceBaseUrl": "",
+			"formWaitingBaseUrl": "http://form",
+			"webhookBaseUrl": "http://webhook",
+			"webhookWaitingBaseUrl": "http://webhook-waiting",
+			"webhookTestBaseUrl": "http://webhook-test",
+			"variables": {}
+		}
+	}
+}

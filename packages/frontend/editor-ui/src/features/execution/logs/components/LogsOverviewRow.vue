@@ -16,6 +16,7 @@ import {
 	isEmptyGroupLog,
 } from '@/features/execution/logs/logs.utils';
 import { useTimestamp } from '@vueuse/core';
+import { shouldIgnoreCanvasShortcut } from '@/features/workflows/canvas/canvas.utils';
 import {
 	type LatestNodeInfo,
 	type LogEntry,
@@ -163,13 +164,12 @@ watch(
 	(isSelected) => {
 		void nextTick(() => {
 			if (isSelected) {
-				// Don't steal focus if the chat input is currently focused
-				const activeElement = document.activeElement;
-				const isChatInputFocused =
-					activeElement?.getAttribute('data-test-id') === 'chat-input' ||
-					activeElement?.closest('[data-test-id="canvas-chat"]') !== null;
+				// Do not take focus from an element that uses its own keys (a text field, a dialog,
+				// the canvas chat). If the row takes focus, the next Enter opens the NDV.
+				// Read the document of the row, because the pop-out logs window has a different document.
+				const activeElement = container.value?.ownerDocument.activeElement;
 
-				if (!isChatInputFocused) {
+				if (!activeElement || !shouldIgnoreCanvasShortcut(activeElement)) {
 					container.value?.focus();
 				}
 			}
@@ -279,6 +279,7 @@ watch(
 					visibility: props.data.isSubExecution ? 'hidden' : undefined,
 				}"
 				:disabled="props.latestInfo?.deleted"
+				focusable-when-disabled
 				:class="$style.openNdvButton"
 				:aria-label="locale.baseText('logs.overview.body.open')"
 				@click.stop="emit('openNdv')"
@@ -304,6 +305,7 @@ watch(
 				:aria-label="locale.baseText('logs.overview.body.run')"
 				:class="[$style.partialExecutionButton, indents.length > 0 ? $style.unavailable : '']"
 				:disabled="props.latestInfo?.deleted || props.latestInfo?.disabled"
+				focusable-when-disabled
 				@click.stop="emit('triggerPartialExecution')"
 			/>
 		</N8nTooltip>
