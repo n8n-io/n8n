@@ -653,6 +653,19 @@ describe('LeaseClaimer', () => {
 			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'holder']]);
 		});
 
+		it('counts no holder error when the holder throws after the engine ended its lease', async () => {
+			hold.mockImplementation(async (lease) => {
+				await untilAborted(lease);
+				await lease.ready();
+			});
+			await startAndPoll();
+
+			await claimer.stop();
+
+			expectEnding({ type: 'start-given-back' });
+			expect(metrics.recordError).not.toHaveBeenCalled();
+		});
+
 		it('releases the lease with its fence only after the lease is aborted when the holder waits', async () => {
 			await startAndPoll();
 			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();

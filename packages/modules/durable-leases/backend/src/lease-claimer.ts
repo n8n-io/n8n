@@ -409,7 +409,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			threw = true;
 			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
-			metrics.recordError(kind, 'holder');
+			if (lease.getEndReason() === undefined) metrics.recordError(kind, 'holder');
 		}
 		// The lease stays registered during the release write, so a later abort must not arm a warning.
 		lease.signal.removeEventListener('abort', onAbort);
