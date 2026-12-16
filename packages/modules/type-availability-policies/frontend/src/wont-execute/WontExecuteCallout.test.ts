@@ -77,7 +77,7 @@ describe('WontExecuteCallout', () => {
 		});
 
 		expect(getByTestId('wont-execute-callout-fix')).toHaveTextContent(
-			/^Replace affected nodes or credentials, then publish again\. An admin can lift restrictions\.$/,
+			/^Fix the affected nodes or credentials\. Publish again if you change a node\. An admin can lift restrictions\.$/,
 		);
 	});
 
