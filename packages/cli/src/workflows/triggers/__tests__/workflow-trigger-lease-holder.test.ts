@@ -14,6 +14,7 @@ import { mock } from 'vitest-mock-extended';
 
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import type { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
+import type { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import type { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
 import type {
@@ -36,6 +37,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 	const registrar = mock<NonWebhookTriggerRegistrar>();
 	const contextFactory = mock<TriggerExecutionContextFactory>();
 	const workflowExecutionService = mock<WorkflowExecutionService>();
+	const workflowStaticDataService = mock<WorkflowStaticDataService>();
 	const additionalData = mock<IWorkflowExecuteAdditionalData>();
 	const getTriggerFunctions = vi.fn();
 	const getPollFunctions = vi.fn();
@@ -114,6 +116,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			contextFactory,
 			workflowExecutionService,
 			createNodeTypes(),
+			workflowStaticDataService,
 		);
 	});
 
@@ -158,6 +161,26 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		acquireIsolate.mockRestore();
 		abort.abort();
 		await held;
+	});
+
+	it('saves the static data after arming and again after disarming', async () => {
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
+
+		const armed = registry.addTriggers.mock.calls[0][1];
+		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(1);
+		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledWith(armed);
+		expect(registry.addTriggers.mock.invocationCallOrder[0]).toBeLessThan(
+			workflowStaticDataService.saveStaticData.mock.invocationCallOrder[0],
+		);
+
+		abort.abort();
+		await held;
+
+		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(2);
+		expect(registry.removeTriggers.mock.invocationCallOrder[0]).toBeLessThan(
+			workflowStaticDataService.saveStaticData.mock.invocationCallOrder[1],
+		);
 	});
 
 	it('disarms only its node and returns when the lease signal aborts', async () => {
