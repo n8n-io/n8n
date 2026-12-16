@@ -48,6 +48,9 @@ export const importPackageRequestFieldDocs = {
 			'`credentials.incomplete` and blocks workflow publishing with `incomplete-credential`. ' +
 			'`create-stub` and `create-with-values` require the `credential:create` scope when the ' +
 			'import creates a credential. ' +
+			'Under the matching mode `id-only`, a created credential gets the source id, so a ' +
+			'missing credential that several projects of a package use blocks the import before ' +
+			'it writes, with the reason `used-in-several-projects`. ' +
 			'`must-preexist` requires every referenced credential to already exist.',
 	},
 	credentialConflictPolicy: {

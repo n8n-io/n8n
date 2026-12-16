@@ -43,15 +43,18 @@ export type CredentialResolutionFailureKind =
 
 /**
  * Why the user cannot use a credential that a reference names by id, for `not_found`.
- * Set only for a user who can read all credentials.
+ * The matcher sets the first three reasons only for a user who can read all credentials.
  * - `not-on-instance`: no credential has the id.
  * - `access-required`: the credential exists, but it is not shared with the target project.
  * - `incompatible-usage-scope`: the credential exists, but it is not a project credential.
+ * - `used-in-several-projects`: under `id-only`, an earlier project scope of the package already
+ *   creates a credential with this id. Set for each user.
  */
 export type CredentialNotFoundReason =
 	| 'not-on-instance'
 	| 'access-required'
-	| 'incompatible-usage-scope';
+	| 'incompatible-usage-scope'
+	| 'used-in-several-projects';
 
 export type CredentialResolutionFailure = {
 	kind: CredentialResolutionFailureKind;

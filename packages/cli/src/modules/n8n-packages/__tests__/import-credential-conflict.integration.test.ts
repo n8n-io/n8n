@@ -1408,45 +1408,44 @@ describe('missing credential that workflows in two projects use', () => {
 		return Object.values(workflow.nodes[0].credentials ?? {})[0]?.id;
 	}
 
-	it.each(['id-only', 'name-and-type'] as const)(
-		'creates a credential that each project owns under %s',
-		async (credentialMatchingMode) => {
-			const result = await importPackage({
+	it('blocks before any write under id-only, because the id exists once on the instance', async () => {
+		const issues = await blockingIssuesOf(
+			importPackage({
 				user: owner,
 				packageBuffer: await sharedCredentialPackage(),
-				credentialMatchingMode,
 				credentialMissingMode: 'create-stub',
-			});
+			}),
+			UnprocessableRequestError,
+		);
 
-			const created = await Container.get(CredentialsRepository).find({
-				where: { name: 'GitHub' },
-			});
-			expect(created).toHaveLength(2);
-			if (credentialMatchingMode === 'id-only') {
-				expect(created.map(({ id }) => id)).toContain(MISSING_ID);
-			}
+		expect(issues).toEqual([
+			expect.objectContaining({
+				type: 'credential-unresolved',
+				kind: 'not_found',
+				reason: 'used-in-several-projects',
+				sourceId: MISSING_ID,
+				usedBy: [{ kind: 'workflow', id: 'wf-P2' }],
+			}),
+		]);
+		expect(await Container.get(CredentialsRepository).count()).toBe(0);
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
+	});
 
-			const sharing = await Container.get(SharedCredentialsRepository).find();
-			expect(sharing.map(({ projectId, role }) => [projectId, role]).sort()).toEqual([
-				['P1', 'credential:owner'],
-				['P2', 'credential:owner'],
-			]);
-			const boundIds = [await boundCredentialId('wf-P1'), await boundCredentialId('wf-P2')];
-			expect(new Set(boundIds).size).toBe(2);
-			expect(created.map(({ id }) => id).sort()).toEqual([...boundIds].sort());
-			expect(result.credentials.stubbed).toEqual([MISSING_ID]);
-		},
-	);
-
-	it('keeps the source id for the first project under id-only', async () => {
+	it('creates a credential that each project owns under name-and-type', async () => {
 		await importPackage({
 			user: owner,
 			packageBuffer: await sharedCredentialPackage(),
+			credentialMatchingMode: 'name-and-type',
 			credentialMissingMode: 'create-stub',
 		});
 
-		expect(await boundCredentialId('wf-P1')).toBe(MISSING_ID);
-		expect(await boundCredentialId('wf-P2')).not.toBe(MISSING_ID);
+		const sharing = await Container.get(SharedCredentialsRepository).find();
+		expect(sharing.map(({ projectId, role }) => [projectId, role]).sort()).toEqual([
+			['P1', 'credential:owner'],
+			['P2', 'credential:owner'],
+		]);
+		const boundIds = [await boundCredentialId('wf-P1'), await boundCredentialId('wf-P2')];
+		expect(new Set(boundIds).size).toBe(2);
 	});
 
 	it('blocks before any write when id-only names a credential that exists but the project cannot use', async () => {

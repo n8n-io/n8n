@@ -1,10 +1,11 @@
 import type { ImportPlan } from '../import-orchestrator';
 import { ImportOrchestrator } from '../import-orchestrator';
 
-function scope(matchingMode: string, stubIds: Array<[string, string]>): ImportPlan {
+function scope(matchingMode: string, sourceIds: string[]): ImportPlan {
 	return {
-		input: { credentialRequest: { matchingMode } },
-		credentialPlan: { stubIds: new Map(stubIds) },
+		input: { credentialRequest: { matchingMode, requirements: [] } },
+		credentialPlan: { stubIds: new Map(sourceIds.map((id) => [id, id])) },
+		blockingIssues: [],
 	} as unknown as ImportPlan;
 }
 
@@ -13,39 +14,42 @@ function reconcile(plans: ImportPlan[]) {
 	new Orchestrator()['reconcileCredentialStubs'](plans);
 }
 
-describe('stub ids of a missing credential that several project scopes use', () => {
-	it('under id-only, keeps the source id in the first scope and gives each other scope a new id', () => {
+describe('missing credential that several project scopes use', () => {
+	it('under id-only, blocks each scope after the first that creates the same credential', () => {
 		const [a, b, c] = [
-			scope('id-only', [['cred', 'cred']]),
-			scope('id-only', [['cred', 'cred']]),
-			scope('id-only', [['cred', 'cred']]),
+			scope('id-only', ['cred']),
+			scope('id-only', ['cred']),
+			scope('id-only', ['cred', 'other']),
 		];
 
 		reconcile([a, b, c]);
 
-		const ids = [a, b, c].map(({ credentialPlan }) => credentialPlan.stubIds.get('cred'));
-		expect(ids[0]).toBe('cred');
-		expect(new Set(ids).size).toBe(3);
+		expect(a.blockingIssues).toEqual([]);
+		for (const plan of [b, c]) {
+			expect(plan.blockingIssues).toEqual([
+				expect.objectContaining({
+					type: 'credential-unresolved',
+					kind: 'not_found',
+					reason: 'used-in-several-projects',
+					sourceId: 'cred',
+				}),
+			]);
+		}
 	});
 
-	it('leaves a credential that only one scope uses unchanged', () => {
-		const [a, b] = [scope('id-only', [['x', 'x']]), scope('id-only', [['y', 'y']])];
+	it('under id-only, does not block credentials that only one scope creates', () => {
+		const [a, b] = [scope('id-only', ['x']), scope('id-only', ['y'])];
 
 		reconcile([a, b]);
 
-		expect(a.credentialPlan.stubIds.get('x')).toBe('x');
-		expect(b.credentialPlan.stubIds.get('y')).toBe('y');
+		expect([...a.blockingIssues, ...b.blockingIssues]).toEqual([]);
 	});
 
-	it('leaves the ids of other matching modes unchanged', () => {
-		const [a, b] = [
-			scope('name-and-type', [['cred', 'new-a']]),
-			scope('name-and-type', [['cred', 'new-b']]),
-		];
+	it.each(['name-and-type', 'type-only'])('does not block under %s', (matchingMode) => {
+		const [a, b] = [scope(matchingMode, ['cred']), scope(matchingMode, ['cred'])];
 
 		reconcile([a, b]);
 
-		expect(a.credentialPlan.stubIds.get('cred')).toBe('new-a');
-		expect(b.credentialPlan.stubIds.get('cred')).toBe('new-b');
+		expect([...a.blockingIssues, ...b.blockingIssues]).toEqual([]);
 	});
 });

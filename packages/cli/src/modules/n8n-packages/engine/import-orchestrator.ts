@@ -1,5 +1,4 @@
 import { LicenseState } from '@n8n/backend-common';
-import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { Container, Service } from '@n8n/di';
 
 import { extractAgentCredentialIds } from '@/modules/agents/utils/extract-agent-credential-ids';
@@ -438,16 +437,24 @@ export class ImportOrchestrator {
 
 	/**
 	 * Under `id-only`, a created credential gets the source id, and an id exists once on the
-	 * instance. Each project scope owns its credential, so the first scope that creates a missing
-	 * credential keeps the source id. Each other scope gets a new id.
+	 * instance. A missing credential that several project scopes use would need one owner and a
+	 * share, which the package does not describe. The import blocks before the first write.
 	 */
 	private reconcileCredentialStubs(plans: ImportPlan[]): void {
 		const taken = new Set<string>();
-		for (const { credentialPlan, input } of plans) {
+		for (const { credentialPlan, input, blockingIssues } of plans) {
 			if (input.credentialRequest.matchingMode !== 'id-only') continue;
 			for (const [sourceId] of credentialPlan.stubIds) {
-				if (taken.has(sourceId)) credentialPlan.stubIds.set(sourceId, generateNanoId());
-				else taken.add(sourceId);
+				if (!taken.has(sourceId)) {
+					taken.add(sourceId);
+					continue;
+				}
+				blockingIssues.push(
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'used-in-several-projects', sourceId },
+						input.credentialRequest,
+					),
+				);
 			}
 		}
 	}
