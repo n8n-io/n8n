@@ -203,7 +203,12 @@ describe('claimRunUsage', () => {
 		const telemetry = { track: vi.fn() };
 
 		const service = createService({ threadRepo, aiService: ai, push, telemetry });
-		await callClaim(service, { status: 'completed', source: 'self_healing' });
+		expect(await callClaim(service, { status: 'completed', source: 'self_healing' })).toBe(0.5);
+		expect(push.sendToUsers).toHaveBeenCalledExactlyOnceWith(
+			{ type: 'updateInstanceAiCredits', data: { creditsQuota: 100, creditsClaimed: 5.5 } },
+			['user-1'],
+		);
+		expect(threadRepo.updateThread).not.toHaveBeenCalled();
 
 		expect(telemetry.track).toHaveBeenCalledWith(
 			'Builder credits claimed',

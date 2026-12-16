@@ -181,12 +181,17 @@ const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
 	cloudBrowserApprovalSchema.shape,
 );
 
+/** The card of a new credential. It expires with the session that holds the captured secrets. */
+const CREDENTIAL_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend({ expiresAt: z4.string() });
+
 /**
  * A browser tool waits for the user's answer about a hostname or a new credential, or for the
- * user to give control back. The hostname card comes first, so it keeps its hostname.
+ * user to give control back. The hostname card comes first, so it keeps its hostname, and the
+ * credential card comes before a plain approval, so it keeps its deadline.
  */
 const BROWSER_TOOL_SUSPEND_SCHEMA = z4.union([
 	HOSTNAME_APPROVAL_SCHEMA,
+	CREDENTIAL_APPROVAL_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA_V4,
 	agentUserActionSuspendSchema,
 ]);
@@ -417,6 +422,8 @@ export async function createCloudBrowserTools({
 		if (notCaptured) return { stop: errorResult(notCapturedMessage(notCaptured)) };
 		if (!approved) {
 			const sourceHostnames = sessions.secretSourceHostnames(threadId, credentialsKey);
+			// The card expires when the session closes, because the captured secrets close with it.
+			sessions.keepForCredentialApproval(threadId);
 			return {
 				stop: await ctx.suspend(
 					{
@@ -426,6 +433,7 @@ export async function createCloudBrowserTools({
 						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
 						args: { name, type, data, resolveData },
+						expiresAt: userControlDeadline(),
 					},
 					{ resumeSchema: APPROVAL_RESUME_SCHEMA },
 				),

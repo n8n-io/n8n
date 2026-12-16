@@ -1290,6 +1290,16 @@ describe('open suspension', () => {
 			{ ...userActionPayload, expiresAt: '2030-01-20T00:00:00.000Z' },
 			expiresAt,
 		],
+		[
+			'an approval until its deadline',
+			{ ...approvalPayload, expiresAt: '2030-01-01T00:30:00.000Z' },
+			new Date('2030-01-01T00:30:00Z'),
+		],
+		[
+			'an approval whose deadline is not a date until its checkpoint expires',
+			{ ...approvalPayload, expiresAt: 'soon' },
+			expiresAt,
+		],
 	])('suspends a job that waits for %s', async (_, payload, deadline) => {
 		vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
 		const { service, jobRepository } = waitFor(payload);
@@ -1390,8 +1400,8 @@ describe('open suspension', () => {
 		jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
 		jobRepository.findById.mockResolvedValue(job);
 
-		await service.failUserActionsOfEndedTools(
-			(name) => name.startsWith('browser_'),
+		await service.failSuspensionsOfEndedTools(
+			(name, kind) => kind === 'userAction' && name.startsWith('browser_'),
 			'The browser closed.',
 		);
 
@@ -1406,6 +1416,32 @@ describe('open suspension', () => {
 			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
 		}
 	});
+
+	it.each([
+		['an approval', approvalPayload, 'approval'],
+		['a user action', userActionPayload, 'userAction'],
+	] as const)(
+		'gives the called tool and %s to the check of an ended tool',
+		async (_, payload, kind) => {
+			const { service, jobRepository } = waitFor(payload, {
+				toolName: 'browser_create_credential',
+			});
+			const job = makeJob({ status: 'suspended', timeoutAt: new Date(1000) });
+			jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
+			jobRepository.findById.mockResolvedValue(job);
+			const isEnded = vi.fn().mockReturnValue(true);
+
+			await service.failSuspensionsOfEndedTools(isEnded, 'The browser closed.');
+
+			expect(isEnded).toHaveBeenCalledWith('browser_create_credential', kind);
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'failed', error: 'The browser closed.' },
+				{ status: 'suspended', timeoutAt: job.timeoutAt },
+				{},
+			);
+		},
+	);
 
 	it.each([
 		['does not suspend', 'running', undefined],

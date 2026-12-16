@@ -199,12 +199,15 @@ const { fetchWorkflowStatuses } = useSelfHealingStatus();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 const { hasKnownInstanceContent } = useEmptyStateDetection();
 const emptinessResolved = ref(false);
+// The shared page counts only shared workflows, so it never shows onboarding.
+const isOnboardingPage = computed(
+	() => projectPages.isOverviewSubPage && !projectPages.isSharedSubPage,
+);
 
 // Pinia state persists across in-app navigation, so any already-known content
 // keeps the chrome instant; only a hard page load starts with unknown counts.
 const deferChromeForOnboarding = computed(
-	() =>
-		projectPages.isOverviewSubPage && !hasKnownInstanceContent.value && !emptinessResolved.value,
+	() => isOnboardingPage.value && !hasKnownInstanceContent.value && !emptinessResolved.value,
 );
 
 // We render component in a loading state until initialization is done
@@ -618,6 +621,8 @@ const hasFilters = computed(() => {
 // inform the user how to reveal them
 const showArchivedOnlyHint = computed(() => {
 	return (
+		!loading.value &&
+		foldersStore.workflowsCountLoaded &&
 		workflowsAndFolders.value.length === 0 &&
 		!hasFilters.value &&
 		!filters.value.showArchived &&
@@ -695,6 +700,14 @@ watch([() => route.params?.projectId, () => route.name], async () => {
 	}
 });
 
+// On the shared page, count only shared workflows, so the empty state and archived hint are correct.
+const fetchTotalCount = async (folderId = currentFolderId.value) =>
+	await foldersStore.fetchTotalWorkflowsAndFoldersCount(
+		route.params.projectId as string | undefined,
+		folderId ?? undefined,
+		projectPages.isSharedSubPage,
+	);
+
 let isClearingSearchOnFolderChange = false;
 
 watch(
@@ -710,13 +723,7 @@ watch(
 		} finally {
 			isClearingSearchOnFolderChange = false;
 		}
-		await Promise.all([
-			fetchWorkflows(),
-			foldersStore.fetchTotalWorkflowsAndFoldersCount(
-				route.params.projectId as string | undefined,
-				currentFolderId.value ?? undefined,
-			),
-		]);
+		await Promise.all([fetchWorkflows(), fetchTotalCount()]);
 	},
 );
 
@@ -731,13 +738,7 @@ async function onPromotionApplied() {
 }
 
 const refreshWorkflows = async () => {
-	await Promise.all([
-		fetchWorkflows(),
-		foldersStore.fetchTotalWorkflowsAndFoldersCount(
-			route.params.projectId as string | undefined,
-			currentFolderId.value ?? undefined,
-		),
-	]);
+	await Promise.all([fetchWorkflows(), fetchTotalCount()]);
 };
 
 const onFolderCreated = async (payload: { projectId: string }) => {
@@ -757,10 +758,7 @@ const onFolderDeleted = async (payload: {
 		currentFolderId.value === payload.folderId
 			? (folderInfo?.parentFolder ?? null)
 			: currentFolderId.value;
-	await foldersStore.fetchTotalWorkflowsAndFoldersCount(
-		route.params.projectId as string | undefined,
-		nextFolderId ?? undefined,
-	);
+	await fetchTotalCount(nextFolderId);
 
 	// If the deleted folder is the current folder, navigate to the parent folder
 	if (currentFolderId.value === payload.folderId) {
@@ -875,26 +873,19 @@ const initialize = async () => {
 		currentFolderId.value = route.params.folderId as string | null;
 
 		// Fetched in parallel to avoid a second round-trip on first run
-		const emptinessUnknown = projectPages.isOverviewSubPage && !hasKnownInstanceContent.value;
+		const emptinessUnknown = isOnboardingPage.value && !hasKnownInstanceContent.value;
 
 		await Promise.all([
 			fetchWorkflows(),
 			workflowsListStore.fetchActiveWorkflows(),
 			usageStore.getLicenseInfo(),
-			foldersStore.fetchTotalWorkflowsAndFoldersCount(
-				route.params.projectId as string | undefined,
-				currentFolderId.value ?? undefined,
-			),
+			fetchTotalCount(),
 			...(emptinessUnknown ? [fetchEmptyStateData()] : []),
 		]);
 
 		// Stale case: stores showed content but the fresh workflow count is 0,
 		// so the remaining counts are still needed to pick the right state.
-		if (
-			!emptinessUnknown &&
-			foldersStore.totalWorkflowCount === 0 &&
-			projectPages.isOverviewSubPage
-		) {
+		if (!emptinessUnknown && foldersStore.totalWorkflowCount === 0 && isOnboardingPage.value) {
 			loading.value = true;
 			await fetchEmptyStateData();
 		}
