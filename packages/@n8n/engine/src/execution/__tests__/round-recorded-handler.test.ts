@@ -232,6 +232,30 @@ describe('RoundRecordedHandler', () => {
 			executionId: 'exec-1',
 			stepId: 'step-s1',
 		});
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
+	});
+
+	it('does not refresh the execution status when every spawned step is seeded', async () => {
+		const seeded = [[{ json: { seeded: 1 } }]];
+		const stepStore = makeStepStore();
+		const executionStore = makeExecutionStore(
+			{ graph: { ...graph, seeded: ['tool', 'search'] } },
+			{
+				loadSeededOutputs: vi.fn().mockResolvedValue(
+					new Map([
+						[stepKeyId({ nodeId: 'tool', iteration: 0 }), seeded],
+						[stepKeyId({ nodeId: 'search', iteration: 0 }), seeded],
+					]),
+				),
+			},
+		);
+		const { handler, stepQueue, orchestrationQueue } = makeHandler(stepStore, executionStore);
+
+		await handler.handle(event);
+
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(orchestrationQueue.publish).toHaveBeenCalledTimes(2);
+		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
 	});
 
 	it('throws, creating nothing, when an action targets a seeded node without a seeded pass at iteration 0', async () => {

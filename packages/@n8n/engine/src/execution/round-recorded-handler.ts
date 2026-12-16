@@ -58,13 +58,18 @@ export class RoundRecordedHandler {
 		// A repeated event can find the step already woken, failed or cancelled, or
 		// waiting on a later round, which it then starts.
 		const round = waitedRound(step);
-		if (round !== null) await this.startRound(execution, step, round);
+		const queuedAny = round === null || (await this.startRound(execution, step, round));
 
 		// Between the round write and this event, another refresh can find only
 		// waiting steps and set the execution `waiting`. The new spawned steps, or
 		// the woken step, are `queued`, so this refresh sets it back to `running`.
 		// A repeated event refreshes too, because an earlier attempt can stop
 		// after the wake and before its refresh.
+		//
+		// If all spawned steps are seeded, they are `completed` and nothing is
+		// `queued`. Then this refresh would set the execution `waiting` for a short
+		// time. The `step:settled` handler wakes the declaring step and refreshes.
+		if (!queuedAny) return;
 		await refreshLiveStatusAndAnnounceWait(
 			this.executionStore,
 			this.lifecycleEventPublisherFactory,
@@ -76,17 +81,17 @@ export class RoundRecordedHandler {
 		execution: ExecutionRecord,
 		step: StepRecord,
 		round: number,
-	): Promise<void> {
+	): Promise<boolean> {
 		const record = await this.stepStore.loadRound(step.id, round);
 		if (!record) throw missingRoundError(execution, step, round);
 
 		if (record.actions.length > 0) {
-			await this.createSpawnedSteps(execution, step, round, record.actions);
-		} else {
-			// No spawned step will settle and wake the step, so wake it here.
-			const { stepStore, stepQueue } = this;
-			await resumeDeclaringStep({ stepStore, stepQueue }, execution, step, round);
+			return await this.createSpawnedSteps(execution, step, round, record.actions);
 		}
+		// No spawned step will settle and wake the step, so wake it here.
+		const { stepStore, stepQueue } = this;
+		await resumeDeclaringStep({ stepStore, stepQueue }, execution, step, round);
+		return true;
 	}
 
 	private async createSpawnedSteps(
@@ -94,7 +99,7 @@ export class RoundRecordedHandler {
 		step: StepRecord,
 		round: number,
 		actions: JsonValue[],
-	): Promise<void> {
+	): Promise<boolean> {
 		const graphNodeIds = new Set(execution.graph.nodes.map((node) => node.id));
 		const nodeIds = actions.map((action, position) =>
 			actionTarget(execution, graphNodeIds, step, round, position, action),
@@ -124,6 +129,7 @@ export class RoundRecordedHandler {
 				await this.orchestrationQueue.publish({ type: 'step:settled', ...message });
 			}
 		}
+		return steps.some(({ status }) => status === 'queued');
 	}
 
 	/**
