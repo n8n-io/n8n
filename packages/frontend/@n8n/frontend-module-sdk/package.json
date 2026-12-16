@@ -9,7 +9,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:dev": "vitest",
     "lint": "oxlint src --quiet",
@@ -37,7 +37,7 @@
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }
