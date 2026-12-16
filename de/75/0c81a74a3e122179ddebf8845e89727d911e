@@ -1,0 +1,14 @@
+.agents/skills/db-migrations/SKILL.md
+  h_8fb27e0cdf6d1e 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de750c81a74a3e122179ddebf8845e89727d911e",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

@@ -6,7 +6,7 @@ packages/cli/test/integration/commands/start.cmd.test.ts
   s_59c80e1e92410b::t_1cdbcf89f3064d 7
   s_59c80e1e92410b::t_580e46fdee7956 134
 packages/cli/test/migration/1797258579000-add-published-project-id-to-workflow-published-version.test.ts
-  s_59c80e1e92410b::t_e2692f1b37bf43 1-191
+  s_59c80e1e92410b::t_e2692f1b37bf43 1-191,1-10,12-191
 packages/cli/test/integration/workflows/workflows.controller.ee.test.ts
   s_59c80e1e92410b::t_1cdbcf89f3064d 2,6-7,9-11
 docs/generated/postgres-schema/public.workflow_history.md
@@ -16,6 +16,8 @@ packages/cli/src/workflows/publication/workflow-publication-applier.ts
   s_59c80e1e92410b::t_34b6b0fb16332a 98
   s_59c80e1e92410b::t_1cdbcf89f3064d 873-876
   s_59c80e1e92410b::t_efad3a689314c4 4,14,84-88,90-97,99-102,131,161-162,175,192,208,265,298,410,429,859,861,869,878,993-996,1004
+  s_59c80e1e92410b::t_483987155abc42 40
+  s_59c80e1e92410b::t_845d879ddaa6fc 227-229
 packages/cli/test/integration/workflows/workflow-publication-reconciler.test.ts
   s_59c80e1e92410b::t_1cdbcf89f3064d 5
   s_59c80e1e92410b::t_580e46fdee7956 329
@@ -36,7 +38,7 @@ packages/cli/test/integration/scheduling/scheduler-trigger-handler.test.ts
   s_59c80e1e92410b::t_580e46fdee7956 115
   s_59c80e1e92410b::t_1cdbcf89f3064d 1-6
 packages/@n8n/db/src/migrations/common/1797258579000-AddPublishedProjectIdToWorkflowPublishedVersion.ts
-  s_59c80e1e92410b::t_9ea074d4fe37a6 1-42
+  s_59c80e1e92410b::t_9ea074d4fe37a6 1-42,1-5,7-42
 packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
   s_59c80e1e92410b::t_580e46fdee7956 501
   s_59c80e1e92410b::t_1cdbcf89f3064d 5
@@ -111,6 +113,8 @@ packages/cli/src/workflows/publication/__tests__/workflow-publication-applier-as
   s_59c80e1e92410b::t_018b20bad93f45 6,90,127,191,202
 packages/cli/test/integration/policy/execution-admission.policy.test.ts
   s_59c80e1e92410b::t_54bef6ee5547fe 15,607
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_59c80e1e92410b::t_7ad9592ae8de0e 142,161,214,240
 ---
 {
   "schema_version": "authorship/3.0.0",
