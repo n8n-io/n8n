@@ -26,9 +26,8 @@ across domains — then it is one file listed in several agents' `file_paths`,
 never a copy per directory. `governance/` holds two different files instead,
 one per agent: the backend enforcement check and the frontend picker check
 differ, so only the directory is shared, not the content. Security and QA & DX
-deliberately don't link
-`testing/`: coverage nagging on a credential fix or a Dockerfile is noise those
-agents shouldn't be able to produce.
+deliberately don't link `testing/`: coverage nagging on a credential fix or a
+Dockerfile is noise those agents shouldn't be able to produce.
 
 All five slots are used, so a new domain now merges into an existing agent. QA &
 DX covers the build, test, and CI surface — the same paths `OWNERS`
