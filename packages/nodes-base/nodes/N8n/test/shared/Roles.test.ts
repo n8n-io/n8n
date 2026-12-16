@@ -2,7 +2,7 @@ import type { ILoadOptionsFunctions, INode } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
-import { getProjectRoles } from '../../shared/ProjectRoles';
+import { getGlobalRoles, getProjectRoles } from '../../shared/Roles';
 
 const role = (slug: string, displayName: string, licensed = true) => ({
 	slug,
@@ -82,5 +82,43 @@ describe('getProjectRoles', () => {
 		context.helpers.httpRequestWithAuthentication.mockRejectedValue(error);
 
 		await expect(getProjectRoles.call(context)).rejects.toBe(error);
+	});
+});
+
+describe('getGlobalRoles', () => {
+	it('should list the licensed global roles that can be assigned, sorted by name', async () => {
+		const context = loadOptionsContext();
+		context.helpers.httpRequestWithAuthentication.mockResolvedValue({
+			global: [
+				role('global:owner', 'Owner'),
+				role('global:member', 'Member'),
+				role('global:agent', 'Agent'),
+				role('global:chatUser', 'Chat User', false),
+				{ ...role('support-3c4d', 'Support'), description: 'Reads all users' },
+			],
+			project: [role('project:viewer', 'Project Viewer')],
+		});
+
+		const result = await getGlobalRoles.call(context);
+
+		expect(result).toEqual([
+			{ name: 'Member', value: 'global:member', description: undefined },
+			{ name: 'Support', value: 'support-3c4d', description: 'Reads all users' },
+		]);
+	});
+
+	it('should list the system global roles that can be assigned when the roles request fails with 403', async () => {
+		const context = loadOptionsContext();
+		context.helpers.httpRequestWithAuthentication.mockRejectedValue(
+			new NodeApiError(mock<INode>(), {}, { httpCode: '403' }),
+		);
+
+		const result = await getGlobalRoles.call(context);
+
+		expect(result.map(({ value }) => value)).toEqual([
+			'global:admin',
+			'global:chatUser',
+			'global:member',
+		]);
 	});
 });
