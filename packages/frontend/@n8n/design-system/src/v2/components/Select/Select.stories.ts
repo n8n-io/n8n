@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { defineComponent, ref, computed } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton';
@@ -35,6 +36,7 @@ type SelectMeta = Omit<Meta<SelectStoryProps>, 'component'> & {
 
 const meta = {
 	title: 'Experimental/Select',
+	tags: ['visual'],
 	component: Select,
 	parameters: {
 		docs: {
@@ -157,6 +159,22 @@ export const Items = {
 	args: {
 		items: plainItems,
 		modelValue: undefined,
+	},
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: '[role="combobox"]' }] },
+	},
+} satisfies Story;
+
+/** The open list, for the visual tests. The list teleports to `body`, so the screenshot is of the viewport. */
+export const ItemsOpen = {
+	...Items,
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('combobox'));
+		await waitFor(
+			async () =>
+				await expect(within(document.body).getByRole('option', { name: 'Option 1' })).toBeVisible(),
+		);
 	},
 } satisfies Story;
 
@@ -546,8 +564,21 @@ export const Multiple = {
 	},
 } satisfies Story;
 
+/** Longer than the timers of the async stories, so their `play` sees the loaded state. */
+const ASYNC_LOAD_TIMEOUT_MS = 5000;
+
 export const AsyncItems = {
 	name: 'Async Items',
+	// The items load after a timer. Wait for them, so the screenshot shows the loaded state.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(
+					within(canvasElement).getByRole('button', { name: 'Reload items' }),
+				).toBeVisible(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Select, N8nButton, N8nText },
 		setup() {

@@ -4,6 +4,7 @@ import N8nChatToken from './ChatToken.vue';
 
 const meta = {
 	title: 'Areas/Assistant/ChatToken',
+	tags: ['visual'],
 	component: N8nChatToken,
 	argTypes: {
 		label: { control: 'text' },

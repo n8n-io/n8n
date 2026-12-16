@@ -12,7 +12,7 @@ type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
 const meta = {
 	title: 'Experimental/TagsInput',
 	component: TagsInput,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },
@@ -41,6 +41,9 @@ export const Default = {
 	args: {
 		modelValue: ['workflow', 'production'],
 		placeholder: 'Add tags...',
+	},
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: 'input' }] },
 	},
 } satisfies Story;
 
