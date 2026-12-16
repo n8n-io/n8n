@@ -19,7 +19,8 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
-import { BUILTIN_NODES_DOCS_URL, DOCS_DOMAIN } from '@/app/constants';
+import { DOCS_DOMAIN } from '@n8n/frontend-constants/urls';
+import { BUILTIN_NODES_DOCS_URL } from '@/app/constants';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useNodeDocsUrl } from '@/app/composables/useNodeDocsUrl';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
@@ -352,8 +353,10 @@ const headlineKey = computed(() => {
 					</I18nT>
 				</div>
 
-				<div :class="$style.hint">
-					{{ i18n.baseText('nodeSettings.versionChange.behavior') }}
+				<div>
+					<span :class="$style.hint">{{
+						i18n.baseText('nodeSettings.versionChange.behavior')
+					}}</span>
 					<N8nLink
 						v-if="docsLinkUrl"
 						:to="docsLinkUrl"
