@@ -563,6 +563,28 @@ describe('V1StepExecutor', () => {
 		await expect(execution).rejects.toThrow('cleanup boom');
 	});
 
+	it('passes input through when the cleanup fails on a node that continues on failure', async () => {
+		const workflow = v1Workflow(
+			[
+				{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+				{ id: 'n', name: 'Subject', type: 'test.succeedsWithFailingCleanup' },
+			],
+			manualTriggerTo('Subject'),
+		);
+		(workflow.nodes[1] as { continueOnFail?: boolean }).continueOnFail = true;
+		const graph = converter.convert(workflow);
+
+		// As v1 does: a failed cleanup fails the run, and the engine goes on past it.
+		const error = await failureOf(
+			testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ keep: 'me' }))),
+		);
+
+		expect(error).toMatchObject({ message: 'cleanup boom' });
+		expect(continueOutputsOf(error)?.outputs).toEqual([
+			[{ json: { keep: 'me' }, pairedItem: { item: 0 } }],
+		]);
+	});
+
 	it('preserves the node error over cleanup errors when both fail', async () => {
 		const graph = graphWith('test.failsWithFailingCleanup');
 		const execution = testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ a: 1 })));
