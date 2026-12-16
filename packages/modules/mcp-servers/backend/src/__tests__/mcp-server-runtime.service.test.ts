@@ -12,6 +12,7 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import type { McpServerEventsRuntime } from '../services/mcp-server-events-runtime.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
@@ -58,6 +59,9 @@ function setup() {
 	const events = mock<EventService>();
 	const logger = mock<Logger>();
 	const ports = mockMcpServerPorts();
+	const eventsRuntime = mock<McpServerEventsRuntime>();
+	eventsRuntime.listTypes.mockResolvedValue([]);
+	eventsRuntime.hasBuiltin.mockResolvedValue(false);
 
 	runCap.tryAcquire.mockReturnValue(vi.fn());
 	resources.forServer.mockReturnValue(mock<ProtectedResource>());
@@ -78,8 +82,9 @@ function setup() {
 		ports.skills,
 		logger,
 		ports.clientUsage,
+		eventsRuntime,
 	);
-	return { service, tools, toolCalls, runCap, events, ports };
+	return { service, tools, toolCalls, runCap, events, ports, eventsRuntime };
 }
 
 async function callViaServer(

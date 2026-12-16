@@ -41,6 +41,7 @@ import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerEventsSection from './McpServerEventsSection.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
@@ -63,6 +64,8 @@ const emit = defineEmits<{
 	'server-updated': [server: McpServerResponse];
 	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
 	'tools-changed': [count: number];
+	/** The number of event types, after each load, add, and remove. */
+	'events-changed': [count: number];
 }>();
 
 const i18n = useI18n();
@@ -885,6 +888,14 @@ onBeforeUnmount(() => {
 						@click="selectedToolId = tool.id"
 					/>
 				</McpServerCapabilitySubSection>
+
+				<McpServerEventsSection
+					:project-id="projectId"
+					:server-id="serverId"
+					:can-update="canUpdate"
+					:refresh-key="refreshKey"
+					@changed="emit('events-changed', $event)"
+				/>
 			</McpServerPanel>
 
 			<McpServerSkillDialog

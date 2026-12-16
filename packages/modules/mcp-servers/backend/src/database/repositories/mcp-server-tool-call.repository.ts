@@ -259,6 +259,16 @@ export class McpServerToolCallRepository {
 		return qb;
 	}
 
+	/** The calls that answered before their run ended, for one execution. */
+	async listUnfinishedByExecution(
+		executionId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerToolCall[]> {
+		return await this.table
+			.managerFor(ctx)
+			.findBy(McpServerToolCall, { executionId, status: 'unfinished' });
+	}
+
 	/** Distinct tool names and non-null caller user IDs from the server's most recent calls. */
 	async listFilterOptions(
 		serverId: string,

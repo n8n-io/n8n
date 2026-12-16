@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-rout
 
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_EVENTS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_SHARE_VIEW,
 	MCP_SERVER_VIEW,
@@ -53,6 +54,7 @@ function createTestRouter() {
 					route(PROJECT_MCP_SERVERS),
 					route(MCP_SERVER_VIEW),
 					route(MCP_SERVER_CONNECTIONS_VIEW),
+					route(MCP_SERVER_EVENTS_VIEW),
 					route(MCP_SERVER_LOGS_VIEW),
 					...redirectRoutes,
 					{ path: 'workflows', name: VIEWS.PROJECTS_WORKFLOWS, component: stub },
@@ -241,6 +243,7 @@ describe('McpServersModule', () => {
 		it.each([
 			['/projects/project-1/mcp-servers/server-1', MCP_SERVER_VIEW],
 			['/projects/project-1/mcp-servers/server-1/access', MCP_SERVER_CONNECTIONS_VIEW],
+			['/projects/project-1/mcp-servers/server-1/events', MCP_SERVER_EVENTS_VIEW],
 			['/projects/project-1/mcp-servers/server-1/logs', MCP_SERVER_LOGS_VIEW],
 		])('opens %s for a person who can read servers', async (path, name) => {
 			setUp({ scopes: ['mcpServer:read'] });

@@ -36,6 +36,7 @@ import { constructExecutionMetaData } from './utils/construct-execution-metadata
 import { copyInputItems } from './utils/copy-input-items';
 import { getCredentialCheckHelperFunctions } from './utils/credential-check-helper-functions';
 import { getDataTableHelperFunctions } from './utils/data-table-helper-functions';
+import { getMcpEventHelperFunctions } from './utils/mcp-event-helper-functions';
 import { getDeduplicationHelperFunctions } from './utils/deduplication-helper-functions';
 import { getFileSystemHelperFunctions } from './utils/file-system-helper-functions';
 import { getInputConnectionData } from './utils/get-input-connection-data';
@@ -96,6 +97,7 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 			),
 			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),
+			...getMcpEventHelperFunctions(additionalData, workflow),
 			...getCredentialCheckHelperFunctions(additionalData),
 			...getSSHTunnelFunctions(),
 			...getFileSystemHelperFunctions(node),

@@ -12,6 +12,7 @@ import { computed, defineComponent } from 'vue';
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_EVENTS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_DOCS_URL,
@@ -28,6 +29,9 @@ const api = vi.hoisted(() => ({
 	deleteMcpServer: vi.fn(),
 	listMcpServerConnections: vi.fn(),
 	listMcpServerToolCalls: vi.fn(),
+	listMcpServerEvents: vi.fn(),
+	listMcpServerEventOccurrences: vi.fn(),
+	listMcpServerEventSubscriptions: vi.fn(),
 	checkMcpServerSlug: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
@@ -97,9 +101,11 @@ const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list'];
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
 	props: ['assistantAvailable', 'refreshKey'],
-	emits: ['build-with-assistant', 'tools-changed'],
+	emits: ['build-with-assistant', 'tools-changed', 'events-changed'],
 	template: `<div data-test-id="mcp-server-contents" :data-refresh-key="refreshKey">
 		<button data-test-id="stub-add-tool" type="button" @click="$emit('tools-changed', 1)" />
+		<button data-test-id="stub-add-event" type="button" @click="$emit('events-changed', 1)" />
+		<button data-test-id="stub-remove-event" type="button" @click="$emit('events-changed', 0)" />
 		<button
 			v-if="assistantAvailable"
 			data-test-id="stub-build"
@@ -169,6 +175,9 @@ describe('McpServerView', () => {
 			total: 0,
 			filters: { tools: [], callers: [] },
 		});
+		api.listMcpServerEvents.mockResolvedValue([]);
+		api.listMcpServerEventOccurrences.mockResolvedValue({ items: [], total: 0 });
+		api.listMcpServerEventSubscriptions.mockResolvedValue([]);
 		api.checkMcpServerSlug.mockResolvedValue({ available: true, reason: null });
 	});
 
@@ -330,7 +339,7 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('stub-build')).not.toBeInTheDocument();
 		});
 
-		it('switches between Build, Access, and Logs locally without changing the route', async () => {
+		it('switches between Build, Access, Events, and Logs locally without changing the route', async () => {
 			provideAssistant();
 			await renderArtifact();
 
@@ -341,8 +350,13 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
 			expect(push).not.toHaveBeenCalled();
 
+			await userEvent.click(screen.getByText('Events'));
+			expect(screen.getByTestId('mcp-server-events')).toBeInTheDocument();
+			expect(push).not.toHaveBeenCalled();
+
 			await userEvent.click(screen.getByText('Logs'));
 			expect(screen.getByTestId('mcp-server-logs')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-events')).not.toBeInTheDocument();
 			expect(push).not.toHaveBeenCalled();
 
 			await userEvent.click(screen.getByText('Build'));
@@ -433,11 +447,12 @@ describe('McpServerView', () => {
 	});
 
 	describe('tabs', () => {
-		it('shows the tabs "Build", "Access", and "Logs", with "Build" open', async () => {
+		it('shows the tabs "Build", "Access", "Events", and "Logs", with "Build" open', async () => {
 			await renderPage();
 
 			expect(screen.getByText('Build')).toBeInTheDocument();
 			expect(await screen.findByText('Access 0')).toBeInTheDocument();
+			expect(screen.getByText('Events')).toBeInTheDocument();
 			expect(screen.getByText('Logs')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-server-contents')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-server-connections')).not.toBeInTheDocument();
@@ -450,6 +465,15 @@ describe('McpServerView', () => {
 
 			expect(screen.getByTestId('mcp-server-logs')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
+		});
+
+		it('opens the events on their own route', async () => {
+			route.name = MCP_SERVER_EVENTS_VIEW;
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-events')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-logs')).not.toBeInTheDocument();
 		});
 
 		it('opens the Connect modal from the empty Access tab', async () => {
@@ -718,7 +742,7 @@ describe('McpServerView', () => {
 
 			const connect = screen.getByTestId('mcp-server-connect-button');
 			expect(connect).toHaveAttribute('aria-disabled', 'true');
-			expect(connect).toHaveAccessibleDescription('Add a tool first');
+			expect(connect).toHaveAccessibleDescription('Add a tool or an event first');
 			await userEvent.click(connect);
 			expect(screen.queryByTestId('mcp-server-connect-modal')).not.toBeInTheDocument();
 		});
@@ -729,7 +753,7 @@ describe('McpServerView', () => {
 
 			const share = screen.getByTestId('mcp-server-share-button');
 			expect(share).toHaveAttribute('aria-disabled', 'true');
-			expect(share).toHaveAccessibleDescription('Add a tool first');
+			expect(share).toHaveAccessibleDescription('Add a tool or an event first');
 			await userEvent.click(share);
 			expect(copy).not.toHaveBeenCalled();
 
@@ -744,6 +768,47 @@ describe('McpServerView', () => {
 
 			expect(share).not.toHaveAttribute('aria-disabled');
 			expect(share).not.toHaveAttribute('aria-describedby');
+		});
+
+		it('turns on "Connect" and "Share" for a server that has an event type and no tool', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, tools: [] });
+			api.listMcpServerEvents.mockResolvedValue([{ name: 'incident.opened' }]);
+			await renderPage();
+
+			expect(api.listMcpServerEvents).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+			);
+			const connect = screen.getByTestId('mcp-server-connect-button');
+			const share = screen.getByTestId('mcp-server-share-button');
+			expect(connect).not.toHaveAttribute('aria-disabled');
+			expect(share).not.toHaveAttribute('aria-disabled');
+
+			await userEvent.click(connect);
+			expect(await screen.findByTestId('mcp-server-connect-modal')).toBeInTheDocument();
+		});
+
+		it('follows the event types that the builder adds and removes on the Build tab', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, tools: [] });
+			await renderPage();
+			const share = screen.getByTestId('mcp-server-share-button');
+			expect(share).toHaveAttribute('aria-disabled', 'true');
+
+			await userEvent.click(screen.getByTestId('stub-add-event'));
+			expect(share).not.toHaveAttribute('aria-disabled');
+
+			await userEvent.click(screen.getByTestId('stub-remove-event'));
+			expect(share).toHaveAttribute('aria-disabled', 'true');
+		});
+
+		it('loads the server when the event types do not load, and counts only the tools', async () => {
+			api.listMcpServerEvents.mockRejectedValue(new Error('Not available'));
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-name')).toHaveTextContent(server.name);
+			expect(screen.getByTestId('mcp-server-share-button')).not.toHaveAttribute('aria-disabled');
+			expect(toast.showError).not.toHaveBeenCalled();
 		});
 
 		it('keeps "Share" and "Copy share link" off when every tool is broken', async () => {

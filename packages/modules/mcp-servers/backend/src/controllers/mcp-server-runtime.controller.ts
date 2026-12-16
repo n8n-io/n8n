@@ -147,6 +147,14 @@ export class McpServerRuntimeController {
 						onRpcErrorCode: (code) => {
 							rpc.errorCode ??= code;
 						},
+						// An event stream stays open, so it checks the token and the access again.
+						recheckAccess: async () => {
+							const current = await this.resources.lookupServer(req.params.slug);
+							if (current.status !== 'found') return 'revoked';
+							const again = await this.runtime.admit(current.server, req);
+							if (again.ok) return 'ok';
+							return again.reason === 'expired' ? 'expired' : 'revoked';
+						},
 					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);

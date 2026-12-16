@@ -29,6 +29,14 @@ export {
 	MCP_SERVER_TOOL_CALLS_MAX_LIMIT,
 	MCP_SERVER_TOOL_CALLS_MAX_ROWS,
 } from './mcp-server/list-mcp-server-tool-calls.dto';
+export {
+	CreateMcpServerEventDto,
+	UpdateMcpServerEventDto,
+	SendTestMcpServerEventDto,
+	ListMcpServerEventOccurrencesDto,
+	MCP_SERVER_EVENT_OCCURRENCES_DEFAULT_LIMIT,
+	MCP_SERVER_EVENT_OCCURRENCES_MAX_LIMIT,
+} from './mcp-server/mcp-server-events.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
 export type {

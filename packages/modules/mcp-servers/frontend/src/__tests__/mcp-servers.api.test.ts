@@ -1,6 +1,7 @@
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
 import {
+	addMcpServerEvent,
 	addWorkflowTools,
 	checkMcpServerSlug,
 	draftTool,
@@ -9,8 +10,14 @@ import {
 	getMcpServerShare,
 	getMcpServersSettings,
 	getToolDetail,
+	listMcpServerEventOccurrences,
+	listMcpServerEvents,
+	listMcpServerEventSubscriptions,
 	listMcpServerToolCalls,
+	removeMcpServerEvent,
+	sendTestMcpServerEvent,
 	trackMcpServerPublicShareClick,
+	updateMcpServerEvent,
 	updateMcpServersSettings,
 } from '../mcp-servers.api';
 
@@ -167,6 +174,77 @@ describe('tool call log request', () => {
 				limit: 25,
 				offset: 0,
 			},
+		);
+	});
+});
+
+describe('event requests', () => {
+	const serverPath = '/projects/project-1/mcp-servers/server-1';
+
+	it('reads, adds, changes, and removes an event type on the events routes', async () => {
+		await listMcpServerEvents(context, 'project-1', 'server-1');
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(context, 'GET', `${serverPath}/events`);
+
+		const body = { source: 'builtin' as const, builtinKind: 'workflow_failed' as const };
+		await addMcpServerEvent(context, 'project-1', 'server-1', body);
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'POST',
+			`${serverPath}/events`,
+			body,
+		);
+
+		await updateMcpServerEvent(context, 'project-1', 'server-1', 'event-1', { description: 'New' });
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'PATCH',
+			`${serverPath}/events/event-1`,
+			{ description: 'New' },
+		);
+
+		await removeMcpServerEvent(context, 'project-1', 'server-1', 'event-1');
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'DELETE',
+			`${serverPath}/events/event-1`,
+		);
+	});
+
+	it('sends the payload of a test event as `data`, and no `data` without a payload', async () => {
+		await sendTestMcpServerEvent(context, 'project-1', 'server-1', 'event-1', { severity: 'low' });
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'POST',
+			`${serverPath}/events/event-1/test`,
+			{ data: { severity: 'low' } },
+		);
+
+		await sendTestMcpServerEvent(context, 'project-1', 'server-1', 'event-1');
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'POST',
+			`${serverPath}/events/event-1/test`,
+			{},
+		);
+	});
+
+	it('sends only the defined parameters of the event log, and reads the live subscriptions', async () => {
+		await listMcpServerEventOccurrences(context, 'project-1', 'server-1', {
+			limit: 25,
+			offset: 50,
+		});
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'GET',
+			`${serverPath}/event-occurrences`,
+			{ limit: 25, offset: 50 },
+		);
+
+		await listMcpServerEventSubscriptions(context, 'project-1', 'server-1');
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'GET',
+			`${serverPath}/event-subscriptions`,
 		);
 	});
 });

@@ -41,6 +41,11 @@ const api = vi.hoisted(() => ({
 	listAgentToolCandidates: vi.fn(),
 	addAgentTool: vi.fn(),
 	draftAgentTool: vi.fn(),
+	listMcpServerEvents: vi.fn(),
+	addMcpServerEvent: vi.fn(),
+	updateMcpServerEvent: vi.fn(),
+	removeMcpServerEvent: vi.fn(),
+	sendTestMcpServerEvent: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
@@ -368,6 +373,8 @@ beforeEach(() => {
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
 	api.listToolCandidates.mockResolvedValue(candidates);
+	// The Events group has its own test. Here the server has no event types.
+	api.listMcpServerEvents.mockResolvedValue([]);
 	api.draftWorkflowTool.mockResolvedValue({ status: 'not_available' });
 	api.getToolDetail.mockResolvedValue(toolDetail());
 	api.updateMcpServer.mockImplementation(async (_ctx, _projectId, _serverId, body) => ({
@@ -383,7 +390,7 @@ afterEach(() => {
 
 describe('McpServerContentsTab', () => {
 	describe('panels layout', () => {
-		it('renders Description and one Capabilities panel with Tools, Skills, Workflows, and n8n Agents in order', async () => {
+		it('renders Description and one Capabilities panel with Tools, Skills, Workflows, n8n Agents, and Events in order', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()], true, 'Use for campaign metrics.'));
 			const { findByTestId, queryByTestId } = await render();
 
@@ -404,7 +411,15 @@ describe('McpServerContentsTab', () => {
 				'mcp-server-row-skills',
 				'mcp-server-row-workflows',
 				'mcp-server-row-agents',
+				'mcp-server-row-events',
 			]);
+			expect(rows[4]).toHaveTextContent('Events');
+			expect(rows[4]).toHaveTextContent('Things that happen, which AI clients can subscribe to.');
+			expect(api.listMcpServerEvents).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+			);
 
 			expect(rows[0]).toHaveTextContent('Tools');
 			expect(rows[0]).toHaveTextContent('Nodes that AI clients can call as tools.');
@@ -1487,6 +1502,16 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
 
 			await waitFor(() => expect(emitted('tools-changed')).toEqual([[1], [0]]));
+		});
+
+		it('tells the page the number of event types after the load', async () => {
+			api.getMcpServer.mockResolvedValue(server([]));
+			api.listMcpServerEvents.mockResolvedValue([
+				{ id: 'event-1', name: 'incident.opened', source: 'workflow', active: true },
+			]);
+			const { emitted } = await render();
+
+			await waitFor(() => expect(emitted('events-changed')).toEqual([[1]]));
 		});
 
 		it('does not count broken tools as shareable', async () => {

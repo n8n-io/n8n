@@ -1337,6 +1337,51 @@ export type TrustedSourceFunctions = {
 	listTrustedSources?(filter: TrustedSourceFilter): Promise<TrustedSourceOption[]>;
 };
 
+/** One custom MCP server of the project of a workflow, for a dropdown of a node. */
+export type McpEventServerOption = { id: string; name: string };
+
+/** One event type of a custom MCP server that a workflow can send. */
+export type McpEventTypeOption = { name: string; description: string };
+
+export type McpEventSendInput = {
+	serverId: string;
+	eventName: string;
+	data: IDataObject;
+	/** The ID of the event in its source system. Clients drop duplicates by it. */
+	eventId?: string;
+	/** Emails or IDs of the users who get the event. Empty: every subscriber. */
+	recipients?: string[];
+};
+
+export type McpEventSendResult = {
+	occurrenceId: number;
+	eventId: string;
+	eventName: string;
+	serverId: string;
+};
+
+/** The custom MCP servers module gives this to the nodes that send MCP events. */
+export type McpEventsProvider = {
+	listServers(workflow: Workflow, projectId?: string): Promise<McpEventServerOption[]>;
+	listEventTypes(
+		workflow: Workflow,
+		serverId: string,
+		projectId?: string,
+	): Promise<McpEventTypeOption[]>;
+	send(
+		workflow: Workflow,
+		input: McpEventSendInput,
+		context: { projectId?: string; executionId?: string },
+	): Promise<McpEventSendResult>;
+};
+
+export type McpEventFunctions = {
+	// Optional to account for situations where the mcp-servers module is disabled
+	listMcpEventServers?(): Promise<McpEventServerOption[]>;
+	listMcpEventTypes?(serverId: string): Promise<McpEventTypeOption[]>;
+	sendMcpEvent?(input: McpEventSendInput): Promise<McpEventSendResult>;
+};
+
 export type CredentialCheckStatus = {
 	credentialId: string;
 	credentialName: string;
@@ -1504,6 +1549,7 @@ export type IExecuteFunctions = ExecuteFunctions.GetNodeParameterFn &
 			FileSystemHelperFunctions &
 			SSHTunnelFunctions &
 			DataTableProxyFunctions &
+			McpEventFunctions &
 			CredentialCheckProxyFunctions & {
 				normalizeItems(items: INodeExecutionData | INodeExecutionData[]): INodeExecutionData[];
 				constructExecutionMetaData(
@@ -1622,6 +1668,7 @@ export interface ILoadOptionsFunctions extends FunctionsBase {
 	helpers: RequestHelperFunctions &
 		SSHTunnelFunctions &
 		DataTableProxyFunctions &
+		McpEventFunctions &
 		TrustedSourceFunctions;
 }
 

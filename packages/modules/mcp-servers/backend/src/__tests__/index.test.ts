@@ -13,6 +13,7 @@ describe('public API', () => {
 		expect(Object.keys(publicApi).sort()).toEqual([
 			'AgentToolPort',
 			'CustomMcpServersGate',
+			'EventTriggerPort',
 			'McpServerAdapters',
 			'McpServerToolsService',
 			'McpServersConfig',

@@ -45,6 +45,11 @@ export { OAuthClientUsagePort, type OAuthClientUse } from './ports/oauth-client-
 export { RefreshTokenPort } from './ports/refresh-token.port';
 export { OAuthFlowStepsPort, type OAuthFlowStepSignal } from './ports/oauth-flow-steps.port';
 export {
+	EventTriggerPort,
+	type EventTriggerInput,
+	type EventTriggerState,
+} from './ports/event-trigger.port';
+export {
 	SkillPort,
 	type SkillCheck,
 	type SkillExtensionEntry,

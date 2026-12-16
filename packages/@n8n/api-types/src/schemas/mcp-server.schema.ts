@@ -333,6 +333,8 @@ export const mcpServerShareDetailSchema = mcpServerSharePublicSchema.extend({
 	canConnect: z.literal(true),
 	description: z.string(),
 	tools: z.array(z.object({ toolName: z.string(), description: z.string() })),
+	/** The event types that a client can subscribe to. */
+	events: z.array(z.object({ name: z.string(), description: z.string() })).optional(),
 });
 export type McpServerShareDetail = z.infer<typeof mcpServerShareDetailSchema>;
 
@@ -779,6 +781,14 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	addSkills: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
 	listToolCalls: 'mcpServer:read',
+	// An event type is a part of the server, as a tool is.
+	listEvents: 'mcpServer:read',
+	addEvent: 'mcpServer:update',
+	updateEvent: 'mcpServer:update',
+	removeEvent: 'mcpServer:update',
+	sendTestEvent: 'mcpServer:update',
+	listEventOccurrences: 'mcpServer:read',
+	listEventSubscriptions: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',
 	restoreAccess: 'mcpServer:update',

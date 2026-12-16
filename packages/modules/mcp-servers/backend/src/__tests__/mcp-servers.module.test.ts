@@ -29,6 +29,8 @@ vi.mock('../controllers/mcp-server-share.controller', () => ({}));
 vi.mock('../controllers/mcp-server-runtime.controller', () => ({}));
 vi.mock('../controllers/mcp-server-access.controller', () => ({}));
 vi.mock('../controllers/mcp-server-tool-calls.controller', () => ({}));
+vi.mock('../controllers/mcp-server-events.controller', () => ({}));
+vi.mock('../services/mcp-server-builtin-events.service', () => ({}));
 
 describe('McpServersModule', () => {
 	it('registers the module entrypoint', () => {
