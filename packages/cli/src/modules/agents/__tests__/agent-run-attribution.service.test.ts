@@ -31,12 +31,11 @@ describe('AgentRunAttributionService', () => {
 			service.resolve(user, { agentId: 'agent-1', agentServiceAccountId: 'account-1' }),
 		).resolves.toBeUndefined();
 		expect(moduleRegistry.isActive).toHaveBeenCalledWith('agents');
-		expect(agentRepository.findNameAndProjectByIdentityId).not.toHaveBeenCalled();
-		expect(agentRepository.findNameAndProjectById).not.toHaveBeenCalled();
+		expect(agentRepository.findNameAndProject).not.toHaveBeenCalled();
 	});
 
-	it('returns the agent name and lets a viewer with agent:read open it', async () => {
-		agentRepository.findNameAndProjectById.mockResolvedValue({
+	it('finds an agent by its id when the run has no account, and lets a viewer with agent:read open it', async () => {
+		agentRepository.findNameAndProject.mockResolvedValue({
 			id: 'agent-1',
 			name: 'Support Agent',
 			projectId: 'project-1',
@@ -50,11 +49,12 @@ describe('AgentRunAttributionService', () => {
 			name: 'Support Agent',
 			canOpen: true,
 		});
+		expect(agentRepository.findNameAndProject).toHaveBeenCalledWith({ id: 'agent-1' });
 		expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, 'project-1', ['agent:read']);
 	});
 
 	it('returns the name but no open access when the viewer lacks agent:read', async () => {
-		agentRepository.findNameAndProjectById.mockResolvedValue({
+		agentRepository.findNameAndProject.mockResolvedValue({
 			id: 'agent-1',
 			name: 'Support Agent',
 			projectId: 'project-1',
@@ -68,7 +68,7 @@ describe('AgentRunAttributionService', () => {
 	});
 
 	it('finds the agent through its account and names an instance agent without a link', async () => {
-		agentRepository.findNameAndProjectByIdentityId.mockResolvedValue({
+		agentRepository.findNameAndProject.mockResolvedValue({
 			id: 'instance-agent',
 			name: 'Builder',
 			projectId: null,
@@ -83,18 +83,17 @@ describe('AgentRunAttributionService', () => {
 			name: 'Builder',
 			canOpen: false,
 		});
-		expect(agentRepository.findNameAndProjectByIdentityId).toHaveBeenCalledWith('account-1');
-		expect(agentRepository.findNameAndProjectById).not.toHaveBeenCalled();
+		expect(agentRepository.findNameAndProject).toHaveBeenCalledWith({ identityId: 'account-1' });
 		expect(projectScopeService.hasScopes).not.toHaveBeenCalled();
 	});
 
 	it('reports a deleted agent when its account is gone', async () => {
-		agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+		agentRepository.findNameAndProject.mockResolvedValue(null);
 
 		await expect(
 			service.resolve(user, { agentId: 'agent-1', agentServiceAccountId: 'account-1' }),
 		).resolves.toEqual({ status: 'deleted' });
-		expect(agentRepository.findNameAndProjectById).not.toHaveBeenCalled();
+		expect(agentRepository.findNameAndProject).toHaveBeenCalledTimes(1);
 	});
 
 	describe('the person who asked the agent', () => {
@@ -105,7 +104,7 @@ describe('AgentRunAttributionService', () => {
 		});
 
 		it('names the requester of a run by a found agent', async () => {
-			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue({
+			agentRepository.findNameAndProject.mockResolvedValue({
 				id: 'agent-1',
 				name: 'Support Agent',
 				projectId: 'project-1',
@@ -131,7 +130,7 @@ describe('AgentRunAttributionService', () => {
 		});
 
 		it('names the requester of a run by a deleted agent', async () => {
-			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+			agentRepository.findNameAndProject.mockResolvedValue(null);
 			userRepository.findOneBy.mockResolvedValue(alice);
 
 			await expect(
@@ -147,7 +146,7 @@ describe('AgentRunAttributionService', () => {
 			['the requester no longer exists', null],
 			['the requester has no name', Object.assign(new Person(), { id: 'person-1' })],
 		])('names no requester when %s', async (_case, requester) => {
-			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+			agentRepository.findNameAndProject.mockResolvedValue(null);
 			userRepository.findOneBy.mockResolvedValue(requester);
 
 			await expect(
@@ -160,7 +159,7 @@ describe('AgentRunAttributionService', () => {
 		});
 
 		it('does not look up a requester when the run has none', async () => {
-			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+			agentRepository.findNameAndProject.mockResolvedValue(null);
 
 			await service.resolve(user, { agentId: 'agent-1', agentServiceAccountId: 'account-1' });
 
@@ -169,7 +168,7 @@ describe('AgentRunAttributionService', () => {
 	});
 
 	it('reports a deleted agent', async () => {
-		agentRepository.findNameAndProjectById.mockResolvedValue(null);
+		agentRepository.findNameAndProject.mockResolvedValue(null);
 
 		await expect(service.resolve(user, { agentId: 'gone' })).resolves.toEqual({
 			status: 'deleted',

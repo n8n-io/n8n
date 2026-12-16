@@ -30,9 +30,9 @@ export class AgentRunAttributionService {
 
 		const { agentId, agentServiceAccountId, requesterId } = parentAgentRun;
 		const [agent, requestedBy] = await Promise.all([
-			agentServiceAccountId
-				? this.agentRepository.findNameAndProjectByIdentityId(agentServiceAccountId)
-				: this.agentRepository.findNameAndProjectById(agentId),
+			this.agentRepository.findNameAndProject(
+				agentServiceAccountId ? { identityId: agentServiceAccountId } : { id: agentId },
+			),
 			requesterId ? this.requesterOf(requesterId) : undefined,
 		]);
 		if (!agent) return { status: 'deleted', ...(requestedBy && { requestedBy }) };

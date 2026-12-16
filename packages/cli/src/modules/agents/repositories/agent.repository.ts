@@ -667,30 +667,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		);
 	}
 
-	/** Reads the name and project of a project agent. Loads no relations. */
-	async findNameAndProjectById(
-		id: string,
-	): Promise<{ id: string; name: string; projectId: string } | null> {
-		const agent = await this.findOne({
-			select: { id: true, name: true, projectId: true },
-			where: { id, scope: projectScope },
-		});
-		// Stryker disable next-line ConditionalExpression: a project agent always has a project; the check narrows the type.
-		return agent && agent.projectId !== null
-			? { id: agent.id, name: agent.name, projectId: agent.projectId }
-			: null;
-	}
-
 	/**
-	 * Reads the name and project of the agent with this service account, project or
-	 * instance agent. An instance agent has no project. Loads no relations.
+	 * Reads the name and project of an agent, by its ID or by its service account.
+	 * Reads project and instance agents: an instance agent has no project. Loads no relations.
 	 */
-	async findNameAndProjectByIdentityId(
-		identityId: string,
+	async findNameAndProject(
+		by: { id: string } | { identityId: string },
 	): Promise<{ id: string; name: string; projectId: string | null } | null> {
 		const agent = await this.findOne({
 			select: { id: true, name: true, projectId: true },
-			where: { identityId },
+			where: by,
 		});
 		return agent ? { id: agent.id, name: agent.name, projectId: agent.projectId } : null;
 	}
