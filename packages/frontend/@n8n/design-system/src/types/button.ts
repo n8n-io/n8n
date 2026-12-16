@@ -39,9 +39,10 @@ export interface ButtonProps {
 	label?: string;
 }
 
+/** Props for an icon-only button. Provide either the `icon` prop or the `#icon` slot. */
 export interface IconButtonProps extends ButtonProps {
-	/** Icon is required for icon buttons */
-	icon: IconName;
+	/** Icon name to render when the `#icon` slot is not provided. */
+	icon?: IconName;
 }
 
 export type IN8nButton = {
