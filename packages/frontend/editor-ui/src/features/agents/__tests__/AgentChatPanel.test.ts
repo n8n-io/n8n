@@ -254,7 +254,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		emits: ['click'],
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
 	},
-	N8nScrollArea: { template: '<div><slot /></div>' },
+	N8nScrollArea: (await importOriginal<typeof import('@n8n/design-system')>()).N8nScrollArea,
 	N8nChatScrollArea: {
 		name: 'N8nChatScrollArea',
 		template: '<div data-test-id="chat-scroll-area"><slot /><slot name="input" /></div>',
@@ -4314,6 +4314,33 @@ describe('AgentChatPanel', () => {
 			expect(document.activeElement).toBe(
 				wrapper.get('[data-testid="agent-chat-approvals"] button').element,
 			);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('keeps the open approval card and its options in one scroll viewport', async () => {
+		messagesMock.value = [
+			{
+				...openInteractiveMessage(),
+				interactive: {
+					toolName: APPROVAL_TOOL_NAME,
+					toolCallId: 'tc-1',
+					runId: 'run-1',
+					input: { type: 'approval', toolName: 'send_message', args: {} },
+				},
+			},
+		];
+		const wrapper = mountPanel();
+		try {
+			await flushPromises();
+			// jsdom has no layout. The 60vh limit is the guard against a card taller than the panel.
+			const viewport = wrapper.get('[data-reka-scroll-area-viewport]');
+			expect(viewport.attributes('style')).toContain('max-height: 60vh');
+			const approvals = viewport.get('[data-testid="agent-chat-approvals"]');
+			expect(approvals.find('article').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-allow-once"]').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-deny"]').exists()).toBe(true);
 		} finally {
 			wrapper.unmount();
 		}

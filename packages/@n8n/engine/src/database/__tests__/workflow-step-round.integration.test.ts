@@ -354,16 +354,15 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			},
 		);
 
-		it('creates nothing once a graph step of the execution has failed', async () => {
-			const { executionId, stepId, spawn } = await seedRound();
+		it('creates the steps while a graph step of the execution has failed', async () => {
+			// Only the orchestrator ends the execution, when it handles the failure.
+			const { executionId, spawn } = await seedRound();
 			const steps = dataSource.getRepository(WorkflowStepExecution);
 			await steps.save(
 				steps.create({ executionId, nodeId: 'other', iteration: 0, status: 'failed' }),
 			);
 
-			expect(await store.createSpawnedSteps(spawn)).toEqual([]);
-
-			expect(await loadSpawned(stepId)).toEqual([]);
+			expect(await store.createSpawnedSteps(spawn)).toHaveLength(spawn.nodeIds.length);
 		});
 
 		it('waits out a concurrently committing end of the execution and creates nothing', async () => {
