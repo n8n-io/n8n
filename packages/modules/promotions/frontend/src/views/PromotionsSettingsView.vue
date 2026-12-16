@@ -264,26 +264,26 @@ async function onRemoved() {
 						/>
 					</template>
 				</N8nSettingsRow>
-				<template v-if="showProjectEnvironments">
-					<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
-					<N8nSettingsRow
-						v-if="projectEnvironmentsEnabled"
-						clickable
-						:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
-						:description="
-							i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
-						"
-						data-test-id="promotion-project-environments-row"
-						data-attr="promotion-project-environments-row"
-						@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
-					>
-						<template #action>
-							<N8nSettingsRowConfigure
-								:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
-							/>
-						</template>
-					</N8nSettingsRow>
-				</template>
+			</N8nSettingsRowGroup>
+			<N8nSettingsRowGroup v-if="showProjectEnvironments">
+				<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
+				<N8nSettingsRow
+					v-if="projectEnvironmentsEnabled"
+					clickable
+					:title="i18n.baseText('settings.promotions.projectEnvironments.viewAll.title')"
+					:description="
+						i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
+					"
+					data-test-id="promotion-project-environments-row"
+					data-attr="promotion-project-environments-row"
+					@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
+				>
+					<template #action>
+						<N8nSettingsRowConfigure
+							:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
+						/>
+					</template>
+				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 		<N8nSettingsSection

@@ -558,7 +558,7 @@ describe('PromotionsSettingsView', () => {
 			await waitFor(() => expect(toggle).toBeChecked());
 		});
 
-		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {
+		it('shows the Environments row in the project environments box only while project environments are on, and opens the page from it', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -571,9 +571,26 @@ describe('PromotionsSettingsView', () => {
 
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
+			const protectedGroup = screen
+				.getByRole('switch', { name: 'Protected instance' })
+				.closest('[data-test-id="settings-row-group"]');
+			const projectEnvironmentsGroup = toggle.closest('[data-test-id="settings-row-group"]');
+			expect(projectEnvironmentsGroup).not.toBeNull();
+			expect(projectEnvironmentsGroup).not.toBe(protectedGroup);
+			expect(protectedGroup?.nextElementSibling).toBe(projectEnvironmentsGroup);
 			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
+
 			await userEvent.click(toggle);
-			await userEvent.click(await screen.findByTestId('promotion-project-environments-row'));
+			const entryRow = await screen.findByTestId('promotion-project-environments-row');
+			expect(projectEnvironmentsGroup).toContainElement(entryRow);
+			expect(within(entryRow).getByText('Environments')).toBeVisible();
+			expect(
+				within(entryRow).getByText('Add and manage the environments that projects use.'),
+			).toBeVisible();
+			expect(within(entryRow).getByText('View all')).toBeVisible();
+			expect(within(entryRow).queryByText('Project environments')).not.toBeInTheDocument();
+
+			await userEvent.click(entryRow);
 
 			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
 		});
@@ -653,10 +670,13 @@ describe('PromotionsSettingsView', () => {
 			useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES]);
 			renderView();
 
-			await screen.findByRole('switch', { name: 'Protected instance' });
+			const protectedSwitch = await screen.findByRole('switch', { name: 'Protected instance' });
 			expect(
 				screen.queryByRole('switch', { name: 'Project environments' }),
 			).not.toBeInTheDocument();
+			expect(
+				protectedSwitch.closest('[data-test-id="settings-row-group"]')?.nextElementSibling,
+			).toBeNull();
 			expect(getPromotionSettings).not.toHaveBeenCalled();
 		});
 
@@ -668,10 +688,13 @@ describe('PromotionsSettingsView', () => {
 			useSettingsStore().moduleSettings = {};
 			renderView();
 
-			await screen.findByRole('switch', { name: 'Protected instance' });
+			const protectedSwitch = await screen.findByRole('switch', { name: 'Protected instance' });
 			expect(
 				screen.queryByRole('switch', { name: 'Project environments' }),
 			).not.toBeInTheDocument();
+			expect(
+				protectedSwitch.closest('[data-test-id="settings-row-group"]')?.nextElementSibling,
+			).toBeNull();
 		});
 	});
 });
