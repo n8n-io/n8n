@@ -89,6 +89,16 @@ const label = computed((): string => {
 
 const isRunning = computed(() => props.item.activityStatus === 'running');
 
+const isPendingWakeupTool = computed(() => {
+	if (props.item.kind !== 'tool' || props.item.toolName !== 'wakeup_timers') return false;
+	const output = props.item.toolOutput;
+	if (!output || typeof output !== 'object') return false;
+	const record = output as Record<string, unknown>;
+	if (record.status !== 'scheduled' || typeof record.wakeAt !== 'string') return false;
+	const wakeMs = Date.parse(record.wakeAt);
+	return !Number.isNaN(wakeMs) && wakeMs > now.value.getTime();
+});
+
 const isInterrupted = computed(() => props.item.activityStatus === 'interrupted');
 
 const canExpand = computed(() => !isRunning.value && !isInterrupted.value);
@@ -160,7 +170,7 @@ const { isOpen } = useTimelineItemExpansion({
 						<template #prefix>
 							<span :class="$style.iconContainer">
 								<span role="status"></span>
-								<N8nSpinner v-if="isRunning" type="grid" size="medium" />
+								<N8nSpinner v-if="isRunning || isPendingWakeupTool" type="grid" size="medium" />
 								<N8nIcon
 									v-else-if="isInterrupted"
 									icon="circle-x"
