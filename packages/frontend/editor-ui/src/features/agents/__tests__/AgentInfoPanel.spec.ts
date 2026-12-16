@@ -48,10 +48,12 @@ function makeCatalog(): ProviderCatalog {
 const modelCatalog = ref<ProviderCatalog>(makeCatalog());
 
 // Mutable holder so tests can vary the composable's (localStorage-backed) selection state.
-const { credsHolder, missingCredentialIds } = vi.hoisted(() => ({
+const { credsHolder, missingCredentialIds, gatewayConfig } = vi.hoisted(() => ({
 	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
 	// IDs that the credentials store no longer has.
 	missingCredentialIds: new Set<string>(),
+	// `null` until the gateway config loads.
+	gatewayConfig: { value: {} as object | null },
 }));
 
 vi.mock('@vueuse/core', async (importOriginal) => {
@@ -143,7 +145,14 @@ vi.mock('../composables/useAgentModelCredentials', () => ({
 }));
 
 vi.mock('@/app/stores/aiGateway.store', () => ({
-	useAiGatewayStore: () => ({ balance: 12.3, fetchConfig: vi.fn(), fetchWallet: vi.fn() }),
+	useAiGatewayStore: () => ({
+		balance: 12.3,
+		get config() {
+			return gatewayConfig.value;
+		},
+		fetchConfig: vi.fn(),
+		fetchWallet: vi.fn(),
+	}),
 }));
 
 vi.mock('@n8n/stores/settings.store', () => ({
@@ -207,6 +216,8 @@ vi.mock('@/features/agents/composables/useAgentModelPickerFlag', () => ({
 vi.mock('@/features/credentials/credentials.store', () => ({
 	useCredentialsStore: () => ({
 		getCredentialById: (id: string) =>
+			missingCredentialIds.has(id) ? undefined : { id, name: `Credential ${id}` },
+		getUsableCredentialById: (id: string) =>
 			missingCredentialIds.has(id) ? undefined : { id, name: `Credential ${id}` },
 	}),
 }));
@@ -951,5 +962,40 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		} finally {
 			missingCredentialIds.clear();
 		}
+	});
+
+	it('marks a Gateway credits binding as missing when the gateway no longer serves the provider', () => {
+		pickerFlag.value = true;
+		const missing = (model: string) =>
+			mountModelPanel({ ...config, model, credential: AI_GATEWAY_MANAGED_TAG })
+				.findComponent({ name: 'AgentModelPicker' })
+				.props('credentialMissing');
+
+		expect(missing('openai/gpt-5-mini')).toBe(false);
+		expect(missing('anthropic/claude-sonnet-5-5')).toBe(true);
+		// Before the gateway config loads, no provider looks served. Do not warn yet.
+		gatewayConfig.value = null;
+		try {
+			expect(missing('anthropic/claude-sonnet-5-5')).toBe(false);
+		} finally {
+			gatewayConfig.value = {};
+		}
+	});
+
+	it('saves the Ollama credential that the user selects for the Ollama model of the agent', async () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel({
+			...config,
+			model: 'ollama/gemma4:latest',
+			credential: 'ollama-1',
+		});
+
+		wrapper
+			.findComponent({ name: 'AgentModelPicker' })
+			.vm.$emit('select-credential', 'ollama', 'ollama-2');
+		await wrapper.vm.$nextTick();
+
+		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('ollama', 'ollama-2');
+		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'ollama-2' });
 	});
 });
