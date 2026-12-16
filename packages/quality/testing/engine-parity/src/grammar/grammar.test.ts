@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { toSdkCode } from '../compile/to-sdk';
-import { generatedCaseArb, parityCaseArb } from './arbitrary';
+import { generatedCaseArb, parityCaseArb, toIr } from './arbitrary';
 import { getEntry, outputCount } from './catalog';
 import { blockSize, lowerBlock, newLowerState } from './combinators';
 import type { Block } from './combinators';
@@ -111,6 +111,49 @@ describe('grammar', () => {
 		for (const { ir } of sample('multiTrigger')) {
 			expect(ir.triggers.length).toBeGreaterThan(1);
 		}
+	});
+
+	it('resolves shared references from the trigger that fires', () => {
+		const [generated] = fc.sample(generatedCaseArb(ruleSets.multiTrigger), { seed: 1, numRuns: 1 });
+		const value = { $expr: { kind: 'count', source: { kind: 'node', pick: 0 } } };
+		const step: Block = { kind: 'node', node: { catalogId: 'set.manual', params: { value } } };
+		const ir = toIr({
+			...generated,
+			main: { kind: 'chain', blocks: [step, step, step] },
+			extraTriggers: [{ attach: 0.5 }],
+			fired: 1,
+		});
+
+		expect(ir.nodes.slice(1).map((node) => node.params.value)).toEqual([
+			'={{ $("Trigger 2").all().length }}',
+			'={{ $("Trigger 2").all().length }}',
+		]);
+	});
+
+	it('often attaches extra triggers beyond the first main node', () => {
+		const cases = fc.sample(generatedCaseArb(ruleSets.multiTrigger), { seed: 42, numRuns: 500 });
+		let shared = 0;
+		let later = 0;
+		for (const generated of cases) {
+			const ir = toIr(generated);
+			const main = reachable(ir.triggers[0].key, ir, true);
+			if (main.size < 2) continue;
+			for (const { key } of ir.triggers.slice(1)) {
+				const target = ir.edges.find(({ from }) => from === key)!.to;
+				if (!main.has(target)) continue;
+				shared++;
+				if (target !== ir.nodes[0].key) later++;
+			}
+		}
+		expect(later / shared).toBeGreaterThan(0.3);
+	});
+
+	it('fires either trigger about equally often in two-trigger workflows', () => {
+		const cases = fc.sample(generatedCaseArb(ruleSets.multiTrigger), { seed: 42, numRuns: 1000 });
+		const pairs = cases.filter(({ extraTriggers }) => extraTriggers.length === 1).map(toIr);
+		const main = pairs.filter((ir) => ir.firedTrigger === ir.triggers[0].key);
+		expect(main.length / pairs.length).toBeGreaterThan(0.4);
+		expect(main.length / pairs.length).toBeLessThan(0.6);
 	});
 
 	it('requires room for two triggers and one shared node', () => {
