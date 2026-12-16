@@ -250,7 +250,7 @@ export class StepReadyHandler {
 		if (run.kind === 'subExecution') {
 			const { subExecution } = run;
 			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(event, step, execution, subExecution);
+				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
 				return;
 			}
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
@@ -333,6 +333,7 @@ export class StepReadyHandler {
 		event: StepReadyEvent,
 		step: StepRecord,
 		execution: ExecutionRecord,
+		node: GraphNode,
 		subExecution: SubExecutionDeclaration,
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
@@ -354,7 +355,14 @@ export class StepReadyHandler {
 		const error = toStepError(started.error);
 		const failed = await this.stepStore.failWaitingStep(step.id, error);
 		if (!failed) return;
-		await announceStepFailed(this.orchestrationQueue, execution, step);
+		await announceStepFailed(
+			this.lifecycleEventPublisherFactory,
+			this.orchestrationQueue,
+			execution,
+			step,
+			node,
+			error,
+		);
 	}
 
 	/** Starts a detached sub-execution. */
