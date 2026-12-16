@@ -21,6 +21,16 @@ import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 configure({ testIdAttribute: 'data-testid' });
 
 // The real form brings the credential editor. This one saves at once.
+vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/frontend-module-type-availability-policies')>()),
+	RestrictedMenuItemMarker: {
+		name: 'RestrictedMenuItemMarker',
+		props: ['nodeTypeName', 'restriction', 'kind', 'telemetrySource'],
+		template: '<span data-testid="restricted-marker">{{ nodeTypeName }}</span>',
+	},
+	ContactAdminModal: { name: 'ContactAdminModal', template: '<div />' },
+}));
+
 vi.mock('@/features/agents/components/model-picker/ModelPickerCredentialForm.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return {
@@ -646,6 +656,38 @@ describe('AgentModelPicker', () => {
 			screen.queryByRole('menuitem', { name: /Create credential/ }),
 			'the credential form knows only the built-in providers',
 		).toBeNull();
+	});
+
+	it('should list a restricted installed node last, marked and without credentials', async () => {
+		const user = userEvent.setup();
+		const locked: ModelPickerProvider = {
+			provider: 'installed:CUSTOM.lockedChatModel',
+			name: 'Locked Chat Model',
+			icon: { credentialType: 'lockedApi', nodeType: 'CUSTOM.lockedChatModel' },
+			selectedId: null,
+			credentials: [],
+			restriction: { name: 'lockedApi', available: false, scope: 'project' },
+		};
+		renderComponent({ props: { models, selected: null, providers: [locked, ...providers] } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		await screen.findByRole('menuitem', { name: /^OpenAI/ });
+
+		const rows = screen.getAllByRole('menuitem').map((row) => row.textContent ?? '');
+		expect(rows.at(-1), 'a restricted node goes after the usable providers').toMatch(
+			/^Locked Chat Model/,
+		);
+		const lockedRow = screen.getByRole('menuitem', { name: /Locked Chat Model/ });
+		expect(lockedRow).toHaveAttribute('aria-disabled', 'true');
+		expect(within(lockedRow).getByTestId('restricted-marker')).toHaveTextContent(
+			'Locked Chat Model',
+		);
+		expect(
+			within(dialog).getByTestId('agent-model-picker-providers'),
+			'only the usable providers count',
+		).toHaveTextContent('2');
 	});
 
 	it('should not show the create button in the empty state without permission', async () => {

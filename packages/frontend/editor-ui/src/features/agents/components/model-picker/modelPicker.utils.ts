@@ -1,4 +1,4 @@
-import { stripSnapshotSuffix } from '@n8n/api-types';
+import { stripSnapshotSuffix, type CredentialTypeAvailability } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 import type { BaseTextKey } from '@n8n/i18n';
 import maxBy from 'lodash/maxBy';
@@ -87,6 +87,8 @@ export interface ModelPickerProvider {
 	credentials: ModelPickerCredential[];
 	/** The credential whose models the picker lists. */
 	selectedId: string | null;
+	/** Set when the project restricts every credential type, so no credential can run the models. */
+	restriction?: CredentialTypeAvailability;
 }
 
 export type ModelPickerPresetId = 'recommended' | 'cheaper' | 'largestContext';

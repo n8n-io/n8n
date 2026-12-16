@@ -13,12 +13,17 @@ import {
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
+import {
+	ContactAdminModal,
+	RestrictedMenuItemMarker,
+	type ContactAudience,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type CredentialTypeAvailability } from '@n8n/api-types';
 
 import type {
 	ModelPickerIcon,
@@ -30,6 +35,7 @@ interface ItemData {
 	icon?: ModelPickerIcon;
 	description?: string;
 	balance?: AiGatewayBalancePillValue;
+	restriction?: CredentialTypeAvailability;
 }
 
 type Item = DropdownMenuItemProps<string, ItemData>;
@@ -62,12 +68,34 @@ function toggleProvider(provider: ModelPickerProviderId) {
 		: [...hiddenProviders.value, provider];
 }
 
+const usableProviders = computed(() => props.providers.filter(({ restriction }) => !restriction));
+
 const visibleCount = computed(
-	() => props.providers.filter(({ provider }) => !hiddenProviders.value.includes(provider)).length,
+	() =>
+		usableProviders.value.filter(({ provider }) => !hiddenProviders.value.includes(provider))
+			.length,
 );
 
+/** A restricted provider goes last. Its row explains the restriction and selects nothing. */
+const restrictedItems = computed<Item[]>(() =>
+	props.providers.flatMap(({ provider, name, icon, restriction }) =>
+		restriction
+			? [
+					{
+						id: `${PROVIDER_PREFIX}${provider}`,
+						label: name,
+						disabled: true,
+						data: { icon, restriction },
+					},
+				]
+			: [],
+	),
+);
+
+const contactAdmin = ref<{ subject: string; audience: ContactAudience } | null>(null);
+
 const providerItems = computed<Item[]>(() =>
-	props.providers.map(({ provider, name, icon, credentials, selectedId }) => {
+	usableProviders.value.map(({ provider, name, icon, credentials, selectedId }) => {
 		return {
 			id: `${PROVIDER_PREFIX}${provider}`,
 			label: name,
@@ -98,6 +126,7 @@ const items = computed<Item[]>(() =>
 	props.canCreateCredential
 		? [
 				...providerItems.value,
+				...restrictedItems.value,
 				{
 					id: CREATE_ID,
 					label: i18n.baseText('agents.modelSelector.configureCredentials'),
@@ -107,7 +136,7 @@ const items = computed<Item[]>(() =>
 					suppressCloseAutoFocus: true,
 				},
 			]
-		: providerItems.value,
+		: [...providerItems.value, ...restrictedItems.value],
 );
 
 function onSelect(id: string) {
@@ -200,6 +229,14 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 		</template>
 
 		<template #item-trailing="{ item, ui }">
+			<RestrictedMenuItemMarker
+				v-if="item.data?.restriction"
+				telemetry-source="agent_model_selector"
+				kind="credential"
+				:node-type-name="item.label"
+				:restriction="item.data.restriction"
+				@contact-admin="(audience) => (contactAdmin = { subject: item.label, audience })"
+			/>
 			<N8nBadge
 				v-if="item.data?.balance"
 				:class="ui.class"
@@ -218,6 +255,14 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 			/>
 		</template>
 	</N8nDropdownMenu>
+	<ContactAdminModal
+		telemetry-source="agent_model_selector"
+		kind="credential"
+		:type-name="contactAdmin?.subject ?? ''"
+		:audience="contactAdmin?.audience ?? 'instance'"
+		:open="contactAdmin !== null"
+		@update:open="(isOpen) => !isOpen && (contactAdmin = null)"
+	/>
 </template>
 
 <style module lang="scss">

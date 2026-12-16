@@ -1316,7 +1316,7 @@ describe('AgentInfoPanel with the model picker flag', () => {
 			restrictedCredentialTypes.add('lockedApi');
 		});
 
-		it('lists the models and credentials of an installed node, and leaves out a restricted node', () => {
+		it('lists the models and credentials of an installed node, and marks a restricted node last', () => {
 			const picker = mountModelPanel(config).findComponent({ name: 'AgentModelPicker' });
 
 			expect(picker.props('models').map((row: { key: string }) => row.key)).toEqual([
@@ -1324,13 +1324,23 @@ describe('AgentInfoPanel with the model picker flag', () => {
 				'anthropic/claude-3-haiku',
 				`${installedProvider}/mistral-small-4`,
 			]);
-			expect(picker.props('providers').at(-1)).toEqual({
-				provider: installedProvider,
-				name: 'Gateway Chat Model',
-				icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
-				credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
-				selectedId: 'gateway-cred',
-			});
+			expect(picker.props('providers').slice(-2)).toEqual([
+				{
+					provider: installedProvider,
+					name: 'Gateway Chat Model',
+					icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
+					credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+					selectedId: 'gateway-cred',
+				},
+				{
+					provider: 'installed:CUSTOM.lockedChatModel',
+					name: 'Locked Chat Model',
+					icon: { credentialType: 'lockedApi', nodeType: 'CUSTOM.lockedChatModel' },
+					credentials: [],
+					selectedId: null,
+					restriction: { name: 'lockedApi', available: false, scope: 'project' },
+				},
+			]);
 		});
 
 		it('saves a model of an installed node with the credential of that node', async () => {
@@ -1361,8 +1371,29 @@ describe('AgentInfoPanel with the model picker flag', () => {
 			);
 			expect(
 				wrapper.emitted('update:config'),
-				'a credential of a node is saved only with a model',
+				'the agent runs another model, so the credential waits for a model of the node',
 			).toBeUndefined();
+		});
+
+		it('saves a credential of the node that the agent runs at once', async () => {
+			const wrapper = mountModelPanel({
+				...config,
+				model: 'community/mistral-small-4',
+				credential: 'gateway-cred',
+			});
+
+			wrapper
+				.findComponent({ name: 'AgentModelPicker' })
+				.vm.$emit('selectCredential', installedProvider, 'gateway-cred-2');
+			await wrapper.vm.$nextTick();
+
+			expect(selectInstalledCredentialMock).toHaveBeenCalledExactlyOnceWith(
+				'CUSTOM.gatewayChatModel',
+				'gateway-cred-2',
+			);
+			expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({
+				credential: 'gateway-cred-2',
+			});
 		});
 
 		it('shows a saved community model as the selected model of its node', () => {

@@ -32,6 +32,7 @@ import {
 	CHAT_MODEL_NODE_PROVIDER,
 	INSTALLED_PROVIDER_PREFIX,
 	installedNodeTypeOf,
+	type InstalledChatModelGroup,
 	type InstalledChatModelSelection,
 } from '@/features/agents/model-providers';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
@@ -248,11 +249,14 @@ function settingsForModelChange(
 
 const { credentialTypeRestriction } = useTypeAvailability(projectId);
 
-/** The new picker leaves out a node when the project restricts every credential type of it. */
+/** Set when the project restricts every credential type of the node, so no credential can run it. */
+function restrictionOf({ credentialTypes }: InstalledChatModelGroup) {
+	const restrictions = credentialTypes.map((type) => credentialTypeRestriction(type));
+	return restrictions.every((restriction) => restriction !== null) ? restrictions[0] : undefined;
+}
+
 const installedPickerGroups = computed(() =>
-	installedChatModels.groups.value.filter(
-		({ credentialTypes }) => !credentialTypes.every((type) => credentialTypeRestriction(type)),
-	),
+	installedChatModels.groups.value.filter((group) => !restrictionOf(group)),
 );
 
 const pickerRows = computed(() => [
@@ -291,8 +295,15 @@ function onPickerChange(selection: Pick<ModelPickerSelection, 'provider' | 'mode
 
 function onPickerSelectCredential(provider: ModelPickerProviderId, credentialId: string) {
 	const nodeType = installedNodeTypeOf(provider);
-	if (nodeType !== undefined) onSelectInstalledCredential(nodeType, credentialId);
-	else if (isAgentModelProvider(provider)) onSelectCredential(provider, credentialId);
+	if (nodeType === undefined) {
+		if (isAgentModelProvider(provider)) onSelectCredential(provider, credentialId);
+		return;
+	}
+	onSelectInstalledCredential(nodeType, credentialId);
+	// Like a built-in provider in the new picker, the node that the agent runs binds it at once.
+	if (selectedInstalledModel.value?.nodeType === nodeType) {
+		emit('update:config', { credential: credentialId });
+	}
 }
 
 /** Personal credentials win. With none, the managed fallback is OpenAI only. */
@@ -354,6 +365,21 @@ const pickerProviders = computed<ModelPickerProvider[]>(() => [
 				selectedId: group.credentialId,
 			}),
 		),
+	// A restricted node goes last. It has no credentials or models, only the restriction.
+	...installedChatModels.groups.value.flatMap((group): ModelPickerProvider[] => {
+		const restriction = restrictionOf(group);
+		return restriction
+			? [
+					{
+						provider: `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}`,
+						...installedProviderDisplay(group),
+						credentials: [],
+						selectedId: null,
+						restriction,
+					},
+				]
+			: [];
+	}),
 ]);
 
 /**
