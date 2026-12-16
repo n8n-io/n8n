@@ -12,7 +12,7 @@ import {
 	SHARED_POSTGRES_PORT,
 	SHARED_REDIS_PORT,
 } from '../src/config/env-yaml';
-import { envsDir, EnvPaths } from '../src/config/paths';
+import { envsDir } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { envPaths } from '../src/environment';
@@ -49,7 +49,7 @@ describe('port slots', () => {
 		expect(servicePort(topology, 'postgres')).toBe(5434);
 		expect(servicePort(topology, 'redis')).toBe(6381);
 
-		const env = resolveProcessEnv({ topology, paths: new EnvPaths('/tmp/s') }, main).env;
+		const env = resolveProcessEnv({ topology, paths: envPaths('s') }, main).env;
 		expect(env).toMatchObject({
 			N8N_PORT: '7678',
 			DB_POSTGRESDB_PORT: '5434',

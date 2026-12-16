@@ -1,4 +1,4 @@
-export { Z, type ZodClass, type ZodArrayClass } from './zod-class';
+export { Z, type DtoParseParams, type ZodClass, type ZodArrayClass } from './zod-class';
 export { isoDateTime } from './schemas/iso-date-time.schema';
 export type * from './datetime';
 export * from './dto';
@@ -1265,6 +1265,7 @@ export {
 } from './schemas/scim-config.schema';
 export {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
+	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,

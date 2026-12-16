@@ -26,20 +26,19 @@ defineSlots<{
 
 <style module>
 .editor {
-	container: skill-editor / inline-size;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
 	min-height: 0;
 }
 
+/* The skill editor scrolls its own panes, so the body does not scroll. */
 .body {
 	display: flex;
 	flex-direction: column;
 	flex: 1;
 	min-height: 0;
-	overflow: auto;
-	scrollbar-gutter: stable;
+	overflow: hidden;
 }
 
 .footer {

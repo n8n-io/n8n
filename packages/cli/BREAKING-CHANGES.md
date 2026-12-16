@@ -4,6 +4,27 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## System tasks
+
+n8n no longer reads `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED`.
+While the durable scheduler is enabled, internal maintenance jobs always run on it.
+If you set this variable to `false` to keep these jobs on the in-process timers, they now run on the durable scheduler.
+To keep the in-process timers, set `N8N_SCHEDULER_ENABLED=false`. This setting also moves schedules and poll triggers to the in-memory scheduler.
+Give every instance the same `N8N_SCHEDULER_ENABLED` value.
+If an instance that runs these jobs on in-process timers and an instance that runs them on the durable scheduler run at the same time, a job can run twice at the same time.
+Remove `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` from your configuration.
+
+If you downgrade to a version from 2.41.0 that is older than this version, make sure that the older version runs these jobs on the durable scheduler.
+Set `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED=true` and `N8N_SCHEDULER_ENABLED=true` on it.
+`N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` is `false` by default before 3.5.0. `N8N_SCHEDULER_ENABLED` is `false` by default before 2.45.0.
+If the older version runs these jobs on in-process timers, it skips each job that this version stored, and these jobs stop.
+To keep the in-process timers on the older version, stop all instances and delete the rows where `"ownerType" = 'system-task'` from `scheduled_job` before you start the older version.
+On SQLite, run `PRAGMA foreign_keys = ON` first so the related rows in `scheduled_task` are deleted with them.
+From this version, an instance on in-process timers does not skip the stored jobs.
+
+This version removes the `n8n_system_task_provision_check_failures_total` metric.
+It also removes the `provisioned_elsewhere` and `aborted` values of the `reason` label of `n8n_system_task_runs_skipped_total`.
+
 ## MongoDB nodes
 
 The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.
