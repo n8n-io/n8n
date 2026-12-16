@@ -94,8 +94,6 @@ const chipAttrs = computed(() => {
 	width: 100%;
 }
 
-// A badge on the top-right corner, so showing it does not move the chips after it.
-// The z-index keeps the part outside the chip above the next chip.
 .remove {
 	position: absolute;
 	top: calc(-1 * var(--spacing--2xs));
@@ -105,17 +103,15 @@ const chipAttrs = computed(() => {
 	opacity: 0;
 }
 
-// Three classes, so the height wins over the button's own size class.
 .removable .remove .removeButton {
 	--button--height: var(--height--2xs);
 }
 
 .removable:hover .remove,
-.removable:focus-within .remove {
+.removable:has(:focus-visible) .remove {
 	opacity: 1;
 }
 
-// A touch screen has no hover, and the x is the only remove action on the chip.
 @media (hover: none) {
 	.removable .remove {
 		opacity: 1;

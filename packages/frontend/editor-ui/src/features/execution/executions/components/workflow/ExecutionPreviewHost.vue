@@ -1,6 +1,5 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue';
-import { deepCopy } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import NodeView from '@/app/views/NodeView.vue';
@@ -11,14 +10,20 @@ import {
 	WorkflowIdKey,
 	type EditorEnabledFeatures,
 } from '@/app/constants/injectionKeys';
-import { useExecutionPreviewDocument } from '@/features/execution/executions/composables/useExecutionPreviewDocument';
+import {
+	useExecutionPreviewDocument,
+	type ExecutionPreviewSource,
+} from '@/features/execution/executions/composables/useExecutionPreviewDocument';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { CanvasEventBusKey } from '@/features/workflows/canvas/canvas.eventBus';
+import type { CanvasEventBusEvents } from '@/features/workflows/canvas/canvas.types';
+import { createEventBus } from '@n8n/utils/event-bus';
 
 const props = defineProps<{
 	workflowId: string;
 	executionId: string;
 	nodeId?: string;
+	source?: ExecutionPreviewSource;
 }>();
 
 const i18n = useI18n();
@@ -33,8 +38,18 @@ provide(
 	computed(() => props.workflowId),
 );
 
-const preview = useExecutionPreviewDocument({ executionId: () => props.executionId });
+const preview = useExecutionPreviewDocument({
+	executionId: () => props.executionId,
+	source: props.source,
+});
 provide(WorkflowDocumentStoreKey, preview.documentStore);
+
+// The preview canvas can render next to another canvas (the editor kept alive
+// behind the executions tab, or the Assistant artifact behind a dialog). Its own
+// bus keeps preview-only events, such as the fit on load, from reaching that
+// other canvas.
+const canvasEventBus = createEventBus<CanvasEventBusEvents>();
+provide(CanvasEventBusKey, canvasEventBus);
 
 // Mirrors the old iframe knobs: the preview is always read-only, AI editing
 // affordances are superseded, and execution result toasts are owned by the
@@ -67,7 +82,11 @@ function openDeepLinkedNode() {
 	}
 }
 
+let latestLoadRequest = 0;
+
 async function loadExecution() {
+	const loadRequest = ++latestLoadRequest;
+
 	// Parity with the iframe (which was recreated per execution): close any
 	// open NDV before swapping the displayed execution.
 	const previousDocumentId = preview.documentStore.value?.documentId;
@@ -77,32 +96,21 @@ async function loadExecution() {
 
 	await preview.load();
 
-	const documentStore = preview.documentStore.value;
-	if (!documentStore) {
+	if (loadRequest !== latestLoadRequest || !preview.documentStore.value) {
 		return;
 	}
 
 	openDeepLinkedNode();
 
-	const isVersionSwitch =
-		previousDocumentId !== undefined && previousDocumentId !== documentStore.documentId;
-
-	if (isVersionSwitch) {
-		// Switching to an execution of a different workflow version recreates the
-		// node set under the persistent canvas. VueFlow drops edges applied before
-		// the new node handles exist and won't re-fit a viewport it already
-		// initialized, so defer both the connection re-apply and the fit to its
-		// next onNodesInitialized — the same recipe useWorkflowImport uses.
-		const connections = deepCopy(documentStore.connectionsBySourceNode);
-		documentStore.setConnections({});
-		canvasEventBus.emit('setConnections:onNodesInit', connections);
-		canvasEventBus.emit('fitView:onNodesInit');
-	} else {
-		// First load (the canvas mounts and self-fits) or a same-version switch
-		// (graph unchanged and already measured): an immediate fit is correct.
-		await nextTick();
-		canvasEventBus.emit('fitView');
+	await nextTick();
+	const documentStore = preview.documentStore.value;
+	if (loadRequest !== latestLoadRequest || !documentStore) {
+		return;
 	}
+
+	preview.showExecutionErrorToast();
+	documentStore.setViewport(null);
+	canvasEventBus.emit('fitView:onNodesInit');
 }
 
 onMounted(loadExecution);
@@ -112,13 +120,20 @@ watch(() => props.nodeId, openDeepLinkedNode);
 onUnmounted(() => {
 	preview.dispose();
 });
+
+const isNodeDetailsViewOpen = computed(() => {
+	const documentStore = preview.documentStore.value;
+	return documentStore ? !!useNDVStore(documentStore.documentId).activeNodeName : false;
+});
+
+defineExpose({ isNodeDetailsViewOpen });
 </script>
 
 <template>
 	<div :class="$style.host" data-test-id="execution-preview-host">
 		<template v-if="isReady">
 			<div :class="$style.canvas">
-				<NodeView />
+				<NodeView :key="preview.documentStore.value?.documentId" />
 				<div v-if="preview.isLoading.value" :class="$style.loadingOverlay">
 					<N8nSpinner type="brand" size="xxlarge" />
 				</div>

@@ -122,10 +122,10 @@ export function useSubjectAssistantHandoff() {
 		const assertOriginRouteActive = () => {
 			if (router.currentRoute.value !== originRoute) throw new OriginRouteLeftError();
 		};
-		const useAssistantAgent = settingsStore.newThreadsUseAssistantAgent;
+		const useAssistantAgent = settingsStore.isAssistantAgentEnabled;
 
 		try {
-			// A user in the rollout keeps the chats from before it.
+			// Check both runtimes before starting a new chat.
 			const existingThreadId =
 				(useAssistantAgent
 					? await findAssistantAgentThread(subject, assertOriginRouteActive)

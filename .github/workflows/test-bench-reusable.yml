@@ -20,6 +20,9 @@ on:
 env:
   NODE_OPTIONS: --max-old-space-size=6144
 
+permissions:
+  contents: read
+
 jobs:
   bench:
     name: Benchmarks
