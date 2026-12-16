@@ -50,14 +50,14 @@ type ServiceAccountFixtures = {
 
 export const test = base.extend<ServiceAccountFixtures, ServiceAccountWorkerFixtures>({
 	suiteSetup: [
-		async ({ sut, backendUrl }, use) => {
+		async ({ environment, backendUrl }, use) => {
 			const context = await request.newContext({ baseURL: backendUrl });
 			let enabled = true;
 			try {
 				const owner = new ApiHelpers(context);
 				await owner.signin('owner');
 				// A local run attaches to an instance that the capability cannot configure.
-				if (!sut.stack) {
+				if (!environment.stack) {
 					const { data: flags } = await owner.getEnvFeatureFlags();
 					enabled = REQUIRED_FLAGS.every((flag) => flags[flag] === 'true');
 				}
