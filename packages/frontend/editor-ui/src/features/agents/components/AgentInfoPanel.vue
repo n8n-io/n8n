@@ -34,9 +34,9 @@ import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
 import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
-import AgentModelPicker from './model-picker/AgentModelPicker.vue';
-import { useModelPickerScenario } from './model-picker/modelPickerScenarios';
-import ModelPickerScenarioSwitch from './model-picker/ModelPickerScenarioSwitch.vue';
+import AgentModelPickerPrototype from './model-picker-prototype/AgentModelPicker.vue';
+import { useModelPickerScenario } from './model-picker-prototype/modelPickerScenarios';
+import ModelPickerScenarioSwitch from './model-picker-prototype/ModelPickerScenarioSwitch.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -247,7 +247,7 @@ function onSelectCredential(provider: AgentModelProvider, credentialId: string |
 const instructions = ref(props.config?.instructions ?? '');
 const instructionsEditor = ref<InstanceType<typeof N8nMarkdownEditor>>();
 const modelSelector = ref<InstanceType<typeof AgentModelSelector>>();
-const modelPicker = ref<InstanceType<typeof AgentModelPicker>>();
+const modelPickerPrototype = ref<InstanceType<typeof AgentModelPickerPrototype>>();
 
 // Keep the local editor stable while external config updates arrive.
 watch(
@@ -266,7 +266,7 @@ function focusInstructions() {
 }
 
 function focusModel() {
-	(modelPicker.value ?? modelSelector.value)?.open();
+	(modelPickerPrototype.value ?? modelSelector.value)?.open();
 }
 
 function onInstructionsInput(value: string) {
@@ -300,9 +300,9 @@ defineExpose({ focusInstructions, focusModel });
 						</N8nText>
 					</div>
 					<ModelPickerScenarioSwitch v-if="isModelPickerPrototype" />
-					<AgentModelPicker
+					<AgentModelPickerPrototype
 						v-if="isModelPickerPrototype && !showsCurrentPicker"
-						ref="modelPicker"
+						ref="modelPickerPrototype"
 						:disabled="props.disabled"
 					/>
 					<AgentModelSelector

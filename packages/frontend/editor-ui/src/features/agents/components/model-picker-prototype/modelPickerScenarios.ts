@@ -22,16 +22,16 @@ export const MODEL_PICKER_SCENARIOS: Record<
 	}
 > = {
 	current: {
-		labelKey: 'agents.modelPicker.scenario.current',
+		labelKey: 'agents.modelPickerPrototype.scenario.current',
 		connections: [],
 		currentPicker: true,
 	},
 	empty: {
-		labelKey: 'agents.modelPicker.scenario.empty',
+		labelKey: 'agents.modelPickerPrototype.scenario.empty',
 		connections: [],
 	},
 	connected: {
-		labelKey: 'agents.modelPicker.scenario.connected',
+		labelKey: 'agents.modelPickerPrototype.scenario.connected',
 		connections: FAKE_MODEL_CONNECTIONS,
 	},
 };

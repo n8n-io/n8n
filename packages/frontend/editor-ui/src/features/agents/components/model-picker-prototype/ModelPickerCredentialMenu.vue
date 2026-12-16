@@ -80,7 +80,7 @@ const menu = computed(() => {
 					// The provider in use names its connection, since the row itself has no check.
 					description:
 						connections.find((connection) => connection.id === props.selectedId)?.name ??
-						i18n.baseText('agents.modelPicker.credentialCount', {
+						i18n.baseText('agents.modelPickerPrototype.credentialCount', {
 							adjustToNumber: connections.length,
 							interpolate: { count: String(connections.length) },
 						}),
@@ -142,7 +142,7 @@ const menu = computed(() => {
 		{
 			id: 'create',
 			// It leads to the provider list. A provider's own submenu creates a credential for it.
-			label: i18n.baseText('agents.modelPicker.addProvider'),
+			label: i18n.baseText('agents.modelPickerPrototype.addProvider'),
 			icon: { type: 'icon', value: 'plus' },
 			divided: true,
 			suppressCloseAutoFocus: true,

@@ -66,27 +66,27 @@ export const MODEL_PICKER_FEATURES: Record<
 > = {
 	image: {
 		icon: 'image',
-		labelKey: 'agents.modelPicker.feature.image',
+		labelKey: 'agents.modelPickerPrototype.feature.image',
 		has: (model) => Boolean(model.vision || model.imageOutput),
 	},
 	reasoning: {
 		icon: 'brain',
-		labelKey: 'agents.modelPicker.feature.reasoning',
+		labelKey: 'agents.modelPickerPrototype.feature.reasoning',
 		has: (model) => Boolean(model.reasoning),
 	},
 	video: {
 		icon: 'video',
-		labelKey: 'agents.modelPicker.feature.video',
+		labelKey: 'agents.modelPickerPrototype.feature.video',
 		has: (model) => Boolean(model.videoInput || model.videoOutput),
 	},
 	audio: {
 		icon: 'volume-2',
-		labelKey: 'agents.modelPicker.feature.audio',
+		labelKey: 'agents.modelPickerPrototype.feature.audio',
 		has: (model) => Boolean(model.audioInput || model.audioOutput || model.transcription),
 	},
 	embeddings: {
 		icon: 'binary',
-		labelKey: 'agents.modelPicker.feature.embeddings',
+		labelKey: 'agents.modelPickerPrototype.feature.embeddings',
 		has: (model) => Boolean(model.embeddings || model.rerank),
 	},
 };

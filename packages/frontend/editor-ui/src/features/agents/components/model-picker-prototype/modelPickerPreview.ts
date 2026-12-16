@@ -75,7 +75,7 @@ export interface ProviderPreviewLine {
  */
 export function providerPreviewLine(preview: ProviderPreview): ProviderPreviewLine {
 	if (preview.models.length === 0) {
-		return { keypath: 'agents.modelPicker.preview.line.none', names: '' };
+		return { keypath: 'agents.modelPickerPrototype.preview.line.none', names: '' };
 	}
 
 	const ofLabs = preview.labs.length > 1;
@@ -86,10 +86,10 @@ export function providerPreviewLine(preview: ProviderPreview): ProviderPreviewLi
 	if (ofLabs) {
 		return {
 			keypath: more
-				? 'agents.modelPicker.preview.line.labsMore'
-				: 'agents.modelPicker.preview.line.labs',
+				? 'agents.modelPickerPrototype.preview.line.labsMore'
+				: 'agents.modelPickerPrototype.preview.line.labs',
 			names,
 		};
 	}
-	return { keypath: more ? 'agents.modelPicker.preview.line.modelsMore' : null, names };
+	return { keypath: more ? 'agents.modelPickerPrototype.preview.line.modelsMore' : null, names };
 }

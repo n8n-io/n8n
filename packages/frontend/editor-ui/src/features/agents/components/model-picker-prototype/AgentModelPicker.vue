@@ -76,15 +76,15 @@ const ModelPickerCredentialForm = defineAsyncComponent(
 );
 
 const PRESET_LABELS: Record<ModelPickerPresetId, BaseTextKey> = {
-	recommended: 'agents.modelPicker.preset.recommended',
-	cheaper: 'agents.modelPicker.preset.cheaper',
-	largestContext: 'agents.modelPicker.preset.largestContext',
+	recommended: 'agents.modelPickerPrototype.preset.recommended',
+	cheaper: 'agents.modelPickerPrototype.preset.cheaper',
+	largestContext: 'agents.modelPickerPrototype.preset.largestContext',
 };
 const COST_LABELS: Record<ModelPickerCostFilter, BaseTextKey> = {
-	any: 'agents.modelPicker.cost.any',
-	free: 'agents.modelPicker.cost.free',
-	upTo1: 'agents.modelPicker.cost.upTo1',
-	upTo5: 'agents.modelPicker.cost.upTo5',
+	any: 'agents.modelPickerPrototype.cost.any',
+	free: 'agents.modelPickerPrototype.cost.free',
+	upTo1: 'agents.modelPickerPrototype.cost.upTo1',
+	upTo5: 'agents.modelPickerPrototype.cost.upTo5',
 };
 
 const props = withDefaults(
@@ -153,12 +153,12 @@ const sidebarOpen = ref(false);
  */
 const searchPlaceholder = computed(() =>
 	providerFilter.value
-		? i18n.baseText('agents.modelPicker.search.placeholderProvider', {
+		? i18n.baseText('agents.modelPickerPrototype.search.placeholderProvider', {
 				interpolate: {
 					provider: AGENT_MODEL_PROVIDER_DEFINITIONS[providerFilter.value].displayName,
 				},
 			})
-		: i18n.baseText('agents.modelPicker.search.placeholder'),
+		: i18n.baseText('agents.modelPickerPrototype.search.placeholder'),
 );
 
 /**
@@ -453,9 +453,9 @@ const credentialTitle = computed(() =>
 		: // Preview experiment: the list is for looking as well as connecting, so it is named for the choice.
 			i18n.baseText(
 				credentialFlow.value?.root
-					? 'agents.modelPicker.empty.heading'
+					? 'agents.modelPickerPrototype.empty.heading'
 					: previewModels.value
-						? 'agents.modelPicker.credential.chooseProvider'
+						? 'agents.modelPickerPrototype.credential.chooseProvider'
 						: 'agents.modelSelector.configureCredentials',
 			),
 );
@@ -549,11 +549,11 @@ defineExpose({ open: openPicker });
 		<div :class="$style.credentialField">
 			<div :class="[$style.fieldLabel, props.disabled && shared.disabled]">
 				<N8nText step="sm" bold :class="shared.dataEntryLabel">
-					{{ i18n.baseText('agents.modelPicker.credential.label') }}
+					{{ i18n.baseText('agents.modelPickerPrototype.credential.label') }}
 					<N8nText step="sm" bold color="danger">*</N8nText>
 				</N8nText>
 				<N8nText step="sm" color="text-light">
-					{{ i18n.baseText('agents.modelPicker.credential.description') }}
+					{{ i18n.baseText('agents.modelPickerPrototype.credential.description') }}
 				</N8nText>
 			</div>
 			<!--
@@ -561,7 +561,7 @@ defineExpose({ open: openPicker });
 				a tooltip says what to do first.
 			-->
 			<N8nTooltip
-				:content="i18n.baseText('agents.modelPicker.credential.unavailable')"
+				:content="i18n.baseText('agents.modelPickerPrototype.credential.unavailable')"
 				:disabled="props.disabled || !!selectedConnection"
 				placement="top"
 			>
@@ -582,17 +582,17 @@ defineExpose({ open: openPicker });
 							:data-disabled="credentialDisabled ? '' : undefined"
 							:aria-label="
 								selectedConnection
-									? i18n.baseText('agents.modelPicker.connection', {
+									? i18n.baseText('agents.modelPickerPrototype.connection', {
 											interpolate: { name: selectedConnection.name },
 										})
-									: i18n.baseText('agents.modelPicker.credential.label')
+									: i18n.baseText('agents.modelPickerPrototype.credential.label')
 							"
 							data-testid="agent-model-picker-connection"
 						>
 							<N8nText size="small" bold :class="$style.selectedName">
 								{{
 									selectedConnection?.name ??
-									i18n.baseText('agents.modelPicker.credential.placeholder')
+									i18n.baseText('agents.modelPickerPrototype.credential.placeholder')
 								}}
 							</N8nText>
 							<N8nIcon icon="chevron-down" size="small" :class="$style.arrow" />
@@ -648,7 +648,7 @@ defineExpose({ open: openPicker });
 					<N8nInput
 						ref="providerSearchInput"
 						v-model="providerSearch"
-						:placeholder="i18n.baseText('agents.modelPicker.credential.searchProviders')"
+						:placeholder="i18n.baseText('agents.modelPickerPrototype.credential.searchProviders')"
 						clearable
 						data-testid="agent-model-picker-provider-search"
 						@keydown.enter.prevent="chooseFirstProvider"
@@ -658,7 +658,7 @@ defineExpose({ open: openPicker });
 					<!-- The list scrolls under the search, like the model list. -->
 					<div v-if="providerChoices.length > 0" ref="providerScroll" :class="$style.scroll">
 						<N8nListbox
-							:label="i18n.baseText('agents.modelPicker.credential.chooseProvider')"
+							:label="i18n.baseText('agents.modelPickerPrototype.credential.chooseProvider')"
 							@update:model-value="chooseCredentialProvider"
 						>
 							<N8nListboxItem
@@ -689,8 +689,8 @@ defineExpose({ open: openPicker });
 					<N8nEmptyState
 						v-else
 						:icon="{ type: 'icon', value: 'search' }"
-						:heading="i18n.baseText('agents.modelPicker.credential.noProviders')"
-						:description="i18n.baseText('agents.modelPicker.credential.noProvidersHint')"
+						:heading="i18n.baseText('agents.modelPickerPrototype.credential.noProviders')"
+						:description="i18n.baseText('agents.modelPickerPrototype.credential.noProvidersHint')"
 						:class="$style.emptyState"
 					/>
 				</div>
@@ -754,7 +754,9 @@ defineExpose({ open: openPicker });
 						<template #content>
 							<div :class="$style.filterForm" data-testid="agent-model-picker-filters-form">
 								<fieldset :class="$style.filterGroup">
-									<legend>{{ i18n.baseText('agents.modelPicker.filter.features') }}</legend>
+									<legend>
+										{{ i18n.baseText('agents.modelPickerPrototype.filter.features') }}
+									</legend>
 									<N8nCheckbox
 										v-for="feature in featureOptions"
 										:key="feature.id"
@@ -765,10 +767,10 @@ defineExpose({ open: openPicker });
 								</fieldset>
 
 								<fieldset :class="$style.filterGroup">
-									<legend>{{ i18n.baseText('agents.modelPicker.filter.cost') }}</legend>
+									<legend>{{ i18n.baseText('agents.modelPickerPrototype.filter.cost') }}</legend>
 									<N8nRadioGroup
 										:model-value="filters.cost"
-										:aria-label="i18n.baseText('agents.modelPicker.filter.cost')"
+										:aria-label="i18n.baseText('agents.modelPickerPrototype.filter.cost')"
 										@update:model-value="setCost"
 									>
 										<N8nRadioGroupItem
@@ -824,8 +826,8 @@ defineExpose({ open: openPicker });
 						<N8nEmptyState
 							v-if="allConnections.length === 0"
 							:icon="{ type: 'icon', value: 'key-round' }"
-							:heading="i18n.baseText('agents.modelPicker.empty.heading')"
-							:description="i18n.baseText('agents.modelPicker.empty.description')"
+							:heading="i18n.baseText('agents.modelPickerPrototype.empty.heading')"
+							:description="i18n.baseText('agents.modelPickerPrototype.empty.description')"
 							:button-text="i18n.baseText('agents.modelSelector.configureCredentials')"
 							button-icon="plus"
 							:class="$style.emptyState"
@@ -836,7 +838,7 @@ defineExpose({ open: openPicker });
 							<ModelPickerList
 								v-if="allRows.length > 0"
 								:rows="allRows"
-								:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
+								:label="i18n.baseText('agents.modelPickerPrototype.allModelsLabel')"
 								:selected-model-id="selection?.modelId"
 								:maxima="maxima"
 								:page-size="100"
@@ -846,9 +848,9 @@ defineExpose({ open: openPicker });
 							<N8nEmptyState
 								v-else-if="availableModels.length > 0"
 								:icon="{ type: 'icon', value: 'search' }"
-								:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
-								:description="i18n.baseText('agents.modelPicker.noMatch.description')"
-								:button-text="i18n.baseText('agents.modelPicker.noMatch.clear')"
+								:heading="i18n.baseText('agents.modelPickerPrototype.noMatch.heading')"
+								:description="i18n.baseText('agents.modelPickerPrototype.noMatch.description')"
+								:button-text="i18n.baseText('agents.modelPickerPrototype.noMatch.clear')"
 								button-variant="outline"
 								:class="$style.emptyState"
 								data-testid="agent-model-picker-no-match"
@@ -857,8 +859,8 @@ defineExpose({ open: openPicker });
 							<N8nEmptyState
 								v-else
 								:icon="{ type: 'icon', value: 'key-round' }"
-								:heading="i18n.baseText('agents.modelPicker.noModels.heading')"
-								:description="i18n.baseText('agents.modelPicker.noModels.description')"
+								:heading="i18n.baseText('agents.modelPickerPrototype.noModels.heading')"
+								:description="i18n.baseText('agents.modelPickerPrototype.noModels.description')"
 								:class="$style.emptyState"
 								data-testid="agent-model-picker-no-models"
 							/>

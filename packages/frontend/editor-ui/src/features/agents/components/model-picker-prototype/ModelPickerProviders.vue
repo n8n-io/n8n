@@ -98,14 +98,14 @@ const providerRows = computed<ProviderRow[]>(() =>
 			provider: rowProvider,
 			label: displayName,
 			tooltip: connectionName
-				? i18n.baseText('agents.modelPicker.providerTooltip', {
+				? i18n.baseText('agents.modelPickerPrototype.providerTooltip', {
 						interpolate: { provider: displayName, connection: connectionName },
 					})
 				: displayName,
 			connectionName,
 			credentialType: getProviderCredentialTypes(rowProvider)[0],
 			connections: {
-				label: i18n.baseText('agents.modelPicker.providerCredentials', {
+				label: i18n.baseText('agents.modelPickerPrototype.providerCredentials', {
 					interpolate: { provider: displayName },
 				}),
 				items: [
@@ -177,7 +177,7 @@ function onSelect(value: string | undefined) {
 			-->
 			<div :class="$style.band">
 				<N8nText v-if="expanded" size="xsmall" color="text-light">
-					{{ i18n.baseText('agents.modelPicker.providers') }}
+					{{ i18n.baseText('agents.modelPickerPrototype.providers') }}
 				</N8nText>
 				<N8nTooltip
 					:content="
@@ -192,7 +192,7 @@ function onSelect(value: string | undefined) {
 						size="small"
 						icon="panel-left"
 						icon-size="large"
-						:aria-label="i18n.baseText('agents.modelPicker.providers')"
+						:aria-label="i18n.baseText('agents.modelPickerPrototype.providers')"
 						data-testid="agent-model-picker-providers-toggle"
 						@click="expanded = !expanded"
 					/>
@@ -201,20 +201,20 @@ function onSelect(value: string | undefined) {
 
 			<N8nListbox
 				:model-value="provider ?? ALL"
-				:label="i18n.baseText('agents.modelPicker.providers')"
+				:label="i18n.baseText('agents.modelPickerPrototype.providers')"
 				selection-behavior="toggle"
 				@update:model-value="onSelect"
 			>
 				<!-- Every provider: a row like the others, and the one chosen until another is. -->
 				<N8nListboxItem
 					:value="ALL"
-					:aria-label="i18n.baseText('agents.modelPicker.allProviders')"
+					:aria-label="i18n.baseText('agents.modelPickerPrototype.allProviders')"
 					data-testid="agent-model-picker-provider-all"
 				>
 					<template #leading>
 						<!-- On the rail an icon has no name beside it, so its tooltip gives it. -->
 						<N8nTooltip
-							:content="i18n.baseText('agents.modelPicker.allProviders')"
+							:content="i18n.baseText('agents.modelPickerPrototype.allProviders')"
 							placement="right"
 							:disabled="expanded"
 							:show-after="300"
@@ -225,10 +225,12 @@ function onSelect(value: string | undefined) {
 						</N8nTooltip>
 					</template>
 					<template v-if="expanded">
-						<N8nText size="small">{{ i18n.baseText('agents.modelPicker.allProviders') }}</N8nText>
+						<N8nText size="small">{{
+							i18n.baseText('agents.modelPickerPrototype.allProviders')
+						}}</N8nText>
 						<N8nText size="xsmall" color="text-xlight">
 							{{
-								i18n.baseText('agents.modelPicker.allProviders.count', {
+								i18n.baseText('agents.modelPickerPrototype.allProviders.count', {
 									interpolate: { count: String(providerRows.length) },
 								})
 							}}
@@ -322,7 +324,7 @@ function onSelect(value: string | undefined) {
 				menu creates a credential for it.
 			-->
 			<N8nTooltip
-				:content="i18n.baseText('agents.modelPicker.addProvider.tooltip')"
+				:content="i18n.baseText('agents.modelPickerPrototype.addProvider.tooltip')"
 				placement="right"
 				:disabled="expanded"
 				:show-after="300"
@@ -331,7 +333,7 @@ function onSelect(value: string | undefined) {
 					type="button"
 					:class="$style.connect"
 					:aria-label="
-						expanded ? undefined : i18n.baseText('agents.modelPicker.addProvider.tooltip')
+						expanded ? undefined : i18n.baseText('agents.modelPickerPrototype.addProvider.tooltip')
 					"
 					data-testid="agent-model-picker-connect-provider"
 					@click="emit('createCredential')"
@@ -340,9 +342,11 @@ function onSelect(value: string | undefined) {
 						<N8nIcon icon="plus" color="text-light" />
 					</span>
 					<span v-if="expanded" :class="$style.text">
-						<N8nText size="small">{{ i18n.baseText('agents.modelPicker.addProvider') }}</N8nText>
+						<N8nText size="small">{{
+							i18n.baseText('agents.modelPickerPrototype.addProvider')
+						}}</N8nText>
 						<N8nText size="xsmall" color="text-light">
-							{{ i18n.baseText('agents.modelPicker.addProvider.description') }}
+							{{ i18n.baseText('agents.modelPickerPrototype.addProvider.description') }}
 						</N8nText>
 					</span>
 				</button>

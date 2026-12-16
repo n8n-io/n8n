@@ -35,7 +35,7 @@ const preview = computed(() => getProviderPreview(props.models, props.provider))
 const rows = computed(() => preview.value.all.map((model) => ({ model })));
 
 const listLabel = computed(() =>
-	i18n.baseText('agents.modelPicker.preview.listLabel', {
+	i18n.baseText('agents.modelPickerPrototype.preview.listLabel', {
 		interpolate: { provider: AGENT_MODEL_PROVIDER_DEFINITIONS[props.provider].displayName },
 	}),
 );
@@ -56,7 +56,7 @@ const listLabel = computed(() =>
 					readonly
 					:rows="rows"
 					:label="listLabel"
-					:model-label="i18n.baseText('agents.modelPicker.preview.heading')"
+					:model-label="i18n.baseText('agents.modelPickerPrototype.preview.heading')"
 					:maxima="props.maxima"
 					:page-size="PAGE_SIZE"
 				/>
@@ -66,8 +66,8 @@ const listLabel = computed(() =>
 			{{
 				i18n.baseText(
 					rows.length > 0
-						? 'agents.modelPicker.preview.caption'
-						: 'agents.modelPicker.preview.captionNone',
+						? 'agents.modelPickerPrototype.preview.caption'
+						: 'agents.modelPickerPrototype.preview.captionNone',
 				)
 			}}
 		</N8nText>

@@ -6,11 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
-import AgentModelPicker from '../components/model-picker/AgentModelPicker.vue';
+import AgentModelPicker from '../components/model-picker-prototype/AgentModelPicker.vue';
 import {
 	FAKE_MODEL_CATALOG,
 	FAKE_MODEL_CONNECTIONS,
-} from '../components/model-picker/fakeModelCatalog';
+} from '../components/model-picker-prototype/fakeModelCatalog';
 import {
 	filterModels,
 	formatContext,
@@ -18,9 +18,9 @@ import {
 	getPresets,
 	pickConnection,
 	type ModelPickerModel,
-} from '../components/model-picker/modelPicker.utils';
-import { useModelPickerScenario } from '../components/model-picker/modelPickerScenarios';
-import ModelPickerScenarioSwitch from '../components/model-picker/ModelPickerScenarioSwitch.vue';
+} from '../components/model-picker-prototype/modelPicker.utils';
+import { useModelPickerScenario } from '../components/model-picker-prototype/modelPickerScenarios';
+import ModelPickerScenarioSwitch from '../components/model-picker-prototype/ModelPickerScenarioSwitch.vue';
 
 configure({ testIdAttribute: 'data-testid' });
 

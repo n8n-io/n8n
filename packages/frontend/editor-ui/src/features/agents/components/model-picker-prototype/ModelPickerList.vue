@@ -62,9 +62,9 @@ const FEATURES = (Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).ma
 }));
 
 const columns = computed<Array<{ id: keyof ModelPickerMaxima; label: string }>>(() => [
-	{ id: 'context', label: i18n.baseText('agents.modelPicker.column.context') },
-	{ id: 'input', label: i18n.baseText('agents.modelPicker.column.input') },
-	{ id: 'output', label: i18n.baseText('agents.modelPicker.column.output') },
+	{ id: 'context', label: i18n.baseText('agents.modelPickerPrototype.column.context') },
+	{ id: 'input', label: i18n.baseText('agents.modelPickerPrototype.column.input') },
+	{ id: 'output', label: i18n.baseText('agents.modelPickerPrototype.column.output') },
 ]);
 
 type MetricId = keyof ModelPickerMaxima;
@@ -95,7 +95,9 @@ function toggleSort(id: MetricId) {
 function sortState(id: MetricId): string {
 	if (sort.value?.id !== id) return '';
 	return i18n.baseText(
-		sort.value.desc ? 'agents.modelPicker.sort.descending' : 'agents.modelPicker.sort.ascending',
+		sort.value.desc
+			? 'agents.modelPickerPrototype.sort.descending'
+			: 'agents.modelPickerPrototype.sort.ascending',
 	);
 }
 
@@ -170,10 +172,10 @@ function onSelect(modelId: string | undefined) {
 	>
 		<div :class="[$style.grid, $style.header]">
 			<N8nText size="xsmall" color="text-light">
-				{{ props.modelLabel ?? i18n.baseText('agents.modelPicker.column.model') }}
+				{{ props.modelLabel ?? i18n.baseText('agents.modelPickerPrototype.column.model') }}
 			</N8nText>
 			<N8nText size="xsmall" color="text-light" :class="$style.features">
-				{{ i18n.baseText('agents.modelPicker.column.features') }}
+				{{ i18n.baseText('agents.modelPickerPrototype.column.features') }}
 			</N8nText>
 			<template v-for="column in columns" :key="column.id">
 				<button
@@ -286,10 +288,10 @@ function onSelect(modelId: string | undefined) {
 							<template v-if="column.value">{{ column.value.text }}</template>
 							<template v-else>
 								<span aria-hidden="true" :class="$style.missing">
-									{{ i18n.baseText('agents.modelPicker.metric.missingMark') }}
+									{{ i18n.baseText('agents.modelPickerPrototype.metric.missingMark') }}
 								</span>
 								<N8nVisuallyHidden>
-									{{ i18n.baseText('agents.modelPicker.metric.missing') }}
+									{{ i18n.baseText('agents.modelPickerPrototype.metric.missing') }}
 								</N8nVisuallyHidden>
 							</template>
 						</N8nText>

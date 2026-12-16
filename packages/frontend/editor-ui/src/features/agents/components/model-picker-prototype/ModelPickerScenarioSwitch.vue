@@ -32,7 +32,7 @@ useStandInGateway(showsCurrentPicker);
 const items = computed<DropdownMenuItemProps[]>(() => [
 	{
 		id: 'header',
-		label: i18n.baseText('agents.modelPicker.scenario.menu'),
+		label: i18n.baseText('agents.modelPickerPrototype.scenario.menu'),
 		header: true,
 		disabled: true,
 	},
@@ -43,7 +43,7 @@ const items = computed<DropdownMenuItemProps[]>(() => [
 	})),
 	{
 		id: SKIP_KEY_CHECK,
-		label: i18n.baseText('agents.modelPicker.scenario.skipKeyCheck'),
+		label: i18n.baseText('agents.modelPickerPrototype.scenario.skipKeyCheck'),
 		checkbox: true,
 		checked: skipKeyCheck.value,
 		keepOpen: true,
@@ -51,7 +51,7 @@ const items = computed<DropdownMenuItemProps[]>(() => [
 	},
 	{
 		id: PREVIEW_MODELS,
-		label: i18n.baseText('agents.modelPicker.scenario.previewModels'),
+		label: i18n.baseText('agents.modelPickerPrototype.scenario.previewModels'),
 		checkbox: true,
 		checked: previewModels.value,
 		keepOpen: true,
@@ -78,7 +78,7 @@ function onSelect(id: string) {
 				<template #trigger>
 					<N8nButton variant="outline" size="small" data-testid="agent-model-picker-scenario">
 						{{
-							i18n.baseText('agents.modelPicker.scenario.label', {
+							i18n.baseText('agents.modelPickerPrototype.scenario.label', {
 								interpolate: {
 									name: i18n.baseText(MODEL_PICKER_SCENARIOS[scenario].labelKey),
 								},
