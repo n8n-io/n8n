@@ -1,5 +1,5 @@
 import type { ModelConfig } from '@n8n/agents';
-import type { AgentChatModelNode } from '@n8n/api-types';
+import { AGENT_MODEL_STRING_REGEX, type AgentChatModelNode } from '@n8n/api-types';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { Container } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -122,8 +122,11 @@ export function listChatModelNodes(): AgentChatModelNode[] {
 	return [...nodes.values()];
 }
 
+/** An agent saves the model as `community/<id>`, so an id that fails this check cannot be picked. */
 function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
-	return options.map(({ name, value }) => ({ name, value: String(value) }));
+	return options
+		.map(({ name, value }) => ({ name, value: String(value) }))
+		.filter(({ value }) => AGENT_MODEL_STRING_REGEX.test(`${CHAT_MODEL_NODE_PROVIDER}/${value}`));
 }
 
 type ModelListSource =
