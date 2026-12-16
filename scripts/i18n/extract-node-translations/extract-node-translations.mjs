@@ -5,13 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { extractNodeTranslations } from './extract-node-translations.lib.mjs';
+import { fetchTypeFiles } from './fetch-type-files.mjs';
 
-const USAGE =
-	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>\n';
+const SCRIPT = 'scripts/i18n/extract-node-translations/extract-node-translations.mjs';
+const USAGE = `Usage: node ${SCRIPT} --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>
+   or: node ${SCRIPT} --host <n8n url> --email <email> [--node <node type> ...] --output <folder>
+The password for --email is read from N8N_PASSWORD. An MFA code, if the account needs one, is read from N8N_MFA_CODE.
+`;
 
 const OPTIONS = {
 	nodes: { type: 'string' },
 	credentials: { type: 'string' },
+	host: { type: 'string' },
+	email: { type: 'string' },
 	node: { type: 'string', multiple: true },
 	output: { type: 'string' },
 };
@@ -19,7 +25,7 @@ const OPTIONS = {
 // Some browsers on Windows save a byte order mark at the start of a file.
 const BYTE_ORDER_MARK = /^﻿/;
 
-export function run({ argv, stderr }) {
+export async function run({ argv, stderr, env = process.env }) {
 	let parsedArgs;
 	try {
 		parsedArgs = parseArgs({ args: argv, options: OPTIONS, strict: true, allowPositionals: false });
@@ -28,18 +34,38 @@ export function run({ argv, stderr }) {
 		return 1;
 	}
 
-	const { nodes: nodesPath, credentials: credentialsPath, output: outputDir } = parsedArgs.values;
-	if (!nodesPath || !credentialsPath || !outputDir) {
+	const { values } = parsedArgs;
+	const { output: outputDir, nodes: nodesPath, credentials: credentialsPath } = values;
+	const readsFiles = Boolean(nodesPath && credentialsPath);
+	const fetchesFromInstance = Boolean(values.host && values.email);
+	if (!outputDir || readsFiles === fetchesFromInstance) {
 		stderr.write(USAGE);
+		return 1;
+	}
+
+	if (fetchesFromInstance && !env.N8N_PASSWORD) {
+		stderr.write(`Set the environment variable N8N_PASSWORD.\n${USAGE}`);
 		return 1;
 	}
 
 	let result;
 	try {
+		const { nodeDescriptions, credentialTypes } = readsFiles
+			? {
+					nodeDescriptions: readJsonArray(nodesPath),
+					credentialTypes: readJsonArray(credentialsPath),
+				}
+			: await fetchTypeFiles({
+					host: values.host,
+					email: values.email,
+					password: env.N8N_PASSWORD,
+					mfaCode: env.N8N_MFA_CODE,
+				});
+
 		result = extractNodeTranslations({
-			nodeDescriptions: readJsonArray(nodesPath),
-			credentialTypes: readJsonArray(credentialsPath),
-			requestedTypes: parsedArgs.values.node ?? [],
+			nodeDescriptions,
+			credentialTypes,
+			requestedTypes: values.node ?? [],
 		});
 		writeOutputFiles(toOutputFiles(outputDir, result));
 	} catch (error) {
@@ -54,7 +80,7 @@ export function run({ argv, stderr }) {
 	}
 	for (const name of result.missingCredentialTypes) {
 		stderr.write(
-			`Credential type "${name}" is not in ${credentialsPath}. No file written for it.\n`,
+			`Credential type "${name}" is not in the credential types. No file written for it.\n`,
 		);
 	}
 
@@ -120,5 +146,5 @@ function countOf(count, singular, plural) {
 
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
-	process.exitCode = run({ argv: process.argv.slice(2), stderr: process.stderr });
+	process.exitCode = await run({ argv: process.argv.slice(2), stderr: process.stderr });
 }
