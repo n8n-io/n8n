@@ -235,6 +235,10 @@ export class SystemAgentExecutionService {
 		}
 	}
 
+	isUserFacing(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'user';
+	}
+
 	/** Throws NotFoundError when no provider is registered for the id. */
 	assertRegistered(agentId: string): void {
 		this.getProvider(agentId);
