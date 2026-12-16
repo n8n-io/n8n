@@ -1,0 +1,38 @@
+.github/workflows/test-engine-parity-reusable.yml
+  h_8fb27e0cdf6d1e 29,51
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 35,60-61
+packages/quality/testing/engine-parity/src/fixtures/hand-written.ts
+  h_8fb27e0cdf6d1e 47-53,126-136
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 37,90-103
+packages/quality/testing/engine-parity/src/grammar/catalog/index.ts
+  h_8fb27e0cdf6d1e 9,34
+packages/quality/testing/engine-parity/src/grammar/catalog/split-in-batches.ts
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/src/grammar/catalog/types.ts
+  h_8fb27e0cdf6d1e 10,13
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 26-28,135-144,163-164
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 37,73
+packages/quality/testing/engine-parity/src/grammar/ir.ts
+  h_8fb27e0cdf6d1e 4
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 21-24,54,68-74
+packages/quality/testing/engine-parity/src/runners/node-registry.ts
+  h_8fb27e0cdf6d1e 9,32
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 28-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cd38fafc13021086665fd177e6bb2f3ae5dfe82",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
