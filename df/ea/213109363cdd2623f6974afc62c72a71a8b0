@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_ec13910ebe4a55::t_ade84be595a0a4 484
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_ec13910ebe4a55::t_ade84be595a0a4 396,398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "dfea213109363cdd2623f6974afc62c72a71a8b0",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

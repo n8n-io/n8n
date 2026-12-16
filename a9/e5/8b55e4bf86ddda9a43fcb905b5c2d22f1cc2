@@ -1,0 +1,22 @@
+packages/nodes-base/nodes/Merge/v3/helpers/sandbox-utils.ts
+  s_64cd85c2b41ce0::t_9f6a3aad399f25 3,183-184
+packages/nodes-base/nodes/Merge/test/v3/combineBtSql.test.ts
+  s_64cd85c2b41ce0::t_cc8b574655c8ef 106
+  s_64cd85c2b41ce0::t_34e23a5cbd3962 76-105,107-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a9e58b55e4bf86ddda9a43fcb905b5c2d22f1cc2",
+  "prompts": {},
+  "sessions": {
+    "s_64cd85c2b41ce0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4cb5ccb-c8c2-4076-a2e7-1e009ff15a54",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
