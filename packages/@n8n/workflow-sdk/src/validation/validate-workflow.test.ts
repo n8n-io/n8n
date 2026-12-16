@@ -76,6 +76,7 @@ describe('Validation', () => {
 		it('should require baseUrl (not url) on v4.6 httpRequestTool in strict mode', () => {
 			const withUrlOnly = validateWorkflow(
 				{
+					name: 'Test Workflow',
 					nodes: [
 						{
 							id: '1',
@@ -99,6 +100,7 @@ describe('Validation', () => {
 
 			const withBaseUrl = validateWorkflow(
 				{
+					name: 'Test Workflow',
 					nodes: [
 						{
 							id: '1',
