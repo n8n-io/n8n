@@ -2,11 +2,11 @@ import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import type { Jwk, JwtAlgorithm, Oauth2Authentication, TrustedSource } from '@n8n/inbound-auth';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { errors as joseErrors, jwtVerify } from 'jose';
 import {
 	decode,
 	JsonWebTokenError,
 	verify as verifyJwt,
-	type Algorithm,
 	type Jwt,
 	type JwtHeader,
 } from 'jsonwebtoken';
@@ -47,11 +47,29 @@ const invalid = (detail: string): Failure => ({ ok: false, reason: 'id-token-inv
  */
 export const JWKS_REFRESH_COOLDOWN_MS = 60 * Time.seconds.toMilliseconds;
 
-/** OIDC Core 10.1: the provider signs with the client secret. Only the login accepts it. */
-const CLIENT_SECRET_ALGORITHM = 'HS256';
+/**
+ * OIDC Core 10.1: the provider signs with the client secret. Only the login accepts these
+ * algorithms. The source list cannot hold them.
+ */
+const CLIENT_SECRET_ALGORITHMS = ['HS256', 'HS384', 'HS512'] as const;
+type ClientSecretAlgorithm = (typeof CLIENT_SECRET_ALGORITHMS)[number];
 
-/** The JWK that each algorithm needs (RFC 7518, 3.1), so a key never verifies another family. */
-const KEY_SHAPE: Record<JwtAlgorithm, { kty: 'RSA' | 'EC'; crv?: string }> = {
+const isClientSecretAlgorithm = (alg: string): alg is ClientSecretAlgorithm =>
+	CLIENT_SECRET_ALGORITHMS.some((allowed) => allowed === alg);
+
+/**
+ * EdDSA with an Ed25519 key (RFC 8037). The source list cannot hold it, so the login accepts it
+ * as it accepts the client-secret algorithms. `jsonwebtoken` does not support it: `jose` verifies it.
+ */
+const EDDSA = 'EdDSA';
+
+type KeyAlgorithm = JwtAlgorithm | typeof EDDSA;
+
+/**
+ * The JWK that each algorithm needs (RFC 7518, 3.1; RFC 8037, 3.1), so a key never verifies
+ * another family.
+ */
+const KEY_SHAPE: Record<KeyAlgorithm, { kty: 'RSA' | 'EC' | 'OKP'; crv?: string }> = {
 	RS256: { kty: 'RSA' },
 	RS384: { kty: 'RSA' },
 	RS512: { kty: 'RSA' },
@@ -61,10 +79,11 @@ const KEY_SHAPE: Record<JwtAlgorithm, { kty: 'RSA' | 'EC'; crv?: string }> = {
 	ES256: { kty: 'EC', crv: 'P-256' },
 	ES384: { kty: 'EC', crv: 'P-384' },
 	ES512: { kty: 'EC', crv: 'P-521' },
+	EdDSA: { kty: 'OKP', crv: 'Ed25519' },
 };
 
 /** A signing key that can verify `algorithm`. A key without `use` or `alg` does not limit them. */
-const fits = (key: Jwk, algorithm: JwtAlgorithm) => {
+const fits = (key: Jwk, algorithm: KeyAlgorithm) => {
 	const shape = KEY_SHAPE[algorithm];
 	return (
 		(!key.use || key.use === 'sig') &&
@@ -74,29 +93,35 @@ const fits = (key: Jwk, algorithm: JwtAlgorithm) => {
 	);
 };
 
+type KeyChoice = { algorithm: KeyAlgorithm | ClientSecretAlgorithm; key: KeyObject };
+
 /**
- * HS256 always takes the client secret and an asymmetric algorithm always takes a JWKS key, so
- * the token cannot make a public key the HMAC secret. Without `kid`, the JWKS must hold one key
- * that fits: OIDC Core 10.1 requires `kid` when there are more, and a guess can take the wrong one.
+ * An HMAC algorithm always takes the client secret and an asymmetric algorithm always takes a
+ * JWKS key, so the token cannot make a public key the HMAC secret. Without `kid`, the JWKS must
+ * hold one key that fits: OIDC Core 10.1 requires `kid` when there are more, and a guess can
+ * take the wrong one.
  */
 function keyFor(
 	header: JwtHeader,
 	authentication: Oauth2Authentication,
 	keys: Jwk[],
 	clientSecret: string,
-): { ok: true; algorithm: Algorithm; key: KeyObject } | Failure {
-	if (header.alg === CLIENT_SECRET_ALGORITHM) {
+): ({ ok: true } & KeyChoice) | Failure {
+	if (isClientSecretAlgorithm(header.alg)) {
 		// An empty secret is a key that anybody has.
-		if (clientSecret === '') return invalid('HS256 needs a client secret');
+		if (clientSecret === '') return invalid(`${header.alg} needs a client secret`);
 		return {
 			ok: true,
-			algorithm: CLIENT_SECRET_ALGORITHM,
+			algorithm: header.alg,
 			key: createSecretKey(Buffer.from(clientSecret, 'utf8')),
 		};
 	}
 
-	// The source list holds asymmetric algorithms only, so `none` and other HMAC ones stop here.
-	const algorithm = authentication.algorithms.find((allowed) => allowed === header.alg);
+	// The source list holds asymmetric algorithms only, so `none` stops here.
+	const algorithm =
+		header.alg === EDDSA
+			? EDDSA
+			: authentication.algorithms.find((allowed) => allowed === header.alg);
 	if (!algorithm) return invalid('algorithm is not allowed');
 
 	const candidates = keys.filter((key) => fits(key, algorithm));
@@ -122,14 +147,74 @@ const normalizeAudiences = (aud: unknown): string[] => {
 	return [];
 };
 
+/** jose messages can hold header values of the token, so only these fixed texts go in `detail`. */
+function joseFailure(error: unknown): string {
+	if (error instanceof joseErrors.JWSSignatureVerificationFailed) return 'invalid signature';
+	if (error instanceof joseErrors.JWTExpired) return 'jwt expired';
+	if (error instanceof joseErrors.JWTClaimValidationFailed && error.claim === 'nbf') {
+		return 'jwt not active';
+	}
+	return 'signature check failed';
+}
+
+/**
+ * Checks the signature, `exp` and `nbf`, and returns the claims. Only the algorithm of the chosen
+ * key is allowed, so the token cannot change the key family.
+ */
+async function verifySignature(
+	token: string,
+	{ algorithm, key }: KeyChoice,
+	clockTolerance: number,
+): Promise<OidcIdTokenVerification> {
+	if (algorithm === EDDSA) {
+		try {
+			const { payload } = await jwtVerify(token, key, { algorithms: [algorithm], clockTolerance });
+			return { ok: true, claims: payload };
+		} catch (error) {
+			return invalid(joseFailure(error));
+		}
+	}
+
+	let verified: Jwt;
+	try {
+		verified = verifyJwt(token, key, { algorithms: [algorithm], clockTolerance, complete: true });
+	} catch (error) {
+		// The library messages hold no part of the token or the key. Other errors can.
+		return invalid(error instanceof JsonWebTokenError ? error.message : 'signature check failed');
+	}
+	if (typeof verified.payload === 'string') return invalid('payload is not a JSON object');
+	return { ok: true, claims: verified.payload };
+}
+
+const ENTRA_ID_ORIGIN = 'https://login.microsoftonline.com';
+const ENTRA_ID_TENANT = '{tenantid}';
+
+/**
+ * The issuer that `iss` must match. The discovery document of a multi-tenant Entra ID app names
+ * the issuer with `{tenantid}`, and the token names its tenant in `tid`. openid-client discovery
+ * does the same. `undefined` when such a token has no usable `tid`.
+ */
+function expectedIssuer(issuer: string, tid: unknown): string | undefined {
+	if (!issuer.includes(ENTRA_ID_TENANT) || URL.parse(issuer)?.origin !== ENTRA_ID_ORIGIN) {
+		return issuer;
+	}
+	if (typeof tid !== 'string' || tid === '') return undefined;
+	// A function, so a `$` pattern in `tid` is not a replacement pattern.
+	return issuer.replace(ENTRA_ID_TENANT, () => tid);
+}
+
 /** The first rule that the claims break. The signature, `exp` and `nbf` are already checked. */
 function claimsProblem(
 	claims: Record<string, unknown>,
 	issuer: string,
-	{ clockSkewSeconds, maxTokenLifetimeSeconds }: Oauth2Authentication,
+	{ clockSkewSeconds }: Oauth2Authentication,
 	{ clientId, nonce }: OidcIdTokenInput,
 ): string | undefined {
-	if (claims.iss !== issuer) return 'iss is not the source issuer';
+	const expected = expectedIssuer(issuer, claims.tid);
+	if (expected === undefined) {
+		return 'tid must be a non-empty string for a multi-tenant Entra ID issuer';
+	}
+	if (claims.iss !== expected) return 'iss is not the source issuer';
 
 	const audiences = normalizeAudiences(claims.aud);
 	if (!audiences.includes(clientId)) return 'aud does not contain the client ID';
@@ -143,9 +228,8 @@ function claimsProblem(
 
 	const { exp, iat } = claims;
 	if (typeof exp !== 'number' || typeof iat !== 'number') return 'exp and iat are required';
-	if (exp - iat > maxTokenLifetimeSeconds) {
-		return `lifetime ${exp - iat}s exceeds the source maximum of ${maxTokenLifetimeSeconds}s`;
-	}
+	// No lifetime limit: some providers issue ID tokens for more than 24 hours, and openid-client
+	// accepts them.
 	if (iat > Math.floor(Date.now() / 1000) + clockSkewSeconds) return 'iat is in the future';
 	return undefined;
 }
@@ -177,7 +261,8 @@ const decodeJwt = (token: string): Jwt | null => {
  * stored on the source.
  *
  * It is not the bearer driver: an ID token has other `typ` and `aud` rules, and the login also
- * accepts HS256 with the client secret. The token surfaces stay asymmetric-only.
+ * accepts HS256, HS384 and HS512 with the client secret, and EdDSA. The token surfaces accept
+ * only the algorithms of the source list.
  */
 @Service()
 export class OidcIdTokenVerifier {
@@ -190,7 +275,7 @@ export class OidcIdTokenVerifier {
 	) {}
 
 	async verify(input: OidcIdTokenInput): Promise<OidcIdTokenVerification> {
-		const first = this.verifyWith(input.source, input);
+		const first = await this.verifyWith(input.source, input);
 		if (first.ok || first.reason !== 'unknown-key') return first;
 
 		const { id } = input.source;
@@ -223,11 +308,14 @@ export class OidcIdTokenVerifier {
 				detail: 'source not found after the JWKS refresh',
 			};
 		}
-		return this.verifyWith(refreshed, input);
+		return await this.verifyWith(refreshed, input);
 	}
 
 	/** The status does not count: a failed discovery run keeps the keys of the last good run. */
-	private verifyWith(source: TrustedSource, input: OidcIdTokenInput): OidcIdTokenVerification {
+	private async verifyWith(
+		source: TrustedSource,
+		input: OidcIdTokenInput,
+	): Promise<OidcIdTokenVerification> {
 		const { authentication } = source.config;
 		if (authentication.type !== 'oauth2') {
 			return { ok: false, reason: 'metadata-unusable', detail: 'not an OAuth2 trusted source' };
@@ -245,21 +333,10 @@ export class OidcIdTokenVerifier {
 		const choice = keyFor(decoded.header, authentication, jwks.keys, input.clientSecret);
 		if (!choice.ok) return choice;
 
-		let verified: Jwt;
-		try {
-			verified = verifyJwt(input.idToken, choice.key, {
-				// Only the algorithm of the chosen key, so the token cannot change the key family.
-				algorithms: [choice.algorithm],
-				clockTolerance: authentication.clockSkewSeconds,
-				complete: true,
-			});
-		} catch (error) {
-			// The library messages hold no part of the token or the key. Other errors can.
-			return invalid(error instanceof JsonWebTokenError ? error.message : 'signature check failed');
-		}
-		if (typeof verified.payload === 'string') return invalid('payload is not a JSON object');
+		const verified = await verifySignature(input.idToken, choice, authentication.clockSkewSeconds);
+		if (!verified.ok) return verified;
 
-		const claims: Record<string, unknown> = verified.payload;
+		const { claims } = verified;
 		const problem = claimsProblem(claims, source.issuer, authentication, input);
 		return problem ? invalid(problem) : { ok: true, claims };
 	}
