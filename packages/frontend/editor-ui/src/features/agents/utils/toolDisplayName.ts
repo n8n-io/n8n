@@ -80,7 +80,7 @@ const BUILDER_TOOL_TRANSLATION_KEYS: Record<string, BaseTextKey> = {
 	[SHARED_BUILDER_TOOL_NAMES.DELETE_CREDENTIAL]: 'instanceAi.tools.delete_credential',
 };
 
-function extractScheduledWakeAt(output: unknown): string | undefined {
+function parseToolOutputRecord(output: unknown): Record<string, unknown> | undefined {
 	let parsed: unknown = output;
 	if (typeof parsed === 'string') {
 		try {
@@ -90,9 +90,28 @@ function extractScheduledWakeAt(output: unknown): string | undefined {
 		}
 	}
 	if (typeof parsed !== 'object' || parsed === null) return undefined;
-	const record = parsed as Record<string, unknown>;
-	if (record.status !== 'scheduled' || typeof record.wakeAt !== 'string') return undefined;
+	return parsed as Record<string, unknown>;
+}
+
+function extractScheduledWakeAt(output: unknown): string | undefined {
+	const record = parseToolOutputRecord(output);
+	if (!record || record.status !== 'scheduled' || typeof record.wakeAt !== 'string') {
+		return undefined;
+	}
 	return record.wakeAt;
+}
+
+function wakeupActionTranslationKey(output: unknown): BaseTextKey {
+	const record = parseToolOutputRecord(output);
+	if (record) {
+		if (typeof record.cancelled === 'boolean' || typeof record.cancelledCount === 'number') {
+			return 'agents.chat.toolNames.wakeupCancel';
+		}
+		if (Array.isArray(record.timers)) {
+			return 'agents.chat.toolNames.wakeupList';
+		}
+	}
+	return WAKEUP_TOOL_NAME_KEY;
 }
 
 export function getToolNameTranslationKey(
@@ -109,7 +128,7 @@ export function getToolNameTranslationKey(
 	if (name === FLAG_MEMORY_TOOL_NAME && isMemoryNotedOutput(output)) {
 		return FLAG_MEMORY_TOOL_NAME_KEY;
 	}
-	if (name === WAKEUP_TOOL_NAME) return WAKEUP_TOOL_NAME_KEY;
+	if (name === WAKEUP_TOOL_NAME) return wakeupActionTranslationKey(output);
 	const builderKeyName = [trimmed, name].find((candidate) =>
 		Object.prototype.hasOwnProperty.call(BUILDER_TOOL_TRANSLATION_KEYS, candidate),
 	);
@@ -137,11 +156,12 @@ export function resolveToolNameForDisplay(
 	toolName: string | undefined,
 	i18n: Pick<I18nClass, 'baseText'>,
 	output?: unknown,
+	now: Date = new Date(),
 ): string {
 	if (toolName?.trim() === WAKEUP_TOOL_NAME) {
 		const wakeAt = extractScheduledWakeAt(output);
 		if (wakeAt) {
-			const label = formatWakeupStatusLabel(wakeAt, i18n, new Date(), { outcome: 'scheduled' });
+			const label = formatWakeupStatusLabel(wakeAt, i18n, now, { outcome: 'scheduled' });
 			if (label) return label;
 		}
 	}

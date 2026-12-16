@@ -23,6 +23,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	channel?: 'project' | 'system';
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	tools?: AgentJsonConfig['tools'];
 	memory?: AgentThreadMemoryDto;
@@ -106,6 +107,7 @@ const timelineItemProps = computed(function getTimelineItemProps() {
 			...baseProps,
 			projectId: props.projectId,
 			agentId: props.agentId,
+			channel: props.channel,
 		};
 	}
 

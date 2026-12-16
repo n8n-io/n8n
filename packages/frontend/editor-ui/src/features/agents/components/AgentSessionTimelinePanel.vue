@@ -653,6 +653,7 @@ useKeybindings({
 				:project-id="props.projectId"
 				:agent-id="props.agentId"
 				:thread-id="props.threadId"
+				:channel="props.channel"
 				:items="items"
 				:agent-name="props.agentName"
 				:personalisation="props.personalisation"

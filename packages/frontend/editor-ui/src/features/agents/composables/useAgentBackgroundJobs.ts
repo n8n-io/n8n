@@ -60,6 +60,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 	});
 	const active = computed(() => toValue(target.active) && visibility.value === 'visible');
 	let generation = 0;
+	let stopAllToken = 0;
 	let cancelWakeupsToken = 0;
 	let disposed = false;
 	let inFlight: { generation: number } | undefined;
@@ -175,6 +176,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		const threadId = toValue(target.threadId);
 		if (!threadId || !active.value || isStopping.value) return;
 		const requestGeneration = ++generation;
+		const token = ++stopAllToken;
 		isStopping.value = true;
 		clearRetry();
 		try {
@@ -185,11 +187,13 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 				threadId,
 				toValue(target.channel),
 			);
-			if (!disposed && generation === requestGeneration) group.value = result;
+			if (!disposed && generation === requestGeneration && stopAllToken === token) {
+				group.value = result;
+			}
 		} catch (error) {
-			if (!disposed && generation === requestGeneration) throw error;
+			if (!disposed && stopAllToken === token) throw error;
 		} finally {
-			if (generation === requestGeneration) isStopping.value = false;
+			if (stopAllToken === token) isStopping.value = false;
 			refresh();
 		}
 	}
@@ -197,7 +201,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 	async function cancelWakeups() {
 		const threadId = toValue(target.threadId);
 		if (!threadId || !active.value || isCancellingWakeups.value) return;
-		const startGeneration = generation;
+		const requestGeneration = ++generation;
 		const token = ++cancelWakeupsToken;
 		isCancellingWakeups.value = true;
 		clearRetry();
@@ -209,11 +213,11 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 				threadId,
 				toValue(target.channel),
 			);
-			if (!disposed && generation === startGeneration && cancelWakeupsToken === token) {
+			if (!disposed && generation === requestGeneration && cancelWakeupsToken === token) {
 				group.value = result;
 			}
 		} catch (error) {
-			if (!disposed && generation === startGeneration && cancelWakeupsToken === token) {
+			if (!disposed && cancelWakeupsToken === token) {
 				throw error;
 			}
 		} finally {
@@ -241,6 +245,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		],
 		() => {
 			generation++;
+			stopAllToken++;
 			cancelWakeupsToken++;
 			isStopping.value = false;
 			isCancellingWakeups.value = false;
@@ -256,6 +261,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		active,
 		(enabled) => {
 			generation++;
+			stopAllToken++;
 			cancelWakeupsToken++;
 			isStopping.value = false;
 			isCancellingWakeups.value = false;

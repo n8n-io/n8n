@@ -17,6 +17,7 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { truncate } from '@n8n/utils/string/truncate';
+import { useNow } from '@vueuse/core';
 import { jsonParse } from 'n8n-workflow';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed } from 'vue';
@@ -68,11 +69,13 @@ const nodeType = computed(() => {
 	return nodeTypesStore.getNodeType(props.item.nodeType, props.item.nodeTypeVersion) ?? null;
 });
 
+const now = useNow({ interval: 15_000 });
+
 const label = computed((): string => {
 	if (props.item.kind === 'skill') {
 		return (
 			props.item.skillName ??
-			resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput)
+			resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput, now.value)
 		);
 	}
 	if (props.item.kind === 'workflow') {
@@ -81,7 +84,7 @@ const label = computed((): string => {
 	if (props.item.kind === 'node') {
 		return props.item.nodeDisplayName ?? formatToolNameForDisplay(props.item.toolName);
 	}
-	return resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput);
+	return resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput, now.value);
 });
 
 const isRunning = computed(() => props.item.activityStatus === 'running');

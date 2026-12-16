@@ -134,15 +134,22 @@ export function formatWakeTimestamp(iso: string): string {
 }
 
 export function formatFutureDuration(diffMs: number): string {
-	if (diffMs < MINUTE) return `${Math.max(1, Math.ceil(diffMs / SECOND))}s`;
-	if (diffMs < HOUR) return `${Math.ceil(diffMs / MINUTE)}m`;
-	if (diffMs < DAY) {
-		const totalMinutes = Math.round(diffMs / MINUTE);
-		const hours = Math.floor(totalMinutes / 60);
-		const minutes = totalMinutes % 60;
-		return hours < 12 && minutes > 0 ? `${hours}h ${minutes}m` : `${Math.round(diffMs / HOUR)}h`;
+	const totalSeconds = Math.max(1, Math.ceil(diffMs / SECOND));
+	if (totalSeconds < 60) return `${totalSeconds}s`;
+
+	const totalMinutes = Math.round(totalSeconds / 60);
+	if (totalMinutes < 60) return `${totalMinutes}m`;
+
+	const hours = Math.floor(totalMinutes / 60);
+	const minutes = totalMinutes % 60;
+	if (hours < 12) {
+		return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
 	}
-	return `${Math.round(diffMs / DAY)}d`;
+
+	const roundedHours = Math.round(totalMinutes / 60);
+	if (roundedHours < 24) return `${roundedHours}h`;
+
+	return `${Math.round(roundedHours / 24)}d`;
 }
 
 export function formatWakeupStatusLabel(
