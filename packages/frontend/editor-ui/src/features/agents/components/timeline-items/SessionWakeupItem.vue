@@ -15,6 +15,7 @@ import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useTimelineItemExpansion } from '@/features/agents/composables/useTimelineItemExpansion';
+import type { AgentChatChannel } from '@/features/agents/composables/useAgentApi';
 import type { TimelineItem } from '@/features/agents/session-timeline.types';
 import SessionTimelinePill from '@/features/agents/components/SessionTimelinePill.vue';
 
@@ -24,7 +25,7 @@ const props = defineProps<{
 	searchQuery?: string;
 	projectId?: string;
 	agentId?: string;
-	channel?: 'chat' | 'n8n-chat' | 'system';
+	channel?: AgentChatChannel;
 }>();
 
 const i18n = useI18n();

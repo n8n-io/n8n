@@ -3,6 +3,7 @@ import type { AgentChatResumeDto, AgentJsonConfig, AgentThreadMemoryDto } from '
 import { useI18n } from '@n8n/i18n';
 import type { Component } from 'vue';
 import { computed } from 'vue';
+import type { AgentChatChannel } from '@/features/agents/composables/useAgentApi';
 import type { EventKind, TimelineItem } from '../session-timeline.types';
 import SessionBackgroundTaskItem from './timeline-items/SessionBackgroundTaskItem.vue';
 import SessionBackgroundJobItem from './timeline-items/SessionBackgroundJobItem.vue';
@@ -23,7 +24,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
-	channel?: 'project' | 'system';
+	channel?: AgentChatChannel;
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	tools?: AgentJsonConfig['tools'];
 	memory?: AgentThreadMemoryDto;
