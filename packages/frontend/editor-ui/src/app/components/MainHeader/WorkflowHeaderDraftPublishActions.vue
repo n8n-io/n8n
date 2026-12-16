@@ -3,9 +3,6 @@ import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-	// Experiment cleanup (169_clarify_publishing)
-	STICKY_NODE_TYPE,
-	// EOF Experiment cleanup
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
@@ -18,10 +15,8 @@ import {
 	type ActionDropdownItem,
 	N8nActionDropdown,
 	N8nButton,
-	N8nIcon,
 	N8nIconButton,
 	N8nSpinner,
-	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
 import { type BaseTextKey } from '@n8n/i18n';
@@ -81,6 +76,8 @@ import {
 	WORKFLOW_REVIEW_REQUESTS_VIEW,
 } from '@/features/workflow-reviews/constants';
 // Experiment cleanup (169_clarify_publishing)
+import ClarifyPublishingHeaderMessage from '@/experiments/clarifyPublishing/components/ClarifyPublishingHeaderMessage.vue';
+import { useClarifyPublishingHeader } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingHeader';
 import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 // EOF Experiment cleanup
 
@@ -701,35 +698,6 @@ const publishButtonText = computed(() => {
 	return publishButtonConfig.value.text;
 });
 
-// Experiment cleanup (169_clarify_publishing)
-/** Sticky notes are nodes in the document, but they do nothing: a workflow needs two real nodes. */
-const hasEnoughNodesForPublishNudge = computed(
-	() =>
-		workflowDocumentStore.value.allNodes.filter((node) => node.type !== STICKY_NODE_TYPE).length >=
-		2,
-);
-
-/**
- * The workflow can be published for the first time right now. It reuses the state that
- * enables the Publish button, so the experiment and the button cannot disagree.
- */
-const canPublishNow = computed(
-	() =>
-		hasEnoughNodesForPublishNudge.value &&
-		workflowPublishState.value === 'not-published-eligible' &&
-		!activeVersion.value &&
-		!shouldHidePublishButton.value &&
-		!shouldDisablePublishButton.value &&
-		!showSubmitForReview.value,
-);
-
-// Styling of the Publish button and the message, variant A only.
-const showPublishNudge = computed(() =>
-	clarifyPublishingStore.isNudgeActive(props.id, canPublishNow.value),
-);
-
-// EOF Experiment cleanup
-
 /**
  * A workflow that is ready to publish has nothing to explain, so the tooltip
  * stays off. A credential this user cannot use is the exception: the button is
@@ -1007,38 +975,20 @@ useKeybindings({
 });
 
 // Experiment cleanup (169_clarify_publishing)
-// The success toast uses the same state to decide whether it gets a "Publish workflow" button.
-watch(
-	[() => props.id, canPublishNow],
-	([id, canPublish], previous) => {
-		const [previousId] = previous ?? [];
-		if (previousId !== undefined && previousId !== id) {
-			clarifyPublishingStore.setWorkflowPublishable(previousId, false);
-		}
-		clarifyPublishingStore.setWorkflowPublishable(id, canPublish);
-	},
-	{ immediate: true },
-);
-onBeforeUnmount(() => clarifyPublishingStore.setWorkflowPublishable(props.id, false));
-
-// The experience is for the first publish only. A published version proves a past publish. For
-// an unpublished workflow, the publish history tells it. The prefetch has the answer ready
-// before the first run. Control needs the answer too, to report its exposure.
-watch(
-	[
-		() => props.id,
-		() => props.isNewWorkflow,
-		() => !!activeVersion.value,
-		() => clarifyPublishingStore.needsFirstPublishState,
-	],
-	([id, isNew, isPublished, needsState]) => {
-		if (!needsState || isNew || !id) return;
-
-		if (isPublished) clarifyPublishingStore.markPublished(id);
-		else void clarifyPublishingStore.loadPublishHistory(id);
-	},
-	{ immediate: true },
-);
+// Variant A: whether the Publish button gets the first-publish styling and the message.
+const { showPublishNudge } = useClarifyPublishingHeader({
+	workflowId: () => props.id,
+	isNewWorkflow: () => props.isNewWorkflow,
+	isPublished: () => !!activeVersion.value,
+	nodes: () => workflowDocumentStore.value.allNodes,
+	// The state that enables the Publish button, so the experiment and the button cannot disagree.
+	canPublishFirstTime: () =>
+		workflowPublishState.value === 'not-published-eligible' &&
+		!activeVersion.value &&
+		!shouldHidePublishButton.value &&
+		!shouldDisablePublishButton.value &&
+		!showSubmitForReview.value,
+});
 // EOF Experiment cleanup
 
 onMounted(() => {
@@ -1080,26 +1030,10 @@ onBeforeUnmount(() => {
 		<LowBalanceHeaderNotice v-if="!isNewWorkflow" :workflow-id="props.id" />
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
 			<!--
-				Experiment cleanup (169_clarify_publishing): the nudge below, `buttonGroupNudge`, `nudgeTransition`,
+				Experiment cleanup (169_clarify_publishing): the message below, `buttonGroupNudge`, `nudgeTransition`,
 				`data-publish-nudge` and the `showPublishNudge` ? 'brand' : 'ghost' variants of both buttons.
 			-->
-			<Transition
-				:enter-from-class="$style.publishNudgeHidden"
-				:leave-to-class="$style.publishNudgeHidden"
-				:enter-active-class="$style.publishNudgeActive"
-				:leave-active-class="$style.publishNudgeActive"
-			>
-				<div
-					v-if="showPublishNudge"
-					:class="$style.publishNudge"
-					data-test-id="workflow-publish-nudge"
-				>
-					<N8nIcon icon="info" size="small" aria-hidden="true" />
-					<N8nText step="sm" color="text-base">
-						{{ i18n.baseText('workflows.publish.clarifyPublishing.message') }}
-					</N8nText>
-				</div>
-			</Transition>
+			<ClarifyPublishingHeaderMessage :show="showPublishNudge" />
 			<!-- EOF Experiment cleanup -->
 			<div
 				:class="[
@@ -1299,25 +1233,8 @@ onBeforeUnmount(() => {
 }
 
 // Experiment cleanup (169_clarify_publishing)
-// One timing for the message and the button styling, so they appear together.
+// The same timing as the message (`ClarifyPublishingHeaderMessage`), so they appear together.
 $publish-nudge-transition: var(--duration--base) var(--easing--ease-out);
-
-.publishNudge {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	margin-inline-end: var(--spacing--xs);
-	color: var(--text-color--subtle);
-	white-space: nowrap;
-}
-
-.publishNudgeActive {
-	transition: opacity $publish-nudge-transition;
-}
-
-.publishNudgeHidden {
-	opacity: 0;
-}
 
 // Set for every enrolled user, so the styling fades both in and out.
 .nudgeTransition {
