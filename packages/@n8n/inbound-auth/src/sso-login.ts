@@ -28,8 +28,10 @@ export const withSsoLoginOf = (
 });
 
 /**
- * `config` with the `protocol` part and the `sso-login` surface of `owner`. The parts of other
- * protocols stay, so one protocol's save does not overwrite another's.
+ * `config` with the `protocol` part of `owner`, and the settings that `owner` has for the
+ * `sso-login` surface. The parts of other protocols stay, so one protocol's save does not
+ * overwrite another's. Surface settings that `owner` does not have stay too: the SAML login has
+ * no audience, so its save keeps the audience of the OIDC login.
  */
 export function withSsoLoginPartOf<P extends SsoLoginProtocol>(
 	config: TrustedSourceConfigLatest,
@@ -40,7 +42,10 @@ export function withSsoLoginPartOf<P extends SsoLoginProtocol>(
 	parts[protocol] = owner['sso-login']?.[protocol];
 	return {
 		...config,
-		surfaces: { ...config.surfaces, 'sso-login': owner.surfaces['sso-login'] ?? {} },
+		surfaces: {
+			...config.surfaces,
+			'sso-login': { ...config.surfaces['sso-login'], ...owner.surfaces['sso-login'] },
+		},
 		'sso-login': parts,
 	};
 }

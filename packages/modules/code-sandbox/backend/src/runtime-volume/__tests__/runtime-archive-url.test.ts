@@ -10,11 +10,11 @@ describe('runtimeArchiveUrl', () => {
 	it.each([
 		[
 			'x64',
-			'https://github.com/n8n-io/n8n/releases/download/n8n%402.50.0-Beta%2B1/code-runtime-n8n-js-2.50.0-beta_1-amd64.tar.gz',
+			'https://github.com/n8n-io/n8n/releases/download/n8n%402.50.0-Beta%2B1/n8n-code-runtime-js-2.50.0-beta_1-amd64.tar.gz',
 		],
 		[
 			'arm64',
-			'https://github.com/n8n-io/n8n/releases/download/n8n%402.50.0-Beta%2B1/code-runtime-n8n-js-2.50.0-beta_1-arm64.tar.gz',
+			'https://github.com/n8n-io/n8n/releases/download/n8n%402.50.0-Beta%2B1/n8n-code-runtime-js-2.50.0-beta_1-arm64.tar.gz',
 		],
 	] as const)('gives the release archive for %s when no URL is configured', (architecture, url) => {
 		expect(runtimeArchiveUrl('', runtime, architecture).href).toBe(url);

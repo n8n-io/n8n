@@ -130,14 +130,14 @@ export class UpdateCredentialPublicDto extends Z.class({
 			example: false,
 			default: false,
 			description:
-				'If true, unredacts and merges existing credential data with the provided data. ' +
+				'Whether to unredact and merge existing credential data with the provided data. ' +
 				'If false, replaces the entire data object.',
 		}),
 }) {}
 
 export class TransferCredentialPublicDto extends Z.class({
 	destinationProjectId: z.string().openapi({
-		description: 'The ID of the project to transfer the credential to.',
+		description: 'The ID of the project to transfer the credential to',
 		example: 'VmwOO9HeTEj20kxM',
 	}),
 }) {}

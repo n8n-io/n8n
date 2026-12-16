@@ -126,19 +126,19 @@ export class WorkflowsController {
 					})
 				: true;
 
-			const { workflows: data, count } = await this.workflowService.getMany(
-				req.user,
-				req.listQueryOptions,
-				{
-					includeScopes: !!req.query.includeScopes,
-					includeFolders: userCanListProjectFolders && !!req.query.includeFolders,
-					onlySharedWithMe: !!req.query.onlySharedWithMe,
-					// The list UI renders the publication badge
-					includePublicationStatus: true,
-				},
-			);
+			const {
+				workflows: data,
+				count,
+				executionBlockedCounts,
+			} = await this.workflowService.getMany(req.user, req.listQueryOptions, {
+				includeScopes: !!req.query.includeScopes,
+				includeFolders: userCanListProjectFolders && !!req.query.includeFolders,
+				onlySharedWithMe: !!req.query.onlySharedWithMe,
+				// The list UI renders the publication badge
+				includePublicationStatus: true,
+			});
 
-			res.json({ count, data });
+			res.json({ count, data, ...(executionBlockedCounts && { executionBlockedCounts }) });
 		} catch (maybeError) {
 			const error = utils.toError(maybeError);
 			ResponseHelper.reportError(error);

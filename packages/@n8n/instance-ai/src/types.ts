@@ -2126,6 +2126,11 @@ export interface InstanceAiContext {
 	 * false keeps the save result without it.
 	 */
 	nodeVersionChangesEnabled?: boolean;
+	/**
+	 * True when the chat of the run shows the node version change list under the save step.
+	 * Only then does the save result tell the model not to repeat the list.
+	 */
+	nodeVersionChangesShownInChat?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**
