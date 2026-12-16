@@ -7551,6 +7551,7 @@
 	"resourcesList.column.columns": "Columns",
 	"resourcesList.column.mcp": "MCP",
 	"resourcesList.loadMore.error": "Couldn't load more items",
+	"resourcesList.endOfList": "End of list",
 	"workflows.item.readonly": "Read only",
 	"workflows.item.archived": "Archived",
 	"workflows.item.availableInMCP": "Available in MCP",

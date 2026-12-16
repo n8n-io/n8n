@@ -29,6 +29,8 @@ import type { BaseFilters, Resource, SortingAndPaginationUpdates } from '@/Inter
 import { isSharedResource, isResourceSortableByDate } from '@/app/utils/typeGuards';
 import { useN8nLocalStorage } from '@/app/composables/useN8nLocalStorage';
 import { useResourcesListI18n } from '@/app/composables/useResourcesListI18n';
+import { useI18n } from '@n8n/i18n';
+import { useEventListener, useResizeObserver } from '@vueuse/core';
 
 import {
 	N8nButton,
@@ -118,6 +120,7 @@ provide(ResourceListToolbarTargetKey, (element) => {
 });
 
 const { getResourceText } = useResourcesListI18n(props.resourceKey);
+const i18n = useI18n();
 
 const sortBy = ref(props.sortOptions[0]);
 const hasFilters = ref(false);
@@ -704,6 +707,28 @@ watch(
 	{ flush: 'post' },
 );
 
+// The list is longer than the screen, so the user scrolls to its end.
+const isListScrollable = ref(false);
+function updateListScrollable() {
+	const container = getScrollContainer();
+	// One pixel of tolerance for fractional sizes.
+	isListScrollable.value = !!container && container.scrollHeight > container.clientHeight + 1;
+}
+useResizeObserver(listWrapperRef, updateListScrollable);
+useEventListener(window, 'resize', updateListScrollable);
+
+// A quiet marker after the last row of a lazy-loaded list: all items are loaded. A list that
+// fits on the screen does not need it.
+const isEndOfListShown = computed(
+	() =>
+		props.type === 'list-paginated' &&
+		!hasMoreResources.value &&
+		!props.resourcesLoadingMore &&
+		!props.resourcesRefreshing &&
+		props.resources.length > 0 &&
+		isListScrollable.value,
+);
+
 defineExpose({
 	currentPage,
 	setCurrentPage,
@@ -875,6 +900,13 @@ defineExpose({
 							data-test-id="resources-list-load-more"
 						>
 							<ResourceListSkeleton :rows="3" :header="false" />
+						</div>
+						<div
+							v-else-if="isEndOfListShown"
+							:class="$style.endOfList"
+							data-test-id="resources-list-end"
+						>
+							{{ i18n.baseText('resourcesList.endOfList') }}
 						</div>
 					</div>
 					<!-- DATATABLE -->
@@ -1054,6 +1086,38 @@ defineExpose({
 
 .loadMore {
 	position: relative;
+}
+
+// A short line on each side of the text, so it reads as the end of the list, not as a row.
+.endOfList {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+	padding: var(--spacing--lg) 0 var(--spacing--xl);
+	color: var(--text-color--subtler);
+	font-size: var(--font-size--2xs);
+	animation: endOfListIn var(--duration--base) var(--easing--ease-out);
+
+	&::before,
+	&::after {
+		content: '';
+		width: var(--spacing--xl);
+		height: var(--border-width);
+		background-color: var(--border-color);
+	}
+}
+
+@keyframes endOfListIn {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.endOfList {
+		animation: none;
+	}
 }
 
 .datatable {

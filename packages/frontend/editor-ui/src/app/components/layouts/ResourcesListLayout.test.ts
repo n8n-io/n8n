@@ -355,6 +355,72 @@ describe('ResourcesListLayout', () => {
 			expect(queryByTestId('resources-list-load-more')).not.toBeInTheDocument();
 		});
 
+		describe('end of list', () => {
+			// jsdom has no layout: give the scroll container a scroll height, then report a resize.
+			const setPageScrollHeight = (scrollHeight: number) => {
+				vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scrollHeight);
+				vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+				window.dispatchEvent(new Event('resize'));
+			};
+
+			// jsdom has no document scroller. In a browser, the list scrolls with the page.
+			beforeEach(() => {
+				Object.defineProperty(document, 'scrollingElement', {
+					configurable: true,
+					get: () => document.documentElement,
+				});
+			});
+
+			afterEach(() => {
+				vi.restoreAllMocks();
+				Reflect.deleteProperty(document, 'scrollingElement');
+			});
+
+			it('shows the end of the list when all resources are loaded and the page scrolls', async () => {
+				const { findByTestId } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-paginated',
+						totalItems: TEST_WORKFLOWS.length,
+					},
+				});
+				await waitAllPromises();
+				setPageScrollHeight(2000);
+
+				expect(await findByTestId('resources-list-end')).toHaveTextContent('End of list');
+			});
+
+			it('does not show the end of the list when the list fits on the screen', async () => {
+				const { queryByTestId } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-paginated',
+						totalItems: TEST_WORKFLOWS.length,
+					},
+				});
+				await waitAllPromises();
+				setPageScrollHeight(600);
+				await waitAllPromises();
+
+				expect(queryByTestId('resources-list-end')).not.toBeInTheDocument();
+			});
+
+			it('does not show the end of the list while more resources exist', async () => {
+				const { queryByTestId } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-paginated',
+						totalItems: TEST_WORKFLOWS.length + 10,
+					},
+				});
+				await waitAllPromises();
+				setPageScrollHeight(2000);
+				await waitAllPromises();
+
+				expect(queryByTestId('resources-list-end')).not.toBeInTheDocument();
+			});
+		});
+
 		it('should emit load-more when the end of the list is near', async () => {
 			const { emitted, getByTestId } = renderComponent({
 				props: {
