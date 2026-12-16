@@ -11,6 +11,7 @@ import type { TimelineItem } from '../session-timeline.types';
 import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { filteredTimelineItemIndexes, timelineItemKey } from '../session-timeline.utils';
 import { backgroundJobTimelineLabelKey } from '../utils/background-job-labels';
+import type { AgentChatChannel } from '@/features/agents/composables/useAgentApi';
 
 const ROW_HEIGHT = 40;
 const VIRTUALIZE_AFTER_ROWS = 100;
@@ -23,7 +24,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
-	channel?: 'project' | 'system';
+	channel?: AgentChatChannel;
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	tools?: AgentJsonConfig['tools'];
 	memory?: AgentThreadMemoryDto;
