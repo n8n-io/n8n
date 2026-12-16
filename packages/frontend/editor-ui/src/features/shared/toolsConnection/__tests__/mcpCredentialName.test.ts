@@ -1,4 +1,4 @@
-import { mcpCredentialName } from '../mcpCredentialName';
+import { mcpCredentialName } from '@/features/shared/toolsConnection/mcpCredentialName';
 
 describe('mcpCredentialName', () => {
 	it.each([
