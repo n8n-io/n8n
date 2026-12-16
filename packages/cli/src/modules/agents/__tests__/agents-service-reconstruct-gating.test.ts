@@ -41,6 +41,7 @@ import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentPlanService } from '../agent-plan.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -1354,6 +1355,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(AgentPlanService, mock<AgentPlanService>());
 		Container.set(AgentBackgroundJobService, mock<AgentBackgroundJobService>());
+		Container.set(AgentWakeupTimerService, mock<AgentWakeupTimerService>());
 		Container.set(SubAgentBackgroundRunner, mock<SubAgentBackgroundRunner>());
 		Container.set(AgentWakeService, wakeService);
 	});
@@ -1499,6 +1501,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		builtAgent.tool.mockClear();
 		Container.set(AgentBackgroundJobService, mock<AgentBackgroundJobService>());
+		Container.set(AgentWakeupTimerService, mock<AgentWakeupTimerService>());
 		Container.set(SubAgentBackgroundRunner, mock<SubAgentBackgroundRunner>());
 	});
 
