@@ -307,7 +307,7 @@ export class McpServersService {
 
 	/**
 	 * The counts need `mcpServer:read`, as on the detail route. A custom role can grant
-	 * `mcpServer:list` without it: such a user gets `null` for both counts. The list sends counts
+	 * `mcpServer:list` without it: such a user gets `null` for every count. The list sends counts
 	 * only. The card loads the items from the detail route when the person opens the pill.
 	 */
 	private async toListItems(
@@ -318,9 +318,10 @@ export class McpServersService {
 		const readableIds = servers
 			.filter((server) => canRead(server.projectId))
 			.map((server) => server.id);
-		const [rows, toolCounts, connectionCounts] = await Promise.all([
+		const [rows, toolCounts, fileCounts, connectionCounts] = await Promise.all([
 			this.servers.withProjects(servers),
 			this.tools.countByServers(readableIds),
+			this.files.countByServers(readableIds),
 			this.connections.countActiveByServers(readableIds),
 		]);
 		return rows.map(({ server, project }) => {
@@ -328,6 +329,7 @@ export class McpServersService {
 			return {
 				...toResponse(server, project),
 				toolCount: readable ? (toolCounts.get(server.id) ?? 0) : null,
+				fileCount: readable ? (fileCounts.get(server.id) ?? 0) : null,
 				connectionCount: readable ? (connectionCounts.get(server.id) ?? 0) : null,
 			};
 		});

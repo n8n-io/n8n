@@ -47,6 +47,7 @@ function setup() {
 	const refreshTokens = mock<RefreshTokenPort>();
 	const txRunner = mock<TransactionRunner>();
 	const files = mock<McpServerFilePort>();
+	files.countByServers.mockResolvedValue(new Map());
 
 	txRunner.run.mockImplementation(
 		async <T>(ctx: OperationContext, fn: (ctx: OperationContext) => Promise<T>) => await fn(ctx),

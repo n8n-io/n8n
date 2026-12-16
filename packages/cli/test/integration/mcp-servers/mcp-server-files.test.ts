@@ -229,6 +229,24 @@ describe('Uploading files to a server', () => {
 		});
 	});
 
+	it('counts the files of each server in the server list', async () => {
+		await uploadFile('a.md', 'a');
+		await uploadFile('b.md', 'b');
+
+		const response = await testServer
+			.authAgentFor(viewer)
+			.get(`/projects/${project.id}/mcp-servers`)
+			.expect(200);
+
+		const counts = new Map(
+			(response.body.data as Array<{ id: string; fileCount: number; toolCount: number }>).map(
+				(row) => [row.id, { fileCount: row.fileCount, toolCount: row.toolCount }],
+			),
+		);
+		expect(counts.get(serverId)).toEqual({ fileCount: 2, toolCount: 0 });
+		expect(counts.get(otherServerId)).toEqual({ fileCount: 0, toolCount: 0 });
+	});
+
 	it('refuses a viewer, a type that is not allowed, and a name that the server has', async () => {
 		expect((await upload('a.md', 'x', serverId, viewer)).status).toBe(403);
 		expect((await upload('a.exe', 'x')).status).toBe(400);

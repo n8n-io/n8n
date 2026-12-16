@@ -70,6 +70,20 @@ export class KnowledgeMcpServerFileRepository {
 		await this.table.managerFor(ctx).delete(KnowledgeMcpServerFile, { mcpServerId: serverId });
 	}
 
+	/** The number of files of each server. A server without files is not in the map. */
+	async countByServerIds(serverIds: string[], ctx: OperationContext): Promise<Map<string, number>> {
+		if (serverIds.length === 0) return new Map();
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeMcpServerFile, 'file')
+			.select('file.mcpServerId', 'serverId')
+			.addSelect('COUNT(*)', 'count')
+			.where('file.mcpServerId IN (:...serverIds)', { serverIds })
+			.groupBy('file.mcpServerId')
+			.getRawMany<{ serverId: string; count: string | number }>();
+		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
+	}
+
 	/** Where the content of each file of the servers of the project is stored. */
 	async findStorageReferencesByProjectId(
 		projectId: string,

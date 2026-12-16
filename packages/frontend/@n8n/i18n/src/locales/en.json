@@ -2695,6 +2695,7 @@
 	"mcpServers.builtInBanner.action": "Open MCP settings",
 	"mcpServers.card.noDescription": "No description",
 	"mcpServers.card.empty": "Nothing added yet",
+	"mcpServers.card.files": "{count} file | {count} files",
 	"mcpServers.card.notShared": "Not shared",
 	"mcpServers.card.connected": "{count} connected",
 	"mcpServers.card.items.tooltip": "Click to view items in this server",

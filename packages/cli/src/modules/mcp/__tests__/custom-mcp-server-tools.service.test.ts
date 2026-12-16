@@ -51,6 +51,7 @@ const serverResponse: McpServerResponse = {
 const listItem: McpServerListItem = {
 	...serverResponse,
 	toolCount: 2,
+	fileCount: 0,
 	connectionCount: 1,
 };
 

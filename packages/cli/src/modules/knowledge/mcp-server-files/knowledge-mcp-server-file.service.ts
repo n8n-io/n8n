@@ -68,6 +68,11 @@ export class KnowledgeMcpServerFileService {
 		return files.map(toMcpServerFileDto);
 	}
 
+	/** The number of files of each server, for the server list. A server without files is not in the map. */
+	async countFiles(serverIds: string[]): Promise<Map<string, number>> {
+		return await this.fileRepository.countByServerIds(serverIds, {});
+	}
+
 	/** Returns null when the server has no file with this id. */
 	async readFile({
 		serverId,

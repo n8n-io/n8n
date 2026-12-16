@@ -35,6 +35,9 @@ export abstract class McpServerFilePort {
 		req: Request,
 	): Promise<McpServerFileDto[]>;
 
+	/** The number of files of each server. A server without files is not in the map. */
+	abstract countByServers(serverIds: string[]): Promise<Map<string, number>>;
+
 	/** The files of the server, in upload order. */
 	abstract list(ref: McpServerFileRef): Promise<McpServerFileDto[]>;
 

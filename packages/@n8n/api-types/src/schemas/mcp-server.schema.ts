@@ -324,12 +324,13 @@ export const mcpServerSchema = z.object({
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
 
 /**
- * One server in the list, with the number of its items and the number of people with an active
- * connection. Both are `null` when the user can list the servers of the project but cannot read
- * them. The items come from the detail route.
+ * One server in the list, with the number of its items, of its files, and of the people with an
+ * active connection. All three are `null` when the user can list the servers of the project but
+ * cannot read them. The items come from the detail route.
  */
 export const mcpServerListItemSchema = mcpServerSchema.extend({
 	toolCount: z.number().int().nonnegative().nullable(),
+	fileCount: z.number().int().nonnegative().nullable(),
 	connectionCount: z.number().int().nonnegative().nullable(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;

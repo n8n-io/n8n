@@ -88,6 +88,11 @@ export class FileAdapter extends McpServerFilePort {
 		}
 	}
 
+	async countByServers(serverIds: string[]): Promise<Map<string, number>> {
+		if (!this.isAvailable() || serverIds.length === 0) return new Map();
+		return await (await this.service()).countFiles(serverIds);
+	}
+
 	async list(ref: McpServerFileRef): Promise<McpServerFileDto[]> {
 		if (!this.isAvailable()) return [];
 		return await (await this.service()).listFiles(ref);
