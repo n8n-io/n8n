@@ -100,6 +100,18 @@ describe('N8nChatInput with tokens', () => {
 		wrapper.unmount();
 	});
 
+	it('exposes the image-only editor as a named multiline textbox', async () => {
+		const wrapper = await mountTokenInput('Draft', false, {
+			placeholder: 'Message Orders',
+			tokens: { imagesOnly: true },
+		});
+		const editor = wrapper.vm.getEditorElement()!;
+		expect(editor).toHaveAttribute('role', 'textbox');
+		expect(editor).toHaveAttribute('aria-multiline', 'true');
+		expect(editor).toHaveAccessibleName('Message Orders');
+		wrapper.unmount();
+	});
+
 	it('keeps resource links editable in an image-only chat, including after paste', async () => {
 		const wrapper = await mountTokenInput(`${WORKFLOW} [Image 1] `, false, {
 			tokens: { imagesOnly: true, images: () => [{ label: 'Image 1', thumbnail: 'blob:first' }] },

@@ -147,10 +147,12 @@ const editor = useEditor({
 			]
 				.filter(Boolean)
 				.join(' '),
-			// No `role`: an open picker makes the editor its combobox, and the editor
-			// would set its own role back on the next update.
+			// Let the mention picker manage the combobox role when the chat supports mentions.
+			...(props.imagesOnly ? { role: 'textbox' } : {}),
 			'aria-multiline': 'true',
-			...(props.placeholder ? { 'aria-placeholder': props.placeholder } : {}),
+			...(props.placeholder
+				? { [props.imagesOnly ? 'aria-label' : 'aria-placeholder']: props.placeholder }
+				: {}),
 			...(props.inputTestId ? { 'data-test-id': props.inputTestId } : {}),
 		}),
 		// Pasted content is plain text. Tokens in it come back as tokens. Files are
