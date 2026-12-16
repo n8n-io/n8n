@@ -621,24 +621,29 @@ describe('AssistantAtMentionPicker', () => {
 			expect(queryByText('Read web page')).toBeNull();
 		});
 
-		it('counts only the mention rows in the result position', async () => {
+		it('highlights a matching workflow before a Gateway action after search loads', async () => {
+			const input = document.createElement('textarea');
+			document.body.append(input);
+			const response = deferred<IWorkflowDb[]>();
 			setActivePinia(createTestingPinia({ stubActions: true }));
 			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
-			vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([
-				{ id: 'w1', name: 'Orders' },
-			] as never);
+			vi.mocked(useWorkflowsListStore().searchWorkflows).mockReturnValue(response.promise);
 			const { findByText, emitted } = renderComponent({
 				props: {
 					modelValue: true,
 					query: 'ord',
 					projectId: 'project-1',
+					inputElement: input,
 					gatewayActions: [{ ...readWebPage, tags: ['orders'] }],
 				},
 			});
-
+			await waitFor(() => expect(document.querySelector('.n8n-spinner')).toBeVisible());
+			response.resolve([{ id: 'w1', name: 'Orders' } as IWorkflowDb]);
 			await findByText(/Read web page/);
+			const row = (await findByText('Orders')).closest('[role="menuitem"]');
+			await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(row?.id));
 			await userEvent.click(await findByText('Orders'));
-
+			input.remove();
 			const selection = (emitted().select as unknown[][] | undefined)?.[0]?.[0];
 			expect(selection).toMatchObject({ telemetry: { resultPosition: 1 } });
 		});

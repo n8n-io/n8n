@@ -259,11 +259,22 @@ function matchesGatewayActionQuery(action: GatewayActionChip, query: string): bo
 		.some((text) => text.includes(needle));
 }
 
+/** The other rows are still loading and none has arrived yet. */
+const isSourcesLoading = computed(
+	() =>
+		(props.query.trim()
+			? sources.searchResults.value.length === 0
+			: !sources.browseSections.value.some((section) => section.items.length > 0)) &&
+		(searchPending.value || sources.isBrowsing.value || sources.isSearching.value),
+);
+
 /** Browse: one section row with the actions as its sub-menu. Search: the matching actions. */
 const gatewayMenuItems = computed<MentionMenuItem[]>(() => {
 	if (props.gatewayActions.length === 0) return [];
 	const query = props.query.trim();
 	if (query) {
+		// Keep the spinner until mentions can take the initial keyboard highlight.
+		if (isSourcesLoading.value) return [];
 		return props.gatewayActions
 			.filter((action) => matchesGatewayActionQuery(action, query))
 			.map((action) => toGatewayActionMenuItem(action, true));
@@ -318,15 +329,6 @@ const sourcesErrorMenuItems = computed<MentionMenuItem[]>(() => {
 	return sourceErrorItems(props.query.trim() ? 'state:search-error' : 'state:sources-error', true);
 });
 
-/** The other rows are still loading and none has arrived yet. */
-const isSourcesLoading = computed(
-	() =>
-		(props.query.trim()
-			? sources.searchResults.value.length === 0
-			: !sources.browseSections.value.some((section) => section.items.length > 0)) &&
-		(searchPending.value || sources.isBrowsing.value || sources.isSearching.value),
-);
-
 /**
  * The menu shows its loading and empty states only while it is empty, and the
  * Gateway credits section keeps it from being empty, so these states need rows.
@@ -346,13 +348,12 @@ const sourcesStateMenuItems = computed<MentionMenuItem[]>(() => {
 	return [{ id: 'state:sources-empty', label: emptyText.value, disabled: true }];
 });
 
-// Gateway credits come first, so the section sits at the top.
-const menuItems = computed<MentionMenuItem[]>(() => [
-	...gatewayMenuItems.value,
-	...mentionMenuItems.value,
-	...sourcesErrorMenuItems.value,
-	...sourcesStateMenuItems.value,
-]);
+const menuItems = computed<MentionMenuItem[]>(() => {
+	const mentions = mentionMenuItems.value;
+	const gateway = gatewayMenuItems.value;
+	const rows = props.query.trim() ? [...mentions, ...gateway] : [...gateway, ...mentions];
+	return [...rows, ...sourcesErrorMenuItems.value, ...sourcesStateMenuItems.value];
+});
 
 const isLoading = computed(() => gatewayMenuItems.value.length === 0 && isSourcesLoading.value);
 
