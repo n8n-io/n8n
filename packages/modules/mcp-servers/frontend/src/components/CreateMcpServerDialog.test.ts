@@ -34,6 +34,7 @@ const server: McpServerResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Sales tools',
 	slug: 'sales-tools',
+	publishedSlug: null,
 	description: 'Pipeline numbers',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	publishState: {

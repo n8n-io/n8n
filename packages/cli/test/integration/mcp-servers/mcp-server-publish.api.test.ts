@@ -40,6 +40,8 @@ const resourceMetadataPath = (slug: string) =>
 
 type ServerBody = {
 	id: string;
+	slug: string;
+	publishedSlug: string | null;
 	draftVersionId: string;
 	publishState: {
 		status: 'unpublished' | 'published';
@@ -127,6 +129,7 @@ describe('Draft of a custom MCP server', () => {
 			publishedVersionNumber: null,
 			draftVersionId: created.draftVersionId,
 		});
+		expect(created.publishedSlug).toBeNull();
 		await testServer.restlessAgent.get(resourceMetadataPath('sales-tools')).expect(404);
 	});
 
@@ -148,6 +151,7 @@ describe('Draft of a custom MCP server', () => {
 			hasPendingChanges: true,
 			publishedVersionNumber: 1,
 		});
+		expect(server).toMatchObject({ slug: 'revenue-tools', publishedSlug: 'sales-tools' });
 		// A new URL waits for the publish.
 		await testServer.restlessAgent.get(resourceMetadataPath('sales-tools')).expect(200);
 		await testServer.restlessAgent.get(resourceMetadataPath('revenue-tools')).expect(404);

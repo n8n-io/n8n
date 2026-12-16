@@ -80,6 +80,7 @@ const published: McpServerResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Marketing tools',
 	slug: 'marketing-tools',
+	publishedSlug: 'marketing-tools',
 	description: '',
 	draftVersionId: DRAFT_VERSION_ID,
 	publishState: {

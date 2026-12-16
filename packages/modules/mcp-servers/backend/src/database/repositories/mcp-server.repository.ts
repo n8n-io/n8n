@@ -44,6 +44,8 @@ export type McpServerRecord = {
 	versionNumber: number | null;
 	/** The number of the published version. `null` when the server is not published. */
 	publishedVersionNumber: number | null;
+	/** The slug of the published version, which the server URL serves. `null` when not published. */
+	publishedSlug: string | null;
 	name: string;
 	slug: string;
 	description: string;
@@ -79,7 +81,7 @@ export type McpServerSlugStatus = 'free' | 'taken' | 'reserved';
 function toRecord(
 	server: McpServer,
 	version: McpServerVersion,
-	publishedVersionNumber: number | null,
+	published: McpServerVersion | undefined,
 ): McpServerRecord {
 	if (server.draftVersionId === null) {
 		// The insert sets the draft in the same transaction, so a committed row always has one.
@@ -99,7 +101,8 @@ function toRecord(
 		previewAccess: server.previewAccess,
 		versionId: version.id,
 		versionNumber: version.number,
-		publishedVersionNumber,
+		publishedVersionNumber: published?.number ?? null,
+		publishedSlug: published?.slug ?? null,
 		name: version.name,
 		slug: version.slug,
 		description: version.description,
@@ -442,7 +445,7 @@ export class McpServerRepository {
 		return servers.flatMap((server) => {
 			const version = byId.get(pointerOf(server, pointer) ?? '');
 			const published = server.publishedVersionId ? byId.get(server.publishedVersionId) : undefined;
-			return version ? [toRecord(server, version, published?.number ?? null)] : [];
+			return version ? [toRecord(server, version, published)] : [];
 		});
 	}
 

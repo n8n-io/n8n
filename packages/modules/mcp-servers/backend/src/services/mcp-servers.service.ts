@@ -38,6 +38,7 @@ function toResponse(server: McpServerRecord, project: McpServerProject): McpServ
 		project,
 		name: server.name,
 		slug: server.slug,
+		publishedSlug: server.publishedSlug,
 		description: server.description,
 		draftVersionId: server.draftVersionId,
 		publishState: {

@@ -20,6 +20,7 @@ const server: McpServerListItem = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Sales tools',
 	slug: 'sales-tools',
+	publishedSlug: 'sales-tools',
 	description: 'Pipeline numbers for the sales team',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	publishState: {

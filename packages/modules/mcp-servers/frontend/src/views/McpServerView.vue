@@ -34,7 +34,7 @@ import McpServerPublishButton from '../components/McpServerPublishButton.vue';
 import McpServerPublishDialog from '../components/McpServerPublishDialog.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
-import { useMcpServerUrl } from '../composables/useMcpServerUrl';
+import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
 import {
 	checkMcpServerSlug,
 	deleteMcpServer,
@@ -494,7 +494,7 @@ defineExpose({ refresh });
 										:class="$style.urlText"
 										data-test-id="mcp-server-url"
 									>
-										{{ serverUrl(server.slug) }}
+										{{ serverUrl(liveSlug(server)) }}
 									</N8nText>
 									<N8nTooltip :content="i18n.baseText('mcpServers.copyUrl.tooltip')">
 										<N8nButton
@@ -640,7 +640,7 @@ defineExpose({ refresh });
 					:title="i18n.baseText('mcpServers.delete.title', { interpolate: { name: server.name } })"
 					:description="
 						i18n.baseText('mcpServers.delete.description', {
-							interpolate: { url: serverUrl(server.slug) },
+							interpolate: { url: serverUrl(liveSlug(server)) },
 						})
 					"
 					:action-label="i18n.baseText('mcpServers.delete.confirm')"

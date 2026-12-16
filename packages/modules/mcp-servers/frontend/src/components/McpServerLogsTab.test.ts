@@ -32,6 +32,7 @@ const server: McpServerResponse = {
 	project: { name: 'Support', type: 'team' },
 	name: 'Support desk',
 	slug: 'support-desk',
+	publishedSlug: null,
 	description: '',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	publishState: {

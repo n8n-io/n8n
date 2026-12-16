@@ -317,7 +317,10 @@ export const mcpServerSchema = z.object({
 	/** The owner project. The UI names it where it says who can connect. */
 	project: z.object({ name: z.string(), type: projectTypeSchema }),
 	name: mcpServerNameSchema,
+	/** The slug of the draft. The server URL uses it only after the next publish. */
 	slug: mcpServerSlugSchema,
+	/** The slug of the published version, which the server URL serves now. `null` when not published. */
+	publishedSlug: mcpServerSlugSchema.nullable(),
 	description: z.string(),
 	/** The version that the editor shows. Each save moves it. */
 	draftVersionId: mcpServerDraftVersionIdSchema,

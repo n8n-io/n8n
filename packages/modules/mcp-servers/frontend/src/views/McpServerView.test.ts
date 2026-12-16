@@ -58,6 +58,7 @@ const server: McpServerDetailResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Sales tools',
 	slug: 'sales-tools',
+	publishedSlug: 'sales-tools',
 	description: 'Pipeline numbers',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	publishState: {
@@ -687,7 +688,7 @@ describe('McpServerView', () => {
 			expect(await screen.findByTestId('rename-mcp-server-dialog')).toBeInTheDocument();
 		});
 
-		it('changes the URL from the rename dialog, updates the page URL, and reloads connections', async () => {
+		it('changes the URL from the rename dialog, keeps the published URL on the page, and reloads connections', async () => {
 			await renderPage();
 
 			await openMenuItem('Rename');
@@ -721,16 +722,21 @@ describe('McpServerView', () => {
 				slug: 'revenue-tools',
 				expectedSlug: 'sales-tools',
 			});
-			await waitFor(() =>
-				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
-					'/mcp-servers/revenue-tools',
-				),
-			);
+			// The new URL waits for the publish, so the page still shows the URL that works.
+			await waitFor(() => expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3));
+			expect(screen.getByTestId('mcp-server-url')).toHaveTextContent('/mcp-servers/sales-tools');
 			// Mount load + dialog open refresh + post-change reload.
 			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3);
 		});
 
 		it('does not let an earlier slow refresh overwrite a newly saved URL', async () => {
+			// A server that was never published shows the URL of its draft.
+			const draftOnly = { ...server, publishedSlug: null };
+			api.getMcpServer.mockResolvedValue(draftOnly);
+			api.updateMcpServer.mockImplementation(async (_ctx, _projectId, _serverId, body) => ({
+				...draftOnly,
+				...body,
+			}));
 			provideAssistant();
 			capabilityRegistry.provide(capabilities.projectPermissions, {
 				scopesFor: () => BUILDER,
@@ -778,7 +784,7 @@ describe('McpServerView', () => {
 			);
 
 			// The GET started before the save resolves later with the old slug.
-			resolveSlowLoad({ ...server, slug: 'sales-tools' });
+			resolveSlowLoad({ ...draftOnly, slug: 'sales-tools' });
 			// Wait for refresh() to finish its post-load connections call and flush Vue updates.
 			await waitFor(() => expect(api.listMcpServerConnections).toHaveBeenCalledTimes(4));
 			await new Promise((resolve) => setTimeout(resolve, 0));
@@ -787,6 +793,9 @@ describe('McpServerView', () => {
 		});
 
 		it('keeps the dialog-open slug as a consistent baseline if the page reloads while open', async () => {
+			// A server that was never published shows the URL of its draft.
+			const draftOnly = { ...server, publishedSlug: null };
+			api.getMcpServer.mockResolvedValue(draftOnly);
 			provideAssistant();
 			capabilityRegistry.provide(capabilities.projectPermissions, {
 				scopesFor: () => BUILDER,
@@ -815,7 +824,7 @@ describe('McpServerView', () => {
 			const nameInput = screen.getByTestId('rename-mcp-server-name');
 
 			// The page reloads in the background with a newer slug while the dialog is open.
-			api.getMcpServer.mockResolvedValueOnce({ ...server, slug: 'marketing-tools' });
+			api.getMcpServer.mockResolvedValueOnce({ ...draftOnly, slug: 'marketing-tools' });
 			await fireEvent.click(screen.getByTestId('trigger-refresh'));
 			await waitFor(() =>
 				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
