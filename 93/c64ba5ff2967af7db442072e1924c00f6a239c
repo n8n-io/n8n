@@ -1,0 +1,30 @@
+packages/cli/eslint.config.mjs
+  h_23d60aac2fe72e 385
+packages/cli/oxlint.config.mts
+  h_23d60aac2fe72e 379
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_23d60aac2fe72e 303,310-311,1534-1535,1538
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 246-261,265
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  h_23d60aac2fe72e 190,205-207,217-219,235,251,263
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer-task-handler.test.ts
+  h_23d60aac2fe72e 1-68
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 1-628
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-task-handler.ts
+  h_23d60aac2fe72e 1-56
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 1-861
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "93c64ba5ff2967af7db442072e1924c00f6a239c",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
