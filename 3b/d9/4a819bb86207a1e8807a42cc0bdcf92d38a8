@@ -1,10 +1,10 @@
-packages/cli/test/integration/workflows/workflow-transfer-republish.test.ts
-  s_2859fd5028b702::t_28ea9c3cdf2c44 28,44,329,712,866,891
+packages/cli/src/workflows/publication/__tests__/workflow-publication-reconciler.service.test.ts
+  s_2859fd5028b702::t_d3cb4d73bdf000 332
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.5",
-  "base_commit_sha": "0034b71977f52a1b916e77d63c5a4bf963c0889c",
+  "base_commit_sha": "3bd94a819bb86207a1e8807a42cc0bdcf92d38a8",
   "prompts": {},
   "sessions": {
     "s_2859fd5028b702": {

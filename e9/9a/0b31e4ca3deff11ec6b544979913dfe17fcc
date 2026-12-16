@@ -1,0 +1,24 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 64-65,71-74
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 1-10,16-17,36-45
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 87-94
+packages/quality/testing/engine-parity/src/runners/code-runner.test.ts
+  h_8fb27e0cdf6d1e 1-48
+packages/quality/testing/engine-parity/src/runners/code-runner.ts
+  h_8fb27e0cdf6d1e 73-79
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e99a0b31e4ca3deff11ec6b544979913dfe17fcc",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

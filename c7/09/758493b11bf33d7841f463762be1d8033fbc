@@ -1,0 +1,21 @@
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_093380a30ac132::t_d133100bdd7ee1 1382-1386
+packages/cli/test/integration/workflows/workflow-transfer-republish.test.ts
+  s_093380a30ac132::t_2f2f02fab6def7 1034-1054
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c709758493b11bf33d7841f463762be1d8033fbc",
+  "prompts": {},
+  "sessions": {
+    "s_093380a30ac132": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a7e4b5a-51b8-4ee4-92f0-f133531550dc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

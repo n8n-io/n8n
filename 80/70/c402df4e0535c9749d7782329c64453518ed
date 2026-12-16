@@ -1,0 +1,30 @@
+packages/cli/src/services/locales/node-translations.ts
+  s_7e9d002e1bb303::t_51a7ff0287cbb2 46-49,208-209,212,214,219-238
+  s_7e9d002e1bb303::t_0912ebe1d2d837 239
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_7e9d002e1bb303::t_51a7ff0287cbb2 93-97
+packages/cli/src/services/locales/__tests__/node-translations.test.ts
+  s_7e9d002e1bb303::t_51a7ff0287cbb2 95,124-173
+  s_7e9d002e1bb303::t_92a5dfa012cc77 174-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8070c402df4e0535c9749d7782329c64453518ed",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_7e9d002e1bb303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e008c38a-e1d9-47d3-a1ab-b14beb1d4475",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionFilesDropdown.vue
+  h_f8b427917eda26 16-23,71
+packages/frontend/editor-ui/src/features/agents/components/AgentTestHeader.vue
+  h_f8b427917eda26 100
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_f8b427917eda26 175-177,1008-1020,3692-3701,3920
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d8110dad5c82d4bbb8a67990587f64410e57697",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
