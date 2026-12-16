@@ -1500,6 +1500,26 @@ describe('project member reviewers', () => {
 		).toMatchObject({ enabled: true, enabledById: member.id });
 	});
 
+	it('keeps the configuration enabled when a stale claim rechecks a removed workflow', async () => {
+		const { user, project, workflow, input } = await teamFixture();
+		const removed = await createWorkflow({}, project);
+		const { id } = await configurations.save(user, project.id, {
+			...input,
+			enabled: true,
+			workflowIds: [workflow.id, removed.id],
+		});
+		await configurations.save(user, project.id, { ...input, enabled: true }, id);
+		await linkUserToProject(user, project, 'project:viewer');
+		await shareWithPersonalProject(workflow, user);
+
+		await configurations.recheckAccess(id, project.id, removed.id);
+
+		expect(await configurations.get(project.id, id)).toMatchObject({
+			enabled: true,
+			workflowIds: [workflow.id],
+		});
+	});
+
 	it('keeps the project group when a member edits a covered workflow through a share', async () => {
 		await disableInstanceAdmins();
 		const { user, project, workflow, input } = await teamFixture();

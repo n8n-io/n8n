@@ -71,6 +71,11 @@ The producer asks `SelfHealingRunner` to start the run with its stored thread an
 The runner uses the Assistant lifecycle to start and cancel runs and detect interruptions.
 The investigation service owns the claim and saves the result before the workspace closes.
 
+`SelfHealingAgentProvider` is not registered yet. It prepares a single Agents turn from an
+investigation ID, not a chat prompt. It checks the thread owner, project, current configuration,
+failed execution, and published version again. The Agents runtime supplies memory and checkpoints.
+The provider settles the report before it releases the sandbox. Production still uses the runner above.
+
 The backend binds `verify_candidate({ workflowId, filePath, validationOnly?, triggerNodeName?, inputData? })` to this investigation.
 It checks current access before it reads and compiles the candidate against the captured baseline.
 The workflow ID selects the baseline. The run tries to admit a workflow that is not a target yet.

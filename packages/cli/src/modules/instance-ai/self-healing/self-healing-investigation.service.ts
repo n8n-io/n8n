@@ -29,7 +29,11 @@ import type { SelfHealingResult } from './database/self-healing-result.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
 import { SelfHealingResultRepository } from './database/self-healing-result.repository';
-import type { SelfHealingRunResult } from './self-healing-run';
+import type {
+	SelfHealingRunInput,
+	SelfHealingRunLifecycle,
+	SelfHealingRunResult,
+} from './self-healing-run';
 import { SelfHealingRunner } from './self-healing-runner.service';
 import { SelfHealingConfigurationService } from './self-healing-configuration.service';
 import { SelfHealingExecutionReferenceService } from './self-healing-execution-reference.service';
@@ -338,19 +342,91 @@ export class SelfHealingInvestigationService {
 				},
 			);
 		} catch (error) {
-			if (error instanceof ForbiddenError) {
-				await this.configurationService.recheckAccess(
-					investigation.configurationId,
-					investigation.projectId,
-					investigation.workflowId,
-				);
-			}
+			await this.failRun(investigation, error, completedRun);
+			throw error;
+		}
+	}
 
-			await this.finishWithoutResult(
-				investigation,
-				noResultReason(completedRun, error),
-				completedRun,
+	private async failRun(
+		investigation: SelfHealingInvestigation,
+		error: unknown,
+		completedRun?: SelfHealingRunResult,
+	) {
+		if (error instanceof ForbiddenError) {
+			await this.configurationService.recheckAccess(
+				investigation.configurationId,
+				investigation.projectId,
+				investigation.workflowId,
 			);
+		}
+
+		await this.finishWithoutResult(
+			investigation,
+			noResultReason(completedRun, error),
+			completedRun,
+		);
+	}
+
+	/** Only the investigation ID crosses the queue. Recheck its scope before opening a workspace. */
+	async loadClaim(scope: {
+		investigationId: string;
+		userId: string;
+		projectId: string;
+		threadId: string;
+	}): Promise<{ input: SelfHealingRunInput; lifecycle: SelfHealingRunLifecycle }> {
+		const investigation = await this.investigations.findInvestigation(scope.investigationId);
+		if (
+			!investigation ||
+			investigation.finishedAt ||
+			investigation.threadId !== scope.threadId ||
+			investigation.backgroundUserId !== scope.userId ||
+			investigation.projectId !== scope.projectId
+		) {
+			throw new ForbiddenError('No matching self-healing investigation.');
+		}
+		const { projectId, workflowId, configurationId, executionId, threadId, runId } = investigation;
+		try {
+			const authorized = await runInTransaction(this.txRunner, {}, async (ctx) => {
+				const current = await this.configurations.findForUpdate(configurationId, projectId, ctx);
+				if (!current?.enabled || current.enabledById !== scope.userId) return null;
+				const covering = await this.configurations.findForWorkflow(projectId, workflowId, ctx);
+				if (covering?.id !== configurationId) return null;
+				const user = await this.configurationService.resolveActorOrPause(current, workflowId, ctx);
+				return user ? { user, includeSubWorkflows: current.includeSubWorkflows } : null;
+			});
+			if (!authorized || authorized.user.id !== scope.userId)
+				throw new ForbiddenError('The self-healing configuration or actor changed.');
+			const { user, includeSubWorkflows } = authorized;
+			const baseline = await this.suggestions.captureBaseline(workflowId, user.id);
+			if (
+				baseline.projectId !== projectId ||
+				baseline.expectedBaseline.publishedVersionId !== investigation.publishedVersionId
+			)
+				throw new ConflictError('The published workflow changed.');
+			await this.executions.validateFailure(user, baseline, executionId);
+			return {
+				input: {
+					user,
+					baseline,
+					configurationId,
+					executionId,
+					includeSubWorkflows,
+				},
+				lifecycle: {
+					threadId,
+					runId,
+					onComplete: async (run, signal) => {
+						try {
+							await this.handleRunCompletion(investigation, baseline, run, signal);
+						} catch (error) {
+							await this.failRun(investigation, error, run);
+							throw error;
+						}
+					},
+				},
+			};
+		} catch (error) {
+			await this.failRun(investigation, error);
 			throw error;
 		}
 	}

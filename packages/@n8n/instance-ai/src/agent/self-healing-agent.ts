@@ -1,4 +1,11 @@
-import { Agent, Memory, Tool, type FetchFn } from '@n8n/agents';
+import {
+	Agent,
+	Memory,
+	Tool,
+	type CheckpointStore,
+	type FetchFn,
+	type ObservationLogObserverMemory,
+} from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
 
 import { applyAgentOutputLimit } from './apply-agent-output-limit';
@@ -38,6 +45,10 @@ export interface CreateSelfHealingAgentOptions {
 	submitInvestigation: (
 		output: SelfHealingOutput,
 	) => { accepted: true } | { accepted: false; error: string };
+	persistence?: {
+		memory: ObservationLogObserverMemory;
+		checkpointStore: CheckpointStore;
+	};
 	abortSignal?: AbortSignal;
 	thinkingEnabled?: boolean;
 	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
@@ -146,8 +157,8 @@ export async function createSelfHealingAgent(
 			providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
 		})
 		.tool(toolRegistryValues(tracedTools))
-		.checkpoint('memory')
-		.memory(new Memory().storage('memory'));
+		.checkpoint(options.persistence?.checkpointStore ?? 'memory')
+		.memory(new Memory().storage(options.persistence?.memory ?? 'memory'));
 
 	if (workspace) agent.workspace(workspace);
 	if (options.modelFetch) agent.modelFetch(options.modelFetch);

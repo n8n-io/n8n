@@ -429,9 +429,10 @@ export class SelfHealingConfigurationService {
 	async recheckAccess(id: number, projectId: string, workflowId: string) {
 		await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.configurations.findForUpdate(id, projectId, ctx);
-			if (configuration) {
-				await this.resolveActorOrPause(configuration, workflowId, ctx);
-			}
+			if (!configuration?.enabled) return;
+			const covering = await this.configurations.findForWorkflow(projectId, workflowId, ctx);
+			if (covering?.id !== id) return;
+			await this.resolveActorOrPause(configuration, workflowId, ctx);
 		});
 	}
 

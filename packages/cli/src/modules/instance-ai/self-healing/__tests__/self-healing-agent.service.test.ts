@@ -1,4 +1,9 @@
-import type { ExecutionOptions, Workspace } from '@n8n/agents';
+import type {
+	ExecutionOptions,
+	Workspace,
+	ObservationLogObserverMemory,
+	CheckpointStore,
+} from '@n8n/agents';
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
 import { DEFAULT_INSTANCE_AI_PERMISSIONS, type WorkflowSuggestionBaseline } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -340,6 +345,116 @@ describe('SelfHealingAgentService', () => {
 		const result = await service.execute(input, options);
 
 		expect(result.usage).toMatchObject({ credits: null });
+	});
+
+	it('retains cumulative usage and counts the interrupted step when the stream fails', async () => {
+		const persistence = {
+			memory: mock<ObservationLogObserverMemory>(),
+			checkpointStore: mock<CheckpointStore>(),
+		};
+		const handle = await service.prepareHostedTurn(
+			input,
+			{
+				threadId: options.threadId,
+				runId: options.runId,
+				signal: controller.signal,
+				assertCreditsAvailable: options.assertCreditsAvailable,
+				createProxyRunConfig: options.createProxyRunConfig,
+				getAbortReason: options.getAbortReason,
+				onComplete: options.onComplete,
+				getWorkspace: async () => workspace,
+			},
+			persistence,
+		);
+		handle.onChunk?.({ type: 'start-step' });
+		handle.onChunk?.({ type: 'finish-step' });
+		for (const completionTokens of [2, 5]) {
+			handle.onChunk?.({
+				type: 'usage',
+				model: 'test/model',
+				usage: { promptTokens: 10, completionTokens, totalTokens: 10 + completionTokens },
+			});
+		}
+		handle.onChunk?.({ type: 'start-step' });
+		await handle.onSettled?.({
+			status: 'errored',
+			executionId: 'agents-execution',
+			error: new Error('stream failed'),
+		});
+		expect(credits.claimRunUsage).toHaveBeenCalledWith(
+			user,
+			options.threadId,
+			'agents-execution',
+			[expect.objectContaining({ model: 'test/model', output: 5 })],
+			expect.any(String),
+			'self_healing',
+		);
+		expect(options.onComplete).toHaveBeenCalledWith(
+			expect.objectContaining({ usage: expect.objectContaining({ turns: 2 }) }),
+			controller.signal,
+		);
+	});
+
+	it('settles a hosted report with final usage without creating a legacy thread', async () => {
+		const persistence = {
+			memory: mock<ObservationLogObserverMemory>(),
+			checkpointStore: mock<CheckpointStore>(),
+		};
+		const handle = await service.prepareHostedTurn(
+			input,
+			{
+				threadId: options.threadId,
+				runId: options.runId,
+				signal: controller.signal,
+				assertCreditsAvailable: options.assertCreditsAvailable,
+				createProxyRunConfig: options.createProxyRunConfig,
+				getAbortReason: options.getAbortReason,
+				onComplete: options.onComplete,
+				getWorkspace: async () => workspace,
+			},
+			persistence,
+		);
+		expect(memory.saveThreadWithProject).not.toHaveBeenCalled();
+		expect(events.publish).not.toHaveBeenCalled();
+		expect(handle.input).toContain('Failed execution: 123');
+		expect(await handle.onCompletingBoundary?.()).toMatchObject({
+			content: expect.stringContaining('submit_investigation'),
+		});
+		const agentOptions = vi.mocked(createSelfHealingAgent).mock.calls[0][0];
+		expect(agentOptions.context.threadMemory).toBe(persistence.memory);
+		agentOptions.submitInvestigation(validOutput);
+		expect(await handle.onCompletingBoundary?.()).toBeUndefined();
+		handle.onChunk?.({ type: 'start-step' });
+		handle.onChunk?.({ type: 'finish-step' });
+		handle.onChunk?.({
+			type: 'usage',
+			model: 'test/model',
+			usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+		});
+		handle.onChunk?.({
+			type: 'finish',
+			finishReason: 'stop',
+			model: 'test/model',
+			usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+		});
+		await handle.onSettled?.({ status: 'completed', executionId: 'agents-execution' });
+		expect(options.onComplete).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				output: validOutput,
+				finishReason: 'stop',
+				usage: expect.objectContaining({ credits: 0.25, turns: 1 }),
+			}),
+			controller.signal,
+		);
+		expect(credits.claimRunUsage).toHaveBeenCalledWith(
+			user,
+			options.threadId,
+			'agents-execution',
+			[expect.objectContaining({ model: 'test/model', output: 5 })],
+			'completed',
+			'self_healing',
+		);
+		expect(options.sandbox.destroySandbox).not.toHaveBeenCalled();
 	});
 
 	it('names the triggering workflow and binds verification', async () => {
