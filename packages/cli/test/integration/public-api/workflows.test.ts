@@ -1,15 +1,16 @@
 import { LICENSE_FEATURES, N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
+	createActiveWorkflow,
 	createTeamProject,
 	createWorkflow,
-	createWorkflowWithTriggerAndHistory,
-	testDb,
-	mockInstance,
-	createActiveWorkflow,
 	createWorkflowWithHistory,
+	createWorkflowWithTriggerAndHistory,
+	setPublishedVersionAsOwner,
 	linkUserToProject,
+	mockInstance,
 	shareWorkflowWithUsers,
+	testDb,
 } from '@n8n/backend-test-utils';
 import { EngineConfig, GlobalConfig, NodesConfig } from '@n8n/config';
 import type { Person, Project, TagEntity, User, WorkflowHistory } from '@n8n/db';
@@ -2083,7 +2084,7 @@ describe('DELETE /workflows/:id', () => {
 			active: true,
 			activeVersionId: workflow.versionId,
 		});
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 		try {
 			const response = await authMemberAgent.delete(`/workflows/${workflow.id}`);

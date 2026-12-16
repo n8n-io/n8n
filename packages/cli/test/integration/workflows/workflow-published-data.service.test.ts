@@ -1,5 +1,9 @@
-import { createWorkflowWithHistory, setActiveVersion, testDb } from '@n8n/backend-test-utils';
-import { WorkflowPublishedVersionRepository } from '@n8n/db';
+import {
+	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
+	setActiveVersion,
+	testDb,
+} from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
@@ -9,12 +13,10 @@ import { WorkflowPublishedDataService } from '@n8n/backend-services';
 import { createOwner } from '../shared/db/users';
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 
-let workflowPublishedVersionRepository: WorkflowPublishedVersionRepository;
 let workflowPublishedDataService: WorkflowPublishedDataService;
 
 beforeAll(async () => {
 	await testDb.init();
-	workflowPublishedVersionRepository = Container.get(WorkflowPublishedVersionRepository);
 	workflowPublishedDataService = Container.get(WorkflowPublishedDataService);
 });
 
@@ -38,7 +40,7 @@ describe('WorkflowPublishedDataService', () => {
 		await setActiveVersion(workflow.id, workflow.versionId);
 
 		// Write to published version table
-		await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 		const result = await workflowPublishedDataService.getPublishedWorkflowData(workflow.id);
 
@@ -65,7 +67,7 @@ describe('WorkflowPublishedDataService', () => {
 
 		// Point the published version table to the alternate version
 		// (NOT the activeVersion). This proves we're reading from the table.
-		await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, alternateVersionId);
+		await setPublishedVersionAsOwner(workflow.id, alternateVersionId);
 
 		const result = await workflowPublishedDataService.getPublishedWorkflowData(workflow.id);
 
@@ -94,7 +96,7 @@ describe('WorkflowPublishedDataService', () => {
 			nodeGroups,
 		});
 
-		await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, versionId);
+		await setPublishedVersionAsOwner(workflow.id, versionId);
 
 		const result = await workflowPublishedDataService.getPublishedWorkflowDataForExecution(
 			workflow.id,

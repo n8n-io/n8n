@@ -12,6 +12,10 @@ export class WorkflowPublishedVersion extends WithTimestamps {
 	@Column({ type: 'varchar', length: 36 })
 	publishedVersionId: string;
 
+	/** The project the leader applied the workflow in; it differs from the owner until the leader applies it again. */
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	publishedProjectId: string | null;
+
 	@ManyToOne('WorkflowEntity', {
 		onDelete: 'RESTRICT',
 	})

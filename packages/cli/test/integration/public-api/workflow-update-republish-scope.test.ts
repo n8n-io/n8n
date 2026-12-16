@@ -1,19 +1,14 @@
 import {
 	createActiveWorkflow,
 	createTeamProject,
-	shareWorkflowWithUsers,
 	createWorkflowWithTriggerAndHistory,
 	linkUserToProject,
 	mockInstance,
+	shareWorkflowWithUsers,
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { Person, Project, User } from '@n8n/db';
-import {
-	ProjectRelationRepository,
-	ProjectRepository,
-	WorkflowPublishedVersionRepository,
-	WorkflowRepository,
-} from '@n8n/db';
+import { ProjectRelationRepository, ProjectRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -40,7 +35,6 @@ let restrictedKeyAgent: SuperAgentTest;
 let fullKeyAgent: SuperAgentTest;
 let activateKeyAgent: SuperAgentTest;
 let workflowRepository: WorkflowRepository;
-let publishedVersionRepository: WorkflowPublishedVersionRepository;
 let activeWorkflowManager: ActiveWorkflowManager;
 let projectRepository: ProjectRepository;
 let projectRelationRepository: ProjectRelationRepository;
@@ -57,9 +51,7 @@ const changedNodes = (workflow: { nodes: unknown[] }) =>
 
 /** A published workflow, without going through the (scope-guarded) publish endpoint. */
 const createPublishedWorkflow = async (owner: User | Project) => {
-	const workflow = await createActiveWorkflow({}, owner);
-	await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
-	return workflow;
+	return await createActiveWorkflow({}, owner);
 };
 
 /** A project where the member may edit workflows but not publish them. */
@@ -89,7 +81,6 @@ beforeAll(async () => {
 	await utils.initNodeTypes();
 
 	workflowRepository = Container.get(WorkflowRepository);
-	publishedVersionRepository = Container.get(WorkflowPublishedVersionRepository);
 	projectRepository = Container.get(ProjectRepository);
 	projectRelationRepository = Container.get(ProjectRelationRepository);
 	activeWorkflowManager = Container.get(ActiveWorkflowManager);

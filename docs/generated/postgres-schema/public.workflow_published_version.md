@@ -5,6 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| publishedProjectId | varchar(36) |  | true |  |  | The project in which the leader applied the workflow. It can be behind the owner in shared_workflow: the difference is the signal to apply the workflow again as the owner. No foreign key, so a project delete keeps the value. |
 | publishedVersionId | varchar(36) |  | false |  | [public.workflow_history](public.workflow_history.md) |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | workflowId | varchar(36) |  | false |  | [public.workflow_entity](public.workflow_entity.md) |  |
@@ -37,6 +38,7 @@ erDiagram
 
 "public.workflow_published_version" {
   timestamp_3__with_time_zone createdAt
+  varchar_36_ publishedProjectId
   varchar_36_ publishedVersionId FK
   timestamp_3__with_time_zone updatedAt
   varchar_36_ workflowId FK

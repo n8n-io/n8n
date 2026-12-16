@@ -1,4 +1,5 @@
 import type {
+	SharedWorkflowRepository,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
@@ -57,6 +58,7 @@ describe('WorkflowPublicationApplier', () => {
 	const workflowPublisherService = mock<WorkflowPublisherService>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
 	const lifecycleHooks = mock<PublicationLifecycleHooks>();
+	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -76,6 +78,7 @@ describe('WorkflowPublicationApplier', () => {
 		workflowPublisherService,
 		triggerStatusRepository,
 		lifecycleHooks,
+		sharedWorkflowRepository,
 	);
 
 	function makeRecord(
@@ -130,6 +133,7 @@ describe('WorkflowPublicationApplier', () => {
 		return {
 			workflowId: 'wf-1',
 			publishedVersionId: publishedVersion?.versionId ?? 'v-1',
+			publishedProjectId: 'project-1',
 			publishedVersion,
 		} as unknown as WorkflowPublishedVersionEntity;
 	}
@@ -166,6 +170,7 @@ describe('WorkflowPublicationApplier', () => {
 			(nodes) => new Map(nodes.map((node) => [node.id, 'in-memory'])),
 		);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock({ id: 'project-1' }));
+		sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue(['project-1']);
 		// `clearAllMocks` keeps implementations, so restore the clearing default.
 		policyEnforcementService.hasChecksFor.mockReturnValue(true);
 		policyEnforcementService.enforceWorkflowPublish.mockResolvedValue(mock());
@@ -645,6 +650,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 		// The unchanged-triggers path still advances the version, so the cache is
 		// invalidated and repopulated for the new version to be served on next fire.
@@ -704,6 +710,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -887,6 +894,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -1089,6 +1097,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -1118,6 +1127,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -1149,6 +1159,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 		expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 	});
@@ -1237,6 +1248,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -1272,6 +1284,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -1344,6 +1357,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
+			'project-1',
 		);
 	});
 
@@ -1494,6 +1508,7 @@ describe('WorkflowPublicationApplier', () => {
 			expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 				'v-2',
+				'project-1',
 			);
 		});
 
@@ -1576,6 +1591,7 @@ describe('WorkflowPublicationApplier', () => {
 			expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 				'v-2',
+				'project-1',
 			);
 			expect(workflowTriggerActivator.deregisterUnresolvableNodes).toHaveBeenCalledWith(
 				'wf-1',
@@ -1889,6 +1905,7 @@ describe('WorkflowPublicationApplier', () => {
 			expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 				'v-2',
+				'project-1',
 			);
 		});
 	});

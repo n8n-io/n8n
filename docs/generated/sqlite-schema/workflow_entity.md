@@ -403,6 +403,7 @@ erDiagram
 }
 "workflow_published_version" {
   datetime_3_ createdAt
+  VARCHAR_36_ publishedProjectId
   varchar_36_ publishedVersionId FK
   datetime_3_ updatedAt
   varchar_36_ workflowId PK

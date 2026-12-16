@@ -16,6 +16,7 @@ import {
 	createTeamProject,
 	createWorkflow,
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
 	getWorkflowSharing,
 	setActiveVersion,
 	testDb,
@@ -27,7 +28,6 @@ import {
 	PollerStateRepository,
 	ProjectRepository,
 	WebhookRepository,
-	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 	type IWorkflowDb,
 	type User,
@@ -617,10 +617,7 @@ describe('live webhook', () => {
 			owner,
 		);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
-		);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await Container.get(WebhookRepository).insert({
 			workflowId: workflow.id,
 			webhookPath,
