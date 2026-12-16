@@ -15,6 +15,7 @@ import type { AuthlessRequest } from '@/requests';
 import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
 
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
+import { SamlResponseRejectedError } from '../errors/saml-response-rejected.error';
 import { extractTestIdFromRelayState, isConnectionTestRequest } from '../saml-helpers';
 import { SamlController } from '../saml.controller.ee';
 import type { SamlService } from '../saml.service.ee';
@@ -291,6 +292,7 @@ describe('SAML Login Flow', () => {
 		expect(eventService.emit).toHaveBeenCalledWith('user-logged-in', {
 			user: person,
 			authenticationMethod: 'saml',
+			ssoLoginPath: 'settings',
 		});
 		expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/');
 	});
@@ -339,6 +341,35 @@ describe('SAML Login Flow', () => {
 			reasonCode: 'access_denied',
 		});
 	});
+
+	test.each([
+		['FAILED_TO_VERIFY_SIGNATURE', 'invalid_signature'],
+		['ERR_AUDIENCE_MISMATCH', 'invalid_audience_or_issuer'],
+		['ERR_EXPIRED_SESSION', 'expired'],
+		['ERR_UNDEFINED_SAML_RESPONSE_SHAPE', 'other'],
+	] as const)(
+		'Should name the category of a response that the SAML library refused with %s',
+		async (code, reasonCode) => {
+			const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+			const res = mock<Response>({
+				headersSent: false,
+				status: vi.fn().mockReturnThis(),
+				json: vi.fn().mockReturnThis(),
+			});
+
+			samlService.handleSamlLogin.mockRejectedValueOnce(new SamlResponseRejectedError(code));
+
+			await controller.acsPost(req, res, { RelayState: '/' });
+
+			expect(authService.issueCookie).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'saml',
+				reason: `SAML Authentication failed. Could not parse SAML response. ${code}`,
+				reasonCode,
+			});
+		},
+	);
 
 	test('Should issue cookie with MFA flag set to true when onboarding is required', async () => {
 		const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
@@ -438,6 +469,7 @@ describe('SAML Login Flow', () => {
 				attributes,
 				rawAttributes,
 				onboardingRequired: false,
+				ssoLoginPath: 'trusted-source',
 			});
 
 			await controller.acsPost(req, res, { RelayState: '/' });
@@ -446,6 +478,29 @@ describe('SAML Login Flow', () => {
 			expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, 'test-browser-id');
 			expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/');
 		});
+
+		test.each(['trusted-source', 'settings-fallback'] as const)(
+			'Should report the %s path of the sign-in',
+			async (ssoLoginPath) => {
+				const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+				const res = mock<Response>();
+				samlService.handleSamlLoginThroughTrustedSource.mockResolvedValueOnce({
+					authenticatedUser: person,
+					attributes,
+					rawAttributes,
+					onboardingRequired: false,
+					ssoLoginPath,
+				});
+
+				await controller.acsPost(req, res, { RelayState: '/' });
+
+				expect(eventService.emit).toHaveBeenCalledWith('user-logged-in', {
+					user: person,
+					authenticationMethod: 'saml',
+					ssoLoginPath,
+				});
+			},
+		);
 
 		test('Should refuse the response with 401 when SAML login goes off after the source allowed it', async () => {
 			(isSamlLicensedAndEnabled as Mock).mockReturnValue(false);
@@ -461,6 +516,7 @@ describe('SAML Login Flow', () => {
 				attributes,
 				rawAttributes,
 				onboardingRequired: false,
+				ssoLoginPath: 'trusted-source',
 			});
 
 			await controller.acsPost(req, res, { RelayState: '/' });
@@ -472,7 +528,7 @@ describe('SAML Login Flow', () => {
 				userEmail: 'unknown',
 				authenticationMethod: 'saml',
 				reason: 'SAML login is not enabled',
-				reasonCode: 'other',
+				reasonCode: 'sso_login_disabled',
 			});
 		});
 	});
