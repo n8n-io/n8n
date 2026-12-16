@@ -385,9 +385,10 @@ function getStickyOffset(target: HTMLElement): XYPosition {
 	const [x, y] = measurePrefix(field, prefix);
 	const maxX = rect.width - (preview?.width ?? 0) - PREVIEW_INSET;
 	const maxY = rect.height - (preview?.height ?? 0) - PREVIEW_INSET;
+	// The mirror includes padding, which Chromium also counts in clientLeft for inputs.
 	return [
-		left + Math.max(PREVIEW_INSET, Math.min(x + field.clientLeft - field.scrollLeft, maxX)),
-		top + Math.max(PREVIEW_INSET, Math.min(y + field.clientTop - field.scrollTop, maxY)),
+		left + Math.max(PREVIEW_INSET, Math.min(x - field.scrollLeft, maxX)),
+		top + Math.max(PREVIEW_INSET, Math.min(y - field.scrollTop, maxY)),
 	];
 }
 

@@ -2,7 +2,7 @@
 import type { XYPosition } from '@/Interface';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { v4 as uuid } from 'uuid';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 type Props = {
 	type: string;
@@ -37,20 +37,19 @@ const droppable = computed(
 );
 const activeDrop = computed(() => droppable.value && hovering.value);
 
-watch(
-	activeDrop,
-	(active) => {
-		if (active) {
-			const stickyPosition = getStickyPosition();
-			ndvStore.value.setDraggableTarget({ id: id.value, stickyPosition });
-		} else if (ndvStore.value.draggable.activeTarget?.id === id.value) {
-			// Only clear active target if it is this one
-			ndvStore.value.setDraggableTarget(null);
-		}
-	},
-	// The first mouse move can start the drag and enter the target in the same frame.
-	{ flush: 'post' },
-);
+watch(activeDrop, async (active) => {
+	if (active) {
+		// The first move can also start the drag. Wait for v-show to reveal the preview.
+		await nextTick();
+		if (!activeDrop.value || !targetRef.value) return;
+
+		const stickyPosition = getStickyPosition();
+		ndvStore.value.setDraggableTarget({ id: id.value, stickyPosition });
+	} else if (ndvStore.value.draggable.activeTarget?.id === id.value) {
+		// Only clear active target if it is this one
+		ndvStore.value.setDraggableTarget(null);
+	}
+});
 
 function onMouseEnter() {
 	hovering.value = true;

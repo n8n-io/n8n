@@ -195,7 +195,7 @@ test.describe(
 				const field = n8n.ndv.getParameterInputTextbox('fieldsToInclude');
 				await expect(header).toHaveText('department');
 				await expect(field).toHaveValue(fields);
-				const { expectedX, top, lineHeight } = await field.evaluate(
+				const { expectedX, top, bottom, lineHeight } = await field.evaluate(
 					async (input: HTMLInputElement | HTMLTextAreaElement) => {
 						await document.fonts.ready;
 						const style = getComputedStyle(input);
@@ -209,6 +209,7 @@ test.describe(
 								parseFloat(style.paddingLeft) +
 								context.measureText(`${lastLine}, `).width,
 							top: rect.top,
+							bottom: rect.bottom,
 							lineHeight: parseFloat(style.lineHeight) || 0,
 						};
 					},
@@ -222,9 +223,11 @@ test.describe(
 				await expect
 					.poll(async () => Math.abs((await preview.boundingBox())!.x - expectedX))
 					.toBeLessThan(2);
-				expect((await preview.boundingBox())!.y).toBeGreaterThanOrEqual(
-					top + lineHeight * minRowsAbove,
-				);
+				const { y, height } = (await preview.boundingBox())!;
+				// The last line can be below the visible part of the textarea.
+				const maxY = bottom - height - 3;
+				expect(y).toBeGreaterThanOrEqual(Math.min(top + lineHeight * minRowsAbove, maxY));
+				expect(y).toBeLessThanOrEqual(maxY);
 				await n8n.page.mouse.up();
 				await expect(field).toHaveValue(`${fields}, department`);
 			});
