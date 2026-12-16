@@ -1,7 +1,10 @@
-import { LicenseState, Logger } from '@n8n/backend-common';
+import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { Publisher } from '@n8n/backend-services';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { SettingsRepository, TransactionRunner } from '@n8n/db';
+import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { KnowledgeConfig } from '../knowledge.config';
@@ -25,6 +28,8 @@ export class KnowledgeCollectionsSettingsService {
 		private readonly settingsRepository: SettingsRepository,
 		private readonly collectionRepository: KnowledgeCollectionRepository,
 		private readonly txRunner: TransactionRunner,
+		private readonly moduleRegistry: ModuleRegistry,
+		private readonly publisher: Publisher,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -52,8 +57,25 @@ export class KnowledgeCollectionsSettingsService {
 		}
 	}
 
+	/** Saves the switch and refreshes the editor settings on every main process. */
 	async setEnabled(enabled: boolean): Promise<void> {
+		if (this.isManagedByEnv) {
+			throw new ForbiddenError('Collections are managed by environment variables');
+		}
 		await this.settingsRepository.upsertByKey(COLLECTIONS_ENABLED_KEY, String(enabled), true, {});
+		await this.moduleRegistry.refreshModuleSettings('knowledge');
+		try {
+			await this.publisher.publishCommand({ command: 'reload-knowledge-collections-settings' });
+		} catch (error) {
+			this.logger.warn('Failed to notify other main processes of the collections setting', {
+				error: ensureError(error).message,
+			});
+		}
+	}
+
+	@OnPubSubEvent('reload-knowledge-collections-settings', { instanceType: 'main' })
+	async reloadSettings(): Promise<void> {
+		await this.moduleRegistry.refreshModuleSettings('knowledge');
 	}
 
 	/** An Enterprise instance that already has collections keeps them on, so its agents do not break. */

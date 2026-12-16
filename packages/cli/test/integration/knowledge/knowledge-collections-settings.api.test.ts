@@ -6,7 +6,6 @@ import { Settings, SettingsRepository, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-import { KnowledgeCollectionsSettingsController } from '@/modules/knowledge/collections/knowledge-collections-settings.controller';
 import { KnowledgeCollectionsSettingsService } from '@/modules/knowledge/collections/knowledge-collections-settings.service';
 import { KnowledgeCollection } from '@/modules/knowledge/entities';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
@@ -130,7 +129,7 @@ describe('Collections switch', () => {
 	it('reloads the module settings on a reload command', async () => {
 		await Container.get(SettingsRepository).upsertByKey(SETTINGS_KEY, 'false', true, {});
 
-		await Container.get(KnowledgeCollectionsSettingsController).reloadSettings();
+		await settingsService().reloadSettings();
 
 		expect(moduleSettings()).toMatchObject({ collectionsSwitchEnabled: false });
 	});
