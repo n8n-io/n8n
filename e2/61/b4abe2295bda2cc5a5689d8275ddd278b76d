@@ -1,0 +1,48 @@
+packages/frontend/editor-ui/src/features/workflows/readyToRun/composables/useEmptyStateDetection.test.ts
+  s_a339dba53ed1b3::t_c1fb71b11c93a5 61-62,64,79,116-120
+  s_a339dba53ed1b3::t_86a28f0c58d97f 121-122
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_a339dba53ed1b3::t_64623a4faf8aa9 703-709
+  s_a339dba53ed1b3::t_09d6284bf2a344 725,740,760,881
+  s_2e7d27beca00a5::t_1356d73bbfd3f2 202-205,210,624,702,875,887
+packages/frontend/editor-ui/src/features/core/folders/folders.store.test.ts
+  s_2e7d27beca00a5::t_dfb1d35da14697 7,244,260,262
+  s_2e7d27beca00a5::t_1356d73bbfd3f2 245-259,261,263-271
+  s_2e7d27beca00a5::t_cd2ba7773032ac 272-273
+packages/frontend/editor-ui/src/app/views/WorkflowsView.test.ts
+  s_a339dba53ed1b3::t_c1fb71b11c93a5 274,276-278
+  s_2e7d27beca00a5::t_1356d73bbfd3f2 248,250-252
+  s_2e7d27beca00a5::t_d03d4dbf6288df 249
+  s_2e7d27beca00a5::t_1b0a536710cf76 273,275
+packages/frontend/editor-ui/src/features/core/folders/folders.store.ts
+  s_a339dba53ed1b3::t_afb678eb55e9a1 112-113
+  s_a339dba53ed1b3::t_09d6284bf2a344 103,106
+  s_2e7d27beca00a5::t_1356d73bbfd3f2 107
+packages/frontend/editor-ui/src/features/workflows/readyToRun/composables/useEmptyStateDetection.ts
+  s_a339dba53ed1b3::t_3852c4e1897e7e 59-60
+  s_2e7d27beca00a5::t_1356d73bbfd3f2 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e261b4abe2295bda2cc5a5689d8275ddd278b76d",
+  "prompts": {},
+  "sessions": {
+    "s_2e7d27beca00a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6981808f-8497-472d-87c1-489c34c37ab4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
+    "s_a339dba53ed1b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa2faba0-7f6d-4372-963c-a20fbd5ffa68",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

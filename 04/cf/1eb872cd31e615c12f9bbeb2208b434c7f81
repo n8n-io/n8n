@@ -1,0 +1,14 @@
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "04cf1eb872cd31e615c12f9bbeb2208b434c7f81",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

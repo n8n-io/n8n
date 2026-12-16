@@ -1,0 +1,16 @@
+packages/core/src/execution-engine/__tests__/scheduled-task-manager.test.ts
+  h_23d60aac2fe72e 282-295
+packages/core/src/execution-engine/scheduled-task-manager.ts
+  h_23d60aac2fe72e 150-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "593ed0692bfebc799dc1f6d8bf857e619a37d2fd",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

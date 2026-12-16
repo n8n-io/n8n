@@ -1,0 +1,23 @@
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_9501f685990a17::t_c63ec63988bec2 58
+packages/cli/src/modules/promotions.ee/__tests__/promotion-credential-selection.service.test.ts
+  s_9501f685990a17::t_ba57e34d394a7a 114-116
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  s_9501f685990a17::t_9573df552e6c46 141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f320158f77c48bddf53958addd203a29a328096",
+  "prompts": {},
+  "sessions": {
+    "s_9501f685990a17": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2ef54feb-8ceb-4f79-89e3-f23bc82b6476",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
