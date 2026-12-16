@@ -2072,6 +2072,7 @@ defineExpose({
 	messages: readonly(messages),
 	/** The chips staged with `addComposerAttachment`, until the message that sends them is accepted. */
 	composerAttachments: readonly(composerAttachments),
+	draftImageCount: computed(() => inlineImages().length),
 	isStreaming: computed(() => isStreaming.value),
 	/**
 	 * A live stream delivers the events of the run. `isStreaming` is also true for a run
