@@ -52,6 +52,7 @@ import {
 	ToolConfigCredentialSelectedKey,
 	WorkflowDocumentStoreKey,
 } from '@/app/constants';
+import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import type { ExpressionLocalResolveContext } from '@/app/types/expressions';
 import useEnvironmentsStore from '@/features/settings/environments.ee/environments.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -267,7 +268,13 @@ function makeUniqueName(baseName: string, existingNames: string[]): string {
 }
 
 function handleImportCurlParameters(curlParameters: CurlToJSONResponse) {
-	if (!node.value || props.readOnly) return;
+	if (
+		!node.value ||
+		props.readOnly ||
+		(node.value.type !== HTTP_REQUEST_NODE_TYPE && node.value.type !== HTTP_REQUEST_TOOL_NODE_TYPE)
+	) {
+		return;
+	}
 
 	const nodeType = nodeTypeDescription.value;
 	const mapped = mapCurlParametersForNode(curlParameters, node.value);
