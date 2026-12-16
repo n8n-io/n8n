@@ -862,8 +862,8 @@ export class AgentTurnExecutionService {
 			config.context,
 			turn.options.onThreadTitle,
 		);
-		// The system chat runs the n8n Assistant, the only instance agent. Its calls are recorded
-		// like all other Assistant calls, not as calls of a saved agent.
+		// The system chat runs the system agents of the n8n Assistant, such as the Assistant itself
+		// and self-healing. Their calls are recorded as Assistant calls, not as calls of a saved agent.
 		const caller: Pick<ModelCallContext, 'callerType' | 'agentId' | 'credential'> =
 			config.chatSurface === 'system'
 				? { callerType: 'instance-ai', credential: { managedBy: 'assistant' } }
