@@ -1254,7 +1254,7 @@ describe('LeaseClaimer', () => {
 		it('counts each check skipped behind an abandoned read as a held check timeout', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
-			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
+			leases.fetchHeldIdsAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
 			await beat();
 			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
 
