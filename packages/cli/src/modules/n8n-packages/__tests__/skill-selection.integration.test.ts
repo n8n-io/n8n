@@ -94,6 +94,10 @@ beforeEach(async () => {
 	await deleteAllSkills();
 });
 
+afterEach(() => {
+	delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+});
+
 afterAll(async () => {
 	Container.get(InstanceWriteAccessService).setReadOnly(false);
 	await testDb.terminate();
@@ -205,6 +209,7 @@ it.each(['project', 'instance'] as const)(
 it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 	'round-trips only required versions with %s and retains their transfer identities',
 	async (mode) => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		const source = await createTeamProject('Versioned Skills', owner);
 		const { id } = await createSkill({ projectId: source.id, content });
 		await createSkillVersion(id, { ...content, instructions: 'Version 2.' });
@@ -315,6 +320,33 @@ it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 	},
 );
 
+it('exports a pinned Agent as a follower of the latest version without the preview flag', async () => {
+	const source = await createTeamProject('Pins without the preview flag', owner);
+	const { id, versionId: pinnedVersionId } = await createSkill({ projectId: source.id, content });
+	await createSkillVersion(id, { ...content, instructions: 'Version 2.' });
+	const agent = await createAgent({ projectId: source.id, name: 'Pinned', schema: agentSchema });
+	await Container.get(AgentSkillRefsService).replaceDraftRefs(
+		agent,
+		[{ type: 'skill', id, versionId: pinnedVersionId }],
+		{},
+	);
+
+	const exported = await service.exportPackage({ user: owner, agentIds: [agent.id] });
+
+	const reader = new TarPackageReader(
+		await streamToBuffer(exported.stream),
+		new PackageImportConfig(),
+	);
+	const parser = Container.get(N8nPackageParser);
+	const manifest = await parser.getManifest(reader);
+	expect(manifest.packageFormatVersion).toBe('1');
+	expect(await parser.getSkills(reader, manifest)).toEqual([
+		expect.objectContaining({ id, skill: expect.objectContaining({ instructions: 'Version 2.' }) }),
+	]);
+	const [exportedAgent] = await parser.getAgents(reader);
+	expect(exportedAgent.config?.skills).toEqual([{ type: 'skill', id }]);
+});
+
 it.each([true, false])(
 	'exports Skills from dependency projects with includeAgents=%s',
 	async (includeAgents) => {
@@ -357,6 +389,7 @@ it.each([
 ])(
 	'exports saved source content (active link: $linked, pinned by an Agent: $pinned)',
 	async ({ linked, pinned }) => {
+		if (pinned) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(false);
 		const source = await createTeamProject('Saved source content', owner);
 		const { id, versionId } = await createSkill({

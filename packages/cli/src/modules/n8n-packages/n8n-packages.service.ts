@@ -12,7 +12,10 @@ import { emitPackageImportedEvent, type ImportOutcome } from './engine/import-te
 import { N8nPackageParser } from './engine/n8n-package-parser';
 import { ProjectPackageImporter, type PackageImportPlan } from './engine/project-package-importer';
 import { WorkflowPackageImporter } from './engine/workflow-package-importer';
-import { AgentSelectionExporter } from './entities/agent/agent-selection.exporter';
+import {
+	AgentSelectionExporter,
+	withoutSkillPins,
+} from './entities/agent/agent-selection.exporter';
 import { CredentialExporter } from './entities/credential/credential.exporter';
 import { DataTableExporter } from './entities/data-table/data-table.exporter';
 import {
@@ -592,7 +595,7 @@ export class N8nPackagesService {
 					})
 				: undefined;
 
-		const agentExportResult =
+		const preparedAgents =
 			request.includeAgents === false
 				? undefined
 				: await this.agentSelectionExporter.prepare({
@@ -611,6 +614,11 @@ export class N8nPackagesService {
 							...(folderExportResult?.entries ?? []),
 						],
 					});
+		// Skill pins travel only with the preview flag. Without it, Agents follow the latest version.
+		const agentExportResult =
+			preparedAgents && !isAgentSkillPromotionsEnabled()
+				? withoutSkillPins(preparedAgents)
+				: preparedAgents;
 
 		return { folderExportResult, workflowExportResult, projectExportResult, agentExportResult };
 	}

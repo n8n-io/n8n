@@ -27,18 +27,14 @@ export const EXPORT_DESCRIPTION =
 	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
 	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
 	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
-	'`aiPreference:export`. Without Skill pins, packages with Preferences or a Skill selection ' +
-	'use format 2, also when the selection finds no Skills. They require a destination that ' +
-	'supports this format. Older readers reject them. Other packages without Skill pins keep format 1.\n' +
+	'`aiPreference:export`. Packages with Preferences or a Skill selection use format 2, also ' +
+	'when the selection finds no Skills. They require a destination that supports this format. ' +
+	'Older readers reject them. Other packages keep format 1.\n' +
 	'Use `skillIds` for selected project or instance Skills. Use `includeSkills` with ' +
 	'`projectIds` to include all project Skills. These options require `skill:export`. ' +
-	'Direct Skill selections and Agent followers include the current saved version. ' +
-	'Pinned references and published Agents include their exact saved Skill versions, ' +
-	'with frontmatter and supported reference files. Other history stays out of the package. ' +
+	'Skills always export their latest saved content, frontmatter, and supported reference files. ' +
 	'Synced Skills use saved content without contacting the source. ' +
-	'Source connections, credentials, and pending updates do not travel. ' +
-	'Only packages with Skill pins, from a manual pin or a published Agent, use format 3. ' +
-	'Older destinations reject that format.\n';
+	'Source connections, credentials, and pending updates do not travel.\n';
 
 export const EXPORT_422_DESCRIPTION =
 	'A requested workflow cannot be exported because its stored data is invalid. ' +

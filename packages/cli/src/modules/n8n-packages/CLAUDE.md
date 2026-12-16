@@ -133,15 +133,19 @@ Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing b
 Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
 and the independent-copy policy. Successful Agent results include their committed draft refs.
 Only an exported Agent pin (a manual pin or a published Agent) or `includeSkillAvailability` makes
-an export use Skill snapshots and format 3. With `includeSkillAvailability`, each Skill file also
-carries `availableToAssistant` and `availableToMCP`. Import sets them when it uses the package
-content: a kept destination keeps its switches, and `fail` blocks a switch change. A switch change
-alone is an update without a new version.
-`N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` gates both sides (`agent-skill-promotions-flag.ts`). Without
-it, export rejects `includeSkillAvailability` and import rejects Skill files with the switches.
-Until the flag goes away, the CLI flag stays hidden, and the CLI docs and the export operation text
-leave the option out. Select Agent definitions before collecting Skill versions. Pins include their exact
-saved content; direct selections and followers include current content. Without pins, Skills keep
-the format 1 and 2 shape at their current version, so older destinations can import the package.
-Export identities use `originVersionId ?? id`. Synced Skills use saved content without source access.
-Workflow mentions in Skill snapshots keep their source IDs.
+an export use Skill snapshots and format 3. Select Agent definitions before collecting Skill
+versions. Pins include their exact saved content; direct selections and followers include current
+content. Without pins, Skills keep the format 1 and 2 shape at their current version, so older
+destinations can import the package. Export identities use `originVersionId ?? id`. Synced Skills
+use saved content without source access. Workflow mentions in Skill snapshots keep their source IDs.
+
+With `includeSkillAvailability`, each Skill file also carries `availableToAssistant` and
+`availableToMCP`. Import sets them when it uses the package content: a kept destination keeps its
+switches, and `fail` blocks a switch change. A switch change alone is an update without a new
+version.
+
+`N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`) gates pins and
+`includeSkillAvailability`. Without it, the export drops pins, as before: each Agent follows the
+latest version, and Skills keep the format 1 and 2 shape. The export also rejects
+`includeSkillAvailability`, and the import rejects Skill files with the switches. Until the flag
+goes away, the CLI flag stays hidden, and the public docs describe the export without the flag.

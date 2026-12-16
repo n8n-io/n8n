@@ -195,6 +195,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
 	await rm(directory, { recursive: true, force: true });
 });
 
@@ -343,11 +344,13 @@ it('rejects a stale draft through the definition service', async () => {
 });
 
 it.each([
-	{ versionPolicy: ExportVersionPolicy.Latest, format: '1' },
-	{ versionPolicy: ExportVersionPolicy.PublishedStrict, format: '3' },
+	{ versionPolicy: ExportVersionPolicy.Latest, preview: true, format: '1' },
+	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: true, format: '3' },
+	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: false, format: '1' },
 ])(
-	'writes format $format for Skills of Agents exported with $versionPolicy',
-	async ({ versionPolicy, format }) => {
+	'writes format $format for Skills of Agents exported with $versionPolicy (preview flag: $preview)',
+	async ({ versionPolicy, preview, format }) => {
+		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		const agent = sources[0].agent;
 		const writer = new CapturingWriter();
 		const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
@@ -356,9 +359,19 @@ it.each([
 		);
 
 		// The draft follows its Skill. The published version pins it, so only it needs format 3.
+		// Without the preview flag, the published version follows the latest Skill version.
 		expect(manifest.packageFormatVersion).toBe(format);
 		expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
 		expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
+		const agentFile = writer.files.find(({ path }) => path.endsWith('/agent.json'));
+		const [ref] = (
+			JSON.parse(agentFile!.content) as { config: { skills: Array<Record<string, string>> } }
+		).config.skills;
+		expect(ref).toEqual(
+			format === '3'
+				? { type: 'skill', id: `${agent.id}_skill`, versionId: expect.any(String) }
+				: { type: 'skill', id: `${agent.id}_skill` },
+		);
 	},
 );
 

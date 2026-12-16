@@ -180,6 +180,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
 	vi.restoreAllMocks();
 	await agents.delete({});
 	await Container.get(DataTableService).deleteDataTableAll();
@@ -1094,6 +1095,7 @@ it.each([
 ] as const)(
 	'round trips saved synced Skill pins with %s and sync enabled=%s',
 	async (versionPolicy, syncEnabled) => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(syncEnabled);
 		nock('https://api.github.com').persist().get(/.*/).reply(503);
 		nock('https://raw.githubusercontent.com').persist().get(/.*/).reply(503);
