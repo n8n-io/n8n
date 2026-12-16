@@ -97,7 +97,7 @@ describe('node setting lists of a test chat', () => {
 	});
 
 	/** A test chat on the Gym backend, with the LLM mock ready to answer what the Gym cannot. */
-	async function openChat(gym: AgentSimulationGym) {
+	async function openChat(gym: AgentSimulationGym, providers?: string[]) {
 		const provider = new AgentSimulationGymProvider();
 		provider.bind(gym);
 		const registry = new SimulationBackendRegistry();
@@ -118,6 +118,7 @@ describe('node setting lists of a test chat', () => {
 				testChatId: 'chat-1',
 				agent,
 				firstMessage: '',
+				...(providers ? { providers } : {}),
 			}),
 			capabilities: [],
 		});
@@ -203,8 +204,8 @@ describe('node setting lists of a test chat', () => {
 
 	it('gives an empty list and a hint when the test world does not have the service', async () => {
 		const linear = nock('https://api.linear.app').post(/.*/).reply(200, {});
-		// This Gym has no Linear provider.
-		await openChat(new TsAiGym(logger));
+		// The test world of this chat has only the Slack provider.
+		await openChat(new TsAiGym(logger), ['slack']);
 
 		const { result, hint } = await service.getOptions(owner, linearTeams);
 
