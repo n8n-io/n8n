@@ -121,6 +121,7 @@ export type {
 	ItemProps,
 	ItemSize,
 	ItemSlots,
+	ItemStackBelow,
 } from './N8nItem';
 export { default as N8nLink } from './N8nLink';
 export { N8nListbox, N8nListboxItem } from './N8nListbox';

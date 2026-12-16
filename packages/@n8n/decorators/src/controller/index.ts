@@ -16,6 +16,7 @@ export { Licensed } from './licensed';
 export { RequiresUserQuota } from './requires-user-quota';
 export { RateLimitAccess } from './rate-limit-access';
 export { Deprecated } from './deprecated';
+export { EnabledWhen } from './enabled-when';
 export { GlobalScope, ProjectScope } from './scoped';
 export type {
 	AccessScope,

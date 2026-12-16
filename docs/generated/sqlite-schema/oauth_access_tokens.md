@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clientId" varchar NOT NULL, "userId" varchar NOT NULL, "resource" VARCHAR, "credentialId" VARCHAR CONSTRAINT "FK_oauth_access_tokens_credentialId" REFERENCES "oauth_client_credential" ("id") ON DELETE CASCADE, CONSTRAINT "FK_78b26968132b7e5e45b75876481" FOREIGN KEY ("clientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7234a36d8e49a1fa85095328845" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
+CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clientId" varchar NOT NULL, "userId" varchar NOT NULL, "resource" VARCHAR, "credentialId" VARCHAR CONSTRAINT "FK_oauth_access_tokens_credentialId" REFERENCES "oauth_client_credential" ("id") ON DELETE CASCADE, "expiresAt" BIGINT, CONSTRAINT "FK_78b26968132b7e5e45b75876481" FOREIGN KEY ("clientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7234a36d8e49a1fa85095328845" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -17,6 +17,7 @@ CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clien
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | clientId | varchar |  | false |  | [oauth_clients](oauth_clients.md) |  |
 | credentialId | VARCHAR |  | true |  | [oauth_client_credential](oauth_client_credential.md) |  |
+| expiresAt | BIGINT |  | true |  |  |  |
 | resource | VARCHAR |  | true |  |  |  |
 | token | varchar |  | false |  |  |  |
 | userId | varchar |  | false |  | [user](user.md) |  |
@@ -36,6 +37,7 @@ CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clien
 | Name | Definition |
 | ---- | ---------- |
 | IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON "oauth_access_tokens" ("credentialId") WHERE "credentialId" IS NOT NULL |
+| IDX_oauth_access_tokens_expiresAt | CREATE INDEX "IDX_oauth_access_tokens_expiresAt" ON "oauth_access_tokens" ("expiresAt")  |
 | IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON "oauth_access_tokens" ("resource") WHERE "resource" IS NOT NULL |
 | sqlite_autoindex_oauth_access_tokens_1 | PRIMARY KEY (token) |
 
@@ -51,6 +53,7 @@ erDiagram
 "oauth_access_tokens" {
   varchar clientId FK
   VARCHAR credentialId FK
+  BIGINT expiresAt
   VARCHAR resource
   varchar token PK
   varchar userId FK
