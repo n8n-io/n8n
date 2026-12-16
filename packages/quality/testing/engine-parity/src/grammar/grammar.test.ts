@@ -183,8 +183,19 @@ describe('grammar', () => {
 		expect([...modes].sort()).toEqual([false, true]);
 	});
 
-	it('makes cases that the SDK can print as code', () => {
-		for (const parityCase of sample('code', 3, 20)) {
+	it('keeps upstream reads but excludes batch input methods in each-item Code nodes', () => {
+		const scripts = sample('code')
+			.flatMap(({ ir }) => ir.nodes)
+			.filter(({ catalogId }) => catalogId === 'code.eachItem')
+			.map(({ params }) => params.jsCode)
+			.join('\n');
+
+		expect(scripts).toMatch(/\$\(".+"\)\.(first|last|all)\(/);
+		expect(scripts).not.toMatch(/\$input\.(first|last|all)\(/);
+	});
+
+	it.each(['loops', 'code'])('makes "%s" cases that the SDK can print as code', (name) => {
+		for (const parityCase of sample(name, 3, 20)) {
 			expect(toSdkCode(parityCase.ir)).toContain("workflow('parity'");
 		}
 	});

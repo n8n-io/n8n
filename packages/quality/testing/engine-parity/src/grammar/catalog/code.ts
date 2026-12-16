@@ -20,7 +20,7 @@ function codeEntry(id: string, mode: CodeSpec['mode']): CatalogEntry {
 			fc
 				.record({
 					field: fc.constantFrom('c', 'n', 's'),
-					value: valueExprArb(rules),
+					value: valueExprArb(rules, mode === 'runOnceForAllItems'),
 					spread: fc.boolean(),
 				})
 				.map((spec) => ({
