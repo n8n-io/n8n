@@ -141,8 +141,10 @@ const groupedExecutionErrors = computed(() => {
 	>
 		<N8nTooltip :show-after="500" placement="bottom">
 			<template #content>
-				<div>{{ restrictionTitle }}</div>
-				<div>{{ restrictionNextStep }}</div>
+				<div>
+					<div>{{ restrictionTitle }}</div>
+					<div>{{ restrictionNextStep }}</div>
+				</div>
 			</template>
 			<N8nIcon icon="lock" :size="size" />
 		</N8nTooltip>
