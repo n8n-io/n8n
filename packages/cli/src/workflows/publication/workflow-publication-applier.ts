@@ -31,7 +31,10 @@ import {
 	formatNodeFailures,
 } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
-import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
+import {
+	isUserRequested,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	PublicationResult,
 	TriggerPublicationStatus,
@@ -64,7 +67,7 @@ type PartitionedVersion = { runnable: WorkflowTriggerVersion; unresolvable: Unre
  * e.g. the n8n Trigger's "Instance Started" event fires exactly for the
  * leader's startup pass. Records from before the `reason` column existed
  * default to `publish` at the DB level, i.e. today's `update` behavior.
- * A first publication overrides `publish` or `transfer` → `activate`; see
+ * A first publication overrides `publish` → `activate`; see
  * {@link WorkflowPublicationApplier.resolveActivationMode}.
  */
 const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActivateMode> = {
@@ -74,14 +77,6 @@ const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActiv
 	[WorkflowPublicationReason.Reconcile]: 'update',
 	[WorkflowPublicationReason.Transfer]: 'update',
 };
-
-/** Whether a user asked for the publication; records from before the `reason` column count as `publish`. */
-function isUserIntent(record: WorkflowPublicationOutbox): boolean {
-	const reason = record.reason ?? WorkflowPublicationReason.Publish;
-	return (
-		reason === WorkflowPublicationReason.Publish || reason === WorkflowPublicationReason.Transfer
-	);
-}
 
 /**
  * Reconciles a workflow's triggers to a published version, one outbox record at
@@ -282,7 +277,7 @@ export class WorkflowPublicationApplier {
 				const activationMode = this.resolveActivationMode(record, oldVersion);
 				// A user publication keeps the full attempt budget even when a retry note exists.
 				let retriedNodeIds = new Set<INode['id']>();
-				if (!isUserIntent(record)) {
+				if (!isUserRequested(record)) {
 					retriedNodeIds = await this.triggerStatusRepository.findRetriedTriggerNodeIds(
 						record.workflowId,
 						newVersion.versionId,
@@ -684,7 +679,7 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		oldVersion: WorkflowHistory | null,
 	): WorkflowActivateMode {
-		if (isUserIntent(record) && oldVersion === null) return 'activate';
+		if (isUserRequested(record) && oldVersion === null) return 'activate';
 		return ACTIVATION_MODE_BY_REASON[record.reason ?? WorkflowPublicationReason.Publish];
 	}
 
