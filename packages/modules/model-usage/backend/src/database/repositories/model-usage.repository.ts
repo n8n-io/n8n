@@ -1,4 +1,10 @@
-import { BaseRepository, ExecutionEntity, type OperationContext, TransactionRunner } from '@n8n/db';
+import {
+	BaseRepository,
+	ExecutionEntity,
+	type OperationContext,
+	TransactionRunner,
+	WorkflowPublishHistory,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { type BaseEntity, DataSource, In, QueryFailedError } from '@n8n/typeorm';
 
@@ -15,6 +21,11 @@ export type NewModelUsageRow = Pick<ModelUsageEntity, RequiredColumns> &
 
 /** The workflow version that an execution runs. */
 export type WorkflowVersion = { workflowId: string; versionId: string };
+
+/** A key that identifies a workflow version. */
+export function versionKey({ workflowId, versionId }: WorkflowVersion) {
+	return `${workflowId}:${versionId}`;
+}
 
 /**
  * Whether the database refuses a row for good, such as a value too long for its column. Writing
@@ -92,5 +103,39 @@ export class ModelUsageRepository {
 			if (workflowVersionId) versions.set(id, { workflowId, versionId: workflowVersionId });
 		}
 		return versions;
+	}
+
+	/**
+	 * The user who published each version: the user of the latest activation of that exact
+	 * version. A version without an activation, or whose latest activation has no user, is left out.
+	 */
+	async findPublishers(
+		versions: readonly WorkflowVersion[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		const publishers = new Map<string, string>();
+		if (versions.length === 0) return publishers;
+
+		const wanted = new Set(versions.map(versionKey));
+		const activations = await this.table.managerFor(ctx).find(WorkflowPublishHistory, {
+			select: ['id', 'workflowId', 'versionId', 'userId'],
+			where: {
+				event: 'activated',
+				workflowId: In([...new Set(versions.map(({ workflowId }) => workflowId))]),
+				versionId: In([...new Set(versions.map(({ versionId }) => versionId))]),
+			},
+			order: { id: 'DESC' },
+		});
+
+		const seen = new Set<string>();
+		for (const { workflowId, versionId, userId } of activations) {
+			if (!versionId) continue;
+			const key = versionKey({ workflowId, versionId });
+			// The rows come newest first: only the first row of a version counts.
+			if (!wanted.has(key) || seen.has(key)) continue;
+			seen.add(key);
+			if (userId) publishers.set(key, userId);
+		}
+		return publishers;
 	}
 }
