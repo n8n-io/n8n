@@ -87,10 +87,6 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const sidebarWidth = useLocalStorage(LOCAL_STORAGE_SIDEBAR_WIDTH, 200);
 	/** The width of the expanded navigation sidebar, in px. The user sets it with a drag. */
 	const navigationWidth = useLocalStorage<number>('appNavigation.sidebarWidth', 240);
-	/** The navigation rail shows the name of each item under its icon. A choice for this browser. */
-	const railLabelsShown = useLocalStorage<boolean>('appNavigation.railLabels', false);
-	/** The navigation rail shows its icons at 20px instead of the default size. A choice for this browser. */
-	const railLargeIcons = useLocalStorage<boolean>('appNavigation.railLargeIcons', false);
 	const currentView = ref<string>('');
 	const stateIsDirty = ref<boolean>(false);
 	// This tracks only structural changes without metadata (name or tags)
@@ -542,8 +538,6 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		nodeViewInitialized,
 		addFirstStepOnLoad,
 		sidebarMenuCollapsed,
-		railLabelsShown,
-		railLargeIcons,
 		sidebarWidth,
 		navigationWidth,
 		theme: computed(() => theme.value),

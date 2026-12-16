@@ -616,6 +616,29 @@ describe('ProjectHeader', () => {
 		expect(getByTestId('add-resource-workflow')).toBeEnabled();
 	});
 
+	describe('tabs inside a folder', () => {
+		afterEach(() => {
+			delete route.params.folderId;
+		});
+
+		it('should show the tabs at the top of the list', () => {
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
+
+			renderComponent();
+
+			expect(projectTabsSpy).toHaveBeenCalled();
+		});
+
+		it('should hide the tabs inside a folder', () => {
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
+			route.params.folderId = 'folder-1';
+
+			renderComponent();
+
+			expect(projectTabsSpy).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('customProjectTabs', () => {
 		it('should pass tabs for shared page type when on shared sub page', () => {
 			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);

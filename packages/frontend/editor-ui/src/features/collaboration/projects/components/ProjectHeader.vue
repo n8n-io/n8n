@@ -204,12 +204,17 @@ const navigation = useAppNavigation();
 const currentPage = computed(() => navigation.currentLocation.value?.page);
 
 // The sidebar lists only the projects. The pages of Overview, of a project and of the shared
-// items show as tabs under the title.
+// items show as tabs under the title. Inside a folder the title path leads back, so the tabs go.
+const isInFolder = computed(() => {
+	const folderId = route.params?.folderId;
+	return typeof folderId === 'string' && folderId !== '';
+});
 const showTabs = computed(
 	() =>
-		pageType.value === 'shared' ||
-		pageType.value === 'overview' ||
-		(pageType.value === 'project' && !!projectsStore.currentProject),
+		!isInFolder.value &&
+		(pageType.value === 'shared' ||
+			pageType.value === 'overview' ||
+			(pageType.value === 'project' && !!projectsStore.currentProject)),
 );
 const slots = useSlots();
 // A view can continue the path after the project name, such as a list that shows the open

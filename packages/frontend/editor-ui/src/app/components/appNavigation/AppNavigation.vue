@@ -13,6 +13,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { StorageSerializers, useEventListener, useLocalStorage } from '@vueuse/core';
 import {
 	N8nIcon,
+	N8nLogo,
 	N8nResizeWrapper,
 	N8nTooltip,
 	isBrandIcon,
@@ -53,7 +54,6 @@ import { useInboxStore } from '@n8n/frontend-module-inbox';
 import AppNavigationPanel from './AppNavigationPanel.vue';
 import AppNavigationSidebar from './AppNavigationSidebar.vue';
 import {
-	APP_NAV_LABELED_RAIL_WIDTH,
 	APP_NAV_OVERLAY_CLOSE_DELAY,
 	APP_NAV_PANEL_WIDTH,
 	APP_NAV_RAIL_WIDTH,
@@ -139,8 +139,6 @@ const SETTINGS_PANEL_ID = 'settings';
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 // The collapsed rail shows icons only. Its names show as tooltips.
-const railLabelsShown = computed(() => false);
-const railLargeIcons = computed(() => uiStore.railLargeIcons);
 
 // Pinning a floating panel keeps showing that item until the next navigation. A navigation
 // does not close the floating panel: it stays until the pointer leaves for the page, so a
@@ -199,7 +197,10 @@ let isRailOpenSuppressed = false;
 
 function onRailEnter(event: MouseEvent) {
 	// A drag that crosses the rail, for example on the canvas, opens nothing.
-	if (event.buttons !== 0 || isRailOpenSuppressed) return;
+	if (event.buttons !== 0 || isRailOpenSuppressed || isOverlayOpen.value) return;
+	// The logo turns into the expand toggle on hover, so the sidebar must not cover it there.
+	if (event.target instanceof Element && event.target.closest('[data-test-id="app-nav-expand"]'))
+		return;
 	// The sidebar floats over the page at once: a delay made the rail feel unresponsive.
 	peek.open(SIDEBAR_OVERLAY_ID);
 }
@@ -335,10 +336,8 @@ function onSidebarResize(event: { width: number; x: number }) {
 	uiStore.navigationWidth = event.width;
 }
 
-// Matches `$rail-width` and `$labeled-rail-width` below.
-const railWidth = computed(() =>
-	railLabelsShown.value ? APP_NAV_LABELED_RAIL_WIDTH : APP_NAV_RAIL_WIDTH,
-);
+// Matches `$rail-width` below.
+const railWidth = APP_NAV_RAIL_WIDTH;
 
 // A drag out from the rail expands the sidebar once the pointer passes the point where a drag
 // in collapses it. The sidebar opens at the drag's width, or at its narrowest width.
@@ -582,8 +581,6 @@ onBeforeUnmount(() => {
 			$style.navigation,
 			{
 				[$style.expanded]: isExpanded,
-				[$style.railLabeled]: railLabelsShown,
-				[$style.railLargeIcons]: railLargeIcons,
 			},
 		]"
 		data-test-id="app-navigation"
@@ -604,7 +601,7 @@ onBeforeUnmount(() => {
 			@resizestart="isResizing = true"
 			@resize="onRailResize"
 			@resizeend="isResizing = false"
-			@mouseenter="onRailEnter"
+			@mouseover="onRailEnter"
 			@mouseleave="onRailLeave"
 		>
 			<N8nTooltip
@@ -619,7 +616,11 @@ onBeforeUnmount(() => {
 					data-test-id="app-nav-expand"
 					@click="toggle"
 				>
-					<span :class="$style.railIcon">
+					<!-- The n8n mark. On hover and keyboard focus it turns into the expand icon. -->
+					<span :class="[$style.railIcon, $style.railLogo]">
+						<N8nLogo size="small" :collapsed="true" />
+					</span>
+					<span :class="[$style.railIcon, $style.railToggleIcon]">
 						<N8nIcon icon="panel-left" size="large" />
 					</span>
 				</button>
@@ -665,9 +666,6 @@ onBeforeUnmount(() => {
 								:class="$style.railDot"
 								data-test-id="app-nav-inbox-dot"
 							/>
-						</span>
-						<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
-							{{ item.label }}
 						</span>
 					</component>
 				</N8nTooltip>
@@ -801,7 +799,6 @@ onBeforeUnmount(() => {
 
 // Match the constants in `appNavigation.constants.ts`.
 $rail-width: 48px;
-$labeled-rail-width: 64px;
 $panel-width: 240px;
 
 .navigation {
@@ -833,7 +830,8 @@ $panel-width: 240px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: var(--spacing--4xs);
+	// The same step as the rows of the expanded sidebar, so the icons stay in place when it opens.
+	gap: var(--spacing--5xs);
 
 	// Tooltips wrap each item in a span.
 	> span {
@@ -842,8 +840,31 @@ $panel-width: 240px;
 }
 
 .railToggle {
-	// Some room between the toggle and the places below it.
-	margin-block-end: var(--spacing--2xs);
+	position: relative;
+	// The first place starts at the height of the first row of the expanded sidebar.
+	margin-block-end: var(--spacing--xs);
+
+	.railToggleIcon {
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+	}
+
+	&:hover,
+	&:focus-visible {
+		.railLogo {
+			opacity: 0;
+		}
+
+		.railToggleIcon {
+			opacity: 1;
+		}
+	}
+}
+
+.railLogo {
+	// The mark keeps its brand color and size from the logo, like in the sidebar header.
+	display: flex;
 }
 
 .railItem {
@@ -889,73 +910,6 @@ $panel-width: 240px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-}
-
-.railLabel {
-	display: none;
-}
-
-// The names stack under the icons, so the rail grows wider. The state color moves from the
-// item to the icon box, and the name stays on the rail.
-.railLabeled {
-	--rail-width: #{$labeled-rail-width};
-
-	.railGroup,
-	.account {
-		gap: var(--spacing--3xs);
-	}
-
-	.railItem {
-		flex-direction: column;
-		gap: var(--spacing--5xs);
-		width: calc(var(--rail-width) - var(--spacing--3xs) * 2);
-		height: auto;
-		padding-bottom: var(--spacing--5xs);
-		background-color: transparent;
-	}
-
-	// Carries the Inbox dot, which then marks the icon box and not the whole item.
-	.railIcon {
-		position: relative;
-		width: var(--spacing--xl);
-		height: var(--spacing--xl);
-		flex: none;
-		border-radius: var(--radius);
-		background-color: var(--rail-item--state-color);
-	}
-
-	.railLabel {
-		display: block;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--font-size--3xs);
-		line-height: var(--line-height--md);
-		color: var(--text-color--subtle);
-	}
-
-	.railItemActive .railLabel {
-		color: var(--text-color);
-		font-weight: var(--font-weight--medium);
-	}
-}
-
-// The icons size themselves from the font, so a larger font gives 20px icons. The box that
-// shows the hover and selected state grows with them: the item without names, the icon box
-// with names.
-.railLargeIcons {
-	.railIcon {
-		font-size: var(--font-size--xl);
-		// An emoji project icon sets its own size, so it scales through this variable.
-		--project-icon--emoji--font-size: var(--font-size--md);
-	}
-
-	&:not(.railLabeled) .railItem,
-	&.railLabeled .railIcon {
-		width: var(--height--xl);
-		height: var(--height--xl);
-	}
 }
 
 // Marks the Inbox while it has open items. The ring cuts it out of the icon.

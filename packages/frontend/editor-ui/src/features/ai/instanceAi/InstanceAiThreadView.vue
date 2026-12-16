@@ -26,10 +26,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useSidebarLayout } from '@/app/composables/useSidebarLayout';
-import {
-	APP_NAV_LABELED_RAIL_WIDTH,
-	APP_NAV_RAIL_WIDTH,
-} from '@/app/components/appNavigation/appNavigation.constants';
+import { APP_NAV_RAIL_WIDTH } from '@/app/components/appNavigation/appNavigation.constants';
 import { useUIStore } from '@/app/stores/ui.store';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
@@ -549,9 +546,8 @@ const { width: threadAreaWidth } = useElementSize(threadAreaRef);
 // On the Assistant pages the navigation docks its panel unless the user collapsed it.
 const uiStore = useUIStore();
 const mainSidebarOccupiedWidth = computed(() => {
-	const railWidth = uiStore.railLabelsShown ? APP_NAV_LABELED_RAIL_WIDTH : APP_NAV_RAIL_WIDTH;
 	// Expanded, the single sidebar takes the place of the rail.
-	return isMainSidebarCollapsed.value ? railWidth : uiStore.navigationWidth;
+	return isMainSidebarCollapsed.value ? APP_NAV_RAIL_WIDTH : uiStore.navigationWidth;
 });
 const availableWidthForPinnedArtifactsPanel = computed(
 	() => windowWidth.value - mainSidebarOccupiedWidth.value,
