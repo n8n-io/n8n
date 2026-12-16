@@ -68,7 +68,7 @@ import type { PromotePreviewService } from '../promote-preview.service';
 import type { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
 import { GitCommitPackageReader } from '../git-commit-package-reader';
 import { NO_APPLY_PACKAGE_MESSAGE } from '../constants';
-import type { DerivedPackage, DerivedPackageReader } from '../derived-package';
+import type { DerivedPackage, DerivedPackageReader, SliceOutside } from '../derived-package';
 import { PromotionGitError } from '../promotions-git.error';
 import { PromotionsService } from '../promotions.service';
 import type { PromotionOperationInput, ResolvedPromotionConfig } from '../promotions.types';
@@ -2325,6 +2325,8 @@ describe('PromotionsService', () => {
 				'manifest.json': manifest,
 				[`${project.target}/project.json`]: JSON.stringify(project),
 				[workflowPath]: workflowFile('w1'),
+				// The branch holds a credential in the folder of another project.
+				'projects/beta-p2/credentials/key-c2/credential.json': '{"id":"c2"}',
 			};
 			const stagedWorkflow = workflowFile('w1', 'Renamed');
 			await writeExportTree(packageFolder, branchFiles);
@@ -2343,7 +2345,7 @@ describe('PromotionsService', () => {
 			const [sliceSource, options] = derivedPackageReader.read.mock.calls[0];
 			// The check sees the workflow that the push stages, not the one of the branch.
 			expect((await sliceSource.readFile(workflowPath)).toString()).toBe(stagedWorkflow);
-			expect(options).toEqual({ slice: true });
+			expect(options).toEqual({ outside: { credentialIds: new Set(['c2']) } });
 			expect(gitService.commitAndPush).not.toHaveBeenCalled();
 			// The package on disk is back to the branch.
 			expect(await readExported(workflowPath)).toBe(workflowFile('w1'));
@@ -2888,6 +2890,34 @@ describe('PromotionsService', () => {
 				{ id: 'p1', name: 'Orders', target: 'projects/orders-p1' },
 				{ id: 'p2', name: 'p2', target: 'projects/other-p2' },
 			]);
+		});
+
+		it('reads the slice with the credentials that the branch holds in other projects', async () => {
+			gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
+			gitService.listPathsAtCommit.mockResolvedValue([
+				'n8n/projects/orders-p1/credentials/own-c1/credential.json',
+				'n8n/projects/other-p2/credentials/key-c2/credential.json',
+				'n8n/credentials/shared-c3/credential.json',
+			]);
+			let outside: SliceOutside | undefined;
+			derivedPackageReader.readAtCommit.mockImplementation(
+				async (_commit, _readFiles, readOutside) => {
+					outside = await readOutside?.();
+					return null;
+				},
+			);
+
+			await (await service.readBranchPackage('p1', 'promote')).readPackage();
+
+			expect(derivedPackageReader.readAtCommit).toHaveBeenCalledWith(
+				{ commitSha, projectId: 'p1' },
+				expect.any(Function),
+				expect.any(Function),
+			);
+			expect(gitService.listPathsAtCommit).toHaveBeenCalledWith(
+				expect.objectContaining({ commitSha, directory: 'n8n' }),
+			);
+			expect(outside).toEqual({ credentialIds: new Set(['c2']) });
 		});
 
 		it('lists a branch without commits as empty and reads nothing from it', async () => {

@@ -34,7 +34,7 @@ import {
 	PROMOTION_KEY_COMMENT,
 	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
-import { isInProjectSlice } from './base-branch-files';
+import { isInProjectSlice, repositoryPathsOf } from './base-branch-files';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import {
@@ -772,13 +772,8 @@ export class PromotionsGitService {
 					);
 					const totalBytes = entries.reduce((total, { size }) => total + size, 0);
 					if (entries.length === 0 || totalBytes > limits.maxUncompressedBytes) return new Map();
-					const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
-					const output: Buffer = await simpleGit({
-						...options,
-						input: () => objectNames,
-					}).binaryCatFile(['--batch']);
 					return new Map(
-						[...splitBatchOutput(output, entries)].map(
+						[...(await readBlobBatch(options, entries))].map(
 							([filePath, content]) => [filePath, content.toString('utf8')] as const,
 						),
 					);
@@ -790,6 +785,35 @@ export class PromotionsGitService {
 					),
 				);
 				return new Map(files);
+			});
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
+	/**
+	 * The repository paths of the regular files under `directory` at the commit. It leaves out a
+	 * symlink and reads no content, so a file of another project cannot stop it.
+	 */
+	async listPathsAtCommit({
+		paths,
+		branchName,
+		environmentId,
+		commitSha,
+		directory,
+	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
+		commitSha: string;
+		directory: string;
+	}): Promise<string[]> {
+		if (!COMMIT_SHA.test(commitSha)) {
+			throw new UnexpectedError('The commit SHA is not a Git object name');
+		}
+		try {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
+				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				return repositoryPathsOf(
+					await git.raw(['ls-tree', '-r', '-z', commitSha, '--', `${directory}/`]),
+				);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -1000,13 +1024,7 @@ export class PromotionsGitService {
 				);
 				assertWithinLimits(entries, limits);
 				if (entries.length === 0) return new Map();
-
-				const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
-				const output: Buffer = await simpleGit({
-					...options,
-					input: () => objectNames,
-				}).binaryCatFile(['--batch']);
-				return splitBatchOutput(output, entries);
+				return await readBlobBatch(options, entries);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -1411,6 +1429,19 @@ function parseTreeEntries(
 }
 
 /** `cat-file --batch` prints `<name> <type> <size>\n<content>\n` for each object, in input order. */
+/** Reads the content of the listed blobs in one `cat-file --batch`, keyed by path. */
+async function readBlobBatch(
+	options: Partial<SimpleGitOptions>,
+	entries: TreeEntry[],
+): Promise<Map<string, Buffer>> {
+	const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
+	const output: Buffer = await simpleGit({
+		...options,
+		input: () => objectNames,
+	}).binaryCatFile(['--batch']);
+	return splitBatchOutput(output, entries);
+}
+
 function splitBatchOutput(output: Buffer, entries: TreeEntry[]): Map<string, Buffer> {
 	const files = new Map<string, Buffer>();
 	let offset = 0;

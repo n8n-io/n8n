@@ -62,6 +62,7 @@ import type { PublicApiCaller } from '@/public-api/public-api-client';
 
 import {
 	BASE_BRANCH_DIRECTORIES,
+	credentialIdsOfOtherProjects,
 	parseBaseBranchFiles,
 	repositoryPathsOf,
 } from './base-branch-files';
@@ -97,6 +98,7 @@ import {
 	DerivedPackageReader,
 	type CommitPackageFiles,
 	type DerivedPackage,
+	type SliceOutside,
 } from './derived-package';
 import { commitFileSource } from './git-commit-package-reader';
 import { readProjectSliceFolder } from './project-slice-folder';
@@ -828,16 +830,12 @@ export class PromotionsService {
 			);
 			// The next Promote preview derives this slice with the import limits. Derive it the same
 			// way before the commit, so a Promote never pushes a slice that its preview refuses.
-			await this.derivedPackageReader.read(
-				commitFileSource(
-					await readProjectSliceFolder(
-						packageFolder,
-						selection.projectId,
-						this.packageImportConfig,
-					),
-				),
-				{ slice: true },
+			const { files, outside } = await readProjectSliceFolder(
+				packageFolder,
+				selection.projectId,
+				this.packageImportConfig,
 			);
+			await this.derivedPackageReader.read(commitFileSource(files), { outside });
 
 			// The lease can also expire during the write.
 			throwIfLockLost(signal);
@@ -1804,7 +1802,29 @@ export class PromotionsService {
 		return await this.derivedPackageReader.readAtCommit(
 			{ commitSha, projectId },
 			async () => (await this.readPackageFiles(operation, commitSha, projectId)).files,
+			projectId === undefined
+				? undefined
+				: async () => await this.readSliceOutside(operation, commitSha, projectId),
 		);
+	}
+
+	/** The credentials that the commit holds in the folder of a project other than `projectId`. */
+	private async readSliceOutside(
+		operation: GitOperation,
+		commitSha: string,
+		projectId: string,
+	): Promise<SliceOutside> {
+		const repositoryPaths = await this.gitService.listPathsAtCommit({
+			...operation,
+			commitSha,
+			directory: PACKAGE_SUBFOLDER,
+		});
+		return {
+			credentialIds: credentialIdsOfOtherProjects(repositoryPaths, {
+				exportRoot: PACKAGE_SUBFOLDER,
+				projectId,
+			}),
+		};
 	}
 
 	/** The package files at a commit, with the import limits. With `projectId`, the slice only. */

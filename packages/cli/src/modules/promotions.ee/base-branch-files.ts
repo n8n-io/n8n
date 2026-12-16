@@ -77,6 +77,27 @@ export function isInProjectSlice(packagePath: string, projectId: string): boolea
 	return entityIdOfSegment(second) === projectId;
 }
 
+/**
+ * The ids of the credentials that the repository paths hold in the folder of a project other
+ * than `projectId`. A slice of `projectId` leaves out these files.
+ */
+export function credentialIdsOfOtherProjects(
+	repositoryPaths: Iterable<string>,
+	{ exportRoot, projectId }: { exportRoot: string; projectId: string },
+): Set<string> {
+	const files = parsePackageFiles(
+		[...repositoryPaths].map((path) => ({ path, blobSha: '' })),
+		{ exportRoot },
+	);
+	return new Set(
+		files
+			.filter(
+				(file) => file.type === 'credential' && file.projectId && file.projectId !== projectId,
+			)
+			.map(({ entityId }) => entityId),
+	);
+}
+
 /** Without `projectIds`, it keeps the files of every project. */
 export function parsePackageFiles(
 	packageFiles: Iterable<{ path: string; blobSha: string }>,

@@ -37,7 +37,7 @@ describe('readProjectSliceFolder', () => {
 			'projects/beta-p2/project.json': '{"id":"p2"}',
 		});
 
-		const files = await readProjectSliceFolder(packageFolder, 'p1', limits);
+		const { files } = await readProjectSliceFolder(packageFolder, 'p1', limits);
 
 		expect(
 			new Map([...files].map(([filePath, content]) => [filePath, content.toString()])),
@@ -50,6 +50,20 @@ describe('readProjectSliceFolder', () => {
 		);
 	});
 
+	it('names the credentials that the folder holds for other projects', async () => {
+		await writeFiles({
+			'manifest.json': '{}',
+			'credentials/shared-c3/credential.json': '{"id":"c3"}',
+			'projects/alpha-p1/credentials/own-c1/credential.json': '{"id":"c1"}',
+			'projects/beta-p2/credentials/key-c2/credential.json': '{"id":"c2"}',
+			'projects/beta-p2/workflows/sync-w2/workflow.json': '{"id":"w2"}',
+		});
+
+		const { outside } = await readProjectSliceFolder(packageFolder, 'p1', limits);
+
+		expect(outside.credentialIds).toEqual(new Set(['c2']));
+	});
+
 	it('checks the limits only on the slice', async () => {
 		await writeFiles({
 			'manifest.json': '{}',
@@ -57,7 +71,7 @@ describe('readProjectSliceFolder', () => {
 		});
 
 		await expect(readProjectSliceFolder(packageFolder, 'p1', limits)).resolves.toHaveProperty(
-			'size',
+			'files.size',
 			1,
 		);
 		await expect(readProjectSliceFolder(packageFolder, 'p2', limits)).rejects.toThrow(

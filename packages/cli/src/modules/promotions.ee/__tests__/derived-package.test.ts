@@ -19,7 +19,6 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 
 import {
 	canonicalizeManifest,
-	commitPackageCacheKey,
 	DerivedPackageReader,
 	derivePackage,
 	freezeDerivedPackage,
@@ -541,30 +540,42 @@ describe('DerivedPackageReader', () => {
 		);
 	});
 
-	it('takes the type of a credential outside a slice from its committed row', async () => {
-		// The file of c1 is in another project, so a slice of p1 does not hold it.
-		const files = filesOf({
-			'manifest.json': {
-				packageFormatVersion: '1',
-				requirements: {
-					credentials: [{ id: 'c1', name: 'Key', type: 'httpBasicAuth', usedBy: [] }],
+	describe('the type of a credential outside a slice', () => {
+		// The workflow of p1 uses c1, and the committed row of c1 gives its type.
+		const sliceFiles = () =>
+			filesOf({
+				'manifest.json': {
+					packageFormatVersion: '1',
+					requirements: {
+						credentials: [{ id: 'c1', name: 'Key', type: 'httpBasicAuth', usedBy: [] }],
+					},
 				},
-			},
-			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
-				nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
-			}),
-			'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+				'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+					nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
+				}),
+				'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+			});
+
+		it('comes from its committed row when another project holds its file', async () => {
+			// A whole package holds every credential file, so it does not read the committed type.
+			await expect(reader.read(commitFileSource(sliceFiles()))).rejects.toThrow(
+				'invalid reference to credential "c1"',
+			);
+			const slice = await reader.read(commitFileSource(sliceFiles()), {
+				outside: { credentialIds: new Set(['c1']) },
+			});
+			expect(slice?.manifest.requirements?.credentials).toEqual([
+				expect.objectContaining({ id: 'c1', name: 'Key', type: 'httpBasicAuth' }),
+			]);
 		});
 
-		// A whole package holds every credential file, so it does not read the committed type.
-		await expect(reader.read(commitFileSource(files))).rejects.toThrow(
-			'invalid reference to credential "c1"',
-		);
-		const slice = await reader.read(commitFileSource(files), { slice: true });
-		expect(slice?.manifest.requirements?.credentials).toEqual([
-			expect.objectContaining({ id: 'c1', name: 'Key', type: 'httpBasicAuth' }),
-		]);
+		it('comes from the workflow, as in Apply, when no project of the branch holds its file', async () => {
+			// The committed row of c1 is old: the branch has no file for c1 in any project.
+			await expect(
+				reader.read(commitFileSource(sliceFiles()), { outside: { credentialIds: new Set() } }),
+			).rejects.toThrow('invalid reference to credential "c1"');
+		});
 	});
 
 	it('throws a UserError that names the metadata path when a workflow has no metadata file', async () => {
@@ -780,18 +791,41 @@ describe('DerivedPackageReader', () => {
 			]);
 		});
 
-		it('keeps the slice of a project apart from the whole package of the commit', async () => {
-			const whole = await reader.readCommit({ commitSha: 'sha-5', files: files() });
-			const slice = await reader.readCommit({
-				commitSha: 'sha-5',
-				projectId: 'p1',
-				files: filesOf({ 'manifest.json': { packageFormatVersion: '1' } }),
-			});
+		it('keeps the slice of each project apart from the whole package of the same commit', async () => {
+			const sliceOf = (id: string, name: string) =>
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					[`projects/${name.toLowerCase()}-${id}/project.json`]: { id, name },
+				});
+			const read = async (projectId: string | undefined, source: Map<string, Buffer>) =>
+				await reader.readAtCommit({ commitSha: 'sha-5', projectId }, async () => source);
+			const projectIds = (read: Awaited<ReturnType<typeof reader.readAtCommit>>) =>
+				read?.manifest.projects?.map(({ id }) => id);
 
-			expect(slice.manifest).not.toBe(whole.manifest);
-			expect(slice.manifest.projects).toBeUndefined();
-			expect(commitPackageCacheKey('sha-5')).toBe('sha-5:n8n');
-			expect(commitPackageCacheKey('sha-5', 'p1')).toBe('sha-5:n8n:p1');
+			const whole = await read(
+				undefined,
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/beta-p2/project.json': { id: 'p2', name: 'Beta' },
+				}),
+			);
+			const first = await read('p1', sliceOf('p1', 'Alpha'));
+			const second = await read('p2', sliceOf('p2', 'Beta'));
+
+			expect(projectIds(whole)).toEqual(['p1', 'p2']);
+			expect(projectIds(first)).toEqual(['p1']);
+			expect(projectIds(second)).toEqual(['p2']);
+			// A later read of each scope gets its own package, and reads no file again.
+			const unused = vi.fn(async () => new Map<string, Buffer>());
+			await expect(reader.readAtCommit({ commitSha: 'sha-5' }, unused)).resolves.toBe(whole);
+			await expect(
+				reader.readAtCommit({ commitSha: 'sha-5', projectId: 'p1' }, unused),
+			).resolves.toBe(first);
+			await expect(
+				reader.readAtCommit({ commitSha: 'sha-5', projectId: 'p2' }, unused),
+			).resolves.toBe(second);
+			expect(unused).not.toHaveBeenCalled();
 		});
 
 		it('reads the files of a commit once for concurrent calls', async () => {

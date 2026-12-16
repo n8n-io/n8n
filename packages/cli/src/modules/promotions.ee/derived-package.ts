@@ -65,6 +65,17 @@ const branchManifestVersionSchema = z.object({
 });
 
 /**
+ * What the slice of a project leaves out of the branch. A read of a slice needs it, because a
+ * credential file of another project is not in the slice.
+ */
+export type SliceOutside = Readonly<{
+	/** The ids of the credentials that the branch holds in the folder of another project. */
+	credentialIds: ReadonlySet<string>;
+}>;
+
+const NO_SLICE_OUTSIDE: SliceOutside = { credentialIds: new Set() };
+
+/**
  * The names that the exporting instance wrote into the requirement rows of `manifest.json`.
  * They only label a dependency that the branch holds no file for: a damaged or missing name
  * leaves the id. Only the read of a project slice also reads the credential types.
@@ -75,7 +86,8 @@ export interface CommittedNames {
 	dataTables: ReadonlyMap<string, string>;
 	/**
 	 * A slice leaves out the credential files of other projects. The type of such a credential
-	 * comes from its committed row, as the type in its file would.
+	 * comes from its committed row, as the type in its file would. A credential that no project
+	 * of the branch holds has no row here, so its type is the type in the workflow, as in Apply.
 	 */
 	credentialTypes?: ReadonlyMap<string, string>;
 }
@@ -89,7 +101,7 @@ const NO_COMMITTED_NAMES: CommittedNames = {
 const committedNameRowSchema = z.object({ id: z.string(), name: z.string().min(1) });
 const committedTypeRowSchema = z.object({ id: z.string(), type: z.string().min(1) });
 
-function committedNames(wire: unknown, { slice }: { slice: boolean }): CommittedNames {
+function committedNames(wire: unknown, outside?: SliceOutside): CommittedNames {
 	const requirements = z
 		.object({ requirements: z.record(z.string(), z.unknown()) })
 		.safeParse(wire);
@@ -105,15 +117,17 @@ function committedNames(wire: unknown, { slice }: { slice: boolean }): Committed
 	};
 	const credentialTypes = new Map<string, string>();
 	const credentialRows = requirements.data.requirements.credentials;
-	for (const row of slice && Array.isArray(credentialRows) ? credentialRows : []) {
+	for (const row of outside && Array.isArray(credentialRows) ? credentialRows : []) {
 		const parsed = committedTypeRowSchema.safeParse(row);
-		if (parsed.success) credentialTypes.set(parsed.data.id, parsed.data.type);
+		if (parsed.success && outside?.credentialIds.has(parsed.data.id)) {
+			credentialTypes.set(parsed.data.id, parsed.data.type);
+		}
 	}
 	return {
 		credentials: namesOf('credentials'),
 		workflows: namesOf('workflows'),
 		dataTables: namesOf('dataTables'),
-		...(slice ? { credentialTypes } : {}),
+		...(outside ? { credentialTypes } : {}),
 	};
 }
 
@@ -457,7 +471,7 @@ export function derivePackage(
  * The cache key of the package at a commit. A commit never changes, so the entry never goes
  * stale. The key names the scope, so a project slice never serves a read of the whole package.
  */
-export function commitPackageCacheKey(commitSha: string, projectId?: string): string {
+function commitPackageCacheKey(commitSha: string, projectId?: string): string {
 	const key = `${commitSha}:${PACKAGE_SUBFOLDER}`;
 	return projectId === undefined ? key : `${key}:${projectId}`;
 }
@@ -468,6 +482,8 @@ export type CommitPackageFiles = Readonly<{
 	files: ReadonlyMap<string, Buffer>;
 	/** The project of a slice. Omitted, the files are the whole package. */
 	projectId?: string;
+	/** What the slice leaves out. Omitted for a slice, it leaves out no credential file. */
+	outside?: SliceOutside;
 }>;
 
 /** A derived package that the reader can share between calls. Callers must not change it. */
@@ -568,18 +584,20 @@ export class DerivedPackageReader {
 
 	/**
 	 * Derives the package of any file source, without the cache. `sourceId` is the instance that
-	 * reads the branch, not the one that exported it. Set `slice` when the source holds the slice
+	 * reads the branch, not the one that exported it. Set `outside` when the source holds the slice
 	 * of one project.
 	 */
-	async read(source: PackageFileSource, { slice = false } = {}): Promise<DerivedPackage | null> {
-		return await this.readUncached(source, slice);
+	async read(
+		source: PackageFileSource,
+		{ outside }: { outside?: SliceOutside } = {},
+	): Promise<DerivedPackage | null> {
+		return await this.readUncached(source, outside);
 	}
 
 	/** Serves `cacheKey` from the cache, or from a read in flight, before it calls `loadSource`. */
 	private async readShared(
 		cacheKey: string,
-		loadSource: () => Promise<PackageFileSource>,
-		slice: boolean,
+		loadSource: () => Promise<{ source: PackageFileSource; outside?: SliceOutside }>,
 	): Promise<DerivedPackage | null> {
 		const cached = this.cache.get(cacheKey);
 		if (cached) return cached.value;
@@ -587,7 +605,7 @@ export class DerivedPackageReader {
 		const pending = this.pending.get(cacheKey);
 		if (pending) return await pending;
 
-		const read = this.readAndCache(cacheKey, loadSource, slice).finally(() => {
+		const read = this.readAndCache(cacheKey, loadSource).finally(() => {
 			this.pending.delete(cacheKey);
 		});
 		this.pending.set(cacheKey, read);
@@ -596,11 +614,11 @@ export class DerivedPackageReader {
 
 	private async readAndCache(
 		cacheKey: string,
-		loadSource: () => Promise<PackageFileSource>,
-		slice: boolean,
+		loadSource: () => Promise<{ source: PackageFileSource; outside?: SliceOutside }>,
 	): Promise<DerivedPackage | null> {
-		const counted = countingSource(await loadSource());
-		const value = freezeDerivedPackage(await this.readUncached(counted.source, slice));
+		const { source, outside } = await loadSource();
+		const counted = countingSource(source);
+		const value = freezeDerivedPackage(await this.readUncached(counted.source, outside));
 		// A result above `maxSize` is not stored.
 		this.cache.set(cacheKey, { value, bytes: counted.bytes() });
 		return value;
@@ -609,17 +627,18 @@ export class DerivedPackageReader {
 	/**
 	 * Derives the package at a commit once, and shares the result with later reads of the commit.
 	 * A cache hit, or a read of the commit in flight, does not call `readFiles`, so it skips the
-	 * Git read. `null` when the commit holds no package.
+	 * Git read. `null` when the commit holds no package. A slice also calls `readOutside`, for the
+	 * credentials that the branch holds in other projects.
 	 */
 	async readAtCommit(
-		{ commitSha, projectId }: Omit<CommitPackageFiles, 'files'>,
+		{ commitSha, projectId }: Omit<CommitPackageFiles, 'files' | 'outside'>,
 		readFiles: () => Promise<ReadonlyMap<string, Buffer>>,
+		readOutside?: () => Promise<SliceOutside>,
 	): Promise<DerivedPackage | null> {
-		return await this.readShared(
-			commitPackageCacheKey(commitSha, projectId),
-			async () => commitFileSource(await readFiles()),
-			projectId !== undefined,
-		);
+		return await this.readShared(commitPackageCacheKey(commitSha, projectId), async () => ({
+			source: commitFileSource(await readFiles()),
+			outside: projectId === undefined ? undefined : ((await readOutside?.()) ?? NO_SLICE_OUTSIDE),
+		}));
 	}
 
 	/**
@@ -629,7 +648,11 @@ export class DerivedPackageReader {
 	async readCommit(
 		commit: CommitPackageFiles,
 	): Promise<DerivedPackage & { reader: GitCommitPackageReader }> {
-		const derived = await this.readAtCommit(commit, async () => commit.files);
+		const derived = await this.readAtCommit(
+			commit,
+			async () => commit.files,
+			async () => commit.outside ?? NO_SLICE_OUTSIDE,
+		);
 		// The commit holds no manifest.json and no entity files.
 		if (!derived) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 		return { ...derived, reader: new GitCommitPackageReader(commit.files, derived.manifest) };
@@ -637,7 +660,7 @@ export class DerivedPackageReader {
 
 	private async readUncached(
 		source: PackageFileSource,
-		slice: boolean,
+		outside?: SliceOutside,
 	): Promise<DerivedPackage | null> {
 		const entries = await source.listEntries();
 
@@ -692,7 +715,7 @@ export class DerivedPackageReader {
 					variable: this.variableExtractor,
 					tag: this.tagExtractor,
 				},
-				committedNames(wire, { slice }),
+				committedNames(wire, outside),
 			);
 		} catch (cause) {
 			// The entity schemas are looser than the manifest schema, for example a node

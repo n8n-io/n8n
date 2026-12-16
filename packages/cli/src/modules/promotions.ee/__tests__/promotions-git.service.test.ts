@@ -1259,6 +1259,35 @@ describe('PromotionsGitService (git operations)', () => {
 		});
 	});
 
+	describe('listPathsAtCommit', () => {
+		const commitSha = 'c'.repeat(40);
+
+		it('lists the regular files of a directory and leaves out a symlink', async () => {
+			mockGit.raw.mockResolvedValue(
+				[
+					'100644 blob a1\tn8n/projects/a-p1/project.json',
+					'120000 blob b1\tn8n/projects/b-p2/link.json',
+					'100644 blob c1\tn8n/projects/b-p2/credentials/key-c2/credential.json',
+				].join('\0') + '\0',
+			);
+
+			const listed = await gitService.listPathsAtCommit({
+				paths,
+				branchName: 'main',
+				environmentId,
+				commitSha,
+				directory: 'n8n',
+			});
+
+			expect(mockGit.raw).toHaveBeenCalledWith(['ls-tree', '-r', '-z', commitSha, '--', 'n8n/']);
+			expect(listed).toEqual([
+				'n8n/projects/a-p1/project.json',
+				'n8n/projects/b-p2/credentials/key-c2/credential.json',
+			]);
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('readFilesAtCommit', () => {
 		const commitSha = 'c'.repeat(40);
 		const filePaths = ['n8n/manifest.json', 'n8n/projects/a-p1/workflows/b-w1/workflow.json'];
