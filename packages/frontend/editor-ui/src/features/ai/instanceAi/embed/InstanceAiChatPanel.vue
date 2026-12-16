@@ -61,6 +61,7 @@ import { useAgentMutationRefresh } from '../composables/useAgentMutationRefresh'
 import { useArtifactLinks } from '../artifactLinks';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
 import { useIsAgentWorking } from '../composables/useIsAgentWorking';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import {
 	clearPendingThreadHandoff,
@@ -725,8 +726,14 @@ async function openFullAssistant() {
 }
 
 /** The artifacts panel shows over the chat of an Assistant agent thread, on request. */
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
+/** The embed hides the Artifacts section, so files and tasks are the only panel content. */
 const canShowArtifactsPanel = computed(
-	() => Boolean(activeThreadId.value) && isAgentThread.value && props.subject.type === 'agent',
+	() =>
+		Boolean(activeThreadId.value) &&
+		isAgentThread.value &&
+		props.subject.type === 'agent' &&
+		(sessionFilesEnabled.value || Boolean(agentThreadRef.value?.hasTasks)),
 );
 const isArtifactsPanelOpen = ref(false);
 const artifactsPanelToggleLabel = computed(() =>

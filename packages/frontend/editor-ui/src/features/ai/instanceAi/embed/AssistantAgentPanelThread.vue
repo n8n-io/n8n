@@ -312,7 +312,10 @@ provide(
 	}),
 );
 
+const hasTasks = computed(() => (thread.currentTasks?.tasks.length ?? 0) > 0);
+
 defineExpose({
+	hasTasks,
 	focus: () => panel.value?.focusInput(),
 	isDirty: () => panel.value?.isDirty() ?? false,
 	applyHandoff(context: InstanceAiHandoffContext, initialDraft?: PendingComposerDraft) {
