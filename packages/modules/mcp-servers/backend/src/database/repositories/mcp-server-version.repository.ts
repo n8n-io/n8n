@@ -1,6 +1,6 @@
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, IsNull } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -53,8 +53,9 @@ export class McpServerVersionRepository {
 	}
 
 	/**
-	 * Gives the version the next number of its server. The caller holds the lock on the server
-	 * row, and the unique index on the server and the number refuses a parallel publish.
+	 * Gives the version the next number of its server. A version that has a number keeps it, so a
+	 * second publish of the same version does not renumber it. The caller holds the lock on the
+	 * server row, and the unique index on the server and the number refuses a parallel publish.
 	 */
 	async assignNextNumber(
 		serverId: string,
@@ -62,6 +63,8 @@ export class McpServerVersionRepository {
 		ctx: OperationContext = {},
 	): Promise<number> {
 		const manager = this.table.managerFor(ctx);
+		const version = await manager.findOneByOrFail(McpServerVersion, { id: versionId, serverId });
+		if (version.number !== null) return version.number;
 		const row = await manager
 			.createQueryBuilder(McpServerVersion, 'version')
 			.select('MAX(version.number)', 'max')
@@ -69,7 +72,9 @@ export class McpServerVersionRepository {
 			.getRawOne<{ max: string | number | null }>();
 		const next = Number(row?.max ?? 0) + 1;
 		// eslint-disable-next-line id-denylist -- the version number of the spec
-		await manager.update(McpServerVersion, { id: versionId, serverId }, { number: next });
+		const unnumbered = { id: versionId, serverId, number: IsNull() };
+		// eslint-disable-next-line id-denylist -- the version number of the spec
+		await manager.update(McpServerVersion, unnumbered, { number: next });
 		return next;
 	}
 

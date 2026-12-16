@@ -9,7 +9,7 @@ import {
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, ConflictError, NotFoundError, UnexpectedError } from '@n8n/errors';
+import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
@@ -19,7 +19,9 @@ import {
 	type McpServerProject,
 	type McpServerRecord,
 } from '../database/repositories/mcp-server.repository';
+import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
 import type {
@@ -132,10 +134,12 @@ export class McpServersService {
 
 			const { slug, expectedSlug, draftVersionId, name, description } = dto;
 			const current = await this.find(projectId, serverId);
+			// The save checks both again under the lock. These checks only stop a stale no-op.
 			if (expectedSlug !== undefined && expectedSlug !== current.slug) {
-				throw new ConflictError(
-					'The URL of this MCP server changed at the same time. Reload and try again.',
-				);
+				throw new McpServerUrlChangedError();
+			}
+			if (draftVersionId !== undefined && draftVersionId !== current.draftVersionId) {
+				throw new McpServerDraftChangedError();
 			}
 			// A field with its current value is no change, so a save with only such fields writes nothing.
 			const slugChanged = slug !== undefined && slug !== current.slug;
@@ -154,6 +158,7 @@ export class McpServersService {
 				serverId,
 				{
 					seenDraftVersionId: draftVersionId,
+					expectedSlug,
 					userId: actor.userId,
 					changes: {
 						...(nameChanged && { name }),
@@ -161,7 +166,7 @@ export class McpServersService {
 						...(slugChanged && { slug }),
 					},
 				},
-				async ({ ctx }) => {
+				async ({ previous, ctx }) => {
 					if (!endsConnections) return 0;
 					// A blocked person has no access, so only the connections of the other people end.
 					const [connections, blocks] = await Promise.all([
@@ -173,9 +178,11 @@ export class McpServersService {
 					await this.connections.deleteForServer(serverId, ctx);
 					// Revoke refresh and access tokens for the old and new URLs inside the transaction so a
 					// failure rolls back the URL change and taking back an old URL never revives old tokens.
-					await this.refreshTokens.deleteForResource(this.resources.serverUrl(current), ctx);
+					// `previous` comes from the locked read, so a parallel URL change cannot slip past.
+					const previousUrl = this.resources.publishedUrl(previous);
+					if (previousUrl !== null) await this.refreshTokens.deleteForResource(previousUrl, ctx);
 					await this.refreshTokens.deleteForResource(
-						this.resources.serverUrl({ slug: slug ?? current.slug }),
+						this.resources.serverUrl({ slug: slug ?? previous.slug }),
 						ctx,
 					);
 					return activeCount;
@@ -210,7 +217,8 @@ export class McpServersService {
 			// Count before the delete, so a failed count does not report a deleted server as failed.
 			const toolCounts = await this.tools.countByVersions([server.versionId]);
 			// The tokens go first. If their delete fails, the server stays and a retry works.
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			const publishedUrl = this.resources.publishedUrl(server);
+			if (publishedUrl !== null) await this.refreshTokens.deleteForResource(publishedUrl);
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();
 			}

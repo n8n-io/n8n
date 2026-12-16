@@ -39,8 +39,9 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_6f64b29cefbc1d0aa5ae1ecc78 | CREATE INDEX "IDX_6f64b29cefbc1d0aa5ae1ecc78" ON public.mcp_server USING btree ("createdById") |
-| IDX_c70bcc8686212f76f1d03a9bba | CREATE UNIQUE INDEX "IDX_c70bcc8686212f76f1d03a9bba" ON public.mcp_server USING btree (slug) |
 | IDX_dd85c7c51f3c8137aecb1cafd3 | CREATE INDEX "IDX_dd85c7c51f3c8137aecb1cafd3" ON public.mcp_server USING btree ("projectId") |
+| IDX_mcp_server_draftVersionId | CREATE INDEX "IDX_mcp_server_draftVersionId" ON public.mcp_server USING btree ("draftVersionId") |
+| IDX_mcp_server_publishedVersionId | CREATE INDEX "IDX_mcp_server_publishedVersionId" ON public.mcp_server USING btree ("publishedVersionId") |
 | PK_940f98ed91dd060f63e6fc5634e | CREATE UNIQUE INDEX "PK_940f98ed91dd060f63e6fc5634e" ON public.mcp_server USING btree (id) |
 
 ## Relations

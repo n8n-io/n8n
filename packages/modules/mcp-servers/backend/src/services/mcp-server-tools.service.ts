@@ -249,9 +249,14 @@ export class McpServerToolsService {
 		return await this.textDrafts.isAvailable(user);
 	}
 
-	/** The tools of a server, in their order. Each tool says if it is broken, and why. */
+	/** The tools of the draft of a server, in their order. Each tool says if it is broken, and why. */
 	async listTools(projectId: string, serverId: string): Promise<McpServerToolResponse[]> {
-		const server = await this.findServer(projectId, serverId);
+		return await this.listToolsOf(await this.findServer(projectId, serverId));
+	}
+
+	/** The tools of the version that the record holds, for example the published version. */
+	async listToolsOf(server: McpServerRecord): Promise<McpServerToolResponse[]> {
+		const { projectId } = server;
 		const tools = await this.tools.listByVersion(server.versionId);
 		const skillChecks = await this.checkSkills(projectId, tools);
 		// Each check loads a published workflow version, so a large server checks a few at a time.

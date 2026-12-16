@@ -18,13 +18,14 @@ class McpServerConnectionTable extends BaseRepository<McpServerConnection> {
 	}
 }
 
-/** One AI client of one person on one server. */
+/** One AI client of one person on one URL of a server. */
 export type McpServerConnectionKey = Pick<
 	McpServerConnection,
-	'serverId' | 'userId' | 'oauthClientId'
+	'serverId' | 'userId' | 'oauthClientId' | 'target'
 >;
 
-export type McpServerConnectionFixtureRow = McpServerConnectionKey &
+export type McpServerConnectionFixtureRow = Omit<McpServerConnectionKey, 'target'> &
+	Partial<Pick<McpServerConnection, 'target'>> &
 	Pick<McpServerConnection, 'clientName'> &
 	Partial<Pick<McpServerConnection, 'firstUsedAt' | 'lastUsedAt'>>;
 
@@ -75,7 +76,6 @@ export class McpServerConnectionRepository {
 
 				await manager.insert(McpServerConnection, {
 					...key,
-					target: 'published',
 					clientName,
 					firstUsedAt: usedAt,
 					lastUsedAt: usedAt,
@@ -189,6 +189,7 @@ export class McpServerConnectionRepository {
 			serverId: row.serverId,
 			userId: row.userId,
 			oauthClientId: row.oauthClientId,
+			target: row.target ?? 'published',
 		});
 	}
 

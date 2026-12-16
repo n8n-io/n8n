@@ -27,7 +27,7 @@ class McpServerTable extends BaseRepository<McpServer> {
 
 /**
  * A server with the fields of one of its versions: the draft for the builder, the published
- * version for the server URL. `versionId` names that version.
+ * version for the server URL. `pointer` says which one, and `versionId` names that version.
  */
 export type McpServerRecord = {
 	id: string;
@@ -39,11 +39,14 @@ export type McpServerRecord = {
 	draftVersionId: string;
 	publishedVersionId: string | null;
 	previewAccess: McpServerPreviewAccess;
+	pointer: McpServerPointer;
 	versionId: string;
 	versionNumber: number | null;
 	name: string;
 	slug: string;
 	description: string;
+	/** The slug of the published version, which the server URL uses. `null` when not published. */
+	publishedSlug: string | null;
 };
 
 /** Which version a record shows. */
@@ -73,7 +76,12 @@ export type McpServerWithProject = { server: McpServerRecord; project: McpServer
  */
 export type McpServerSlugStatus = 'free' | 'taken' | 'reserved';
 
-function toRecord(server: McpServer, version: McpServerVersion): McpServerRecord {
+function toRecord(
+	server: McpServer,
+	pointer: McpServerPointer,
+	version: McpServerVersion,
+	published: McpServerVersion | undefined,
+): McpServerRecord {
 	if (server.draftVersionId === null) {
 		// The insert sets the draft in the same transaction, so a committed row always has one.
 		throw new UnexpectedError('MCP server has no draft version', {
@@ -90,11 +98,13 @@ function toRecord(server: McpServer, version: McpServerVersion): McpServerRecord
 		draftVersionId: server.draftVersionId,
 		publishedVersionId: server.publishedVersionId,
 		previewAccess: server.previewAccess,
+		pointer,
 		versionId: version.id,
 		versionNumber: version.number,
 		name: version.name,
 		slug: version.slug,
 		description: version.description,
+		publishedSlug: published?.slug ?? null,
 	};
 }
 
@@ -115,14 +125,12 @@ export class McpServerRepository {
 	}
 
 	/**
-	 * Inserts the server row without a draft. The caller writes the first version and sets the
-	 * draft in the same transaction. `name`, `slug`, and `description` fill the deprecated copy.
+	 * Inserts the server row without a draft. The caller reserves the slug, writes the first
+	 * version, and sets the draft in the same transaction. `name`, `slug`, and `description` fill
+	 * the deprecated copy.
 	 */
 	async insert(row: NewMcpServer, ctx: OperationContext = {}): Promise<McpServer> {
 		const manager = this.table.managerFor(ctx);
-		// The deprecated slug copy is unique, so check the slug first to tell `taken` from `reserved`.
-		const status = await this.slugStatusIn(manager, row.slug, undefined);
-		if (status !== 'free') throw this.slugError(status);
 		const server = manager.create(McpServer, {
 			...row,
 			id: uuidv7(),
@@ -130,13 +138,7 @@ export class McpServerRepository {
 			draftVersionId: null,
 			publishedVersionId: null,
 		});
-		try {
-			await manager.insert(McpServer, server);
-		} catch (error) {
-			// The copy of an old slug of another server. `reserveSlug` normally refuses it first.
-			if (isUniqueConstraintError(error)) throw new McpServerUrlReservedError();
-			throw error;
-		}
+		await manager.insert(McpServer, server);
 		return await manager.findOneByOrFail(McpServer, { id: server.id });
 	}
 
@@ -152,10 +154,10 @@ export class McpServerRepository {
 			try {
 				await manager.insert(McpServerReservedSlug, { slug, serverId });
 			} catch (error) {
-				// A parallel request reserved the slug for another server first.
-				if (!isUniqueConstraintError(error)) throw error;
-				const raced = await this.slugStatusIn(manager, slug, serverId);
-				throw this.slugError(raced === 'free' ? 'taken' : raced);
+				// A parallel create or save reserved the slug for another server first. On Postgres the
+				// failed insert ends the transaction, so no query can tell `taken` from `reserved` here.
+				if (isUniqueConstraintError(error)) throw new McpServerUrlTakenError();
+				throw error;
 			}
 		});
 	}
@@ -284,23 +286,17 @@ export class McpServerRepository {
 		version: Pick<McpServerVersion, 'id' | 'name' | 'slug' | 'description'>,
 		ctx: OperationContext = {},
 	): Promise<void> {
-		try {
-			await this.table.managerFor(ctx).update(
-				McpServer,
-				{ id: serverId },
-				{
-					publishedVersionId: version.id,
-					name: version.name,
-					slug: version.slug,
-					description: version.description,
-					updatedAt: new Date(),
-				},
-			);
-		} catch (error) {
-			// The copy of an old slug of another server. `reserveSlug` normally refuses it first.
-			if (isUniqueConstraintError(error)) throw new McpServerUrlReservedError();
-			throw error;
-		}
+		await this.table.managerFor(ctx).update(
+			McpServer,
+			{ id: serverId },
+			{
+				publishedVersionId: version.id,
+				name: version.name,
+				slug: version.slug,
+				description: version.description,
+				updatedAt: new Date(),
+			},
+		);
 	}
 
 	/** Sets the delete date. The row stays, so that its slugs stay reserved. */
@@ -385,9 +381,9 @@ export class McpServerRepository {
 		return reservation?.serverId ?? null;
 	}
 
-	/** Marks a server as deleted by ID. For test fixtures. */
-	async markDeleted(serverId: string): Promise<void> {
-		await this.table.manager.update(McpServer, { id: serverId }, { deletedAt: new Date() });
+	/** Marks a server as deleted by ID, now or at `deletedAt`. For test fixtures. */
+	async markDeleted(serverId: string, deletedAt = new Date()): Promise<void> {
+		await this.table.manager.update(McpServer, { id: serverId }, { deletedAt });
 	}
 
 	/** Deletes every server, version, publish event, and reserved slug row. For test fixtures. */
@@ -405,13 +401,16 @@ export class McpServerRepository {
 	): Promise<McpServerRecord[]> {
 		const versionIds = servers.flatMap((server) => pointerOf(server, pointer) ?? []);
 		if (versionIds.length === 0) return [];
+		// The published version also gives the slug of the server URL.
+		const publishedIds = servers.flatMap((server) => server.publishedVersionId ?? []);
 		const versions = await this.table
 			.managerFor(ctx)
-			.findBy(McpServerVersion, { id: In(versionIds) });
+			.findBy(McpServerVersion, { id: In([...new Set([...versionIds, ...publishedIds])]) });
 		const byId = new Map(versions.map((version) => [version.id, version]));
 		return servers.flatMap((server) => {
 			const version = byId.get(pointerOf(server, pointer) ?? '');
-			return version ? [toRecord(server, version)] : [];
+			const published = byId.get(server.publishedVersionId ?? '');
+			return version ? [toRecord(server, pointer, version, published)] : [];
 		});
 	}
 

@@ -244,6 +244,43 @@ describe('AddMcpServerVersions migration', () => {
 		}
 	});
 
+	it('serves the same tools at the published URL, through the lookup of the runtime', async () => {
+		await seedPreviousRelease();
+
+		await runSingleMigration(migrationName);
+
+		// The runtime finds the server by the slug of its published version, then lists the tools
+		// of that version in their order. The same two queries, in SQL.
+		const listed = await withContext(async ({ escape, runQuery }) => {
+			const col = escape.columnName;
+			return await runQuery<Array<{ toolName: string; key: string }>>(
+				`SELECT t.${col('toolName')}, t.${col('key')}
+				 FROM ${escape.tableName('mcp_server')} s
+				 JOIN ${escape.tableName('mcp_server_version')} v ON v.id = s.${col('publishedVersionId')}
+				 JOIN ${escape.tableName('mcp_server_tool')} t ON t.${col('versionId')} = v.id
+				 WHERE v.slug = :slug AND s.${col('deletedAt')} IS NULL
+				 ORDER BY t.${col('position')}`,
+				{ slug: 'sales-tools' },
+			);
+		});
+		expect(listed.map((t) => t.toolName)).toEqual(['tool_0', 'tool_1']);
+	});
+
+	it('drops the unique index of the slug copy and indexes both pointers', async () => {
+		await runSingleMigration(migrationName);
+
+		const indices = await withContext(async ({ queryRunner, tablePrefix }) => {
+			const table = await queryRunner.getTable(`${tablePrefix}mcp_server`);
+			return (table?.indices ?? []).map((index) => ({
+				columns: index.columnNames,
+				unique: index.isUnique,
+			}));
+		});
+		expect(indices.filter((index) => index.columns.includes('slug'))).toEqual([]);
+		expect(indices).toContainEqual({ columns: ['publishedVersionId'], unique: false });
+		expect(indices).toContainEqual({ columns: ['draftVersionId'], unique: false });
+	});
+
 	it('reserves the slug of each server and keeps the old reservations', async () => {
 		const seed = await seedPreviousRelease();
 

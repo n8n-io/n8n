@@ -508,6 +508,26 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await client.close();
 	});
 
+	it('lists each tool once, with the new text, after a builder edits a tool', async () => {
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+		await client.listTools();
+		const [tool] = await findMcpServerTools(serverId);
+
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}/tools/${tool.key}`)
+			.send({ description: 'Pipeline totals by stage.' })
+			.expect(200);
+
+		// The edit copies every tool row into a new version. The client sees only that version.
+		const { tools } = await client.listTools();
+		expect(tools.map(({ name, description }) => ({ name, description }))).toEqual([
+			{ name: 'get_pipeline_summary', description: 'Pipeline totals by stage.' },
+			{ name: 'deleted_tool', description: 'Description of deleted_tool' },
+		]);
+		await client.close();
+	});
+
 	it('logs the call on the tool row of the version that ran when the tool is removed mid-run', async () => {
 		const [tool] = await findMcpServerTools(serverId);
 		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {

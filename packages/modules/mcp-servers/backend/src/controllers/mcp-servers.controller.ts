@@ -16,9 +16,12 @@ import {
 	RestController,
 } from '@n8n/decorators';
 
+import type { Response } from 'express';
+
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServersService } from '../services/mcp-servers.service';
+import { setDraftVersionHeader } from './draft-version-header';
 
 type ServerRequest = AuthenticatedRequest<{ projectId: string; serverId: string }>;
 
@@ -88,12 +91,15 @@ export class McpServersController {
 
 	@Patch('/:serverId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
-	async update(req: ServerRequest, _res: unknown, @Body dto: UpdateMcpServerDto) {
+	async update(req: ServerRequest, res: Response, @Body dto: UpdateMcpServerDto) {
 		await this.gate.assertEnabled();
-		return await this.service.update(req.params.projectId, req.params.serverId, dto, {
+		const server = await this.service.update(req.params.projectId, req.params.serverId, dto, {
 			userId: req.user.id,
 			source: 'ui',
 		});
+		// The same header as the tool writes, so a client reads the draft one way.
+		setDraftVersionHeader(res, server.draftVersionId);
+		return server;
 	}
 
 	@Delete('/:serverId')

@@ -26,14 +26,20 @@ type ServerRow = {
  * connected people see no change.
  *
  * `mcp_server` keeps its columns `name`, `slug`, and `description` as a copy of the published
- * version, so instances of the previous release keep working during a rolling deploy, and the
- * down migration has the values. A later migration drops them.
+ * version, so the down migration has the values. A later migration drops them. The copy of the
+ * slug loses its unique index: the reserved slug table owns slugs now.
+ *
+ * Custom MCP servers are a closed beta, so this migration skips expand and contract on purpose.
+ * The previous release does not work on the new schema: it reads tools by server and not by
+ * version, and it cannot insert a tool without a version. Do not run both releases at the same
+ * time, for example in a rolling deploy.
  */
 export class AddMcpServerVersions1797359385379 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createVersionTable(context);
 		await this.createPublishEventTable(context);
 		await this.addServerColumns(context);
+		await this.dropUniqueServerSlug(context);
 		await this.addToolColumns(context);
 		await this.addConnectionTarget(context);
 		await this.addToolCallColumns(context);
@@ -60,6 +66,9 @@ export class AddMcpServerVersions1797359385379 implements ReversibleMigration {
 		await dropIndex(toolTable, ['serverId']);
 		await dropColumns(toolTable, ['versionId', 'key'], { recreatesOnSqlite: true });
 		await createIndex(toolTable, ['serverId', 'toolName'], true, oldToolNameIndex(context));
+		await dropIndex(serverTable, ['publishedVersionId']);
+		await dropIndex(serverTable, ['draftVersionId']);
+		await createIndex(serverTable, ['slug'], true, oldServerSlugIndex(context));
 		await this.dropColumnsWithChecks(context, serverTable, [
 			'draftVersionId',
 			'publishedVersionId',
@@ -158,6 +167,20 @@ export class AddMcpServerVersions1797359385379 implements ReversibleMigration {
 			],
 			{ recreatesOnSqlite: true },
 		);
+	}
+
+	/**
+	 * A create and a URL change wrote the slug to both tables in opposite orders, so two unique
+	 * indexes could deadlock on Postgres. The reserved slug table keeps the only unique index.
+	 * The server URL and the preview URL find the server through the new pointer indexes.
+	 */
+	private async dropUniqueServerSlug(context: MigrationContext) {
+		const {
+			schemaBuilder: { createIndex, dropIndex },
+		} = context;
+		await dropIndex(serverTable, ['slug'], { customIndexName: oldServerSlugIndex(context) });
+		await createIndex(serverTable, ['publishedVersionId']);
+		await createIndex(serverTable, ['draftVersionId']);
 	}
 
 	/** Nullable first: the backfill sets both columns, then `finishToolColumns` makes them NOT NULL. */
@@ -375,6 +398,11 @@ export class AddMcpServerVersions1797359385379 implements ReversibleMigration {
 	private servedVersionSql(escape: MigrationContext['escape'], server: string) {
 		return `COALESCE(${server}.${escape.columnName('publishedVersionId')}, ${server}.${escape.columnName('draftVersionId')})`;
 	}
+}
+
+/** The unique index on the slug came from `withIndexOn` in CreateMcpServerTables1795765972133. */
+function oldServerSlugIndex({ queryRunner, tablePrefix }: MigrationContext) {
+	return queryRunner.connection.namingStrategy.indexName(`${tablePrefix}${serverTable}`, ['slug']);
 }
 
 /**

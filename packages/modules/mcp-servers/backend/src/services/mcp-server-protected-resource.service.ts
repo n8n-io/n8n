@@ -52,6 +52,14 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
 	}
 
+	/**
+	 * The URL that the published version serves, also for a draft record. Tokens belong to this
+	 * URL. `null` when the server is not published.
+	 */
+	publishedUrl(server: Pick<McpServerRecord, 'publishedSlug'>): string | null {
+		return server.publishedSlug === null ? null : this.serverUrl({ slug: server.publishedSlug });
+	}
+
 	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
 	ownsResourceUrl(url: string): boolean {
 		return url.startsWith(`${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`);

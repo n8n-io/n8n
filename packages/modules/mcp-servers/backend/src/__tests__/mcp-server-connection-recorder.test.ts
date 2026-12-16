@@ -9,7 +9,12 @@ import { mockMcpServerPorts } from './test-utils/ports';
 
 const NOW = new Date('2026-11-25T12:00:00.000Z');
 const server = mock<McpServerRecord>({ id: 'server-1', slug: 'sales-tools' });
-const key = { serverId: 'server-1', userId: 'user-1', oauthClientId: 'client-1' };
+const key = {
+	serverId: 'server-1',
+	userId: 'user-1',
+	oauthClientId: 'client-1',
+	target: 'published' as const,
+};
 
 function setup({
 	existing = null,

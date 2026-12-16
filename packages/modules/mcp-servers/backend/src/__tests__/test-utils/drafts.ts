@@ -24,9 +24,7 @@ export function fakeMcpServerDrafts() {
 		) => ({
 			server: mock<McpServerRecord>({ id: serverId, draftVersionId: FAKE_DRAFT_VERSION_ID }),
 			previous: mock<McpServerRecord>({ id: serverId }),
-			result: apply
-				? await apply({ serverId, versionId: FAKE_DRAFT_VERSION_ID, ctx: {} })
-				: undefined,
+			result: apply ? await apply(fakeDraft(serverId)) : undefined,
 		}),
 	);
 	return drafts;
@@ -34,5 +32,11 @@ export function fakeMcpServerDrafts() {
 
 /** The draft that the fake passes to each change, as a repository call receives it. */
 export function fakeDraft(serverId: string) {
-	return { serverId, versionId: FAKE_DRAFT_VERSION_ID, ctx: {} };
+	return {
+		serverId,
+		versionId: FAKE_DRAFT_VERSION_ID,
+		// A plain object, so that assertions on the whole draft compare equal.
+		previous: { id: serverId } as McpServerRecord,
+		ctx: {},
+	};
 }

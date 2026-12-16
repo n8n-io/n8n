@@ -7,6 +7,7 @@ import {
 	findMcpServerPublishEvents,
 	findMcpServerTools,
 	findMcpServerVersions,
+	publishMcpServerVersion,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { PostHogClient } from '@n8n/backend-services';
 import { createTeamProject } from '@n8n/backend-test-utils';
@@ -149,6 +150,58 @@ describe('Custom MCP server versions', () => {
 		expect(tools.map((t) => t.key)).toEqual([kept.key]);
 		const detail = await ownerAgent.get(`${serversPath()}/${created.id}`).expect(200);
 		expect(detail.body.data.tools.map((t: { id: string }) => t.id)).toEqual([kept.key]);
+	});
+
+	it('sends the new draft version ID after each write, so a client can chain its own saves', async () => {
+		const created = await createServer();
+		const first = await addTool(created.id, 'run_report', 0);
+		const second = await addTool(created.id, 'send_invoice', 1);
+		const etag = (response: { headers: Record<string, string> }) =>
+			JSON.parse(response.headers.etag) as string;
+
+		const renamedFirst = await ownerAgent
+			.patch(`${serversPath()}/${created.id}/tools/${first.key}`)
+			.send({ description: 'Runs the report.', draftVersionId: created.draftVersionId })
+			.expect(200);
+		const afterFirst = etag(renamedFirst);
+		expect(afterFirst).not.toBe(created.draftVersionId);
+
+		const renamedSecond = await ownerAgent
+			.patch(`${serversPath()}/${created.id}/tools/${second.key}`)
+			.send({ description: 'Sends the invoice.', draftVersionId: afterFirst })
+			.expect(200);
+		const removed = await ownerAgent
+			.delete(`${serversPath()}/${created.id}/tools/${first.key}`)
+			.query({ draftVersionId: etag(renamedSecond) })
+			.expect(200);
+		const renamedServer = await ownerAgent
+			.patch(`${serversPath()}/${created.id}`)
+			.send({ name: 'Revenue tools', draftVersionId: etag(removed) })
+			.expect(200);
+
+		expect(etag(renamedServer)).toBe(renamedServer.body.data.draftVersionId);
+		expect((await serverOrFail(created.id)).draftVersionId).toBe(etag(renamedServer));
+	});
+
+	it('answers 409 to a save with only the current values and an old draft version ID', async () => {
+		const created = await createServer();
+		await ownerAgent
+			.patch(`${serversPath()}/${created.id}`)
+			.send({ name: 'Revenue tools', draftVersionId: created.draftVersionId })
+			.expect(200);
+
+		await ownerAgent
+			.patch(`${serversPath()}/${created.id}`)
+			.send({ name: 'Revenue tools', draftVersionId: created.draftVersionId })
+			.expect(409);
+	});
+
+	it('keeps the number of a version that is published again', async () => {
+		const created = await createServer();
+
+		await publishMcpServerVersion(created.id, created.draftVersionId);
+
+		expect((await findMcpServerVersions(created.id)).map((v) => v.number)).toEqual([1]);
 	});
 
 	it('answers 409 to a save with an old draft version ID, and changes nothing', async () => {
