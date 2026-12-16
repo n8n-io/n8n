@@ -113,7 +113,8 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 		const servers = (await Promise.all(offered.map(toMcpServer))).filter(
 			(server): server is AgentJsonMcpServerConfig => server !== null,
 		);
-		if (servers.length === 0) isHidden.value = false;
+		// A locked editor discards the result. Let the user retry after it unlocks.
+		if (servers.length === 0 || !toValue(options.isBlank)) isHidden.value = false;
 		return servers;
 	}
 

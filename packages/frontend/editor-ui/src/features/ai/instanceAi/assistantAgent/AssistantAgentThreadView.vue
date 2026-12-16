@@ -866,7 +866,7 @@ const gatewayActionsOffer = useGatewayActionsOffer({
 		chatTokensToPlainText(
 			panel.value?.messages.findLast((message) => message.role === 'user')?.content ?? '',
 		),
-	isStreaming: () => (panel.value?.isStreaming || panel.value?.isSubmitting) ?? false,
+	isStreaming: () => panel.value?.isBusy ?? true,
 	attachedSlugs: gatewayActionSlugs,
 	hiddenSlugs: menuGatewayActionSlugs,
 });

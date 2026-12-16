@@ -1,5 +1,6 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import { AGENT_BUILDER_TOOL_NAMES } from '@n8n/api-types';
+import { AGENT_BUILDER_TOOL_NAMES, resolveBuilderToolName } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getWorkflow } from '@/app/api/workflows';
@@ -57,7 +58,9 @@ function hasFailedAgentCall(turns: readonly ArtifactTurn[]): boolean {
 	return turns.some(({ toolCalls }) =>
 		toolCalls.some(
 			(toolCall) =>
-				toolCall.toolName === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT && toolCall.error !== undefined,
+				resolveBuilderToolName(toolCall.toolName) === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT &&
+				(toolCall.error !== undefined ||
+					(isRecord(toolCall.result) && toolCall.result.status === 'error')),
 		),
 	);
 }
@@ -137,14 +140,16 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			() => toValue(options.requestText),
 		],
 		async ([candidate, , , requestText]) => {
+			// Do not count an exposure for the next build using the previous build's nodes.
+			builtNodes.value = undefined;
 			const current = target.value;
 			if (!candidate || !current) return;
 			await loadActions();
+			if (current.key !== target.value?.key || !isCandidate.value) return;
 			// An answer offers only for a question that names a task, so most answers load nothing more.
 			if (!replyTarget.value && matchGatewayActions(actions.value, requestText).length === 0) {
 				return;
 			}
-			builtNodes.value = undefined;
 			await Promise.all([aiGatewayStore.fetchWallet(), loadBuiltNodes(current)]);
 		},
 		{ immediate: true },

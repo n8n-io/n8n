@@ -1,8 +1,8 @@
-import { computed, ref, type ComputedRef } from 'vue';
+import { computed, shallowRef, type ComputedRef } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { InstanceAiGatewayActionAttachment } from '@n8n/api-types';
 import {
-	gatewayActionsOfferKey,
+	isDismissedOffer,
 	toGatewayActionAttachment,
 	type GatewayActionsOffer,
 } from '@/features/ai/instanceAi/gatewayActionsOffer';
@@ -12,22 +12,22 @@ export function useGatewayActionsCard(
 	send: (text: string, attachments: InstanceAiGatewayActionAttachment[]) => Promise<boolean>,
 ) {
 	const i18n = useI18n();
-	const dismissed = ref<string | null>(null);
+	const dismissed = shallowRef<GatewayActionsOffer | null>(null);
 	const active = computed(() => {
 		const current = offer.value;
-		return current && gatewayActionsOfferKey(current) !== dismissed.value ? current : null;
+		return current && !isDismissedOffer(current, dismissed.value) ? current : null;
 	});
 
 	function dismiss() {
-		if (active.value) dismissed.value = gatewayActionsOfferKey(active.value);
+		if (active.value) dismissed.value = active.value;
 	}
 
 	async function addAll() {
 		const current = active.value;
 		if (!current) return;
-		const key = gatewayActionsOfferKey(current);
+
 		// Hide the card before sending so a second click cannot send twice.
-		dismissed.value = key;
+		dismissed.value = current;
 		let sent = false;
 		try {
 			const text = i18n.baseText(
@@ -37,7 +37,7 @@ export function useGatewayActionsCard(
 			);
 			sent = await send(text, current.chips.map(toGatewayActionAttachment));
 		} finally {
-			if (!sent && dismissed.value === key) dismissed.value = null;
+			if (!sent && dismissed.value === current) dismissed.value = null;
 		}
 	}
 
