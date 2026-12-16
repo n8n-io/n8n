@@ -126,6 +126,8 @@ const props = withDefaults(
 		isLoading?: boolean;
 		/** The credentials or the Gateway config still load, so `providers` can still grow. */
 		providersLoading?: boolean;
+		/** A new agent waits for its default model. Both fields show their placeholders meanwhile. */
+		defaultLoading?: boolean;
 		disabled?: boolean;
 	}>(),
 	{
@@ -140,6 +142,7 @@ const props = withDefaults(
 		projectId: undefined,
 		onCredentialCreated: undefined,
 		isLoading: false,
+		defaultLoading: false,
 		disabled: false,
 	},
 );
@@ -302,7 +305,9 @@ function selectCredential(credentialId: string) {
 // so the row shows a placeholder until both are in, and then shows them together.
 const credentialTypes = useCredentialTypesLoad();
 const triggerLoading = computed(
-	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
+	() =>
+		props.defaultLoading ||
+		(Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value)),
 );
 
 /** The credential's name also needs the credential list and the Gateway config. */
