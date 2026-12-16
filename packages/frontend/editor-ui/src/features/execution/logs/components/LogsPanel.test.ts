@@ -287,12 +287,12 @@ describe('LogsPanel', () => {
 		setWorkflow(workflow);
 		setExecutionData(
 			createTestWorkflowExecutionResponse({
-				id: 'sub-node-error-exec',
+				id: 'prior-success-exec',
 				workflowData: workflow,
-				status: 'error',
+				status: 'success',
 				finished: true,
 				startedAt: new Date('2025-03-26T00:00:00.001Z'),
-				stoppedAt: new Date('2025-03-26T00:00:02.000Z'),
+				stoppedAt: new Date('2025-03-26T00:00:01.000Z'),
 				data: createRunExecutionData({
 					resultData: {
 						lastNodeExecuted: aiAgentNode.name,
@@ -303,6 +303,53 @@ describe('LogsPanel', () => {
 									executionStatus: 'success',
 									startTime: Date.parse('2025-03-26T00:00:00.001Z'),
 									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Previous message' } }]],
+									},
+								}),
+							],
+							[aiAgentNode.name]: [
+								createTestTaskData({
+									executionIndex: 1,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:00.002Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { output: 'Previous response' } }]],
+									},
+								}),
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		const rendered = render();
+
+		await userEvent.click(
+			await within(rendered.getByTestId('logs-overview-body')).findByText(chatTriggerNode.name),
+		);
+		expect(rendered.getByRole('treeitem', { selected: true })).toHaveTextContent(
+			chatTriggerNode.name,
+		);
+
+		setExecutionData(
+			createTestWorkflowExecutionResponse({
+				id: 'sub-node-error-exec',
+				workflowData: workflow,
+				status: 'error',
+				finished: true,
+				startedAt: new Date('2025-03-26T00:00:02.001Z'),
+				stoppedAt: new Date('2025-03-26T00:00:04.000Z'),
+				data: createRunExecutionData({
+					resultData: {
+						lastNodeExecuted: aiAgentNode.name,
+						runData: {
+							[chatTriggerNode.name]: [
+								createTestTaskData({
+									executionIndex: 0,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:02.001Z'),
+									data: {
 										[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Test the code tool' } }]],
 									},
 								}),
@@ -311,7 +358,7 @@ describe('LogsPanel', () => {
 								createTestTaskData({
 									executionIndex: 1,
 									executionStatus: 'error',
-									startTime: Date.parse('2025-03-26T00:00:00.002Z'),
+									startTime: Date.parse('2025-03-26T00:00:02.002Z'),
 									error: new NodeOperationError(
 										memoryNode,
 										`Error in sub-node ${memoryNode.name}`,
@@ -326,7 +373,7 @@ describe('LogsPanel', () => {
 								createTestTaskData({
 									executionIndex: 2,
 									executionStatus: 'error',
-									startTime: Date.parse('2025-03-26T00:00:00.003Z'),
+									startTime: Date.parse('2025-03-26T00:00:02.003Z'),
 									source: [{ previousNode: aiAgentNode.name, previousNodeRun: 0 }],
 									error: new NodeOperationError(
 										memoryNode,
@@ -339,8 +386,7 @@ describe('LogsPanel', () => {
 				}),
 			}),
 		);
-
-		const rendered = render();
+		vi.advanceTimersByTime(LOGS_EXECUTION_DATA_THROTTLE_DURATION + 1);
 
 		await waitFor(() => {
 			expect(rendered.getAllByRole('treeitem')).toHaveLength(3);
