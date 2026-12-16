@@ -31,6 +31,8 @@ const i18n = useI18n();
 const hasSomethingToPublish = computed(
 	() => props.publishState.status === 'unpublished' || props.publishState.hasPendingChanges,
 );
+/** The changes dot shows only next to a published version. A server that was never published has no dot. */
+const showIndicator = computed(() => props.publishState.status !== 'unpublished');
 const disabled = computed(
 	() => !hasSomethingToPublish.value || !props.canPublish || props.publishing,
 );
@@ -83,6 +85,7 @@ function onMenu(action: MenuAction) {
 			>
 				<span :class="$style.content">
 					<span
+						v-if="showIndicator"
 						:class="[
 							$style.indicatorDot,
 							hasSomethingToPublish ? $style.indicatorChanges : $style.indicatorPublished,

@@ -25,7 +25,7 @@ const renderComponent = createComponentRenderer(McpServerPublishButton);
 
 describe('McpServerPublishButton', () => {
 	it.each<[string, McpServerPublishState, string, string, boolean]>([
-		['a server that was never published', neverPublished, 'Publish', 'changes', true],
+		['a server that was never published', neverPublished, 'Publish', 'none', true],
 		['a server with pending changes', pendingChanges, 'Publish', 'changes', true],
 		['a server with no pending changes', upToDate, 'Published', 'published', false],
 	])('shows the state of %s', (_case, publishState, label, dot, enabled) => {
@@ -33,7 +33,12 @@ describe('McpServerPublishButton', () => {
 
 		const button = screen.getByTestId('mcp-server-publish-button');
 		expect(button).toHaveTextContent(label);
-		expect(screen.getByTestId('mcp-server-publish-indicator')).toHaveAttribute('data-state', dot);
+		const indicator = screen.queryByTestId('mcp-server-publish-indicator');
+		if (dot === 'none') {
+			expect(indicator).not.toBeInTheDocument();
+		} else {
+			expect(indicator).toHaveAttribute('data-state', dot);
+		}
 		if (enabled) {
 			expect(button).toBeEnabled();
 		} else {
