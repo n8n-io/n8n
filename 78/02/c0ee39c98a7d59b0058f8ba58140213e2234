@@ -1,0 +1,19 @@
+packages/cli/test/integration/workflows/workflow-publication-owner-mismatch.test.ts
+  s_2859fd5028b702::t_7aac9edad6858e 21,36,256,652-653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7802c0ee39c98a7d59b0058f8ba58140213e2234",
+  "prompts": {},
+  "sessions": {
+    "s_2859fd5028b702": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63cb0a5a-d13e-4f30-8b3f-fb940ea56b4e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

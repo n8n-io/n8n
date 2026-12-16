@@ -1,0 +1,26 @@
+.agents/skills/ui-review/scripts/contrast.mjs
+  s_b86a70b9de508a::t_ec1f55d3925a18 1-210
+.agents/skills/ui-review/references/contrast.md
+  s_b86a70b9de508a::t_06d7f82125575d 12,34
+  s_b86a70b9de508a::t_14e574a050840c 1-11,13-33,35-37
+.agents/skills/ui-review/references/accessibility.md
+  s_b86a70b9de508a::t_245b89601c7c28 7
+.agents/skills/ui-review/scripts/contrast.test.mjs
+  s_b86a70b9de508a::t_83a569ae3ad132 1-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d816391f715c22793f87bf247e0e9f363891861",
+  "prompts": {},
+  "sessions": {
+    "s_b86a70b9de508a": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27e5c-f0c6-74c4-96a4-44ff46df2575",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

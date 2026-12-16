@@ -1,0 +1,33 @@
+packages/modules/promotions/frontend/src/composables/usePromotionGitHostDiscovery.ts
+  s_272cefa0f91d4f::t_8fba1bdf94ea55 39-40,93
+packages/modules/promotions/frontend/src/components/PromotionGitHostSelect.vue
+  s_272cefa0f91d4f::t_07fe6a53d60151 148,312
+  s_272cefa0f91d4f::t_df51e21dc9a665 150
+  s_272cefa0f91d4f::t_6cc92ba523c77b 175
+  s_272cefa0f91d4f::t_697ccdcd8dc3d7 174
+  s_272cefa0f91d4f::t_463c2b2c90cf10 149
+packages/modules/promotions/frontend/src/components/PromotionGitHostSelect.test.ts
+  s_272cefa0f91d4f::t_60b8aaaa956036 685
+  s_272cefa0f91d4f::t_b57b1c763fb8c5 496-504,509,519-521,523-526
+  s_272cefa0f91d4f::t_2d7d32772384a8 494
+  s_272cefa0f91d4f::t_2ec206dbfd018f 581-584,673-674
+  s_272cefa0f91d4f::t_361902957f8df5 416,442-444,446,672,675-684,686-692
+  s_272cefa0f91d4f::t_0aedb21a3ce563 567,569-572,578,586-588
+  s_272cefa0f91d4f::t_5b429216ff6917 693-694
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7359efe499a9855df0864428e16656b009aac8d4",
+  "prompts": {},
+  "sessions": {
+    "s_272cefa0f91d4f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dc9-5cb1-7960-8fae-4b69954d7548",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

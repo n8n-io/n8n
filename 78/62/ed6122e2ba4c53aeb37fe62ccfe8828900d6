@@ -1,0 +1,30 @@
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_7e9d002e1bb303::t_51a7ff0287cbb2 93-97
+packages/cli/src/services/locales/__tests__/node-translations.test.ts
+  s_7e9d002e1bb303::t_92a5dfa012cc77 169-170
+  s_7e9d002e1bb303::t_51a7ff0287cbb2 95,124-168
+packages/cli/src/services/locales/node-translations.ts
+  s_7e9d002e1bb303::t_0912ebe1d2d837 239
+  s_7e9d002e1bb303::t_51a7ff0287cbb2 46-49,208-209,212,214,219-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7862ed6122e2ba4c53aeb37fe62ccfe8828900d6",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_7e9d002e1bb303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e008c38a-e1d9-47d3-a1ab-b14beb1d4475",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

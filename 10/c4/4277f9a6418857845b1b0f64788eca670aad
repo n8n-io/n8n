@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useAssistantSessionFiles.test.ts
+  h_f8b427917eda26 109-112,114-119,123-124,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "10c44277f9a6418857845b1b0f64788eca670aad",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
