@@ -469,7 +469,10 @@ export class SelfHealingConfigurationService {
 				const workflow = await this.workflows.findWorkflowForUser(workflowId, user, ACTOR_SCOPES, {
 					ctx,
 				});
-				if (workflow) return user;
+				const { projectId } = configuration;
+				if (workflow && (await userHasScopes(user, ['project:read'], false, { projectId }))) {
+					return user;
+				}
 			}
 		}
 

@@ -1206,7 +1206,7 @@ it('retains archived selections and rejects saving until they are restored or re
 	expect(saved.body.data.workflowIds).toEqual([replacement.id]);
 });
 
-it('disables the configuration after access loss and records a new explicit enabler', async () => {
+it.each(['workflow', 'project'])('pauses after loss of %s access', async (access) => {
 	const user = await createUser();
 	const replacement = await createUser();
 	const project = await createTeamProject(undefined, user);
@@ -1220,7 +1220,16 @@ it('disables the configuration after access loss and records a new explicit enab
 		includeSubWorkflows: false,
 		enabled: true,
 	});
-	await linkUserToProject(user, project, 'project:viewer');
+	if (access === 'project') {
+		await shareWorkflowWithProjects(workflow, [{ project: await getPersonalProject(user) }]);
+		await Container.get(ProjectRelationRepository).delete({
+			projectId: project.id,
+			userId: user.id,
+		});
+		expect(await configurations.canActOn(user, workflow.id)).toBe(true);
+	} else {
+		await linkUserToProject(user, project, 'project:viewer');
+	}
 	await runInTransaction(Container.get(TransactionRunner), {}, async (ctx) => {
 		const current = await repository.findForUpdate(config.id, project.id, ctx);
 		if (!current) throw new Error('Configuration not found.');
