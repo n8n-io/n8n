@@ -1,6 +1,6 @@
 import type { ModuleRegistry } from '@n8n/backend-common';
 import type { ProjectScopeService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import { Person, type User, type UserRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentRunAttributionService } from '../agent-run-attribution.service';
@@ -10,10 +10,12 @@ describe('AgentRunAttributionService', () => {
 	const agentRepository = mock<AgentRepository>();
 	const projectScopeService = mock<ProjectScopeService>();
 	const moduleRegistry = mock<ModuleRegistry>();
+	const userRepository = mock<UserRepository>();
 	const service = new AgentRunAttributionService(
 		agentRepository,
 		projectScopeService,
 		moduleRegistry,
+		userRepository,
 	);
 	const user = mock<User>({ id: 'user-1' });
 
@@ -93,6 +95,77 @@ describe('AgentRunAttributionService', () => {
 			service.resolve(user, { agentId: 'agent-1', agentServiceAccountId: 'account-1' }),
 		).resolves.toEqual({ status: 'deleted' });
 		expect(agentRepository.findNameAndProjectById).not.toHaveBeenCalled();
+	});
+
+	describe('the person who asked the agent', () => {
+		const alice = Object.assign(new Person(), {
+			id: 'person-1',
+			firstName: 'Alice',
+			lastName: 'Ng',
+		});
+
+		it('names the requester of a run by a found agent', async () => {
+			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue({
+				id: 'agent-1',
+				name: 'Support Agent',
+				projectId: 'project-1',
+			});
+			projectScopeService.hasScopes.mockResolvedValue(true);
+			userRepository.findOneBy.mockResolvedValue(alice);
+
+			await expect(
+				service.resolve(user, {
+					agentId: 'agent-1',
+					agentServiceAccountId: 'account-1',
+					requesterId: 'person-1',
+				}),
+			).resolves.toEqual({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+				requestedBy: { name: 'Alice Ng' },
+			});
+			expect(userRepository.findOneBy).toHaveBeenCalledWith({ id: 'person-1' });
+		});
+
+		it('names the requester of a run by a deleted agent', async () => {
+			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+			userRepository.findOneBy.mockResolvedValue(alice);
+
+			await expect(
+				service.resolve(user, {
+					agentId: 'agent-1',
+					agentServiceAccountId: 'account-1',
+					requesterId: 'person-1',
+				}),
+			).resolves.toEqual({ status: 'deleted', requestedBy: { name: 'Alice Ng' } });
+		});
+
+		it.each([
+			['the requester no longer exists', null],
+			['the requester has no name', Object.assign(new Person(), { id: 'person-1' })],
+		])('names no requester when %s', async (_case, requester) => {
+			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+			userRepository.findOneBy.mockResolvedValue(requester);
+
+			await expect(
+				service.resolve(user, {
+					agentId: 'agent-1',
+					agentServiceAccountId: 'account-1',
+					requesterId: 'person-1',
+				}),
+			).resolves.toEqual({ status: 'deleted' });
+		});
+
+		it('does not look up a requester when the run has none', async () => {
+			agentRepository.findNameAndProjectByIdentityId.mockResolvedValue(null);
+
+			await service.resolve(user, { agentId: 'agent-1', agentServiceAccountId: 'account-1' });
+
+			expect(userRepository.findOneBy).not.toHaveBeenCalled();
+		});
 	});
 
 	it('reports a deleted agent', async () => {

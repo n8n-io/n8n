@@ -1,7 +1,7 @@
 import type { ExecutionAgentRun } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import { ProjectScopeService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import { accountFullName, isPerson, type User, UserRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { RelatedAgentRun } from 'n8n-workflow';
 
@@ -14,6 +14,7 @@ export class AgentRunAttributionService {
 		private readonly agentRepository: AgentRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly userRepository: UserRepository,
 	) {}
 
 	/**
@@ -23,17 +24,21 @@ export class AgentRunAttributionService {
 	 */
 	async resolve(
 		user: User,
-		parentAgentRun: Pick<RelatedAgentRun, 'agentId' | 'agentServiceAccountId'>,
+		parentAgentRun: Pick<RelatedAgentRun, 'agentId' | 'agentServiceAccountId' | 'requesterId'>,
 	): Promise<ExecutionAgentRun | undefined> {
 		if (!this.moduleRegistry.isActive('agents')) return undefined;
 
-		const { agentId, agentServiceAccountId } = parentAgentRun;
-		const agent = agentServiceAccountId
-			? await this.agentRepository.findNameAndProjectByIdentityId(agentServiceAccountId)
-			: await this.agentRepository.findNameAndProjectById(agentId);
-		if (!agent) return { status: 'deleted' };
+		const { agentId, agentServiceAccountId, requesterId } = parentAgentRun;
+		const [agent, requestedBy] = await Promise.all([
+			agentServiceAccountId
+				? this.agentRepository.findNameAndProjectByIdentityId(agentServiceAccountId)
+				: this.agentRepository.findNameAndProjectById(agentId),
+			requesterId ? this.requesterOf(requesterId) : undefined,
+		]);
+		if (!agent) return { status: 'deleted', ...(requestedBy && { requestedBy }) };
 
 		return {
+			...(requestedBy && { requestedBy }),
 			status: 'found',
 			agentId: agent.id,
 			projectId: agent.projectId,
@@ -43,5 +48,16 @@ export class AgentRunAttributionService {
 				agent.projectId !== null &&
 				(await this.projectScopeService.hasScopes(user, agent.projectId, ['agent:read'])),
 		};
+	}
+
+	/** The name of the person who asked the agent. None when the account is gone or has no name. */
+	private async requesterOf(requesterId: string): Promise<{ name: string } | undefined> {
+		const requester = await this.userRepository.findOneBy({ id: requesterId });
+		if (!requester) return undefined;
+		// A person who has not accepted an invite has no name yet.
+		const name = isPerson(requester)
+			? [requester.firstName, requester.lastName].filter(Boolean).join(' ')
+			: accountFullName(requester);
+		return name ? { name } : undefined;
 	}
 }

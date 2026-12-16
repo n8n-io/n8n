@@ -17,10 +17,28 @@ const locale = useI18n();
 		<span :class="$style.avatar" aria-hidden="true">
 			<N8nIcon icon="bot" :size="12" />
 		</span>
-		<template v-if="agentRun.status === 'deleted'">
+		<template v-if="agentRun.status === 'deleted' && !agentRun.requestedBy">
 			{{ locale.baseText('executionDetails.agentRun.deleted') }}
 		</template>
-		<I18nT v-else keypath="executionDetails.agentRun" scope="global">
+		<I18nT
+			v-else-if="agentRun.status === 'deleted'"
+			keypath="executionDetails.agentRun.deletedFor"
+			scope="global"
+		>
+			<template #personName>
+				<span :class="$style.name">{{ agentRun.requestedBy?.name }}</span>
+			</template>
+		</I18nT>
+		<I18nT
+			v-else
+			:keypath="
+				agentRun.requestedBy ? 'executionDetails.agentRun.for' : 'executionDetails.agentRun'
+			"
+			scope="global"
+		>
+			<template v-if="agentRun.requestedBy" #personName>
+				<span :class="$style.name">{{ agentRun.requestedBy.name }}</span>
+			</template>
 			<template #agentName>
 				<RouterLink
 					v-if="agentRun.canOpen && agentRun.projectId"
