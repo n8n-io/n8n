@@ -16,7 +16,8 @@ import { ExecutionEntity } from '../entities/execution-entity';
 import { TriggerEventKey, type TriggerEventKeyClaim } from '../entities/trigger-event-key';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import {
-	dbTxNowLiteral,
+	dbClockNowLiteral,
+	dbStatementStartPlusMsLiteral,
 	dbTxNowPlusColumnSecondsLiteral,
 	dbTxNowPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -220,7 +221,7 @@ export class TriggerEventKeyRepository {
 				claimId,
 				status: null,
 				windowSeconds: claim.windowSeconds,
-				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
+				expiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
 			})
 			.orIgnore();
 		// The TypeORM fork throws on RETURNING for SQLite, so both drivers decide the claim from the affected-row count.
@@ -238,7 +239,7 @@ export class TriggerEventKeyRepository {
 		const query = manager
 			.createQueryBuilder(TriggerEventKey, 'row')
 			.addSelect(
-				`CASE WHEN "row"."expiresAt" <= ${dbTxNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
+				`CASE WHEN "row"."expiresAt" <= ${dbClockNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
 				'expired',
 			)
 			.where('"row"."key" = :key', { key: claim.key });
@@ -304,7 +305,7 @@ export class TriggerEventKeyRepository {
 				claimId,
 				status: null,
 				windowSeconds: claim.windowSeconds,
-				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
+				expiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
 			})
 			.where('"key" = :key', { key: claim.key });
 		// Match the old owner, so that the take-over never replaces an owner that another claim set.
