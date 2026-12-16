@@ -28,7 +28,7 @@ export const TRIGGER_EVENT_KEY_PRUNE_GRACE_MS = 10 * Time.minutes.toMilliseconds
 const MAX_KEY_LENGTH = 255;
 const KEY_DIGEST_LENGTH = 64;
 const KEY_PREFIX_LENGTH = MAX_KEY_LENGTH - KEY_DIGEST_LENGTH - 1;
-const MAX_WINDOW_SECONDS = 2 ** 31 - 1;
+const MAX_INT_COLUMN_VALUE = 2 ** 31 - 1;
 /** How long a claim holds the key before an execution owns it; a claim left by a crash expires after this. */
 const CLAIM_TIMEOUT_MS = 2 * Time.minutes.toMilliseconds;
 
@@ -42,7 +42,7 @@ interface NormalisedTriggerEventKeyClaim {
 
 function shortenTriggerEventKey(key: string): string {
 	if (key.length <= MAX_KEY_LENGTH) return key;
-	// Replace the tail with a SHA-256 of the full key, so that long keys stay distinct within the column length.
+	// The digest of the full key keeps long keys distinct within the column length.
 	const digest = createHash('sha256').update(key).digest('hex');
 	return `${key.slice(0, KEY_PREFIX_LENGTH)}:${digest}`;
 }
@@ -56,10 +56,10 @@ function normaliseTriggerEventKeyClaim(
 	if (
 		!Number.isInteger(input.windowSeconds) ||
 		input.windowSeconds <= 0 ||
-		input.windowSeconds > MAX_WINDOW_SECONDS
+		input.windowSeconds > MAX_INT_COLUMN_VALUE
 	) {
 		throw new UnexpectedError(
-			`The trigger event key window must be a whole number of seconds from 1 to ${MAX_WINDOW_SECONDS}`,
+			`The trigger event key window must be a whole number of seconds from 1 to ${MAX_INT_COLUMN_VALUE}`,
 		);
 	}
 	const requested: readonly ExecutionStatus[] = input.acceptedStatuses ?? ['success'];
@@ -261,18 +261,16 @@ export class TriggerEventKeyRepository {
 		const ownerStatus = row.executionId
 			? await this.findOwnerStatus(manager, row.executionId)
 			: undefined;
-		const ownerGone = row.executionId !== undefined && row.executionId !== null && !ownerStatus;
+		const ownerGone = row.executionId !== null && !ownerStatus;
 
-		const finalStatus =
-			row.status ??
-			(isTerminalExecutionStatus(ownerStatus) && ownerStatus !== 'crashed' ? ownerStatus : null);
+		const finalStatus = row.status ?? (isTerminalExecutionStatus(ownerStatus) ? ownerStatus : null);
 		if (finalStatus !== null) {
 			if (isTerminalExecutionStatus(finalStatus) && claim.acceptedStatuses.has(finalStatus)) {
 				return { kind: 'duplicate', outcome: 'succeeded' };
 			}
 			return await takeOver();
 		}
-		if (ownerGone || ownerStatus === 'crashed') return await takeOver();
+		if (ownerGone) return await takeOver();
 		return { kind: 'duplicate', outcome: 'in-progress' };
 	}
 
@@ -280,8 +278,8 @@ export class TriggerEventKeyRepository {
 		manager: EntityManager,
 		executionId: string,
 	): Promise<ExecutionStatus | undefined> {
-		// A non-integer id cannot match an execution row, so the owner counts as gone.
-		if (!/^\d+$/.test(executionId) || !Number.isSafeInteger(Number(executionId))) return undefined;
+		// An id that is not an integer, or that is above the id column range, matches no execution, so the owner counts as gone.
+		if (!/^\d+$/.test(executionId) || Number(executionId) > MAX_INT_COLUMN_VALUE) return undefined;
 		const execution = await manager.findOne(ExecutionEntity, {
 			where: { id: executionId },
 			select: ['id', 'status'],
@@ -294,7 +292,7 @@ export class TriggerEventKeyRepository {
 	private async takeOver(
 		manager: EntityManager,
 		claim: NormalisedTriggerEventKeyClaim,
-		previousOwner: string | null | undefined,
+		previousOwner: string | null,
 		claimId: string,
 	): Promise<void> {
 		const query = manager
@@ -308,8 +306,8 @@ export class TriggerEventKeyRepository {
 				expiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, CLAIM_TIMEOUT_MS),
 			})
 			.where('"key" = :key', { key: claim.key });
-		// Match the old owner, so that the take-over never replaces an owner that another claim set.
-		if (previousOwner === undefined || previousOwner === null) {
+		// Match the old owner, so that the take-over never replaces an execution that attached meanwhile.
+		if (previousOwner === null) {
 			query.andWhere('"executionId" IS NULL');
 		} else {
 			query.andWhere('"executionId" = :previousOwner', { previousOwner });
