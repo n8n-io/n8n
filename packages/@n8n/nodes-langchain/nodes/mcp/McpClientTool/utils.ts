@@ -6,7 +6,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { isRecord } from '@n8n/utils/is-record';
 import { type IDataObject } from 'n8n-workflow';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 
@@ -130,7 +130,7 @@ export function buildMcpToolName(serverName: string, toolName: string): string {
 	return maxPrefixLen > 0 ? `${sanitizedServerName.slice(0, maxPrefixLen)}_${toolName}` : toolName;
 }
 
-export function isZodObjectSchema(schema: z.ZodTypeAny): schema is z.ZodObject<z.ZodRawShape> {
+export function isZodObjectSchema(schema: z.ZodType): schema is z.ZodObject<z.ZodRawShape> {
 	// zod v4 exposes internals under `_zod.def` (type: 'object'); zod v3 under `_def` (typeName: 'ZodObject').
 	const internals = schema as {
 		_zod?: { def?: { type?: unknown } };

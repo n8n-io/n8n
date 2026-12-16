@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, Refs } from '../types';
@@ -9,7 +9,7 @@ export const parseArray = (jsonSchema: JsonSchemaObject & { type: 'array' }, ref
 		return z.tuple(
 			jsonSchema.items.map((v, i) =>
 				parseSchema(v, { ...refs, path: [...refs.path, 'items', i] }),
-			) as [z.ZodTypeAny],
+			) as [z.ZodType],
 		);
 	}
 

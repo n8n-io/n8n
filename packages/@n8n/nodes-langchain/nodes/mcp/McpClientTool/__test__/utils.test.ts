@@ -1,5 +1,5 @@
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 

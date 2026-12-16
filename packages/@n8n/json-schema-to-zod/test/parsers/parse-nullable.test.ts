@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from '../../src/parsers/parse-schema';
 

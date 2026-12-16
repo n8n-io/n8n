@@ -1,8 +1,8 @@
 import { expect, type MatcherState } from 'vitest';
-import type { z } from 'zod/v3';
+import type { z } from 'zod';
 
 expect.extend({
-	toMatchZod(this: MatcherState, actual: z.ZodTypeAny, expected: z.ZodTypeAny) {
+	toMatchZod(this: MatcherState, actual: z.ZodType, expected: z.ZodType) {
 		const actualSerialized = JSON.stringify(actual._def, null, 2);
 		const expectedSerialized = JSON.stringify(expected._def, null, 2);
 		const pass = this.equals(actualSerialized, expectedSerialized);
@@ -18,6 +18,6 @@ expect.extend({
 
 declare module 'vitest' {
 	interface Matchers<R, T> {
-		toMatchZod(expected: z.ZodTypeAny): R;
+		toMatchZod(expected: z.ZodType): R;
 	}
 }
