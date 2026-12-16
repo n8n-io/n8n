@@ -1,0 +1,31 @@
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_21c35c11af013f::t_e148196dddd7d2 199-205
+  s_21c35c11af013f::t_5486ee0951c9b8 190-191,208
+  s_21c35c11af013f::t_c9a89df35de7f0 571,585
+  s_21c35c11af013f::t_53561def58ab83 842,852
+  s_21c35c11af013f::t_aa650c93f40fec 996,998
+  s_21c35c11af013f::t_c5b8fdff61012b 981
+  s_21c35c11af013f::t_431b63badafed1 209
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_21c35c11af013f::t_2afd45cca1fe41 322-367
+  s_21c35c11af013f::t_c39537fb78ebfe 1720-1735
+  s_21c35c11af013f::t_cae635b0bd95e1 368-369,1736-1737
+packages/cli/test/integration/workflows/workflow-publication-owner-project.test.ts
+  s_21c35c11af013f::t_db345b7c5efab3 244-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b15e055a0fc5df372f4af0d1315eec33ca9d59b6",
+  "prompts": {},
+  "sessions": {
+    "s_21c35c11af013f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21291d16-1f81-46bc-b5ee-47e7ffc98d64",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
