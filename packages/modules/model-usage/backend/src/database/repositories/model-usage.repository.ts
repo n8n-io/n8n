@@ -6,7 +6,7 @@ import {
 	WorkflowPublishHistory,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { type BaseEntity, DataSource, In, QueryFailedError } from '@n8n/typeorm';
+import { type BaseEntity, DataSource, In, LessThan, QueryFailedError } from '@n8n/typeorm';
 
 import { ModelUsageEntity } from '../entities/model-usage.entity';
 
@@ -137,5 +137,27 @@ export class ModelUsageRepository {
 			if (userId) publishers.set(key, userId);
 		}
 		return publishers;
+	}
+
+	/**
+	 * Deletes up to `limit` of the oldest calls that finished before `cutoff`, and returns how
+	 * many it deleted. Call it again until it returns less than `limit`.
+	 */
+	async deleteFinishedBefore(cutoff: Date, limit: number, ctx: OperationContext): Promise<number> {
+		const manager = this.table.managerFor(ctx);
+
+		// Select first, so one delete never holds more than `limit` rows. The finishedAt index serves it.
+		const expired = await manager.find(ModelUsageEntity, {
+			select: { callId: true },
+			where: { finishedAt: LessThan(cutoff) },
+			order: { finishedAt: 'ASC' },
+			take: limit,
+		});
+		if (expired.length === 0) return 0;
+
+		const { affected } = await manager.delete(ModelUsageEntity, {
+			callId: In(expired.map(({ callId }) => callId)),
+		});
+		return affected ?? 0;
 	}
 }

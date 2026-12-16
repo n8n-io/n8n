@@ -12,7 +12,7 @@ export class ModelUsageModule implements ModuleInterface {
 
 	async init() {
 		const { ModelUsageConfig } = await import('./model-usage.config.js');
-		// With capture off, the module sets up nothing: no sink, no request hook, no tasks.
+		// With capture off, the module records nothing: no sink, no request hook.
 		if (!Container.get(ModelUsageConfig).enabled) return;
 
 		const { setModelUsageSink } = await import('@n8n/ai-utilities/model-usage');
@@ -31,5 +31,11 @@ export class ModelUsageModule implements ModuleInterface {
 	@OnShutdown()
 	async shutdown() {
 		await this.collector?.shutdown();
+	}
+
+	// Registered also with capture off, so the rows from before still go after the retention.
+	async systemTasks() {
+		const { ModelUsagePruningTask } = await import('./model-usage-pruning.task.js');
+		return [ModelUsagePruningTask];
 	}
 }

@@ -22,7 +22,7 @@ describe('ModelUsageModule', () => {
 	});
 
 	const moduleWithCapture = async (enabled: boolean) => {
-		Container.set(ModelUsageConfig, { enabled });
+		Container.set(ModelUsageConfig, { enabled, retentionDays: 31 });
 		const module = new ModelUsageModule();
 		await module.init();
 		return module;
@@ -65,5 +65,11 @@ describe('ModelUsageModule', () => {
 
 		expect(collector.shutdown).toHaveBeenCalledTimes(1);
 		expect(getModelUsageSink()).toBe(collector);
+	});
+
+	it('registers the pruning task, also with capture off', async () => {
+		const { ModelUsagePruningTask } = await import('../model-usage-pruning.task.js');
+
+		await expect(new ModelUsageModule().systemTasks()).resolves.toEqual([ModelUsagePruningTask]);
 	});
 });
