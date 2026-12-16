@@ -71,6 +71,7 @@ export function useTransferPreview(
 		const reviewsApply =
 			currentTarget.resourceType !== 'credential' &&
 			settingsStore.isModuleActive(WORKFLOW_REVIEWS_MODULE_ID) &&
+			settingsStore.isEnterpriseFeatureEnabled.workflowReviews &&
 			settingsStore.settings.workflowReviews?.enabled === true;
 		if (!policiesStore.isEnabled && !reviewsApply) return null;
 

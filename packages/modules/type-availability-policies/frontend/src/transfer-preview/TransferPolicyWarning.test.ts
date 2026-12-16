@@ -220,7 +220,9 @@ describe('TransferPolicyWarning', () => {
 				const { getByTestId } = renderComponent({ props: { resourceType, preview } });
 
 				expect(getByTestId(TITLE)).toHaveTextContent(title);
-				expect(getByTestId(WARNING)).toHaveTextContent(new RegExp(`^${title}\\s*${body}$`));
+				expect(getByTestId(WARNING).textContent?.replace(/\s+/g, ' ').trim()).toBe(
+					`${title} ${body}`,
+				);
 			},
 		);
 

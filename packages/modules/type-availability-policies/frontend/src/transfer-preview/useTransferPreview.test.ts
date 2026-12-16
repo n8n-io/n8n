@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	fetchCredentialTransferPreview: vi.fn(),
 	isModuleActive: vi.fn(),
 	settings: {} as { workflowReviews?: { enabled: boolean; alwaysRequired: boolean } },
+	enterprise: {} as { workflowReviews?: boolean },
 }));
 
 vi.mock('../type-availability-policies.api', () => ({
@@ -21,7 +22,11 @@ vi.mock('../type-availability-policies.api', () => ({
 }));
 
 vi.mock('@n8n/stores/settings.store', () => ({
-	useSettingsStore: () => ({ isModuleActive: mocks.isModuleActive, settings: mocks.settings }),
+	useSettingsStore: () => ({
+		isModuleActive: mocks.isModuleActive,
+		settings: mocks.settings,
+		isEnterpriseFeatureEnabled: mocks.enterprise,
+	}),
 }));
 
 const CONTEXT = { baseUrl: 'http://localhost', pushRef: 'test' };
@@ -56,6 +61,7 @@ describe('useTransferPreview', () => {
 		mocks.fetchCredentialTransferPreview.mockReset();
 		mocks.isModuleActive.mockReset().mockReturnValue(true);
 		mocks.settings.workflowReviews = undefined;
+		mocks.enterprise.workflowReviews = undefined;
 		errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
 
@@ -128,8 +134,9 @@ describe('useTransferPreview', () => {
 	});
 
 	describe('when only workflow reviews are on', () => {
-		const onlyReviewsActive = (enabled: boolean) => {
+		const onlyReviewsActive = (enabled: boolean, licensed = true) => {
 			mocks.isModuleActive.mockImplementation((id: string) => id === 'workflow-reviews');
+			mocks.enterprise.workflowReviews = licensed;
 			mocks.settings.workflowReviews = { enabled, alwaysRequired: false };
 		};
 
@@ -147,10 +154,17 @@ describe('useTransferPreview', () => {
 		});
 
 		it.each([
-			['the target is a credential', true, CREDENTIAL, mocks.fetchCredentialTransferPreview],
-			['reviews are licensed but off', false, WORKFLOW, mocks.fetchWorkflowTransferPreview],
-		])('skips the fetch when %s', async (_name, enabled, target, fetch) => {
-			onlyReviewsActive(enabled);
+			['the target is a credential', true, true, CREDENTIAL, mocks.fetchCredentialTransferPreview],
+			['reviews are licensed but off', false, true, WORKFLOW, mocks.fetchWorkflowTransferPreview],
+			[
+				'reviews are on but not licensed',
+				true,
+				false,
+				WORKFLOW,
+				mocks.fetchWorkflowTransferPreview,
+			],
+		])('skips the fetch when %s', async (_name, enabled, licensed, target, fetch) => {
+			onlyReviewsActive(enabled, licensed);
 
 			const { preview } = useTransferPreview(target, 'dest-1');
 			await flushPromises();
