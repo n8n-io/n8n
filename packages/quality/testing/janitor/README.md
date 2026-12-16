@@ -231,8 +231,8 @@ task (for example `test:unit`) and replays every package whose result is
 cached. Every other package gets the `scope` decision above: skipped packages
 do not run, full packages run the full task (so the result is cached for the
 next push), and scoped packages run the scoped task (`test:unit:changed`). A
-package without a scoped task runs the full task. If the dry run fails, the job
-runs the scoped task (or the full task) for all its packages, as before.
+package without a scoped task runs the full task. If either dry run fails or
+returns an invalid plan, run the full task with the original package filters.
 
 The full task never runs with `--only`: with it, turbo leaves dependency tasks
 out of the hash, and a change in a dependency would replay a stale result. Only
@@ -243,12 +243,22 @@ Give vitest its options through env vars (`VITEST_SHARD`, `VITEST_MAX_WORKERS`),
 not through arguments after `--`. Turbo hashes those arguments into every task
 of the run, so the dependency builds miss the cache and run again.
 
+Full test tasks include `CHANGED_FILES` in the cache key. For changed-file
+coverage, Janitor checks the cache separately for each package with source files
+to measure. It uses only that package's sorted source paths for the cache check
+and the full test run. If planning fails, it uses the complete change list.
+Packages without source changes use the cache warmup input (`.github/cache-warm`).
+Scoped tests always get the original file list. Full coverage and runs without
+coverage do not need a file list for the full task.
+
 ```bash
 VITEST_SHARD=1/2 janitor test-run --full-task=test:unit \
   --scoped-task=test:unit:changed --filter=n8n --only --summarize
 ```
 
-**Bailout triggers (force ALL packages):** root `package.json`, and
+**Bailout triggers (force ALL packages):** root `package.json`, `tsconfig.json`,
+`pnpm-workspace.yaml`, `turbo.json`, `vitest.workspace.ts`,
+`.github/workflows/test-unit-reusable.yml`, and
 `pnpm-lock.yaml` when `LOCKFILE_IMPACTED_PACKAGES` is empty or `ALL` (impact
 unknown). With a package list (or `NONE`), a lockfile change forces only the
 packages whose resolved dependencies changed.
@@ -262,7 +272,8 @@ joined paths would otherwise overflow the kernel's argv/env size limit and the
 test job's shell couldn't even start. Such a change set affects nearly every
 package anyway, so the full-suite fallback is both safe and correct.
 
-**Per-package bailout (force full suite):** `vitest.config.*`,
+**Per-package bailout (force full suite):** `vitest.*` configuration files
+and helpers at the package root,
 `vite.config.*` (vitest reads vite config), `package.json`, `tsconfig.*`,
 plus setup files at `<pkg>/vitest.setup.*`, `<pkg>/src/__tests__/setup.*`,
 `<pkg>/test/setup.*`, `<pkg>/test/setup-*.*`, `<pkg>/test/global-setup.*`,
