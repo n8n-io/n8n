@@ -27,7 +27,12 @@ const props = withDefaults(
 		/** The agent's project: the destination menu lists its workflows. */
 		projectId?: string;
 	}>(),
-	{ disabled: false, approvalConfigurations: () => [], approvalContext: undefined, projectId: undefined },
+	{
+		disabled: false,
+		approvalConfigurations: () => [],
+		approvalContext: undefined,
+		projectId: undefined,
+	},
 );
 
 const emit = defineEmits<{
@@ -153,11 +158,7 @@ function save() {
 				<N8nText size="small">
 					{{ alertPercentLabel }}
 				</N8nText>
-				<BudgetAlertSlider
-					v-model="alertPercent"
-					:disabled="disabled"
-					:label="alertPercentLabel"
-				/>
+				<BudgetAlertSlider v-model="alertPercent" :disabled="disabled" :label="alertPercentLabel" />
 				<div :class="$style.reviewField">
 					<N8nText size="small" bold>
 						{{ i18n.baseText('agents.builder.budget.alert.review.label') }}

@@ -241,11 +241,9 @@ export class ToolGuardrailApprovalService {
 			// waiting until timeout. A notify-only channel destination needs
 			// per-platform nodes from the approval owners. Until then, routing
 			// skips the channel.
-			return warn(
-				'channel approval destinations are not supported yet',
-				'channel_unsupported',
-				{ agentId: context.agentId },
-			);
+			return warn('channel approval destinations are not supported yet', 'channel_unsupported', {
+				agentId: context.agentId,
+			});
 		}
 		return { ok: true, context, configuration };
 	}
