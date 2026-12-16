@@ -626,6 +626,7 @@ defineExpose({ open: openPicker });
 					:key="credentialProvider"
 					:provider="credentialProvider"
 					:project-id="props.projectId"
+					:busy="finishingCredential"
 					@created="finishCredential"
 				/>
 				<div v-else :class="$style.providerChoice">

@@ -16,6 +16,10 @@ vi.mock('@/features/credentials/composables/useCredentialForm', () => ({
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: vi.fn() }),
 }));
+const showError = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError }),
+}));
 
 function createForm(testPasses: boolean) {
 	const testedSuccessfully = ref(false);
@@ -24,7 +28,7 @@ function createForm(testPasses: boolean) {
 		credentialName: ref('OpenAI account'),
 		credentialData: ref({ apiKey: 'sk-test' }),
 		credentialProperties: ref([]),
-		credentialType: ref(null),
+		credentialType: ref<object | null>({ name: 'openAiApi' }),
 		homeProject: ref({ id: 'project-1' }),
 		isSaving: ref(false),
 		showValidationWarning: ref(false),
@@ -59,9 +63,14 @@ describe('ModelPickerCredentialForm', () => {
 		} as never);
 	});
 
-	async function save(testPasses: boolean) {
-		mockForm.current = createForm(testPasses);
-		const rendered = renderComponent();
+	async function save(
+		testPasses: boolean,
+		options: { busy?: boolean; change?: (form: ReturnType<typeof createForm>) => void } = {},
+	) {
+		const mocked = createForm(testPasses);
+		options.change?.(mocked);
+		mockForm.current = mocked;
+		const rendered = renderComponent({ props: { busy: options.busy } });
 		// Enter in a field submits the form, like the Save button of the picker.
 		const form = rendered.container.querySelector('form');
 		if (!form) throw new Error('The form did not render');
@@ -87,5 +96,42 @@ describe('ModelPickerCredentialForm', () => {
 		expect(credentialsStore.upsertCredential).not.toHaveBeenCalled();
 		expect(emitted('created')).toBeUndefined();
 		expect(getByText('Invalid API key')).toBeInTheDocument();
+	});
+
+	it('should keep the error when the credential that failed its test cannot be deleted', async () => {
+		vi.mocked(credentialsStore.deleteCredential).mockRejectedValueOnce(new Error('Network error'));
+		const { emitted } = await save(false);
+
+		expect(showError).toHaveBeenCalledWith(
+			expect.objectContaining({ message: 'Network error' }),
+			'The credential failed its test, and n8n could not delete it. Delete it on the Credentials page.',
+		);
+		expect(emitted('created')).toBeUndefined();
+	});
+
+	it('should not create a credential while the picker is still finishing one', async () => {
+		await save(true, { busy: true });
+		expect(credentialsStore.createNewCredential).not.toHaveBeenCalled();
+	});
+
+	it('should not create an empty credential when its type did not load', async () => {
+		const { getByText } = await save(true, {
+			change: (form) => (form.credentialType.value = null),
+		});
+
+		expect(credentialsStore.createNewCredential).not.toHaveBeenCalled();
+		expect(
+			getByText('The credential form did not load. Reload the page and try again.'),
+		).toBeInTheDocument();
+	});
+
+	it('should load project options and move focus into the form', async () => {
+		const { container } = await save(true, { busy: true });
+
+		expect(container.querySelector('credential-inputs-stub')).toHaveAttribute(
+			'n8nprojectid',
+			'project-1',
+		);
+		expect(document.activeElement).toBe(container.querySelector('input'));
 	});
 });

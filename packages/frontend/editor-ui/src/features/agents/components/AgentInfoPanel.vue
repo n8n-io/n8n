@@ -399,6 +399,8 @@ async function onCredentialCreated(provider: AgentModelProvider, credentialId: s
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
 	}
+	// A staged Ollama credential would override the new one in the picker.
+	if (provider === 'ollama') pendingOllamaCredential.value = null;
 	// Not onSelectCredential: it only stages an Ollama credential.
 	applyCredential(provider, credentialId);
 	// The picker waits for this, so it does not show the public list first and then swap it.
