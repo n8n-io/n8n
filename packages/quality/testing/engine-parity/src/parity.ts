@@ -105,7 +105,7 @@ export async function checkCase(
 	if (result.outcomes.v1 && result.outcomes.v2) {
 		const diffs = compare(result.outcomes.v1, result.outcomes.v2, parityCase, rules);
 		for (const diff of diffs) {
-			const known = matchKnownDivergence(diff, parityCase, diffs);
+			const known = matchKnownDivergence(diff, parityCase, diffs, result.raw);
 			if (known) {
 				if (!result.known.includes(known)) result.known.push(known);
 			} else if (diff.severity === 'fail') result.failures.push(diff);
