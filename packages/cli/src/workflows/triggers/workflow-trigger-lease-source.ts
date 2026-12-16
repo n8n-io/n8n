@@ -4,9 +4,12 @@ import { Service } from '@n8n/di';
 import type { LeaseSource, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
 
 import {
-	parseWorkflowTriggerLeaseKey,
+	type WORKFLOW_TRIGGER_LEASE_KIND,
+	type WorkflowTriggerLeaseKey,
 	workflowTriggerLeaseSpec,
 } from './workflow-trigger-lease-kind';
+
+type Kind = typeof WORKFLOW_TRIGGER_LEASE_KIND;
 
 const encodeCursor = (position: WorkflowTriggerRegistrationPosition) =>
 	JSON.stringify([position.workflowId, position.nodeId]);
@@ -17,19 +20,16 @@ const decodeCursor = (cursor: string): WorkflowTriggerRegistrationPosition => {
 };
 
 @Service()
-export class WorkflowTriggerLeaseSource implements LeaseSource {
+export class WorkflowTriggerLeaseSource implements LeaseSource<Kind> {
 	constructor(private readonly repository: WorkflowTriggerRegistrationRepository) {}
 
-	async listDesired(keys: readonly string[]): Promise<LeaseSpec[]> {
-		const positions = keys
-			.map(parseWorkflowTriggerLeaseKey)
-			.filter((position) => position !== undefined);
-		if (positions.length === 0) return [];
-		const rows = await this.repository.findByPositions(positions);
+	async listDesired(keys: readonly WorkflowTriggerLeaseKey[]): Promise<Array<LeaseSpec<Kind>>> {
+		if (keys.length === 0) return [];
+		const rows = await this.repository.findByPositions(keys);
 		return rows.map(workflowTriggerLeaseSpec);
 	}
 
-	async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage> {
+	async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage<Kind>> {
 		const after = cursor === undefined ? undefined : decodeCursor(cursor);
 		// The extra row shows whether another page follows.
 		const rows = await this.repository.pageAfter(after, limit + 1);

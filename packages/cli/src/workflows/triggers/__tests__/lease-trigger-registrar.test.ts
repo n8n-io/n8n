@@ -103,7 +103,10 @@ describe('LeaseTriggerRegistrar', () => {
 			await expect(registrar.deregister('wf', ['a', 'b', 'a'])).resolves.toBeUndefined();
 
 			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['a', 'b', 'a'], ctx);
-			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['2:wf:a', '2:wf:b']);
+			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', [
+				{ workflowId: 'wf', nodeId: 'a' },
+				{ workflowId: 'wf', nodeId: 'b' },
+			]);
 		});
 
 		it('rejects with an unexpected error when the announcement rejects', async () => {
@@ -136,7 +139,10 @@ describe('LeaseTriggerRegistrar', () => {
 	describe.each([
 		{
 			operation: 'register',
-			keys: ['2:wf:a', '2:wf:b'],
+			keys: [
+				{ workflowId: 'wf', nodeId: 'a' },
+				{ workflowId: 'wf', nodeId: 'b' },
+			],
 			run: async () => {
 				workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
 				repository.upsertRegistrations.mockResolvedValue([
@@ -148,7 +154,7 @@ describe('LeaseTriggerRegistrar', () => {
 		},
 		{
 			operation: 'deregister',
-			keys: ['2:wf:a'],
+			keys: [{ workflowId: 'wf', nodeId: 'a' }],
 			run: async () => {
 				repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
 				await registrar.deregister('wf', ['a']);
