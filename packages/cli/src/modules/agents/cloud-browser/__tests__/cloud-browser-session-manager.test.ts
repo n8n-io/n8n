@@ -450,6 +450,36 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
 		});
 
+		it('keeps the session for 30 minutes while a credential card waits for the user', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+
+			// Like browser_create_credential: it opens the card inside its call.
+			await manager.use('thread-1', async () => manager.keepForCredentialApproval('thread-1'));
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
+		it('goes back to the idle time of 15 minutes with the next tool call after a credential card', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			await manager.use('thread-1', async () => manager.keepForCredentialApproval('thread-1'));
+
+			await toolkitOf('thread-1');
+			await vi.advanceTimersByTimeAsync(IDLE_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
 		it('goes back to the idle time of 15 minutes when the user gives control back', async () => {
 			const { toolkit, connection } = fakeToolkit();
 			createBrowserTools.mockReturnValue(toolkit);

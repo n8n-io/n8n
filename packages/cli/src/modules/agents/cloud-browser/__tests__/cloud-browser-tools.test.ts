@@ -18,7 +18,7 @@ import {
 	getCloudBrowserPendingInputMessages,
 	toModelInputSchema,
 } from '../cloud-browser-tools';
-import { isCloudBrowserTool } from '../cloud-browser.constants';
+import { isCloudBrowserTool, needsCloudBrowserSession } from '../cloud-browser.constants';
 
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
@@ -509,6 +509,23 @@ describe('createCloudBrowserTools', () => {
 			}) as never);
 		});
 
+		it('keeps the deadline of the card when the runtime parses it with the tool schema', async () => {
+			vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
+			try {
+				await callTool('browser_create_credential', createInput);
+			} finally {
+				vi.useRealTimers();
+			}
+			const tool = tools.find((candidate) => candidate.name === 'browser_create_credential');
+			const schema = tool?.suspendSchema as z.ZodType;
+
+			// The job expires with the session that holds the captured secrets.
+			expect(schema.parse(suspend.mock.calls[0][0])).toMatchObject({
+				toolName: 'browser_create_credential',
+				expiresAt: '2030-01-01T00:30:00.000Z',
+			});
+		});
+
 		it('asks the user with the credential, its values that are not secret, and the sites of its secrets', async () => {
 			const output = await callTool('browser_create_credential', createInput);
 
@@ -525,9 +542,11 @@ describe('createCloudBrowserTools', () => {
 						data: { url: 'https://api.openai.com/v1' },
 						resolveData: { apiKey: 'apiKey' },
 					},
+					expiresAt: expect.any(String),
 				},
 				{ resumeSchema: APPROVAL_RESUME_SCHEMA },
 			);
+			expect(sessions.keepForCredentialApproval).toHaveBeenCalledWith('thread-1');
 			expect(sessions.secretSourceHostnames).toHaveBeenCalledWith('thread-1', 'openai');
 			expect(JSON.stringify(suspend.mock.calls)).not.toContain('sk-secret');
 			expect(execute).not.toHaveBeenCalled();
@@ -1913,4 +1932,20 @@ describe('isCloudBrowserTool', () => {
 	])('says whether %s is a cloud browser tool', (toolName, expected) => {
 		expect(isCloudBrowserTool(toolName)).toBe(expected);
 	});
+});
+
+describe('needsCloudBrowserSession', () => {
+	it.each([
+		['a user action of a browser tool', 'browser_request_user_action', 'userAction', true],
+		['a user action of another tool', 'send_email', 'userAction', false],
+		// The captured secrets of the card were in the session.
+		['a credential card', 'browser_create_credential', 'approval', true],
+		// After an Allow, the agent can open a new session.
+		['a hostname card', 'browser_start_session', 'approval', false],
+	] as const)(
+		'says whether %s needs the session of the old process',
+		(_, toolName, kind, expected) => {
+			expect(needsCloudBrowserSession(toolName, kind)).toBe(expected);
+		},
+	);
 });

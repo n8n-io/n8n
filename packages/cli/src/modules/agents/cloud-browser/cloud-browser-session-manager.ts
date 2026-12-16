@@ -56,6 +56,8 @@ interface ConnectedSession {
 	 * process and go with the session.
 	 */
 	secrets: Map<string, CapturedSecrets>;
+	/** A credential card waits for the user, so the session gets the user control timeout. */
+	waitsForCredentialApproval: boolean;
 	idleTimer?: NodeJS.Timeout;
 }
 
@@ -160,6 +162,8 @@ export class CloudBrowserSessionManager {
 		}
 
 		connected.pendingCalls += 1;
+		// A new call means the credential card is answered, so the idle timeout applies again.
+		connected.waitsForCredentialApproval = false;
 		clearTimeout(connected.idleTimer);
 		try {
 			return await fn(connected.toolkit);
@@ -381,6 +385,16 @@ export class CloudBrowserSessionManager {
 		};
 	}
 
+	/**
+	 * Keeps the session open for the user control timeout, not the idle timeout, while a credential
+	 * card waits. The captured secrets close with the session, so an Allow after the idle timeout
+	 * would find no secret.
+	 */
+	keepForCredentialApproval(threadId: string) {
+		const connected = this.sessions.get(threadId);
+		if (connected) connected.waitsForCredentialApproval = true;
+	}
+
 	/** Lets the run of the thread create these credentials, until the run ends. */
 	setAllowedCredentials(threadId: string, allowed: CloudBrowserAllowedCredentials) {
 		this.allowedCredentials.set(threadId, allowed);
@@ -434,6 +448,7 @@ export class CloudBrowserSessionManager {
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
 				sessionControl: AGENT_CONTROL,
+				waitsForCredentialApproval: false,
 				secrets: new Map(),
 			};
 			// The connection uses this hook to clear its own state, so ours runs after it.
@@ -564,6 +579,7 @@ export class CloudBrowserSessionManager {
 			return;
 
 		const userInControl = connected.sessionControl.controlledBy === 'user';
+		const waitsForUser = userInControl || connected.waitsForCredentialApproval;
 		connected.idleTimer = setTimeout(
 			async () => {
 				this.logger.info('Releasing idle cloud browser session', {
@@ -573,7 +589,7 @@ export class CloudBrowserSessionManager {
 				});
 				await this.releaseBecause(connected, userInControl ? 'userControlTimeout' : 'idleTimeout');
 			},
-			userInControl ? CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS : CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
+			waitsForUser ? CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS : CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 		);
 		// The timer alone must not keep the process running.
 		connected.idleTimer.unref();
