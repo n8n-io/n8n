@@ -1,5 +1,7 @@
 packages/cli/test/integration/workflows/workflow-transfer-republish.test.ts
   s_2859fd5028b702::t_28ea9c3cdf2c44 28,44,329,712,866,891
+packages/cli/test/integration/workflows/workflow-publication-reconciler.test.ts
+  s_2859fd5028b702::t_dd47891767f806 783
 ---
 {
   "schema_version": "authorship/3.0.0",
