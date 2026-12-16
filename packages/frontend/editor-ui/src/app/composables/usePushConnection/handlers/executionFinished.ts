@@ -232,19 +232,25 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
 		);
+	}
 
-		// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	// A failed run can also use Gateway credits before a later node fails.
+	if (execution.data?.waitTill === undefined) {
 		const runData = runExecutionData.resultData.runData;
+		const suppressToasts = isFailedOrCanceledStatus(execution.status)
+			? suppressExecutionErrorToasts
+			: suppressExecutionSuccessToasts;
 		// Also called for a run without the backup, so that the toast of an earlier run closes.
-		if (!suppressExecutionSuccessToasts) {
+		if (!suppressToasts) {
 			useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId);
 		}
 		if (getGatewayCreditsBackupNodes(runData).length > 0 && !walletRefresh) {
 			// The saved nodes keep the user's own credential, so the refresh above skips this run.
 			void useAiGatewayStore().fetchWallet({ force: true });
 		}
-		// EOF Experiment cleanup
 	}
+	// EOF Experiment cleanup
 
 	setRunExecutionData(execution, runExecutionData, documentId);
 

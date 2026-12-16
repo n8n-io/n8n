@@ -1518,7 +1518,7 @@ describe('low Gateway credits balance toast', () => {
 describe('executionFinished with the Gateway credits backup', () => {
 	const executionId = 'exec-backup';
 
-	function finishWith(runData: Record<string, unknown>) {
+	function finishWith(runData: Record<string, unknown>, status: 'success' | 'error' = 'success') {
 		vi.spyOn(
 			useWorkflowExecutionStateStore(documentId),
 			'activeExecutionId',
@@ -1529,14 +1529,19 @@ describe('executionFinished with the Gateway credits backup', () => {
 			workflowId: '1',
 			finished: true,
 			mode: 'manual',
-			status: 'success',
+			status,
 			startedAt: new Date(),
 			createdAt: new Date(),
 			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
-			data: createRunExecutionData({ resultData: { runData: runData as never } }),
+			data: createRunExecutionData({
+				resultData: {
+					runData: runData as never,
+					...(status === 'error' && { error: new Error('Send email failed') as never }),
+				},
+			}),
 		});
 		return executionFinished(
-			{ type: 'executionFinished', data: { executionId, workflowId: '1', status: 'success' } },
+			{ type: 'executionFinished', data: { executionId, workflowId: '1', status } },
 			opts,
 		);
 	}
@@ -1568,6 +1573,18 @@ describe('executionFinished with the Gateway credits backup', () => {
 				type: 'warning',
 				title: 'Ran on Gateway credits as a backup',
 			}),
+		);
+		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
+	});
+
+	it('warns also when a later node fails after the backup ran', async () => {
+		await finishWith(
+			{ 'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })] },
+			'error',
+		);
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
 		);
 		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
 	});

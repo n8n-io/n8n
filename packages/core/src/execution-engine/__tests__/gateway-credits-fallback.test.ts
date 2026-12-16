@@ -104,19 +104,22 @@ describe('gateway credits fallback helpers', () => {
 		const b = createNodeData({ name: 'B', type: types.passThrough });
 		const memory = createNodeData({ name: 'Memory', type: types.passThrough });
 
-		test('picks the candidate named by the error', () => {
-			const wrapped = new Error('Agent failed', { cause: httpError('401', b) });
-			expect(selectFailedCandidates(wrapped, root, [a, b])).toEqual([b]);
+		test('picks the candidate named by the error, also under the error of the root node', () => {
+			const wrapped = Object.assign(new Error('Agent failed', { cause: httpError('401', b) }), {
+				node: root,
+			});
+			expect(selectFailedCandidates(wrapped, [a, b])).toEqual([b]);
 		});
 
-		test('picks all candidates when the error names no node or only the root node', () => {
-			expect(selectFailedCandidates(httpError('401'), root, [a, b])).toEqual([a, b]);
-			expect(selectFailedCandidates(httpError('401', root), root, [a, b])).toEqual([a, b]);
+		test('picks all candidates when the error names no node', () => {
+			expect(selectFailedCandidates(httpError('401'), [a, b])).toEqual([a, b]);
 		});
 
-		test('picks no candidate when the error names another sub-node', () => {
-			const wrapped = new Error('Agent failed', { cause: httpError('403', memory) });
-			expect(selectFailedCandidates(wrapped, root, [a, b])).toEqual([]);
+		test('picks no candidate when the error names only nodes that are not candidates', () => {
+			const subNodeError = new Error('Agent failed', { cause: httpError('403', memory) });
+			expect(selectFailedCandidates(subNodeError, [a, b])).toEqual([]);
+			// For example a Vector Store whose own credential fails, with opted-in embeddings.
+			expect(selectFailedCandidates(httpError('401', root), [a, b])).toEqual([]);
 		});
 	});
 
@@ -281,8 +284,11 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 			.mockRejectedValueOnce(httpError('401'))
 			.mockResolvedValue({ data: [[{ json: { ok: true } }]] } satisfies IRunNodeResponse);
 
-		await runWithBackup({ startTime: 0, executionIndex: 0, source: [] });
+		const firstRun: ITaskStartedData = { startTime: 0, executionIndex: 0, source: [] };
+		await runWithBackup(firstRun);
 		const laterRun: ITaskStartedData = { startTime: 0, executionIndex: 0, source: [] };
+		await runWithBackup(laterRun);
+		// The same task data can come back after the tools ran. It keeps one backup hint.
 		await runWithBackup(laterRun);
 
 		expect(laterRun.hints).toEqual([
@@ -293,6 +299,17 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 				metadata: { gatewayCreditsFallback: { nodes: ['node'] } },
 			}),
 		);
+	});
+
+	test('runs the backup only once when the node retries on fail', async () => {
+		const { node, workflow, workflowExecute, runNode } = setup(ownCredential());
+		Object.assign(node, { retryOnFail: true, maxTries: 3, waitBetweenTries: 0 });
+		runNode.mockRejectedValue(httpError('401'));
+
+		await workflowExecute.processRunExecutionData(workflow);
+
+		// Try 1: own key and backup. Tries 2 and 3: own key only.
+		expect(runNode).toHaveBeenCalledTimes(4);
 	});
 
 	test('reports the original error when the backup run fails too', async () => {

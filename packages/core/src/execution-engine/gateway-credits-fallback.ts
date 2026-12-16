@@ -95,23 +95,20 @@ export function isCredentialFailure(error: unknown): boolean {
  * The candidates to switch after a failure. When the error names one of the
  * candidates (sub-node errors carry the sub-node), only that one is switched, so
  * that working credentials keep running on the user's own key. When the error names
- * another sub-node (for example a memory or a tool), no candidate is switched,
- * because the error does not come from a credential with the backup turned on.
+ * only nodes that are not candidates (for example a memory, a tool, or a root node
+ * with its own credential), no candidate is switched, because the error does not
+ * come from a credential with the backup turned on.
  */
-export function selectFailedCandidates(
-	error: unknown,
-	rootNode: INode,
-	candidates: INode[],
-): INode[] {
-	let namesOtherSubNode = false;
+export function selectFailedCandidates(error: unknown, candidates: INode[]): INode[] {
+	let namesOtherNode = false;
 	for (const entry of getErrorChain(error)) {
 		const failedName = isRecord(entry.node) ? entry.node.name : undefined;
 		if (typeof failedName !== 'string') continue;
 		const match = candidates.find((candidate) => candidate.name === failedName);
 		if (match) return [match];
-		if (failedName !== rootNode.name) namesOtherSubNode = true;
+		namesOtherNode = true;
 	}
-	return namesOtherSubNode ? [] : candidates;
+	return namesOtherNode ? [] : candidates;
 }
 
 /**

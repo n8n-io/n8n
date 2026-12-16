@@ -158,6 +158,9 @@ export class WorkflowExecute {
 	/** Nodes that switched to Gateway credits after their own credential failed. */
 	private readonly gatewayCreditsFallbackNodes = new Set<string>();
 
+	/** Nodes that ran on Gateway credits once in this execution, also when that run failed. */
+	private readonly gatewayCreditsFallbackTried = new Set<string>();
+
 	/**
 	 * Ask the engine to stop at the next node boundary and park the execution as
 	 * 'waiting', so another process can resume it from the persisted state. The
@@ -1974,12 +1977,15 @@ export class WorkflowExecute {
 			}
 			return result;
 		} catch (error) {
+			// "Retry on fail" calls this again for each try. Run the backup only once.
 			const remaining = candidates.filter(
-				(node) => !this.gatewayCreditsFallbackNodes.has(node.name),
+				(node) =>
+					!this.gatewayCreditsFallbackNodes.has(node.name) &&
+					!this.gatewayCreditsFallbackTried.has(node.name),
 			);
 			if (this.isCancelled || remaining.length === 0 || !isCredentialFailure(error)) throw error;
 
-			const toSwitch = selectFailedCandidates(error, executionData.node, remaining);
+			const toSwitch = selectFailedCandidates(error, remaining);
 			if (toSwitch.length === 0) throw error;
 			Logger.debug('Credential failed, running the node again with Gateway credits', {
 				node: executionData.node.name,
@@ -1987,6 +1993,7 @@ export class WorkflowExecute {
 				workflowId: workflow.id,
 			});
 
+			for (const node of toSwitch) this.gatewayCreditsFallbackTried.add(node.name);
 			const restore = switchToGatewayCredits(workflow, toSwitch);
 			try {
 				const result = await run();
