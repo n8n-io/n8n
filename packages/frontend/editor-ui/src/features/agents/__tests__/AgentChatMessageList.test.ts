@@ -595,7 +595,7 @@ describe('AgentChatMessageList', () => {
 						id: 'u-1',
 						role: 'user',
 						content:
-							'Compare [@Image 2](n8n-resource://image/2) to [@Image 1](n8n-resource://image/1) for [@Foo](n8n-resource://workflow/1) [Image 1]',
+							'Compare [Image 2] to [Image 1] for [@Foo](n8n-resource://workflow/1) [Image 3]',
 						attachments: [
 							{ fileId: 'a', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 10 },
 							{ fileId: 'b', fileName: 'b.txt', mimeType: 'text/plain', sizeBytes: 20 },
@@ -609,7 +609,7 @@ describe('AgentChatMessageList', () => {
 
 		const bubble = wrapper.get('[data-testid="chat-message-shell"]');
 		expect(bubble.text()).toContain(
-			'Compare agents.chat.attachments.image 2 to agents.chat.attachments.image 1 for Foo [Image 1]',
+			'Compare agents.chat.attachments.image 2 to agents.chat.attachments.image 1 for Foo [Image 3]',
 		);
 		expect(bubble.findAll('[thumbnail]').map((token) => token.attributes('thumbnail'))).toEqual([
 			'/files/c',
@@ -629,7 +629,7 @@ describe('AgentChatMessageList', () => {
 					{
 						id: 'u-1',
 						role: 'user',
-						content: 'See [@Image 1](n8n-resource://image/1)',
+						content: 'See [Image 1]',
 						attachments: [{ file, fileName: file.name, mimeType: file.type }],
 					},
 				],

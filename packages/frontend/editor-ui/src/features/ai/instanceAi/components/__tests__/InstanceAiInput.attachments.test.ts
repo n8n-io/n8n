@@ -853,9 +853,7 @@ describe('InstanceAiInput — inline mentions', () => {
 		expect(editor.querySelector('img')).toHaveAttribute('src', 'blob:second.png');
 		await userEvent.click(getByTestId('instance-ai-send-button'));
 		await waitFor(() =>
-			expect(emitted().submit?.[0]?.[0]).toBe(
-				'[@Orders](n8n-resource://workflow/w1) [@Image 1](n8n-resource://image/1)',
-			),
+			expect(emitted().submit?.[0]?.[0]).toBe('[@Orders](n8n-resource://workflow/w1) [Image 1]'),
 		);
 		expect(emitted().submit[0][1]).toEqual([
 			expect.objectContaining({ type: 'file', fileName: 'second.png' }),
