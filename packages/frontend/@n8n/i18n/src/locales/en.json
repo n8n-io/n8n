@@ -11717,6 +11717,7 @@
 	"agents.builder.budget.alert.review.label": "Send the alert to a review",
 	"agents.builder.budget.alert.review.placeholder": "Select a review",
 	"agents.builder.budget.alert.review.none": "No reviews yet. Create one to route the alert.",
+	"agents.builder.budget.alert.review.required": "Select a review to send custom budget alerts.",
 	"agents.builder.budget.alert.review.hint": "The review informs only. The run continues.",
 	"agents.builder.budget.alert.review.add": "Add review",
 	"agents.builder.budget.session.label": "Cost cap per session",

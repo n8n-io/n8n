@@ -59,6 +59,9 @@ const alertOn = ref(false);
 const alertMode = ref<AlertMode>('none');
 const alertPercent = ref(80);
 const alertConfigurationId = ref('');
+const reviewError = ref(false);
+const reviewFieldRef = ref<HTMLElement | null>(null);
+const reviewErrorId = 'agent-budget-alert-review-error';
 
 const hasAmount = () => amount.value !== undefined;
 const showSlider = computed(
@@ -67,23 +70,6 @@ const showSlider = computed(
 const showReviewField = computed(
 	() => hasAmount() && (isCloud.value ? alertMode.value === 'custom' : alertOn.value),
 );
-const saveDisabled = computed(
-	() =>
-		props.disabled ||
-		(isCloud.value && hasAmount() && alertMode.value === 'custom' && !alertConfigurationId.value),
-);
-
-const alertModeOptions = computed<Array<SegmentOption<AlertMode>>>(() => [
-	{ value: 'none', label: i18n.baseText('agents.builder.budget.alert.option.none') },
-	{ value: 'email', label: i18n.baseText('agents.builder.budget.alert.option.email') },
-	{ value: 'custom', label: i18n.baseText('agents.builder.budget.alert.option.custom') },
-]);
-
-const alertPercentLabel = computed(() =>
-	i18n.baseText('agents.builder.budget.alert.percent', {
-		interpolate: { percent: alertPercent.value },
-	}),
-);
 
 // Channel destinations have no notify-only delivery yet, so the alert routes to
 // a workflow review only — mirroring the tool-guardrail approval picker.
@@ -91,6 +77,26 @@ const approvalOptions = computed(() =>
 	props.approvalConfigurations
 		.filter((configuration) => configuration.method === 'workflow')
 		.map((configuration) => ({ value: configuration.id, label: configuration.name })),
+);
+
+const canUseCustomReview = computed(
+	() => approvalOptions.value.length > 0 || Boolean(props.approvalContext),
+);
+
+const alertModeOptions = computed<Array<SegmentOption<AlertMode>>>(() => [
+	{ value: 'none', label: i18n.baseText('agents.builder.budget.alert.option.none') },
+	{ value: 'email', label: i18n.baseText('agents.builder.budget.alert.option.email') },
+	{
+		value: 'custom',
+		label: i18n.baseText('agents.builder.budget.alert.option.custom'),
+		disabled: !canUseCustomReview.value,
+	},
+]);
+
+const alertPercentLabel = computed(() =>
+	i18n.baseText('agents.builder.budget.alert.percent', {
+		interpolate: { percent: alertPercent.value },
+	}),
 );
 
 watch(
@@ -105,6 +111,7 @@ watch(
 		alertMode.value = !enabled ? 'none' : budget?.alertConfigurationId ? 'custom' : 'email';
 		alertPercent.value = saved === undefined ? 80 : snapAlertPercent(saved);
 		alertConfigurationId.value = budget?.alertConfigurationId ?? '';
+		reviewError.value = false;
 	},
 	{ immediate: true },
 );
@@ -114,6 +121,7 @@ function onAmount(value: number | null | undefined) {
 	if (!hasAmount()) {
 		alertOn.value = false;
 		alertMode.value = 'none';
+		reviewError.value = false;
 	}
 }
 
@@ -126,7 +134,13 @@ function onAlertToggle(value: boolean) {
 function onAlertMode(value: AlertMode) {
 	if (!hasAmount()) return;
 	alertMode.value = value;
+	reviewError.value = false;
 	if (value !== 'none') alertPercent.value = snapAlertPercent(alertPercent.value);
+}
+
+function onReviewSelect(value: string | null | undefined) {
+	alertConfigurationId.value = value ?? '';
+	if (alertConfigurationId.value) reviewError.value = false;
 }
 
 /** Saves a picked review destination into the agent's configurations and selects it for this alert. */
@@ -136,9 +150,15 @@ function addApprovalConfiguration(destination: ApprovalDestination) {
 	const configuration = { ...destination, id: generateNanoId() };
 	props.approvalContext.saveConfiguration(configuration);
 	alertConfigurationId.value = configuration.id;
+	reviewError.value = false;
 }
 
 function save() {
+	if (isCloud.value && hasAmount() && alertMode.value === 'custom' && !alertConfigurationId.value) {
+		reviewError.value = true;
+		reviewFieldRef.value?.querySelector<HTMLElement>('input, select, button')?.focus();
+		return;
+	}
 	const enabled = isCloud.value
 		? alertMode.value !== 'none' && hasAmount()
 		: alertOn.value && hasAmount();
@@ -220,7 +240,7 @@ function save() {
 					{{ alertPercentLabel }}
 				</N8nText>
 				<BudgetAlertSlider v-model="alertPercent" :disabled="disabled" :label="alertPercentLabel" />
-				<div v-if="showReviewField" :class="$style.reviewField">
+				<div v-if="showReviewField" ref="reviewFieldRef" :class="$style.reviewField">
 					<N8nText size="small" bold>
 						{{ i18n.baseText('agents.builder.budget.alert.review.label') }}
 					</N8nText>
@@ -230,9 +250,11 @@ function save() {
 						size="small"
 						:disabled="disabled"
 						:clearable="!isCloud"
+						:aria-invalid="reviewError ? 'true' : undefined"
+						:aria-describedby="reviewError ? reviewErrorId : undefined"
 						:placeholder="i18n.baseText('agents.builder.budget.alert.review.placeholder')"
 						data-testid="agent-budget-alert-configuration"
-						@update:model-value="alertConfigurationId = $event ?? ''"
+						@update:model-value="onReviewSelect"
 					>
 						<N8nOption
 							v-for="option in approvalOptions"
@@ -241,6 +263,19 @@ function save() {
 							:label="option.label"
 						/>
 					</N8nSelect>
+					<N8nText v-else size="small" :class="$style.hint">
+						{{ i18n.baseText('agents.builder.budget.alert.review.none') }}
+					</N8nText>
+					<N8nText
+						v-if="reviewError"
+						:id="reviewErrorId"
+						size="small"
+						color="danger"
+						role="alert"
+						data-testid="agent-budget-alert-review-error"
+					>
+						{{ i18n.baseText('agents.builder.budget.alert.review.required') }}
+					</N8nText>
 					<N8nText size="small" :class="$style.hint">
 						{{ i18n.baseText('agents.builder.budget.alert.review.hint') }}
 					</N8nText>
@@ -259,7 +294,7 @@ function save() {
 			</div>
 		</div>
 		<template #footerActions>
-			<N8nButton :disabled="saveDisabled" data-testid="agent-budget-monthly-save" @click="save">
+			<N8nButton :disabled="disabled" data-testid="agent-budget-monthly-save" @click="save">
 				{{ i18n.baseText('generic.save') }}
 			</N8nButton>
 		</template>

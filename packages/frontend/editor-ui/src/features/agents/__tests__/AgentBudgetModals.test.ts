@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue';
 import { mount } from '@vue/test-utils';
-import { N8nInputNumber, N8nSegmentControl, N8nSlider, N8nSwitch } from '@n8n/design-system';
+import { N8nInputNumber, N8nSlider, N8nSwitch } from '@n8n/design-system';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AgentBudgetMonthlyModal from '../components/AgentBudgetMonthlyModal.vue';
@@ -155,7 +155,28 @@ describe('AgentBudgetMonthlyModal', () => {
 			clearable: Boolean,
 		},
 		emits: ['update:modelValue'],
-		template: '<select data-testid="agent-budget-alert-configuration" />',
+		template: '<select data-testid="agent-budget-alert-configuration"><slot /></select>',
+	});
+
+	const N8nOptionStub = defineComponent({
+		name: 'N8nOption',
+		props: {
+			value: { type: String, default: '' },
+			label: { type: String, default: '' },
+		},
+		template: '<option :value="value">{{ label }}</option>',
+	});
+
+	const N8nSegmentControlStub = defineComponent({
+		name: 'N8nSegmentControl',
+		props: {
+			modelValue: { type: String, default: '' },
+			options: { type: Array, default: () => [] },
+			disabled: Boolean,
+			size: { type: String, default: 'default' },
+		},
+		emits: ['update:modelValue'],
+		template: '<div data-testid="agent-budget-alert-mode" />',
 	});
 
 	function mountWithReview(props: Record<string, unknown> = {}) {
@@ -164,8 +185,11 @@ describe('AgentBudgetMonthlyModal', () => {
 			global: {
 				stubs: {
 					AgentModal: AgentModalStub,
+					// Legacy N8nSelect/N8nOption SFCs have inferred names `Select` and `Option`.
+					Select: N8nSelectStub,
 					N8nSelect: N8nSelectStub,
-					N8nOption: true,
+					Option: N8nOptionStub,
+					N8nOption: N8nOptionStub,
 					AgentApprovalDestinationMenu: true,
 				},
 			},
@@ -211,9 +235,7 @@ describe('AgentBudgetMonthlyModal', () => {
 				},
 			],
 		});
-		const options = wrapper.findAllComponents({ name: 'N8nOption' });
-		// Stubbed options render as <n8n-option-stub> with no props introspection;
-		// assert the select is present and the "none" hint is not shown.
+		const options = wrapper.findAllComponents(N8nOptionStub);
 		expect(wrapper.find('[data-testid="agent-budget-alert-configuration"]').exists()).toBe(true);
 		// The "none" hint only renders when there are no workflow options.
 		expect(wrapper.text()).not.toContain('agents.builder.budget.alert.review.none');
@@ -285,8 +307,12 @@ describe('AgentBudgetMonthlyModal', () => {
 				global: {
 					stubs: {
 						AgentModal: AgentModalStub,
+						SegmentControl: N8nSegmentControlStub,
+						N8nSegmentControl: N8nSegmentControlStub,
+						Select: N8nSelectStub,
 						N8nSelect: N8nSelectStub,
-						N8nOption: true,
+						Option: N8nOptionStub,
+						N8nOption: N8nOptionStub,
 						AgentApprovalDestinationMenu: AgentApprovalDestinationMenuStub,
 					},
 				},
@@ -296,26 +322,42 @@ describe('AgentBudgetMonthlyModal', () => {
 		it('renders a segment control with None, Email, and Custom instead of a switch', () => {
 			const wrapper = mountCloud();
 			expect(wrapper.findComponent(N8nSwitch).exists()).toBe(false);
-			const segment = wrapper.getComponent(N8nSegmentControl);
+			const segment = wrapper.getComponent(N8nSegmentControlStub);
 			expect(segment.props('options')).toEqual([
 				{ value: 'none', label: 'agents.builder.budget.alert.option.none' },
 				{ value: 'email', label: 'agents.builder.budget.alert.option.email' },
-				{ value: 'custom', label: 'agents.builder.budget.alert.option.custom' },
+				{ value: 'custom', label: 'agents.builder.budget.alert.option.custom', disabled: false },
 			]);
 			expect(segment.props('modelValue')).toBe('email');
+		});
+
+		it('disables Custom when no review can be picked or added and shows the empty hint if opened in Custom', () => {
+			const withReview = config();
+			withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+			const wrapper = mountCloud({
+				config: withReview,
+				approvalConfigurations: [],
+				approvalContext: undefined,
+			});
+			expect(wrapper.getComponent(N8nSegmentControlStub).props('options')).toEqual([
+				{ value: 'none', label: 'agents.builder.budget.alert.option.none' },
+				{ value: 'email', label: 'agents.builder.budget.alert.option.email' },
+				{ value: 'custom', label: 'agents.builder.budget.alert.option.custom', disabled: true },
+			]);
+			expect(wrapper.text()).toContain('agents.builder.budget.alert.review.none');
 		});
 
 		it('hydrates None when alertThresholdPercent is unset and Custom when alertConfigurationId is set', () => {
 			const noneConfig = config();
 			delete noneConfig.config!.guardrails!.budget!.alertThresholdPercent;
 			const noneWrapper = mountCloud({ config: noneConfig });
-			expect(noneWrapper.getComponent(N8nSegmentControl).props('modelValue')).toBe('none');
+			expect(noneWrapper.getComponent(N8nSegmentControlStub).props('modelValue')).toBe('none');
 			expect(noneWrapper.findComponent(N8nSlider).exists()).toBe(false);
 
 			const customConfig = config();
 			customConfig.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
 			const customWrapper = mountCloud({ config: customConfig });
-			expect(customWrapper.getComponent(N8nSegmentControl).props('modelValue')).toBe('custom');
+			expect(customWrapper.getComponent(N8nSegmentControlStub).props('modelValue')).toBe('custom');
 			expect(customWrapper.findComponent(N8nSelectStub).exists()).toBe(true);
 			expect(customWrapper.findComponent(AgentApprovalDestinationMenuStub).exists()).toBe(true);
 		});
@@ -328,32 +370,42 @@ describe('AgentBudgetMonthlyModal', () => {
 			expect(wrapper.findComponent(AgentApprovalDestinationMenuStub).exists()).toBe(false);
 
 			// Switch to Custom: review controls appear and select is not clearable.
-			wrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'custom');
+			wrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'custom');
 			await wrapper.vm.$nextTick();
 			expect(wrapper.findComponent(N8nSelectStub).exists()).toBe(true);
 			expect(wrapper.getComponent(N8nSelectStub).props('clearable')).toBe(false);
 			expect(wrapper.findComponent(AgentApprovalDestinationMenuStub).exists()).toBe(true);
 
 			// Switch to None: slider and review controls hide.
-			wrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'none');
+			wrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'none');
 			await wrapper.vm.$nextTick();
 			expect(wrapper.findComponent(N8nSlider).exists()).toBe(false);
 			expect(wrapper.findComponent(N8nSelectStub).exists()).toBe(false);
 		});
 
-		it('disables Save when Custom is selected without a review configuration', async () => {
+		it('validates on submit when Custom is selected without a review configuration', async () => {
 			const wrapper = mountCloud();
-			wrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'custom');
+			wrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'custom');
 			await wrapper.vm.$nextTick();
-			expect(
-				wrapper.get('[data-testid="agent-budget-monthly-save"]').attributes('disabled'),
-			).toBeDefined();
 
+			// Save remains enabled and validates on submit with an inline error.
+			const saveButton = wrapper.get('[data-testid="agent-budget-monthly-save"]');
+			expect(saveButton.attributes('disabled')).toBeUndefined();
+			await saveButton.trigger('click');
+
+			expect(wrapper.emitted('save')).toBeUndefined();
+			const error = wrapper.get('[data-testid="agent-budget-alert-review-error"]');
+			expect(error.text()).toContain('agents.builder.budget.alert.review.required');
+			const select = wrapper.get('[data-testid="agent-budget-alert-configuration"]');
+			expect(select.attributes('aria-invalid')).toBe('true');
+			expect(select.attributes('aria-describedby')).toBe(error.attributes('id'));
+
+			// Picking a review clears the error and allows saving.
 			wrapper.getComponent(N8nSelectStub).vm.$emit('update:modelValue', 'rev-1');
 			await wrapper.vm.$nextTick();
-			expect(
-				wrapper.get('[data-testid="agent-budget-monthly-save"]').attributes('disabled'),
-			).toBeUndefined();
+			expect(wrapper.find('[data-testid="agent-budget-alert-review-error"]').exists()).toBe(false);
+			await saveButton.trigger('click');
+			expect(wrapper.emitted('save')).toHaveLength(1);
 		});
 
 		it('saves None, Email, and Custom payloads accurately', async () => {
@@ -361,7 +413,7 @@ describe('AgentBudgetMonthlyModal', () => {
 			const withReview = config();
 			withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
 			const noneWrapper = mountCloud({ config: withReview });
-			noneWrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'none');
+			noneWrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'none');
 			await noneWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
 			const noneSaved = noneWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
 			expect(noneSaved.config?.guardrails?.budget?.alertThresholdPercent).toBeUndefined();
@@ -369,7 +421,7 @@ describe('AgentBudgetMonthlyModal', () => {
 
 			// Email keeps alertThresholdPercent and drops alertConfigurationId.
 			const emailWrapper = mountCloud({ config: withReview });
-			emailWrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'email');
+			emailWrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'email');
 			await emailWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
 			const emailSaved = emailWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
 			expect(emailSaved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
@@ -377,7 +429,7 @@ describe('AgentBudgetMonthlyModal', () => {
 
 			// Custom saves both alertThresholdPercent and alertConfigurationId.
 			const customWrapper = mountCloud();
-			customWrapper.getComponent(N8nSegmentControl).vm.$emit('update:modelValue', 'custom');
+			customWrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'custom');
 			await customWrapper.vm.$nextTick();
 			customWrapper.getComponent(N8nSelectStub).vm.$emit('update:modelValue', 'rev-1');
 			await customWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');

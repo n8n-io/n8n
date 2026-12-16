@@ -1912,7 +1912,7 @@ describe('AgentValidationService — structured issues', () => {
 			scope = 'publish',
 			enabled = true,
 		}: {
-			alertConfigurationId?: string | undefined;
+			alertConfigurationId?: string | null;
 			hitlConfigurations?: unknown[];
 			state?: ReviewState;
 			scope?: 'publish' | 'runtime';
@@ -1924,7 +1924,7 @@ describe('AgentValidationService — structured issues', () => {
 				enabled,
 				monthlyBudgetUsd: 20,
 				alertThresholdPercent: 80,
-				...(alertConfigurationId !== undefined ? { alertConfigurationId } : {}),
+				...(alertConfigurationId ? { alertConfigurationId } : {}),
 			};
 			agentRepository.findByIdAndProjectId.mockResolvedValue(
 				makeAgent({
@@ -2024,7 +2024,7 @@ describe('AgentValidationService — structured issues', () => {
 
 		it('skips the check when no alert review is configured', async () => {
 			await expect(
-				validateBudgetAlert({ alertConfigurationId: undefined, state: 'missing' }),
+				validateBudgetAlert({ alertConfigurationId: null, state: 'missing' }),
 			).resolves.toEqual([]);
 		});
 
