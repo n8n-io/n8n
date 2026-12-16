@@ -1,0 +1,26 @@
+packages/@n8n/backend-services/src/pubsub/pubsub.constants.ts
+  h_23d60aac2fe72e 64
+packages/cli/src/modules/agents/__tests__/agent-project-cleanup.service.test.ts
+  h_23d60aac2fe72e 18,31,45,118
+packages/cli/src/modules/agents/__tests__/agent-wakeups.controller.test.ts
+  h_23d60aac2fe72e 14,18,30,65,71,164-259
+packages/cli/src/modules/agents/agent-project-cleanup.service.ts
+  h_23d60aac2fe72e 18,35,81-89
+packages/cli/src/modules/agents/agent-wakeups.controller.ts
+  h_23d60aac2fe72e 24,37-40,52,121-133
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 2171
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatTaskControls.ts
+  h_23d60aac2fe72e 100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cde92d4d2368f7a2d33673f11f4673f5bdb83e55",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
