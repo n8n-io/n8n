@@ -1,3 +1,6 @@
+## [2.50.14](https://github.com/n8n-io/n8n/compare/n8n@2.50.13...n8n@2.50.14) (2026-12-16)
+
+
 ## [2.50.13](https://github.com/n8n-io/n8n/compare/n8n@2.50.12...n8n@2.50.13) (2026-12-16)
 
 
