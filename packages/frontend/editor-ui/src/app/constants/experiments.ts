@@ -263,6 +263,9 @@ export const AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT = createExperiment(
 );
 
 export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
+export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
+	'162_agent_builder_full_width_ai_panel',
+);
 /** A/B test. The `variant` arm shows agent triggers first and restyles the trigger section. */
 export const AGENT_TRIGGER_REDESIGN_EXPERIMENT = createExperiment('143_agent_trigger_redesign');
 /** A/B test. The `variant` arm groups tools, sub-agents, and skills as sub-sections of Capabilities. */
@@ -324,6 +327,7 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
+	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,

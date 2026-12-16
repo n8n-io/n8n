@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import { isIconOrEmoji, type IconOrEmojiGlyphProps } from '../N8nIconPicker/types';
+import { isIconOrEmoji, type IconOrEmojiGlyphProps } from '../../utils/iconOrEmoji';
 import Icon from './Icon.vue';
 import { resolveIconSize } from './iconSize';
 

@@ -232,6 +232,8 @@ export {
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
 	type ProjectExecutionUsagePage,
+	type ProjectUsageSource,
+	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
@@ -877,6 +879,7 @@ export {
 	UpdatePromotionProviderDto,
 	isPromotionGitHostType,
 	supportsPromotionAuthType,
+	supportsPromotionReviews,
 	promotionGitConfigSchemas,
 	promotionGitHostBaseUrlSchema,
 	promotionGitHostConfigSchema,
@@ -1006,7 +1009,9 @@ export {
 	PromotionSettingsPublicDto,
 	UpdatePromotionSettingsDto,
 	promotionRequireApprovalSchema,
+	toPromotionReviewPolicy,
 	type PromotionRequireApproval,
+	type PromotionReviewPolicy,
 	type PromotionSettings,
 } from './promotions/promotion-settings.dto';
 

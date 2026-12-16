@@ -248,7 +248,7 @@ but for that push only the lines in those files have coverage data.
 
 | Event                      | Workflow                    | Condition                                            |
 |----------------------------|-----------------------------|------------------------------------------------------|
-| Review submitted or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks for fork PRs; notifies only for approved or dismissed reviews on PRs without the community label |
+| Review submitted, edited or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks; notifies only for submitted approvals or dismissed reviews on PRs without the community label |
 
 **Why Instance AI evals fire once per PR state-change, not per push:** the
 workflow eval is the most expensive job in PR CI (LLM-bound builds). Running it

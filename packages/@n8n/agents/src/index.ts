@@ -380,6 +380,7 @@ export {
 	hasAzureApiKey,
 	hasAzureEntraToken,
 	isAzureEntraCredential,
+	PROVIDER_CREDENTIAL_SCHEMAS,
 	type AzureOpenAiAuthFields,
 } from './runtime/model/provider-credentials';
 export {

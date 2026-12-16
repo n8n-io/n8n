@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { N8nButton, N8nIcon, N8nSelect2, N8nSettingsRowGroup, N8nText } from '@n8n/design-system';
+import { useRouter } from 'vue-router';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nSelect2,
+	N8nSettingsRowGroup,
+	N8nText,
+} from '@n8n/design-system';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useI18n } from '@n8n/i18n';
 import type { AgentHitlConfiguration } from '@n8n/api-types';
 import type { AgentHitlContext } from './agent-hitl.types';
-import { approvalName, type ApprovalDestination } from '../utils/approvalDestination';
-import { hitlConfigurationToolKeys, hitlToolKeys } from '../utils/hitlConfiguration';
+import {
+	approvalName,
+	type ApprovalDestination,
+} from '@/features/agents/utils/approvalDestination';
+import { hitlConfigurationToolKeys, hitlToolKeys } from '@/features/agents/utils/hitlConfiguration';
 import AgentApprovalDestinationMenu from './AgentApprovalDestinationMenu.vue';
 import AgentFormSettingRow from './AgentFormSettingRow.vue';
 import AgentHitlToolsSelect from './AgentHitlToolsSelect.vue';
@@ -24,6 +36,7 @@ const emit = defineEmits<{
 	remove: [];
 }>();
 const i18n = useI18n();
+const router = useRouter();
 const workflowList = useWorkflowsListStore();
 const destination = ref<ApprovalDestination>({
 	...props.configuration,
@@ -76,6 +89,14 @@ function updateExpiry(value: unknown) {
 	if (value === 'none') expiry.value = undefined;
 	else if (seconds === 3600 || seconds === 86400 || seconds === 604800) expiry.value = seconds;
 }
+function openWorkflow() {
+	if (destination.value.method !== 'workflow' || !destination.value.workflowId) return;
+	const { href } = router.resolve({
+		name: VIEWS.WORKFLOW,
+		params: { workflowId: destination.value.workflowId },
+	});
+	window.open(href, '_blank', 'noopener,noreferrer');
+}
 function save() {
 	emit(
 		'save',
@@ -95,38 +116,58 @@ function save() {
 	<AgentModal :open="true" v-model:title="name" editable-title stacked @update:open="emit('close')">
 		<div :class="$style.fields">
 			<N8nSettingsRowGroup :class="$style.group">
-				<AgentFormSettingRow
-					layout="vertical"
-					:class="$style.row"
-					:title="i18n.baseText('agents.hitl.mcpRoute')"
-					:description="i18n.baseText('agents.hitl.destinationHint')"
-				>
-					<AgentApprovalDestinationMenu
-						:context="context"
-						:project-id="projectId"
-						:workflow-only="usedByGuardrails.length > 0"
-						:label="i18n.baseText('agents.hitl.mcpRoute')"
-						@select="destination = $event"
+				<div :class="$style.row">
+					<AgentFormSettingRow
+						action-max-width="50%"
+						:title="i18n.baseText('agents.hitl.mcpRoute')"
+						:description="i18n.baseText('agents.hitl.destinationHint')"
 					>
-						<template #trigger>
-							<button
-								type="button"
-								:class="$style.destinationTrigger"
-								data-testid="agent-hitl-destination"
+						<div :class="$style.destinationControl">
+							<AgentApprovalDestinationMenu
+								:context="context"
+								:project-id="projectId"
+								:workflow-only="usedByGuardrails.length > 0"
+								placement="bottom-end"
+								:label="i18n.baseText('agents.hitl.mcpRoute')"
+								@select="destination = $event"
 							>
-								<N8nIcon
-									:icon="destination.method === 'workflow' ? 'workflow' : destination.channel"
-									aria-hidden="true"
-								/>
-								<span :class="$style.destinationName">{{ destination.name }}</span>
-								<N8nIcon
-									icon="chevron-down"
-									:class="$style.destinationChevron"
-									aria-hidden="true"
-								/>
-							</button>
-						</template>
-					</AgentApprovalDestinationMenu>
+								<template #trigger>
+									<N8nButton
+										variant="outline"
+										size="small"
+										:class="$style.selectTrigger"
+										data-testid="agent-hitl-destination"
+									>
+										<N8nIcon
+											:icon="destination.method === 'workflow' ? 'workflow' : destination.channel"
+											size="small"
+											:class="$style.selectIcon"
+											aria-hidden="true"
+										/>
+										<span :class="$style.selectLabel">{{ destination.name }}</span>
+										<N8nIcon
+											icon="chevron-down"
+											size="small"
+											color="text-light"
+											:class="$style.selectChevron"
+											aria-hidden="true"
+										/>
+									</N8nButton>
+								</template>
+							</AgentApprovalDestinationMenu>
+							<N8nIconButton
+								v-if="destination.method === 'workflow' && destination.workflowId"
+								icon="external-link"
+								variant="ghost"
+								size="small"
+								:class="$style.openWorkflowButton"
+								:title="i18n.baseText('agents.toolConfig.workflow.target.open')"
+								:aria-label="i18n.baseText('agents.toolConfig.workflow.target.open')"
+								data-testid="agent-hitl-destination-open"
+								@click="openWorkflow"
+							/>
+						</div>
+					</AgentFormSettingRow>
 					<N8nText
 						v-if="usedByGuardrails.length > 0"
 						size="small"
@@ -135,7 +176,7 @@ function save() {
 					>
 						{{ i18n.baseText('agents.hitl.guardrailDestinationHint') }}
 					</N8nText>
-				</AgentFormSettingRow>
+				</div>
 			</N8nSettingsRowGroup>
 			<N8nSettingsRowGroup :class="$style.group">
 				<div v-if="hasTools" :class="$style.row">
@@ -183,8 +224,6 @@ function save() {
 </template>
 
 <style module lang="scss">
-@use '@n8n/design-system/css/mixins/focus';
-@use '@n8n/design-system/css/mixins/input';
 .fields {
 	display: flex;
 	flex-direction: column;
@@ -200,46 +239,39 @@ function save() {
 .group > * + * {
 	border-top: var(--border);
 }
-.destinationTrigger {
-	@include input.size-variables('small');
-	@include input.theme-variables();
-	@include focus.focus-visible-ring;
-
-	display: inline-flex;
+.destinationControl {
+	display: flex;
 	align-items: center;
-	gap: var(--spacing--4xs);
+	gap: var(--spacing--3xs);
+	min-width: 0;
 	max-width: 100%;
-	min-height: var(--input--height);
-	padding: 0 var(--input--padding);
-	border: var(--border);
-	border-color: var(--input--border-color);
-	border-radius: var(--input--radius);
-	background-color: var(--input--color--background);
-	color: var(--input--color--text);
-	font-size: var(--input--font-size);
-	font-weight: var(--font-weight--regular);
-	line-height: var(--line-height--md);
-	cursor: pointer;
+}
+.selectTrigger {
+	width: fit-content;
+	max-width: 100%;
+	min-width: 0;
+	grid-template-columns: minmax(0, 1fr);
 
-	&:hover:not(:focus-visible) {
-		border-color: var(--input--border-color--hover);
-	}
-
-	&:focus-visible {
-		border-color: var(--input--border-color--focus);
-	}
-
-	> svg {
-		flex-shrink: 0;
+	> * {
+		min-width: 0;
+		max-width: 100%;
 	}
 }
-.destinationName {
+.selectIcon {
+	flex-shrink: 0;
+}
+.selectLabel {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.destinationChevron {
+.selectChevron {
 	margin-inline-start: auto;
+	flex-shrink: 0;
+}
+.openWorkflowButton {
+	flex-shrink: 0;
 }
 .hint {
 	display: block;

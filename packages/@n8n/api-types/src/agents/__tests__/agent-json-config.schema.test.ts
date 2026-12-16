@@ -1029,6 +1029,19 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		expect(parseGuardrails([bare]).success).toBe(true);
 	});
 
+	it.each([
+		{ kind: 'keywords', keywords: ['a'] },
+		{ kind: 'pii', type: 'all' },
+		{ kind: 'secretKeys', permissiveness: 'balanced' },
+		{ kind: 'urls' },
+		{ kind: 'jailbreak' },
+		{ kind: 'nsfw' },
+		{ kind: 'topicalAlignment' },
+		{ kind: 'workflow', workflowId: 'wf-1' },
+	])('accepts a %s guardrail with no stage, response, or tools', (guardrail) => {
+		expect(parseGuardrails([{ id: 'guardrail_1', ...guardrail }]).success).toBe(true);
+	});
+
 	it('rejects an empty tools array', () => {
 		expect(
 			parseGuardrails([{ ...baseGuardrail, kind: 'keywords', keywords: ['a'], tools: [] }]).success,

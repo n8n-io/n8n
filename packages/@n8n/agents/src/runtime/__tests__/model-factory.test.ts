@@ -1358,6 +1358,208 @@ describe('createModel', () => {
 			expect(capturedHeaders?.get('Authorization')).toBe('Bearer minted-bearer');
 		});
 
+		describe('token reuse', () => {
+			const { getToken } = mockClientOAuth2.credentials;
+			const token = (accessToken: string) => ({
+				data: { access_token: accessToken, expires_in: '3600' },
+			});
+			// The process keeps the tokens, so each test signs in as its own client
+			let testCount = 0;
+			let creds: typeof entraCreds;
+			const createTokenProvider = (overrides: Record<string, unknown> = {}) =>
+				(
+					createModel({
+						id: 'azure-openai/gpt-4o',
+						resourceName: 'my-resource',
+						apiVersion: '2024-02-01',
+						endpointType: 'classic',
+						...creds,
+						...overrides,
+					}) as unknown as { tokenProvider: () => Promise<string> }
+				).tokenProvider;
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+				creds = { ...entraCreds, oauthClientId: `client-of-test-${++testCount}` };
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('requests one token for the models of one credential', async () => {
+				getToken.mockResolvedValue(token('first-token'));
+
+				const together = await Promise.all([createTokenProvider()(), createTokenProvider()()]);
+				vi.advanceTimersByTime(57 * 60_000);
+				const later = await createTokenProvider()();
+
+				expect([...together, later]).toEqual(['first-token', 'first-token', 'first-token']);
+				expect(getToken).toHaveBeenCalledTimes(1);
+			});
+
+			it('requests a new token 2 minutes before the old one expires', async () => {
+				getToken
+					.mockResolvedValueOnce(token('first-token'))
+					.mockResolvedValueOnce(token('second-token'));
+
+				await createTokenProvider()();
+				vi.advanceTimersByTime(58 * 60_000);
+
+				await expect(createTokenProvider()()).resolves.toBe('second-token');
+			});
+
+			it('requests a token for each model request when the token has no lifetime', async () => {
+				getToken
+					.mockResolvedValueOnce({ data: { access_token: 'first-token' } })
+					.mockResolvedValueOnce({ data: { access_token: 'second-token' } });
+				const tokenProvider = createTokenProvider();
+
+				await expect(tokenProvider()).resolves.toBe('first-token');
+				await expect(tokenProvider()).resolves.toBe('second-token');
+			});
+
+			it('requests a token again after a failed token request', async () => {
+				getToken
+					.mockRejectedValueOnce(new Error('Token endpoint is down'))
+					.mockResolvedValueOnce(token('first-token'));
+				const tokenProvider = createTokenProvider();
+
+				await expect(tokenProvider()).rejects.toThrow('Token endpoint is down');
+				await expect(tokenProvider()).resolves.toBe('first-token');
+			});
+
+			it.each([
+				{ difference: 'another client', overrides: { oauthClientId: 'other-client' } },
+				{ difference: 'another secret', overrides: { oauthClientSecret: 'other-secret' } },
+				{
+					difference: 'another token URL',
+					overrides: {
+						oauthAccessTokenUrl: 'https://login.microsoftonline.com/other-tenant/oauth2/token',
+					},
+				},
+				{ difference: 'another scope', overrides: { oauthScope: 'other-scope' } },
+				{ difference: 'another sign-in method', overrides: { oauthAuthentication: 'header' } },
+				{
+					difference: 'an outbound policy',
+					overrides: {
+						ssrfBridge: {
+							validateUrl: vi.fn(),
+							validateRedirectSync: vi.fn(),
+							createSecureLookup: vi.fn(),
+						},
+					},
+				},
+			])('does not share a token with a model that has $difference', async ({ overrides }) => {
+				getToken
+					.mockResolvedValueOnce(token('first-token'))
+					.mockResolvedValueOnce(token('second-token'));
+
+				await expect(createTokenProvider()()).resolves.toBe('first-token');
+				await expect(createTokenProvider(overrides)()).resolves.toBe('second-token');
+				// The first model keeps its token
+				await expect(createTokenProvider()()).resolves.toBe('first-token');
+			});
+
+			it('does not share the token of a model with the deployments list', async () => {
+				getToken
+					.mockResolvedValueOnce(token('first-token'))
+					.mockResolvedValueOnce(token('second-token'));
+
+				await expect(createTokenProvider()()).resolves.toBe('first-token');
+				await expect(
+					mintAzureFoundryDeploymentsToken({
+						endpointType: 'foundry',
+						baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+						...creds,
+					}),
+				).resolves.toBe('second-token');
+			});
+
+			describe('when the endpoint rejects a token', () => {
+				type EntraModel = { tokenProvider: () => Promise<string>; fetch: typeof globalThis.fetch };
+				const url = 'https://my-resource.services.ai.azure.com/openai/v1/chat/completions';
+				const endpoints = {
+					classic: {
+						endpointType: 'classic' as const,
+						resourceName: 'my-resource',
+						apiVersion: '2024-02-01',
+					},
+					foundry: {
+						endpointType: 'foundry' as const,
+						baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+					},
+				};
+				/** A model whose endpoint answers with the given statuses, and the tokens that it received. */
+				const createEntraModel = (endpointType: 'classic' | 'foundry', statuses: number[]) => {
+					const received: Array<string | null> = [];
+					const baseFetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
+						received.push(new Headers(init?.headers).get('authorization'));
+						return new Response('{}', { status: statuses.shift() ?? 200 });
+					}) as unknown as typeof globalThis.fetch;
+					const model = createModel(
+						{ id: 'azure-openai/gpt-4o', ...endpoints[endpointType], ...creds },
+						baseFetch,
+					) as unknown as EntraModel;
+					// `@ai-sdk/azure` adds the token of the provider to a classic request itself
+					const send = async (accessToken?: string) =>
+						await model.fetch(
+							url,
+							endpointType === 'classic'
+								? {
+										headers: {
+											authorization: `Bearer ${accessToken ?? (await model.tokenProvider())}`,
+										},
+									}
+								: undefined,
+						);
+					return { send, received };
+				};
+
+				it.each(['classic', 'foundry'] as const)(
+					'requests a new token for the next request to a %s endpoint after a 401',
+					async (endpointType) => {
+						getToken
+							.mockResolvedValueOnce(token('first-token'))
+							.mockResolvedValueOnce(token('second-token'));
+						const { send, received } = createEntraModel(endpointType, [401, 200]);
+
+						await send();
+						await send();
+
+						expect(received).toEqual(['Bearer first-token', 'Bearer second-token']);
+					},
+				);
+
+				it.each([200, 403, 500])('keeps the token after a %d', async (status) => {
+					getToken.mockResolvedValue(token('first-token'));
+					const { send, received } = createEntraModel('foundry', [status]);
+
+					await send();
+					await send();
+
+					expect(received).toEqual(['Bearer first-token', 'Bearer first-token']);
+					expect(getToken).toHaveBeenCalledTimes(1);
+				});
+
+				it('keeps the token when a request with an older token gets a 401', async () => {
+					getToken.mockResolvedValue(token('first-token'));
+					const { send, received } = createEntraModel('classic', [200, 401]);
+
+					await send();
+					await send('older-token');
+					await send();
+
+					expect(received).toEqual([
+						'Bearer first-token',
+						'Bearer older-token',
+						'Bearer first-token',
+					]);
+					expect(getToken).toHaveBeenCalledTimes(1);
+				});
+			});
+		});
+
 		it('rejects credentials that supply both apiKey and Entra', () => {
 			expect(() =>
 				createModel({

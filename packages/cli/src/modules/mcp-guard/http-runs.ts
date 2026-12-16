@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { UnexpectedError } from '@n8n/errors';
 
 import type { GymAdmin } from './gym-admin';
@@ -11,8 +10,12 @@ import { sendToNetwork, type CapturedRequest } from './network';
 import type { TenantState } from './shared-tenants';
 import { fillPathSecret, fillQuerySecrets } from './path-secret';
 import { PlanHydrator } from './plan-hydrator';
+import { seedRecording } from './replay-seed';
+import type { ReplayStore } from './replay-store';
+import { SeededEntities } from './seeded-entities';
 import { isReadShaped } from './request-classifier';
 import { currentRequestContext, withRequestSignal } from './request-context';
+import { tenantName } from './tenant-name';
 import { matchesVendor, type VendorKnowledge } from './vendor-knowledge';
 
 export interface HttpRun {
@@ -33,6 +36,8 @@ export interface HttpRunConfig {
 	send?: (req: CapturedRequest) => Promise<Response>;
 	// What the vendors of one tenant share, see SharedTenantAdmin.
 	stateFor?: (tenant: string) => TenantState;
+	// Keeps what the gym took for a run that records, see ReplayStore.
+	replay?: ReplayStore;
 }
 
 // One request to the gym or to the real service.
@@ -88,12 +93,10 @@ export class HttpRunRegistry {
 	}
 
 	private async create(runId: string, model: HydrationModel): Promise<HttpRun> {
-		const { admin, profile, vendor, gymUrl, stateFor } = this.cfg;
+		const { admin, profile, vendor, gymUrl, stateFor, replay } = this.cfg;
 		await this.deleteIdle();
 		// All vendors of a chat share one tenant, so an object of one vendor is there for the others.
-		// The hash keeps two run ids that clean to the same name apart.
-		const hash = createHash('sha256').update(runId).digest('hex').slice(0, 8);
-		const tenant = `guard-${runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-') + `-${hash}`;
+		const tenant = tenantName(runId);
 		const state = stateFor?.(tenant);
 		await admin.createTenant(tenant);
 		const epoch = admin.tenantEpoch(tenant);
@@ -101,6 +104,11 @@ export class HttpRunRegistry {
 		try {
 			// The gym issues a credential only for a tenant with an account. Seed one placeholder account.
 			await admin.seed(tenant, profile.placeholderSeed);
+			// The vendors of a chat share what was seeded. Without a shared state this run keeps its own.
+			const seeded = state?.seeded ?? new SeededEntities();
+			const replaySession = replay?.replayFor(runId);
+			// A comparison run starts with the data of the baseline run.
+			if (replaySession) await seedRecording(admin, tenant, replaySession.recording, seeded);
 			const service = profile.gymService ?? profile.name;
 			// A profile with `gymFacts` needs the whole credential, not only the token.
 			let credentialData: Record<string, unknown> | undefined;
@@ -176,7 +184,10 @@ export class HttpRunRegistry {
 				finalize: profile.finalize,
 				opaqueIds: profile.opaqueIds,
 				partialRead: profile.partialRead,
-				seeded: state?.seeded,
+				seeded,
+				// Looked up at each seed, so a recording can start after the run was made.
+				record: (key, overlay, shallow) =>
+					replay?.recordingFor(runId)?.record(key, overlay, shallow),
 			});
 			let facts: Promise<Record<string, string>> | undefined;
 			const gymFacts =
@@ -205,6 +216,7 @@ export class HttpRunRegistry {
 				gymIds: state?.gymIds,
 				refs: profile.idMap ? async () => await admin.refs(tenant) : undefined,
 				gymFacts,
+				replay: replaySession,
 			});
 			const run: HttpRun = { tenant, epoch, lastUsed: Date.now(), router };
 			this.runs.set(runId, run);

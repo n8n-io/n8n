@@ -6,7 +6,12 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { InstanceAiModule } from '@/features/ai/instanceAi/module.descriptor';
 import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
 import { AgentsModule } from '../module.descriptor';
-import { AGENT_N8N_CHAT_VIEW, AGENT_N8N_CHAT_LIBRARY_VIEW } from '../constants';
+import {
+	AGENTS_LIST_VIEW,
+	AGENT_N8N_CHAT_VIEW,
+	AGENT_N8N_CHAT_LIBRARY_VIEW,
+	PROJECT_AGENTS,
+} from '../constants';
 
 let flagEnabled = true;
 let instanceAiAvailable = true;
@@ -161,5 +166,19 @@ describe('AgentsModule n8n Chat route', () => {
 			agentId: 'agent-1',
 			agentThreadId: 'thread-1',
 		});
+	});
+});
+
+describe('AgentsModule project tabs', () => {
+	it('keeps Preview badge metadata on overview and project tabs', () => {
+		const overviewTab = AgentsModule.projectTabs?.overview?.find(
+			(tab) => tab.value === AGENTS_LIST_VIEW,
+		);
+		const projectTab = AgentsModule.projectTabs?.project?.find(
+			(tab) => tab.value === PROJECT_AGENTS,
+		);
+
+		expect(overviewTab?.hasPreviewBadge).toBe(true);
+		expect(projectTab?.hasPreviewBadge).toBe(true);
 	});
 });

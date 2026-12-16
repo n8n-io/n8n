@@ -14,6 +14,7 @@ const flags = vi.hoisted(() => ({
 	preferences: true,
 	managePreferences: false,
 	collections: false,
+	sandbox: true,
 }));
 
 vi.mock('../context.utils', () => ({
@@ -25,6 +26,11 @@ vi.mock('../context.utils', () => ({
 vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
 	const { computed } = await import('vue');
 	return { useIsCollectionsEnabled: () => computed(() => flags.collections) };
+});
+
+vi.mock('@/features/shared/knowledge/useIsKnowledgeSandboxConfigured', async () => {
+	const { computed } = await import('vue');
+	return { useIsKnowledgeSandboxConfigured: () => computed(() => flags.sandbox) };
 });
 const showErrorMock = vi.fn();
 
@@ -47,6 +53,7 @@ describe('SettingsContextView', () => {
 		flags.preferences = true;
 		flags.managePreferences = false;
 		flags.collections = false;
+		flags.sandbox = true;
 		push.mockClear();
 		showErrorMock.mockClear();
 	});
@@ -184,6 +191,22 @@ describe('SettingsContextView', () => {
 			await new Promise(process.nextTick);
 
 			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not load collections');
+		});
+
+		it('shows that collections need a sandbox and reads no count while the sandbox is off', async () => {
+			flags.collections = true;
+			flags.sandbox = false;
+			const collectionsStore = mockedStore(useCollectionsStore);
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			const row = getByTestId('settings-context-collections-row');
+			expect(row).toHaveTextContent('Needs a code sandbox');
+			expect(collectionsStore.fetchCollections).not.toHaveBeenCalled();
+
+			await userEvent.click(row);
+
+			expect(push).toHaveBeenCalledWith({ name: 'SettingsContextCollections' });
 		});
 
 		it('shows the collections row and opens the collections page', async () => {

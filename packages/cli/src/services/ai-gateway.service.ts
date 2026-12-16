@@ -49,12 +49,19 @@ interface GatewayTokenResponse {
 }
 
 /** Who a request made on a user's behalf is for. The gateway bills and attributes it by this. */
-export interface AiGatewayRequestAttribution {
-	/** The Instance AI thread that owns the task. */
-	instanceAiThreadId: string;
-	/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
-	instanceAiTaskId: string;
-}
+export type AiGatewayRequestAttribution =
+	| {
+			/** The Instance AI thread that owns the task. */
+			instanceAiThreadId: string;
+			/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
+			instanceAiTaskId: string;
+	  }
+	| {
+			/** The agent that the request is for. */
+			agentId: string;
+			/** The project of the agent. An instance agent has none. */
+			projectId?: string;
+	  };
 
 /** A gateway response with a status that is not 2xx. */
 export interface AiGatewayErrorResponse {

@@ -15,7 +15,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { fetchSettings } from '../instanceAi.settings.api';
-import type { FrontendModuleSettings } from '@n8n/api-types';
+import type { FrontendModuleSettings, InstanceAiPermissions } from '@n8n/api-types';
 import type { ICredentialType } from 'n8n-workflow';
 import type { NavigationGuard } from 'vue-router';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
@@ -909,7 +909,11 @@ describe('SettingsInstanceAiView', () => {
 
 	describe('data sharing', () => {
 		const setDataSharing = (allowSendingParameterValues: boolean) => {
-			settingsStore.settings.ai = { allowSendingParameterValues, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('shows the AI usage controls inline with a docs link', () => {
@@ -1002,7 +1006,11 @@ describe('SettingsInstanceAiView', () => {
 		const enableOptOut = () => {
 			setModuleSettings(settingsStore, { ...defaultModuleSettings, proxyEnabled: true });
 			usePostHog().overrides[MODEL_TRAINING_OPT_OUT_EXPERIMENT.name] = { value: true };
-			settingsStore.settings.ai = { allowSendingParameterValues: true, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('keeps the old section copy and hides the switch while the flag is off', () => {
@@ -1073,6 +1081,24 @@ describe('SettingsInstanceAiView', () => {
 			expect(toggleAfter).not.toBeDisabled();
 		});
 
+		it('locks the switch and says why when an env var sets it', () => {
+			enableOptOut();
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: false,
+				allowModelTrainingManagedByEnv: true,
+			};
+
+			const { getByTestId } = renderComponent();
+
+			const toggle = getByTestId('n8n-agent-model-training-toggle');
+			expect(toggle).toBeDisabled();
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('n8n-agent-model-training-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+		});
+
 		it('locks the switch without permission to manage AI usage', () => {
 			enableOptOut();
 			vi.mocked(hasPermission).mockImplementation(
@@ -1101,7 +1127,11 @@ describe('SettingsInstanceAiView', () => {
 			};
 		});
 
-		function setEnvManaged(switches: Record<string, boolean>, overrides = {}) {
+		function setEnvManaged(
+			switches: Record<string, boolean>,
+			overrides = {},
+			permissions: Array<keyof InstanceAiPermissions> = [],
+		) {
 			store.$patch({
 				settings: {
 					...store.settings!,
@@ -1114,6 +1144,8 @@ describe('SettingsInstanceAiView', () => {
 						sandboxEnabled: false,
 						browserUseEnabled: false,
 						cloudBrowserEnabled: false,
+						mcpAccessEnabled: false,
+						permissions,
 						...switches,
 					},
 				},
@@ -1145,6 +1177,45 @@ describe('SettingsInstanceAiView', () => {
 				expect(reasonText).toHaveTextContent('settings.n8nAgent.envManaged.description');
 				expect(getByTestId(toggle)).toHaveAttribute('aria-describedby', reasonText.id);
 			}
+		});
+
+		it('locks the MCP access switch that an env var sets and says why', () => {
+			setEnvManaged({ mcpAccessEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			const reason = getByTestId('n8n-agent-mcp-access-env-reason');
+			expect(reason).toHaveTextContent('settings.n8nAgent.envManaged.description');
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toHaveAttribute(
+				'aria-describedby',
+				reason.id,
+			);
+		});
+
+		it('locks only the approval settings that the env var sets and says why', async () => {
+			setEnvManaged({}, {}, ['fetchUrl']);
+			// The page loads the settings on mount, so the load returns the ones set here.
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+
+			const { getByTestId, getByLabelText, queryByTestId } = renderComponent();
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-fetchUrl')).toBeVisible());
+
+			const lockedInput = getByTestId('n8n-agent-permission-fetchUrl').querySelector('input');
+			const openInput = getByTestId('n8n-agent-permission-webSearch').querySelector('input');
+			const reason = getByTestId('n8n-agent-permission-group-web-env-reason');
+			expect(lockedInput).toBeDisabled();
+			expect(openInput).not.toBeDisabled();
+			expect(reason).toHaveTextContent('settings.n8nAgent.permissions.envManaged');
+			// The locked select can't take focus to open its tooltip, so screen readers get the reason.
+			expect(reason.id).not.toBe('');
+			expect(lockedInput).toHaveAttribute('aria-describedby', reason.id);
+			expect(openInput).not.toHaveAttribute('aria-describedby');
+
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.folders'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
+			expect(queryByTestId('n8n-agent-permission-group-folders-env-reason')).toBeNull();
 		});
 
 		it('leaves the switches unlocked when no env var sets them', () => {

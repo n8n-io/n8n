@@ -42,19 +42,23 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import ExperimentalNodeDetailsDrawer from '@/features/workflows/canvas/experimental/components/ExperimentalNodeDetailsDrawer.vue';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
-import { useVueFlow } from '@vue-flow/core';
 import ExperimentalFocusPanelHeader from '@/features/workflows/canvas/experimental/components/ExperimentalFocusPanelHeader.vue';
 import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
-import { type CanvasNode, CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
+import {
+	CanvasNodeRenderType,
+	isCanvasGroupNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
 
 import { N8nIcon, N8nInfoTip, N8nInput, N8nSegmentControl, N8nText } from '@n8n/design-system';
-import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 defineOptions({ name: 'FocusPanel' });
 
 const props = defineProps<{
 	isCanvasReadOnly: boolean;
+	/** Selected nodes and groups of the canvas that shows this panel */
+	selectedNodes: CanvasNodeOrGroup[];
 }>();
 
 const emit = defineEmits<{
@@ -70,7 +74,6 @@ const inputField = ref<InstanceType<typeof N8nInput> | HTMLElement>();
 const locale = useI18n();
 const nodeHelpers = useNodeHelpers();
 const focusPanelStore = useFocusPanelStore();
-const workflowId = useInjectWorkflowId();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const workflowExecutionStateStore = computed(() =>
 	useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId),
@@ -82,7 +85,6 @@ const nodeSettingsParameters = useNodeSettingsParameters();
 const environmentsStore = useEnvironmentsStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const ndvStore = injectNDVStore();
-const vueFlow = useVueFlow(workflowId.value);
 const { renameNode } = useCanvasOperations();
 
 const resolvedParameter = computed(() => focusPanelStore.resolvedParameter);
@@ -130,13 +132,15 @@ const node = computed<INodeUi | undefined>(() => {
 		return resolvedParameter.value?.node;
 	}
 
-	const selected: CanvasNode | undefined = vueFlow.getSelectedNodes.value[0];
+	const selected = props.selectedNodes[0];
 
-	return selected?.data?.render.type === CanvasNodeRenderType.Default
+	return selected &&
+		!isCanvasGroupNode(selected) &&
+		selected.data?.render.type === CanvasNodeRenderType.Default
 		? (workflowDocumentStore?.value?.allNodes ?? []).find((n) => n.id === selected.id)
 		: undefined;
 });
-const multipleNodesSelected = computed(() => vueFlow.getSelectedNodes.value.length > 1);
+const multipleNodesSelected = computed(() => props.selectedNodes.length > 1);
 
 const isDeprecated = computed(() => !!node.value && nodeTypesStore.isNodeDeprecated(node.value));
 
@@ -227,7 +231,7 @@ const isNodeExecuting = computed(() =>
 	workflowExecutionStateStore.value.executingNode.isNodeExecuting(node.value?.name ?? ''),
 );
 
-const selectedNodeIds = computed(() => vueFlow.getSelectedNodes.value.map((n) => n.id));
+const selectedNodeIds = computed(() => props.selectedNodes.map((n) => n.id));
 
 const emptyTitle = computed(() =>
 	experimentalNdvStore.isNdvInFocusPanelEnabled
