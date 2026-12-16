@@ -24,18 +24,13 @@ import { mcpToolPermissionsSchema } from '../schemas/mcp-tool-permissions.schema
 
 export const MANAGED_CREDENTIAL_TOKEN = 'managed' as const;
 
-export const AgentModelSchema = z.string().min(1).regex(
-	/**
-	 * [a-z0-9-]+: Provider name (e.g. "anthropic")
-	 * (?:[a-z0-9._:@-]+\/)*: Zero or more sub-providers (e.g. "openrouter/amazon/nova-micro-v1")
-	 * [a-z0-9._:@-]+: Model name (e.g. "claude-fable-5@default")
-	 * `@` allows gateway model IDs after the provider (e.g. "openai/@OpenAI/gpt-5-mini")
-	 * After "community/", the model ID of an installed chat model node can have any characters
-	 * (e.g. "community/Llama 3 70B")
-	 */
-	AGENT_MODEL_STRING_REGEX,
-	'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-5-5" or "openrouter/amazon/nova-micro-v1")',
-);
+export const AgentModelSchema = z
+	.string()
+	.min(1)
+	.regex(
+		AGENT_MODEL_STRING_REGEX,
+		'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-5-5" or "openrouter/amazon/nova-micro-v1")',
+	);
 
 const CredentialIdSchema = z.string().trim();
 const EpisodicMemoryCredentialSchema = z.union([

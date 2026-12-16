@@ -22,16 +22,36 @@ export const AGENT_MODEL_PROVIDERS = [
 /** Provider prefix of a model that an installed chat model node supplies. */
 export const CHAT_MODEL_NODE_PROVIDER = 'community';
 
+// The parts of AGENT_MODEL_STRING_REGEX. The regex has no flags, because JSON Schema keeps
+// only its source.
+
+/** A provider, for example `anthropic`. */
+const PROVIDER = '[A-Za-z0-9-]+';
+
 /**
- * Canonical `provider/model-name` validation shared by API schemas and editor parsing.
- * An installed chat model node gets its model ids from its provider, so after `community/`
- * the id can have any printable characters, for example `community/Llama 3 70B`. The id cannot
- * start or end with a space.
- * The pattern has no flags, because JSON Schema keeps only its source. The character ranges
- * leave out the ASCII and Latin-1 control characters.
+ * One segment of a built-in model id, for example `gpt-4.1` or `@OpenAI`. Some provider SDKs
+ * put the model id into the request path, so a segment cannot be `.` or `..`.
  */
-export const AGENT_MODEL_STRING_REGEX =
-	/^(?:[A-Za-z0-9-]+\/(?:[A-Za-z0-9._:@-]+\/)*[A-Za-z0-9._:@-]+|community\/[!-~\u00A1-\uFFFF](?:[ -~\u00A0-\uFFFF]*[!-~\u00A1-\uFFFF])?)$/;
+const MODEL_SEGMENT = '(?!\\.\\.?(?:/|$))[A-Za-z0-9._:@-]+';
+
+/** A printable character: ASCII from the space, and all characters from U+00A0. */
+const PRINTABLE = '[ -~\\u00A0-\\uFFFF]';
+const PRINTABLE_EXCEPT_SPACE = '[!-~\\u00A1-\\uFFFF]';
+
+/**
+ * The model id of an installed chat model node, for example `Llama 3 70B`. Its provider makes
+ * the ids, and the node sends the id in the request body. It cannot start or end with a space.
+ */
+const COMMUNITY_MODEL = `${PRINTABLE_EXCEPT_SPACE}(?:${PRINTABLE}*${PRINTABLE_EXCEPT_SPACE})?`;
+
+/**
+ * Canonical `provider/model-name` validation shared by API schemas and editor parsing, for
+ * example `anthropic/claude-sonnet-5-5`, `openrouter/amazon/nova-micro-v1` or
+ * `community/Llama 3 70B`.
+ */
+export const AGENT_MODEL_STRING_REGEX = new RegExp(
+	`^(?:${PROVIDER}/${MODEL_SEGMENT}(?:/${MODEL_SEGMENT})*|${CHAT_MODEL_NODE_PROVIDER}/${COMMUNITY_MODEL})$`,
+);
 
 export type AgentModelProvider = (typeof AGENT_MODEL_PROVIDERS)[number];
 

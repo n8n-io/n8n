@@ -86,6 +86,13 @@ describe('AgentJsonConfigSchema — model', () => {
 		expect(result.success).toBe(false);
 	});
 
+	it.each(['openai/gpt-4.1', 'google/gemini-3...preview', 'openrouter/amazon/nova-micro-v1'])(
+		'accepts the dotted model id %s',
+		(model) => {
+			expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(true);
+		},
+	);
+
 	it.each(['community/Llama 3 70B', 'community/gpt-4o+tools', 'community/Modèle français'])(
 		'accepts the model id %s that an installed chat model node returns',
 		(model) => {
@@ -95,6 +102,9 @@ describe('AgentJsonConfigSchema — model', () => {
 
 	it.each([
 		{ model: 'openai/Llama 3 70B', reason: 'other providers keep the strict format' },
+		{ model: 'google/../files', reason: 'some SDKs put the model id into the request path' },
+		{ model: 'google/./gemini-3', reason: 'some SDKs put the model id into the request path' },
+		{ model: 'openrouter/amazon/..', reason: 'some SDKs put the model id into the request path' },
 		{ model: 'community/', reason: 'the model id is empty' },
 		{ model: 'community/ Llama', reason: 'the model id starts with whitespace' },
 		{ model: 'community/Llama ', reason: 'the model id ends with whitespace' },
