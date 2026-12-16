@@ -195,11 +195,9 @@ const ollama: UsageFormat = (body) => {
 
 /** The response formats, in the order they are tried. Add a provider's format here. */
 const USAGE_FORMATS: UsageFormat[] = [
-	// Before Anthropic: a body over 1 MB keeps the first "type" of its start, which in OpenAI
-	// Responses can be the "message" type of an output item.
-	openAiResponses,
 	anthropicMessage,
 	openAiChat,
+	openAiResponses,
 	gemini,
 	bedrockConverse,
 	bedrockLlama,

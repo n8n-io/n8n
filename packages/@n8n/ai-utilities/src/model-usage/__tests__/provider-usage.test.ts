@@ -375,6 +375,21 @@ describe('parseProviderUsage', () => {
 				{ provider: 'openai', providerResponseId: 'resp_big', model: 'gpt-5', outputTokens: 1300 },
 			],
 			[
+				// A nested "object" of a tool input is the discriminator of OpenAI Responses.
+				'an Anthropic message whose tool input names an object',
+				{
+					id: 'msg_big',
+					type: 'message',
+					model: 'claude-sonnet-4-5',
+					content: [
+						{ type: 'tool_use', id: 'toolu_1', name: 'save', input: { object: 'response' } },
+						{ type: 'text', text: image },
+					],
+					usage: { input_tokens: 10, output_tokens: 20 },
+				},
+				{ provider: 'anthropic', providerResponseId: 'msg_big', outputTokens: 20 },
+			],
+			[
 				'a Gemini stream returned as one JSON array',
 				[
 					{ candidates: [{ content: { parts: [{ inlineData: { data: image } }] } }] },

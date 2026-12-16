@@ -18,12 +18,62 @@ const MAX_USAGE_KEY_TRIES = 5;
 /** How many closing brackets after the usage object are dropped, for a usage object in an array or an object. */
 const MAX_CLOSING_BRACKETS = 3;
 
-/** The first string value of each identity key in the start of the text. */
+const WHITESPACE = new Set([' ', '\n', '\r', '\t']);
+
+/** Where the JSON string that starts at `at` ends, or -1 when the text ends first. */
+function endOfString(text: string, at: number) {
+	for (let index = at + 1; index < text.length; index++) {
+		if (text[index] === '\\') index++;
+		else if (text[index] === '"') return index;
+	}
+	return -1;
+}
+
+/**
+ * The first string value of each identity key of the response, in the start of the text. Only the
+ * keys of the response itself count: a nested key, such as the type of an output item or a key of
+ * a tool input, can name another format. The response is the top-level object, each object of a
+ * top-level list, or the `response` object of an OpenAI Responses stream event.
+ */
 function identityOf(start: string) {
 	const identity: Record<string, string> = {};
-	for (const key of IDENTITY_KEYS) {
-		const value = new RegExp(`"${key}"\\s*:\\s*"([^"\\\\]*)"`).exec(start)?.[1];
-		if (value !== undefined) identity[key] = value;
+	// One entry for each object or list that is open at this place of the text.
+	const open: Array<{ list: boolean; response: boolean }> = [];
+	let key: string | undefined;
+
+	for (let at = 0; at < start.length; at++) {
+		const char = start[at];
+		if (char === '"') {
+			const end = endOfString(start, at);
+			if (end === -1) break;
+			const text = start.slice(at + 1, end);
+			let next = end + 1;
+			while (WHITESPACE.has(start[next])) next++;
+			const parent = open.at(-1);
+			if (start[next] === ':' && parent && !parent.list) {
+				key = text;
+				at = next;
+				continue;
+			}
+			if (parent?.response && key && IDENTITY_KEYS.includes(key) && !(key in identity)) {
+				if (!text.includes('\\')) identity[key] = text;
+			}
+			key = undefined;
+			at = end;
+		} else if (char === '{' || char === '[') {
+			const parent = open.at(-1);
+			const response =
+				char === '{' &&
+				(!parent ||
+					(open.length === 1 && (parent.list || (parent.response && key === 'response'))));
+			open.push({ list: char === '[', response });
+			key = undefined;
+		} else if (char === '}' || char === ']') {
+			open.pop();
+			key = undefined;
+		} else if (char === ',') {
+			key = undefined;
+		}
 	}
 	return identity;
 }
