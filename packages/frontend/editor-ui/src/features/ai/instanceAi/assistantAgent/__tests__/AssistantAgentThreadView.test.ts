@@ -221,6 +221,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 					update?.(`${current}${formatChatToken(token)} `);
 				},
 				removeEmptyTrigger: () => false,
+				removeTrigger: () => true,
 				dismissTrigger: () => {},
 				getTriggerRect: () => new DOMRect(40, 300, 0, 20),
 			};
@@ -631,6 +632,11 @@ vi.mock('@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue', () =
 		},
 	}),
 }));
+const mentionGatewayActions = vi.hoisted(() => ({ current: [] as unknown[] }));
+vi.mock('../../composables/useMentionGatewayActions', async () => {
+	const { computed } = await import('vue');
+	return { useMentionGatewayActions: () => computed(() => mentionGatewayActions.current) };
+});
 vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
 	async () => {
@@ -742,6 +748,7 @@ describe('AssistantAgentThreadView', () => {
 		referencedMessage.value = undefined;
 		mentionSelection.current = undefined;
 		mentionPickerProps.current = undefined;
+		mentionGatewayActions.current = [];
 		showError.mockReset();
 		chatMessages.value = [];
 		isLoadingHistory.value = true;
@@ -3786,6 +3793,96 @@ describe('AssistantAgentThreadView', () => {
 			const cards = getAllByTestId('attachment-preview-resource');
 			expect(cards).toHaveLength(1);
 			expect(cards[0]).toHaveTextContent('Uptime monitor');
+		});
+	});
+
+	describe('Gateway credits actions', () => {
+		const readWebPage = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: ['url'],
+		};
+		const readWebPageAttachment = {
+			type: 'gateway-action',
+			slug: readWebPage.slug,
+			nodeTypeName: readWebPage.nodeTypeName,
+			title: readWebPage.title,
+		};
+
+		it('gives the @ menu the actions to offer', async () => {
+			mentionGatewayActions.current = [readWebPage];
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(mentionPickerProps.current?.['gateway-actions']).toEqual([readWebPage]);
+		});
+
+		// The same chip as an offer chip makes, so the message carries the same attachment.
+		it('adds an action picked in the @ menu as a chip', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+			) => void;
+			onSelect(readWebPage);
+			await flushPromises();
+
+			expect(composerAttachments.value).toEqual([
+				{
+					chip: {
+						id: `gateway-action:${readWebPage.slug}`,
+						label: 'Read web page',
+						icon: 'wallet',
+						hostRendered: true,
+					},
+					clientContextPatch: { attachments: [readWebPageAttachment] },
+				},
+			]);
+		});
+
+		// The same pill as in the sent message, not a file card.
+		it('shows a staged action as a removable pill', async () => {
+			composerAttachments.value = [
+				{
+					chip: {
+						id: `gateway-action:${readWebPage.slug}`,
+						label: 'Read web page',
+						hostRendered: true,
+					},
+					clientContextPatch: { attachments: [readWebPageAttachment] },
+				},
+			];
+			const { findByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			const pill = await findByTestId('attachment-preview-gateway-action');
+			expect(pill).toHaveTextContent('Read web page');
+
+			await userEvent.click(within(pill).getByTestId('nodes-chip-remove'));
+
+			expect(composerAttachments.value).toEqual([]);
+		});
+
+		it('does not add an action to a draft that is at the attachment limit', async () => {
+			composerAttachments.value = Array.from({ length: 10 }, (_, index) => ({
+				chip: { id: `workflow:w${index}`, label: `W${index}` },
+				clientContextPatch: { attachments: [{ type: 'workflow', id: `w${index}` }] },
+			}));
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+			) => void;
+			onSelect(readWebPage);
+			await flushPromises();
+
+			expect(composerAttachments.value).toHaveLength(10);
+			expect(showError).toHaveBeenCalled();
 		});
 	});
 });

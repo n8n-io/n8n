@@ -79,6 +79,7 @@ export const STORES = {
 	EXPERIMENT_TRIGGER_PICKER_SCHEDULE_FIRST: 'triggerPickerScheduleFirst',
 	// EOF Experiment cleanup
 	EXPERIMENT_FORCE_FIRST_WORKFLOW: 'forceFirstWorkflow',
+	EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES: 'gatewayCreditsAdoptionNudges',
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',
 	FAVORITES: 'favorites',

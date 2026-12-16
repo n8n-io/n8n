@@ -284,9 +284,14 @@ function insertToken(token: ChatToken): void {
  * the `@` was typed. Returns false when there is nothing to remove.
  */
 function removeEmptyTrigger(): boolean {
+	return activeTrigger?.query.trim() === '' && removeTrigger();
+}
+
+/** Remove the active query when the picker adds an attachment outside the editor. */
+function removeTrigger(): boolean {
 	const instance = editor.value;
 	const trigger = activeTrigger;
-	if (!instance || !trigger || trigger.query.trim() !== '') return false;
+	if (!instance || !trigger) return false;
 	activeTrigger = undefined;
 	instance.chain().deleteRange({ from: trigger.from, to: trigger.to }).run();
 	return true;
@@ -361,6 +366,7 @@ defineExpose({
 	insertToken,
 	insertImages,
 	removeEmptyTrigger,
+	removeTrigger,
 	dismissTrigger,
 	insertText,
 	getTriggerRect,
