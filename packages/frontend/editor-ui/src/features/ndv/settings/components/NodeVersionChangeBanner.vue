@@ -19,6 +19,7 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import { BUILTIN_NODES_DOCS_URL, DOCS_DOMAIN } from '@/app/constants';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useNodeDocsUrl } from '@/app/composables/useNodeDocsUrl';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
@@ -50,11 +51,20 @@ const instanceAiReady = useInstanceAiReady();
 
 const { docsUrl } = useNodeDocsUrl({ nodeType: () => props.nodeType });
 
-// Lands on the version notes when the docs page has them, otherwise on the top of the page.
-const versionNotesUrl = computed(() => {
-	if (!docsUrl.value) return undefined;
+// On an n8n docs page, the link lands on the "Node version <version>" heading when the page has
+// one, otherwise on the top of the page.
+const docsLinkUrl = computed(() => {
+	let url: URL;
+	try {
+		url = new URL(docsUrl.value);
+	} catch {
+		return undefined;
+	}
 
-	const url = new URL(docsUrl.value);
+	if (url.hostname !== DOCS_DOMAIN) return docsUrl.value;
+	// A node without a docs page falls back to the index of all nodes, which says nothing about it.
+	if (url.origin + url.pathname === BUILTIN_NODES_DOCS_URL) return undefined;
+
 	url.searchParams.set('utm_medium', 'node_version_change_banner');
 	url.hash = `node-version-${props.node.typeVersion}`;
 	return url.toString();
@@ -345,14 +355,15 @@ const headlineKey = computed(() => {
 				<div :class="$style.hint">
 					{{ i18n.baseText('nodeSettings.versionChange.behavior') }}
 					<N8nLink
-						v-if="versionNotesUrl"
-						:to="versionNotesUrl"
+						v-if="docsLinkUrl"
+						:to="docsLinkUrl"
+						:class="$style.docsLink"
 						theme="secondary"
 						size="small"
 						new-window
-						data-test-id="node-version-change-notes-link"
+						data-test-id="node-version-change-docs-link"
 					>
-						{{ i18n.baseText('nodeSettings.versionChange.readMore') }}
+						{{ i18n.baseText('generic.learnMore') }}
 					</N8nLink>
 				</div>
 			</div>
@@ -428,6 +439,10 @@ const headlineKey = computed(() => {
 
 .hint {
 	opacity: 0.8;
+}
+
+.docsLink {
+	white-space: nowrap;
 }
 
 .rows {

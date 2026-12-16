@@ -187,7 +187,7 @@ const AUTHENTICATION_HEADLINE = 'Updated to version 2. Set the authentication ag
 const GREEN_HEADLINE = 'Updated to version 2. All parameters are set.';
 const CLOSING_LINE = 'This version can also change how the node behaves.';
 
-const NOTES_LINK = 'node-version-change-notes-link';
+const DOCS_LINK = 'node-version-change-docs-link';
 
 const main = (node: string, index = 0) => ({ node, type: NodeConnectionTypes.Main, index });
 
@@ -520,16 +520,42 @@ describe('NodeVersionChangeBanner', () => {
 				},
 			},
 		};
-		const link = renderBanner({}, {}, { nodeType }).getByTestId(NOTES_LINK);
-		expect(link).toHaveTextContent('Read more');
+		const link = renderBanner({}, { typeVersion: 3.4 }, { nodeType }).getByTestId(DOCS_LINK);
+		expect(link).toHaveTextContent('Learn more');
 		expect(link).toHaveAttribute('target', '_blank');
 
 		const url = new URL(link.getAttribute('href') ?? '');
 		expect(url.origin + url.pathname).toBe(
 			'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/',
 		);
-		expect(url.hash).toBe('#node-version-2');
+		expect(url.hash).toBe('#node-version-3.4');
 		expect(url.searchParams.get('utm_medium')).toBe('node_version_change_banner');
+	});
+
+	it('keeps a docs link from another site as it is', () => {
+		const nodeType = { ...typeV2, documentationUrl: 'https://example.com/docs#readme' };
+
+		expect(renderBanner({}, {}, { nodeType }).getByTestId(DOCS_LINK)).toHaveAttribute(
+			'href',
+			'https://example.com/docs#readme',
+		);
+	});
+
+	it('has no docs link when the node has no docs page', () => {
+		const { getByTestId, queryByTestId } = renderBanner();
+
+		expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+		expect(queryByTestId(DOCS_LINK)).not.toBeInTheDocument();
+	});
+
+	it('keeps the banner and the undo button when the docs link cannot be read', async () => {
+		const nodeType = { ...typeV2, documentationUrl: 'https://' };
+		const { getByTestId, queryByTestId, rerender } = renderBanner({}, {}, { nodeType });
+		await rerender({ canUndo: true });
+
+		expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		expect(getByTestId('node-version-change-undo')).toBeInTheDocument();
+		expect(queryByTestId(DOCS_LINK)).not.toBeInTheDocument();
 	});
 
 	describe('undo', () => {
