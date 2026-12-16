@@ -90,6 +90,11 @@ nodes and custom nodes. A trigger node is a separate node type and has its own f
 
 - A node file has two sections. `header` holds the node name and the node description. `nodeView`
   holds the parameter text, with the parameter path as the key.
+- The key `defaultName` of `header` is optional. It holds the name that a new node gets on the
+  canvas when the node has no action text. Without the key, a node whose English default name is
+  the same text as its English node name uses the translated node name. A node whose two English
+  texts are different, for example "Edit Fields" and "Edit Fields (Set)", keeps its English
+  default name.
 - One file applies to all versions of a node. A key that a version does not have is ignored for
   that version.
 - A value is a string, or an object that maps each English text to its translation. The object is

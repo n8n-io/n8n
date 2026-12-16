@@ -92,7 +92,7 @@ describe('DescriptionTranslator', () => {
 			name: GMAIL,
 			description: 'Usa la API de Gmail',
 			version: 2,
-			defaults: { name: 'Gmail' },
+			defaults: { name: 'Correo Gmail' },
 			properties: [
 				{
 					displayName: 'Recurso',
@@ -118,6 +118,53 @@ describe('DescriptionTranslator', () => {
 			unmatchedFiles: [],
 			unmatchedKeys: 0,
 			unmatchedEnglishTexts: 0,
+		});
+	});
+
+	describe('the default name of a new node', () => {
+		const SET = 'n8n-nodes-base.set';
+		const editFields: INodeTypeDescription = {
+			...gmail([]),
+			displayName: 'Edit Fields (Set)',
+			name: SET,
+			defaults: { name: 'Edit Fields' },
+		};
+
+		it('uses the key `defaultName`', () => {
+			const translator = createTranslator({
+				[GMAIL]: { header: { displayName: 'Correo Gmail', defaultName: 'Correo' } },
+				[SET]: { header: { defaultName: 'Editar campos' } },
+			});
+
+			expect(translator.translateNode(gmail([])).defaults).toEqual({ name: 'Correo' });
+			expect(translator.translateNode(editFields).defaults).toEqual({ name: 'Editar campos' });
+			expect(translator.getSummary().unmatchedKeys).toBe(0);
+		});
+
+		it('uses the translated node name when the English texts are the same', () => {
+			const translator = createTranslator({
+				[GMAIL]: { header: { displayName: 'Correo Gmail' } },
+			});
+
+			expect(translator.translateNode(gmail([])).defaults).toEqual({ name: 'Correo Gmail' });
+		});
+
+		it('stays English without the key when the English texts are different', () => {
+			const translator = createTranslator({
+				[SET]: { header: { displayName: 'Editar campos (Set)' } },
+			});
+
+			expect(translator.translateNode(editFields).defaults).toEqual(editFields.defaults);
+		});
+
+		it('stays English for a key with an empty value or a value of a wrong type', () => {
+			const translator = createTranslator({
+				[GMAIL]: { header: { displayName: 'Correo Gmail', defaultName: '' } },
+				[SET]: { header: { defaultName: 5 } },
+			});
+
+			expect(translator.translateNode(gmail([])).defaults).toEqual({ name: 'Gmail' });
+			expect(translator.translateNode(editFields).defaults).toEqual(editFields.defaults);
 		});
 	});
 

@@ -43,6 +43,10 @@ class TextTranslations {
 
 	constructor(private readonly entries: Record<string, unknown>) {}
 
+	has(key: string): boolean {
+		return Object.hasOwn(this.entries, key);
+	}
+
 	/** Returns the English text if the section has no translation for it. */
 	translate(key: string, english: string): string {
 		if (!Object.hasOwn(this.entries, key)) return english;
@@ -201,12 +205,36 @@ export class DescriptionTranslator {
 		}
 		const { header, nodeView } = translations;
 
+		const displayName = header.translate('displayName', description.displayName);
+
 		return {
 			...description,
-			displayName: header.translate('displayName', description.displayName),
+			displayName,
 			description: header.translate('description', description.description),
+			defaults: this.translateDefaults(description, header, displayName),
 			properties: translateProperties(description.properties, nodeView),
 		};
+	}
+
+	/**
+	 * Translates the name that a new node gets on the canvas. The key `defaultName` supplies it.
+	 * Without the key, a default name that is the same text as the node name uses the translation
+	 * of the node name, so that most files need only one entry.
+	 */
+	private translateDefaults(
+		description: INodeTypeDescription,
+		header: TextTranslations,
+		displayName: string,
+	): INodeTypeDescription['defaults'] {
+		const { defaults } = description;
+		const englishName = defaults?.name;
+		if (typeof englishName !== 'string') return defaults;
+
+		if (header.has('defaultName')) {
+			return { ...defaults, name: header.translate('defaultName', englishName) };
+		}
+
+		return englishName === description.displayName ? { ...defaults, name: displayName } : defaults;
 	}
 
 	/** Returns the credential type itself if it has no file. */
