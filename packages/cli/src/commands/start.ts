@@ -318,11 +318,6 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
-		if (this.moduleRegistry.isActive('durable-leases')) {
-			const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
-			Container.get(LeasedTriggerWiring).init();
-		}
-
 		// The skills module reads the credentials of its sources through cli.
 		const { registerSkillSourceCredentials } = await import(
 			'@/credentials/skill-source-credentials.js'
@@ -501,6 +496,13 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			// Import for its side effect: registering the trigger deactivator's
 			// @OnLeaderStepdown and @OnShutdown handlers. Nothing else loads this module.
 			await import('@/workflows/publication/published-workflow-trigger-deactivator.js');
+
+			if (this.moduleRegistry.isActive('durable-leases')) {
+				const { LeasedTriggerWiring } = await import(
+					'@/workflows/triggers/leased-trigger-wiring.js'
+				);
+				Container.get(LeasedTriggerWiring).init();
+			}
 
 			// The modules above register @OnPubSubEvent handlers (e.g. the outbox
 			// wake-up) after the earlier PubSubRegistry.init() calls already wired

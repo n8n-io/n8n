@@ -9,6 +9,7 @@ import {
 	DbConnection,
 	DeploymentKeyRepository,
 	FoldStepRegistry,
+	SettingsRepository,
 	WorkflowStatisticsRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -20,6 +21,11 @@ import { EncryptionBootstrapService } from '@/encryption/encryption-bootstrap.se
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { Start } from '../start';
 import { WaitTracker } from '@/wait-tracker';
+import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
+import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { DurableScheduler } from '@/scheduling/durable-scheduler';
+import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
+import { WorkflowPublicationReconciler } from '@/workflows/publication/workflow-publication-reconciler.service';
 import { LeasedTriggerWiring } from '@/workflows/triggers/leased-trigger-wiring';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -59,8 +65,13 @@ const authRolesService = mockInstance(AuthRolesService);
 authRolesService.init.mockResolvedValue(undefined);
 
 const roleCacheService = mockInstance(RoleCacheService);
-const leasedTriggerWiring = mockInstance(LeasedTriggerWiring);
 roleCacheService.refreshCache.mockResolvedValue(undefined);
+const leasedTriggerWiring = mockInstance(LeasedTriggerWiring);
+const outboxConsumer = mockInstance(WorkflowPublicationOutboxConsumer);
+outboxConsumer.init.mockResolvedValue(undefined);
+const publicationReconciler = mockInstance(WorkflowPublicationReconciler);
+const crashLoopRecovery = mockInstance(CrashLoopRecovery);
+crashLoopRecovery.recover.mockResolvedValue(undefined);
 
 const deploymentKeyRepository = mockInstance(DeploymentKeyRepository);
 deploymentKeyRepository.findActiveIdentifier.mockResolvedValue(null);
@@ -125,6 +136,9 @@ const {
 	},
 	removeMemoryGuardJournal: vi.fn(),
 }));
+vi.mock('@/scheduling/system-tasks/main-system-tasks', () => ({
+	mainSystemTasks: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/memory-guard/run-data-tracker', () => ({
 	RunDataTracker: FakeRunDataTracker,
 }));
@@ -178,6 +192,15 @@ describe('Start - AuthRolesService initialization', () => {
 		Container.set(MultiMainSetup, multiMainSetup);
 		Container.set(AuthHandlerRegistry, authHandlerRegistry);
 		Container.set(LeasedTriggerWiring, leasedTriggerWiring);
+		Container.set(WorkflowPublicationOutboxConsumer, outboxConsumer);
+		Container.set(WorkflowPublicationReconciler, publicationReconciler);
+		Container.set(CrashLoopRecovery, crashLoopRecovery);
+		Container.set(PubSubRegistry, mockInstance(PubSubRegistry));
+		Container.set(DurableScheduler, mockInstance(DurableScheduler));
+		Container.set(
+			SettingsRepository,
+			mockInstance(SettingsRepository, { findBy: vi.fn().mockResolvedValue([]) }),
+		);
 		Container.set(PostHogClient, mockInstance(PostHogClient));
 		Container.set(OtelService, mockInstance(OtelService));
 		Container.set(TelemetryEventRelay, mockInstance(TelemetryEventRelay));
@@ -307,34 +330,6 @@ describe('Start - AuthRolesService initialization', () => {
 			).toEqual(['workflow_statistics']);
 		});
 
-		it('should wire the leased triggers after the modules initialize when the durable-leases module is active', async () => {
-			setupInstanceSettings('main', false, false);
-			const initModules = vi.fn().mockResolvedValue(undefined);
-			const isActive = vi.fn().mockReturnValue(true);
-			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules, isActive };
-
-			await start.init();
-
-			expect(isActive).toHaveBeenCalledWith('durable-leases');
-			expect(leasedTriggerWiring.init).toHaveBeenCalledTimes(1);
-			expect(leasedTriggerWiring.init.mock.invocationCallOrder[0]).toBeGreaterThan(
-				initModules.mock.invocationCallOrder[0],
-			);
-		});
-
-		it('should not wire the leased triggers when the durable-leases module is inactive', async () => {
-			setupInstanceSettings('main', false, false);
-			const isActive = vi.fn().mockReturnValue(false);
-			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
-
-			await start.init();
-
-			expect(isActive).toHaveBeenCalledWith('durable-leases');
-			expect(leasedTriggerWiring.init).not.toHaveBeenCalled();
-		});
-
 		it('should register node types on the node types proxy before the modules initialize', async () => {
 			setupInstanceSettings('main', false, false);
 			const nodeTypes = Container.get(NodeTypes);
@@ -423,6 +418,53 @@ describe('Start - AuthRolesService initialization', () => {
 			await start.init();
 
 			expect(authRolesService.init).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('run - leased trigger wiring', () => {
+		beforeEach(() => {
+			// @ts-expect-error - Accessing protected property for testing
+			start.globalConfig = {
+				...start['globalConfig'],
+				executions: { mode: 'queue' },
+				database: { type: 'postgresdb' },
+				workflows: { useWorkflowPublicationService: true },
+			};
+			// @ts-expect-error - Accessing protected property for testing
+			start.flags = {};
+			start.initSystemTasks = vi.fn().mockResolvedValue(undefined);
+			// @ts-expect-error - Accessing private method for testing
+			start.getEditorUrl = vi.fn().mockReturnValue('http://localhost:5678');
+			start.log = vi.fn();
+		});
+
+		it('should wire the leased triggers after crash-loop recovery and before the outbox consumer when the durable-leases module is active', async () => {
+			const isActive = vi.fn().mockReturnValue(true);
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
+
+			await start.run();
+
+			expect(isActive).toHaveBeenCalledWith('durable-leases');
+			expect(leasedTriggerWiring.init).toHaveBeenCalledTimes(1);
+			expect(leasedTriggerWiring.init.mock.invocationCallOrder[0]).toBeGreaterThan(
+				crashLoopRecovery.recover.mock.invocationCallOrder[0],
+			);
+			expect(leasedTriggerWiring.init.mock.invocationCallOrder[0]).toBeLessThan(
+				outboxConsumer.init.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('should not wire the leased triggers when the durable-leases module is inactive', async () => {
+			const isActive = vi.fn().mockReturnValue(false);
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
+
+			await start.run();
+
+			expect(isActive).toHaveBeenCalledWith('durable-leases');
+			expect(leasedTriggerWiring.init).not.toHaveBeenCalled();
+			expect(outboxConsumer.init).toHaveBeenCalledTimes(1);
 		});
 	});
 
