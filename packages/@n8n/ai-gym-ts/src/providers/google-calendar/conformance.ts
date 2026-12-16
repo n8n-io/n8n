@@ -6,7 +6,8 @@ const json = { 'content-type': 'application/json' };
 
 /** Paths that hold an ID that each Gym derives from its tenant, or a time of the write. */
 const EVENT_IDS = /^body(\.items\[\d+\])?\.(id|htmlLink|iCalUID|etag)$/;
-const ETAGS = /^body(\.items\[\d+\])?\.etag$/;
+/** Paths that hold the time of a write or of a list: etags and the sync token. */
+const TIMES = /^body((\.items\[\d+\])?\.etag|\.nextSyncToken)$/;
 
 const memoText = (memo: Record<string, unknown>, key: string) =>
 	typeof memo[key] === 'string' ? memo[key] : 'none';
@@ -25,8 +26,8 @@ function call(
 		url,
 		headers: json,
 		body,
-		mask: [ETAGS],
 		...extra,
+		mask: [TIMES, ...(extra.mask ?? [])],
 	};
 }
 

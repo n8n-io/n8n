@@ -1,9 +1,9 @@
 {
 	"header": {
-		"producedBy": "@n8n/ai-gym@0.0.0-zig-gym-3cc5e85",
+		"producedBy": "@n8n/ai-gym@0.13.0",
 		"platform": "darwin-arm64",
 		"node": "v26.12.0",
-		"recordedAt": "2026-12-16T19:04:03.846Z",
+		"recordedAt": "2026-12-16T20:05:05.250Z",
 		"masking": "Masked as <masked>: Slack timestamps, UUIDs, ISO times, tokens, and the keys next_cursor, cursor, created, updated, last_set, date_create, gitBranchName and requestId. Spreadsheet IDs become <doc-id>. A case can mask more paths (new Slack channel IDs). MCP tool lists are keyed by tool name, and JSON in an MCP text result is compared field by field (#json)."
 	},
 	"services": ["google-calendar"],
@@ -29,7 +29,10 @@
 					"body.items[0].hidden": "false",
 					"body.items[0].backgroundColor": "\"#9fe1e7\"",
 					"body.items[0].foregroundColor": "\"#000000\"",
-					"body.items[0].defaultReminders": "[]"
+					"body.items[0].defaultReminders": "[]",
+					"body.items[0].conferenceProperties.allowedConferenceSolutionTypes[0]": "\"eventHangout\"",
+					"body.items[0].conferenceProperties.allowedConferenceSolutionTypes[1]": "\"eventNamedHangout\"",
+					"body.items[0].conferenceProperties.allowedConferenceSolutionTypes[2]": "\"hangoutsMeet\""
 				}
 			},
 			{
@@ -50,7 +53,10 @@
 					"body.hidden": "false",
 					"body.backgroundColor": "\"#9fe1e7\"",
 					"body.foregroundColor": "\"#000000\"",
-					"body.defaultReminders": "[]"
+					"body.defaultReminders": "[]",
+					"body.conferenceProperties.allowedConferenceSolutionTypes[0]": "\"eventHangout\"",
+					"body.conferenceProperties.allowedConferenceSolutionTypes[1]": "\"eventNamedHangout\"",
+					"body.conferenceProperties.allowedConferenceSolutionTypes[2]": "\"hangoutsMeet\""
 				}
 			},
 			{
@@ -107,7 +113,8 @@
 					"body.summary": "\"person@acme.test\"",
 					"body.timeZone": "\"UTC\"",
 					"body.updated": "<masked>",
-					"body.items": "[]"
+					"body.items": "[]",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -408,7 +415,8 @@
 					"body.items[2].sequence": "0",
 					"body.items[2].iCalUID": "<masked>",
 					"body.items[2].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[2].attendees[1].email": "\"bob@acme.test\""
+					"body.items[2].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -465,7 +473,8 @@
 					"body.items[1].sequence": "0",
 					"body.items[1].iCalUID": "<masked>",
 					"body.items[1].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[1].attendees[1].email": "\"bob@acme.test\""
+					"body.items[1].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -504,7 +513,8 @@
 					"body.items[0].sequence": "0",
 					"body.items[0].iCalUID": "\"teamsync20261215@google.com\"",
 					"body.items[0].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[0].attendees[1].email": "\"bob@acme.test\""
+					"body.items[0].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -534,7 +544,8 @@
 					"body.items[0].start.date": "\"2026-12-24\"",
 					"body.items[0].end.date": "\"2026-12-25\"",
 					"body.items[0].sequence": "0",
-					"body.items[0].iCalUID": "\"holiday20261224@google.com\""
+					"body.items[0].iCalUID": "\"holiday20261224@google.com\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -607,7 +618,8 @@
 					"body.items[2].sequence": "0",
 					"body.items[2].iCalUID": "<masked>",
 					"body.items[2].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[2].attendees[1].email": "\"bob@acme.test\""
+					"body.items[2].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -709,7 +721,8 @@
 					"body.items[0].sequence": "0",
 					"body.items[0].iCalUID": "<masked>",
 					"body.items[0].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[0].attendees[1].email": "\"bob@acme.test\""
+					"body.items[0].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -841,7 +854,7 @@
 				"status": 204,
 				"paths": {
 					"status": "204",
-					"contentType": "\"application/json; charset=UTF-8\"",
+					"contentType": "\"application/json\"",
 					"body": "\"\""
 				}
 			},
@@ -936,7 +949,8 @@
 					"body.items[1].start.date": "\"2026-12-17\"",
 					"body.items[1].end.date": "\"2026-12-18\"",
 					"body.items[1].sequence": "1",
-					"body.items[1].iCalUID": "<masked>"
+					"body.items[1].iCalUID": "<masked>",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1007,7 +1021,8 @@
 					"body.items[2].visibility": "\"private\"",
 					"body.items[2].sequence": "2",
 					"body.items[2].iCalUID": "<masked>",
-					"body.items[2].attendees[0].email": "\"ann@acme.test\""
+					"body.items[2].attendees[0].email": "\"ann@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1088,30 +1103,23 @@
 			},
 			{
 				"name": "no token",
-				"served": true,
-				"status": 401,
-				"paths": {
-					"status": "401",
-					"contentType": "\"application/json; charset=UTF-8\"",
-					"body.error.code": "401",
-					"body.error.message": "\"Invalid Credentials\"",
-					"body.error.errors[0].domain": "\"global\"",
-					"body.error.errors[0].reason": "\"authError\"",
-					"body.error.errors[0].message": "\"Invalid Credentials\""
-				}
+				"served": false,
+				"status": 501,
+				"paths": {}
 			},
 			{
 				"name": "bad token",
 				"served": true,
-				"status": 401,
+				"status": 404,
 				"paths": {
-					"status": "401",
+					"status": "404",
 					"contentType": "\"application/json; charset=UTF-8\"",
-					"body.error.code": "401",
-					"body.error.message": "\"Invalid Credentials\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
 					"body.error.errors[0].domain": "\"global\"",
-					"body.error.errors[0].reason": "\"authError\"",
-					"body.error.errors[0].message": "\"Invalid Credentials\""
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.status": "\"NOT_FOUND\""
 				}
 			}
 		],
@@ -1136,7 +1144,10 @@
 					"body.items[0].hidden": "false",
 					"body.items[0].backgroundColor": "\"#9fe1e7\"",
 					"body.items[0].foregroundColor": "\"#000000\"",
-					"body.items[0].defaultReminders": "[]"
+					"body.items[0].defaultReminders": "[]",
+					"body.items[0].conferenceProperties.allowedConferenceSolutionTypes[0]": "\"eventHangout\"",
+					"body.items[0].conferenceProperties.allowedConferenceSolutionTypes[1]": "\"eventNamedHangout\"",
+					"body.items[0].conferenceProperties.allowedConferenceSolutionTypes[2]": "\"hangoutsMeet\""
 				}
 			},
 			{
@@ -1157,7 +1168,10 @@
 					"body.hidden": "false",
 					"body.backgroundColor": "\"#9fe1e7\"",
 					"body.foregroundColor": "\"#000000\"",
-					"body.defaultReminders": "[]"
+					"body.defaultReminders": "[]",
+					"body.conferenceProperties.allowedConferenceSolutionTypes[0]": "\"eventHangout\"",
+					"body.conferenceProperties.allowedConferenceSolutionTypes[1]": "\"eventNamedHangout\"",
+					"body.conferenceProperties.allowedConferenceSolutionTypes[2]": "\"hangoutsMeet\""
 				}
 			},
 			{
@@ -1214,7 +1228,8 @@
 					"body.summary": "\"person@acme.test\"",
 					"body.timeZone": "\"UTC\"",
 					"body.updated": "<masked>",
-					"body.items": "[]"
+					"body.items": "[]",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1515,7 +1530,8 @@
 					"body.items[2].sequence": "0",
 					"body.items[2].iCalUID": "<masked>",
 					"body.items[2].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[2].attendees[1].email": "\"bob@acme.test\""
+					"body.items[2].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1572,7 +1588,8 @@
 					"body.items[1].sequence": "0",
 					"body.items[1].iCalUID": "<masked>",
 					"body.items[1].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[1].attendees[1].email": "\"bob@acme.test\""
+					"body.items[1].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1611,7 +1628,8 @@
 					"body.items[0].sequence": "0",
 					"body.items[0].iCalUID": "\"teamsync20261215@google.com\"",
 					"body.items[0].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[0].attendees[1].email": "\"bob@acme.test\""
+					"body.items[0].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1641,7 +1659,8 @@
 					"body.items[0].start.date": "\"2026-12-24\"",
 					"body.items[0].end.date": "\"2026-12-25\"",
 					"body.items[0].sequence": "0",
-					"body.items[0].iCalUID": "\"holiday20261224@google.com\""
+					"body.items[0].iCalUID": "\"holiday20261224@google.com\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1714,7 +1733,8 @@
 					"body.items[2].sequence": "0",
 					"body.items[2].iCalUID": "<masked>",
 					"body.items[2].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[2].attendees[1].email": "\"bob@acme.test\""
+					"body.items[2].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1816,7 +1836,8 @@
 					"body.items[0].sequence": "0",
 					"body.items[0].iCalUID": "<masked>",
 					"body.items[0].attendees[0].email": "\"ann@acme.test\"",
-					"body.items[0].attendees[1].email": "\"bob@acme.test\""
+					"body.items[0].attendees[1].email": "\"bob@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -1948,7 +1969,7 @@
 				"status": 204,
 				"paths": {
 					"status": "204",
-					"contentType": "\"application/json; charset=UTF-8\"",
+					"contentType": "\"application/json\"",
 					"body": "\"\""
 				}
 			},
@@ -2043,7 +2064,8 @@
 					"body.items[1].start.date": "\"2026-12-17\"",
 					"body.items[1].end.date": "\"2026-12-18\"",
 					"body.items[1].sequence": "1",
-					"body.items[1].iCalUID": "<masked>"
+					"body.items[1].iCalUID": "<masked>",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -2114,7 +2136,8 @@
 					"body.items[2].visibility": "\"private\"",
 					"body.items[2].sequence": "2",
 					"body.items[2].iCalUID": "<masked>",
-					"body.items[2].attendees[0].email": "\"ann@acme.test\""
+					"body.items[2].attendees[0].email": "\"ann@acme.test\"",
+					"body.nextSyncToken": "<masked>"
 				}
 			},
 			{
@@ -2195,30 +2218,23 @@
 			},
 			{
 				"name": "no token",
-				"served": true,
-				"status": 401,
-				"paths": {
-					"status": "401",
-					"contentType": "\"application/json; charset=UTF-8\"",
-					"body.error.code": "401",
-					"body.error.message": "\"Invalid Credentials\"",
-					"body.error.errors[0].domain": "\"global\"",
-					"body.error.errors[0].reason": "\"authError\"",
-					"body.error.errors[0].message": "\"Invalid Credentials\""
-				}
+				"served": false,
+				"status": 501,
+				"paths": {}
 			},
 			{
 				"name": "bad token",
 				"served": true,
-				"status": 401,
+				"status": 404,
 				"paths": {
-					"status": "401",
+					"status": "404",
 					"contentType": "\"application/json; charset=UTF-8\"",
-					"body.error.code": "401",
-					"body.error.message": "\"Invalid Credentials\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
 					"body.error.errors[0].domain": "\"global\"",
-					"body.error.errors[0].reason": "\"authError\"",
-					"body.error.errors[0].message": "\"Invalid Credentials\""
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.status": "\"NOT_FOUND\""
 				}
 			}
 		]
