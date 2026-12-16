@@ -1586,6 +1586,22 @@ describe('StepSettledHandler retries', () => {
 		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
 	});
 
+	it('fails the execution instead of retrying a step that declared actions', async () => {
+		// Not supported yet (CET-1494): the rounds of the failed run would stay on the step.
+		const stepStore = makeStepStore(
+			{ status: 'failed', error, attempt: 1 },
+			{ hasRounds: vi.fn().mockResolvedValue(true) },
+		);
+		const { handler, executionStore } = makeHandler(stepStore, {
+			executionStore: retryExecutionStore(),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+	});
+
 	it('fails the execution when the step has used its last attempt', async () => {
 		const stepStore = makeStepStore({ status: 'failed', error, attempt: 3 });
 		const { handler, executionStore, lifecycleEventPublisher } = makeHandler(stepStore, {

@@ -99,7 +99,15 @@ export class StepSettledHandler {
 		node: GraphNode,
 	): Promise<void> {
 		const { retryPolicy } = node;
-		if (retryPolicy && shouldRetry(retryPolicy, step) && isLiveExecutionStatus(execution.status)) {
+		if (
+			retryPolicy &&
+			shouldRetry(retryPolicy, step) &&
+			isLiveExecutionStatus(execution.status) &&
+			// TODO(CET-1494): retry a step that declared actions. A retry runs the
+			// node from the start, but the rounds of the failed run stay on the step,
+			// so engine v2 does not support it yet.
+			!(await this.stepStore.hasRounds(step.id))
+		) {
 			const scheduled = await this.stepStore.scheduleRetry(step.id, step.attempt, {
 				resumeAt: nextRunAt(retryPolicy),
 				retry: true,
