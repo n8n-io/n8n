@@ -1,0 +1,21 @@
+packages/core/nodes-testing/node-test-harness.ts
+  s_be11434ce95b35::t_08563b8435d0b2 192-193
+packages/workflow/src/interfaces.ts
+  s_be11434ce95b35::t_1359b2d32efda5 4437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a80ff3636343ca058f80ed9f8504dd7489a26fca",
+  "prompts": {},
+  "sessions": {
+    "s_be11434ce95b35": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0d220160-f036-4b7c-9a08-9a6abe6b7856",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}
