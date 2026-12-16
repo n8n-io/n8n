@@ -412,6 +412,9 @@ export function serverToCredentialDescription(
 	}
 }
 
+// The static catalog is shared. Only the Assistant knows the user's experiment assignment.
+export type RegistryNodeDescription = INodeTypeDescription & { gatewayActionTags?: string[] };
+
 /**
  * Registry MCP server + runtime base description → synthetic node type
  */
@@ -419,7 +422,7 @@ export function serverToNodeDescription(
 	server: McpRegistryServer,
 	baseDescription: INodeTypeDescription,
 	isKnownCredentialType: IsKnownCredentialType,
-): INodeTypeDescription | null {
+): RegistryNodeDescription | null {
 	if (
 		server.authType !== 'oauth2' &&
 		server.authType !== 'extendsCredential' &&
@@ -436,8 +439,9 @@ export function serverToNodeDescription(
 
 	// An action is named after its task ("Read web page"). Node search ranks an exact
 	// name match first, so a search for the task finds it.
-	const displayName = isAiGatewayAction(server) ? server.title : `${server.title} MCP`;
-	const description = structuredClone(baseDescription);
+	const isAction = isAiGatewayAction(server);
+	const displayName = isAction ? server.title : `${server.title} MCP`;
+	const description: RegistryNodeDescription = structuredClone(baseDescription);
 
 	// A paired AI Gateway row stays loaded for saved workflows. Its twin offers it.
 	if (server.status === 'deprecated' || server.pairedSlug) {
@@ -452,12 +456,7 @@ export function serverToNodeDescription(
 	description.defaults = { name: displayName };
 	description.credentials = credentials;
 	if (description.codex) {
-		description.codex.alias?.push(...new Set([server.title, displayName]));
-		// An action is named after a task, so its tags ("web-scraping") are the words
-		// a user searches for. Other rows keep their alias.
-		if (isAiGatewayAction(server)) {
-			description.codex.alias?.push(...(server.tags ?? []).map((tag) => tag.replaceAll('-', ' ')));
-		}
+		if (!isAction) description.codex.alias?.push(server.title, displayName);
 		if (server.websiteUrl) {
 			description.codex.resources = { primaryDocumentation: [{ url: server.websiteUrl }] };
 		}
@@ -472,12 +471,13 @@ export function serverToNodeDescription(
 		description.properties = [authenticationProperty, ...description.properties];
 	}
 	if (server.aiGateway) addAiGatewayChoice(description, server, server.aiGateway);
+	if (isAction) {
+		description.gatewayActionTags = server.tags ?? [];
+		return description;
+	}
 	description.builderHint = {
 		...description.builderHint,
-		// An action has no native node to compare with, so its hint says what it is for.
-		searchHint: isAiGatewayAction(server)
-			? `Gateway credits action: ${server.title}. Wire it as an ai_tool of an AI Agent. It runs on Gateway credits, so it needs no account or API key.`
-			: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,
+		searchHint: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,
 	};
 
 	return description;

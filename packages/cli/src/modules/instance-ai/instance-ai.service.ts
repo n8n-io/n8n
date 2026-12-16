@@ -2527,6 +2527,7 @@ export class InstanceAiService {
 	 */
 	private resolveContextAttachments(
 		attachments: InstanceAiAttachment[] | undefined,
+		gatewayActionsEnabled = false,
 	): InstanceAiResourceAttachment[] {
 		const attachmentsOrEmpty = attachments ?? [];
 
@@ -2548,7 +2549,7 @@ export class InstanceAiService {
 
 		const gatewayActionAttachments = attachmentsOrEmpty.filter(
 			(attachment): attachment is InstanceAiGatewayActionAttachment =>
-				attachment.type === 'gateway-action',
+				gatewayActionsEnabled && attachment.type === 'gateway-action',
 		);
 
 		return [
@@ -2609,7 +2610,10 @@ export class InstanceAiService {
 		// The post-run checks in `finally` read this flag, also when the run fails
 		// before the turn environment writes it.
 		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
-		const contextAttachments = this.resolveContextAttachments(attachments);
+		const contextAttachments = this.resolveContextAttachments(
+			attachments,
+			experimentGates.gatewayActionsEnabled,
+		);
 
 		const signal = abortController.signal;
 		let tracing: InstanceAiTraceContext | undefined;

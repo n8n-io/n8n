@@ -236,6 +236,7 @@ import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
+	type RegistryNodeDescription,
 } from '@/modules/mcp-registry/node-description-transform';
 import { resolveMcpRegistryConnection } from '@/modules/mcp-registry/mcp-registry-connection';
 import type { McpRegistrySearchResult } from '@/modules/mcp-registry/registry/mcp-registry-search';
@@ -471,6 +472,7 @@ export interface InstanceAiFeatureFlags {
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
+	gatewayActionsEnabled?: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
 	/** The node version change list in the save result. Follows the node version picker flag. */
@@ -632,6 +634,7 @@ export class InstanceAiAdapterService {
 			/** Per-user node-usage gate (via `resolveExperimentGates`). Falsy → neither the
 			 *  `node-usage` action nor the `nodeTypes` filter on `list` is offered. */
 			nodeUsageEnabled?: boolean;
+			gatewayActionsEnabled?: boolean;
 			/** Instance activity gate. False disables the activity tool. */
 			instanceContextEnabled?: boolean;
 			/** Past-conversation recall, already bound to the run's user, project and
@@ -764,6 +767,7 @@ export class InstanceAiAdapterService {
 				projectId,
 				shouldBypassCredentialTest,
 				runNodeRequests,
+				options?.gatewayActionsEnabled,
 			),
 			dataTableService,
 			...(configEvalsEnabled && this.evaluationConfigService
@@ -968,6 +972,9 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
+			...(flags['171_gateway_credits_adoption_nudges'] === 'variant'
+				? { gatewayActionsEnabled: true }
+				: {}),
 			folderExplorationEnabled: true,
 			...(flags[NODE_VERSION_PICKER_FLAG] === true ? { nodeVersionChangesEnabled: true } : {}),
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
@@ -4623,10 +4630,12 @@ export class InstanceAiAdapterService {
 		boundProjectId?: string,
 		shouldBypassCredentialTest?: (credentialId: string) => boolean,
 		runNodeRequests: NodeRequestScope = sendToNetwork,
+		gatewayActionsEnabled = false,
 	): InstanceAiNodeService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
-		const getAllNodes = async () => await this.getNodesFromCache();
+		const getAllNodes = async (): Promise<RegistryNodeDescription[]> =>
+			await this.getNodesFromCache();
 		// Discovery uses the thread project. Reading a shared workflow does not mean we will edit it.
 		// Save checks the policy of the workflow owner.
 		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
@@ -4653,8 +4662,13 @@ export class InstanceAiAdapterService {
 		const getNodes = async () => {
 			const [nodes, blocked] = await Promise.all([getAllNodes(), getRestrictions()]);
 			const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
-			if (!disabled.size && !blocked.size) return nodes;
-			return nodes.filter((n) => !disabled.has(n.name) && !blocked.has(n.name));
+			// Filter discovery only. Direct lookups must still resolve nodes in saved workflows.
+			return nodes.filter(
+				(n) =>
+					(gatewayActionsEnabled || !n.gatewayActionTags) &&
+					!disabled.has(n.name) &&
+					!blocked.has(n.name),
+			);
 		};
 		const getUnavailableNotice = async (nodeType: string) =>
 			getModuleDisabledNotice(Container.get(ModuleRegistry), nodeType) ??
@@ -4792,6 +4806,14 @@ export class InstanceAiAdapterService {
 							}
 							result.builderHint.outputs = outputs;
 						}
+					}
+					if (n.gatewayActionTags) {
+						const aliases = n.gatewayActionTags.map((tag) => tag.replaceAll('-', ' '));
+						result.codex = { alias: [...(n.codex?.alias ?? []), n.displayName, ...aliases] };
+						result.builderHint = {
+							...result.builderHint,
+							searchHint: `Gateway credits action: ${n.displayName}. Wire it as an ai_tool of an AI Agent. It runs on Gateway credits, so it needs no account or API key.`,
+						};
 					}
 					return result;
 				});

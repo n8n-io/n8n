@@ -2560,6 +2560,37 @@ describe('createNodeAdapter', () => {
 			vi.restoreAllMocks();
 		});
 
+		it('limits action discovery to the variant without changing saved node lookups', async () => {
+			const action = {
+				...gatedNodes[1],
+				name: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				displayName: 'Read web page',
+				codex: { alias: ['MCP'] },
+				gatewayActionTags: ['web-scraping'],
+			};
+			const {
+				service,
+				mockUser,
+				nodeService: control,
+			} = createNodeAdapterServiceForTests([action]);
+			const variant = service.createContext(mockUser, { gatewayActionsEnabled: true }).nodeService;
+
+			expect(await variant.listSearchable()).toMatchObject([
+				{
+					codex: { alias: ['MCP', 'Read web page', 'web scraping'] },
+					builderHint: {
+						searchHint: expect.stringContaining('Gateway credits action: Read web page'),
+					},
+				},
+			]);
+			expect(await control.listSearchable()).toEqual([]);
+			expect(await control.listAvailable()).toEqual([]);
+			expect(await control.getDescription(action.name)).toMatchObject({
+				displayName: action.displayName,
+			});
+			expect(action.codex.alias).toEqual(['MCP']);
+		});
+
 		it('keeps project restrictions out of the shared node catalog', async () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
 			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
@@ -9702,6 +9733,12 @@ describe('resolveExperimentGates', () => {
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
 			preferencesNoteVariant: variant,
 		});
+	});
+
+	it.each(['variant', 'control', undefined])('gates Gateway actions for %s', async (variant) => {
+		stubContainer(variant ? { '171_gateway_credits_adoption_nudges': variant } : {});
+		const gates = await createAdapter().resolveExperimentGates(user);
+		expect(gates.gatewayActionsEnabled).toBe(variant === 'variant' ? true : undefined);
 	});
 
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)

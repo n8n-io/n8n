@@ -25,6 +25,7 @@ describe('InstanceAiService — resolveContextAttachments', () => {
 	type ContextService = {
 		resolveContextAttachments: (
 			attachments: Array<InstanceAiResourceAttachment | InstanceAiFileAttachment> | undefined,
+			gatewayActionsEnabled?: boolean,
 		) => InstanceAiResourceAttachment[];
 	};
 
@@ -82,7 +83,7 @@ describe('InstanceAiService — resolveContextAttachments', () => {
 
 	// The chosen actions must reach the context block: the model reads them there,
 	// and the reload rebuilds the message pills from it.
-	it('keeps a gateway-action attachment', () => {
+	it('only keeps a Gateway action for the adoption variant', () => {
 		const service = createService();
 		const gatewayActionAttachment: InstanceAiGatewayActionAttachment = {
 			type: 'gateway-action',
@@ -91,8 +92,9 @@ describe('InstanceAiService — resolveContextAttachments', () => {
 			title: 'Read web page',
 		};
 
-		const result = service.resolveContextAttachments([gatewayActionAttachment]);
-
-		expect(result).toEqual([gatewayActionAttachment]);
+		expect(service.resolveContextAttachments([gatewayActionAttachment])).toEqual([]);
+		expect(service.resolveContextAttachments([gatewayActionAttachment], true)).toEqual([
+			gatewayActionAttachment,
+		]);
 	});
 });

@@ -32,7 +32,10 @@ import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
 import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
-import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
+import type {
+	InstanceAiAdapterService,
+	InstanceAiFeatureFlags,
+} from '../../instance-ai.adapter.service';
 import type { AssistantAgentFactory } from '../../turn-setup/assistant-agent.factory';
 import type {
 	AssistantTurnEnvironment,
@@ -1213,26 +1216,32 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		// The model reads the chosen actions in the context block.
-		it('keeps a Gateway credits action that the user chose', async () => {
-			const { provider, turnInput } = setup();
-			const action = {
-				type: 'gateway-action',
-				slug: 'n8n-connect-read-web-page',
-				nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
-				title: 'Read web page',
-			};
-			const turn = startTurn({
-				options: { ...startTurn().options, request: { attachments: [action] } },
-			});
+		it.each([true, false])(
+			'passes selected actions only with gatewayActionsEnabled=%s',
+			async (gatewayActionsEnabled) => {
+				const { provider, turnInput, adapterService } = setup();
+				adapterService.resolveExperimentGates.mockResolvedValue(
+					mock<InstanceAiFeatureFlags>({ gatewayActionsEnabled }),
+				);
+				const action = {
+					type: 'gateway-action',
+					slug: 'n8n-connect-read-web-page',
+					nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+					title: 'Read web page',
+				};
+				const turn = startTurn({
+					options: { ...startTurn().options, request: { attachments: [action] } },
+				});
 
-			await provider.prepareTurn(turn);
+				await provider.prepareTurn(turn);
 
-			expect(turnInput.buildInput).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.anything(),
-				expect.objectContaining({ contextAttachments: [action] }),
-			);
-		});
+				expect(turnInput.buildInput).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.anything(),
+					expect.objectContaining({ contextAttachments: gatewayActionsEnabled ? [action] : [] }),
+				);
+			},
+		);
 
 		it('gives parse-file the stored files of the thread, and keeps the input as text', async () => {
 			const { provider, turnInput, environment } = setup();

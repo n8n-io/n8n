@@ -367,6 +367,7 @@ export class AssistantTurnEnvironmentFactory {
 			configEvalsEnabled,
 			setupPanelVariant,
 			mcpConnectionsAvailable,
+			gatewayActionsEnabled: gates.gatewayActionsEnabled,
 			nodeUsageEnabled,
 			instanceContextEnabled,
 			conversationHistory,
