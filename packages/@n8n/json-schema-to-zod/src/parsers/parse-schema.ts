@@ -29,7 +29,8 @@ const addDescribes = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.Zod
 
 const addDefaults = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.ZodType => {
 	if (jsonSchema.default !== undefined) {
-		zodSchema = zodSchema.default(jsonSchema.default);
+		// `.prefault()` parses the default through the schema, as `.default()` did in zod 3.
+		zodSchema = zodSchema.prefault(jsonSchema.default);
 	}
 
 	return zodSchema;

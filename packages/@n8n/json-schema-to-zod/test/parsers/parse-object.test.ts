@@ -155,7 +155,7 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.object({ s: z.string().default('') }));
+		).toMatchZod(z.object({ s: z.string().prefault('') }));
 	});
 
 	test('eh', () => {

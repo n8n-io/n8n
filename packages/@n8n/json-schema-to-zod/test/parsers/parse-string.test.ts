@@ -44,12 +44,11 @@ describe('parseString', () => {
 	});
 
 	test('uri', () => {
-		expect(
-			parseString({
-				type: 'string',
-				format: 'uri',
-			}),
-		).toMatchZod(z.url());
+		const uri = parseString({ type: 'string', format: 'uri' });
+
+		expect(uri.safeParse(' https://n8n.io').data).toBe(' https://n8n.io');
+		expect(uri.safeParse('not a url').success).toBe(false);
+		expect(z.toJSONSchema(uri)).toMatchObject({ type: 'string', format: 'uri' });
 	});
 
 	test('uuid', () => {

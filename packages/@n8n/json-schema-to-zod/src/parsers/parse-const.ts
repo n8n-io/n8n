@@ -1,7 +1,6 @@
-import { z } from 'zod';
-
 import type { JsonSchemaObject, Serializable } from '../types';
+import { jsonValue } from '../utils/json-value';
 
 export const parseConst = (jsonSchema: JsonSchemaObject & { const: Serializable }) => {
-	return z.literal(jsonSchema.const as z.core.util.Literal);
+	return jsonValue(jsonSchema.const);
 };
