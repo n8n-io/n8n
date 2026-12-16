@@ -22,13 +22,15 @@ import {
 } from './trigger-execution-context.factory';
 import { createTriggerWorkflow } from './trigger-workflow';
 
+const DISARM_TURN_TIMEOUT_MS = 10_000;
+
 /** Arms the trigger node of a claimed lease and disarms it when the lease ends or the trigger fails. */
 @Service()
 export class WorkflowTriggerLeaseHolder
 	implements LeaseHandler<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>
 {
-	// A share must see every node of the workflow that is still arming, so arming runs one node at a time per workflow.
-	private readonly armingTurns = new Map<string, Promise<void>>();
+	// A share must see every node of the workflow that is still arming, and no disarm may save between a share's load and its arm, so both run one at a time per workflow.
+	private readonly workflowTurns = new Map<string, Promise<void>>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -127,7 +129,11 @@ export class WorkflowTriggerLeaseHolder
 
 		if (lease.signal.aborted) return;
 
-		const armed = await this.inArmingTurn(workflowId, lease.signal, async () => {
+		const armed = await this.inWorkflowTurn(workflowId, lease.signal, async () => {
+			workflow.overrideStaticData(
+				await this.workflowStaticDataService.getStaticDataById(workflowId),
+			);
+			workflow.staticData.__dataChanged = false;
 			await workflow.expression.acquireIsolate();
 			try {
 				this.registry.shareStaticData(workflow, new Set([nodeId]));
@@ -144,9 +150,9 @@ export class WorkflowTriggerLeaseHolder
 			} finally {
 				await workflow.expression.releaseIsolate();
 			}
+			await this.workflowStaticDataService.saveStaticData(workflow);
 		});
 		if (!armed) return;
-		await this.workflowStaticDataService.saveStaticData(workflow);
 
 		try {
 			// A failure reported while arming throws here, so the lease never becomes ready.
@@ -156,44 +162,55 @@ export class WorkflowTriggerLeaseHolder
 				await Promise.race([this.aborted(lease.signal), refused, failed]);
 			}
 		} finally {
+			const disarm = async () => {
+				try {
+					// Only this node: other nodes of the workflow can be held by other leases.
+					await this.registry.removeTriggers(workflowId, new Set([nodeId]));
+				} catch (error) {
+					// Logged, not thrown, so it does not replace the error from the try block.
+					this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
+				}
+				await this.workflowStaticDataService.saveStaticData(workflow);
+			};
+			// A hanging arm of another node must not keep this node armed, so the disarm stops waiting for its turn.
+			const turnTimeout = new AbortController();
+			const timer = setTimeout(() => turnTimeout.abort(), DISARM_TURN_TIMEOUT_MS);
 			try {
-				// Only this node: other nodes of the workflow can be held by other leases.
-				await this.registry.removeTriggers(workflowId, new Set([nodeId]));
-			} catch (error) {
-				// Logged, not thrown, so it does not replace the error from the try block.
-				this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
+				const disarmedInTurn = await this.inWorkflowTurn(workflowId, turnTimeout.signal, disarm);
+				if (!disarmedInTurn) await disarm();
+			} finally {
+				clearTimeout(timer);
 			}
-			await this.workflowStaticDataService.saveStaticData(workflow);
 		}
 	}
 
-	/** Returns `false` when `signal` aborts before the turn of the workflow comes, without running `arm`. */
-	private async inArmingTurn(
+	/** Returns `false` when `signal` aborts before the turn of the workflow comes, without running `run`. */
+	private async inWorkflowTurn(
 		workflowId: string,
 		signal: AbortSignal,
-		arm: () => Promise<void>,
+		run: () => Promise<void>,
 	): Promise<boolean> {
-		const previous = this.armingTurns.get(workflowId);
-		let armStarted = false;
+		const previous = this.workflowTurns.get(workflowId);
+		let runStarted = false;
 		const turn = (async () => {
 			await previous;
 			if (signal.aborted) return;
-			armStarted = true;
-			await arm();
+			runStarted = true;
+			await run();
 		})();
 		const settled: Promise<void> = turn.then(
 			() => {},
 			() => {},
 		);
-		this.armingTurns.set(workflowId, settled);
+		this.workflowTurns.set(workflowId, settled);
 		// The entry stays until the turn ends, also after an abort, so a later hold still waits for `previous`.
 		void settled.then(() => {
-			if (this.armingTurns.get(workflowId) === settled) this.armingTurns.delete(workflowId);
+			if (this.workflowTurns.get(workflowId) === settled) this.workflowTurns.delete(workflowId);
 		});
 		await Promise.race([turn, this.aborted(signal)]);
-		// An arm that already started must finish, so that the disarm comes after it.
-		if (armStarted) await turn;
-		return armStarted;
+		// A run that already started must finish, so that the disarm comes after it.
+		if (runStarted) await turn;
+		return runStarted;
 	}
 
 	private async aborted(signal: AbortSignal): Promise<void> {
