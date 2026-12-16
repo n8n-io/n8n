@@ -687,6 +687,33 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		});
 	});
 
+	it('saves the new world after a failed restore when the old saved world is gone', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const key = `user-1:project-1:agent-1:${testChatId}`;
+		await turn(mainA, testChatId, 'Send_Slack');
+		vi.spyOn(mainB.gym, 'importTenant').mockRejectedValue(new Error('import failed'));
+		logger.warn.mockClear();
+
+		const onB = await startTurn(mainB, testChatId);
+		const post = await callTool(onB, 'Send_Slack');
+		// The saved world that main B could not restore leaves the store during the turn.
+		await store.delete(key);
+		await onB.saveWorld();
+
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			expect.stringContaining('Another main saved the test chat world first'),
+			expect.anything(),
+		);
+		const stored = await store.load(key);
+		expect(JSON.parse(stored!.data)).toMatchObject({ worldId: onB.worldId });
+		const read = await turn(mainB, testChatId, 'Read_Slack');
+		expect(read.session).toBe(onB);
+		await expect(commitOn(mainB, testChatId, [post.toolCallId])).resolves.toMatchObject({
+			results: [{ actionId: post.toolCallId, status: 'done' }],
+		});
+	});
+
 	it('keeps the claim of a replayed action while a saved world still lists it as pending', async () => {
 		let offset = 0;
 		const clocked = new InMemorySimulationWorldStore(() => Date.now() + offset);

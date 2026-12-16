@@ -448,7 +448,7 @@ export class SimulationSessionService {
 				createdAt: Date.now(),
 				generation,
 				// Only a world can replace the saved one. A session without a world never saves.
-				...(world && replaces !== undefined ? { revision: replaces } : {}),
+				...(world && replaces !== undefined ? { replaces } : {}),
 			},
 		);
 	}
@@ -621,9 +621,12 @@ export class SimulationSessionService {
 			const bytes = Buffer.byteLength(data);
 			if (bytes > this.maxSavedWorldBytes) {
 				// An old copy must not answer on another main: it would miss the writes since.
-				// Without a revision this session never saved, so a saved world is from another main.
-				if (entry.revision !== undefined) await store.delete(key, entry.revision);
+				// Without a revision this session never saved, so a saved world is from another main,
+				// unless it is the world that this session replaces.
+				const own = entry.revision ?? entry.replaces;
+				if (own !== undefined) await store.delete(key, own);
 				entry.revision = undefined;
+				entry.replaces = undefined;
 				this.logger.warn(
 					'[SafeTesting] The test chat world is too large to save. It stays on this main, and a turn on another main starts a new world.',
 					{ worldId, bytes, maxBytes: this.maxSavedWorldBytes },
@@ -633,16 +636,28 @@ export class SimulationSessionService {
 			// The store checks the generation in the same step as the write, so a reset that runs
 			// during this save either deletes the new revision or makes the save fail. A replay
 			// claim of a pending action then lives as long as this saved world.
-			const revision = await store.save(
+			const pending = heldActions
+				.filter((action) => action.committedAt === undefined && action.failedAt === undefined)
+				.map((action) => action.actionId);
+			const ttlMs = this.savedWorldTtlMs(entry);
+			const replacing = entry.revision === undefined ? entry.replaces : undefined;
+			let revision = await store.save(
 				key,
 				data,
-				entry.revision,
-				this.savedWorldTtlMs(entry),
+				entry.revision ?? replacing,
+				ttlMs,
 				generation,
-				heldActions
-					.filter((action) => action.committedAt === undefined && action.failedAt === undefined)
-					.map((action) => action.actionId),
+				pending,
 			);
+			// The world that this session replaces left the store during the turn, so nothing is
+			// saved now. The generation check still stops a save from before a reset.
+			if (
+				revision === undefined &&
+				replacing !== undefined &&
+				(await store.revision(key)) === undefined
+			) {
+				revision = await store.save(key, data, undefined, ttlMs, generation, pending);
+			}
 			if (revision === undefined) {
 				this.logger.warn(
 					'[SafeTesting] Another main saved the test chat world first, or the chat was reset. This main drops its copy.',
@@ -657,6 +672,7 @@ export class SimulationSessionService {
 				return;
 			}
 			entry.revision = revision;
+			entry.replaces = undefined;
 		} catch (error) {
 			this.logger.warn('[SafeTesting] Failed to save a simulated world', {
 				worldId,
@@ -777,7 +793,11 @@ export class SimulationSessionService {
 			});
 			return;
 		}
-		if (revision === cached.revision || this.sessions.get(key) !== cached) return;
+		// Before its first save, a session that replaces a saved world also holds that revision.
+		const held =
+			revision === cached.revision ||
+			(cached.revision === undefined && revision === cached.replaces);
+		if (held || this.sessions.get(key) !== cached) return;
 		// Not `dropSession`: the saved world is the newer one and stays.
 		this.sessions.delete(key);
 		await this.closeWorld(cached.session);
@@ -1026,6 +1046,12 @@ interface CachedSession {
 	key: string;
 	/** The revision of the saved world that this session holds. */
 	revision?: number;
+	/**
+	 * The revision of a saved world that this main could not restore. Until the first save of
+	 * this session, that save replaces it. Apart from `revision`: the old world can leave the
+	 * store during the turn, and the save must then still succeed.
+	 */
+	replaces?: number;
 	/**
 	 * The reset generation of the chat when the session opened. Each save gives it to the store,
 	 * so a save after a reset fails. `undefined`: the session does not save its world.
