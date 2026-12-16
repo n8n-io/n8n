@@ -78,6 +78,7 @@ function cosignVerify(ref) {
 	return JSON.parse(out);
 }
 
+export const DEBIAN_CODENAMES = { bookworm: '12', trixie: '13', forky: '14' };
 const DEBIAN_ARCHES = { 'linux/amd64': 'amd64', 'linux/arm64': 'arm64v8' };
 
 async function officialFile(path) {
@@ -89,9 +90,32 @@ async function officialFile(path) {
 	return await response.text();
 }
 
+// Accept the flat layout of the official Debian indexes, including the
+// unknown/unknown descriptors that Docker uses for attestations.
+function isDebianManifest(item) {
+	const { platform } = item;
+	if (
+		item.mediaType !== 'application/vnd.oci.image.manifest.v1+json' ||
+		!platform ||
+		!onlyKeys(item, ['annotations', 'digest', 'mediaType', 'platform', 'size']) ||
+		!onlyKeys(platform, ['architecture', 'os', 'variant'])
+	)
+		return false;
+	const { os, architecture, variant } = platform;
+	if (os === 'unknown') return architecture === 'unknown' && variant === undefined;
+	if (os !== 'linux') return false;
+	if (architecture === 'arm64') return variant === 'v8';
+	if (architecture === 'arm') return variant === 'v5' || variant === 'v7';
+	return (
+		variant === undefined && ['amd64', '386', 'ppc64le', 'riscv64', 's390x'].includes(architecture)
+	);
+}
+
+const onlyKeys = (value, keys) => Object.keys(value).every((key) => keys.includes(key));
+
 // Docker imports Debian's OCI manifests unchanged. Get the trusted revisions
 // from the Docker Official Images catalog, not from the registry annotations.
-async function checkDebianImport(digest) {
+async function checkDebianImport(digest, release) {
 	const raw = childProcess.execFileSync('docker', [
 		'buildx',
 		'imagetools',
@@ -101,10 +125,18 @@ async function checkDebianImport(digest) {
 	]);
 	if (`sha256:${createHash('sha256').update(raw).digest('hex')}` !== digest)
 		return 'the Debian index does not match its digest';
-	const { manifests } = JSON.parse(raw);
-	// A nested index can select a different manifest for the same platform.
-	const image = 'application/vnd.oci.image.manifest.v1+json';
-	if (manifests.some((item) => item.mediaType !== image || !item.platform))
+	const index = JSON.parse(raw);
+	const { manifests } = index;
+	// The official index uses compact JSON with escaped slashes. Require a
+	// lossless round trip so that each field has one value.
+	if (
+		JSON.stringify(index) !== raw.toString().replaceAll('\\/', '/') ||
+		!onlyKeys(index, ['manifests', 'mediaType', 'schemaVersion']) ||
+		index.mediaType !== 'application/vnd.oci.image.index.v1+json' ||
+		index.schemaVersion !== 2 ||
+		!Array.isArray(manifests) ||
+		!manifests.every(isDebianManifest)
+	)
 		return 'expected an index of Debian platform manifests';
 
 	const library = await officialFile('docker-library/official-images/master/library/debian');
@@ -112,7 +144,12 @@ async function checkDebianImport(digest) {
 		.replace(/^#.*\n/gm, '')
 		.trim()
 		.split(/\n\n+/);
-	const entriesForTag = entries.filter((block) => /^Tags: trixie-slim(?:,|$)/m.test(block));
+	const tag = `${release}-slim`;
+	const directory = `${release}/slim/oci`;
+	const entriesForTag = entries.filter((block) => {
+		const tags = block.match(/^Tags: (.+)$/m)?.[1];
+		return tags?.split(', ').includes(tag);
+	});
 	const fields = entriesForTag[0]?.split('\n') ?? [];
 	// Only accept the current import format, with no tag-specific overrides.
 	if (
@@ -120,16 +157,16 @@ async function checkDebianImport(digest) {
 		entriesForTag.length !== 1 ||
 		fields.length !== 5 ||
 		!fields.includes('Builder: oci-import') ||
-		!fields.includes('Directory: trixie/slim/oci') ||
+		!fields.includes(`Directory: ${directory}`) ||
 		!fields.includes('File: index.json')
 	)
-		return 'no official Debian trixie-slim OCI import';
+		return `no official Debian ${tag} OCI import`;
 	const arches = entriesForTag[0].match(/^Architectures: (.+)$/m)?.[1].split(', ');
 
 	for (const [platform, arch] of Object.entries(DEBIAN_ARCHES)) {
 		const revision = header.match(new RegExp(`^${arch}-GitCommit: ([a-f0-9]{40})$`, 'm'))?.[1];
 		if (!revision || !arches?.includes(arch)) return `${platform}: no official Debian revision`;
-		const file = await officialFile(`${DEBIAN_ARTIFACTS}/${revision}/trixie/slim/oci/index.json`);
+		const file = await officialFile(`${DEBIAN_ARTIFACTS}/${revision}/${directory}/index.json`);
 		const expected = JSON.parse(file).manifests;
 		const matches = manifests.filter(
 			({ platform: p }) => `${p?.os}/${p?.architecture}` === platform,
@@ -161,13 +198,14 @@ async function verifyDockerOfficial(pin, digest, platforms) {
 		{ encoding: 'utf8' },
 	);
 	// A partial or invalid attestation must still fail the SLSA check.
+	const release = /^([a-z]+)-slim$/.exec(pin.tag)?.[1];
 	const debianImport =
 		pin.repository === 'debian' &&
-		pin.tag === 'trixie-slim' &&
+		Object.hasOwn(DEBIAN_CODENAMES, release) &&
 		platforms.every((platform) => Object.hasOwn(DEBIAN_ARCHES, platform)) &&
 		out.trim() === '{}';
 	const error = debianImport
-		? await checkDebianImport(digest)
+		? await checkDebianImport(digest, release)
 		: checkProvenance(JSON.parse(out), pin.repository, platforms);
 	if (error) return { verified: false, publishedAt: null, error };
 

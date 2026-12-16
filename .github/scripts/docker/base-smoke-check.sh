@@ -11,6 +11,10 @@ require_file() {
 	[ -s "$1" ] || fail "Missing or empty file: $1"
 }
 
+# Check the image filesystem, not the mounts that Docker adds at runtime.
+privileged=$(find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -print)
+[ -z "$privileged" ] || fail "Unexpected setuid or setgid files: $privileged"
+
 for bin in node nodejs npm npx apk apt apt-get dpkg; do
 	if command -v "$bin" >/dev/null; then
 		fail "Unexpected command in base image: $bin"

@@ -164,8 +164,15 @@ Builder: oci-import
 Directory: trixie/slim/oci
 File: index.json`;
 
-	function registry(t, { manifests = [amd64, arm64], provenance = {}, catalog = library } = {}) {
-		const raw = JSON.stringify({ manifests });
+	function registry(t, options = {}) {
+		const { manifests = [amd64, arm64], provenance = {}, release = 'trixie' } = options;
+		const catalog = options.catalog ?? library.replaceAll('trixie', release);
+		const raw = JSON.stringify({
+			mediaType: 'application/vnd.oci.image.index.v1+json',
+			schemaVersion: 2,
+			manifests,
+			...options.extra,
+		});
 		const index = `sha256:${createHash('sha256').update(raw).digest('hex')}`;
 		t.mock.method(childProcess, 'execFileSync', (_, args) =>
 			args.includes('--raw') ? raw : JSON.stringify(provenance),
@@ -176,11 +183,11 @@ File: index.json`;
 				catalog,
 			],
 			...['1', '2'].map((id) => [
-				`https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/${id.repeat(40)}/trixie/slim/oci/index.json`,
+				`https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/${id.repeat(40)}/${release}/slim/oci/index.json`,
 				JSON.stringify({ manifests: [id === '1' ? amd64 : arm64] }),
 			]),
 			[
-				'https://hub.docker.com/v2/repositories/library/debian/tags/trixie-slim',
+				`https://hub.docker.com/v2/repositories/library/debian/tags/${release}-slim`,
 				JSON.stringify({ digest: index, tag_last_pushed: '2026-11-24T05:28:36Z' }),
 			],
 		]);
@@ -208,6 +215,31 @@ File: index.json`;
 			const result = await verifyPublisher(pin, registry(t, { manifests }), platforms);
 			assert.equal(result.verified, false);
 			assert.match(result.error, /manifest does not match/);
+		});
+	}
+
+	it('uses the pinned Debian codename for the catalog and both artifact paths', async (t) => {
+		const index = registry(t, { release: 'forky' });
+		const result = await verifyPublisher({ ...pin, tag: 'forky-slim' }, index, platforms);
+		assert.equal(result.verified, true, result.error);
+		assert.equal(result.publishedAt, '2026-11-24T05:28:36.000Z');
+	});
+
+	for (const [reason, options] of [
+		['index field', { extra: { other: true } }],
+		['manifest field', { manifests: [{ ...amd64, other: true }, arm64] }],
+		[
+			'platform field',
+			{ manifests: [amd64, { ...arm64, platform: { ...arm64.platform, other: true } }] },
+		],
+		[
+			'architecture',
+			{ manifests: [amd64, arm64, { ...amd64, platform: { os: 'linux', architecture: 'other' } }] },
+		],
+	]) {
+		it(`holds the digest for an unknown ${reason}`, async (t) => {
+			const result = await verifyPublisher(pin, registry(t, options), platforms);
+			assert.equal(result.verified, false);
 		});
 	}
 

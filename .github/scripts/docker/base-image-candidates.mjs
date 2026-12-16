@@ -42,7 +42,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { verifyPublisher } from './base-image-publisher.mjs';
+import { DEBIAN_CODENAMES, verifyPublisher } from './base-image-publisher.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -449,9 +449,6 @@ function resolveDigest(repository, tag) {
 	return digest;
 }
 
-/** The Debian versions of the Debian code names in the tags of the Docker Official Images. */
-const DEBIAN_CODENAMES = { bookworm: '12', trixie: '13', forky: '14' };
-
 /**
  * The Trivy `--distro` from an image name, or null. Use the Alpine release
  * line (3.24 for 3.24.3) or the Debian version (13 for trixie).
@@ -460,7 +457,9 @@ export function distroOf(ref) {
 	const name = ref.split('@')[0];
 	const alpine = /(?:^alpine:|-alpine)(\d+\.\d+)(?:\.\d+)?$/.exec(name)?.[1];
 	if (alpine) return `alpine/${alpine}`;
-	const codename = /(?:^debian:|-)(bookworm|trixie|forky)(?:-|$)/.exec(name)?.[1];
+	const codename = Object.keys(DEBIAN_CODENAMES).find((code) =>
+		new RegExp(`(?:^debian:|-)${code}(?:-|$)`).test(name),
+	);
 	const debian = /-debian(\d+)(?!\d)/.exec(name)?.[1] ?? DEBIAN_CODENAMES[codename];
 	return debian ? `debian/${debian}` : null;
 }

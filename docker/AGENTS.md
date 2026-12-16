@@ -107,9 +107,12 @@ This hold applies to upstream images, not to packages from live OS repositories.
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
 
-Docker imports `debian:trixie-slim` from OCI artifacts. If there is no provenance,
-the refresh checks the index digest and compares both platform manifests with
-`trixie/slim/oci/index.json` at the commits in the [official catalog](https://github.com/docker-library/official-images/blob/master/library/debian).
+Docker imports `debian:<codename>-slim` from OCI artifacts. If there is no
+provenance, the refresh checks the index digest and compares both platform
+manifests with `<codename>/slim/oci/index.json` at the commits in the
+[official catalog](https://github.com/docker-library/official-images/blob/master/library/debian).
 This verifies the imported content, not the build process. If the catalog and
 registry disagree, the refresh sends an alert and does not open a PR for that
-digest. A manual run skips only the age check, not the publisher check.
+digest. Docker Hub gives a push time only for the current tag digest. The
+refresh waits 72 hours rather than use an older digest without that evidence.
+A manual run skips only the age check, not the publisher check.
