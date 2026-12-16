@@ -286,6 +286,19 @@ describe('ExecutionService', () => {
 	});
 
 	describe('retry', () => {
+		it('explains why engine v2 executions cannot be retried', async () => {
+			const retry = executionService.retry({
+				executionId: V2_EXECUTION_ID,
+				sharedWorkflowIds: ['workflow-1'],
+				user: mock<User>(),
+			});
+
+			await expect(retry).rejects.toMatchObject({
+				httpStatusCode: 501,
+				message: "Retrying executions isn't supported for engine v2 yet.",
+			});
+		});
+
 		it('should error on retrying a execution that was aborted before starting', async () => {
 			/**
 			 * Arrange

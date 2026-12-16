@@ -61,6 +61,7 @@ import {
 	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
+	NotImplementedError,
 	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
@@ -307,6 +308,10 @@ export class ExecutionService {
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
+		if (isExecutionIdV2(executionId)) {
+			throw new NotImplementedError("Retrying executions isn't supported for engine v2 yet.");
+		}
+
 		const execution = await this.executionPersistence.findWithUnflattenedData(
 			executionId,
 			sharedWorkflowIds,
