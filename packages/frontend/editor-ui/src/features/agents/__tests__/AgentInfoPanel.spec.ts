@@ -48,12 +48,13 @@ function makeCatalog(): ProviderCatalog {
 const modelCatalog = ref<ProviderCatalog>(makeCatalog());
 
 // Mutable holder so tests can vary the composable's (localStorage-backed) selection state.
-const { credsHolder, missingCredentialIds, gatewayConfig } = vi.hoisted(() => ({
+const { credsHolder, missingCredentialIds, gatewayConfig, gatewayEnabled } = vi.hoisted(() => ({
 	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
 	// IDs that the credentials store no longer has.
 	missingCredentialIds: new Set<string>(),
 	// `null` until the gateway config loads.
 	gatewayConfig: { value: {} as object | null },
+	gatewayEnabled: { value: true },
 }));
 
 vi.mock('@vueuse/core', async (importOriginal) => {
@@ -156,7 +157,11 @@ vi.mock('@/app/stores/aiGateway.store', () => ({
 }));
 
 vi.mock('@n8n/stores/settings.store', () => ({
-	useSettingsStore: () => ({ isAiGatewayEnabled: true }),
+	useSettingsStore: () => ({
+		get isAiGatewayEnabled() {
+			return gatewayEnabled.value;
+		},
+	}),
 }));
 
 vi.mock('../composables/useModelCatalog', () => ({
@@ -979,6 +984,13 @@ describe('AgentInfoPanel with the model picker flag', () => {
 			expect(missing('anthropic/claude-sonnet-5-5')).toBe(false);
 		} finally {
 			gatewayConfig.value = {};
+		}
+		// With the gateway turned off, no provider is served.
+		gatewayEnabled.value = false;
+		try {
+			expect(missing('openai/gpt-5-mini')).toBe(true);
+		} finally {
+			gatewayEnabled.value = true;
 		}
 	});
 

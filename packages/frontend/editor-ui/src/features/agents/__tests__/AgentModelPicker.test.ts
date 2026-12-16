@@ -402,6 +402,63 @@ describe('AgentModelPicker', () => {
 		expect(gateway.querySelector('[class*="tickSpace"]')).not.toBeNull();
 	});
 
+	it('should show a hidden provider again from its label', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const button = within(dialog).getByTestId('agent-model-picker-providers');
+		await user.click(button);
+		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
+		expect(button).toHaveTextContent('1');
+
+		// The label takes the click too, and the menu stays open for it.
+		await user.click(within(openai).getByText('OpenAI'));
+		expect(button).toHaveTextContent('2');
+	});
+
+	it('should show the Gateway credits balance in the sub-menu of a provider', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: null,
+				providers,
+				gatewayBalance: { text: '$0.40 left', type: 'warning' },
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
+		await user.keyboard('{ArrowRight}');
+
+		const gateway = await screen.findByRole('menuitem', { name: /^Gateway credits/ });
+		expect(gateway).toHaveTextContent('$0.40 left');
+		// Only the unticked credential keeps room for the tick.
+		expect(gateway.querySelector('[class*="tickSpace"]')).toBeNull();
+		const account = screen.getByRole('menuitem', { name: 'OpenAI account' });
+		expect(account.querySelector('[class*="tickSpace"]')).not.toBeNull();
+	});
+
+	it('should list models that have no price or context size', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models: [model({ id: 'bare', cost: undefined, contextTokens: undefined })],
+				selected: null,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-show-all'));
+		expect(within(dialog).getByRole('option', { name: /bare/ })).toBeInTheDocument();
+	});
+
 	it('should emit the credential chosen in the sub-menu of a provider', async () => {
 		const user = userEvent.setup();
 		const { emitted } = renderComponent({ props: { models, selected: null, providers } });
