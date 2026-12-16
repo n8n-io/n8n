@@ -1,0 +1,20 @@
+packages/@n8n/ai-utilities/src/agent-config/__tests__/config-normalization.test.ts
+  h_23d60aac2fe72e 76-85,109-117,154-177
+packages/@n8n/ai-utilities/src/agent-config/config-normalization.ts
+  h_23d60aac2fe72e 40,42,94,134-136,140-142
+packages/@n8n/ai-utilities/src/agent-config/index.ts
+  h_23d60aac2fe72e 22
+packages/@n8n/ai-utilities/src/agent-config/native-web-search-provider-tools.ts
+  h_23d60aac2fe72e 20-26,47-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2c590219351d66ba887204fa29923e7349506eba",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
