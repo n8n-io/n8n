@@ -307,6 +307,15 @@ export class CredentialsPermissionChecker {
 		return homeProjectOwner?.id === user.id;
 	}
 
+	/** The project `projectId` names, or the cached owner project of the workflow if there is no such project. */
+	private async homeProjectOf(workflowId: string, projectId: string | undefined): Promise<Project> {
+		let project: Project | null = null;
+		if (projectId !== undefined) project = await this.projectService.findProject(projectId);
+		if (project === null)
+			project = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		return project;
+	}
+
 	/** Loads the role relation (scopes are eager) so `hasGlobalScope` can resolve. */
 	private async loadUserWithRole(userId: string) {
 		return await this.userRepository.findOne({ where: { id: userId }, relations: ['role'] });
@@ -320,6 +329,7 @@ export class CredentialsPermissionChecker {
 	 * on a triggered one. Consulted only for credentials the project route already
 	 * rejected, so a workflow whose credentials are all shared with its project
 	 * never needs one.
+	 * @param projectId - the home project of the check. Without it, or if it is deleted, the cached owner project.
 	 * @returns for execution telemetry, how many credentials the run uses that the
 	 * workflow's projects do not carry and that the acting user's personal space owns.
 	 */
@@ -327,6 +337,7 @@ export class CredentialsPermissionChecker {
 		workflowId: string,
 		nodes: INode[],
 		actingUserId?: string,
+		projectId?: string,
 	): Promise<{ personalCredentialsCount: number }> {
 		const credIdsToNodes = this.mapCredIdsToNodes(nodes);
 
@@ -335,7 +346,7 @@ export class CredentialsPermissionChecker {
 		if (workflowCredIds.length === 0) return { personalCredentialsCount: 0 };
 
 		const { homeProject, inaccessibleIds, unusableForActingUser, personalRouteIds } =
-			await this.findInaccessible(workflowId, workflowCredIds, actingUserId);
+			await this.findInaccessible(workflowId, workflowCredIds, actingUserId, projectId);
 
 		if (inaccessibleIds.length === 0) {
 			const personalCredentialsCount = await this.countOwnedByPersonalProjectOf(
@@ -395,6 +406,7 @@ export class CredentialsPermissionChecker {
 		workflowId: string,
 		credentialIds: string[],
 		actingUserId?: string,
+		projectId?: string,
 	): Promise<{
 		homeProject: Project;
 		inaccessibleIds: string[];
@@ -403,7 +415,7 @@ export class CredentialsPermissionChecker {
 		/** Ids the project route rejected but the acting user may use through their own access. */
 		personalRouteIds: string[];
 	}> {
-		const homeProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		const homeProject = await this.homeProjectOf(workflowId, projectId);
 
 		const { instanceScopedIds, projectScopedIds } = await this.partitionByUsageScope(credentialIds);
 		if (instanceScopedIds.length > 0) {
