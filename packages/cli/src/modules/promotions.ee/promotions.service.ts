@@ -728,6 +728,7 @@ export class PromotionsService {
 				},
 				{ targetDir: stagingFolder },
 			);
+			await this.credentialSelection.assertUpdatable(actor, exported.credentials ?? []);
 
 			// The export holds only the selection, so the lists are the lists of the selection. The
 			// checkout is on the latest base, so its manifest is the manifest of the branch.

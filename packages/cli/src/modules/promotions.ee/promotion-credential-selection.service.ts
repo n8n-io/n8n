@@ -62,6 +62,26 @@ export class PromotionCredentialSelectionService {
 	}
 
 	/**
+	 * Stops a Promote that writes a credential the user cannot update. The export writes such a
+	 * credential without its values, so the branch copy would lose them.
+	 */
+	async assertUpdatable(user: User, credentials: Array<{ id: string; name: string }>) {
+		if (credentials.length === 0) return;
+
+		const updatable = await this.credentialsFinder.findCredentialIdsWithScopeForUser(
+			credentials.map(({ id }) => id),
+			user,
+			['credential:read', 'credential:update'],
+		);
+		const names = credentials.filter(({ id }) => !updatable.has(id)).map(({ name }) => name);
+		if (names.length > 0) {
+			throw new ForbiddenError(
+				`You need permission to update these credentials to promote them: ${names.join(', ')}`,
+			);
+		}
+	}
+
+	/**
 	 * The credentials of the project that the user cannot read. The Apply preview hides them, and
 	 * Apply refuses to select them.
 	 */

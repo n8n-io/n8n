@@ -33,6 +33,7 @@ it('stops the export when a selected value breaks the rule, and writes no file',
 			shared: [],
 		}),
 	);
+	finder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['cred_1']));
 	const credentialTypes = mock<CredentialTypes>();
 	credentialTypes.recognizes.mockReturnValue(true);
 	credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);

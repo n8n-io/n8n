@@ -60,10 +60,13 @@ export class CredentialExporter {
 	async export(request: CredentialExportRequest): Promise<CredentialExportResult> {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
+		const grouped = this.groupByCredentialId(request.requirements);
+		const updatableIds = await this.findUpdatableIds(request, [
+			...grouped.keys(),
+			...(request.additionalCredentialIds ?? []),
+		]);
 
-		for (const [credentialId, { fallback, usedBy }] of this.groupByCredentialId(
-			request.requirements,
-		)) {
+		for (const [credentialId, { fallback, usedBy }] of grouped) {
 			const credential = await this.credentialsFinder.findCredentialForUser(
 				credentialId,
 				request.user,
@@ -78,7 +81,7 @@ export class CredentialExporter {
 			};
 
 			if (credential && this.isWritten(credential, request)) {
-				entries.push(await this.writeCredential(credential, request));
+				entries.push(await this.writeCredential(credential, request, updatableIds));
 			}
 
 			requirements.push({
@@ -102,29 +105,47 @@ export class CredentialExporter {
 			if (!credential) {
 				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
 			}
-			entries.push(await this.writeCredential(credential, request));
+			entries.push(await this.writeCredential(credential, request, updatableIds));
 		}
 
 		return { entries, requirements };
 	}
 
+	/**
+	 * The credentials whose values the user can see, with the same scopes as the credentials API.
+	 * `no-values` never decrypts, so it needs no lookup.
+	 */
+	private async findUpdatableIds(
+		request: CredentialExportRequest,
+		credentialIds: string[],
+	): Promise<Set<string>> {
+		if (request.credentialExportPolicy === 'no-values' || credentialIds.length === 0) {
+			return new Set();
+		}
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(
+			[...new Set(credentialIds)],
+			request.user,
+			['credential:read', 'credential:update'],
+		);
+	}
+
 	private async writeCredential(
 		credential: CredentialsEntity,
 		request: CredentialExportRequest,
+		updatableIds: Set<string>,
 	): Promise<ManifestEntry> {
+		// A user who cannot see the values gets the credential without them.
+		const policy = updatableIds.has(credential.id) ? request.credentialExportPolicy : 'no-values';
 		let decryptedData: ICredentialDataDecryptedObject | undefined;
-		const expressionData = await selectCredentialDataForExport(
-			request.credentialExportPolicy,
-			async () => {
-				decryptedData = await new Credentials(
-					{ id: credential.id, name: credential.name },
-					credential.type,
-					credential.data,
-				).getData();
-				return decryptedData;
-			},
-		);
-		const shape = shapeCredentialFile(request.credentialExportPolicy, {
+		const expressionData = await selectCredentialDataForExport(policy, async () => {
+			decryptedData = await new Credentials(
+				{ id: credential.id, name: credential.name },
+				credential.type,
+				credential.data,
+			).getData();
+			return decryptedData;
+		});
+		const shape = shapeCredentialFile(policy, {
 			credentialId: credential.id,
 			expressionData,
 			decryptedData,
