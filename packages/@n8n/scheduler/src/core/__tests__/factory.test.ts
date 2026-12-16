@@ -746,22 +746,24 @@ describe('createScheduler late dispatch', () => {
 		vi.useRealTimers();
 	});
 
-	it('warns with task details and claim lag when a task was already overdue at claim', async () => {
-		vi.setSystemTime(new Date('2026-12-16T08:08:35.000Z'));
+	it('reports task details and includes a slow claim query as a possible cause of claim lag', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:07:35.000Z'));
 		const { scheduler, taskStore, onEvent } = makeScheduler();
 		scheduler.registerTaskHandler('system: execution-ledger-fold', {
 			execute: vi.fn().mockResolvedValue(undefined),
 		});
-		taskStore.claimDueTasks.mockResolvedValue([
-			claimedTask({
-				id: '9352',
-				jobId: 31,
-				taskType: 'system: execution-ledger-fold',
-				scheduledFor: new Date('2026-12-16T08:07:00.000Z'),
-				runAt: new Date('2026-12-16T08:07:36.000Z'),
-				attempts: 1,
-			}),
-		]);
+		const task = claimedTask({
+			id: '9352',
+			jobId: 31,
+			taskType: 'system: execution-ledger-fold',
+			scheduledFor: new Date('2026-12-16T08:07:00.000Z'),
+			runAt: new Date('2026-12-16T08:07:36.000Z'),
+			attempts: 1,
+		});
+		taskStore.claimDueTasks.mockImplementation(async () => {
+			await vi.advanceTimersByTimeAsync(60_000);
+			return [task];
+		});
 		taskStore.beginDispatch.mockResolvedValue(1);
 		taskStore.markDispatched.mockResolvedValue(1);
 		taskStore.completeTask.mockResolvedValue(1);
@@ -771,8 +773,7 @@ describe('createScheduler late dispatch', () => {
 
 		expect(onEvent).toHaveBeenCalledWith({
 			level: 'warn',
-			message:
-				'Scheduler fired task "system: execution-ledger-fold" 59s after its scheduled time. It was already 59s overdue when claimed. Common causes: a backlog after a restart or downtime, a job concurrency limit, or a clock difference.',
+			message: 'Scheduler fired a task later than its scheduled time',
 			context: {
 				taskId: '9352',
 				jobId: 31,
@@ -780,6 +781,7 @@ describe('createScheduler late dispatch', () => {
 				lagSeconds: 59,
 				claimLagSeconds: 59,
 				postClaimDelaySeconds: 0,
+				possibleCauses: expect.arrayContaining(['a slow claim query', 'a blocked event loop']),
 				runAt: '2026-12-16T08:07:36.000Z',
 				scheduledFor: '2026-12-16T08:07:00.000Z',
 				attempts: 1,
@@ -819,8 +821,7 @@ describe('createScheduler late dispatch', () => {
 
 		expect(onEvent).toHaveBeenCalledWith({
 			level: 'warn',
-			message:
-				'Scheduler fired task "test-task" 45s after its scheduled time. It was claimed on time and delayed 45s before dispatch. Common causes: a blocked event loop or slow database writes.',
+			message: 'Scheduler fired a task later than its scheduled time',
 			context: {
 				taskId: '42',
 				jobId: 7,
@@ -828,6 +829,7 @@ describe('createScheduler late dispatch', () => {
 				lagSeconds: 45,
 				claimLagSeconds: 0,
 				postClaimDelaySeconds: 45,
+				possibleCauses: ['a blocked event loop', 'slow database writes'],
 				runAt: '2026-12-16T08:07:36.000Z',
 				scheduledFor: '2026-12-16T08:07:36.000Z',
 				attempts: 0,
@@ -866,8 +868,7 @@ describe('createScheduler late dispatch', () => {
 
 		expect(onEvent).toHaveBeenCalledWith({
 			level: 'warn',
-			message:
-				'Scheduler fired task "test-task" 45s after its scheduled time. It was 20s overdue when claimed and delayed 25s more before dispatch. Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, slow database writes, or a clock difference.',
+			message: 'Scheduler fired a task later than its scheduled time',
 			context: {
 				taskId: '43',
 				jobId: 8,
@@ -875,6 +876,12 @@ describe('createScheduler late dispatch', () => {
 				lagSeconds: 45,
 				claimLagSeconds: 20,
 				postClaimDelaySeconds: 25,
+				possibleCauses: expect.arrayContaining([
+					'a backlog after a restart or downtime',
+					'a job concurrency limit',
+					'a clock difference',
+					'slow database writes',
+				]),
 				runAt: '2026-12-16T08:07:36.000Z',
 				scheduledFor: '2026-12-16T08:07:36.000Z',
 				attempts: 0,

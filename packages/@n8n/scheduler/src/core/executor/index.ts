@@ -1,4 +1,4 @@
-export { Executor, type DispatchTiming, type ExecutorHooks } from './executor';
+export { Executor, type ExecutorHooks } from './executor';
 export { noopExecutorTracing } from './tracing';
 export type { ExecutorTracing, FireResult } from './tracing';
 export { DEFAULT_EXECUTOR_OPTIONS, type ExecutorOptions } from './options';

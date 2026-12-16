@@ -570,11 +570,12 @@ A few things that are not obvious from the code but save a lot of confusion.
     `now` is supplied.
   - a **dispatch-lag warning** when a task fires at least
     `DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS` (default `30s`) past its scheduled
-    time, once per late fire. The warning includes the task identity, scheduled
-    timestamps, attempt count, and a split between claim lag (already overdue when
-    claimed) and post-claim delay. This helps operators tell a queue backlog,
-    downtime, concurrency limit, or clock difference apart from a blocked event
-    loop or slow database writes.
+    time, once per late fire. The log context includes the task identity, scheduled
+    timestamps, attempt count, possible causes, and a breakdown of the delay.
+    `claimLagSeconds` measures how late the task was when the executor received the
+    claim result. A slow claim query or a blocked event loop can contribute to this
+    delay. `postClaimDelaySeconds` measures the time from the later of `runAt` and
+    receipt of the claim result to dispatch.
   - a **short-lease warning** at start-up when the lease is
     `MIN_RENEWAL_INTERVAL_MS` (`5s`) or shorter. Such a lease expires before its
     first renewal, but it may still be renewed before the reaper reclaims it.
