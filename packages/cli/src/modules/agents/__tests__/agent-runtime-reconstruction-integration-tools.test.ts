@@ -293,7 +293,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			goalBasedFlags,
 			mock<ServiceAccountRepository>(),
 			mock<AgentCollectionTelemetryService>(),
-			makeKnowledgeAvailabilityService(),
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();

@@ -1,5 +1,5 @@
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
-import { Publisher } from '@n8n/backend-services';
+import { EventService, Publisher } from '@n8n/backend-services';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { SettingsRepository, TransactionRunner } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
@@ -30,6 +30,7 @@ export class KnowledgeCollectionsSettingsService {
 		private readonly txRunner: TransactionRunner,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly publisher: Publisher,
+		private readonly eventService: EventService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -64,6 +65,10 @@ export class KnowledgeCollectionsSettingsService {
 		}
 		await this.settingsRepository.upsertByKey(COLLECTIONS_ENABLED_KEY, String(enabled), true, {});
 		await this.moduleRegistry.refreshModuleSettings('knowledge');
+		const agentIds = await this.collectionRepository.findAgentIdsWithCollections({});
+		if (agentIds.length > 0) {
+			this.eventService.emit('knowledge-collections-switch-changed', { enabled, agentIds });
+		}
 		try {
 			await this.publisher.publishCommand({ command: 'reload-knowledge-collections-settings' });
 		} catch (error) {

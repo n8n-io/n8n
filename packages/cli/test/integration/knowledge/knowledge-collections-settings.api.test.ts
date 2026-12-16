@@ -1,13 +1,14 @@
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
-import { PostHogClient, Publisher } from '@n8n/backend-services';
+import { EventService, PostHogClient, Publisher } from '@n8n/backend-services';
 import { createTeamProject, mockInstance, testModules } from '@n8n/backend-test-utils';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Settings, SettingsRepository, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { createAgent } from '@test-integration/db/agents';
 
 import { KnowledgeCollectionsSettingsService } from '@/modules/knowledge/collections/knowledge-collections-settings.service';
-import { KnowledgeCollection } from '@/modules/knowledge/entities';
+import { AgentKnowledgeDependency, KnowledgeCollection } from '@/modules/knowledge/entities';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
@@ -95,6 +96,33 @@ describe('Collections switch', () => {
 
 		const list = await owner.get(`/projects/${project.id}/knowledge/collections`).expect(200);
 		expect(list.body.data).toHaveLength(1);
+	});
+
+	it('tells the agents module which agents use a collection', async () => {
+		const { manager } = Container.get(DataSource);
+		const agent = await createAgent({ projectId: project.id });
+		for (const name of ['Playbook', 'Handbook']) {
+			const collection = await manager.save(
+				manager.create(KnowledgeCollection, {
+					name,
+					slug: name.toLowerCase(),
+					kind: 'shared',
+					projectId: project.id,
+				}),
+			);
+			await manager.insert(AgentKnowledgeDependency, {
+				agentId: agent.id,
+				knowledgeCollectionId: collection.id,
+			});
+		}
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+		await owner.put('/knowledge/collections/settings').send({ enabled: false }).expect(200);
+
+		expect(emit).toHaveBeenCalledWith('knowledge-collections-switch-changed', {
+			enabled: false,
+			agentIds: [agent.id],
+		});
 	});
 
 	it('refuses a member', async () => {

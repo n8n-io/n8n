@@ -10,7 +10,6 @@ import { mock } from 'vitest-mock-extended';
 import { OperationalError } from '@n8n/errors';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
-import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../agent-change-publisher.service';
@@ -86,8 +85,6 @@ function makeService({
 	publisher.publishCommand.mockResolvedValue();
 	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
 	collectionTelemetry.countCollections.mockResolvedValue(undefined);
-	const knowledgeAvailabilityService = mock<KnowledgeAvailabilityService>();
-	knowledgeAvailabilityService.isCollectionsEnabled.mockResolvedValue(false);
 
 	const service = new AgentRuntimeCacheService(
 		mockLogger(),
@@ -100,13 +97,11 @@ function makeService({
 		goalBasedFlags,
 		serviceAccountRepository,
 		collectionTelemetry,
-		knowledgeAvailabilityService,
 	);
 
 	return {
 		service,
 		collectionTelemetry,
-		knowledgeAvailabilityService,
 		agentRepository,
 		publisher,
 		reconstructionService,
@@ -315,49 +310,6 @@ describe('AgentRuntimeCacheService', () => {
 
 		// When the flag is off, both interactive and task runtimes disable background tasks and share the entry.
 		goalBasedFlags.resolveFlags.mockResolvedValue(defaultGoalBasedFlags);
-		await service.getRuntime({ agentId, projectId });
-		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
-	});
-
-	it('builds a new runtime when collections are turned on, and uses each runtime again', async () => {
-		const { service, agentRepository, reconstructionService, knowledgeAvailabilityService } =
-			makeService();
-		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-		reconstructionService.reconstructFromAgentEntity
-			.mockResolvedValueOnce(makeRuntime())
-			.mockResolvedValueOnce(makeRuntime());
-
-		// Built while collections are off, so it has no knowledge tools.
-		await service.getRuntime({ agentId, projectId });
-		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
-
-		knowledgeAvailabilityService.isCollectionsEnabled.mockResolvedValue(true);
-		await service.getRuntime({ agentId, projectId });
-		await service.getRuntime({ agentId, projectId });
-		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
-
-		knowledgeAvailabilityService.isCollectionsEnabled.mockResolvedValue(false);
-		await service.getRuntime({ agentId, projectId });
-		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
-	});
-
-	it('does not cache a runtime when the collections switch changes during its build', async () => {
-		const { service, agentRepository, reconstructionService, knowledgeAvailabilityService } =
-			makeService();
-		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-		const builtDuringChange = makeRuntime();
-		reconstructionService.reconstructFromAgentEntity
-			.mockImplementationOnce(async () => {
-				knowledgeAvailabilityService.isCollectionsEnabled.mockResolvedValue(true);
-				return builtDuringChange;
-			})
-			.mockResolvedValueOnce(makeRuntime());
-
-		const runtime = await service.getRuntime({ agentId, projectId });
-		expect(runtime.agent).toBe(builtDuringChange.agent);
-		service.releaseRuntimeLease(runtime.agent);
-		expect(builtDuringChange.agent.close).toHaveBeenCalled();
-
 		await service.getRuntime({ agentId, projectId });
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
@@ -800,31 +752,6 @@ describe('AgentRuntimeCacheService', () => {
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 
-	it('does not cache a runtime when an invalidation runs during the collections switch check', async () => {
-		const { service, agentRepository, reconstructionService, knowledgeAvailabilityService } =
-			makeService();
-		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-		const staleRuntime = makeRuntime();
-		reconstructionService.reconstructFromAgentEntity
-			.mockResolvedValueOnce(staleRuntime)
-			.mockResolvedValueOnce(makeRuntime());
-		// The first read computes the cache key. The second runs after the build.
-		knowledgeAvailabilityService.isCollectionsEnabled
-			.mockResolvedValueOnce(false)
-			.mockImplementationOnce(async () => {
-				service.clearRuntimes(agentId);
-				return false;
-			});
-
-		await expect(service.getRuntime({ agentId, projectId })).rejects.toThrow(
-			`Agent ${agentId} runtime initialization was invalidated`,
-		);
-		expect(staleRuntime.agent.close).toHaveBeenCalled();
-
-		await service.getRuntime({ agentId, projectId });
-		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
-	});
-
 	it('drops invalidated in-flight reconstructions so stale runtimes are not cached', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();
@@ -841,9 +768,7 @@ describe('AgentRuntimeCacheService', () => {
 			.mockResolvedValueOnce(freshRuntime);
 
 		const staleRequest = service.getRuntime({ agentId, projectId });
-		await vi.waitFor(() => {
-			expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
-		});
+		await Promise.resolve();
 
 		service.clearRuntimes(agentId);
 

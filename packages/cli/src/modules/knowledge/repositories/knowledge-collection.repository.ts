@@ -66,6 +66,15 @@ export class KnowledgeCollectionRepository {
 		return dependencies.map(({ agentId }) => agentId);
 	}
 
+	/** The ids of the agents that use any collection. */
+	async findAgentIdsWithCollections(ctx: OperationContext): Promise<string[]> {
+		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {
+			select: ['agentId'],
+		});
+
+		return [...new Set(dependencies.map(({ agentId }) => agentId))];
+	}
+
 	/** The ids of the collections that the agent uses. */
 	async findAgentCollectionIds(agentId: string, ctx: OperationContext): Promise<string[]> {
 		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {

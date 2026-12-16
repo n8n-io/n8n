@@ -23,7 +23,6 @@ import {
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
 import { AgentChangePublisher } from './agent-change-publisher.service';
 import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
-import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { ModelOverride } from './agent-context.contracts';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
@@ -172,13 +171,11 @@ export class AgentRuntimeCacheService {
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 		private readonly collectionTelemetry: AgentCollectionTelemetryService,
-		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 	) {}
 
 	private computeRuntimeCacheKey(
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
-		collectionsEnabled: boolean,
 	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
@@ -190,11 +187,6 @@ export class AgentRuntimeCacheService {
 		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
 		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
 			parts.push('bg-tasks');
-		}
-		// The knowledge tools are attached at build time, so a runtime that was built
-		// while collections were off must not be used after they are turned on.
-		if (collectionsEnabled) {
-			parts.push('collections');
 		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
@@ -306,8 +298,7 @@ export class AgentRuntimeCacheService {
 			);
 		}
 		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
-		const collectionsEnabled = await this.knowledgeAvailabilityService.isCollectionsEnabled();
-		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags, collectionsEnabled);
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {
@@ -319,7 +310,7 @@ export class AgentRuntimeCacheService {
 		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
 
 		return this.acquireRuntimeLease(
-			await this.initializeRuntime(cacheKey, params, goalBasedFlags, collectionsEnabled).promise,
+			await this.initializeRuntime(cacheKey, params, goalBasedFlags).promise,
 		);
 	}
 
@@ -514,27 +505,15 @@ export class AgentRuntimeCacheService {
 		cacheKey: string,
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
-		collectionsEnabled: boolean,
 	): RuntimeInitialization {
 		const token = Symbol(cacheKey);
 		const runtimeInitialization: RuntimeInitialization = {
 			token,
 			promise: (async () => {
 				const runtime = await this.reconstructRuntime(params, goalBasedFlags);
-				// The build reads the collections switch again. If it changed during the build,
-				// the runtime may not match its key, so it serves this request and is then closed.
-				const collectionsChanged =
-					(await this.knowledgeAvailabilityService.isCollectionsEnabled()) !== collectionsEnabled;
-
-				// No `await` between this check and the cache write, so an invalidation cannot come between them.
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);
-				}
-
-				if (collectionsChanged) {
-					this.runtimesPendingClose.set(runtime.agent, params.agentId);
-					return runtime;
 				}
 
 				this.runtimes.set(cacheKey, runtime);
