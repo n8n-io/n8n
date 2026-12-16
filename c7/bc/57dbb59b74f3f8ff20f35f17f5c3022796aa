@@ -1,0 +1,40 @@
+.github/workflows/ci-pull-requests.yml
+  h_8fb27e0cdf6d1e 40,215-222,536-549
+.github/workflows/test-engine-parity-reusable.yml
+  h_8fb27e0cdf6d1e 1-97
+packages/quality/testing/engine-parity/.gitignore
+  h_8fb27e0cdf6d1e 1
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 1-123
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 7,16-17,38
+packages/quality/testing/engine-parity/src/oracle/known-divergences.ts
+  h_8fb27e0cdf6d1e 1-25
+packages/quality/testing/engine-parity/src/parity.integration.test.ts
+  h_8fb27e0cdf6d1e 1,11-12,16,30-33,36-37
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 4-5,12,15-18,34-35,68,71,79,94-96,104-111,118-121,125,130-131,136-140,143-144,147-149,155-163,166,169-177,186-262
+packages/quality/testing/engine-parity/src/replay.ts
+  h_8fb27e0cdf6d1e 1-66
+packages/quality/testing/engine-parity/src/report/coverage.ts
+  h_8fb27e0cdf6d1e 1-169
+packages/quality/testing/engine-parity/src/report/repro.ts
+  h_8fb27e0cdf6d1e 1-90
+packages/quality/testing/engine-parity/src/report/signature.ts
+  h_8fb27e0cdf6d1e 1-40
+packages/quality/testing/engine-parity/src/runners/test-user-folder.ts
+  h_8fb27e0cdf6d1e 1-4
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 9828-9830
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7bc57dbb59b74f3f8ff20f35f17f5c3022796aa",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

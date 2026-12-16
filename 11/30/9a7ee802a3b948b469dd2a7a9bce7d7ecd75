@@ -1,0 +1,58 @@
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_9e80fef2a4132a::t_9a6d59cc33fdbb 273,287-288,291,300-302,304-306
+  s_9e80fef2a4132a::t_d3b6db2f4b48d8 294-295,297,299,303
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_9e80fef2a4132a::t_d7c04d8bbd8785 16-17,64,66
+packages/@n8n/api-types/src/dto/ai-preference/ai-preference-public.dto.ts
+  s_79160a5040ac39::t_3bd889b8c0ce9e 2,9,13,15-16,20,23-88,119-125,127-143
+packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
+  s_9e80fef2a4132a::t_9a6d59cc33fdbb 86-88,90,92-98
+packages/cli/test/integration/public-api/ai-preferences.test.ts
+  s_79160a5040ac39::t_f763aa9217103f 445-486,636-648,653
+  s_79160a5040ac39::t_4d40d72eba463d 649-652,654
+packages/@n8n/n8n-node-codegen/README.md
+  s_9e80fef2a4132a::t_9a6d59cc33fdbb 167
+  s_9e80fef2a4132a::t_ee6cd7ec4a0a9f 81
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_9e80fef2a4132a::t_fdc25a8ce4df5d 205-212
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/createAiPreference.generated.yml
+  s_79160a5040ac39::t_e18c976f26a6ed 17-26
+packages/cli/src/public-api/v1/handlers/ai-preferences/spec/paths/updateAiPreference.generated.yml
+  s_79160a5040ac39::t_b221513aebcd4b 23-32
+packages/cli/src/public-api/v1/shared/spec/schemas/createUserAiPreference.generated.yml
+  s_79160a5040ac39::t_bc88fe12e35076 1-21
+packages/cli/src/public-api/v1/shared/spec/schemas/instanceAiPreference.generated.yml
+  s_79160a5040ac39::t_4182bbb94bb423 1-16
+packages/cli/src/public-api/v1/shared/spec/schemas/projectAiPreference.generated.yml
+  s_79160a5040ac39::t_9e69cbb8b3b25a 1-21
+packages/cli/src/public-api/v1/shared/spec/schemas/updateUserAiPreference.generated.yml
+  s_79160a5040ac39::t_d7004175775fda 1-22
+packages/nodes-base/nodes/N8n/test/v2/node/aiPreference.test.ts
+  s_9e80fef2a4132a::t_99f9a6af355f46 16,57,72-118
+packages/nodes-base/nodes/N8n/v2/generated/aiPreference.generated.ts
+  s_9e80fef2a4132a::t_fa4327eb781f00 135-136,139,143,159-160,163,167,170,180,198-251,494-495,498,502,543-569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11309a7ee802a3b948b469dd2a7a9bce7d7ecd75",
+  "prompts": {},
+  "sessions": {
+    "s_79160a5040ac39": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6635cea2-8b2a-4bba-a003-3efb5f722f61",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    },
+    "s_9e80fef2a4132a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "418a4726-ad4e-4e23-aa97-e114e520db06",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

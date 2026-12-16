@@ -1,0 +1,21 @@
+packages/cli/src/workflows/publication/trigger-statuses.ts
+  s_2859fd5028b702::t_d82010e58e2c9f 1-117
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_2859fd5028b702::t_585d92c6368377 31,41-46,291,448,477-478,505-506,523,526,528,630,641,653,832,911,1124,1127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae0cca174c9ebe42f740a146353a73b1dd7796e3",
+  "prompts": {},
+  "sessions": {
+    "s_2859fd5028b702": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63cb0a5a-d13e-4f30-8b3f-fb940ea56b4e",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

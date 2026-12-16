@@ -1,0 +1,22 @@
+packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
+  s_4f8332eb120f3a::t_d8712c438e27ee 9,14,17-20,328-357
+  s_4f8332eb120f3a::t_a97202ff590cd2 358-360
+packages/cli/src/modules/mcp/__tests__/mcp.service.test.ts
+  s_4f8332eb120f3a::t_d8712c438e27ee 1529-1532,1573-1576,1578-1580,1582-1591,1605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f2847cb2f16a7579be6b17dbc05e0a9ffb69f35",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
