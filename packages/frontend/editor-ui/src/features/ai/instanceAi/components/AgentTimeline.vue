@@ -301,21 +301,33 @@ function toolCallBounds(parts: TurnPart[]): { start?: number; end?: number } {
 	return { start, end };
 }
 
+function runIdsOf(toolCalls: InstanceAiToolCallState[]) {
+	return new Set(toolCalls.flatMap((toolCall) => (toolCall.runId ? [toolCall.runId] : [])));
+}
+
 /**
  * How long a work section ran: from the stop before it, or the start of the
  * turn, to the stop after it, or the end of the turn. A section between two
  * stops without times falls back to the times of its own tool calls.
  */
 function workDurationSec(section: AiTurnSection<TurnPart>, isFirst: boolean, isLast: boolean) {
+	const sectionToolCalls = section.parts.flatMap((part) =>
+		part.type === 'block' ? blockToolCalls(part.block) : [],
+	);
+	/** An approval or a gap between runs includes idle time, so no duration shows. */
+	if (sectionToolCalls.some((toolCall) => toolCall.confirmation !== undefined)) return undefined;
+	if (runIdsOf(sectionToolCalls).size > 1) return undefined;
+
+	const useRootTimes = runIdsOf(props.agentNode.toolCalls).size <= 1;
 	const parts = turnParts.value;
 	const own = toolCallBounds(section.parts);
 	const start =
 		toolCompletedAt(partToolCall(parts[section.start - 1])) ??
-		(isFirst ? toMs(props.agentNode.startedAt) : undefined) ??
+		(isFirst && useRootTimes ? toMs(props.agentNode.startedAt) : undefined) ??
 		own.start;
 	const end =
 		toMs(partToolCall(parts[section.end])?.startedAt) ??
-		(isLast ? toMs(props.agentNode.completedAt) : undefined) ??
+		(isLast && useRootTimes ? toMs(props.agentNode.completedAt) : undefined) ??
 		own.end;
 	return elapsedSec(start, end);
 }
