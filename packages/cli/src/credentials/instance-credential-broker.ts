@@ -109,11 +109,13 @@ export class InstanceCredentialBroker {
 		credentialUse: InstanceCredentialUse,
 		credentialId: string,
 		user: User,
+		ctx?: OperationContext,
 	): Promise<ResolvedInstanceCredential> {
 		const registeredUse = this.useRegistry.get(credentialUse.id);
 		const credential = await this.assignmentRepository.findAvailableCredential(
 			credentialId,
 			registeredUse.credentialTypes,
+			ctx,
 		);
 		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
 		return {

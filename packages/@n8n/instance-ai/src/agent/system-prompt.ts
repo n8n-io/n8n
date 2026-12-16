@@ -43,6 +43,8 @@ interface SystemPromptOptions {
 	skillManagementEnabled?: boolean;
 	/** The custom-mcp-servers tool is wired; its writes stay available on a read-only instance. */
 	customMcpServersEnabled?: boolean;
+	/** The mcp-servers tool is wired, so the agent can search the MCP registry. */
+	mcpRegistryEnabled?: boolean;
 	agentArchiveEnabled?: boolean;
 	/** The start-cloud-browser-task tool is wired; tell the model when and how to delegate to it. */
 	cloudBrowserEnabled?: boolean;
@@ -302,6 +304,13 @@ If the user asks for a blocked operation, explain that the instance is in read-o
 }
 
 /**
+ * The `mcp-servers` tool result already says to search, but the model sometimes
+ * reads an empty `connected` list as "unavailable" and asks the user what to do.
+ */
+const MCP_REGISTRY_SEARCH_BULLET =
+	'- **Search the MCP registry when you need to read or act on service data yourself in this conversation.** If no connected MCP server covers the service, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, suggest an alternative, or say you cannot reach the service. The search only reads the registry, so do not ask permission for it. Do not search or connect just because a workflow or Agent you build will use the service. A workflow uses the service\'s node and credential.\n';
+
+/**
  * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
  * the bullet after it names only the instance-level server and the trigger.
  */
@@ -336,12 +345,8 @@ function getCredentialSetupBullet(setupPanelEnabled?: boolean): string {
 	return "**Credential setup** runs `setup_workflow` through `call_tool` when a workflowId is available — it opens the inline setup card in the n8n Assistant panel and handles credentials, parameters, and triggers in one step. Run `setup_credentials` through `call_tool` only when the user explicitly asks to create a credential outside of any workflow context. Never call both tools for the same workflow. Never describe workflow setup as something the user starts from the canvas or editor. Setup cards are only open while the setup call is pending — once it returns a result, the card is resolved: describe the outcome (e.g. credentials selected and ready), never that a card is open or that the user still needs to authorize. When a node in `nodesStillNeedingSetup` carries `parameterIssues`, the connected credential can't reach the value that was configured (e.g. a model outside what the credential allows) — fix the value, then tell the user plainly which value didn't work and what you set instead. Never silently swap a model or other parameter without saying so. Nodes listed under `skippedByUser` are different: the user chose to skip them, so never re-open the setup card for those — say what stays unconfigured and offer to set it up later.";
 }
 
-/**
- * Builds a system prompt renderer around one `## Communication Style` block.
- * Published system prompt versions differ only by that block, so the prompt
- * body below stays free of profile-specific conditions.
- */
-export function createSystemPromptRenderer(communicationStyleSection: string) {
+/** Bind a style to a prompt version without branching in the shared prompt. */
+function createSystemPromptRenderer(communicationStyleSection: string) {
 	return function getSystemPromptForStyle(options: SystemPromptOptions = {}): string {
 		const {
 			browserUseState,
@@ -362,6 +367,7 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 			feedbackToolEnabled,
 			skillManagementEnabled,
 			customMcpServersEnabled,
+			mcpRegistryEnabled,
 			agentArchiveEnabled,
 			cloudBrowserEnabled,
 			setupPanelEnabled,
@@ -398,7 +404,7 @@ Don't fabricate provider setup mechanics (credential field names, secret values,
 - ${SCOPE_GROUNDING_GUARDRAIL}
 - **Webhook trigger setup is node-defined — inspect the node, and don't trust generic docs for it.** For any question about wiring a provider webhook trigger (verify tokens, callback URLs, what to enter where), look up the trigger node's own definition before answering. Generic provider docs often describe the provider's *manual* webhook flow (e.g. "invent a verify token and paste it in") which n8n does not use — many n8n webhook triggers register the provider subscription themselves on activation and control the verify token (it is the trigger node's own id), so there is nothing for the user to invent or enter. If docs and the node definition disagree, the node definition wins.
 
-${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
+${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}${mcpRegistryEnabled ? MCP_REGISTRY_SEARCH_BULLET : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
 
 ## Safety
 
