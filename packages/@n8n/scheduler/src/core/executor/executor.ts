@@ -320,7 +320,7 @@ export class Executor {
 		const lagMs = firedAt - runAtMs;
 		const lagSeconds = Math.max(0, lagMs) / Time.seconds.toMilliseconds;
 		const timing: DispatchTiming =
-			typeof claimedAt === 'number' && Number.isFinite(claimedAt)
+			claimedAt !== undefined
 				? {
 						lagSeconds,
 						claimLagSeconds: Math.max(0, claimedAt - runAtMs) / Time.seconds.toMilliseconds,
