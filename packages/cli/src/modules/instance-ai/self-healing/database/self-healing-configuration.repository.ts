@@ -225,8 +225,9 @@ export class SelfHealingConfigurationRepository extends BaseRepository<SelfHeali
 		});
 	}
 
-	async findForWorkflow(projectId: string, workflowId: string) {
-		const query = this.createQueryBuilder('configuration')
+	async findForWorkflow(projectId: string, workflowId: string, ctx: OperationContext = {}) {
+		const query = this.managerFor(ctx)
+			.createQueryBuilder(SelfHealingConfiguration, 'configuration')
 			.where('configuration.projectId = :projectId', { projectId })
 			.setParameter('workflowId', workflowId);
 		return await whereCoversWorkflow(query, 'configuration', ':workflowId').getOne();
