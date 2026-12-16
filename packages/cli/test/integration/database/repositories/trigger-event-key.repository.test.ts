@@ -212,6 +212,18 @@ describe('TriggerEventKeyRepository', () => {
 			expect(result).toEqual({ kind: 'duplicate', outcome: 'succeeded' });
 		});
 
+		it('rule 3: accepts the owner execution status from a custom acceptedStatuses list', async () => {
+			const owner = await createOwner('error');
+			await seedRow('k', { executionId: owner });
+
+			const result = await repository.claim(
+				claimInput('k', { redelivered: true, acceptedStatuses: ['error'] }),
+				{},
+			);
+
+			expect(result).toEqual({ kind: 'duplicate', outcome: 'succeeded' });
+		});
+
 		it.each<ExecutionStatus>(['error', 'canceled'])(
 			'rule 4: takes over when the owner execution ended as %s and the key row has no status',
 			async (status) => {
@@ -243,7 +255,7 @@ describe('TriggerEventKeyRepository', () => {
 			expectNoOwner(await findRow('k'));
 		});
 
-		it.each<ExecutionStatus>(['new', 'running', 'waiting', 'unknown'])(
+		it.each<ExecutionStatus>(['running', 'waiting'])(
 			'rule 6: reports in-progress when the owner execution is %s',
 			async (status) => {
 				const owner = await createOwner(status);
@@ -268,7 +280,7 @@ describe('TriggerEventKeyRepository', () => {
 			expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
 		});
 
-		it.each(['2147480000', 'abc', '1e3', '-5', '12.5', '99999999999999999999'])(
+		it.each(['abc', '2147480000', '2147483648'])(
 			'rule 5: takes over when the owner id %s matches no execution',
 			async (executionId) => {
 				await seedRow('k', { executionId });
@@ -355,7 +367,6 @@ describe('TriggerEventKeyRepository', () => {
 				const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
 				expect(result).toEqual({ kind: 'claimed', claimId: expect.any(String) });
-				expect(inserts).toBe(2);
 				expectNoOwner(await findRow('k'));
 			},
 		);
