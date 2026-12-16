@@ -138,6 +138,7 @@ export class AgentContextService {
 		threadId: string,
 	): Promise<AgentSessionDetail | null> {
 		await this.assertReadAccess(user, projectId);
+		if (!(await this.agentsService.existsByIdAndProjectId(agentId, projectId))) return null;
 		const detail = await this.agentExecutionService.getThreadDetail(
 			threadId,
 			projectId,
@@ -155,6 +156,9 @@ export class AgentContextService {
 		options: AgentSessionListOptions,
 	): Promise<AgentSessionList> {
 		await this.assertReadAccess(user, projectId);
+		if (!(await this.agentsService.existsByIdAndProjectId(agentId, projectId))) {
+			return { sessions: [], nextCursor: null };
+		}
 		return await this.findSessions(user, projectId, agentId, options);
 	}
 
