@@ -29,6 +29,7 @@ import type {
 } from '@n8n/scheduler';
 import { UserError } from '@n8n/errors';
 
+import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { rowSchedule, scheduleColumns } from './schedule-columns';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
@@ -134,12 +135,18 @@ export class DurableJobProvisioner {
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
+		qualityCheckOwner: AgentQualityCheckScheduledJobOwner,
 	) {
 		this.logger = this.logger.scoped('scheduler');
 		this.provisioner = createJobProvisioner<ProvisionScope, DeprovisionScope>({
 			provisionTransaction: (scope) => this.provisionTransaction(scope),
 			deprovisionTransaction: (scope) => this.deprovisionTransaction(scope),
-			owners: createScheduledJobOwnerRegistry(workflowOwner, agentOwner, systemTaskOwner),
+			owners: createScheduledJobOwnerRegistry(
+				workflowOwner,
+				agentOwner,
+				systemTaskOwner,
+				qualityCheckOwner,
+			),
 			materializer: {
 				windowSeconds: globalConfig.scheduler.materializationWindowSeconds,
 				defaultTimezone: globalConfig.generic.timezone,

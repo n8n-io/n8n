@@ -25,6 +25,7 @@ import { ScheduleTriggerTaskHandler } from '@/scheduling/schedule-trigger-node/s
 import { SystemTaskJobRegistrar } from '@/scheduling/system-tasks/system-task-job-registrar';
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import { SystemTaskScheduledJobOwner } from '@/scheduling/system-tasks/system-task-scheduled-job-owner';
+import { AgentQualityCheckScheduledJobOwner } from '@/scheduling/agent-quality-check-scheduled-job-owner';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
 
 import { retryUntil } from '../shared/retry-until';
@@ -130,6 +131,7 @@ describe('system task runner across mains over one database', () => {
 			agentOwner,
 			owner,
 			eventService,
+			Container.get(AgentQualityCheckScheduledJobOwner),
 		);
 		const provisioner = new DurableJobProvisioner(
 			logger,
@@ -140,6 +142,7 @@ describe('system task runner across mains over one database', () => {
 			workflowOwner,
 			agentOwner,
 			owner,
+			Container.get(AgentQualityCheckScheduledJobOwner),
 		);
 		const registrar = new SystemTaskJobRegistrar(
 			logger,

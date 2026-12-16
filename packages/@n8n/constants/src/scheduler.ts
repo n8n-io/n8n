@@ -169,6 +169,8 @@ export const ScheduledJobOwnerType = {
 	SystemTask: 'system-task',
 	/** A published agent. `ownerId` is the agent id, `ownerMemberId` is the scheduled task id. */
 	Agent: 'agent',
+	/** The quality checks of an agent. `ownerId` is the agent id. The agent has one check job. */
+	AgentQualityCheck: 'agent-quality-check',
 } as const;
 
 /** Longest accepted job `name`. */
