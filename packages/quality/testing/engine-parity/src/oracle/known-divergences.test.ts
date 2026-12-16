@@ -5,6 +5,35 @@ import { toParityCase } from '../grammar/arbitrary';
 import { ruleSets } from '../grammar/rules';
 import { checkCase } from '../parity';
 import type { EngineRunner } from '../runners/runner';
+import { compare } from './compare';
+import { matchKnownDivergence } from './known-divergences';
+import type { Outcome } from './normalize';
+
+it('recognizes combined runs at and after fan-in but still reports lost items', () => {
+	const ir = structuredClone(handWrittenCases['if into merge'].ir);
+	ir.nodes = ir.nodes.filter((node) => node.key !== 'Join');
+	for (const key of ['Join', 'After']) {
+		ir.nodes.push({ key, catalogId: 'noOp', via: 'chain', params: {} });
+	}
+	for (const edge of ir.edges) edge.in = 0;
+	ir.edges.push({ from: 'Join', out: 0, to: 'After', in: 0 });
+	const parityCase = toParityCase(ir);
+	const outcome = (batches: number[][]): Outcome => {
+		const runs = batches.map((batch) => ({
+			outputs: [batch.map((n) => ({ n }))],
+			pairedItem: [[]],
+			failed: false,
+		}));
+		return { status: 'success', terminal: [], nodes: { Join: runs, After: runs }, runOrder: [] };
+	};
+	const check = (items: number[]) => {
+		const diffs = compare(outcome([[1], [2]]), outcome([items]), parityCase, ruleSets.rawEdges);
+		return diffs.map((diff) => matchKnownDivergence(diff, parityCase, diffs) ?? diff.kind);
+	};
+
+	expect(check([1, 2])).toEqual(Array(4).fill('INPUT_SLOT_CONVERGENCE'));
+	expect(check([1, 3])).toContain('items');
+});
 
 function branchingCall() {
 	const ir = structuredClone(handWrittenCases['sub-workflow'].ir);

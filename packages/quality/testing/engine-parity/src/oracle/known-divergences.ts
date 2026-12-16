@@ -1,4 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
+import { checkEngineV2Eligibility } from '@n8n/workflow-engine-check';
 import { getChildNodes } from 'n8n-workflow';
 
 import type { IrNode, ParityCase } from '../grammar/ir';
@@ -107,6 +108,34 @@ function matchesChildTerminals(diff: Diff, parityCase: ParityCase, diffs: Diff[]
 }
 
 export const knownDivergences: KnownDivergence[] = [
+	{
+		id: 'INPUT_SLOT_CONVERGENCE',
+		linear: 'CET-1261',
+		description: 'Engine v2 combines connections to one input. Engine v1 runs each separately.',
+		matches(diff, { workflow }, diffs) {
+			const { node, kind } = diff;
+			if (!node || (kind !== 'runCount' && kind !== 'items')) return false;
+			const combined = (key: string) =>
+				diffs.find(
+					(entry) =>
+						entry.kind === 'runCount' &&
+						entry.node === key &&
+						typeof entry.v1 === 'number' &&
+						entry.v1 > 1 &&
+						entry.v2 === 1,
+				);
+			const count = combined(node);
+			// Do not excuse changed or missing items just because the run count differs.
+			if (!count || (kind === 'items' && !count.sameItemsAcrossRuns)) return false;
+			return checkEngineV2Eligibility(workflow).reasons.some(
+				({ code, nodeName }) =>
+					code === 'INPUT_SLOT_CONVERGENCE' &&
+					nodeName !== undefined &&
+					combined(nodeName) &&
+					(nodeName === node || getChildNodes(workflow.connections, nodeName).includes(node)),
+			);
+		},
+	},
 	{
 		id: 'SUB_WORKFLOW_EXPRESSION_ERROR',
 		linear: 'CET-1259',
