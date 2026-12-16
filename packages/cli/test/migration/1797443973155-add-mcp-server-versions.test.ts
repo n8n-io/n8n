@@ -10,7 +10,11 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
+<<<<<<<< HEAD:packages/cli/test/migration/1797451109202-add-mcp-server-versions.test.ts
 const migrationName = 'AddMcpServerVersions1797451109202';
+========
+const migrationName = 'AddMcpServerVersions1797443973155';
+>>>>>>>> 2a3da04dccc:packages/cli/test/migration/1797443973155-add-mcp-server-versions.test.ts
 
 type Seed = {
 	userId: string;
