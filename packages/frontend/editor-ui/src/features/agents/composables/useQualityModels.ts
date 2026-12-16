@@ -60,6 +60,8 @@ export interface TriedModel {
 	tile: RowTile;
 	/** The comparison is over and its examples ran. */
 	hasResult: boolean;
+	/** A scheduled check backs the rows of all its models, so one row cannot remove it. */
+	removable: boolean;
 }
 
 interface Entry {
@@ -205,6 +207,7 @@ export function useQualityModels(options: {
 				baselineNumbers: baseline ? numbersOf(baseline) : null,
 				tile: entry.tile(),
 				hasResult: status === 'completed' && numbers !== null,
+				removable: !isScheduled(entry.comparisonId),
 			};
 		}),
 	);
@@ -254,9 +257,13 @@ export function useQualityModels(options: {
 		await tryModel(key);
 	}
 
+	function isScheduled(comparisonId: string) {
+		return comparisonsStore.summaries.find(({ id }) => id === comparisonId)?.trigger === 'schedule';
+	}
+
 	async function remove(modelKey: string) {
 		const entry = entries.value.get(modelKey);
-		if (!entry) return;
+		if (!entry || isScheduled(entry.comparisonId)) return;
 		const report = comparisonsStore.reports[entry.comparisonId];
 		try {
 			if (!isOver(report?.status)) {

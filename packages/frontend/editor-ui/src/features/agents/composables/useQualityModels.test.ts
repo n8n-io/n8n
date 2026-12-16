@@ -350,6 +350,29 @@ describe('useQualityModels', () => {
 		scope.stop();
 	});
 
+	it('does not remove a scheduled check, which backs the rows of other models', async () => {
+		state.summaries = [summary('cmp-1', { trigger: 'schedule' })];
+		state.reports = { 'cmp-1': report('cmp-1', { trigger: 'schedule' }) };
+		const { tried, remove, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value[0]?.removable).toBe(false);
+		await remove(TRIED_KEY);
+
+		expect(comparisons.remove).not.toHaveBeenCalled();
+		scope.stop();
+	});
+
+	it('lets the builder remove the row of a comparison that the builder started', async () => {
+		state.summaries = [summary('cmp-1')];
+		state.reports = { 'cmp-1': report('cmp-1') };
+		const { tried, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value[0]?.removable).toBe(true);
+		scope.stop();
+	});
+
 	it('removes a finished comparison without a stop request', async () => {
 		state.summaries = [summary('cmp-1')];
 		state.reports = { 'cmp-1': report('cmp-1') };

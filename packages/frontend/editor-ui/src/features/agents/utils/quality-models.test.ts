@@ -275,6 +275,28 @@ describe('rowTile', () => {
 		expect(tile.startedAt).toBe(1000);
 	});
 
+	it('gives each model its own line in an example of several models, with the model in the label', () => {
+		const tile = rowTile([
+			{
+				id: 'thread-a',
+				title: 'Where is my order?',
+				phase: 'running',
+				lines: [
+					{ ...line('agent', 'openai/a@c1', 'Looking'), label: 'openai/a' },
+					{ ...line('agent', 'openai/b@c1', 'Waiting'), label: 'openai/b' },
+				],
+				focusLineId: 'openai/b@c1',
+				startedAt: 1000,
+			},
+		]);
+
+		expect(tile.lines.map(({ id, label }) => ({ id, label }))).toEqual([
+			{ id: 'thread-a:openai/a@c1', label: 'Where is my order? · openai/a' },
+			{ id: 'thread-a:openai/b@c1', label: 'Where is my order? · openai/b' },
+		]);
+		expect(tile.focusLineId).toBe('thread-a:openai/b@c1');
+	});
+
 	it('has no focus and no start time before any example started', () => {
 		const tile = rowTile([
 			{

@@ -221,7 +221,7 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			wins: row.hasResult ? winners.value[row.modelKey] : undefined,
 			summary: row.hasResult ? summaryOf(cells) : undefined,
 			openable: row.hasResult,
-			removable: true,
+			removable: row.removable,
 			applied: appliedKey.value === row.modelKey,
 			failed,
 			running: running

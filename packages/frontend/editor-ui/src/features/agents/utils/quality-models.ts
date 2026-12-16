@@ -144,9 +144,9 @@ export interface RowTile {
 }
 
 /**
- * One run tile for the model of a row, from the tiles of the comparison (one for each example, with
- * the line of that model). The example is the lane, so the lines get the id and the title of the
- * example.
+ * One run tile for the models of a row, from the tiles of the comparison (one for each example, with
+ * a line for each model). The example is the lane, so the lines get the id and the title of the
+ * example. An example of several models (a scheduled check) adds the model to the id and the label.
  */
 export function rowTile(
 	tiles: Array<
@@ -154,14 +154,29 @@ export function rowTile(
 	>,
 ): RowTile {
 	const started = tiles.flatMap(({ startedAt }) => (startedAt === undefined ? [] : [startedAt]));
+	const laneOf = (tile: (typeof tiles)[number]) => {
+		const agentLines = tile.lines.filter((line) => line.role === 'agent');
+		const several = agentLines.length > 1;
+		const idOf = (lineId: string) => (several ? `${tile.id}:${lineId}` : tile.id);
+		return {
+			lines: agentLines.map((line) => ({
+				...line,
+				id: idOf(line.id),
+				label: several ? `${tile.title} · ${line.label}` : tile.title,
+			})),
+			focusLineId:
+				tile.focusLineId === undefined
+					? undefined
+					: several && agentLines.some(({ id }) => id === tile.focusLineId)
+						? idOf(tile.focusLineId)
+						: tile.id,
+		};
+	};
+	const lanes = tiles.map(laneOf);
 	return {
 		phase: combinePhases(tiles.map(({ phase }) => phase)),
-		lines: tiles.flatMap((tile) =>
-			tile.lines
-				.filter((line) => line.role === 'agent')
-				.map((line) => ({ ...line, id: tile.id, label: tile.title })),
-		),
-		focusLineId: tiles.find((tile) => tile.focusLineId !== undefined)?.id,
+		lines: lanes.flatMap(({ lines }) => lines),
+		focusLineId: lanes.find(({ focusLineId }) => focusLineId !== undefined)?.focusLineId,
 		startedAt: started.length > 0 ? Math.min(...started) : undefined,
 	};
 }
