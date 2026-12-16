@@ -238,6 +238,22 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
+	it('does not count the previous workflow’s nodes while loading a new build', async () => {
+		const { isStreaming, offer } = setup();
+		await flushPromises();
+		expect(offer.value).not.toBeNull();
+		isStreaming.value = true;
+		await flushPromises();
+		adoptionNudges.trackExposure.mockClear();
+		getWorkflow.mockResolvedValue({ nodes: [{ type: searchTheWeb.nodeTypeName, name: 'Search' }] });
+		latestBuild.value = { workflowId: 'wf-2', toolCallId: 'tc-2' };
+		latestRuns.value = new Map([['wf-2', { executionId: 'ex-2', status: 'success' }]]);
+		isStreaming.value = false;
+		await flushPromises();
+		expect(offer.value).toBeNull();
+		expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
+	});
+
 	it('keeps the offer of a newer build when the load of an older build fails later', async () => {
 		let failOlderLoad: (error: Error) => void = () => {};
 		getWorkflow.mockReturnValueOnce(
@@ -343,12 +359,15 @@ describe('useGatewayActionsOffer', () => {
 			expect(offer.value).toBeNull();
 		});
 
-		it('offers nothing when a test call of the Agent in the reply failed', async () => {
+		it.each([
+			{ toolName: 'agent_builder_call_agent', error: 'The model refused' },
+			{ toolName: 'agent_builder_call_agent', result: { status: 'error' } },
+			{ toolName: 'call_agent', result: { status: 'error' } },
+		])('skips an offer after a failed test %o', async (failure) => {
 			const failedCall: ArtifactToolCall = {
 				toolCallId: 'call',
-				toolName: 'agent_builder_call_agent',
+				...failure,
 				args: {},
-				error: 'The model refused',
 				isLoading: false,
 			};
 			const { offer, artifactTurns } = setup();

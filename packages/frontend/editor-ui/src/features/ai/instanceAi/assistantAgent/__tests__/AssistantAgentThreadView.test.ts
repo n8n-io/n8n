@@ -657,9 +657,12 @@ vi.mock('../../composables/useGatewayActionsOffer', async () => {
 		},
 	});
 	return {
-		useGatewayActionsOffer: (options: { hiddenSlugs: { value: string[] } }) => {
+		useGatewayActionsOffer: (options: {
+			hiddenSlugs: { value: string[] };
+			isStreaming: () => boolean;
+		}) => {
 			gatewayActionsOfferOptions.current = options;
-			return computed(() => gatewayActionsOffer.current);
+			return computed(() => (options.isStreaming() ? null : gatewayActionsOffer.current));
 		},
 	};
 });
@@ -3984,6 +3987,22 @@ describe('AssistantAgentThreadView', () => {
 			await flushPromises();
 
 			expect(getByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('waits for the user to answer a pending interaction before offering tools', async () => {
+			isBusy.value = true;
+			gatewayActionsOffer.current = {
+				targetId: 'wf-1',
+				chips: [readWebPage],
+				targetType: 'workflow',
+			};
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+			expect(queryByTestId('gateway-actions-offer-stub')).not.toBeInTheDocument();
+			isBusy.value = false;
+			expect(await findByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
 		});
 
 		it('hides the card on dismiss until the offer changes', async () => {

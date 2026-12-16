@@ -164,6 +164,16 @@ describe('useBlankAgentGatewayActions', () => {
 		expect((await addAll()).map(({ name }) => name)).toEqual(['Read web page']);
 	});
 
+	it('allows a retry after the editor locks during discovery', async () => {
+		const { chips, addAll, isBlank } = setup();
+		await flushPromises();
+		const adding = addAll();
+		isBlank.value = false;
+		await adding;
+		isBlank.value = true;
+		expect(chips.value).toHaveLength(2);
+	});
+
 	it('shows the card again when no action connects', async () => {
 		discoverRegistry.mockRejectedValue(new Error('gateway down'));
 		const { chips, addAll } = setup();

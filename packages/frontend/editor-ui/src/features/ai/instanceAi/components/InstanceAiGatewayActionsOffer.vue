@@ -145,6 +145,9 @@ useNodeTypesLoad();
 
 .options {
 	display: flex;
+	align-self: stretch;
+	justify-content: flex-end;
+	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
 }
 </style>

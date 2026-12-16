@@ -198,7 +198,11 @@ export function getGatewayActionsOffer(
 	return chips.length > 0 ? { targetId, chips } : null;
 }
 
-/** Changes when the target or the offered actions change, so a dismissed card stays hidden only for that offer. */
-export function gatewayActionsOfferKey(offer: GatewayActionsOffer): string {
-	return `${offer.targetId}:${offer.chips.map((chip) => chip.slug).join(',')}`;
+// Attaching one of the dismissed tools should not bring back the remaining tools.
+export function isDismissedOffer(
+	offer: GatewayActionsOffer,
+	dismissed: GatewayActionsOffer | null,
+): boolean {
+	if (!dismissed || offer.targetId !== dismissed.targetId) return false;
+	return offer.chips.every(({ slug }) => dismissed.chips.some((chip) => chip.slug === slug));
 }

@@ -4,7 +4,7 @@ import type { McpRegistryServerResponse } from '@n8n/api-types';
 import {
 	agentChangeOf,
 	agentToOfferNodes,
-	gatewayActionsOfferKey,
+	isDismissedOffer,
 	getGatewayActionsOffer,
 	matchGatewayActions,
 	toGatewayActionAttachment,
@@ -364,14 +364,11 @@ describe('getGatewayActionsOffer', () => {
 		]);
 	});
 
-	it('keys the offer by its target and its actions', () => {
-		const chips = [searchTheWeb, readWebPage];
-
-		expect(gatewayActionsOfferKey({ targetId: 'wf-1', chips })).toBe(
-			`wf-1:${searchTheWeb.slug},${readWebPage.slug}`,
-		);
-		expect(gatewayActionsOfferKey({ targetId: 'wf-2', chips })).not.toBe(
-			gatewayActionsOfferKey({ targetId: 'wf-1', chips }),
-		);
+	it('keeps a dismissed offer hidden until a new tool or target appears', () => {
+		const dismissed = { targetId: 'wf-1', chips: [searchTheWeb, readWebPage] };
+		const remaining = { targetId: 'wf-1', chips: [readWebPage] };
+		expect(isDismissedOffer(remaining, dismissed)).toBe(true);
+		expect(isDismissedOffer(dismissed, remaining)).toBe(false);
+		expect(isDismissedOffer({ ...remaining, targetId: 'wf-2' }, dismissed)).toBe(false);
 	});
 });
