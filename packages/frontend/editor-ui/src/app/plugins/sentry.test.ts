@@ -83,7 +83,10 @@ describe('SentryPlugin.install', () => {
 				maxBreadcrumbs: 30,
 				beforeBreadcrumb,
 				beforeSend,
-				integrations: [{ name: 'RewriteFrames' }],
+				integrations: [
+					expect.objectContaining({ name: 'RedactBeforeTruncation' }),
+					{ name: 'RewriteFrames' },
+				],
 			}),
 		);
 
@@ -111,6 +114,44 @@ describe('SentryPlugin.install', () => {
 
 		expect(Sentry.setTag).toHaveBeenCalledWith('server_name', 'cloud-instance-1');
 		expect(Sentry.setUser).toHaveBeenCalledWith({ id: 'cloud-instance-1' });
+	});
+
+	it('redacts exception values and request URLs before the SDK cuts them at character 500', async () => {
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+			dsn: 'https://key@sentry.example.com/123',
+		});
+		SentryPlugin.install?.(app);
+		const [options] = vi.mocked(Sentry.init).mock.calls[0];
+		const client = new Sentry.BrowserClient({
+			...options,
+			integrations: Array.isArray(options?.integrations) ? options.integrations : [],
+			stackParser: Sentry.defaultStackParser,
+			transport: () => ({ send: async () => ({}), flush: async () => true }),
+		});
+		const events: Sentry.Event[] = [];
+		client.on('beforeSendEvent', (event) => events.push(event));
+		client.init();
+
+		const prefix = `${'a'.repeat(489)} `;
+		const path = `${'/rest'.repeat(98)}/`;
+		const error = new ResponseError(`${prefix}sk-ant-api03-aaaaaaaaaaaaaaaa`, {
+			httpStatusCode: 500,
+		});
+		client.captureEvent(
+			{
+				request: { url: `${path}a1b2c3d4e5f6g7h8` },
+				exception: { values: [{ type: 'ResponseError', value: error.message }] },
+			},
+			{ originalException: error },
+		);
+		await client.close();
+
+		expect(events).toMatchObject([
+			{
+				request: { url: `${path}REDACTED` },
+				exception: { values: [{ type: 'ResponseError', value: `${prefix}[REDACTED]` }] },
+			},
+		]);
 	});
 
 	it('should not set server_name tag or user when serverName is omitted', () => {

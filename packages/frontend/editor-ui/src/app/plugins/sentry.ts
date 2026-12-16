@@ -12,7 +12,7 @@ import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 
 const SENTRY_MAX_VALUE_LENGTH = 500;
 const SENTRY_MAX_BREADCRUMBS = 30;
-const MAX_BREADCRUMB_REDACTION_INPUT_LENGTH = 2_000;
+const MAX_TEXT_REDACTION_INPUT_LENGTH = 2_000;
 const RELATIVE_URL_ORIGIN = 'https://n8n.invalid';
 
 const BROWSER_EXTENSION_DENY_URLS = [
@@ -176,9 +176,9 @@ function redactRecord(record: Record<string, unknown>): Record<string, unknown> 
 	return isRecord(redacted) ? redacted : {};
 }
 
-function redactBreadcrumbText(value: string): string {
+function redactBoundedText(value: string): string {
 	// Fail closed on oversized text to bound regex redaction cost without slicing a secret before scanning.
-	if (value.length > MAX_BREADCRUMB_REDACTION_INPUT_LENGTH) {
+	if (value.length > MAX_TEXT_REDACTION_INPUT_LENGTH) {
 		return DEFAULT_PLACEHOLDER;
 	}
 
@@ -188,14 +188,14 @@ function redactBreadcrumbText(value: string): string {
 function formatBreadcrumbArgument(arg: unknown): string {
 	if (arg instanceof Error) {
 		const formatted = arg.message ? `${arg.name}: ${arg.message}` : arg.name;
-		return redactBreadcrumbText(formatted);
+		return redactBoundedText(formatted);
 	}
 
 	if ((arg !== null && typeof arg === 'object') || typeof arg === 'function') {
 		return Object.prototype.toString.call(arg);
 	}
 
-	return redactBreadcrumbText(String(arg));
+	return redactBoundedText(String(arg));
 }
 
 function redactQueryString(queryString: SentryQueryParams): SentryQueryParams {
@@ -220,7 +220,7 @@ export function beforeBreadcrumb(breadcrumb: Sentry.Breadcrumb): Sentry.Breadcru
 	const scrubbed: Sentry.Breadcrumb = { ...breadcrumb };
 
 	if (typeof scrubbed.message === 'string') {
-		scrubbed.message = redactBreadcrumbText(scrubbed.message);
+		scrubbed.message = redactBoundedText(scrubbed.message);
 	}
 
 	const data = breadcrumb.data;
@@ -250,15 +250,30 @@ export function beforeBreadcrumb(breadcrumb: Sentry.Breadcrumb): Sentry.Breadcru
 	return scrubbed;
 }
 
+// Sentry applies maxValueLength after preprocessing. Repeat the scrub in beforeSend
+// to cover fields that other integrations add later.
+function scrubRequestUrlAndExceptions(event: Sentry.Event) {
+	if (typeof event.request?.url === 'string') {
+		event.request.url = redactUrl(event.request.url);
+	}
+
+	if (event.exception?.values) {
+		for (const exception of event.exception.values) {
+			if (typeof exception.value === 'string') {
+				exception.value = redactBoundedText(exception.value);
+			}
+		}
+	}
+}
+
 function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
+	scrubRequestUrlAndExceptions(event);
+
 	if (typeof event.message === 'string') {
 		event.message = redactText(event.message, REDACTION_OPTIONS).text;
 	}
 
 	if (event.request) {
-		if (typeof event.request.url === 'string') {
-			event.request.url = redactUrl(event.request.url);
-		}
 		if (event.request.headers) {
 			const redactedHeaders: Record<string, string> = {};
 			for (const [headerName, headerValue] of Object.entries(event.request.headers)) {
@@ -299,14 +314,6 @@ function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
 
 	if (event.extra) {
 		event.extra = redactRecord(event.extra);
-	}
-
-	if (event.exception?.values) {
-		for (const exceptionValue of event.exception.values) {
-			if (typeof exceptionValue.value === 'string') {
-				exceptionValue.value = redactText(exceptionValue.value, REDACTION_OPTIONS).text;
-			}
-		}
 	}
 
 	return event;
@@ -354,6 +361,7 @@ export const SentryPlugin: Plugin = {
 			maxBreadcrumbs: SENTRY_MAX_BREADCRUMBS,
 			denyUrls: BROWSER_EXTENSION_DENY_URLS,
 			integrations: [
+				{ name: 'RedactBeforeTruncation', preprocessEvent: scrubRequestUrlAndExceptions },
 				Sentry.rewriteFramesIntegration({
 					prefix: '',
 					root: window.location.origin + '/',
