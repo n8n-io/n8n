@@ -19,6 +19,7 @@ interface Args {
 export default {
 	title: 'Core/Stepper',
 	component: N8nStepper,
+	tags: ['visual'],
 	argTypes: {
 		steps: {
 			control: {
