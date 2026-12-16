@@ -6,14 +6,14 @@
  *                Classifies CI_FAILURE as head-of-chain vs collateral, diagnoses
  *                BRANCH_PROTECTIONS removals, replaces the previous PR comment with a
  *                fresh comment at the bottom of the PR carrying failing job links and
- *                strike count, re-requests Merge Queue Guard at strike >= 2, and
+ *                strike count, reruns Merge Queue Guard at strike >= 2, and
  *                optionally notifies an internal webhook.
  *   - `check`    (ci-pr-quality.yml, Merge Queue Guard):
  *                Fails when the PR's current head SHA has >= 2 head-of-chain merge-queue
  *                strikes and no newer `/merge-queue-override <reason>` from a maintainer.
  *   - `override` (ci-pr-quality.yml, Handle /merge-queue-override):
- *                Validates maintainer write access + non-empty reason, re-requests the
- *                Merge Queue Guard check run on the PR head SHA, and reacts +1.
+ *                Validates maintainer write access + non-empty reason, reruns the
+ *                Merge Queue Guard job on the PR head SHA, and reacts +1.
  */
 
 import { initGithub, getEventFromGithubEventPath } from '../github-helpers.mjs';
@@ -430,9 +430,9 @@ export function formatRemovalComment({
 		if (strikes >= STRIKE_LIMIT) {
 			const alert = formatAlert(
 				'CAUTION',
-				`**Merge queue blocked on \`${shortSha}\` (${strikes} head-of-chain CI failures)**\n\n` +
+				`**Merge queue strike limit reached on \`${shortSha}\` (${strikes} head-of-chain CI failures)**\n\n` +
 					`This PR failed at the **head of the merge queue** ${strikes} times on the same commit (${runLink}, last at ${timestamp}). ` +
-					`\`${CHECK_NAME}\` will block re-queueing this commit to avoid evicting PRs stacked behind it.${jobSection}\n\n` +
+					`Do not re-queue this commit. Check \`${CHECK_NAME}\` for the current status.${jobSection}\n\n` +
 					`**How to unblock:**\n` +
 					`- Merge or rebase \`master\` and push a fix (clears the block automatically).\n` +
 					`- If this was broken \`master\` or a CI outage, comment \`${OVERRIDE_COMMAND} <reason>\` (write access required).`,
@@ -445,7 +445,7 @@ export function formatRemovalComment({
 			`**Removed from merge queue: head-of-chain CI failure on \`${shortSha}\`**\n\n` +
 				`This PR failed at the **head of the merge queue** on \`${shortSha}\` (${runLink}, last at ${timestamp}).${jobSection}\n\n` +
 				`Merge or rebase \`master\` and push a fix before re-queueing. ` +
-				`A second head-of-chain failure on \`${shortSha}\` will block re-queueing until a new commit is pushed or overridden.`,
+				`A second head-of-chain failure on \`${shortSha}\` triggers \`${CHECK_NAME}\`.`,
 		);
 		return `${marker}\n\n${alert}`;
 	}
@@ -470,41 +470,38 @@ async function getCollaboratorPermission(octokit, owner, repo, username) {
 	}
 }
 
-/**
- * Re-request the latest completed `Merge Queue Guard` check run for `headSha`
- * (mirroring `handle-size-override.mjs` — avoids re-running unrelated quality
- * jobs and avoids failing if another job in the workflow is still in progress).
- */
-async function rerequestGuardCheck(octokit, owner, repo, headSha, { requireFound = false } = {}) {
-	const {
-		data: { check_runs },
-	} = await octokit.rest.checks.listForRef({
+// The Checks API cannot rerun Actions jobs. Rerun the guard in its original PR
+// workflow so GitHub also reruns the dependent Required PR Quality Checks job.
+async function rerunGuardJob(octokit, owner, repo, prNumber, headSha) {
+	const { data } = await octokit.rest.actions.listWorkflowRuns({
 		owner,
 		repo,
-		ref: headSha,
-		check_name: CHECK_NAME,
-		filter: 'all',
-		per_page: 20,
+		workflow_id: 'ci-pr-quality.yml',
+		event: 'pull_request',
+		head_sha: headSha,
+		per_page: 100,
 	});
-
-	const completed = check_runs
-		.filter((r) => r.status === 'completed')
-		.sort((a, b) => Date.parse(b.completed_at || 0) - Date.parse(a.completed_at || 0));
-
-	if (completed.length === 0) {
-		const msg = `No completed '${CHECK_NAME}' check run found for ${headSha}.`;
-		if (requireFound) throw new Error(`${msg} Wait for it to finish or push a new commit.`);
-		console.warn(msg);
-		return false;
+	const run = data.workflow_runs.find((r) => r.pull_requests.some((pr) => pr.number === prNumber));
+	if (run?.status !== 'completed') {
+		throw new Error(
+			`No completed PR quality run for #${prNumber} at ${headSha}. Wait for CI to finish and rerun the guard.`,
+		);
 	}
 
-	await octokit.rest.checks.rerequestRun({
+	const {
+		data: { jobs },
+	} = await octokit.rest.actions.listJobsForWorkflowRun({
 		owner,
 		repo,
-		check_run_id: completed[0].id,
+		run_id: run.id,
+		filter: 'latest',
+		per_page: 100,
 	});
-	console.log(`Re-requested '${CHECK_NAME}' check run (${completed[0].id}) for ${headSha}`);
-	return true;
+	const guard = jobs.find((job) => job.name === CHECK_NAME);
+	if (!guard) throw new Error(`No '${CHECK_NAME}' job in PR quality run ${run.id}.`);
+
+	await octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: guard.id });
+	console.log(`Requested rerun of '${CHECK_NAME}' job ${guard.id} for ${headSha}`);
 }
 
 async function sendStrikeWebhook(payload, { url, token }) {
@@ -806,23 +803,22 @@ export async function runNotify({
 
 	if (reason === 'CI_FAILURE' && diagnosis.kind === 'head' && strikes >= STRIKE_LIMIT) {
 		try {
-			await rerequestGuardCheck(octokit, owner, repo, headSha);
-		} catch (error) {
-			console.warn(`Failed to re-request '${CHECK_NAME}' check run (non-fatal): ${error.message}`);
+			await rerunGuardJob(octokit, owner, repo, pr.number, headSha);
+		} finally {
+			await sendStrikeWebhook(
+				{
+					pr_number: pr.number,
+					pr_url: pr.html_url,
+					pr_title: pr.title,
+					author_login: pr.user?.login ?? '',
+					head_sha: headSha,
+					strikes,
+					failing_run_url: diagnosis.failedRun.html_url ?? '',
+					failing_jobs: failingJobs,
+				},
+				{ url: webhookUrl, token: webhookToken },
+			);
 		}
-		await sendStrikeWebhook(
-			{
-				pr_number: pr.number,
-				pr_url: pr.html_url,
-				pr_title: pr.title,
-				author_login: pr.user?.login ?? '',
-				head_sha: headSha,
-				strikes,
-				failing_run_url: diagnosis.failedRun.html_url ?? '',
-				failing_jobs: failingJobs,
-			},
-			{ url: webhookUrl, token: webhookToken },
-		);
 	}
 }
 
@@ -887,7 +883,7 @@ export async function runOverride({
 	}
 
 	const { data: pr } = await octokit.rest.pulls.get({ owner, repo, pull_number: prNumber });
-	await rerequestGuardCheck(octokit, owner, repo, pr.head.sha, { requireFound: true });
+	await rerunGuardJob(octokit, owner, repo, prNumber, pr.head.sha);
 
 	await octokit.rest.reactions.createForIssueComment({
 		owner,
@@ -895,7 +891,7 @@ export async function runOverride({
 		comment_id: commentId,
 		content: '+1',
 	});
-	console.log(`Override accepted from @${commenter} (${reason}); re-requested '${CHECK_NAME}'`);
+	console.log(`Override accepted from @${commenter} (${reason})`);
 }
 
 export async function main() {

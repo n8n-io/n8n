@@ -202,7 +202,10 @@ describe('extractFailingJobs & strike tracking', () => {
 			timestamp: T2,
 		});
 		assert.match(strike2, /^<!-- merge-queue-removal .+ -->\n\n> \[!CAUTION\]\n/);
-		assert.match(strike2, /Merge queue blocked on `aaaaaaa` \(2 head-of-chain CI failures\)/);
+		assert.match(
+			strike2,
+			/Merge queue strike limit reached on `aaaaaaa` \(2 head-of-chain CI failures\)/,
+		);
 		assert.match(strike2, /\/merge-queue-override <reason>/);
 
 		const branchProtectionsWithDetails = formatRemovalComment({
@@ -555,8 +558,39 @@ describe('override parsing & check/notify/override end-to-end', () => {
 		);
 	});
 
-	it('runNotify deletes old comment and posts fresh comment at bottom, re-requests Merge Queue Guard at strike 2, and preserves strikes on non-CI removals', async () => {
-		const rerequested = [];
+	function guardActions(prNumber, reruns) {
+		return {
+			listWorkflowRuns: async ({ workflow_id, event, head_sha }) => {
+				assert.equal(workflow_id, 'ci-pr-quality.yml');
+				assert.equal(event, 'pull_request');
+				assert.equal(head_sha, SHA_A);
+				return {
+					data: {
+						workflow_runs: [
+							{ id: 603, status: 'completed', pull_requests: [{ number: 99 }] },
+							{ id: 602, status: 'completed', pull_requests: [{ number: prNumber }] },
+							{ id: 601, status: 'completed', pull_requests: [{ number: prNumber }] },
+						],
+					},
+				};
+			},
+			listJobsForWorkflowRun: async ({ run_id }) => {
+				assert.equal(run_id, 602);
+				return {
+					data: {
+						jobs: [
+							{ id: 699, name: 'Static Analysis' },
+							{ id: 700, name: 'Merge Queue Guard' },
+						],
+					},
+				};
+			},
+			reRunJobForWorkflowRun: async (args) => reruns.push(args),
+		};
+	}
+
+	it('runNotify reruns the guard job at strike 2 and preserves strikes on non-CI removals', async () => {
+		const reruns = [];
 		const deletedComments = [];
 		const createdComments = [];
 		const updatedComments = [];
@@ -573,10 +607,12 @@ describe('override parsing & check/notify/override end-to-end', () => {
 				user: { login: 'github-actions[bot]' },
 				body: `${formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 })}\nstrike 1`,
 			};
-			const makeOctokit = (checkRuns) => ({
+			const guard = guardActions(42, reruns);
+			const makeOctokit = () => ({
 				paginate: async () => [existingSticky],
 				rest: {
 					actions: {
+						...guard,
 						listWorkflowRunsForRepo: async () => ({
 							data: {
 								workflow_runs: [
@@ -592,28 +628,22 @@ describe('override parsing & check/notify/override end-to-end', () => {
 								],
 							},
 						}),
-						listJobsForWorkflowRun: async () => ({
-							data: {
-								jobs: [
-									{
-										name: 'Unit tests / Frontend (4/4)',
-										conclusion: 'failure',
-										html_url: 'https://example.com/job/1',
-										steps: [{ name: 'Test', conclusion: 'failure' }],
-									},
-								],
-							},
-						}),
+						listJobsForWorkflowRun: async (args) => {
+							if (args.run_id !== 500) return guard.listJobsForWorkflowRun(args);
+							const failedJob = {
+								name: 'Unit tests / Frontend (4/4)',
+								conclusion: 'failure',
+								html_url: 'https://example.com/job/1',
+								steps: [{ name: 'Test', conclusion: 'failure' }],
+							};
+							return { data: { jobs: [failedJob] } };
+						},
 					},
 					issues: {
 						listComments: {},
 						deleteComment: async (args) => deletedComments.push(args),
 						createComment: async (args) => createdComments.push(args),
 						updateComment: async (args) => updatedComments.push(args),
-					},
-					checks: {
-						listForRef: async () => ({ data: { check_runs: checkRuns } }),
-						rerequestRun: async (args) => rerequested.push(args),
 					},
 				},
 			});
@@ -628,7 +658,7 @@ describe('override parsing & check/notify/override end-to-end', () => {
 
 			// Non-CI removal deletes old comment, posts fresh comment, and preserves existing strike 1
 			await runNotify({
-				octokit: makeOctokit([]),
+				octokit: makeOctokit(),
 				owner: 'n8n-io',
 				repo: 'n8n',
 				pr,
@@ -646,12 +676,10 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			);
 			assert.equal(fetchCalls.length, 0);
 
-			// Strike 2 deletes old comment, posts [!CAUTION] fresh comment, re-requests guard, and fires webhook
+			assert.deepEqual(reruns, []);
+
 			await runNotify({
-				octokit: makeOctokit([
-					{ id: 701, status: 'in_progress', completed_at: null },
-					{ id: 700, status: 'completed', completed_at: T1 },
-				]),
+				octokit: makeOctokit(),
 				owner: 'n8n-io',
 				repo: 'n8n',
 				pr,
@@ -664,22 +692,29 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			assert.equal(createdComments.length, 2);
 			assert.equal(updatedComments.length, 0);
 			assert.match(createdComments.at(-1).body, /> \[!CAUTION\]/);
-			assert.deepEqual(rerequested, [{ owner: 'n8n-io', repo: 'n8n', check_run_id: 700 }]);
+			assert.deepEqual(reruns, [{ owner: 'n8n-io', repo: 'n8n', job_id: 700 }]);
 			assert.equal(fetchCalls.length, 1);
 			assert.equal(fetchCalls[0].body.strikes, 2);
 			assert.equal(fetchCalls[0].headers['x-api-token'], 'tok');
 
-			// Unset webhook URL does not call fetch
-			await runNotify({
-				octokit: makeOctokit([{ id: 700, status: 'completed', completed_at: T1 }]),
-				owner: 'n8n-io',
-				repo: 'n8n',
-				pr,
-				reason: 'CI_FAILURE',
-				webhookUrl: '',
-				webhookToken: '',
-				now: T2,
-			});
+			// A failed rerun must not leave the notification workflow green.
+			const octokit = makeOctokit();
+			octokit.rest.actions.reRunJobForWorkflowRun = async () => {
+				throw new Error('GitHub rejected the rerun');
+			};
+			await assert.rejects(
+				runNotify({
+					octokit,
+					owner: 'n8n-io',
+					repo: 'n8n',
+					pr,
+					reason: 'CI_FAILURE',
+					webhookUrl: '',
+					webhookToken: '',
+					now: T2,
+				}),
+				/GitHub rejected the rerun/,
+			);
 			assert.equal(fetchCalls.length, 1);
 		} finally {
 			globalThis.fetch = origFetch;
@@ -1047,26 +1082,16 @@ describe('override parsing & check/notify/override end-to-end', () => {
 		);
 	});
 
-	it('runOverride rejects non-write users/missing reasons and re-requests guard + reacts +1 on valid override', async () => {
+	it('runOverride reruns the guard and reacts only for a maintainer with a reason', async () => {
 		const createdComments = [];
-		const rerequested = [];
+		const reruns = [];
 		const reactions = [];
 		const makeOctokit = (permission) => ({
 			rest: {
 				repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission } }) },
 				issues: { createComment: async (args) => createdComments.push(args) },
 				pulls: { get: async () => ({ data: { head: { sha: SHA_A } } }) },
-				checks: {
-					listForRef: async () => ({
-						data: {
-							check_runs: [
-								{ id: 801, status: 'in_progress', completed_at: null },
-								{ id: 800, status: 'completed', completed_at: T1 },
-							],
-						},
-					}),
-					rerequestRun: async (args) => rerequested.push(args),
-				},
+				actions: guardActions(1, reruns),
 				reactions: { createForIssueComment: async (args) => reactions.push(args) },
 			},
 		});
@@ -1109,7 +1134,7 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			commentId: 12,
 			commentBody: '/merge-queue-override master broken on Nov 30',
 		});
-		assert.deepEqual(rerequested, [{ owner: 'n8n-io', repo: 'n8n', check_run_id: 800 }]);
+		assert.deepEqual(reruns, [{ owner: 'n8n-io', repo: 'n8n', job_id: 700 }]);
 		assert.deepEqual(reactions, [{ owner: 'n8n-io', repo: 'n8n', comment_id: 12, content: '+1' }]);
 	});
 });
