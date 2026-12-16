@@ -264,6 +264,14 @@ export class LeaseKindSync {
 		const desired = new Map<string, DesiredLease>();
 		for (const spec of specs) {
 			const key = toStoredLeaseKey(spec.key);
+			// The table rejects an empty key field, and one such row would fail the whole round.
+			if (Object.values(key).some((value) => value === '')) {
+				this.deps.logger.warn('Lease sync skipped a desired lease with an empty key field', {
+					kind: this.deps.kind,
+					key,
+				});
+				continue;
+			}
 			desired.set(canonicalLeaseKey(key), {
 				key,
 				data: spec.data,

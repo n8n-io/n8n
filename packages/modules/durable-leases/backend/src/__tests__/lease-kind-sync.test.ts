@@ -151,6 +151,21 @@ describe('LeaseKindSync', () => {
 		expect(leases.insertMissing).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
 	});
 
+	it('skips a desired lease with an empty key field and writes the others', async () => {
+		source.listDesired.mockResolvedValue([
+			spec('a'),
+			{ key: { workflowId: 'b', nodeId: '' }, data: { name: 'b' } },
+		] as LeaseSpec[]);
+
+		await sync.syncKeys([{ workflowId: 'a' }, { workflowId: 'b', nodeId: '' }] as LeaseKey[]);
+
+		expect(leases.insertMissing).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ key: { workflowId: 'b', nodeId: '' } }),
+		);
+	});
+
 	it('writes only keys in scope and ignores other specs from the source', async () => {
 		source.listDesired.mockResolvedValue([spec('a'), spec('outside')]);
 		leases.fetchStoredDigests.mockResolvedValue([
