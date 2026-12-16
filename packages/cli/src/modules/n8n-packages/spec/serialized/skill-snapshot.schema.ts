@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { serializedSkillSchema } from './skill.schema';
 
-export const snapshotVersionIdSchema = z.string().uuid().toLowerCase();
+export const snapshotVersionIdSchema = z.guid().toLowerCase();
 
 export const serializedSkillSnapshotSchema = z
 	.object({

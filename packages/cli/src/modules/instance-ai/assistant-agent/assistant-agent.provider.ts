@@ -593,6 +593,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				proxyRunConfig,
 				experimentGates,
 				...(trace ? { tracing: trace.context } : {}),
+				// This chat shows the node version change list under the save step.
+				nodeVersionChangesShownInChat: true,
 			},
 			runtime,
 		);

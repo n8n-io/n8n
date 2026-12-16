@@ -809,8 +809,8 @@ export function useWorkflowHelpers() {
 		}
 	}
 
-	async function initState(workflowData: IWorkflowDb) {
-		workflowsListStore.addWorkflow(workflowData);
+	async function initState(workflowData: IWorkflowDb, isSaved = true) {
+		if (isSaved) workflowsListStore.addWorkflow(workflowData);
 		workflowsStore.setWorkflowId(workflowData.id);
 		const initializedWorkflowDocumentStore = useWorkflowDocumentStore(
 			createWorkflowDocumentId(workflowData.id),

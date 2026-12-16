@@ -386,6 +386,7 @@ export class CredentialsPublicController {
 				{
 					name: body.name ?? existingCredential.name,
 					type: body.type ?? existingCredential.type,
+					// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
 					data: body.data as unknown as ICredentialDataDecryptedObject,
 				},
 				existingCredential,
