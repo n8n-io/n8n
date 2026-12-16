@@ -13,7 +13,6 @@ export class KeyLeasesByNamedColumns1797420045586 implements ReversibleMigration
 		schemaBuilder: { createTable, createIndex, dropTable, column },
 		escape,
 		isPostgres,
-		isSqlite,
 		runQuery,
 		tablePrefix,
 	}: MigrationContext) {
@@ -24,12 +23,9 @@ export class KeyLeasesByNamedColumns1797420045586 implements ReversibleMigration
 
 		await dropTable('lease');
 
-		const id = isSqlite
-			? column('id').int.primary.autoGenerate
-			: column('id').int.primary.autoGenerate2;
 		await createTable('lease')
 			.withColumns(
-				id,
+				column('id').int.primary.autoGenerate2,
 				column('leaseKind').varchar(24).notNull,
 				column('workflowId')
 					.varchar(36)
