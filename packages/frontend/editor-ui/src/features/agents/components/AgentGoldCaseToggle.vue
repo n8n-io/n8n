@@ -60,7 +60,7 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 			v-if="props.variant === 'icon'"
 			variant="ghost"
 			size="small"
-			:class="[$style.toggle, { [$style.gold]: isGold }]"
+			:class="[$style.toggle, $style.icon, { [$style.gold]: isGold }]"
 			:disabled="props.disabled"
 			:aria-label="ariaLabel"
 			:aria-pressed="isGold"
@@ -109,6 +109,10 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 	&:hover:not(:disabled) {
 		--button--color: var(--color--warning);
 	}
+}
+
+.icon {
+	--button--font-size: var(--font-size--lg);
 }
 
 .toggle.gold {
