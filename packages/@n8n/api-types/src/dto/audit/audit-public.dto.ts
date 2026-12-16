@@ -3,7 +3,7 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { auditReportFieldDocs, auditRequestFieldDocs } from './audit-public.openapi';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 export const SECURITY_AUDIT_CATEGORIES = [
 	'credentials',
@@ -26,8 +26,8 @@ export class GenerateAuditPublicDto extends Z.class({
 		.optional(),
 }) {
 	// Every field is optional, so an omitted body should generate the default audit
-	static override safeParse(data: unknown) {
-		return super.safeParse(data ?? {});
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return super.safeParse(data ?? {}, params);
 	}
 
 	static override parse(data: unknown) {
@@ -36,29 +36,37 @@ export class GenerateAuditPublicDto extends Z.class({
 }
 
 const riskLocationSchema = z.discriminatedUnion('kind', [
-	z.object({
-		kind: z.literal('node'),
-		workflowId: z.string(),
-		workflowName: z.string(),
-		nodeId: z.string(),
-		nodeName: z.string(),
-		nodeType: z.string(),
-	}),
-	z.object({
-		kind: z.literal('credential'),
-		id: z.string(),
-		name: z.string(),
-	}),
-	z.object({
-		kind: z.literal('community'),
-		nodeType: z.string(),
-		packageUrl: z.string(),
-	}),
-	z.object({
-		kind: z.literal('custom'),
-		nodeType: z.string(),
-		filePath: z.string(),
-	}),
+	z
+		.object({
+			kind: z.literal('node'),
+			workflowId: z.string(),
+			workflowName: z.string(),
+			nodeId: z.string(),
+			nodeName: z.string(),
+			nodeType: z.string(),
+		})
+		.openapi('AuditNodeRiskLocation'),
+	z
+		.object({
+			kind: z.literal('credential'),
+			id: z.string(),
+			name: z.string(),
+		})
+		.openapi('AuditCredentialRiskLocation'),
+	z
+		.object({
+			kind: z.literal('community'),
+			nodeType: z.string(),
+			packageUrl: z.string(),
+		})
+		.openapi('AuditCommunityNodeRiskLocation'),
+	z
+		.object({
+			kind: z.literal('custom'),
+			nodeType: z.string(),
+			filePath: z.string(),
+		})
+		.openapi('AuditCustomNodeRiskLocation'),
 ]);
 
 const versionNodeArraySchema = z.array(z.unknown());
@@ -113,8 +121,8 @@ export type AuditPublic = z.infer<typeof auditPublicSchema>;
 export class AuditPublicDto {
 	static schema = auditPublicSchema;
 
-	static safeParse(data: unknown) {
-		return auditPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return auditPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): AuditPublic {

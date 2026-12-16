@@ -14,6 +14,18 @@ export function getOpenSuspensionKind(
 	return undefined;
 }
 
+/**
+ * The deadline of a user action, or of an approval that has one, for example a credential card
+ * whose captured secrets close with the browser session.
+ */
+export function getSuspensionDeadline(payload: unknown): string | undefined {
+	if (isUserActionSuspendPayload(payload)) return payload.expiresAt;
+	if (isApprovalSuspendPayload(payload) && typeof payload.expiresAt === 'string') {
+		return payload.expiresAt;
+	}
+	return undefined;
+}
+
 // A user action is not an approval, so its messages name the task. An approval, or a job
 // whose kind is not known, keeps the approval message.
 

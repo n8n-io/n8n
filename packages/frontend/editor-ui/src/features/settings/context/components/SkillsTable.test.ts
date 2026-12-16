@@ -280,9 +280,9 @@ describe('SkillsTable', () => {
 	it('sorts by name and by last update only', async () => {
 		const { getByRole, queryByRole, emitted } = render([skill()]);
 
-		expect(queryByRole('button', { name: 'Scope' })).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Location' })).not.toBeInTheDocument();
 		expect(queryByRole('button', { name: 'Created by' })).not.toBeInTheDocument();
-		await userEvent.click(getByRole('columnheader', { name: 'Scope' }));
+		await userEvent.click(getByRole('columnheader', { name: 'Location' }));
 		expect(emitted('update:options')).toBeUndefined();
 
 		await userEvent.click(getByRole('button', { name: 'Skill' }));
@@ -345,6 +345,33 @@ describe('SkillsTable', () => {
 		await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
 
 		expect(emitted('delete')).toEqual([[row]]);
+	});
+
+	it('emits move for a skill the user may move', async () => {
+		const row = skill();
+		const { getByTestId, emitted } = render([row]);
+
+		await openActions(getByTestId('skills-table'));
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-move"]')).toHaveTextContent('Move'),
+		);
+		await userEvent.click(document.querySelector('[data-test-id="action-move"]')!);
+
+		expect(emitted('move')).toEqual([[row]]);
+	});
+
+	it.each([
+		['the user cannot delete it', { canDelete: false }],
+		['a source syncs it', { source: 'github' as const, sourceId: 'src-1' }],
+	])('offers no Move when %s', async (_, overrides) => {
+		const { getByTestId } = render([skill(overrides)]);
+
+		await openActions(getByTestId('skills-table'));
+
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-download"]')).toBeInTheDocument(),
+		);
+		expect(document.querySelector('[data-test-id="action-move"]')).not.toBeInTheDocument();
 	});
 
 	it('offers Stop syncing only for a synced skill the user may stop syncing', async () => {
@@ -411,6 +438,7 @@ describe('SkillsTable', () => {
 				collapsedSources: SkillListCollapsedSource[];
 				sourceRanges: SkillListSourceRange[];
 				checkingSourceIds: string[];
+				focusedSourceId: string | null;
 			}> = {},
 		) {
 			const skills = props.skills ?? [
@@ -689,6 +717,27 @@ describe('SkillsTable', () => {
 				'_blank',
 				'noopener,noreferrer',
 			);
+		});
+
+		it('highlights the focused source header and clears it when focus leaves', async () => {
+			const second = source({ id: 'src-2', label: 'acme/other' });
+			const { getAllByTestId, emitted } = renderGrouped({
+				skills: [synced('a', 'src-1'), synced('b', 'src-2')],
+				sources: [source(), second],
+				focusedSourceId: 'src-1',
+			});
+
+			const [firstHeader, secondHeader] = getAllByTestId('skill-group-header');
+			expect(firstHeader.className).toMatch(/groupFocused/);
+			expect(secondHeader.className).not.toMatch(/groupFocused/);
+
+			secondHeader.focus();
+			secondHeader.blur();
+			expect(emitted('clearFocusedSource')).toBeUndefined();
+
+			firstHeader.focus();
+			firstHeader.blur();
+			expect(emitted('clearFocusedSource')).toEqual([[]]);
 		});
 
 		it('shows progress on the row of a source that is being checked', () => {

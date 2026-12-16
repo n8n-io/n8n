@@ -3,7 +3,6 @@ import type { PolicyAction, PolicyProject, TypeUsage } from '@n8n/api-types';
 import {
 	N8nSpinner,
 	N8nButton,
-	N8nCheckbox,
 	N8nDropdownMenu,
 	N8nEmptyState,
 	N8nIcon,
@@ -23,7 +22,11 @@ import ProjectPoliciesCell from './ProjectPoliciesCell.vue';
 import { accessLabelKey, RESTRICTED_BY_DEFAULT_KEY, type AccessOption } from './accessOptions';
 import type { TypeAccessRow, TypeIcon } from './typeAccessTable.types';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
-import { SET_BY_LABEL_KEY, type TypeAccessSetBy } from '../type-availability-policies.constants';
+import {
+	SET_BY_LABEL_KEY,
+	type RestrictedTypeKind,
+	type TypeAccessSetBy,
+} from '../type-availability-policies.constants';
 
 export type TypeAccessTableRow = TypeAccessRow & {
 	displayName: string;
@@ -53,8 +56,11 @@ const props = withDefaults(
 	defineProps<{
 		rows: TypeAccessTableRow[];
 		loading: boolean;
-		searchPlaceholder: string;
-		noMatchText: string;
+		/**
+		 * The kind of type in the rows. It sets the search placeholder, the no-match message and the
+		 * noun of the select-all row.
+		 */
+		kind: RestrictedTypeKind;
 		/** A bulk change of the selection is in progress. */
 		bulkBusy?: boolean;
 		/** Shows the checkboxes and the bulk bar. */
@@ -108,6 +114,22 @@ const USAGE_COLUMNS: Array<{ key: UsageColumnKey; title: BaseTextKey }> = [
 
 const ACCESS_ORDER: PolicyAction[] = ['allow', 'delegate', 'deny'];
 
+const KIND_TEXT_KEY: Record<
+	RestrictedTypeKind,
+	{ search: BaseTextKey; noMatch: BaseTextKey; itemNoun: BaseTextKey }
+> = {
+	node: {
+		search: 'typeAvailabilityPolicies.instancePolicy.table.search.node',
+		noMatch: 'typeAvailabilityPolicies.instancePolicy.table.noMatch.node',
+		itemNoun: 'typeAvailabilityPolicies.policyAccess.table.itemNoun.node',
+	},
+	credential: {
+		search: 'typeAvailabilityPolicies.instancePolicy.table.search.credential',
+		noMatch: 'typeAvailabilityPolicies.instancePolicy.table.noMatch.credential',
+		itemNoun: 'typeAvailabilityPolicies.policyAccess.table.itemNoun.credential',
+	},
+};
+
 const SET_BY_ORDER: TypeAccessSetBy[] = ['instance', 'project', 'lockedByInstance'];
 const SET_BY_FILTERS = SET_BY_ORDER.filter((setBy): setBy is SetByFilter => setBy !== 'instance');
 
@@ -124,17 +146,6 @@ const page = ref(0);
 const PAGE_SIZES = [10, 25, 50, 100];
 const itemsPerPage = ref(25);
 
-const selectHeader: TableHeader<TypeAccessTableRow> = {
-	// The table's own select column has no accessible names, and its header checkbox counts the
-	// rows of every page, so this column renders the checkboxes.
-	title: '',
-	key: 'select',
-	value: () => undefined,
-	width: 40,
-	disableSort: true,
-	resize: false,
-};
-
 const projectsHeader = (): TableHeader<TypeAccessTableRow> => ({
 	title: i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.projects'),
 	key: 'restrictedBy',
@@ -142,15 +153,11 @@ const projectsHeader = (): TableHeader<TypeAccessTableRow> => ({
 	disableSort: true,
 });
 
-// The name column is pinned, and the select column too when it shows.
-const pinnedColumns = computed(() => (props.selectable ? 2 : 1));
-
 const shownUsageColumns = computed(() =>
 	USAGE_COLUMNS.filter((column) => props.usageColumns.includes(column.key)),
 );
 
 const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
-	...(props.selectable ? [selectHeader] : []),
 	{
 		title: i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.name'),
 		key: 'displayName',
@@ -282,12 +289,12 @@ function filterLabel(filter: AccessFilter): string {
 const isRestrictedByDefault = (row: TypeAccessTableRow) =>
 	accessLabelKey(row.options, row.access) === RESTRICTED_BY_DEFAULT_KEY;
 
-// The access values and the Set by values do not overlap, so one filter value covers both.
+// The access values and the Set by values do not overlap, so one filter value covers both. A row
+// restricted by default shows under its own filter only, as its label does.
 const matchesAccess = (row: TypeAccessTableRow, filter: AccessFilter) =>
 	filter === 'all' ||
-	row.access === filter ||
 	row.setBy === filter ||
-	(filter === 'byDefault' && isRestrictedByDefault(row));
+	(isRestrictedByDefault(row) ? filter === 'byDefault' : row.access === filter);
 
 const matchesSource = (row: TypeAccessTableRow, source: SourceFilter) =>
 	source === 'all' || (source === 'community') === (row.community !== undefined);
@@ -402,6 +409,7 @@ watch(
 );
 
 const root = useTemplateRef<HTMLElement>('root');
+const dataTable = useTemplateRef<{ focusPageCheckbox: () => boolean }>('dataTable');
 
 /**
  * Puts the focus on the name button of a type. When its row is not on the page, the focus goes to the
@@ -451,46 +459,30 @@ watch(rowsByName, (rows) => {
 	if (kept.length !== selection.value.length) selection.value = kept;
 });
 
-const selectedNames = computed(() => new Set(selection.value));
-
-/** Adds the names to the selection, or takes them out. The other selected names stay. */
-function setSelected(names: string[], selected: boolean) {
-	if (selected) {
-		selection.value = [...new Set([...selection.value, ...names])];
-	} else {
-		const removed = new Set(names);
-		selection.value = selection.value.filter((name) => !removed.has(name));
-	}
-}
-
-// The page checkbox shows the state of this page only, so rows selected on other pages do not
-// make it look checked.
-const pageSelectableNames = computed(() =>
-	pageRows.value.filter((row) => row.editable).map((row) => row.name),
-);
-const pageSelectedCount = computed(
-	() => pageSelectableNames.value.filter((name) => selectedNames.value.has(name)).length,
-);
-const pageAllSelected = computed(
-	() =>
-		pageSelectableNames.value.length > 0 &&
-		pageSelectedCount.value === pageSelectableNames.value.length,
-);
-const pageSomeSelected = computed(() => pageSelectedCount.value > 0 && !pageAllSelected.value);
-
-// This selects the rows of every page that the search and the filter show, so with neither it
-// selects all the types.
+// The select-all row selects the rows of every page that the search and the filter show, so with
+// neither it selects all the types.
 const selectableRows = computed(() => filteredRows.value.filter((row) => row.editable));
-const allSelected = computed(() =>
-	selectableRows.value.every((row) => selectedNames.value.has(row.name)),
-);
 
+// The selection keeps the rows that the search and the filter hide, so its size alone cannot tell
+// that every shown row is selected.
+const allSelected = computed(() => {
+	const selected = new Set(selection.value);
+	return selectableRows.value.every((row) => selected.has(row.name));
+});
+
+/** Adds the shown rows of every page to the selection. The hidden selected rows stay. */
 function selectAll() {
-	setSelected(
-		selectableRows.value.map((row) => row.name),
-		true,
-	);
+	selection.value = [
+		...new Set([...selection.value, ...selectableRows.value.map((row) => row.name)]),
+	];
 }
+
+const itemNoun = computed(() => ({
+	one: i18n.baseText(KIND_TEXT_KEY[props.kind].itemNoun, { adjustToNumber: 1 }),
+	other: i18n.baseText(KIND_TEXT_KEY[props.kind].itemNoun, { adjustToNumber: 2 }),
+}));
+
+const rowLabel = (row: TypeAccessTableRow) => row.displayName;
 
 const canRestrict = computed(() => selectedRows.value.some((row) => row.access !== 'deny'));
 const canAllow = computed(() => selectedRows.value.some((row) => row.access !== 'allow'));
@@ -508,11 +500,6 @@ const lockedTooltip = (row: TypeAccessTableRow) =>
 			: 'typeAvailabilityPolicies.policyAccess.table.lockedTooltip',
 	);
 
-const selectRowLabel = (row: TypeAccessTableRow) =>
-	i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectRow', {
-		interpolate: { name: row.displayName },
-	});
-
 function onBulkChange(access: PolicyAction) {
 	emit(
 		'bulkChange',
@@ -526,11 +513,7 @@ function onBulkChange(access: PolicyAction) {
  * disabled checkbox cannot take the focus, so then it goes to the filter.
  */
 function focusSelectAll() {
-	const selectPage = root.value?.querySelector<HTMLButtonElement>(
-		'[data-test-id="instance-policy-select-page"]',
-	);
-	if (selectPage && !selectPage.disabled) selectPage.focus();
-	else focusFilter();
+	if (!dataTable.value?.focusPageCheckbox()) focusFilter();
 }
 
 watch(
@@ -589,7 +572,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 			<N8nInput
 				ref="searchInput"
 				v-model="search"
-				:placeholder="searchPlaceholder"
+				:placeholder="i18n.baseText(KIND_TEXT_KEY[kind].search)"
 				:class="$style.search"
 				size="large"
 				clearable
@@ -630,34 +613,26 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 				</N8nDropdownMenu>
 			</div>
 		</div>
-		<!-- Focusable when disabled: a click that selects everything must not lose the focus. -->
-		<N8nButton
-			v-if="selectable && selectableRows.length > 0"
-			:class="$style.selectAllButton"
-			variant="ghost"
-			size="small"
-			:disabled="allSelected"
-			focusable-when-disabled
-			data-test-id="instance-policy-select-all"
-			data-attr="instance-policy-select-all"
-			:label="
-				i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectAllPages', {
-					adjustToNumber: selectableRows.length,
-					interpolate: { count: String(selectableRows.length) },
-				})
-			"
-			@click="selectAll"
-		/>
 		<!-- The reload after a save must not swap the message, and its clear button, for skeleton rows. -->
 		<N8nDataTableServer
+			ref="dataTable"
 			v-model:sort-by="sortBy"
 			:headers="headers"
 			:items="pageRows"
 			:items-length="filteredRows.length"
 			:loading="loading && !noMatch"
 			item-value="name"
-			:pin-columns="pinnedColumns"
+			:pin-columns="1"
 			:pagination="false"
+			:show-select="selectable"
+			v-model:selection="selection"
+			item-selectable="editable"
+			:row-label="rowLabel"
+			:select-all-count="selectableRows.length"
+			:all-selected="allSelected"
+			:item-noun="itemNoun"
+			select-all-data-attr="instance-policy-select-all"
+			@select-all="selectAll"
 			data-test-id="instance-policy-table"
 			:row-props="{ class: $style.row }"
 			@click:row="onRowClick"
@@ -665,34 +640,13 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 			<template v-if="noMatch" #cover>
 				<N8nEmptyState
 					size="small"
-					:description="noMatchText"
+					:description="i18n.baseText(KIND_TEXT_KEY[kind].noMatch)"
 					:button-text="
 						i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noMatch.clear')
 					"
 					data-test-id="instance-policy-no-match"
 					@click:button="clearSearchAndFilter"
 				/>
-			</template>
-			<template #[`header.select`]>
-				<N8nCheckbox
-					:model-value="pageAllSelected"
-					:indeterminate="pageSomeSelected"
-					:disabled="pageSelectableNames.length === 0"
-					:aria-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectPage')"
-					data-test-id="instance-policy-select-page"
-					@update:model-value="(value: boolean) => setSelected(pageSelectableNames, value)"
-				/>
-			</template>
-			<template #[`item.select`]="{ item }">
-				<!-- A click on the checkbox selects the row and does not also open it. -->
-				<div :class="$style.select" @click.stop>
-					<N8nCheckbox
-						:model-value="selectedNames.has(item.name)"
-						:disabled="!item.editable"
-						:aria-label="selectRowLabel(item)"
-						@update:model-value="(value: boolean) => setSelected([item.name], value)"
-					/>
-				</div>
 			</template>
 			<template #[`item.displayName`]="{ item }">
 				<!-- A row is not focusable, so the name is the button that keyboard users reach. -->
@@ -909,18 +863,8 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 	white-space: nowrap;
 }
 
-.selectAllButton {
-	align-self: flex-start;
-}
-
 .row {
 	cursor: pointer;
-}
-
-.select {
-	display: flex;
-	align-items: center;
-	cursor: default;
 }
 
 .name,

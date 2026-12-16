@@ -49,7 +49,7 @@ describe('InsightsPruningService', () => {
 
 			await insightsPruningService.pruneInsights();
 
-			expect(insightsByPeriodRepository.pruneOldData).toHaveBeenCalledWith(10);
+			expect(insightsByPeriodRepository.pruneOldData).toHaveBeenCalledWith(10, {});
 		});
 
 		test('propagates a pruning failure to the caller', async () => {

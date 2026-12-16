@@ -1,6 +1,6 @@
 import type { ListSystemAgentThreadsQueryDto } from '@n8n/api-types';
 import type { AuthenticatedRequest, User } from '@n8n/db';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -867,8 +867,10 @@ describe('SystemAgentChatController', () => {
 					toolCallId: 'token-1',
 					resumeData: { returned: true, note: 'Use the work account.' },
 				});
-				// The resumed tool call gives control back and keeps the note.
-				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+				// The resumed tool call keeps the note.
+				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledExactlyOnceWith(
+					'child-thread-1',
+				);
 				// The user did not ask to save the login.
 				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
 			});
@@ -941,6 +943,45 @@ describe('SystemAgentChatController', () => {
 				);
 				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
 			});
+
+			// Control that went back now would leave the job waiting with nothing to answer it.
+			it('refuses to give control back while a call of the agent starts to wait for the user', async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({}));
+				cloudBrowserSessions.isAgentWaitingForUser.mockReturnValue(true);
+
+				const call = controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{ note: 'Done.', shouldSaveLogin: true },
+				);
+
+				await expect(call).rejects.toThrow(ConflictError);
+				await expect(call).rejects.toThrow('The agent is busy. Try again in a moment.');
+				expect(cloudBrowserSessions.isAgentWaitingForUser).toHaveBeenCalledWith('child-thread-1');
+				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+				// The refused request changes nothing, so no login is saved without the user knowing.
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+			});
+
+			it.each(['completed', 'failed', 'cancelled'] as const)(
+				'keeps the note of the user out of a job that is %s',
+				async (status) => {
+					const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+					backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status }));
+
+					await expect(
+						controller.returnBackgroundJobCloudBrowserControl(
+							request(jobParams),
+							mock<Response>(),
+							{ note: 'Done.' },
+						),
+					).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+					expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+					expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+				},
+			);
 		});
 
 		describe('cloud browser login to save of a job', () => {

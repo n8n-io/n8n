@@ -317,7 +317,8 @@ export const useInboxStore = defineStore('inbox', () => {
 	}
 
 	async function refreshListAndSummary() {
-		await Promise.all([fetchActiveTab(), fetchSummary(), loadSelfHealingStatus()]);
+		// The first page syncs promotion reviews before the summary counts them.
+		await Promise.all([fetchActiveTab().then(fetchSummary), loadSelfHealingStatus()]);
 	}
 
 	function reconcileItemChange(change: InboxItemChange) {
@@ -351,13 +352,17 @@ export const useInboxStore = defineStore('inbox', () => {
 	}
 
 	function reset() {
+		resetLists();
+		openCount.value = null;
+		closedCount.value = null;
+	}
+
+	function resetLists() {
 		summaryRequestSeq++;
 		selfHealingStatusRequestSeq++;
 		selfHealingStatus.value = null;
 		selfHealingStatusLoading.value = false;
 		for (const list of Object.values(lists)) list.reset();
-		openCount.value = null;
-		closedCount.value = null;
 		const settings = settingsStore.settings.inbox;
 		const available = [...(settings?.availableTypes ?? []), ...(settings?.failedTypes ?? [])];
 		disabledSources.value = sourceTypes.filter((type) => !available.includes(type));
@@ -385,6 +390,7 @@ export const useInboxStore = defineStore('inbox', () => {
 		refreshListAndSummary,
 		reconcileItemChange,
 		setActiveTab,
+		resetLists,
 		reset,
 	};
 });

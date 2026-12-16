@@ -75,17 +75,19 @@ export function cloudBrowserJobOutcome(job: SystemAgentEndedBackgroundJob): Clou
 	return outcome ?? outcomeAfterStepText(job.result ?? '') ?? 'unreported';
 }
 
+/** A label such as "succeeded:" that starts a line or sentence. Words match REPORT_OUTCOMES. */
+const OUTCOME_LABEL_REGEX = /(?:^|[\n.!?])[^a-z\n]*(succeeded|blocked|denied|failed)\**:/gi;
+
 /**
- * The outcome of a report that comes after text that the agent wrote between its steps.
- * That text can end with no space before the report: "Page unchanged; continuing.succeeded: ...".
- * The report starts a line or comes right after the end of a sentence. The words in the
- * pattern must match REPORT_OUTCOMES.
+ * The outcome of a report that comes after the agent's step text. The step text can have a
+ * label too, so use the last one.
  */
 function outcomeAfterStepText(result: string) {
-	const word = result
-		.match(/(?:^|[\n.!?])[^a-z\n]*(succeeded|blocked|denied|failed)\**:/i)?.[1]
-		?.toLowerCase();
-	return REPORT_OUTCOMES.find((reported) => reported === word);
+	const labels = Array.from(result.matchAll(OUTCOME_LABEL_REGEX), (match) =>
+		match[1].toLowerCase(),
+	);
+	const lastLabel = labels.at(-1);
+	return REPORT_OUTCOMES.find((reported) => reported === lastLabel);
 }
 
 function cloudBrowserBlock(

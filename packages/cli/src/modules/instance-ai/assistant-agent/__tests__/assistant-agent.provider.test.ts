@@ -10,6 +10,8 @@ import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
 import { UnexpectedError, UserError } from '@n8n/errors';
+
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { ModelConfig } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
@@ -63,6 +65,8 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/permissions')>()),
 	hasGlobalScope: vi.fn(),
 }));
+
+vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
 const user = { id: 'user-1' } as User;
 const thread = { id: 'thread-1', projectId: 'project-1' } as SystemAgentStartTurn['thread'];
@@ -865,6 +869,7 @@ describe('AssistantAgentProvider', () => {
 				createCredential,
 			} as InstanceAiPermissions);
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+			vi.mocked(userHasScopes).mockResolvedValue(true);
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
@@ -988,6 +993,7 @@ describe('AssistantAgentProvider', () => {
 						type: 'string',
 						required: true,
 						description: 'The secret key,\n  from the API keys page.',
+						password: true,
 					},
 					{
 						name: 'organizationId',
@@ -1003,15 +1009,10 @@ describe('AssistantAgentProvider', () => {
 					},
 				],
 			) => mock<CloudBrowserRunOptions>({ getCredentialFields });
-			const allowedOf = (
-				provider: AssistantAgentProvider,
-				threadId: string,
-				agentId = 'assistant-browser',
-			) => provider.cloudBrowserAllowedCredentials({ agentId, threadId });
 
-			it('lists the credentials and their fields for the job, and lets only the job create them, in the project of the thread', async () => {
+			it('lists the credentials and their fields for the job, marks the secret fields, and lets the job create them in the project of the thread', async () => {
 				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
-				const { provider, cloudBrowser } = await setupCloudBrowser(turn);
+				const { cloudBrowser } = await setupCloudBrowser(turn);
 
 				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
 					status: 'started',
@@ -1023,52 +1024,52 @@ describe('AssistantAgentProvider', () => {
 						'Credentials to create:',
 						'- Name: "OpenAI", type: openAiApi',
 						'  Fields:',
-						'  - apiKey (API Key, string, required): The secret key, from the API keys page.',
+						'  - apiKey (API Key, string, required, secret): The secret key, from the API keys page.',
 						'  - organizationId (Organization ID, string)',
 					].join('\n'),
 				);
-				expect(allowedOf(provider, 'job-thread-1')).toEqual({
+				expect(
+					vi.mocked(turn.startBackgroundJob).mock.calls[0][0].cloudBrowserAllowedCredentials,
+				).toEqual({
 					projectId: 'project-1',
-					credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+					credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 				});
-				expect(allowedOf(provider, 'thread-1')).toBeUndefined();
-				expect(allowedOf(provider, 'job-thread-1', 'other-agent')).toBeUndefined();
+			});
+
+			it('marks a json field whose values n8n hides as a secret field', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const { cloudBrowser } = await setupCloudBrowser(turn);
+
+				await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'httpCustomAuth', name: 'Custom' }] },
+					runOptions(async () => [
+						{
+							name: 'json',
+							displayName: 'JSON',
+							type: 'json',
+							required: true,
+							redactJsonLeaves: true,
+						},
+					]),
+				);
+
+				const job = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+				expect(job.context).toContain('  - json (JSON, json, required, secret)');
+				expect(job.cloudBrowserAllowedCredentials).toEqual({
+					projectId: 'project-1',
+					credentials: [{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] }],
+				});
 			});
 
 			it('lets a job without credentials create none', async () => {
 				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
-				const { provider, cloudBrowser } = await setupCloudBrowser(turn);
+				const { cloudBrowser } = await setupCloudBrowser(turn);
 
 				await cloudBrowser.startTask(task, runOptions());
 
-				expect(allowedOf(provider, 'job-thread-1')).toBeUndefined();
-			});
-
-			it('lets an ended job create no more credentials', async () => {
-				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
-				const { provider, cloudBrowser } = await setupCloudBrowser(turn);
-				await cloudBrowser.startTask(credentialTask, runOptions());
-
-				provider.formatBackgroundJobsMessage({
-					user,
-					thread: thread as SystemAgentThread,
-					jobs: [
-						{
-							id: 'job-1',
-							title: 'Create the OpenAI credential',
-							status: 'completed',
-							subAgentId: 'assistant-browser',
-							result: 'succeeded: created OpenAI',
-							error: null,
-							files: null,
-							skippedFiles: null,
-							createdAt: new Date('2026-12-09T10:00:00Z'),
-							settledAt: null,
-						} as SystemAgentEndedBackgroundJob,
-					],
-				});
-
-				expect(allowedOf(provider, 'job-thread-1')).toBeUndefined();
+				expect(vi.mocked(turn.startBackgroundJob).mock.calls[0][0]).not.toHaveProperty(
+					'cloudBrowserAllowedCredentials',
+				);
 			});
 
 			it.each([
@@ -1094,6 +1095,20 @@ describe('AssistantAgentProvider', () => {
 						'The browser cannot create a credential of type "openAiApi", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
 				},
 				{
+					reason: 'the credential type has no secret field',
+					createCredential: 'require_approval' as const,
+					options: runOptions(async () => [
+						{
+							name: 'organizationId',
+							displayName: 'Organization ID',
+							type: 'string',
+							required: false,
+						},
+					]),
+					message:
+						'The browser cannot create a credential of type "openAiApi", because it has no secret field. Use a type with a secret field, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
+				},
+				{
 					reason: 'the credential type does not exist',
 					createCredential: 'require_approval' as const,
 					options: runOptions(async () => []),
@@ -1113,6 +1128,49 @@ describe('AssistantAgentProvider', () => {
 					expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 				},
 			);
+
+			it('refuses the task, and starts no job, when the user cannot create credentials in the project of the thread', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn);
+				vi.mocked(userHasScopes).mockResolvedValue(false);
+
+				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
+					status: 'rejected',
+					message: 'The user cannot create credentials in the project of this conversation.',
+				});
+				expect(userHasScopes).toHaveBeenCalledWith(user, ['credential:create'], false, {
+					projectId: 'project-1',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('refuses a credential name over 128 characters, and starts no job', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn);
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name: 'a'.repeat(129) }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({
+					status: 'rejected',
+					message: 'A credential name can have at most 128 characters. Use a shorter name.',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('starts a task for a credential name of 128 characters', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const cloudBrowser = await cloudBrowserOf(turn);
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name: 'a'.repeat(128) }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({ status: 'started', taskId: 'job-1' });
+			});
 
 			it('refuses a credential name that contains what looks like a secret, and does not repeat it', async () => {
 				const turn = startTurn();
@@ -1171,6 +1229,16 @@ describe('AssistantAgentProvider', () => {
 	});
 
 	describe('prepareTurn', () => {
+		it('tells the turn that its chat shows the node version change list', async () => {
+			const { provider, turnEnvironment } = setup();
+			await provider.prepareTurn(startTurn());
+
+			expect(turnEnvironment.create).toHaveBeenCalledWith(
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
+				expect.anything(),
+			);
+		});
+
 		it('stores the tab of an artifact that the turn changes', async () => {
 			const { provider, turnEnvironment, threadTabs } = setup();
 			const turn = startTurn();
@@ -1460,16 +1528,16 @@ describe('AssistantAgentProvider', () => {
 
 		it('reads the thread settings of the turn from the turn overrides', async () => {
 			const { provider, turnEnvironment, turnOverrides } = setup();
-			vi.spyOn(turnOverrides, 'getPromptVersion').mockReturnValue('concise@1');
+			vi.spyOn(turnOverrides, 'getPromptVersion').mockReturnValue('default@1');
 
 			const handle = await provider.prepareTurn(startTurn());
 
 			const { turnState } = turnEnvironment.create.mock.calls[0][1];
-			expect(turnState.getPromptVersion()).toBe('concise@1');
+			expect(turnState.getPromptVersion()).toBe('default@1');
 			// The Assistant agent has no threshold override.
 			expect(turnState.getObserverThresholdTokens()).toBeUndefined();
 			expect(turnOverrides.getPromptVersion).toHaveBeenCalledWith('thread-1');
-			expect(handle.hostMetadata).toMatchObject({ promptVersion: 'concise@1' });
+			expect(handle.hostMetadata).toMatchObject({ promptVersion: 'default@1' });
 		});
 
 		it('keeps the element a user picked in an app preview, whatever the node gate says', async () => {
@@ -2053,7 +2121,7 @@ describe('AssistantAgentProvider', () => {
 			it('sends only the run end of a cancelled turn, with the prompt version of the turn', async () => {
 				const { provider, telemetry, environment } = setup();
 				Object.assign(environment.orchestrationContext, {
-					promptConfiguration: { version: 'concise@1' },
+					promptConfiguration: { version: 'default@1' },
 				});
 
 				const handle = await provider.prepareTurn(startTurn());
@@ -2062,7 +2130,7 @@ describe('AssistantAgentProvider', () => {
 				expect(telemetry.track.mock.calls).toEqual([
 					[
 						'instance_ai_run_finished',
-						expect.objectContaining({ ...scope, status: 'cancelled', prompt_version: 'concise@1' }),
+						expect.objectContaining({ ...scope, status: 'cancelled', prompt_version: 'default@1' }),
 					],
 				]);
 			});
@@ -2339,7 +2407,6 @@ describe('AssistantAgentProvider', () => {
 						tool_call_id: 'tc-1',
 						tool_name: 'workflows',
 						severity: 'destructive',
-						approval_mode: 'unavailable',
 						runtime: 'agents',
 					},
 				);
