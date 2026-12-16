@@ -150,7 +150,7 @@ immediately.
 | `pnpm build`       | Build UI apps and server helpers                        |
 | `pnpm build:ui`    | Build the Vue apps to inlined HTML in `dist/apps/`      |
 | `pnpm build:server`| Build the server entry to `dist/server/`                |
-| `pnpm typecheck`   | Run `vue-tsc` over the UI and `tsc` over the server     |
+| `pnpm typecheck`   | Run `vize check` over the UI and `tsc` over the server  |
 | `pnpm lint`        | Lint with the shared ESLint config                      |
 | `pnpm test`        | Run unit tests with Vitest                              |
 | `pnpm test:dev`    | Run Vitest in watch mode                                |

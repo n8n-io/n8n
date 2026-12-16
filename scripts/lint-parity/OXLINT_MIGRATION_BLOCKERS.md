@@ -116,6 +116,22 @@ Then do these checks for `vize check`, the type check that `@n8n/oxlint-config/v
    - In `@n8n/design-system`: `<ElTag :type="42" />`, and a wrong type for an import from `element-plus` and from `element-plus/es/components/tooltip/index`.
 6. Run the `element-plus` case. In `packages/frontend/@n8n/composables`, remove the `element-plus` entries from `paths` in `tsconfig.json`. Add `src/__probe__/m.ts` with only `import 'element-plus';`. Run `vize check --no-config src/__probe__/m.ts`, with `CORSA_PATH` set as above. Vize 0.715.0 needs 16.6 GB and 10.6 s. Then restore `tsconfig.json` and delete the directory. If the new version needs much less memory, the `paths` entries may not be necessary.
 7. In `packages/frontend/editor-ui`, run `vize check` with the pinned version and with the new version. Compare the errors and the memory. With the `element-plus` entries in `paths`, Vize 0.715.0 needs 28 s and 3.9 GB. Do not raise the pin if the new version reports errors in correct code or needs much more memory.
+8. Run `pnpm typecheck` in `@n8n/design-system` and in `n8n-editor-ui`. Each directive in the table below that the new version no longer needs fails as unused (TS2578). Remove that directive and its row.
+
+These ten directives accept one `vize check` error each. They are an exception to the rule in `CONTRIBUTING.md` that forbids them. Each one fails the check by itself on the day its site stops being an error. Paths are relative to `packages/frontend/`.
+
+| Directive | File | Why Vize 0.715.0 reports an error | What removes it |
+| --- | --- | --- | --- |
+| `@vue-expect-error`, two lines | `@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItem.vue` | The item id type has no bound, but Vue types `key` as `PropertyKey` | A bound on the id type of the dropdown items |
+| `@vue-expect-error` | `@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItems.vue` | The same | The same |
+| `@vue-expect-error` | `@n8n/design-system/src/components/N8nListbox/ListboxItem.vue` | Vize checks a fallthrough attribute as a prop | A new pin. Vize 0.898.0 does not report it |
+| `@vue-expect-error` | `@n8n/design-system/src/v2/components/Combobox/ComboboxItem.vue` | The same | The same |
+| `@vue-expect-error` | `@n8n/design-system/src/v2/components/Select/SelectItem.vue` | The same | The same |
+| `@vue-expect-error` | `@n8n/design-system/src/v2/components/Tree/TreeNode.vue` | The same | The same |
+| `@ts-expect-error` | `@n8n/design-system/src/components/N8nSelect/Select.test.ts` | Vize does not read the props that `N8nSelect` spreads from `ElSelect.props` | Props that `N8nSelect` declares itself |
+| `@vue-expect-error`, two lines | `editor-ui/src/app/components/Modals.vue` | `ModalRoot.vue` declares its default slot as an object, not as a function | A function type for the slot in `ModalRoot.vue` |
+
+After the switch, an editor that runs the Vue language tools reports the directives in `DropdownMenuItem.vue`, `DropdownMenuItems.vue`, `Select.test.ts` and `Modals.vue` as unused. Those tools do not report the error that the directive accepts.
 
 ### Frontend: rules dropped in the move to Oxlint and Vize
 
