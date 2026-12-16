@@ -1,5 +1,5 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
@@ -207,7 +207,7 @@ describe('SourceControlImportService', () => {
 				nodeTypes,
 			),
 			Container.get(WorkflowIndexService),
-			Container.get(ModuleRegistry),
+			Container.get(ProjectMutationHooksProxy),
 			Container.get(ProjectService),
 		);
 	};

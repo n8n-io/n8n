@@ -1,5 +1,5 @@
 import type { MockedFunction } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 vi.mock('../../tracing/langsmith-tracing', () => ({ getCurrentHelperTelemetry: vi.fn() }));
 

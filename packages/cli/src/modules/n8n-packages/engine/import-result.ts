@@ -161,6 +161,7 @@ function toImportedAgentSummary({
 	status,
 	publishing,
 	channels,
+	skillRefs,
 }: AgentImportOutcome): ImportedAgentSummary {
 	return {
 		sourceAgentId,
@@ -171,6 +172,7 @@ function toImportedAgentSummary({
 		status,
 		publishing,
 		channels,
+		...(skillRefs ? { skillRefs } : {}),
 	};
 }
 

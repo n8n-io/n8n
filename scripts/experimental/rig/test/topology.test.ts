@@ -1,6 +1,14 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseTopology, requiredServices } from '../src/config/env-yaml';
-import { EnvPaths } from '../src/config/paths';
+import {
+	loadTopology,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+} from '../src/config/env-yaml';
+import { envPaths } from '../src/environment';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { RigError } from '../src/errors';
@@ -28,6 +36,11 @@ describe('validateTopology', () => {
 			'Engine v2 in-process mode does not support queue mode',
 		],
 		[{ engine: 'in-process' }, 'Engine v2 needs Postgres'],
+		[{ webhooks: 1 }, 'Webhook processes need queue mode.'],
+		[
+			{ webhooks: 1, db: 'postgres', queue: true, engine: 'remote' },
+			'Engine v2 does not support webhook processes.',
+		],
 	])('should reject %j', (input, message) => {
 		const topology = parseTopology({ name: 'x', ...input });
 		expect(() => validateTopology(topology)).toThrow(RigError);
@@ -40,9 +53,40 @@ describe('parseTopology', () => {
 		expect(() => parseTopology({ name: 'x', mains: 0 })).toThrow('Invalid env.yaml at "mains"');
 	});
 
+	it('should reject more webhook processes than the slot ports fit', () => {
+		expect(() => parseTopology({ name: 'x', webhooks: 3 })).toThrow(
+			'Invalid env.yaml at "webhooks"',
+		);
+	});
+
 	it('should reject unknown keys', () => {
 		expect(() => parseTopology({ name: 'x', extra: true })).toThrow(RigError);
 	});
+});
+
+describe('saveTopology', () => {
+	it.each([
+		{ owner: false, webhooks: 0 },
+		{ owner: false, webhooks: 2 },
+		{ owner: true, webhooks: 0 },
+		{ owner: true, webhooks: 2 },
+	])(
+		'should omit only the defaults for owner=$owner and webhooks=$webhooks',
+		({ owner, webhooks }) => {
+			const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+			try {
+				const file = join(dir, 'env.yaml');
+				const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, owner, webhooks });
+				saveTopology(file, topology);
+				const saved = readFileSync(file, 'utf8');
+				expect(saved.includes('owner:')).toBe(owner);
+				expect(saved.includes('webhooks:')).toBe(webhooks > 0);
+				expect(loadTopology(file)).toEqual(topology);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
 });
 
 describe('components', () => {
@@ -87,6 +131,28 @@ describe('components', () => {
 		]);
 	});
 
+	it('should start webhook processes after main-1, on their own ports, without launchers', () => {
+		const topology = parseTopology({
+			name: 'wh',
+			...PRESETS['queue-webhook'].topology,
+			webhooks: 2,
+		});
+		const processes = processComponents(topology);
+		expect(processes.map((p) => [p.name, p.ports.http])).toEqual([
+			['main-1', 5678],
+			['worker-1', 5778],
+			['webhook-1', 5888],
+			['webhook-2', 5898],
+		]);
+		expect(portsOf(processes[2], topology)).toEqual([5888]);
+		const components = [...processes, ...launcherComponents(topology, processes, () => false)];
+		expect(startStages(components).map((stage) => stage.map((c) => c.name))).toEqual([
+			['main-1'],
+			['worker-1', 'webhook-1', 'webhook-2', 'launcher@main-1'],
+			['launcher@worker-1'],
+		]);
+	});
+
 	it('should add the engine and the control plane port in remote mode', () => {
 		const topology = parseTopology({ name: 'ev', ...PRESETS['enginev2-remote'].topology });
 		const processes = processComponents(topology);
@@ -105,7 +171,7 @@ describe('components', () => {
 		expect(() => validateTopology(topology)).not.toThrow();
 		const processes = processComponents(topology);
 		const byName = (name: string) => processes.find((p) => p.name === name)!;
-		const paths = new EnvPaths('/envs/mm');
+		const paths = envPaths('mm');
 		const env = (name: string) => resolveProcessEnv({ topology, paths }, byName(name)).env;
 
 		expect(env('main-1').N8N_ENGINE_CONTROL_PLANE_PORT).toBe('5684');

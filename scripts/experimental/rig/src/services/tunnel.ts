@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { sleep } from '@n8n/utils/sleep';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { servicePort, type Topology } from '../config/env-yaml';
 import { type EnvPaths, globalSecretsFile } from '../config/paths';

@@ -139,15 +139,11 @@ function onInteractOutside(event: Event) {
 							:disabled="props.busy"
 							:aria-invalid="props.titleError ? 'true' : undefined"
 							:aria-describedby="props.titleError || props.titleHint ? titleMessageId : undefined"
-							:class="[$style.editableTitle, $style.mono]"
+							:class="$style.editableTitle"
 							data-test-id="mcp-tool-dialog-title-edit"
 							@update:model-value="emit('update:title', $event)"
 						/>
-						<span
-							v-else
-							:class="[$style.title, $style.mono]"
-							data-test-id="mcp-tool-dialog-title-readonly"
-						>
+						<span v-else :class="$style.title" data-test-id="mcp-tool-dialog-title-readonly">
 							{{ props.title }}
 						</span>
 						<N8nSpinner
@@ -311,10 +307,6 @@ function onInteractOutside(event: Event) {
 	max-width: 100%;
 	font: inherit;
 	color: inherit;
-}
-
-.mono {
-	font-family: var(--font-family--monospace);
 }
 
 .editIcon {
