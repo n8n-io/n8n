@@ -1,3 +1,4 @@
+import { WORKFLOW_EXECUTION_BLOCK_CAUSES } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent } from '@testing-library/vue';
@@ -13,7 +14,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 
 const renderComponent = createComponentRenderer(WontExecuteFilter);
 
-const ALL_CAUSES = ['restrictedNode', 'restrictedCredential', 'missingCredential'];
+const ALL_CAUSES = [...WORKFLOW_EXECUTION_BLOCK_CAUSES];
 
 describe('WontExecuteFilter', () => {
 	it('checks every cause when the parent is checked', async () => {

@@ -4,8 +4,16 @@ import { describe, it, expect } from 'vitest';
 
 import WontExecuteCallout from './WontExecuteCallout.vue';
 
+const ContactAdminModalStub = {
+	name: 'ContactAdminModal',
+	props: ['open', 'kind', 'audience', 'typeName', 'telemetrySource'],
+	template:
+		'<div v-if="open" data-test-id="contact-admin-modal" :data-kind="kind" :data-audience="audience" :data-type-name="String(typeName)" />',
+};
+
 const renderComponent = createComponentRenderer(WontExecuteCallout, {
 	props: { causes: ['restrictedNode'] },
+	global: { stubs: { ContactAdminModal: ContactAdminModalStub } },
 });
 
 describe('WontExecuteCallout', () => {
@@ -25,28 +33,52 @@ describe('WontExecuteCallout', () => {
 		);
 	});
 
-	it('tells the user to publish the workflow again', () => {
-		const { getByTestId } = renderComponent({ props: { count: 1 } });
+	it('makes only the count and the verb bold', () => {
+		const { getByTestId } = renderComponent({ props: { count: 8 } });
 
-		expect(getByTestId('wont-execute-callout')).toHaveTextContent('publish the workflow again');
+		expect(getByTestId('wont-execute-callout').querySelector('strong')).toHaveTextContent(
+			/^8 workflows won't execute$/,
+		);
 	});
 
-	it('names each selected cause, in menu order, with its fix', () => {
+	it('joins several causes with "or"', () => {
 		const { getByTestId } = renderComponent({
-			props: { count: 3, causes: ['restrictedCredential', 'missingCredential'] },
+			props: { count: 4, causes: ['restrictedNode', 'restrictedCredential', 'missingCredential'] },
 		});
 
-		const callout = getByTestId('wont-execute-callout');
-		expect(callout).toHaveTextContent(
-			"3 workflows won't execute: restricted credential, missing credential",
+		expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+			"4 workflows won't execute: restricted node, restricted credential, or missing credential",
 		);
-		expect(callout).toHaveTextContent('Or use a credential of an allowed type');
-		expect(callout).toHaveTextContent('A node uses a credential that no longer exists');
-		expect(callout).not.toHaveTextContent('remove the restricted node');
+	});
+
+	it.each([
+		[
+			'restrictedNode',
+			'Remove the restricted node, then publish again. An admin can lift restrictions.',
+		],
+		[
+			'restrictedCredential',
+			'Use a credential of an allowed type, then publish again. An admin can lift restrictions.',
+		],
+		['missingCredential', 'Select another credential in the node, then publish again.'],
+	] as const)('gives the fix of the only cause %s', (cause, expected) => {
+		const { getByTestId } = renderComponent({ props: { count: 2, causes: [cause] } });
+
+		expect(getByTestId('wont-execute-callout-fix')).toHaveTextContent(new RegExp(`^${expected}$`));
+	});
+
+	it('gives one shared fix for several causes', () => {
+		const { getByTestId } = renderComponent({
+			props: { count: 4, causes: ['restrictedNode', 'restrictedCredential', 'missingCredential'] },
+		});
+
+		expect(getByTestId('wont-execute-callout-fix')).toHaveTextContent(
+			/^Replace affected nodes or credentials, then publish again\. An admin can lift restrictions\.$/,
+		);
 	});
 
 	it('names only the causes that the listed workflows match', () => {
-		const { getByTestId } = renderComponent({
+		const { getByTestId, queryByTestId } = renderComponent({
 			props: {
 				count: 1,
 				causes: ['restrictedNode', 'restrictedCredential', 'missingCredential'],
@@ -56,9 +88,10 @@ describe('WontExecuteCallout', () => {
 
 		const callout = getByTestId('wont-execute-callout');
 		expect(callout).toHaveTextContent("1 workflow won't execute: missing credential");
-		expect(callout).toHaveTextContent('A node uses a credential that no longer exists');
+		expect(callout).toHaveTextContent('Select another credential in the node');
 		expect(callout).not.toHaveTextContent('restricted node');
-		expect(callout).not.toHaveTextContent('An admin can change the policy');
+		expect(callout).not.toHaveTextContent('admin');
+		expect(queryByTestId('wont-execute-callout-admin')).not.toBeInTheDocument();
 	});
 
 	it('names every selected cause when the counts are of another selection', () => {
@@ -71,7 +104,7 @@ describe('WontExecuteCallout', () => {
 		});
 
 		expect(getByTestId('wont-execute-callout')).toHaveTextContent(
-			"2 workflows won't execute: restricted node, missing credential",
+			"2 workflows won't execute: restricted node or missing credential",
 		);
 	});
 
@@ -85,21 +118,32 @@ describe('WontExecuteCallout', () => {
 		});
 
 		expect(getByTestId('wont-execute-callout')).toHaveTextContent(
-			"2 workflows won't execute: restricted node, missing credential",
+			"2 workflows won't execute: restricted node or missing credential",
 		);
 	});
 
-	it('says once that a workflow stays in the list until it is published again', () => {
+	it('opens the instance admins dialog from the admin link, with no type named', async () => {
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: { count: 2, causes: ['restrictedCredential', 'missingCredential'] },
+		});
+		expect(queryByTestId('contact-admin-modal')).not.toBeInTheDocument();
+
+		await fireEvent.click(getByTestId('wont-execute-callout-admin'));
+
+		const modal = getByTestId('contact-admin-modal');
+		expect(modal).toHaveAttribute('data-audience', 'instance');
+		expect(modal).toHaveAttribute('data-kind', 'credential');
+		expect(modal).toHaveAttribute('data-type-name', 'undefined');
+	});
+
+	it('asks the node policy admins when a restricted node is listed', async () => {
 		const { getByTestId } = renderComponent({
-			props: {
-				count: 3,
-				causes: ['restrictedNode', 'restrictedCredential', 'missingCredential'],
-				causeCounts: { restrictedNode: 1, restrictedCredential: 1, missingCredential: 1 },
-			},
+			props: { count: 2, causes: ['restrictedNode', 'restrictedCredential'] },
 		});
 
-		const text = getByTestId('wont-execute-callout').textContent ?? '';
-		expect(text.split('A workflow stays in this list until you publish it again.')).toHaveLength(2);
+		await fireEvent.click(getByTestId('wont-execute-callout-admin'));
+
+		expect(getByTestId('contact-admin-modal')).toHaveAttribute('data-kind', 'node');
 	});
 
 	it('emits clear', async () => {

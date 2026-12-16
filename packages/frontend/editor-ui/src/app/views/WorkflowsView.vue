@@ -603,6 +603,11 @@ const showWontExecuteCallout = computed(
 		isWontExecuteFilterActive.value && !loading.value && workflowsListStore.totalWorkflowCount > 0,
 );
 
+// The callout explains the filter and can clear it, so the list's "may be hidden" tip is not needed.
+const wontExecuteCalloutFilters = computed(() =>
+	showWontExecuteCallout.value ? ['executionBlockedBy'] : [],
+);
+
 const hasFilters = computed(() => {
 	return !!(
 		filters.value.search ||
@@ -2327,6 +2332,7 @@ const onNameSubmit = async (name: string) => {
 		:total-items="workflowsListStore.totalWorkflowCount"
 		:dont-perform-sorting-and-filtering="true"
 		:has-empty-state="foldersStore.totalWorkflowCount === 0 && !currentFolderId"
+		:filters-explained-by-callout="wontExecuteCalloutFilters"
 		@click:add="addWorkflow"
 		@update:search="onSearchUpdated"
 		@update:filters="onFiltersUpdated"

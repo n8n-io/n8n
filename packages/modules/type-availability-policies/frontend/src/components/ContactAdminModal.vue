@@ -38,8 +38,11 @@ const {
 	project,
 	telemetrySource,
 } = defineProps<{
-	/** Several names switch to copy that does not assume one node or one credential type. */
-	typeName: string | string[];
+	/**
+	 * Several names switch to copy that does not assume one node or one credential type.
+	 * No name switches to copy that names no type.
+	 */
+	typeName?: string | string[];
 	kind?: RestrictedTypeKind;
 	audience: ContactAudience;
 	/** Whose project admins to list. Defaults to the open project. */
@@ -58,17 +61,28 @@ const policiesStore = useTypeAvailabilityPoliciesStore();
 const isLoading = ref(false);
 let lookupId = 0;
 
-const typeNames = computed(() => (Array.isArray(typeName) ? typeName : [typeName]));
-const isSeveral = computed(() => typeNames.value.length > 1);
+const typeNames = computed(() => (typeName === undefined ? [] : [typeName].flat()));
 const typeLabel = computed(() => typeNames.value.join(', '));
 
+/** The copy for the request: no type, several types, or one type of `kind`. */
+const variant = computed(() => {
+	if (typeNames.value.length === 0) return 'general';
+	return typeNames.value.length > 1 ? 'several' : kind;
+});
+
+const mailSubjectKey = computed(() => {
+	switch (variant.value) {
+		case 'general':
+			return 'typeAvailabilityPolicies.contactAdmin.general.mailSubject';
+		case 'several':
+			return 'typeAvailabilityPolicies.contactAdmin.several.mailSubject';
+		default:
+			return RESTRICTED_TYPE_COPY[variant.value].mailSubject;
+	}
+});
+
 const mailSubject = computed(() =>
-	i18n.baseText(
-		isSeveral.value
-			? 'typeAvailabilityPolicies.contactAdmin.several.mailSubject'
-			: RESTRICTED_TYPE_COPY[kind].mailSubject,
-		{ interpolate: { nodeType: typeLabel.value } },
-	),
+	i18n.baseText(mailSubjectKey.value, { interpolate: { nodeType: typeLabel.value } }),
 );
 
 type Admin = Pick<IUserResponse, 'id' | 'firstName' | 'lastName'> & { email: string };
@@ -122,7 +136,7 @@ const admins = computed(() => {
 
 const copy = computed(() => CONTACT_DIALOG_COPY[listedAudience.value]);
 const description = computed(() =>
-	i18n.baseText(copy.value.description[isSeveral.value ? 'several' : kind], {
+	i18n.baseText(copy.value.description[variant.value], {
 		interpolate: { nodeType: typeLabel.value },
 	}),
 );

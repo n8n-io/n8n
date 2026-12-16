@@ -188,6 +188,46 @@ describe('ContactAdminModal', () => {
 		});
 	});
 
+	describe('with no type name', () => {
+		it('uses the general copy and mail subject', async () => {
+			setup([owner]);
+			const { findByTestId, getByText } = renderComponent({
+				props: { open: true, typeName: undefined, audience: 'instance' },
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(
+				getByText(
+					'Instance admins manage which nodes and credential types are available. Contact one of them to lift a restriction.',
+				),
+			).toBeInTheDocument();
+			expect(getByText('ada@example.com').closest('a')).toHaveAttribute(
+				'href',
+				`mailto:ada@example.com?subject=${encodeURIComponent('Request to lift a restriction')}`,
+			);
+		});
+
+		it('reports that the request names no type', async () => {
+			setup([owner]);
+			const { findByTestId } = renderComponent({
+				props: {
+					open: true,
+					typeName: undefined,
+					audience: 'instance',
+					telemetrySource: 'workflow_list',
+				},
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG,
+				expect.objectContaining({ source: 'workflow_list', restricted_type_count: 0 }),
+			);
+		});
+	});
+
 	it('keeps loading until the latest owner lookup resolves after a reopen', async () => {
 		const lookups: Array<() => void> = [];
 		setup(

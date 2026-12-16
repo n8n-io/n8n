@@ -58,6 +58,7 @@ const RESTRICTED_TYPE_SURFACES = [
 	'credential_card',
 	'credential_edit',
 	'transfer_dialog',
+	'workflow_list',
 ] as const;
 export type RestrictedTypeSurface = (typeof RESTRICTED_TYPE_SURFACES)[number];
 
@@ -282,7 +283,9 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 			source: surface,
 			restricted_type_count: z
 				.number()
-				.describe('How many restricted types the request names. More than 1 for a bulk request'),
+				.describe(
+					'How many restricted types the request names. More than 1 for a bulk request. 0 when the request names no type',
+				),
 		}),
 	},
 	USER_CLICKED_ADMIN_EMAIL: {
