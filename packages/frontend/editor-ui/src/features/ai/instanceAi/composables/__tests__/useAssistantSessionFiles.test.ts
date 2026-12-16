@@ -106,13 +106,24 @@ describe('useAssistantSessionFiles', () => {
 	});
 
 	it('clears the files of the previous thread and ignores its late failure', async () => {
+		const { sessionFiles, threadId, isStreaming } = setup();
+		await flushPromises();
+		expect(sessionFiles.files.value).toEqual([file]);
+
 		const previous = createDeferredPromise<{ files: AgentSessionFile[] }>();
-		getSessionFilesMock.mockReturnValueOnce(previous.promise);
-		const { sessionFiles, threadId } = setup();
+		const next = createDeferredPromise<{ files: AgentSessionFile[] }>();
+		getSessionFilesMock.mockReturnValueOnce(previous.promise).mockReturnValueOnce(next.promise);
+		isStreaming.value = true;
+		await nextTick();
+		isStreaming.value = false;
+		await nextTick();
 
 		threadId.value = 't2';
 		await nextTick();
+		expect(sessionFiles.files.value).toEqual([]);
+
 		previous.reject(new Error('network'));
+		next.resolve({ files: [file] });
 		await flushPromises();
 
 		expect(sessionFiles.error.value).toBe(false);
