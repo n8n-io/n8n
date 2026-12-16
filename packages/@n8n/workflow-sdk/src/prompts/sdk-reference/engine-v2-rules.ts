@@ -183,7 +183,7 @@ function supportedAiNodesLine(): string {
 		}
 		return `\`${helper}\`: ${list}`;
 	});
-	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. Its sub-nodes can only be these, by SDK helper: ${subNodes.join('; ')}. Engine v2 does not run other sub-nodes yet, such as memory, output parsers and other tools.`;
+	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. Its sub-nodes can only be these, by SDK helper: ${subNodes.join('; ')}. Engine v2 does not run other sub-nodes yet, such as memory, output parsers and other tools. Do not set \`retryOnFail\` or \`executeOnce\` on a sub-node, or \`onError\` on a tool: engine v2 does not support these settings on sub-nodes yet.`;
 }
 
 let cachedSettingRules:

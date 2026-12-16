@@ -293,7 +293,7 @@ export const engineRefusals: EngineRefusal[] = [
 			'ai_tool',
 		),
 		engineError: 'Retry On Fail',
-		check: { code: 'RETRY_ON_FAIL' },
+		check: { code: 'SUB_NODE_RETRY_ON_FAIL' },
 	},
 	{
 		name: 'a sub-node has Execute Once on',

@@ -75,6 +75,7 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		fix: 'engineV2Compatibility.fix.aiToolErrorSetting',
 	},
 	SUB_NODE_EXECUTE_ONCE: unsupportedNodeSetting('nodeSettings.executeOnce.displayName'),
+	SUB_NODE_RETRY_ON_FAIL: unsupportedNodeSetting('nodeSettings.retryOnFail.displayName'),
 	SUB_NODE_INVALID: {
 		reason: 'engineV2Compatibility.reason.subNodeInvalid',
 		fix: 'engineV2Compatibility.fix.subNodeInvalid',
