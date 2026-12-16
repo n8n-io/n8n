@@ -275,6 +275,7 @@ describe('createEngineRuntime', () => {
 
 		expect(stores?.executionStore).toBeDefined();
 		expect(stores?.stepStore).toBeDefined();
+		expect(stores?.stepJournalStore).toBeDefined();
 	});
 
 	it('builds the external dependencies exactly once', () => {
@@ -345,6 +346,7 @@ describe('createEngineRuntime', () => {
 		expect(given.executionStore).toBe(wrapped.executionStore);
 		expect(given.stepStore).toBe(wrapped.stepStore);
 		expect(given.executionViewStore).toBe(wrapped.executionViewStore);
+		expect(given.stepJournalStore).toBe(wrapped.stepJournalStore);
 	});
 
 	it.each(ENGINE_ROLES)('wraps the stores when it runs only the %s role', (role) => {

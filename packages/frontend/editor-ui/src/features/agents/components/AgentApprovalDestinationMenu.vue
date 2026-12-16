@@ -931,18 +931,16 @@ async function create() {
 				</N8nButton>
 			</slot>
 		</template>
-		<template #footer>
-			<div v-if="!trimmedSearch" :class="$style.footer">
-				<N8nDropdownMenuItem
-					id="create-workflow"
-					:label="i18n.baseText('agents.hitl.createWorkflow')"
-					:icon="{ type: 'icon', value: 'plus' }"
-					:disabled="busy || disabled"
-					:close-on-select="false"
-					test-id="approval-create-workflow"
-					@select="create"
-				/>
-			</div>
+		<template v-if="!trimmedSearch" #footer>
+			<N8nDropdownMenuItem
+				id="create-workflow"
+				:label="i18n.baseText('agents.hitl.createWorkflow')"
+				:icon="{ type: 'icon', value: 'plus' }"
+				:disabled="busy || disabled"
+				:close-on-select="false"
+				test-id="approval-create-workflow"
+				@select="create"
+			/>
 		</template>
 	</N8nDropdownMenu>
 </template>
@@ -960,10 +958,5 @@ async function create() {
 .chipRowEmpty {
 	margin-inline-start: calc(-1 * var(--spacing--xs));
 	margin-top: calc(-1 * var(--spacing--4xs));
-}
-
-.footer {
-	border-top: var(--border);
-	padding: var(--spacing--4xs);
 }
 </style>
