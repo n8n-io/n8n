@@ -859,7 +859,7 @@ describe('AgentSessionTimelinePanel', () => {
 		});
 	});
 
-	it('renders the waiting banner with "Waking up in" for a future wakeup and emits stop when clicked', async () => {
+	it('renders the waiting banner with "Waking up in" for a future wakeup without an inline stop button', async () => {
 		const wakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 		getThreadDetail.mockResolvedValue({
 			...detail,
@@ -872,7 +872,7 @@ describe('AgentSessionTimelinePanel', () => {
 				},
 			],
 		});
-		const wrapper = mountPanel({ canStop: true });
+		const wrapper = mountPanel();
 		await flushPromises();
 
 		const banner = wrapper.get('[data-test-id="agent-session-waiting-banner"]');
@@ -881,9 +881,7 @@ describe('AgentSessionTimelinePanel', () => {
 			'Waking up in 30m',
 		);
 		expect(wrapper.get('[data-test-id="agent-session-waiting-time"]').text().trim()).not.toBe('');
-
-		await wrapper.get('[data-test-id="agent-session-waiting-stop"]').trigger('click');
-		expect(wrapper.emitted('stop')).toHaveLength(1);
+		expect(wrapper.find('[data-test-id="agent-session-waiting-stop"]').exists()).toBe(false);
 	});
 
 	it('renders "Waking up soon" in the banner when a pending wake time is past due', async () => {
@@ -898,7 +896,7 @@ describe('AgentSessionTimelinePanel', () => {
 				},
 			],
 		});
-		const wrapper = mountPanel({ canStop: true });
+		const wrapper = mountPanel();
 		await flushPromises();
 
 		const titleText = wrapper.get('[data-test-id="agent-session-waiting-title"]').text();
@@ -919,7 +917,7 @@ describe('AgentSessionTimelinePanel', () => {
 				},
 			],
 		});
-		const wrapper = mountPanel({ canStop: true });
+		const wrapper = mountPanel();
 		await flushPromises();
 
 		expect(wrapper.find('[data-test-id="agent-session-waiting-banner"]').exists()).toBe(false);
