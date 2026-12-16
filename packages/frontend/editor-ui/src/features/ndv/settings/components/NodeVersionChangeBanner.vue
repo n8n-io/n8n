@@ -1,28 +1,37 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
-import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nInlineAskAssistantButton,
+	N8nLink,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import { DOCS_DOMAIN } from '@n8n/frontend-constants/urls';
+import { BUILTIN_NODES_DOCS_URL } from '@/app/constants';
 import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useNodeDocsUrl } from '@/app/composables/useNodeDocsUrl';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
-import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
 	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
+	getUnusedDroppedCredentials,
+	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 
 const props = defineProps<{
@@ -40,6 +49,27 @@ const settingsStore = useSettingsStore();
 const { instanceAi } = useEditorContext();
 const instanceAiCapability = useInstanceAiEditorCapability();
 const instanceAiReady = useInstanceAiReady();
+
+const { docsUrl } = useNodeDocsUrl({ nodeType: () => props.nodeType });
+
+// On an n8n docs page, the link lands on the "Node version <version>" heading when the page has
+// one, otherwise on the top of the page.
+const docsLinkUrl = computed(() => {
+	let url: URL;
+	try {
+		url = new URL(docsUrl.value);
+	} catch {
+		return undefined;
+	}
+
+	if (url.hostname !== DOCS_DOMAIN) return docsUrl.value;
+	// A node without a docs page falls back to the index of all nodes, which says nothing about it.
+	if (url.origin + url.pathname === BUILTIN_NODES_DOCS_URL) return undefined;
+
+	url.searchParams.set('utm_medium', 'node_version_change_banner');
+	url.hash = `node-version-${props.node.typeVersion}`;
+	return url.toString();
+});
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -69,13 +99,11 @@ const needsAttentionLabels = computed(() => [
 ]);
 
 // The entry stays on the node, so the line clears when the node uses the type again.
-const unusedCredentials = computed(() => {
-	const inactive = getInactiveCredentials(props.node, props.nodeType);
-
-	return props.change.droppedCredentials
-		.filter((type) => inactive.includes(type))
-		.map((type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }));
-});
+const unusedCredentials = computed(() =>
+	getUnusedDroppedCredentials(props.node, props.nodeType, props.change.droppedCredentials).map(
+		(type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }),
+	),
+);
 
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
@@ -99,13 +127,6 @@ function format(
 	return formatVersionChangeValue(value, path, properties, passwordNames);
 }
 
-// An empty value gives the user nothing to set again, so the banner leaves it out.
-const isBlank = (value: NodeParameterValueType) =>
-	value === '' ||
-	value === null ||
-	value === undefined ||
-	(typeof value === 'object' && isEmpty(value));
-
 const setAsideRows = computed(() => {
 	// A parameter that is a password in either version is masked.
 	const passwordNames = collectPasswordNames([
@@ -113,15 +134,13 @@ const setAsideRows = computed(() => {
 		...props.nodeType.properties,
 	]);
 
-	return props.change.setAside
-		.filter(({ value }) => !isBlank(value))
-		.map(({ name, path, displayName, value }) => ({
-			name,
-			// Two nested values can share a label, so a nested row shows its full name.
-			label: path.length === 1 ? displayName : name,
-			// Without the old description, the password parameters are unknown.
-			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
-		}));
+	return getVisibleSetAside(props.change.setAside).map(({ name, path, displayName, value }) => ({
+		name,
+		// Two nested values can share a label, so a nested row shows its full name.
+		label: path.length === 1 ? displayName : name,
+		// Without the old description, the password parameters are unknown.
+		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
+	}));
 });
 
 // The button helps with a field that needs a value and with values that did not carry over.
@@ -323,7 +342,23 @@ const headlineKey = computed(() => {
 					</I18nT>
 				</div>
 
-				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
+				<div>
+					<span :class="$style.hint">{{
+						i18n.baseText('nodeSettings.versionChange.behavior')
+					}}</span>
+					{{ ' ' }}
+					<N8nLink
+						v-if="docsLinkUrl"
+						:to="docsLinkUrl"
+						:class="$style.docsLink"
+						theme="secondary"
+						size="small"
+						new-window
+						data-test-id="node-version-change-docs-link"
+					>
+						{{ i18n.baseText('generic.learnMore') }}
+					</N8nLink>
+				</div>
 			</div>
 		</div>
 	</N8nCallout>
@@ -397,6 +432,10 @@ const headlineKey = computed(() => {
 
 .hint {
 	opacity: 0.8;
+}
+
+.docsLink {
+	white-space: nowrap;
 }
 
 .rows {

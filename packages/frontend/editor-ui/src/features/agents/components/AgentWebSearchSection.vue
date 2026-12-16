@@ -338,10 +338,11 @@ function onCreateFallbackCredential() {
 
 <template>
 	<N8nItem
-		orientation="auto"
 		:class="shared.agentItem"
 		:title="i18n.baseText('agents.builder.advanced.webSearch.label')"
 		:description="i18n.baseText('agents.builder.advanced.webSearch.hint')"
+		orientation="auto"
+		stack-below="compact"
 		data-testid="agent-web-search-content"
 	>
 		<template #actions>
@@ -367,7 +368,6 @@ function onCreateFallbackCredential() {
 		<N8nItemGroup :class="$style.subSettings">
 			<N8nItem
 				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'anthropic.web_search'"
-				orientation="auto"
 				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.maxUses.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.maxUses.hint')"
@@ -393,7 +393,6 @@ function onCreateFallbackCredential() {
 
 			<N8nItem
 				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
-				orientation="auto"
 				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint')"

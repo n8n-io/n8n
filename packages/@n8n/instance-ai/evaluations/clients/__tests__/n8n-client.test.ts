@@ -47,7 +47,7 @@ describe('N8nClient.sendMessage', () => {
 		const attachments = [{ type: 'workflow', id: context.workflowId, name: 'Greeting' }] as const;
 
 		await expect(
-			client.sendMessage('thread-1', 'Run a test.', [...attachments], 'concise@1', context),
+			client.sendMessage('thread-1', 'Run a test.', [...attachments], 'default@1', context),
 		).resolves.toEqual({ runId: 'run-1' });
 
 		const [url, init] = fetchMock.mock.calls[0];
@@ -58,7 +58,7 @@ describe('N8nClient.sendMessage', () => {
 			message: 'Run a test.',
 			attachments,
 			context,
-			promptVersion: 'concise@1',
+			promptVersion: 'default@1',
 		});
 		expect(body).not.toHaveProperty('handoffContext');
 	});
@@ -115,13 +115,13 @@ describe('N8nClient chat prompt version', () => {
 
 	it('sends an explicit prompt version with the chat message', async () => {
 		const fetchMock = stubFetch({ data: { runId: 'run-1' } });
-		await new N8nClient(BASE_URL).sendMessage('thread-1', 'Build it', undefined, 'concise@1');
+		await new N8nClient(BASE_URL).sendMessage('thread-1', 'Build it', undefined, 'default@1');
 		expect(fetchMock).toHaveBeenCalledWith(
 			`${BASE_URL}/rest/instance-ai/chat/thread-1`,
 			expect.objectContaining({
 				body: JSON.stringify({
 					message: 'Build it',
-					promptVersion: 'concise@1',
+					promptVersion: 'default@1',
 				}),
 			}),
 		);

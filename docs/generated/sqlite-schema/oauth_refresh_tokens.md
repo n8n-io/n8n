@@ -39,6 +39,7 @@ CREATE TABLE "oauth_refresh_tokens" ("token" varchar(255) PRIMARY KEY NOT NULL, 
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_refresh_tokens_expiresAt | CREATE INDEX "IDX_oauth_refresh_tokens_expiresAt" ON "oauth_refresh_tokens" ("expiresAt")  |
 | IDX_oauth_refresh_tokens_familyId | CREATE INDEX "IDX_oauth_refresh_tokens_familyId" ON "oauth_refresh_tokens" ("familyId")  |
 | sqlite_autoindex_oauth_refresh_tokens_1 | PRIMARY KEY (token) |
 

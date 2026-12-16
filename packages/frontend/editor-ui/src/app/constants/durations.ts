@@ -98,3 +98,6 @@ export const AGENT_PROMPT_INSPIRATION_TIMING = {
  */
 export const MODAL_PREFETCH_IDLE_TIMEOUT = 5 * TIME.SECOND;
 export const MODAL_PREFETCH_FALLBACK_DELAY = 2 * TIME.SECOND;
+
+/** How long the model picker waits for the models of a new credential before it shows the dialog again. */
+export const AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT = 10 * TIME.SECOND;

@@ -31,6 +31,7 @@ import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 
 import {
 	N8nButton,
+	N8nCallout,
 	N8nCheckbox,
 	N8nSelectedItemsInfo,
 	N8nSwitch,
@@ -316,7 +317,7 @@ async function retryOriginalExecution(execution: ExecutionSummary) {
 async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolean) {
 	try {
 		const retriedExecution = await executionsStore.retryExecution(execution.id, loadWorkflow);
-		const retryMessage = executionRetryMessage(retriedExecution.status);
+		const retryMessage = executionRetryMessage(retriedExecution);
 
 		if (retryMessage) {
 			toast.showMessage(retryMessage);
@@ -436,6 +437,14 @@ const goToUpgrade = () => {
 				/>
 			</div>
 		</div>
+		<N8nCallout
+			v-if="executionsStore.filtersExcludeEngineV2"
+			class="mb-xs"
+			theme="info"
+			role="status"
+		>
+			{{ i18n.baseText('executionsFilter.engine.v2Excluded') }}
+		</N8nCallout>
 		<div :class="$style.execList">
 			<div :class="$style.execTable">
 				<N8nTableBase>
