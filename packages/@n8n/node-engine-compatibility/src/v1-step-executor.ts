@@ -302,7 +302,7 @@ export class V1StepExecutor implements IStepExecutor {
 	/**
 	 * Runs the node and settles its cleanup functions.
 	 *
-	 * Cleanup errors propagate only when the node itself succeeded. A node
+	 * A cleanup error fails the run only when the node itself succeeded. A node
 	 * failure with `continueOnFail` returns the failure, with the input items
 	 * as the outputs to pass through if the engine goes on past it. A null
 	 * result yields no output.
@@ -334,12 +334,18 @@ export class V1StepExecutor implements IStepExecutor {
 				const rejected = closeResults.find(
 					(closeResult): closeResult is PromiseRejectedResult => closeResult.status === 'rejected',
 				);
+				// A failed cleanup fails the run, as a node error does, so a node
+				// that continues on failure passes its input items through, as in v1.
 				if (rejected) {
-					throw rejected.reason instanceof Error
-						? rejected.reason
-						: new UnexpectedError("Error on node's close function", {
-								extra: { nodeName: context.getNode().name },
-							});
+					result = {
+						ok: false,
+						error:
+							rejected.reason instanceof Error
+								? rejected.reason
+								: new UnexpectedError("Error on node's close function", {
+										extra: { nodeName: context.getNode().name },
+									}),
+					};
 				}
 			}
 		}
