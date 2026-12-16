@@ -10023,6 +10023,8 @@
 	"instanceAi.error.technicalDetails": "Technical details",
 	"instanceAi.error.outOfCredits.title": "You've run out of Assistant credits",
 	"instanceAi.error.outOfCredits.upgrade": "Upgrade plan",
+	"instanceAi.error.responseInterrupted.title": "The AI model's response was interrupted",
+	"instanceAi.error.responseInterrupted.description": "This isn't a problem with your message. Some changes might already be saved, so review them before you ask the Assistant to continue.",
 	"instanceAi.artifactsPanel.title": "Artifacts",
 	"instanceAi.artifactsPanel.showPreview": "Show artifacts preview",
 	"instanceAi.artifactsPanel.hidePreview": "Hide artifacts preview",
