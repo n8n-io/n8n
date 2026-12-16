@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@n8n/backend-common';
 import { RedisClientService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { Container } from '@n8n/di';
+import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
+import { Container, Service } from '@n8n/di';
 import type { Cluster, Redis } from 'ioredis';
 import { InstanceSettings } from 'n8n-core';
 
@@ -140,6 +141,30 @@ function toPositiveMs(ms: number): number {
 }
 
 /**
+ * The Redis connection of the shared test chat worlds. `RedisClientService` does not close the
+ * clients that it creates, so this service closes its own client when n8n shuts down.
+ */
+@Service()
+export class TestChatWorldRedisConnection {
+	private client: Redis | Cluster | undefined;
+
+	constructor(private readonly redisClientService: RedisClientService) {}
+
+	/** Connects on the first call, and returns the same client after that. */
+	open(): Redis | Cluster {
+		this.client ??= this.redisClientService.createClient({ type: 'cache(n8n)' });
+		return this.client;
+	}
+
+	/** Runs last, after the turns that save worlds have stopped. */
+	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
+	close(): void {
+		this.client?.disconnect();
+		this.client = undefined;
+	}
+}
+
+/**
  * In queue mode and in multi-main, another main can run the next turn of a test chat. Then each
  * main saves the world of a chat in the Redis of n8n after each turn, and restores it when it
  * runs a turn of a chat that it does not hold. A single main keeps its worlds in its memory.
@@ -148,9 +173,8 @@ function toPositiveMs(ms: number): number {
 export function shareTestChatWorldsInScaling(): boolean {
 	if (Container.get(InstanceSettings).instanceType !== 'main') return false;
 	if (Container.get(AgentExecutionLiveness).isSingleProcess()) return false;
-	const redis = Container.get(RedisClientService);
 	const store = new RedisSimulationWorldStore(
-		redis.createClient({ type: 'cache(n8n)' }),
+		Container.get(TestChatWorldRedisConnection).open(),
 		Container.get(GlobalConfig).redis.prefix,
 	);
 	Container.get(SimulationSessionService).useWorldStore(store);
