@@ -5,6 +5,7 @@ import N8nStatusDot from './StatusDot.vue';
 const meta = {
 	title: 'Core/StatusDot',
 	component: N8nStatusDot,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',
