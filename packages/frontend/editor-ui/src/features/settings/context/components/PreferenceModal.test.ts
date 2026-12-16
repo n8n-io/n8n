@@ -216,11 +216,12 @@ describe('PreferenceModal', () => {
 		});
 
 		it('shows a project emoji in the scope list and on the closed field', async () => {
-			const project = mockedStore(useProjectsStore).myProjects.find(
-				(item) => item.id === 'p-write',
+			// Copy the project. createTestingPinia keeps the fixture array by
+			// reference, so writing icon on the shared object leaks into later tests.
+			const projectsStore = mockedStore(useProjectsStore);
+			projectsStore.myProjects = projectsStore.myProjects.map((project) =>
+				project.id === 'p-write' ? { ...project, icon: { type: 'emoji', value: '🚀' } } : project,
 			);
-			if (!project) throw new Error('Writable project is missing from the fixture');
-			project.icon = { type: 'emoji' as const, value: '🚀' };
 
 			renderModal({ props: { open: true, preference: null }, pinia });
 
