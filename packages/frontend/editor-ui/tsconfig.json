@@ -95,7 +95,13 @@
 			"element-plus/lib/*": [
 				"./node_modules/element-plus/lib/*.d.ts",
 				"./node_modules/element-plus/lib/*/index.d.ts"
-			]
+			],
+			// `vize check` reads `@n8n/tournament` from its source files and not from its declaration
+			// files, and then reports a directive in that source as unused (TS2578). These entries
+			// point it at the declaration files that the `types` conditions of the package name. The
+			// subpath entry is necessary too: `n8n-workflow` imports `@n8n/tournament/transform`.
+			"@n8n/tournament": ["./node_modules/@n8n/tournament/dist/index.d.ts"],
+			"@n8n/tournament/*": ["./node_modules/@n8n/tournament/dist/*.d.ts"]
 		},
 		// TODO: remove all options below this line
 		"useUnknownInCatchVariables": false
