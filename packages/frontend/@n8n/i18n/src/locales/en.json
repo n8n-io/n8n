@@ -4562,6 +4562,8 @@
 	"projectRoles.mcpServer:update.tooltip": "Edit MCP servers, their tools, and blocked people in this project",
 	"projectRoles.mcpServer:delete": "Delete",
 	"projectRoles.mcpServer:delete.tooltip": "Delete MCP servers in this project",
+	"projectRoles.mcpServer:publish": "Publish",
+	"projectRoles.mcpServer:publish.tooltip": "Publish MCP server drafts in this project",
 	"projectRoles.agent:create": "Create",
 	"projectRoles.agent:create.tooltip": "Create new agents",
 	"projectRoles.agent:read": "View",
