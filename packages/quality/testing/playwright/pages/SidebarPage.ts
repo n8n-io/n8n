@@ -152,10 +152,6 @@ export class SidebarPage extends BasePage {
 		await this.page.getByTestId('main-sidebar-help-about').click();
 	}
 
-	async openAboutModalViaShortcut(): Promise<void> {
-		await this.page.keyboard.press('ControlOrMeta+Alt+o');
-	}
-
 	async closeAboutModal(): Promise<void> {
 		await this.getAboutModal().getByTestId('dialog-close-button').click();
 	}

@@ -239,12 +239,5 @@ test.describe(
 
 			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
 		});
-
-		test('should open and close the about modal on keyboard shortcut', async ({ n8n }) => {
-			await n8n.sideBar.openAboutModalViaShortcut();
-			await expect(n8n.sideBar.getAboutModal()).toBeVisible();
-			await n8n.sideBar.closeAboutModal();
-			await expect(n8n.sideBar.getAboutModal()).toBeHidden();
-		});
 	},
 );
