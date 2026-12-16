@@ -18,9 +18,7 @@ describe('agent execution liveness timings', () => {
 		expect(AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS).toBeLessThan(
 			AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
 		);
-		expect(AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS).toBeLessThan(
-			AGENT_EXECUTION_LIVENESS_GRACE_MS,
-		);
+		expect(AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
 	});
 
 	it('answers or fails each heartbeat before the next one starts', () => {

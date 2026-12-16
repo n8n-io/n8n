@@ -146,8 +146,7 @@ export class AgentChatExecutionService {
 				// Relay full cancellation even after the response ends.
 				// Another main can still be saving a new background job.
 				const relayed =
-					this.cluster.shouldRelayAcrossProcesses() &&
-					(running || context.scope !== 'foreground');
+					this.cluster.shouldRelayAcrossProcesses() && (running || context.scope !== 'foreground');
 				if (relayed) await this.relayCancel(context);
 
 				if (!running) return await this.cancelRecordedSuspension(context);

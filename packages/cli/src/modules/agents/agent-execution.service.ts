@@ -704,12 +704,7 @@ export class AgentExecutionService {
 		const finalized = await this.txRunner.run({}, async (ctx) => {
 			if (!(await this.agentExecutionThreadRepository.lockById(execution.threadId, ctx)))
 				return false;
-			return await this.agentExecutionRepository.updateIfRunning(
-				execution.id,
-				values,
-				guard,
-				ctx,
-			);
+			return await this.agentExecutionRepository.updateIfRunning(execution.id, values, guard, ctx);
 		});
 		if (finalized) {
 			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
