@@ -68,7 +68,10 @@ import { BACKGROUND_SUB_AGENT_METADATA_KEY } from '../background/sub-agent-backg
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import { AgentToolApprovalService } from '../agent-tool-approval.service';
-import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	AgentSubAgentUsageReport,
+} from '../evaluation/agent-evaluation.contracts';
 import {
 	decodeAgentSandboxHostMetadata,
 	encodeAgentSandboxHostMetadata,
@@ -451,6 +454,7 @@ export class SubAgentRunner {
 		let agent: BuiltAgent | undefined;
 		let finish: FinishUsage | undefined;
 		let activeRun: ActiveRun | undefined;
+		const reportSubAgentUsage = subAgentUsageReporter(context, runtimeSource.source, this.logger);
 
 		try {
 			context.abortSignal?.throwIfAborted();
@@ -534,17 +538,11 @@ export class SubAgentRunner {
 						executionCounter: context.executionCounter,
 						shouldPause: context.shouldPause,
 						onThreadTitle: this.turnExecutionService.threadTitleHandler(recording),
-						...(executionLinks !== undefined
-							? {
-									onSideCallUsage: (report: SideCallUsageReport) =>
-										this.usageRelay.reportDelegatedSideCall({
-											...report,
-											executionId,
-											threadId,
-											parentExecutionId: executionLinks.parentExecutionId,
-										}),
-								}
-							: {}),
+						...this.sideCallUsageOption(
+							executionLinks,
+							{ executionId, threadId },
+							reportSubAgentUsage,
+						),
 					},
 					budgetInput,
 				),
@@ -724,6 +722,12 @@ export class SubAgentRunner {
 					finish,
 					status: usageStatus,
 				});
+				if (finish) {
+					reportSubAgentUsage?.({
+						...(finish.model !== null ? { model: finish.model } : {}),
+						usage: finish.usage,
+					});
+				}
 				await agent?.close().catch((error) => {
 					this.logger.warn(`Failed to close subagent after ${operation.type}`, {
 						taskPath: operation.taskPath,
@@ -769,6 +773,30 @@ export class SubAgentRunner {
 		if (!run || !usedWorkspace(recorder.getMessageRecord().timeline)) return;
 		const workspace = run.getWorkspace();
 		if (workspace) await this.sandboxFiles.syncOutputs(workspace, scope);
+	}
+
+	/**
+	 * The side-call callback: to the system agent of the turn that delegated
+	 * the run (with a parent link), and to the instrumentation's usage hook.
+	 */
+	private sideCallUsageOption(
+		executionLinks: AgentExecutionLinks | undefined,
+		execution: { executionId: string; threadId: string },
+		reportSubAgentUsage: SubAgentUsageReporter | undefined,
+	): { onSideCallUsage?: (report: SideCallUsageReport) => void } {
+		if (!executionLinks && !reportSubAgentUsage) return {};
+		return {
+			onSideCallUsage: (report) => {
+				if (executionLinks) {
+					this.usageRelay.reportDelegatedSideCall({
+						...report,
+						...execution,
+						parentExecutionId: executionLinks.parentExecutionId,
+					});
+				}
+				reportSubAgentUsage?.(sideCallUsagePart(report));
+			},
+		};
 	}
 
 	/**
@@ -1091,4 +1119,38 @@ function createAssistantMessages(text: string): AgentMessage[] {
 			content: [{ type: 'text', text }],
 		},
 	];
+}
+
+type SubAgentUsagePart = Omit<AgentSubAgentUsageReport, 'subAgentId' | 'subAgentName' | 'mode'>;
+type SubAgentUsageReporter = (part: SubAgentUsagePart) => void;
+
+/** Reports a model call of this child to the instrumentation, when it listens. Never throws. */
+function subAgentUsageReporter(
+	context: SubAgentRunContext,
+	source: { sourceId: string; config: { name: string } },
+	logger: Logger,
+): SubAgentUsageReporter | undefined {
+	const onSubAgentUsage = context.instrumentation?.onSubAgentUsage;
+	if (!onSubAgentUsage) return undefined;
+	const identity = {
+		subAgentId: source.sourceId,
+		subAgentName: source.config.name,
+		mode: context.backgroundJobId ? ('background' as const) : ('delegated' as const),
+	};
+	return (part) => {
+		try {
+			onSubAgentUsage({ ...identity, ...part });
+		} catch (error) {
+			logger.warn('Failed to report sub-agent usage to the instrumentation', { error });
+		}
+	};
+}
+
+function sideCallUsagePart(report: SideCallUsageReport): SubAgentUsagePart {
+	return {
+		task: report.task,
+		model: report.model,
+		usage: { ...report.usage, ...(report.cost !== undefined ? { cost: report.cost } : {}) },
+		reportId: report.reportId,
+	};
 }
