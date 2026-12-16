@@ -305,6 +305,8 @@ export interface StepStore {
 	 * of the round and return the step to `queued`, as `resumeStep`. A
 	 * compare-and-set on `waiting` and on a wait on `round`, so a step that runs
 	 * or waits on a later round is not woken again. The `attempt` stays.
+	 * Does not wake a step of an ended execution, so a late result of a
+	 * spawned step changes no row of its declaring step.
 	 */
 	resumeAfterRound(id: string, round: number): Promise<boolean>;
 

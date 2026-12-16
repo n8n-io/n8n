@@ -508,6 +508,52 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			expect((await loadStep(stepId)).status).toBe(status);
 		});
 
+		async function seedWaitingDeclaringStep() {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			return { executionId, stepId, before: await loadStep(stepId) };
+		}
+
+		// A late settlement can still see the execution live, and so try to wake
+		// the declaring step after the stop wrote the execution row but before it
+		// cancelled the pending steps.
+		it.each<ExecutionStatus>(['completed', 'failed', 'cancelled'])(
+			'does not wake or change a step waiting on round 0 in a %s execution',
+			async (executionStatus) => {
+				const { executionId, stepId, before } = await seedWaitingDeclaringStep();
+				await dataSource
+					.getRepository(WorkflowExecution)
+					.update({ id: executionId }, { status: executionStatus });
+
+				expect(await store.resumeAfterRound(stepId, 0)).toBe(false);
+
+				expect(await loadStep(stepId)).toEqual(before);
+			},
+		);
+
+		it('waits out a concurrently committing end of the execution and does not wake the step', async () => {
+			const { executionId, stepId, before } = await seedWaitingDeclaringStep();
+			const runner = dataSource.createQueryRunner();
+			await runner.connect();
+			await runner.startTransaction();
+			await runner.query("UPDATE workflow_execution SET status = 'cancelled' WHERE id = $1", [
+				executionId,
+			]);
+
+			const resuming = store.resumeAfterRound(stepId, 0);
+			try {
+				await waitUntilQueryBlocksOnLock('FOR SHARE');
+				await runner.commitTransaction();
+			} finally {
+				if (runner.isTransactionActive) await runner.rollbackTransaction();
+				await runner.release();
+				await Promise.allSettled([resuming]);
+			}
+
+			expect(await resuming).toBe(false);
+			expect(await loadStep(stepId)).toEqual(before);
+		});
+
 		it('loads the rounds of a step in round order, and the outcomes of its spawned steps', async () => {
 			const { stepId } = await seedSpawnedRound('failed');
 			await setStatus(stepId, 'running');

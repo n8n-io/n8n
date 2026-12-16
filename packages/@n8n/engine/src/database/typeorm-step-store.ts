@@ -502,18 +502,33 @@ export class TypeOrmStepStore implements StepStore {
 	}
 
 	async resumeAfterRound(id: string, round: number): Promise<boolean> {
-		const result = await this.repo
-			.createQueryBuilder()
-			.update(WorkflowStepExecution)
-			.set({
-				status: 'queued',
-				resumeCause: { kind: 'round', round },
-				staleAfter: this.staleAfterFor('queued'),
-			})
-			.where({ id, status: 'waiting' })
-			.andWhere('wait_declaration @> :wait::jsonb', { wait: JSON.stringify({ round }) })
-			.execute();
-		return result.affected === 1;
+		// The execution-row lock orders the wake with the write that ends the
+		// execution. A wake that lands first is cancelled by `cancelPendingSteps`,
+		// which runs after the end. A wake that comes after the end changes
+		// nothing: a late result of a spawned step must not touch its declaring
+		// step, and `cancelPendingSteps` cancels the step that still waits.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'queued',
+					resumeCause: { kind: 'round', round },
+					staleAfter: this.staleAfterFor('queued'),
+				})
+				.where({ id, status: 'waiting' })
+				.andWhere('wait_declaration @> :wait::jsonb', { wait: JSON.stringify({ round }) })
+				.execute();
+			return result.affected === 1;
+		});
 	}
 
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {
