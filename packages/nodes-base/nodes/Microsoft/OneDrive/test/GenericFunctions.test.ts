@@ -254,6 +254,29 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 			expect(mockRequestWithAuthentication).not.toHaveBeenCalled();
 		});
 
+		it('should send Agent ID requests through requestWithAuthentication, with the drive target', async () => {
+			mockRequestWithAuthentication.mockResolvedValue({ data: 'test' });
+			mockExecuteFunctions.getNodeParameter.mockImplementation(
+				((name: string) =>
+					({
+						authentication: 'microsoftEntraAgentIdApi',
+						resourceTarget: 'drive',
+						driveTarget: 'b!drive1',
+					})[name]) as never,
+			);
+
+			expect(resolveDriveScopeRoot.call(mockExecuteFunctions, false)?.value).toBe(
+				'/drives/b!drive1',
+			);
+			await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath``);
+
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
+				'microsoftEntraAgentIdApi',
+				expect.anything(),
+			);
+			expect(mockRequestOAuth2).not.toHaveBeenCalled();
+		});
+
 		it('should use the microsoftOneDriveOAuth2Api credential when selected', async () => {
 			mockExecuteFunctions.getNodeParameter.mockReturnValue('microsoftOneDriveOAuth2Api');
 

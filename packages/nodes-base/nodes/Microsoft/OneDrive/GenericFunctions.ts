@@ -16,6 +16,7 @@ import {
 	type RequestPath,
 } from 'n8n-workflow';
 import { validateUserTargetId } from '../GenericFunctions';
+import { DRIVE_TARGET_CREDENTIAL_TYPES } from './constants';
 
 /**
  * Characters that OneDrive/SharePoint forbid in file names. Sending any of
@@ -61,7 +62,12 @@ export function validateOneDriveFileName(
 export type OneDriveCredentialType =
 	| 'microsoftOneDriveOAuth2Api'
 	| 'microsoftOAuth2Api'
-	| 'microsoftEntraServicePrincipalApi';
+	| (typeof DRIVE_TARGET_CREDENTIAL_TYPES)[number];
+
+/** True for the credentials that have no `/me` drive: the node then reads the "Access As" target. */
+export function usesDriveTarget(credentialType: OneDriveCredentialType): boolean {
+	return DRIVE_TARGET_CREDENTIAL_TYPES.some((type) => type === credentialType);
+}
 
 /**
  * Resolves which credential type the node is configured to use. Defaults to the
@@ -181,7 +187,7 @@ export function resolveDriveScopeRoot(
 	itemIndex = 0,
 ): RequestPath | undefined {
 	const credType = getOneDriveCredentialType.call(this);
-	if (credType !== 'microsoftEntraServicePrincipalApi') {
+	if (!usesDriveTarget(credType)) {
 		// OAuth2 credentials address the signed-in user's drive via `/me`.
 		return undefined;
 	}
@@ -219,7 +225,7 @@ export async function microsoftApiRequest(
 	driveScopeRoot?: RequestPath,
 ): Promise<any> {
 	const credentialType = getOneDriveCredentialType.call(this);
-	const isServicePrincipal = credentialType === 'microsoftEntraServicePrincipalApi';
+	const isServicePrincipal = usesDriveTarget(credentialType);
 	const credentials = await this.getCredentials(credentialType);
 	const baseUrl = (
 		typeof credentials.graphApiBaseUrl === 'string' && credentials.graphApiBaseUrl !== ''

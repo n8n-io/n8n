@@ -1,5 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import { DRIVE_TARGET_CREDENTIAL_TYPES } from './constants';
+
 export const fileOperations: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -340,7 +342,7 @@ export const fileFields: INodeProperties[] = [
 			show: {
 				operation: ['search'],
 				resource: ['file'],
-				authentication: ['microsoftEntraServicePrincipalApi'],
+				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			},
 		},
 	},
@@ -354,7 +356,7 @@ export const fileFields: INodeProperties[] = [
 				resource: ['file'],
 			},
 			hide: {
-				authentication: ['microsoftEntraServicePrincipalApi'],
+				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			},
 		},
 		default: '',
@@ -374,7 +376,7 @@ export const fileFields: INodeProperties[] = [
 			show: {
 				operation: ['share'],
 				resource: ['file'],
-				authentication: ['microsoftEntraServicePrincipalApi'],
+				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			},
 		},
 	},

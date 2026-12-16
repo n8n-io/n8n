@@ -1,5 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import { DRIVE_TARGET_CREDENTIAL_TYPES } from './constants';
+
 export const folderOperations: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -214,7 +216,7 @@ export const folderFields: INodeProperties[] = [
 			show: {
 				operation: ['search'],
 				resource: ['folder'],
-				authentication: ['microsoftEntraServicePrincipalApi'],
+				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			},
 		},
 	},
@@ -228,7 +230,7 @@ export const folderFields: INodeProperties[] = [
 				resource: ['folder'],
 			},
 			hide: {
-				authentication: ['microsoftEntraServicePrincipalApi'],
+				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			},
 		},
 		default: '',
@@ -248,7 +250,7 @@ export const folderFields: INodeProperties[] = [
 			show: {
 				operation: ['share'],
 				resource: ['folder'],
-				authentication: ['microsoftEntraServicePrincipalApi'],
+				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			},
 		},
 	},

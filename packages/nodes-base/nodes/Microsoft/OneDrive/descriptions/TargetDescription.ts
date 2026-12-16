@@ -1,5 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import { DRIVE_TARGET_CREDENTIAL_TYPES } from '../constants';
+
 /**
  * App-only target selector. Service Principal (app-only) Microsoft Graph has no
  * `/me`, so the user must say which user or drive the node should act on. These are
@@ -33,7 +35,7 @@ export const resourceTargetParam: INodeProperties = {
 	description: 'Which drive the Service Principal should act on (app-only has no personal drive)',
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 		},
 	},
 };
@@ -59,7 +61,7 @@ export const userTargetRLC: INodeProperties = {
 		'The user whose OneDrive the Service Principal should act on. Evaluated per input item, so an expression can target a different user for each item.',
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			resourceTarget: ['user'],
 		},
 	},
@@ -86,7 +88,7 @@ export const driveTargetRLC: INodeProperties = {
 		'The drive the Service Principal should act on. Evaluated per input item, so an expression can target a different drive for each item.',
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			resourceTarget: ['drive'],
 		},
 	},

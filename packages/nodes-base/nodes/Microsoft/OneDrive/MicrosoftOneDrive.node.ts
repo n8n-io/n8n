@@ -21,6 +21,7 @@ import {
 	microsoftApiRequest,
 	microsoftApiRequestAllItems,
 	resolveDriveScopeRoot,
+	usesDriveTarget,
 	validateOneDriveFileName,
 } from './GenericFunctions';
 
@@ -68,6 +69,15 @@ export class MicrosoftOneDrive implements INodeType {
 					},
 				},
 			},
+			{
+				name: 'microsoftEntraAgentIdApi',
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: ['microsoftEntraAgentIdApi'],
+					},
+				},
+			},
 		],
 		properties: [
 			{
@@ -91,6 +101,12 @@ export class MicrosoftOneDrive implements INodeType {
 						value: 'microsoftEntraServicePrincipalApi',
 						description:
 							'App-only access via a Microsoft Entra app registration. Choose which user or drive to act on under "Access As".',
+					},
+					{
+						name: 'Microsoft Entra Agent ID',
+						value: 'microsoftEntraAgentIdApi',
+						description:
+							'Access as a Microsoft Entra agent identity. Choose which user or drive to act on under "Access As".',
 					},
 				],
 				default: 'microsoftOneDriveOAuth2Api',
@@ -132,7 +148,7 @@ export class MicrosoftOneDrive implements INodeType {
 		// The credential/auth selectors are `noDataExpression` (per-node); the target id
 		// itself is resolved per item inside the loop below.
 		const credentialType = getOneDriveCredentialType.call(this);
-		const isServicePrincipal = credentialType === 'microsoftEntraServicePrincipalApi';
+		const isServicePrincipal = usesDriveTarget(credentialType);
 
 		// Copy/Move under app-only need the destination drive. Resolving it can cost a
 		// `GET /<root>/drive?$select=id`, so resolve lazily and cache per scope root —
