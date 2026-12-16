@@ -454,11 +454,7 @@ export class PromotionsGitService {
 		{
 			createBaseOnEmptyRemote,
 		}: {
-			createBaseOnEmptyRemote?: {
-				author: { name: string; email: string };
-				/** Runs just before the push of the base branch. A throw stops the push. */
-				beforePush: () => void;
-			};
+			createBaseOnEmptyRemote?: CreateBaseOnEmptyRemote;
 		} = {},
 	): Promise<{ commitSha: string }> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
@@ -489,20 +485,7 @@ export class PromotionsGitService {
 							if (!createBaseOnEmptyRemote || (await git.listRemote(['origin'])).trim()) {
 								throw new PromotionRemoteBranchMissingError(branchName);
 							}
-							// An empty tree, so a review diff shows the whole package as added.
-							await git.raw(['read-tree', '--empty']);
-							const tree = (await git.raw(['write-tree'])).trim();
-							const commit = (
-								await git.raw([
-									'commit-tree',
-									tree,
-									'-m',
-									'Create the base branch for n8n promotions',
-								])
-							).trim();
-							createBaseOnEmptyRemote.beforePush();
-							// Without force, so a base branch that appeared meanwhile is never overwritten.
-							await git.push('origin', `${commit}:refs/heads/${branchName}`);
+							await this.pushEmptyBaseBranch(git, branchName, createBaseOnEmptyRemote);
 						}
 
 						await git.fetch(
@@ -554,6 +537,23 @@ export class PromotionsGitService {
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
 		}
+	}
+
+	/** Pushes one empty commit as the base branch of a remote that has no refs. */
+	private async pushEmptyBaseBranch(
+		git: SimpleGit,
+		branchName: string,
+		{ beforePush }: CreateBaseOnEmptyRemote,
+	) {
+		// An empty tree, so a review diff shows the whole package as added.
+		await git.raw(['read-tree', '--empty']);
+		const tree = (await git.raw(['write-tree'])).trim();
+		const commit = (
+			await git.raw(['commit-tree', tree, '-m', 'Create the base branch for n8n promotions'])
+		).trim();
+		beforePush();
+		// Without force, so a base branch that appeared meanwhile is never overwritten.
+		await git.push('origin', `${commit}:refs/heads/${branchName}`);
 	}
 
 	/** Stages the package, including removed files, and commits it. */
@@ -1108,6 +1108,12 @@ export class PromotionsGitService {
 			: new PromotionGitError(message);
 	}
 }
+
+type CreateBaseOnEmptyRemote = {
+	author: { name: string; email: string };
+	/** Runs just before the push of the base branch. A throw stops the push. */
+	beforePush: () => void;
+};
 
 const GIT_FAILURE_MESSAGE =
 	'Could not complete the Git operation. If it keeps failing, check the n8n server logs.';
