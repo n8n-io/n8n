@@ -2878,11 +2878,18 @@ describe('StepReadyHandler over loop iterations', () => {
 
 describe('StepReadyHandler retries', () => {
 	it('runs the node again, on fresh inputs, when the deadline of a retry wait dispatches the step', async () => {
-		const stepStore = makeStepStore({
-			waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
-			resumeCause: { kind: 'deadline' },
-			attempt: 2,
-		});
+		const stepStore = makeStepStore(
+			{
+				waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
+				resumeCause: { kind: 'deadline' },
+				attempt: 2,
+			},
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [{ fresh: true }]),
+				}),
+			},
+		);
 		const queue = makeQueue();
 		const executor = makeExecutor();
 		const handler = makeHandler(makeExecutionStore(), stepStore, queue, {
@@ -2891,8 +2898,12 @@ describe('StepReadyHandler retries', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.loadGraphStepsByKeys).toHaveBeenCalled();
-		expect(executor.execute).toHaveBeenCalledTimes(1);
+		expect(stepStore.loadGraphStepsByKeys).toHaveBeenCalledWith('exec-1', [
+			{ nodeId: 'trigger', iteration: 0 },
+		]);
+		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ inputs: [{ fresh: true }] }),
+		);
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
 			2,
