@@ -223,6 +223,25 @@ describe('useAgentMcpDiscovery', () => {
 		);
 	});
 
+	it('opens the credential modal with the suggested name when quick connect is not available', () => {
+		const uiStore = useUIStore();
+		const openNewCredential = vi.spyOn(uiStore, 'openNewCredential');
+		const adapter = useAgentMcpDiscovery('project-1').createCredentialAdapter(
+			() => server,
+			vi.fn(),
+		);
+
+		adapter.openNewCredential('githubMcpOAuth2Api', item, ['githubMcpOAuth2Api']);
+
+		expect(openNewCredential).toHaveBeenCalledWith(
+			'githubMcpOAuth2Api',
+			false,
+			false,
+			'project-1',
+			'GitHub MCP',
+		);
+	});
+
 	it('reports only an accepted credential after the credential modal closes', () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.getCredentialById = vi.fn().mockReturnValue({

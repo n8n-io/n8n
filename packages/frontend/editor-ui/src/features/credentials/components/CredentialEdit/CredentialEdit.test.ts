@@ -1609,12 +1609,12 @@ describe('CredentialEdit', () => {
 
 		test('keeps the suggested name of a new credential after switching auth method', async () => {
 			const { credentialsStore, pinia } = setupStores();
-			credentialsStore.getDedupedCredentialName.mockResolvedValue('Dual Auth MCP (Jan D)');
+			credentialsStore.getDedupedCredentialName.mockResolvedValue('Suggested name');
 			mockedStore(useUIStore).modalsById = {
 				[CREDENTIAL_EDIT_MODAL_KEY]: {
 					open: true,
 					showAuthSelector: true,
-					suggestedName: 'Dual Auth MCP (Jan D)',
+					suggestedName: 'Suggested name',
 				},
 			} as never;
 			mockedStore(useProjectsStore).personalProject = {
@@ -1632,15 +1632,13 @@ describe('CredentialEdit', () => {
 				pinia,
 			});
 
-			await retry(() =>
-				expect(getByTestId('credential-name')).toHaveTextContent('Dual Auth MCP (Jan D)'),
-			);
+			await retry(() => expect(getByTestId('credential-name')).toHaveTextContent('Suggested name'));
 
 			await userEvent.click(getByTestId('select-managed-oauth-auth'));
 
 			await retry(() => expect(getByTestId('credential-mode-selector-stub')).toBeInTheDocument());
 			expect(credentialsStore.getNewCredentialName).not.toHaveBeenCalled();
-			expect(getByTestId('credential-name')).toHaveTextContent('Dual Auth MCP (Jan D)');
+			expect(getByTestId('credential-name')).toHaveTextContent('Suggested name');
 		});
 
 		describe('from a custom OAuth app to the managed app', () => {
