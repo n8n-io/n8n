@@ -62,6 +62,7 @@ describe('WontExecuteCallout', () => {
 			'Use a credential of an allowed type, then publish again. An admin can lift restrictions.',
 		],
 		['missingCredential', 'Select another credential in the node, then publish again.'],
+		['credentialNeedsSetup', 'Open the credential and enter its details.'],
 	] as const)('gives the fix of the only cause %s', (cause, expected) => {
 		const { getByTestId } = renderComponent({ props: { count: 2, causes: [cause] } });
 

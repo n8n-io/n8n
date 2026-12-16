@@ -31,4 +31,10 @@ export const EXECUTION_BLOCK_CAUSE_COPY: Record<
 		fix: 'typeAvailabilityPolicies.wontExecute.fix.missingCredential',
 		policyKind: null,
 	},
+	credentialNeedsSetup: {
+		label: 'typeAvailabilityPolicies.wontExecute.cause.credentialNeedsSetup',
+		reason: 'typeAvailabilityPolicies.wontExecute.reason.credentialNeedsSetup',
+		fix: 'typeAvailabilityPolicies.wontExecute.fix.credentialNeedsSetup',
+		policyKind: null,
+	},
 };

@@ -1,10 +1,14 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { WorkflowIdsQuery } from '@n8n/db';
+import type { CredentialsEntity, WorkflowIdsQuery } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
+import { CredentialDataError } from 'n8n-core';
+import { isCredentialDataEmpty } from 'n8n-workflow';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type {
 	ExecutionBlockedWorkflowIds,
@@ -43,11 +47,30 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 			this.restrictedWorkflowRepository.restrictedCredentialWorkflowIdsQuery(restricted, {}),
 	);
 
+	/**
+	 * Not cached: a credential that gets data must leave the list on the next request. Only the
+	 * credentials that running versions use are decrypted, not every credential of the instance.
+	 */
+	private readonly credentialNeedsSetupWorkflowIds = singleFlight(
+		async (): Promise<WorkflowIdsQuery | null> => {
+			const credentials = await this.restrictedWorkflowRepository.findRunningCredentials({});
+			const empty: string[] = [];
+			for (const credential of credentials) {
+				if (await this.hasNoData(credential)) empty.push(credential.id);
+			}
+
+			return empty.length > 0
+				? this.restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery(empty, {})
+				: null;
+		},
+	);
+
 	constructor(
 		private readonly service: TypeAvailabilityPolicyService,
 		private readonly licenseState: LicenseState,
 		private readonly restrictedWorkflowRepository: RestrictedWorkflowRepository,
 		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly credentialsService: CredentialsService,
 	) {}
 
 	async findExecutionBlockedWorkflowIds(
@@ -71,6 +94,9 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 				// A deleted credential stops a run whether a policy is enforced or not, so this cause
 				// skips the policy gate. The module itself still loads only with its license.
 				return this.restrictedWorkflowRepository.missingCredentialWorkflowIdsQuery({});
+			case 'credentialNeedsSetup':
+				// An empty credential stops a run whether a policy is enforced or not, as above.
+				return await this.credentialNeedsSetupWorkflowIds();
 		}
 	}
 
@@ -90,6 +116,20 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 
 			return restricted && toQuery(restricted);
 		});
+	}
+
+	/**
+	 * Unreadable or malformed data counts as empty, as the credentials list shows it. The error is
+	 * not reported here, because the list would report it again on every request.
+	 */
+	private async hasNoData(credential: CredentialsEntity): Promise<boolean> {
+		try {
+			const data = await this.credentialsService.decryptOrFail(credential);
+			return !isRecord(data) || isCredentialDataEmpty(data);
+		} catch (error) {
+			if (error instanceof CredentialDataError) return true;
+			throw error;
+		}
 	}
 
 	/** The policy causes match only what enforcement blocks, so they follow its gate. */

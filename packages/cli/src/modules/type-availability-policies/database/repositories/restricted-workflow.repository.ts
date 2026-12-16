@@ -11,7 +11,12 @@ import {
 import { Service } from '@n8n/di';
 import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
 
-import { restrictedTypeMatch, type RestrictedTypes } from './restricted-type-match';
+import {
+	bindStringList,
+	inBoundStringList,
+	restrictedTypeMatch,
+	type RestrictedTypes,
+} from './restricted-type-match';
 import { runningVersionRows } from './running-version-rows';
 
 class WorkflowDependencyTable extends BaseRepository<WorkflowDependency> {
@@ -102,6 +107,37 @@ export class RestrictedWorkflowRepository {
 				'missingCredentialEntity.id = missingCredential.dependencyKey',
 			)
 			.andWhere('missingCredentialEntity.id IS NULL');
+
+		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** The credentials that the running version of a workflow uses, except private ones. */
+	async findRunningCredentials(ctx: OperationContext): Promise<CredentialsEntity[]> {
+		const usedIds = this.runningDependencies(ctx, 'runningCredential', 'credentialId').select(
+			'runningCredential.dependencyKey',
+		);
+
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(CredentialsEntity, 'credential')
+			.select(['credential.id', 'credential.name', 'credential.type', 'credential.data'])
+			.where(`credential.id IN (${usedIds.getQuery()})`)
+			.andWhere('credential.isResolvable = :isResolvable', { isResolvable: false })
+			.getMany();
+	}
+
+	/** The workflows whose running version uses one of the credentials. */
+	credentialNeedsSetupWorkflowIdsQuery(
+		credentialIds: string[],
+		ctx: OperationContext,
+	): WorkflowIdsQuery {
+		const isPostgres = this.isPostgres(ctx);
+		const subQuery = this.runningDependencies(ctx, 'setupCredential', 'credentialId')
+			.select('setupCredential.workflowId')
+			.andWhere(
+				`setupCredential.dependencyKey ${inBoundStringList(isPostgres, 'setupCredentialIds')}`,
+				{ setupCredentialIds: bindStringList(isPostgres, credentialIds) },
+			);
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
 	}

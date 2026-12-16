@@ -1,7 +1,10 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
+import type { CredentialsEntity } from '@n8n/db';
+import { CredentialDataError, type Credentials } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 
 import type { RestrictedWorkflowRepository } from '../database/repositories/restricted-workflow.repository';
@@ -20,6 +23,9 @@ const CREDENTIAL_TYPES = ['slackApi', 'githubApi'];
 const QUERY = { query: 'SELECT 1', parameters: {} };
 const CREDENTIAL_QUERY = { query: 'SELECT 2', parameters: { credentialParameter: 'x' } };
 const MISSING_QUERY = { query: 'SELECT 3', parameters: { missingParameter: 'y' } };
+const NEEDS_SETUP_QUERY = { query: 'SELECT 4', parameters: { setupParameter: 'z' } };
+
+const credential = (id: string) => mock<CredentialsEntity>({ id });
 
 const verdicts = (denied: string[], inUse = IN_USE): ComposedTypeVerdict[] =>
 	inUse.map((name) => ({
@@ -35,11 +41,13 @@ describe('WontExecuteWorkflowsProvider', () => {
 	const licenseState = mock<LicenseState>();
 	const restrictedWorkflowRepository = mock<RestrictedWorkflowRepository>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
+	const credentialsService = mock<CredentialsService>();
 	const provider = new WontExecuteWorkflowsProvider(
 		service,
 		licenseState,
 		restrictedWorkflowRepository,
 		policyEnforcementService,
+		credentialsService,
 	);
 
 	/** The query of the workflows that match any of the causes. */
@@ -57,6 +65,9 @@ describe('WontExecuteWorkflowsProvider', () => {
 			CREDENTIAL_QUERY,
 		);
 		restrictedWorkflowRepository.missingCredentialWorkflowIdsQuery.mockReturnValue(MISSING_QUERY);
+		restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery.mockReturnValue(
+			NEEDS_SETUP_QUERY,
+		);
 		service.evaluateComposedTypesForAllProjects.mockResolvedValue({
 			withoutProjectPolicy: verdicts([CODE]),
 			byProject: [],
@@ -180,6 +191,74 @@ describe('WontExecuteWorkflowsProvider', () => {
 			policyEnforcementService.hasChecksFor.mockReturnValue(false);
 
 			await expect(anyCauseQuery(['missingCredential'])).resolves.toBe(MISSING_QUERY);
+		});
+	});
+
+	describe('credential needs setup', () => {
+		const needsSetupQuery = async () => await anyCauseQuery(['credentialNeedsSetup']);
+
+		it('selects the workflows of the credentials that have no data', async () => {
+			const empty = credential('empty');
+			const filled = credential('filled');
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([empty, filled]);
+			credentialsService.decryptOrFail.mockImplementation(async (c) =>
+				c === empty ? { apiKey: '' } : { apiKey: 'secret' },
+			);
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).toHaveBeenCalledWith(['empty'], {});
+		});
+
+		it('matches nothing when every credential has data', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('filled')]);
+			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'secret' });
+
+			await expect(needsSetupQuery()).resolves.toBeNull();
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).not.toHaveBeenCalled();
+		});
+
+		it('still selects the workflows when the license has lapsed', async () => {
+			licenseState.isLicensed.mockReturnValue(false);
+			policyEnforcementService.hasChecksFor.mockReturnValue(false);
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('empty')]);
+			credentialsService.decryptOrFail.mockResolvedValue({});
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+		});
+
+		it('counts unreadable data as empty, as the credentials list shows it', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([
+				credential('unreadable'),
+			]);
+			credentialsService.decryptOrFail.mockRejectedValue(
+				new CredentialDataError(mock<Credentials>(), 'Credentials could not be decrypted'),
+			);
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).toHaveBeenCalledWith(['unreadable'], {});
+		});
+
+		it('counts data that is not an object as empty, instead of failing the list', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([
+				credential('malformed'),
+			]);
+			// @ts-expect-error stored JSON can decrypt to a value that is not an object
+			credentialsService.decryptOrFail.mockResolvedValue(null);
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+		});
+
+		it('fails the request on an error other than unreadable data', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('broken')]);
+			credentialsService.decryptOrFail.mockRejectedValue(new Error('connection lost'));
+
+			await expect(needsSetupQuery()).rejects.toThrow('connection lost');
 		});
 	});
 
