@@ -1,6 +1,6 @@
 {
   "name": "@n8n/inbound-auth",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",

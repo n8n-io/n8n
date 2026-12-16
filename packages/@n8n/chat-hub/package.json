@@ -1,6 +1,6 @@
 {
   "name": "@n8n/chat-hub",
-  "version": "1.43.11",
+  "version": "1.43.12",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",

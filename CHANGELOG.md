@@ -1,3 +1,13 @@
+## [2.50.13](https://github.com/n8n-io/n8n/compare/n8n@2.50.12...n8n@2.50.13) (2026-12-16)
+
+
+### Bug Fixes
+
+* **core:** Keep a waiting sub-workflow's binary data readable ([#47711](https://github.com/n8n-io/n8n/issues/47711)) ([36c7f53](https://github.com/n8n-io/n8n/commit/36c7f535d0159f4c29c59474396594a6ab296741))
+* **core:** Restore OS package detection in the standard Alpine image ([#47764](https://github.com/n8n-io/n8n/issues/47764)) ([23e6b19](https://github.com/n8n-io/n8n/commit/23e6b194c369f76e4e4e76dafe7ccbc0b810e557))
+* **core:** Stop parsing request input at the first type error ([#47733](https://github.com/n8n-io/n8n/issues/47733)) ([d8a4974](https://github.com/n8n-io/n8n/commit/d8a49746d9fb699bf064462577dc9dea14561a88))
+
+
 ## [2.50.12](https://github.com/n8n-io/n8n/compare/n8n@2.50.11...n8n@2.50.12) (2026-12-15)
 
 
