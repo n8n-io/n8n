@@ -1,0 +1,24 @@
+packages/nodes-base/nodes/N8n/test/v2/node/workflow.test.ts
+  s_46803173fb492f::t_14590ad54d269f 132-175
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_46803173fb492f::t_7f92917fe9bb8e 289
+  s_46803173fb492f::t_228353c04e0c47 286-288,290-293
+packages/nodes-base/nodes/N8n/v2/generated/workflow.generated.ts
+  s_46803173fb492f::t_bc2b0ed980e661 17-26,48-77,129-188,208-217,222-295,702-775,807,834,843-1148,1324-1398,1624-1794,2154-2250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f838d6051d4daaebe639b2add9afcbfa2cd0d179",
+  "prompts": {},
+  "sessions": {
+    "s_46803173fb492f": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "dc2795c2-23f9-452d-8ebc-4d173eb88d88",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}
