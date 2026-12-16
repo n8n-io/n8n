@@ -33,6 +33,7 @@ on:
       - 'package.json'
       - '.github/scripts/docker/edit-image-native-smoke-check.mjs'
       - '.github/scripts/docker/kafka-native-smoke-check.mjs'
+      - '.github/scripts/docker/global-npm-smoke-check.mjs'
       - '.github/scripts/docker/native-addons-smoke-check.mjs'
       - '.github/scripts/docker/should-smoke-build.mjs'
       # These drive the build and the image distribution, so a change here can
@@ -102,14 +103,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Login to DHI Registry (for base image)
-        uses: ./.github/actions/docker-registry-login
-        with:
-          login-ghcr: 'false'
-          login-dhi: 'true'
-          dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
-          dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
-
       # docker-bake.hcl holds the Node version of the images. The host uses
       # the same one, because the images copy native bindings from this build.
       - name: Read the Node version
@@ -129,6 +122,19 @@ jobs:
           # would write an empty snapshot over the release layers.
           docker-cache-key: docker-smoke
 
+      # The local Docker builder can use the image that Bake loaded above.
+      - name: Extend the Alpine image with curl as in the Execute Command docs
+        run: |
+          alpine=$(docker buildx bake -f docker/docker-bake.hcl --print base | jq -er '.target.base.args.ALPINE_IMAGE')
+          docker build --builder default --output=type=cacheonly - <<EOF
+          FROM $alpine AS tools
+          FROM n8nio/n8n:local
+          USER root
+          RUN --mount=type=bind,from=tools,target=/tools LD_LIBRARY_PATH=/tools/usr/lib /tools/sbin/apk add --no-cache curl
+          USER node
+          RUN ! command -v apk && curl --version && n8n --version
+          EOF
+
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
 
       - id: cloud-token
@@ -145,11 +151,11 @@ jobs:
         run: pnpm build:docker:smoke
 
       # Also verify the pointer-compressed n8n image on the same compiled
-      # artifact and base image, so PC_BUILDER_IMAGE and RUNTIME_IMAGE changes
-      # are smoke-tested on amd64 and arm64 before merge.
+      # artifact and checked-out base on amd64 and arm64 before merge.
       - name: Build and verify the pointer-compressed n8n image
         env:
           GH_TOKEN: ${{ steps.cloud-token.outputs.token }}
+          DOCKER_BUILD_BASE_IMAGE: 'true'
           SMOKE_IMAGE: n8nio/n8n:local-pc
           SMOKE_RUNNERS_IMAGES: ''
         run: |
