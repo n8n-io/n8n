@@ -70,8 +70,13 @@ async function runTask(
 	}
 	try {
 		if (settings.nodeMode === 'runOnceForAllItems') {
-			const context = { ...proxyContext(executeFunctions, 0), items: connectionInputData };
-			return { ok: true, result: await runCode(settings.code, context) };
+			// Spreading the proxy reads $json and $binary from the first item.
+			const context =
+				connectionInputData.length === 0
+					? { $input: { all: () => connectionInputData } }
+					: proxyContext(executeFunctions, 0);
+			const result = await runCode(settings.code, { ...context, items: connectionInputData });
+			return { ok: true, result };
 		}
 
 		const start = settings.chunk?.startIndex ?? 0;
