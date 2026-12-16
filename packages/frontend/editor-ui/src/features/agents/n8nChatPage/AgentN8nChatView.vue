@@ -169,7 +169,11 @@ const sessionFiles = useAgentSessionFiles({
 	agentId: () => props.agentId,
 	channel: 'n8n-chat',
 	threadId: continueSessionId,
-	enabled: computed(() => sessionFilesFlag.value && Boolean(projectId.value)),
+	// After a switch to another agent, `agent` keeps the previous agent (and its project)
+	// until the new one loads. Wait for it, so the request does not mix the two.
+	enabled: computed(
+		() => sessionFilesFlag.value && agent.value?.id === props.agentId && Boolean(projectId.value),
+	),
 	isNewSession,
 	isStreaming,
 });
