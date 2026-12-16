@@ -521,16 +521,18 @@ export class AgentRuntimeCacheService {
 			token,
 			promise: (async () => {
 				const runtime = await this.reconstructRuntime(params, goalBasedFlags);
+				// The build reads the collections switch again. If it changed during the build,
+				// the runtime may not match its key, so it serves this request and is then closed.
+				const collectionsChanged =
+					(await this.knowledgeAvailabilityService.isCollectionsEnabled()) !== collectionsEnabled;
+
+				// No `await` between this check and the cache write, so an invalidation cannot come between them.
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);
 				}
 
-				// The build reads the collections switch again. If it changed during the build,
-				// the runtime may not match its key, so it serves this request and is then closed.
-				if (
-					(await this.knowledgeAvailabilityService.isCollectionsEnabled()) !== collectionsEnabled
-				) {
+				if (collectionsChanged) {
 					this.runtimesPendingClose.set(runtime.agent, params.agentId);
 					return runtime;
 				}

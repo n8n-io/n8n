@@ -800,6 +800,31 @@ describe('AgentRuntimeCacheService', () => {
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 
+	it('does not cache a runtime when an invalidation runs during the collections switch check', async () => {
+		const { service, agentRepository, reconstructionService, knowledgeAvailabilityService } =
+			makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		const staleRuntime = makeRuntime();
+		reconstructionService.reconstructFromAgentEntity
+			.mockResolvedValueOnce(staleRuntime)
+			.mockResolvedValueOnce(makeRuntime());
+		// The first read computes the cache key. The second runs after the build.
+		knowledgeAvailabilityService.isCollectionsEnabled
+			.mockResolvedValueOnce(false)
+			.mockImplementationOnce(async () => {
+				service.clearRuntimes(agentId);
+				return false;
+			});
+
+		await expect(service.getRuntime({ agentId, projectId })).rejects.toThrow(
+			`Agent ${agentId} runtime initialization was invalidated`,
+		);
+		expect(staleRuntime.agent.close).toHaveBeenCalled();
+
+		await service.getRuntime({ agentId, projectId });
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
 	it('drops invalidated in-flight reconstructions so stale runtimes are not cached', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();
