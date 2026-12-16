@@ -486,6 +486,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		// Start to get active workflows and run their triggers
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			// Before the consumer import attaches its leader takeover handler, which can drain at once.
+			if (this.moduleRegistry.isActive('durable-leases')) {
+				const { LeasedTriggerWiring } = await import(
+					'@/workflows/triggers/leased-trigger-wiring.js'
+				);
+				Container.get(LeasedTriggerWiring).init();
+			}
+
 			const { WorkflowPublicationOutboxConsumer } = await import(
 				'@/workflows/publication/workflow-publication-outbox-consumer.js'
 			);
@@ -496,15 +504,6 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			// Import for its side effect: registering the trigger deactivator's
 			// @OnLeaderStepdown and @OnShutdown handlers. Nothing else loads this module.
 			await import('@/workflows/publication/published-workflow-trigger-deactivator.js');
-
-			// After crash-loop recovery, because a claimed lease can arm a trigger and start
-			// executions, and before the outbox consumer and reconciler activate any trigger.
-			if (this.moduleRegistry.isActive('durable-leases')) {
-				const { LeasedTriggerWiring } = await import(
-					'@/workflows/triggers/leased-trigger-wiring.js'
-				);
-				Container.get(LeasedTriggerWiring).init();
-			}
 
 			// The modules above register @OnPubSubEvent handlers (e.g. the outbox
 			// wake-up) after the earlier PubSubRegistry.init() calls already wired
