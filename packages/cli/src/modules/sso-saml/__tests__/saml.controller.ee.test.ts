@@ -15,6 +15,7 @@ import type { AuthlessRequest } from '@/requests';
 import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
 
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
+import { SamlResponseRejectedError } from '../errors/saml-response-rejected.error';
 import { extractTestIdFromRelayState, isConnectionTestRequest } from '../saml-helpers';
 import { SamlController } from '../saml.controller.ee';
 import type { SamlService } from '../saml.service.ee';
@@ -182,6 +183,30 @@ describe('Test views', () => {
 		expect(samlService.consumePendingTestConfig).not.toHaveBeenCalled();
 		expect(samlService.handleSamlLogin).toHaveBeenCalledWith(req, 'post', undefined);
 	});
+
+	test('Should check a connection test against the stored settings when the trusted source decides logins', async () => {
+		vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+		const req = mock<AuthlessRequest>();
+		const res = mock<Response>();
+		samlService.handleSamlLogin.mockResolvedValueOnce({
+			authenticatedUser: person,
+			attributes,
+			rawAttributes,
+			onboardingRequired: false,
+		});
+
+		try {
+			await controller.acsPost(req, res, { RelayState });
+		} finally {
+			vi.unstubAllEnvs();
+		}
+
+		expect(samlService.handleSamlLoginThroughTrustedSource).not.toHaveBeenCalled();
+		expect(res.render).toBeCalledWith('saml-connection-test-success', {
+			...attributes,
+			rawAttributesJson,
+		});
+	});
 });
 
 describe('configTestPost', () => {
@@ -267,9 +292,84 @@ describe('SAML Login Flow', () => {
 		expect(eventService.emit).toHaveBeenCalledWith('user-logged-in', {
 			user: person,
 			authenticationMethod: 'saml',
+			ssoLoginPath: 'settings',
 		});
 		expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/');
 	});
+
+	test('Should not report a sign-in when SAML login is disabled', async () => {
+		(isSamlLicensedAndEnabled as Mock).mockReturnValue(false);
+		const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+		const res = mock<Response>({
+			status: vi.fn().mockReturnThis(),
+			send: vi.fn().mockReturnThis(),
+		});
+
+		samlService.handleSamlLogin.mockResolvedValueOnce({
+			authenticatedUser: person,
+			attributes,
+			rawAttributes,
+			onboardingRequired: false,
+		});
+
+		await controller.acsPost(req, res, { RelayState: '/' });
+
+		expect(res.status).toHaveBeenCalledWith(202);
+		expect(authService.issueCookie).not.toHaveBeenCalled();
+		expect(eventService.emit).not.toHaveBeenCalledWith('user-logged-in', expect.anything());
+	});
+
+	test('Should classify an account that may not sign in through SAML as access denied', async () => {
+		const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+		const res = mock<Response>({
+			headersSent: false,
+			status: vi.fn().mockReturnThis(),
+			json: vi.fn().mockReturnThis(),
+		});
+
+		samlService.handleSamlLogin.mockRejectedValueOnce(
+			new ForbiddenError('A service account cannot log in with SAML'),
+		);
+
+		await controller.acsPost(req, res, { RelayState: '/' });
+
+		expect(authService.issueCookie).not.toHaveBeenCalled();
+		expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+			userEmail: 'unknown',
+			authenticationMethod: 'saml',
+			reason: 'A service account cannot log in with SAML',
+			reasonCode: 'access_denied',
+		});
+	});
+
+	test.each([
+		['FAILED_TO_VERIFY_SIGNATURE', 'invalid_signature'],
+		['ERR_AUDIENCE_MISMATCH', 'invalid_audience_or_issuer'],
+		['ERR_EXPIRED_SESSION', 'expired'],
+		['ERR_UNDEFINED_SAML_RESPONSE_SHAPE', 'other'],
+	] as const)(
+		'Should name the category of a response that the SAML library refused with %s',
+		async (code, reasonCode) => {
+			const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+			const res = mock<Response>({
+				headersSent: false,
+				status: vi.fn().mockReturnThis(),
+				json: vi.fn().mockReturnThis(),
+			});
+
+			samlService.handleSamlLogin.mockRejectedValueOnce(new SamlResponseRejectedError(code));
+
+			await controller.acsPost(req, res, { RelayState: '/' });
+
+			expect(authService.issueCookie).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'saml',
+				reason: `SAML Authentication failed. Could not parse SAML response. ${code}`,
+				reasonCode,
+			});
+		},
+	);
 
 	test('Should issue cookie with MFA flag set to true when onboarding is required', async () => {
 		const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
@@ -323,6 +423,7 @@ describe('SAML Login Flow', () => {
 			userEmail: 'unknown',
 			authenticationMethod: 'saml',
 			reason: 'Access denied by SSO role mapping configuration',
+			reasonCode: 'access_denied',
 		});
 	});
 
@@ -347,6 +448,88 @@ describe('SAML Login Flow', () => {
 			userEmail: 'test@example.com',
 			authenticationMethod: 'saml',
 			reason: 'Email address is not verified by the identity provider',
+			reasonCode: 'email_not_verified',
+		});
+	});
+
+	describe('when the trusted source decides the login', () => {
+		beforeEach(() => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		test('Should sign the user in with the result of the trusted source login', async () => {
+			const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+			const res = mock<Response>();
+			samlService.handleSamlLoginThroughTrustedSource.mockResolvedValueOnce({
+				authenticatedUser: person,
+				attributes,
+				rawAttributes,
+				onboardingRequired: false,
+				ssoLoginPath: 'trusted-source',
+			});
+
+			await controller.acsPost(req, res, { RelayState: '/' });
+
+			expect(samlService.handleSamlLogin).not.toHaveBeenCalled();
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, 'test-browser-id');
+			expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/');
+		});
+
+		test.each(['trusted-source', 'settings-fallback'] as const)(
+			'Should report the %s path of the sign-in',
+			async (ssoLoginPath) => {
+				const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+				const res = mock<Response>();
+				samlService.handleSamlLoginThroughTrustedSource.mockResolvedValueOnce({
+					authenticatedUser: person,
+					attributes,
+					rawAttributes,
+					onboardingRequired: false,
+					ssoLoginPath,
+				});
+
+				await controller.acsPost(req, res, { RelayState: '/' });
+
+				expect(eventService.emit).toHaveBeenCalledWith('user-logged-in', {
+					user: person,
+					authenticationMethod: 'saml',
+					ssoLoginPath,
+				});
+			},
+		);
+
+		test('Should refuse the response with 401 when SAML login goes off after the source allowed it', async () => {
+			(isSamlLicensedAndEnabled as Mock).mockReturnValue(false);
+			const req = mock<AuthlessRequest>({ browserId: 'test-browser-id' });
+			const res = mock<Response>({
+				headersSent: false,
+				status: vi.fn().mockReturnThis(),
+				json: vi.fn().mockReturnThis(),
+				send: vi.fn().mockReturnThis(),
+			});
+			samlService.handleSamlLoginThroughTrustedSource.mockResolvedValueOnce({
+				authenticatedUser: person,
+				attributes,
+				rawAttributes,
+				onboardingRequired: false,
+				ssoLoginPath: 'trusted-source',
+			});
+
+			await controller.acsPost(req, res, { RelayState: '/' });
+
+			expect(res.status).toHaveBeenCalledWith(401);
+			expect(res.send).not.toHaveBeenCalled();
+			expect(authService.issueCookie).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'saml',
+				reason: 'SAML login is not enabled',
+				reasonCode: 'sso_login_disabled',
+			});
 		});
 	});
 

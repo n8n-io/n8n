@@ -9,7 +9,7 @@
  * The Zod schemas validate this runtime representation.
  */
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // =============================================================================
 // Expression Pattern

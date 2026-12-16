@@ -184,7 +184,7 @@ export class AgentTaskService {
 			await this.taskRepository.saveDefinitions(tasks, ctx);
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -239,7 +239,7 @@ export class AgentTaskService {
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 			return savedTask;
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -269,7 +269,7 @@ export class AgentTaskService {
 			await this.taskRepository.deleteForAgent(agentId, [taskId], ctx);
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -315,8 +315,7 @@ export class AgentTaskService {
 	async registerEnabledForAgent(agentId: string): Promise<void> {
 		// With durable scheduling on, no main can hold in-memory crons. If the
 		// leader registers them next to the durable jobs, every task runs twice
-		// per tick. The guard is here so that it also covers the pubsub reconcile
-		// path, for example a broadcast from a peer on the legacy path.
+		// per tick.
 		if (this.durableJobRegistrar.isEnabled()) return;
 
 		const agent = await this.agentRepository.findOne({
@@ -331,11 +330,19 @@ export class AgentTaskService {
 	}
 
 	/**
-	 * Apply a peer main's task reconcile. Registration is leader-only, so
-	 * followers receive the event but do not own live task cron jobs.
+	 * Apply a peer main's task reconcile. In durable mode, a broadcast only comes
+	 * from a peer on the legacy path (for example during a rolling upgrade), so
+	 * reconcile the durable jobs of the agent instead of dropping the update. In
+	 * legacy mode, registration is leader-only, so followers receive the event
+	 * but do not own live task cron jobs.
 	 */
 	@OnPubSubEvent('agent-tasks-changed', { instanceType: 'main' })
 	async handleTasksChanged(payload: PubSubCommandMap['agent-tasks-changed']): Promise<void> {
+		if (this.durableJobRegistrar.isEnabled()) {
+			await this.durableJobRegistrar.reconcile(payload.agentId);
+			return;
+		}
+
 		await this.registerEnabledForAgent(payload.agentId);
 	}
 
@@ -578,6 +585,26 @@ export class AgentTaskService {
 		objective: string,
 		taskTimezone: string | null,
 	): { message: string; threadId: string } {
+		return {
+			message: this.formatTaskRunMessage(taskId, objective, taskTimezone),
+			threadId: `task-${taskId}-${randomUUID()}`,
+		};
+	}
+
+	/**
+	 * The first message of a Preview session that tests a task. It has the same
+	 * format as a scheduled run, with the saved timezone of the task.
+	 */
+	async buildTaskTestMessage(agentId: string, taskId: string, objective: string): Promise<string> {
+		const task = await this.getOrThrow(agentId, taskId);
+		return this.formatTaskRunMessage(task.id, objective, task.timezone);
+	}
+
+	private formatTaskRunMessage(
+		taskId: string,
+		objective: string,
+		taskTimezone: string | null,
+	): string {
 		// Timestamped in the instance timezone so it agrees with the `get_environment`
 		// tool the agent also reads "today" from; the schedule's own zone is named
 		// instead of substituted, so the two can never contradict each other.
@@ -586,9 +613,7 @@ export class AgentTaskService {
 		const scheduleTimezone = this.resolveTaskTimezone(taskTimezone, taskId);
 		const scheduleNote =
 			scheduleTimezone === timezone ? '' : `\nThis task is scheduled in ${scheduleTimezone}.`;
-		const message = `${objective}\n\nCurrent date and time: ${timestamp} (timezone: ${timezone})${scheduleNote}`;
-		const threadId = `task-${taskId}-${randomUUID()}`;
-		return { message, threadId };
+		return `${objective}\n\nCurrent date and time: ${timestamp} (timezone: ${timezone})${scheduleNote}`;
 	}
 
 	/**

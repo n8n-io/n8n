@@ -18,6 +18,28 @@ export type KnowledgeFileStorageReference = {
 	storageKey: string;
 };
 
+export type SeparatedDatabaseContent = {
+	/** Keys of the `binary_data` rows that hold content in the database. */
+	databaseKeys: string[];
+	/** Files whose content is in a byte store: `fs`, `s3` or `az`. */
+	filesStoredOutsideDatabase: KnowledgeFileStorageReference[];
+};
+
+/**
+ * Separates the content that the database stores, which a transaction can delete
+ * with the file rows, from the content in a byte store, which goes after the commit.
+ */
+export function separateDatabaseContent(
+	files: KnowledgeFileStorageReference[],
+): SeparatedDatabaseContent {
+	return {
+		databaseKeys: files.filter((file) => file.storedAt === 'db').map((file) => file.storageKey),
+		filesStoredOutsideDatabase: files
+			.filter((file) => file.storedAt !== 'db')
+			.map(({ storedAt, storageKey }) => ({ storedAt, storageKey })),
+	};
+}
+
 /** A new knowledge file and its owner: an agent, or a collection, never both. */
 type KnowledgeFileOwnerReference = { fileId: string } & (
 	| { agentId: string; collectionId?: never }
@@ -91,8 +113,32 @@ export class KnowledgeFileStore {
 		return await this.byteStoreRegistry.get(file.storedAt).read(file.storageKey);
 	}
 
+	/** Reads at most `maxBytes` from the start, so a large file never loads whole into memory. */
+	async readHead(file: KnowledgeFileStorageReference, maxBytes: number): Promise<Buffer | null> {
+		if (file.storedAt === 'db') {
+			return await this.binaryDataRepository.findContentHeadByFileId(file.storageKey, maxBytes);
+		}
+
+		const stream = await this.byteStoreRegistry.get(file.storedAt).readStream(file.storageKey);
+		if (!stream) return null;
+
+		const chunks: Buffer[] = [];
+		let length = 0;
+		for await (const chunk of stream) {
+			const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+			chunks.push(bytes);
+			length += bytes.byteLength;
+			// The break destroys the stream, which closes the file or aborts the S3 or Azure download.
+			if (length >= maxBytes) break;
+		}
+
+		return Buffer.concat(chunks, length).subarray(0, maxBytes);
+	}
+
 	async delete(files: KnowledgeFileStorageReference[]): Promise<void> {
-		if (files.length === 0) return;
+		if (files.length === 0) {
+			return;
+		}
 
 		const groups = new Map<ExecutionDataStorageLocation, KnowledgeFileStorageReference[]>();
 		for (const file of files) {
@@ -113,6 +159,7 @@ export class KnowledgeFileStore {
 					this.errorReporter.error(new SkippedEntryDeletionError(loc, group.length));
 					return;
 				}
+
 				await store.delete(this.keysToDelete(loc, group));
 			}),
 		);

@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import { relative } from 'node:path';
 
 import type { Topology } from '../config/env-yaml';
-import { displayPath, type EnvPaths, globalSecretsFile, profileFile } from '../config/paths';
+import {
+	displayPath,
+	type EnvPaths,
+	globalSecretsFile,
+	licenseFile,
+	profileFile,
+} from '../config/paths';
 import type {
 	Component,
 	LauncherComponent,
@@ -10,6 +16,7 @@ import type {
 	RunnerComponent,
 	RunnerLayer,
 } from '../topology/components';
+import { isOwnerKey } from '../runtime/owner';
 import { readEnvFile } from './secret-store';
 import {
 	defaultLauncherEnv,
@@ -29,6 +36,7 @@ export type LayerKind =
 	| 'shell'
 	| 'default'
 	| 'managed'
+	| 'license'
 	| 'profile'
 	| 'shared'
 	| 'role'
@@ -59,6 +67,8 @@ export interface ResolveContext {
 	inheritEnv?: boolean;
 	/** The public URL of the tunnel, when it runs. */
 	tunnelUrl?: string;
+	/** The environment name, then `_<id>` for an instance after the first. */
+	instanceKey?: string;
 }
 
 /** Parent shell keys that every component gets. */
@@ -119,6 +129,8 @@ function merge(layers: Layer[]): ResolvedEnv {
 	const trace = new Map<string, EnvSource[]>();
 	for (const layer of layers) {
 		for (const { key, value, label } of layer.entries) {
+			// The owner credentials are for rig only, whichever layer holds them.
+			if (isOwnerKey(key)) continue;
 			env[key] = value;
 			const sources = trace.get(key) ?? [];
 			sources.push({ layer: layer.kind, label, value });
@@ -151,10 +163,17 @@ function profileLayers(ctx: ResolveContext, exclude: (key: string) => boolean): 
 	);
 }
 
+/** The license of the topology. It sits between the global secrets and the profiles. */
+function licenseLayer(ctx: ResolveContext, exclude: (key: string) => boolean): Layer[] {
+	const { license } = ctx.topology;
+	if (!license) return [];
+	return [without(fromFile('license', ctx.paths, licenseFile(license)), exclude)];
+}
+
 /**
  * The layers from env files, least specific first, so a more specific layer
- * wins: global secrets, profiles, secrets of the environment, shared, role,
- * component. A secret can be in any layer, so the secrets do not sit on top.
+ * wins: global secrets, license, profiles, secrets of the environment, shared,
+ * role, component. A secret can be in any layer, so the secrets do not sit on top.
  */
 function fileLayers(
 	ctx: ResolveContext,
@@ -164,6 +183,7 @@ function fileLayers(
 	const { paths } = ctx;
 	return [
 		without(fromFile('secrets', paths, globalSecretsFile()), exclude.secrets),
+		...licenseLayer(ctx, exclude.shared),
 		...profileLayers(ctx, exclude.shared),
 		without(fromFile('secrets', paths, paths.secrets), exclude.secrets),
 		without(fromFile('shared', paths, paths.layerFile('shared')), exclude.shared),

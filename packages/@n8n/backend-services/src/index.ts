@@ -1,5 +1,6 @@
 export { EventService, type EventMap } from './events/event.service';
 export { loginIdOf } from './events/login-id';
+export type { PublicApiCaller, PublicApiClient } from './events/public-api-caller';
 export { EventRelay } from './events/relays/event-relay';
 export {
 	countsTowardExecutionLimit,
@@ -10,12 +11,14 @@ export {
 	savesTime,
 	toLedgerFact,
 	toLedgerOutcome,
+	toWorkflowStatisticsCount,
 	type CompletedRun,
 	type LedgerEntityType,
 	type LedgerEvent,
 	type LedgerFact,
 	type LedgerOutcome,
 	type LedgerSource,
+	type WorkflowStatisticsCount,
 } from './executions/counting-rules';
 export { computeTimeSavedMinutes, sumNodeTimeSavedMinutes } from './executions/time-saved';
 export {
@@ -24,8 +27,13 @@ export {
 	toEndedFactsFromRun,
 } from './executions/execution-ledger-ended-facts';
 export {
+	CredentialConnectionCleanupProxy,
+	type CredentialConnectionCleanupProvider,
+} from './credentials/credential-connection-cleanup-proxy.service';
+export {
 	CredentialsFinderService,
 	CREDENTIAL_USABILITY_SCOPES,
+	type CredentialUsabilityOptions,
 	type UnusableCredential,
 } from './credentials/credentials-finder.service';
 export {
@@ -35,6 +43,7 @@ export {
 	toCodeTaskRequest,
 } from './code-execution/code-execution-backend';
 export { UncacheableValueError } from './errors/cache-errors/uncacheable-value.error';
+export { PROJECT_OWNER_CACHE_KEY } from './services/cache/cache.constants';
 export { CacheService } from './services/cache/cache.service';
 export type { Hash, MaybeHash } from './services/cache/cache.types';
 export { RedisClientService } from './services/redis-client.service';
@@ -73,6 +82,7 @@ export {
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
+	type AfterUserDeleted,
 	type ProjectOwnershipTransferHandler,
 	type UserDeletionActor,
 	type UserDeletionContext,
@@ -210,3 +220,10 @@ export * from './auth';
 export { ProjectNotFoundError } from './errors/project-not-found.error';
 
 export { ExecutionRetentionService } from './services/execution-retention.service';
+
+export {
+	toSharedPreferenceIssue,
+	SharedPreferenceApplyError,
+	type SharedPreferenceChange,
+	type SharedPreferencePlan,
+} from './services/ai-preference-changes';

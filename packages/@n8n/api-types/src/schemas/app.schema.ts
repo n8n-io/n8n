@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 export const appNameSchema = z.string().trim().min(1).max(128);
 
@@ -17,42 +18,38 @@ export const appVersionNameSchema = z.string().trim().min(1).max(128);
 
 export const appVersionDescriptionSchema = z.string().trim().max(2000);
 
-export const appVisibilitySchema = z.enum(['project', 'instance']);
-export type AppVisibility = z.infer<typeof appVisibilitySchema>;
-
 export const appBuildStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed']);
 export type AppBuildStatus = z.infer<typeof appBuildStatusSchema>;
 
 export const appSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	projectId: z.string(),
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
-	visibility: appVisibilitySchema,
-	draftVersionId: z.string().uuid().nullable(),
-	publishedVersionId: z.string().uuid().nullable(),
-	publishedUrl: z.string().url().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	draftVersionId: z.guid().nullable(),
+	publishedVersionId: z.guid().nullable(),
+	publishedUrl: z.url().nullable(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type AppResponse = z.infer<typeof appSchema>;
 
 export const appVersionSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	appId: appSchema.shape.id,
 	label: z.string().max(255).nullable(),
 	description: z.string().nullable(),
 	sourceArtifactId: z.number().int().positive(),
 	bundleArtifactId: z.number().int().positive().nullable(),
 	buildStatus: appBuildStatusSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type AppVersionResponse = z.infer<typeof appVersionSchema>;
 
 export const appPreviewResponseSchema = z.object({
-	url: z.string().url(),
-	authorizeUrl: z.string().url(),
+	url: z.url(),
+	authorizeUrl: z.url(),
 });
 export type AppPreviewResponse = z.infer<typeof appPreviewResponseSchema>;
 
@@ -83,10 +80,10 @@ export const appInspectorEventSchema = z.discriminatedUnion('type', [
 export type AppInspectorEvent = z.infer<typeof appInspectorEventSchema>;
 
 export const appBuildResponseSchema = z.object({
-	versionId: z.string().uuid(),
+	versionId: z.guid(),
 	status: appBuildStatusSchema,
 	attempts: z.number().int().nonnegative(),
-	statusUpdatedAt: z.string().datetime().nullable(),
+	statusUpdatedAt: isoDateTime().nullable(),
 	diagnostics: z
 		.object({
 			stage: z.enum(['source', 'sandbox', 'install', 'build', 'validate', 'store']),

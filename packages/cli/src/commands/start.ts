@@ -28,7 +28,7 @@ import { jsonParse } from 'n8n-workflow';
 import path from 'path';
 import replaceStream from 'replacestream';
 import { pipeline } from 'stream/promises';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -47,6 +47,7 @@ import { DurableScheduler } from '@/scheduling/durable-scheduler';
 import { PollJobProvider } from '@/scheduling/poll-trigger-node/poll-job-provider';
 import { mainSystemTasks } from '@/scheduling/system-tasks/main-system-tasks';
 import { Server } from '@/server';
+import { CanvasOnlyLocalesService } from '@/services/locales/canvas-only-locales.service';
 
 import { WaitTracker } from '@/wait-tracker';
 
@@ -215,9 +216,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			scopedLogger.debug('Starting main instance in scaling mode');
 			scopedLogger.debug(`Host ID: ${this.instanceSettings.hostId}`);
 
-			if (process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true') {
-				this.needsCodeExecution = false;
-			}
+			this.needsCodeExecution = false;
 		}
 
 		await super.init();
@@ -310,8 +309,13 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		if (!this.globalConfig.endpoints.disableUi) {
 			await this.generateStaticAssets();
 		}
+		await Container.get(CanvasOnlyLocalesService).init();
 
 		Container.get(PushProxy).registerProvider(Container.get(Push));
+
+		// Registered before the modules init, so the ledger module sees every fold step.
+		await this.registerFoldSteps();
+
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
 		// The skills module reads the credentials of its sources through cli.

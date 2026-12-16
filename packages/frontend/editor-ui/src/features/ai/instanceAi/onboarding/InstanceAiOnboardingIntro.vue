@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import {
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
-	N8nSettingsRow,
+	N8nItem,
+	N8nItemGroup,
 	N8nSettingsRowConfigure,
-	N8nSettingsRowGroup,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -14,6 +13,8 @@ defineProps<{
 	incomplete: boolean;
 	connectModelOnly: boolean;
 	returnVisit: boolean;
+	/** An env var keeps the n8n Assistant on, so it can't be turned off here. */
+	turnOffLocked?: boolean;
 	modelValue: string;
 	sandboxValue: string;
 	searchValue: string;
@@ -36,9 +37,9 @@ const i18n = useI18n();
 	>
 		<div :class="[$style.content, incomplete && $style.wide]">
 			<N8nIcon icon="n8n-assistant" :size="32" :class="$style.heroIcon" />
-			<N8nHeading tag="h1" size="2xlarge" bold :class="$style.title">
+			<N8nText tag="h1" step="2xl" bold :class="$style.title">
 				{{ i18n.baseText('instanceAi.onboarding.title') }}
-			</N8nHeading>
+			</N8nText>
 
 			<N8nText v-if="incomplete" tag="p" color="text-base" size="large" :class="$style.lede">
 				{{ i18n.baseText('instanceAi.onboarding.incomplete.lede') }}
@@ -59,8 +60,8 @@ const i18n = useI18n();
 				</div>
 			</div>
 
-			<N8nSettingsRowGroup v-else :class="$style.checklist">
-				<N8nSettingsRow
+			<N8nItemGroup v-else as="ul" :class="$style.checklist">
+				<N8nItem
 					v-for="item in [
 						{
 							id: 'model' as const,
@@ -82,17 +83,23 @@ const i18n = useI18n();
 						},
 					]"
 					:key="item.id"
-					:title="item.title"
 					:description="item.description"
-					clickable
-					:data-test-id="`assistant-setup-checklist-${item.id}`"
-					@click="emit('openStep', item.id)"
 				>
-					<template #action>
+					<template #title>
+						<!-- N8nItem makes a plain title button the click target for the whole item. -->
+						<button
+							type="button"
+							:data-test-id="`assistant-setup-checklist-${item.id}`"
+							@click="emit('openStep', item.id)"
+						>
+							<N8nText bold step="sm" color="text-dark">{{ item.title }}</N8nText>
+						</button>
+					</template>
+					<template #actions>
 						<N8nSettingsRowConfigure :value="item.value" />
 					</template>
-				</N8nSettingsRow>
-			</N8nSettingsRowGroup>
+				</N8nItem>
+			</N8nItemGroup>
 
 			<div :class="$style.actions">
 				<N8nButton
@@ -118,7 +125,7 @@ const i18n = useI18n();
 				/>
 			</div>
 
-			<div v-if="returnVisit" :class="$style.turnOff">
+			<div v-if="returnVisit && !turnOffLocked" :class="$style.turnOff">
 				<N8nButton
 					variant="ghost"
 					size="small"

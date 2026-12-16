@@ -135,6 +135,15 @@ describe('AgentModal', () => {
 		expect(hiddenFooter.find('footer').exists()).toBe(false);
 	});
 
+	it('passes the close focus event of the dialog to the caller', () => {
+		const wrapper = mountModal();
+		const event = new Event('close-auto-focus', { cancelable: true });
+
+		wrapper.findComponent(N8nDialog).vm.$emit('closeAutoFocus', event);
+
+		expect(wrapper.emitted('closeAutoFocus')).toEqual([[event]]);
+	});
+
 	it('renders a title suffix and a custom Cancel label', () => {
 		const wrapper = mountModal(
 			{ cancelLabel: 'Close' },

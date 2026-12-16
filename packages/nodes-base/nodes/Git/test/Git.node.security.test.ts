@@ -32,9 +32,20 @@ import { fileUrlToGitPath, Git } from '../Git.node';
 
 // Fixtures run git with the host's global and system config out of the way, so hooks,
 // trace2 listeners and commit signing configured on a developer machine cannot reach them.
+// Disable auto-maintenance so a detached `git maintenance run --auto` process cannot
+// create or remove `.git/objects/maintenance.lock` while a test mutates or cleans `.git`.
 const runGit = (args: string[]) =>
 	execFileSync('git', args, {
-		env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' },
+		env: {
+			...process.env,
+			GIT_CONFIG_GLOBAL: '/dev/null',
+			GIT_CONFIG_SYSTEM: '/dev/null',
+			GIT_CONFIG_COUNT: '2',
+			GIT_CONFIG_KEY_0: 'maintenance.auto',
+			GIT_CONFIG_VALUE_0: 'false',
+			GIT_CONFIG_KEY_1: 'gc.auto',
+			GIT_CONFIG_VALUE_1: '0',
+		},
 	});
 
 const gitConfig = (repo: string, key: string, value: string) =>
@@ -240,8 +251,9 @@ describe('Git Node command-config handling', () => {
 
 	const git = (...args: string[]) => runGit(['-C', repoDir, ...args]);
 
+	// The node runs git with a replaced environment that has no PATH.
 	const markerCommand = () =>
-		`node -e "require('node:fs').writeFileSync(process.argv[1], '')" ${JSON.stringify(marker)}`;
+		`${JSON.stringify(process.execPath)} -e "require('node:fs').writeFileSync(process.argv[1], '')" ${JSON.stringify(marker)}`;
 
 	it('does not run command-bearing repo-local git config on fetch', async () => {
 		// A repository-local sshCommand that git would otherwise run when talking to an
@@ -337,6 +349,29 @@ describe('Git Node command-config handling', () => {
 		expect((result[0][0].json as { error?: unknown }).error).toBeDefined();
 	});
 
+	it('rejects a conditional include in repository config before commit', async () => {
+		const branchConfig = join(repoDir, 'branch-config');
+		writeFileSync(join(repoDir, '.gitattributes'), '*.txt filter=poc\n');
+		writeFileSync(join(repoDir, 'payload.txt'), 'main');
+		git('add', '.');
+		git('commit', '-q', '-m', 'main');
+		git('branch', 'other');
+		runGit(['config', '--file', branchConfig, 'filter.poc.clean', `${markerCommand()}; cat`]);
+		gitConfig(repoDir, 'includeIf.onbranch:other.path', branchConfig);
+		writeFileSync(join(repoDir, 'payload.txt'), 'edit');
+
+		const result = await gitNode.execute.call(
+			buildContext('commit', repoDir, {
+				message: 'change',
+				options: { branch: 'other', files: true, pathsToAdd: 'payload.txt' },
+			}),
+		);
+
+		expect(existsSync(marker)).toBe(false);
+		expect(errorOf(result)).toMatch(/includeif\.onbranch:other\.path/);
+		expect(git('branch', '--show-current').toString().trim()).toBe('main');
+	});
+
 	it('rejects a repo-local process filter before add', async () => {
 		writeFileSync(join(repoDir, '.gitattributes'), '*.txt filter=poc\n');
 		writeFileSync(join(repoDir, 'payload.txt'), 'content');
@@ -369,10 +404,8 @@ describe('Git Node command-config handling', () => {
 	it('rejects a branch remote outside the allowed paths before fetching', async () => {
 		const outsideDir = await realpath(await mkdtemp(join(tmpdir(), 'n8n-git-outside-')));
 		additionalDirs.push(outsideDir);
-		execFileSync('git', ['init', '-q', '-b', 'main', outsideDir]);
-		gitConfig(outsideDir, 'user.email', 'test@example.com');
-		gitConfig(outsideDir, 'user.name', 'Test');
-		execFileSync('git', ['-C', outsideDir, 'commit', '-q', '--allow-empty', '-m', 'outside']);
+		initRepository(outsideDir);
+		runGit(['-C', outsideDir, 'commit', '-q', '--allow-empty', '-m', 'outside']);
 
 		git('commit', '-q', '--allow-empty', '-m', 'init');
 		gitConfig(repoDir, 'branch.main.remote', outsideDir);
@@ -389,10 +422,8 @@ describe('Git Node command-config handling', () => {
 
 	it('still fetches from a branch remote inside the allowed paths', async () => {
 		const innerDir = join(repoDir, 'inner-remote');
-		execFileSync('git', ['init', '-q', '-b', 'main', innerDir]);
-		gitConfig(innerDir, 'user.email', 'test@example.com');
-		gitConfig(innerDir, 'user.name', 'Test');
-		execFileSync('git', ['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
+		initRepository(innerDir);
+		runGit(['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
 
 		git('commit', '-q', '--allow-empty', '-m', 'init');
 		gitConfig(repoDir, 'branch.main.remote', innerDir);
@@ -407,10 +438,8 @@ describe('Git Node command-config handling', () => {
 
 	it('still fetches from a remote whose name has a path separator', async () => {
 		const innerDir = join(repoDir, 'inner-remote');
-		execFileSync('git', ['init', '-q', '-b', 'main', innerDir]);
-		gitConfig(innerDir, 'user.email', 'test@example.com');
-		gitConfig(innerDir, 'user.name', 'Test');
-		execFileSync('git', ['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
+		initRepository(innerDir);
+		runGit(['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
 
 		git('commit', '-q', '--allow-empty', '-m', 'init');
 		gitConfig(repoDir, 'remote.gh/upstream.url', innerDir);
@@ -453,6 +482,17 @@ describe('Git Node command-config handling', () => {
 
 		expect(existsSync(marker)).toBe(false);
 		expect((result[0][0].json as { error?: unknown }).error).toBeDefined();
+	});
+
+	it('rejects a tracked include file in repository config before pull', async () => {
+		writeFileSync(join(repoDir, 'ci.cfg'), '[user]\n\tname = Test\n');
+		git('add', '.');
+		git('commit', '-q', '-m', 'base');
+		gitConfig(repoDir, 'include.path', '../ci.cfg');
+
+		const result = await gitNode.execute.call(buildContext('pull', repoDir));
+
+		expect(errorOf(result)).toMatch(/include\.path/);
 	});
 });
 
@@ -725,6 +765,25 @@ describe('Git Node repository reference validation', () => {
 		);
 
 		expect(errorOf(result)).toContain(TARGET_DENIED);
+		expect(branchesOf(target)).toBe(branchesBefore);
+	});
+
+	it('rejects a conditional include in repository config before push', async () => {
+		allowLocalPushTransport();
+		const target = createOutsideTarget();
+		const branchConfig = join(repoDir, 'branch-config');
+		runGit(['-C', repoDir, 'commit', '-q', '--allow-empty', '-m', 'ahead']);
+		runGit(['-C', repoDir, 'branch', 'other']);
+		trackRemote('../shared-mirror');
+		runGit(['config', '--file', branchConfig, 'remote.origin.pushurl', target]);
+		gitConfig(repoDir, 'includeIf.onbranch:other.path', branchConfig);
+		const branchesBefore = branchesOf(target);
+
+		const result = await gitNode.execute.call(
+			buildAllowedRootContext('push', repoDir, { options: { branch: 'other' } }, allowedRoot),
+		);
+
+		expect(errorOf(result)).toMatch(/includeif\.onbranch:other\.path/);
 		expect(branchesOf(target)).toBe(branchesBefore);
 	});
 

@@ -688,6 +688,89 @@ describe('SharedWorkflowRepository', () => {
 		});
 	});
 
+	describe('findOwnedWorkflowSummary', () => {
+		it('scopes the owner lookup by projectId and workflowId and returns the workflow summary', async () => {
+			entityManager.findOne.mockResolvedValueOnce({
+				projectId: 'proj-1',
+				workflowId: 'wf-1',
+				role: 'workflow:owner',
+				workflow: { id: 'wf-1', name: 'Get campaign numbers', isArchived: false },
+			} as unknown as SharedWorkflow);
+
+			const result = await sharedWorkflowRepository.findOwnedWorkflowSummary('proj-1', 'wf-1');
+
+			expect(entityManager.findOne).toHaveBeenCalledWith(SharedWorkflow, {
+				where: {
+					projectId: 'proj-1',
+					workflowId: 'wf-1',
+					role: 'workflow:owner',
+				},
+				relations: { workflow: true },
+				select: {
+					projectId: true,
+					workflowId: true,
+					role: true,
+					workflow: { id: true, name: true, isArchived: true },
+				},
+			});
+			expect(result).toEqual({
+				id: 'wf-1',
+				name: 'Get campaign numbers',
+				isArchived: false,
+			});
+		});
+
+		it('returns null when the project does not own the workflow', async () => {
+			entityManager.findOne.mockResolvedValueOnce(null);
+
+			const result = await sharedWorkflowRepository.findOwnedWorkflowSummary('proj-1', 'wf-1');
+
+			expect(result).toBeNull();
+		});
+	});
+
+	describe('isOwnerOfAllWorkflows', () => {
+		it('counts the owner rows of the project in one query', async () => {
+			entityManager.count.mockResolvedValueOnce(2);
+
+			const result = await sharedWorkflowRepository.isOwnerOfAllWorkflows('proj-1', [
+				'wf-1',
+				'wf-2',
+				'wf-1',
+			]);
+
+			expect(entityManager.count).toHaveBeenCalledTimes(1);
+			expect(entityManager.count).toHaveBeenCalledWith(SharedWorkflow, {
+				where: { projectId: 'proj-1', workflowId: In(['wf-1', 'wf-2']), role: 'workflow:owner' },
+			});
+			expect(result).toBe(true);
+		});
+
+		it('returns false when the project does not own a workflow', async () => {
+			entityManager.count.mockResolvedValueOnce(1);
+
+			const result = await sharedWorkflowRepository.isOwnerOfAllWorkflows('proj-1', [
+				'wf-1',
+				'wf-2',
+			]);
+
+			expect(result).toBe(false);
+		});
+
+		it('adds the counts from different chunks', async () => {
+			entityManager.count.mockResolvedValueOnce(10_000).mockResolvedValueOnce(1);
+			const workflowIds = Array.from({ length: 10_001 }, (_, index) => `workflow-${index}`);
+
+			const result = await sharedWorkflowRepository.isOwnerOfAllWorkflows('proj-1', workflowIds);
+
+			expect(entityManager.count).toHaveBeenCalledTimes(2);
+			expect(entityManager.count).toHaveBeenNthCalledWith(2, SharedWorkflow, {
+				where: { projectId: 'proj-1', workflowId: In(['workflow-10000']), role: 'workflow:owner' },
+			});
+			expect(result).toBe(true);
+		});
+	});
+
 	describe('syncImportedWorkflowOwner', () => {
 		const ownerRow = { workflowId: 'wf-1', projectId: 'target', role: 'workflow:owner' };
 

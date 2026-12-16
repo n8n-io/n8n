@@ -8,15 +8,19 @@ import {
 	destroyCommand,
 	editCommand,
 	lsCommand,
+	pruneCommand,
 	resetCommand,
 	useCommand,
 } from './commands/lifecycle';
 import {
+	attachCommand,
 	logsCommand,
 	openCommand,
+	panesCommand,
 	restartCommand,
 	runCommand,
 	servicesCommand,
+	setupOwnerCommand,
 	statusCommand,
 	stopCommand,
 	upCommand,
@@ -28,6 +32,7 @@ import {
 	psqlCommand,
 	redisCliCommand,
 } from './commands/tools';
+import { licenseCommand } from './commands/license';
 import { profileCommand } from './commands/profile';
 import { secretsCommand } from './commands/secrets';
 import { RigError } from './errors';
@@ -46,18 +51,23 @@ const rig = defineCommand({
 		use: useCommand,
 		reset: resetCommand,
 		destroy: destroyCommand,
+		prune: pruneCommand,
 		clone: cloneCommand,
 		edit: editCommand,
 		up: upCommand,
 		run: runCommand,
+		attach: attachCommand,
 		stop: stopCommand,
 		restart: restartCommand,
 		status: statusCommand,
 		logs: logsCommand,
 		open: openCommand,
+		'setup-owner': setupOwnerCommand,
+		panes: panesCommand,
 		services: servicesCommand,
 		env: envCommand,
 		profile: profileCommand,
+		license: licenseCommand,
 		secrets: secretsCommand,
 		exec: execCommand,
 		print: printCommand,

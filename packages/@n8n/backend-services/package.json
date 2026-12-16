@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-services",
-  "version": "1.10.0",
+  "version": "2.7.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
@@ -50,9 +50,9 @@
     "@n8n/telemetry": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@types/express": "catalog:",
-    "bcryptjs": "2.4.3",
+    "bcryptjs": "catalog:",
     "cache-manager": "catalog:",
-    "ioredis": "5.3.2",
+    "ioredis": "catalog:",
     "jose": "^6.2.9",
     "jsonwebtoken": "catalog:",
     "lodash": "catalog:",
@@ -69,7 +69,7 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@types/bcryptjs": "^2.4.2",
+    "@types/bcryptjs": "catalog:",
     "@types/jsonwebtoken": "catalog:",
     "@types/lodash": "catalog:",
     "@vitest/coverage-v8": "catalog:",

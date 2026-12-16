@@ -9,6 +9,10 @@ on:
     branches:
       - 'master'
       - '1.x'
+      - '2.x'
+
+permissions:
+  pull-requests: read
 
 jobs:
   check-pr-title:

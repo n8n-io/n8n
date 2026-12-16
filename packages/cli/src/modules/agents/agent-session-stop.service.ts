@@ -13,6 +13,7 @@ import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 
 @Service()
@@ -27,6 +28,7 @@ export class AgentSessionStopService {
 		private readonly queuedStreams: AgentQueuedTestStreamService,
 		private readonly attachments: AgentChatAttachmentService,
 		private readonly threads: AgentExecutionThreadRepository,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async stopSession(
@@ -49,6 +51,14 @@ export class AgentSessionStopService {
 			await this.messageQueue.prepareSessionStop(threadId);
 		if (executionIds.length === 0 && queueIds.length === 0) return { cancelRequested: false };
 
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId,
+			surface: 'sessions',
+			stopKind: 'session',
+		});
+
 		const payload = { agentId, threadId, executionIds, queueIds };
 		this.onStopSession(payload);
 		try {
@@ -64,7 +74,27 @@ export class AgentSessionStopService {
 				this.attachments.deleteByIds(attachmentIds),
 			]);
 		}
+
 		return { cancelRequested: true };
+	}
+
+	/**
+	 * Abort one execution. A controller on this process stops immediately.
+	 * In queue mode the same command reaches the main that holds the run.
+	 * Returns false when this process has no controller and no other main can.
+	 */
+	async abortExecution(agentId: string, threadId: string, executionId: string): Promise<boolean> {
+		if (this.executionService.stopExecution(executionId)) {
+			this.chatExecutionService.stopSessionExecutions(agentId, threadId, [executionId]);
+			return true;
+		}
+		if (this.executionsConfig.mode !== 'queue') return false;
+
+		await this.publisher.publishCommand({
+			command: 'stop-agent-session',
+			payload: { agentId, threadId, executionIds: [executionId] },
+		});
+		return true;
 	}
 
 	/** Internal cleanup includes system and delegated sessions in this project. */

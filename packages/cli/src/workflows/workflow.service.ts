@@ -169,6 +169,11 @@ type WorkflowUpdateOptions = {
 	readOnlyNodeEdits?: 'restore' | 'reject';
 	/** Node fields the caller's payload never carries. The credential guard strips these when comparing with a saved node. */
 	unsentNodeFields?: readonly string[];
+	/**
+	 * Credential ids that a package import leaves unresolved. A node can reference one of them
+	 * while this instance holds no credential with the id.
+	 */
+	allowMissingCredentialIds?: ReadonlySet<string>;
 	/** The version-scoped settings of a restored version, such as its engine. */
 	restoredVersionSettings?: VersionedWorkflowSettings;
 };
@@ -191,7 +196,6 @@ export type PreparedWorkflowUpdate = {
 	updatePayload: QueryDeepPartialEntity<WorkflowEntity>;
 	cleared: PolicyCleared<'workflowSave'>;
 	saveNewVersion: boolean;
-	tagsDisabled: boolean;
 	versionIdToPublish: string | null;
 	settingsChanged: boolean;
 	/** The caller's context, for the audit events after the save. */
@@ -271,16 +275,29 @@ export class WorkflowService {
 		currentSettings: IWorkflowSettings | undefined,
 		updateSettings: IWorkflowSettings | undefined,
 	) {
-		const nextId = staticErrorWorkflowId(updateSettings?.errorWorkflow);
-		if (!nextId || nextId === staticErrorWorkflowId(currentSettings?.errorWorkflow)) return;
+		const currentId = staticErrorWorkflowId(currentSettings?.errorWorkflow);
+		// Settings merge on update, so an absent key keeps the current reference.
+		const nextId =
+			updateSettings?.errorWorkflow === undefined
+				? currentId
+				: staticErrorWorkflowId(updateSettings.errorWorkflow);
+		if (!nextId) return;
+
+		const engineType = updateSettings?.engineType ?? currentSettings?.engineType;
+		const changesReference = nextId !== currentId;
+		// A switch to engine v2 can break a reference that was usable.
+		const switchesToV2 = engineType === 'v2' && currentSettings?.engineType !== 'v2';
+		if (!changesReference && !switchesToV2) return;
 
 		const problem = await this.errorWorkflowValidationService.findProblem({
 			errorWorkflowId: nextId,
 			parentWorkflowId: workflowId,
+			parentEngineType: engineType,
 			user,
 		});
 
-		if (!problem) return;
+		// For an unchanged reference, only the engine problem blocks, so a stale reference stays saveable.
+		if (!problem || (!changesReference && problem.reason !== 'engine-mismatch')) return;
 
 		this.logger.warn('Rejected an error workflow reference the user may not set', {
 			workflowId,
@@ -299,6 +316,8 @@ export class WorkflowService {
 				'The published version of the selected error workflow has no active Error Trigger node.',
 			'caller-policy':
 				'The selected error workflow does not allow this workflow to call it. Update its "This workflow can be called by" setting.',
+			'engine-mismatch':
+				'The selected error workflow runs on engine v1. A workflow on engine v2 can only use an error workflow on engine v2.',
 		};
 
 		throw new BadRequestError(messages[problem.reason]);
@@ -632,6 +651,7 @@ export class WorkflowService {
 			restoredFromVersionId,
 			readOnlyNodeEdits = 'restore',
 			unsentNodeFields = [],
+			allowMissingCredentialIds,
 		} = options;
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
 			'workflow:update',
@@ -671,7 +691,12 @@ export class WorkflowService {
 
 		// check credentials for old format - scope to the workflow's owner project
 		const ownerProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
-		await WorkflowHelpers.replaceInvalidCredentials(workflowUpdateData, ownerProject.id);
+		await WorkflowHelpers.replaceInvalidCredentials(
+			workflowUpdateData,
+			ownerProject.id,
+			undefined,
+			allowMissingCredentialIds,
+		);
 
 		// Central credential guard for every workflow write path. With sharing
 		// enabled, reject new nodes that reference credentials the acting user
@@ -708,7 +733,7 @@ export class WorkflowService {
 				workflowId,
 				user,
 				restoredNodes,
-				{ readOnlyNodeEdits, unsentNodeFields },
+				{ readOnlyNodeEdits, unsentNodeFields, allowMissingCredentialIds },
 			);
 		}
 
@@ -881,7 +906,6 @@ export class WorkflowService {
 			updatePayload,
 			cleared,
 			saveNewVersion,
-			tagsDisabled: this.globalConfig.tags.disabled,
 			versionIdToPublish,
 			settingsChanged: settingsChange.live,
 			ctx,
@@ -1008,7 +1032,7 @@ export class WorkflowService {
 		ctx: OperationContext = {},
 		{ propagateVersionHistoryErrors = false }: { propagateVersionHistoryErrors?: boolean } = {},
 	) {
-		const { user, updatePayload, cleared, saveNewVersion, tagsDisabled } = prepared;
+		const { user, updatePayload, cleared, saveNewVersion } = prepared;
 		const workflowId = prepared.workflow.id;
 		const { tagIds, autosaved, source, versionName, versionDescription } = prepared.options;
 		if (saveNewVersion) {
@@ -1032,12 +1056,12 @@ export class WorkflowService {
 			...ctx,
 			policyCleared: cleared,
 		});
-		if (tagIds && !tagsDisabled) {
+		if (tagIds) {
 			await this.workflowTagMappingRepository.overwriteTaggings(workflowId, tagIds, ctx);
 		}
 		const savedWorkflow = await this.workflowRepository.get(
 			{ id: workflowId },
-			{ relations: tagsDisabled ? ['activeVersion'] : ['tags', 'activeVersion'] },
+			{ relations: ['tags', 'activeVersion'] },
 			ctx,
 		);
 		if (!savedWorkflow) {
@@ -1160,7 +1184,11 @@ export class WorkflowService {
 		workflowId: string,
 		workflow: WorkflowEntity,
 		mode: 'activate' | 'update',
-		options: { source: WorkflowActionSource; publicApi?: PublicApiCaller } = { source: 'ui' },
+		options: {
+			source: WorkflowActionSource;
+			publicApi?: PublicApiCaller;
+			previousActiveVersionId?: string | null;
+		} = { source: 'ui' },
 		ctx: OperationContext = {},
 	): Promise<void> {
 		let didPublish = false;
@@ -1229,6 +1257,7 @@ export class WorkflowService {
 					user,
 					workflowId,
 					workflow,
+					previousActiveVersionId: options.previousActiveVersionId ?? undefined,
 					publicApi: options.publicApi ?? false,
 					source: options.source,
 					loginId: loginIdOf(ctx),
@@ -1495,6 +1524,7 @@ export class WorkflowService {
 				user,
 				workflowId,
 				workflow: activatedWorkflow,
+				previousActiveVersionId: previousActiveVersionId ?? undefined,
 				publicApi,
 				source,
 				loginId,
@@ -1544,7 +1574,7 @@ export class WorkflowService {
 				workflowId,
 				workflowForActivation,
 				activationMode,
-				{ source, publicApi },
+				{ source, publicApi, previousActiveVersionId },
 				ctx,
 			);
 		}
@@ -2005,7 +2035,12 @@ export class WorkflowService {
 	async archive(
 		user: User,
 		workflowId: string,
-		options?: { skipArchived?: boolean; expectedChecksum?: string; publicApi?: PublicApiCaller },
+		options?: {
+			skipArchived?: boolean;
+			expectedChecksum?: string;
+			publicApi?: PublicApiCaller;
+			source?: WorkflowActionSource;
+		},
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity | undefined> {
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -2048,7 +2083,13 @@ export class WorkflowService {
 			versionId,
 		});
 
-		await this.workflowHistoryService.saveVersion(user, workflow, workflowId);
+		await this.workflowHistoryService.saveVersion(
+			user,
+			workflow,
+			workflowId,
+			false,
+			options?.source,
+		);
 
 		await this.workflowMutationHooks.afterWorkflowArchived(workflowId, user.id);
 
@@ -2056,6 +2097,7 @@ export class WorkflowService {
 			user,
 			workflowId,
 			publicApi: options?.publicApi ?? false,
+			source: options?.source,
 			loginId: loginIdOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterArchive', [
@@ -2069,7 +2111,7 @@ export class WorkflowService {
 	async unarchive(
 		user: User,
 		workflowId: string,
-		options?: { publicApi?: PublicApiCaller },
+		options?: { publicApi?: PublicApiCaller; source?: WorkflowActionSource },
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity | undefined> {
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -2090,12 +2132,19 @@ export class WorkflowService {
 
 		await this.workflowRepository.update(workflowId, { isArchived: false, versionId });
 
-		await this.workflowHistoryService.saveVersion(user, workflow, workflowId);
+		await this.workflowHistoryService.saveVersion(
+			user,
+			workflow,
+			workflowId,
+			false,
+			options?.source,
+		);
 
 		this.eventService.emit('workflow-unarchived', {
 			user,
 			workflowId,
 			publicApi: options?.publicApi ?? false,
+			source: options?.source,
 			loginId: loginIdOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterUnarchive', [

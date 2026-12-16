@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { credentialDescriptionSchema } from '../../schemas/credential-description.schema';
 import { publicApiCredentialResponseSchema } from '../../schemas/credential-response.schema';
@@ -12,18 +13,18 @@ export const credentialSharedPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	role: z.string(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
-	description: z.string().nullable().optional().openapi({
+	description: z.string().nullable().openapi({
 		example: 'Read-only key for the reporting database',
-		description: 'Present only when credential descriptions are enabled.',
+		description: 'Plain text description of the credential, or null.',
 	}),
 	resolverId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export class CredentialPublicDto extends Z.class(credentialPublicSchema.shape) {}
@@ -53,13 +54,15 @@ export class CreateCredentialPublicDto extends Z.class({
 			description:
 				'An unused credential ID of 1–16 letters, digits, underscores, or hyphens. The supplied ID is preserved exactly. Omit to generate an ID.',
 		}),
-	name: z.string().openapi({ example: "Joe's Github Credentials" }),
+	name: z.string().openapi({
+		example: "Joe's Github Credentials",
+		description: 'The name of the credential',
+	}),
 	description: credentialDescriptionSchema.optional().openapi({
 		example: 'Read-only key for the reporting database',
-		description:
-			'Plain text, up to 512 characters. A blank value is saved as null. Ignored when credential descriptions are disabled.',
+		description: 'Plain text, up to 512 characters. A blank value is saved as null.',
 	}),
-	type: z.string().openapi({ example: 'githubApi' }),
+	type: z.string().openapi({ example: 'githubApi', description: 'The credential type' }),
 	data: z.record(z.string(), z.unknown()).openapi({
 		writeOnly: true,
 		example: { accessToken: 'ada612vad6fa5df4adf5a5dsf4389adsf76da7s' },
@@ -96,7 +99,7 @@ export class UpdateCredentialPublicDto extends Z.class({
 	description: credentialDescriptionSchema.optional().openapi({
 		example: 'Read-only key for the reporting database',
 		description:
-			'Plain text, up to 512 characters. Send null or a blank value to clear it. Omit it to keep the stored value. Ignored when credential descriptions are disabled.',
+			'Plain text, up to 512 characters. Send null or a blank value to clear it. Omit it to keep the stored value.',
 	}),
 	type: z.string().optional().openapi({
 		example: 'githubApi',
@@ -127,14 +130,14 @@ export class UpdateCredentialPublicDto extends Z.class({
 			example: false,
 			default: false,
 			description:
-				'If true, unredacts and merges existing credential data with the provided data. ' +
+				'Whether to unredact and merge existing credential data with the provided data. ' +
 				'If false, replaces the entire data object.',
 		}),
 }) {}
 
 export class TransferCredentialPublicDto extends Z.class({
 	destinationProjectId: z.string().openapi({
-		description: 'The ID of the project to transfer the credential to.',
+		description: 'The ID of the project to transfer the credential to',
 		example: 'VmwOO9HeTEj20kxM',
 	}),
 }) {}

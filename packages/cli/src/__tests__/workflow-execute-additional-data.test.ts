@@ -1,5 +1,4 @@
-import { ModuleRegistry } from '@n8n/backend-common';
-import type { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	CodeExecutionBackend,
 	EventService,
@@ -16,6 +15,7 @@ import {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { ExecutionLifecycleHooks, ExternalSecretsProxy, WorkflowExecute } from 'n8n-core';
 import type {
@@ -39,12 +39,13 @@ import type {
 	Workflow,
 } from 'n8n-workflow';
 import { ManualExecutionCancelledError, createRunExecutionData } from 'n8n-workflow';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 import type PCancelable from 'p-cancelable';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
+import { SubExecutionTracker } from '@/scaling/sub-execution-tracker';
 import { CredentialsHelper } from '@/credentials-helper';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
@@ -166,9 +167,11 @@ describe('WorkflowExecuteAdditionalData', () => {
 	mockInstance(Telemetry);
 	const workflowRepository = mockInstance(WorkflowRepository);
 	const activeExecutions = mockInstance(ActiveExecutions);
+	const subExecutionTracker = mockInstance(SubExecutionTracker);
 	const credentialsPermissionChecker = mockInstance(CredentialsPermissionChecker);
 	mockInstance(SubworkflowPolicyChecker);
 	const workflowPreExecute = mockInstance(WorkflowPreExecute);
+	const admission = mock<PolicyCleared<'executionAdmission'>>();
 	mockInstance(WorkflowStatisticsService);
 	mockInstance(WorkflowPublishHistoryRepository);
 	mockInstance(DataTableProxyService);
@@ -192,6 +195,9 @@ describe('WorkflowExecuteAdditionalData', () => {
 	afterEach(() => {
 		// Keep the default (flag off) for every test; flag-on tests opt in.
 		workflowsConfig.useWorkflowPublicationService = false;
+	});
+	beforeEach(() => {
+		workflowPreExecute.run.mockResolvedValue({ admission });
 	});
 
 	const urlService = mockInstance(UrlService);
@@ -241,13 +247,23 @@ describe('WorkflowExecuteAdditionalData', () => {
 					staticData: {},
 				}),
 			);
-			activeExecutions.add.mockResolvedValue(EXECUTION_ID);
+			activeExecutions.addNewRun.mockResolvedValue(EXECUTION_ID);
 			credentialsPermissionChecker.check.mockResolvedValue({ personalCredentialsCount: 0 });
-			workflowPreExecute.run.mockResolvedValue(undefined);
+			workflowPreExecute.run.mockResolvedValue({ admission });
 			processRunExecutionData.mockReturnValue(getCancelablePromise(runWithData));
 			ownershipService.getWorkflowProjectCached.mockResolvedValue(
-				mock<Project>({ id: 'project-id-1', name: 'Mock Project' }),
+				mock<Project>({ id: 'project-id-1', name: 'Mock Project', type: 'team' }),
 			);
+		});
+
+		it('creates the row with the admission token from preExecute', async () => {
+			await executeWorkflow(
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+				mock<IWorkflowExecuteAdditionalData>(),
+				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: true }),
+			);
+
+			expect(activeExecutions.addNewRun).toHaveBeenCalledWith(expect.anything(), admission);
 		});
 
 		it('does not persist when preExecute blocks the run', async () => {
@@ -255,13 +271,28 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 			await expect(
 				executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 				),
 			).rejects.toThrow('blocked');
 
-			expect(activeExecutions.add).not.toHaveBeenCalled();
+			expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
+		});
+
+		it('passes the owner project id and type of the sub-workflow to preExecute', async () => {
+			workflowPreExecute.run.mockRejectedValue(new Error('blocked'));
+
+			await expect(
+				executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+					mock<IWorkflowExecuteAdditionalData>(),
+					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
+				),
+			).rejects.toThrow('blocked');
+
+			expect(workflowPreExecute.run.mock.calls[0][4]).toBe('project-id-1');
+			expect(workflowPreExecute.run.mock.calls[0][5]).toBe('team');
 		});
 
 		it.each([false, true])(
@@ -280,66 +311,79 @@ describe('WorkflowExecuteAdditionalData', () => {
 					],
 					connections: {},
 				});
-				activeExecutions.add.mockImplementationOnce(async (runData) => {
+				activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 					expect(runData.executionData?.subWorkflowOutput).toEqual({
 						lastRunOnly: returnLastRunOnly,
 					});
 					throw new Error('Stop after persistence check');
 				});
 				await expect(
-					executeWorkflow(mock<IExecuteWorkflowInfo>(), mock<IWorkflowExecuteAdditionalData>(), {
-						...mockExecuteOptions(),
-						loadedWorkflowData: workflowData,
-						loadedRunData: undefined,
-						returnLastRunOnly,
-					}),
+					executeWorkflow(
+						mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+						mock<IWorkflowExecuteAdditionalData>(),
+						{
+							...mockExecuteOptions(),
+							loadedWorkflowData: workflowData,
+							loadedRunData: undefined,
+							returnLastRunOnly,
+						},
+					),
 				).rejects.toThrow('Stop after persistence check');
 			},
 		);
 
 		it('passes the owner project of the sub-workflow to the active execution', async () => {
-			activeExecutions.add.mockImplementationOnce(async () => {
+			activeExecutions.addNewRun.mockImplementationOnce(async () => {
 				throw new Error('Stop after persistence check');
 			});
 
 			await expect(
-				executeWorkflow(mock<IExecuteWorkflowInfo>(), mock<IWorkflowExecuteAdditionalData>(), {
-					...mock<ExecuteWorkflowOptions>(),
-					loadedWorkflowData: mock<IWorkflowBase>({
-						nodes: [
-							{
-								id: 'trigger',
-								name: 'Start',
-								type: 'n8n-nodes-base.executeWorkflowTrigger',
-								typeVersion: 1.3,
-								position: [0, 0],
-								parameters: {},
-							},
-						],
-						connections: {},
-					}),
-					loadedRunData: undefined,
-				}),
+				executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+					mock<IWorkflowExecuteAdditionalData>(),
+					{
+						...mock<ExecuteWorkflowOptions>(),
+						loadedWorkflowData: mock<IWorkflowBase>({
+							nodes: [
+								{
+									id: 'trigger',
+									name: 'Start',
+									type: 'n8n-nodes-base.executeWorkflowTrigger',
+									typeVersion: 1.3,
+									position: [0, 0],
+									parameters: {},
+								},
+							],
+							connections: {},
+						}),
+						loadedRunData: undefined,
+					},
+				),
 			).rejects.toThrow('Stop after persistence check');
 
-			expect(activeExecutions.add).toHaveBeenCalledWith(
+			expect(activeExecutions.addNewRun).toHaveBeenCalledWith(
 				expect.objectContaining({ projectId: 'project-id-1' }),
+				admission,
 			);
 		});
 
 		it('keeps the saved output policy when supplied run data is reused', async () => {
 			const executionData = createRunExecutionData({ subWorkflowOutput: { lastRunOnly: true } });
-			activeExecutions.add.mockImplementationOnce(async (runData) => {
+			activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 				expect(runData.executionData?.subWorkflowOutput).toEqual({ lastRunOnly: true });
 				throw new Error('Stop after persistence check');
 			});
 			await expect(
-				executeWorkflow(mock<IExecuteWorkflowInfo>(), mock<IWorkflowExecuteAdditionalData>(), {
-					...mockExecuteOptions(),
-					loadedWorkflowData: undefined,
-					loadedRunData: { ...mock<IWorkflowExecutionDataProcess>(), executionData },
-					returnLastRunOnly: false,
-				}),
+				executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+					mock<IWorkflowExecuteAdditionalData>(),
+					{
+						...mockExecuteOptions(),
+						loadedWorkflowData: undefined,
+						loadedRunData: { ...mock<IWorkflowExecutionDataProcess>(), executionData },
+						returnLastRunOnly: false,
+					},
+				),
 			).rejects.toThrow('Stop after persistence check');
 		});
 
@@ -357,29 +401,37 @@ describe('WorkflowExecuteAdditionalData', () => {
 				],
 				connections: {},
 			});
-			activeExecutions.add.mockImplementationOnce(async (runData) => {
+			activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 				expect(runData.executionData?.binaryDataAccess).toEqual(['parent-binary-id']);
 				throw new Error('Stop after persistence check');
 			});
 
 			await expect(
-				executeWorkflow(mock<IExecuteWorkflowInfo>(), mock<IWorkflowExecuteAdditionalData>(), {
-					parentWorkflowId: 'parent-id',
-					loadedWorkflowData: workflowData,
-					binaryDataAccess: ['parent-binary-id'],
-				}),
+				executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+					mock<IWorkflowExecuteAdditionalData>(),
+					{
+						parentWorkflowId: 'parent-id',
+						loadedWorkflowData: workflowData,
+						binaryDataAccess: ['parent-binary-id'],
+					},
+				),
 			).rejects.toThrow('Stop after persistence check');
 		});
 
-		it("sends a simulated-services eval run's sub-workflow requests through its egress proxy", async () => {
+		it('keeps the request guard of a run on its sub-workflows', async () => {
+			const nodeRequestGuard = vi.fn();
+			const evalLlmMockHandler = vi.fn();
 			await executeWorkflow(
-				mock<IExecuteWorkflowInfo>(),
-				mock<IWorkflowExecuteAdditionalData>({ evalEgressProxy: 'http://127.0.0.1:4567' }),
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+				mock<IWorkflowExecuteAdditionalData>({ nodeRequestGuard, evalLlmMockHandler }),
 				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 			);
 
 			const subExecutionData = vi.mocked(WorkflowExecute).mock.calls.at(-1)?.[0];
-			expect(subExecutionData?.evalEgressProxy).toBe('http://127.0.0.1:4567');
+			expect(subExecutionData?.nodeRequestGuard).toBe(nodeRequestGuard);
+			// The mock answers the hosts that the guard refuses.
+			expect(subExecutionData?.evalLlmMockHandler).toBe(evalLlmMockHandler);
 		});
 
 		it.each<{ parentRootMode: WorkflowExecuteMode | undefined; parentMode: WorkflowExecuteMode }>([
@@ -401,13 +453,13 @@ describe('WorkflowExecuteAdditionalData', () => {
 					],
 					connections: {},
 				});
-				activeExecutions.add.mockImplementationOnce(async (runData) => {
+				activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 					expect(runData.executionData?.rootExecutionMode).toBe('manual');
 					throw new Error('Stop after persistence check');
 				});
 				await expect(
 					executeWorkflow(
-						mock<IExecuteWorkflowInfo>(),
+						mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 						mock<IWorkflowExecuteAdditionalData>({ rootExecutionMode: parentRootMode }),
 						{
 							...mockExecuteOptions(),
@@ -422,7 +474,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 		it('should execute workflow, return data and execution id', async () => {
 			const response = await executeWorkflow(
-				mock<IExecuteWorkflowInfo>(),
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 				mock<IWorkflowExecuteAdditionalData>(),
 				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 			);
@@ -435,7 +487,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 		it('should execute workflow, skip waiting', async () => {
 			const response = await executeWorkflow(
-				mock<IExecuteWorkflowInfo>(),
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 				mock<IWorkflowExecuteAdditionalData>(),
 				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: true }),
 			);
@@ -448,7 +500,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 		it('should set sub workflow execution as running', async () => {
 			await executeWorkflow(
-				mock<IExecuteWorkflowInfo>(),
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 				mock<IWorkflowExecuteAdditionalData>(),
 				mockExecuteOptions({ loadedWorkflowData: undefined }),
 			);
@@ -461,7 +513,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			runWithData.waitTill = waitTill;
 
 			const response = await executeWorkflow(
-				mock<IExecuteWorkflowInfo>(),
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 				mock<IWorkflowExecuteAdditionalData>(),
 				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 			);
@@ -674,6 +726,36 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 			});
 
+			it('reports how a sub-workflow started to telemetry', async () => {
+				credentialsPermissionChecker.check.mockResolvedValue({ personalCredentialsCount: 0 });
+
+				await executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'db-id', code: undefined }),
+					mock<IWorkflowExecuteAdditionalData>({ userId: 'user-1' }),
+					mockExecuteOptions({
+						loadedWorkflowData: subWorkflowData(),
+						loadedRunData: undefined,
+						parentExecution: { executionId: 'parent-execution-id', workflowId: 'parent-1' },
+						doNotWaitToFinish: false,
+					}),
+				);
+
+				const [additionalDataIntegrated] = vi.mocked(WorkflowExecute).mock.calls[0];
+				eventService.emit.mockClear();
+				// A fresh run: other tests change the status of the shared one.
+				const run = getMockRun({ lastNodeOutput: [[{ json: { test: 1 } }]] });
+				await additionalDataIntegrated.hooks?.runHook('workflowExecuteAfter', [run, {}]);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'workflow-post-execute',
+					expect.objectContaining({
+						telemetryMetadata: expect.objectContaining({
+							origin: { caller: 'workflow' },
+						}),
+					}),
+				);
+			});
+
 			it('falls back to the project check for an inline sub-workflow without a triggering user', async () => {
 				const workflowData = subWorkflowData();
 				await executeWorkflow(
@@ -688,10 +770,11 @@ describe('WorkflowExecuteAdditionalData', () => {
 					undefined,
 				);
 				expect(credentialsPermissionChecker.checkForUser).not.toHaveBeenCalled();
-				expect(activeExecutions.add).toHaveBeenCalledWith(
+				expect(activeExecutions.addNewRun).toHaveBeenCalledWith(
 					expect.objectContaining({
 						workflowData: expect.objectContaining({ id: 'parent-1' }),
 					}),
+					admission,
 				);
 				const [integratedAdditionalData] = vi.mocked(WorkflowExecute).mock.calls[0];
 				expect(integratedAdditionalData.workflowId).toBe('parent-1');
@@ -876,6 +959,17 @@ describe('WorkflowExecuteAdditionalData', () => {
 				expect(fullRunData.data.resultData.failedBeforeStart).toBe('credentialAccess');
 			});
 
+			it('keeps the recorded trigger when the credential check fails', async () => {
+				failCredentialCheck();
+
+				await expect(runSubWorkflow(false)).rejects.toThrow('does not have access');
+
+				const [, fullRunData] = executeErrorWorkflow.mock.calls[0];
+				expect(fullRunData.data.startData?.triggerNodeType).toBe(
+					'n8n-nodes-base.executeWorkflowTrigger',
+				);
+			});
+
 			it('marks the run as blocked by policy when the sub-workflow refuses its caller', async () => {
 				failPolicyCheck();
 
@@ -919,6 +1013,74 @@ describe('WorkflowExecuteAdditionalData', () => {
 				await expect(runSubWorkflow(true)).resolves.toBeDefined();
 
 				await expectFinalizedAsStartFailed();
+			});
+
+			// The engine starts the first node at once, so a later cancel can let it run (CET-593).
+			it('refuses a sub-workflow before its engine starts while the worker drains', async () => {
+				const logger = mockInstance(Logger);
+				activeExecutions.isRefusingNewInProcessExecutions.mockReturnValueOnce(true);
+
+				await expect(runSubWorkflow(false)).rejects.toThrow(
+					'The execution was cancelled because the system is shutting down',
+				);
+
+				expect(WorkflowExecute).not.toHaveBeenCalled();
+				expect(executeErrorWorkflow).not.toHaveBeenCalled();
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
+					EXECUTION_ID,
+					expect.objectContaining({
+						status: 'canceled',
+						data: expect.objectContaining({
+							resultData: expect.objectContaining({ failedBeforeStart: 'startFailed' }),
+						}),
+					}),
+				);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Refused to start a sub-workflow because the worker is shutting down',
+					expect.objectContaining({ executionId: EXECUTION_ID }),
+				);
+			});
+
+			it('keeps a refused detached sub-workflow registered until its outcome is saved', async () => {
+				activeExecutions.isRefusingNewInProcessExecutions.mockReturnValueOnce(true);
+				let finishSave = () => {};
+				vi.mocked(executionPersistence.saveExecutionOutcome).mockReturnValueOnce(
+					new Promise((resolve) => {
+						finishSave = () => resolve({ ended: true } as never);
+					}),
+				);
+
+				await runSubWorkflow(true);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+
+				// A draining worker exits once nothing is registered, so the save must come first.
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalled();
+				expect(activeExecutions.finalizeExecution).not.toHaveBeenCalled();
+
+				finishSave();
+				await vi.waitFor(() => expect(activeExecutions.finalizeExecution).toHaveBeenCalled());
+			});
+
+			it('unregisters a sub-workflow that failed to start before its outcome is saved', async () => {
+				processRunExecutionData.mockImplementationOnce(() => {
+					throw new Error('setup failed');
+				});
+				let finishSave = () => {};
+				vi.mocked(executionPersistence.saveExecutionOutcome).mockReturnValueOnce(
+					new Promise((resolve) => {
+						finishSave = () => resolve({ ended: true } as never);
+					}),
+				);
+
+				await runSubWorkflow(true);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalled();
+				expect(activeExecutions.finalizeExecution).toHaveBeenCalledTimes(1);
+
+				finishSave();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(activeExecutions.finalizeExecution).toHaveBeenCalledTimes(1);
 			});
 
 			it('starts the sub-workflow error workflow when the caller does not wait', async () => {
@@ -1112,7 +1274,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 
 				const response = await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 				);
@@ -1129,7 +1291,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 
 				const response = await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 				);
@@ -1143,7 +1305,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 
 				const response = await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 				);
@@ -1159,7 +1321,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 
 				const response = await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 				);
@@ -1176,7 +1338,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 
 				const response = await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: true }),
 				);
@@ -1193,7 +1355,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 				const runSubWorkflow = async () =>
 					await executeWorkflow(
-						mock<IExecuteWorkflowInfo>(),
+						mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 						mock<IWorkflowExecuteAdditionalData>(),
 						mockExecuteOptions({
 							loadedWorkflowData: undefined,
@@ -1272,7 +1434,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 					await expect(
 						executeWorkflow(
-							mock<IExecuteWorkflowInfo>(),
+							mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 							mock<IWorkflowExecuteAdditionalData>(),
 							mockExecuteOptions({
 								loadedWorkflowData: undefined,
@@ -1297,7 +1459,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 					await expect(
 						executeWorkflow(
-							mock<IExecuteWorkflowInfo>(),
+							mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 							mock<IWorkflowExecuteAdditionalData>(),
 							mockExecuteOptions({
 								loadedWorkflowData: undefined,
@@ -1321,7 +1483,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 					);
 
 					const promise = executeWorkflow(
-						mock<IExecuteWorkflowInfo>(),
+						mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 						mock<IWorkflowExecuteAdditionalData>(),
 						mockExecuteOptions({
 							loadedWorkflowData: undefined,
@@ -1367,7 +1529,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 			const run = async (doNotWaitToFinish = false) =>
 				await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish }),
 				);
@@ -1459,12 +1621,16 @@ describe('WorkflowExecuteAdditionalData', () => {
 				});
 
 				await expect(
-					executeWorkflow(mock<IExecuteWorkflowInfo>(), mock<IWorkflowExecuteAdditionalData>(), {
-						...mockExecuteOptions(),
-						loadedWorkflowData: undefined,
-						loadedRunData: { ...mock<IWorkflowExecutionDataProcess>(), executionData },
-						doNotWaitToFinish: false,
-					}),
+					executeWorkflow(
+						mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+						mock<IWorkflowExecuteAdditionalData>(),
+						{
+							...mockExecuteOptions(),
+							loadedWorkflowData: undefined,
+							loadedRunData: { ...mock<IWorkflowExecutionDataProcess>(), executionData },
+							doNotWaitToFinish: false,
+						},
+					),
 				).rejects.toMatchObject({
 					message: 'engine crashed',
 					subWorkflowRedaction: { production: true, manual: true },
@@ -1484,7 +1650,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						settings: { redactCallerExecutions: false },
 					} as unknown as IWorkflowBase;
 					return await executeWorkflow(
-						mock<IExecuteWorkflowInfo>(),
+						mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 						mock<IWorkflowExecuteAdditionalData>(),
 						options,
 					);
@@ -1647,7 +1813,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			const PUBLISHED_VERSION = 'published-version-id';
 
 			beforeEach(() => {
-				activeExecutions.add.mockClear();
+				activeExecutions.addNewRun.mockClear();
 				workflowRepository.get.mockResolvedValue(
 					mock<WorkflowEntity>({
 						id: 'workflow-123',
@@ -1667,7 +1833,8 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 			});
 
-			const loadedVersionId = () => activeExecutions.add.mock.lastCall?.[0].workflowData.versionId;
+			const loadedVersionId = () =>
+				activeExecutions.addNewRun.mock.lastCall?.[0].workflowData.versionId;
 
 			it.each<[WorkflowExecuteMode | undefined, string]>([
 				['manual', DRAFT_VERSION],
@@ -1708,6 +1875,100 @@ describe('WorkflowExecuteAdditionalData', () => {
 			});
 		});
 
+		describe('sub-execution tracking for queue recovery', () => {
+			const runPendingChild = () => {
+				let finish!: (run: IRun) => void;
+				let fail!: (error: Error) => void;
+				processRunExecutionData.mockReturnValue(
+					new Promise<IRun>((resolve, reject) => {
+						finish = resolve;
+						fail = reject;
+					}) as unknown as PCancelable<IRun>,
+				);
+				const running = executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+					mock<IWorkflowExecuteAdditionalData>(),
+					mockExecuteOptions({
+						loadedWorkflowData: undefined,
+						doNotWaitToFinish: false,
+						parentExecution: { executionId: 'parent-1', workflowId: 'parent-workflow' },
+					}),
+				);
+				return { running, finish: () => finish(runWithData), fail };
+			};
+
+			beforeEach(() => {
+				workflowsConfig.useWorkflowPublicationService = false;
+				subExecutionTracker.addSubExecution.mockClear();
+				subExecutionTracker.removeSubExecution.mockClear();
+			});
+
+			it('records the sub-execution under its parent until it ends', async () => {
+				const child = runPendingChild();
+				await vi.waitFor(() =>
+					expect(subExecutionTracker.addSubExecution).toHaveBeenCalledWith(
+						EXECUTION_ID,
+						'parent-1',
+					),
+				);
+				expect(subExecutionTracker.removeSubExecution).not.toHaveBeenCalled();
+
+				child.finish();
+				await child.running;
+
+				expect(subExecutionTracker.removeSubExecution).toHaveBeenCalledWith(EXECUTION_ID);
+			});
+
+			it('removes the sub-execution when its run fails', async () => {
+				const child = runPendingChild();
+				await vi.waitFor(() => expect(subExecutionTracker.addSubExecution).toHaveBeenCalled());
+
+				child.fail(new Error('boom'));
+				await expect(child.running).rejects.toThrow();
+
+				expect(subExecutionTracker.removeSubExecution).toHaveBeenCalledWith(EXECUTION_ID);
+			});
+		});
+
+		// Regression test for CET-178: a missing sub-workflow is a user error, so
+		// executeWorkflow must throw a non-reportable UserError that names the ID.
+		it.each<{ executionMode: WorkflowExecuteMode; usePublicationService: boolean }>([
+			{ executionMode: 'manual', usePublicationService: false },
+			{ executionMode: 'chat', usePublicationService: false },
+			{ executionMode: 'trigger', usePublicationService: false },
+			{ executionMode: 'trigger', usePublicationService: true },
+		])(
+			'throws a UserError naming the missing sub-workflow ID in $executionMode mode (publicationService=$usePublicationService) without starting a sub-execution',
+			async ({ executionMode, usePublicationService }) => {
+				workflowsConfig.useWorkflowPublicationService = usePublicationService;
+				activeExecutions.addNewRun.mockClear();
+				if (usePublicationService) {
+					workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce(null);
+					workflowRepository.existsBy.mockResolvedValueOnce(false);
+				} else {
+					workflowRepository.get.mockResolvedValueOnce(null);
+				}
+
+				const promise = executeWorkflow(
+					{ id: 'deleted-workflow-id' },
+					mock<IWorkflowExecuteAdditionalData>({ rootExecutionMode: undefined }),
+					mockExecuteOptions({
+						loadedWorkflowData: undefined,
+						loadedRunData: undefined,
+						executionMode,
+						parentWorkflowId: 'parent-123',
+					}),
+				);
+
+				await expect(promise).rejects.toBeInstanceOf(UserError);
+				await expect(promise).rejects.toMatchObject({
+					shouldReport: false,
+					message: expect.stringContaining('deleted-workflow-id'),
+				});
+				expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
+			},
+		);
+
 		describe('cancellation from the parent', () => {
 			// A child run that stays in flight until the test finishes it.
 			const startPendingChild = () => {
@@ -1721,7 +1982,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 			const runChild = async (abortSignal: AbortSignal, doNotWaitToFinish = false) =>
 				await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish, abortSignal }),
 				);
@@ -1810,7 +2071,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				} as ExecutionsConfig);
 
 				await executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>({ executionTimeoutTimestamp: opts.parentDeadline }),
 					mockExecuteOptions({
 						loadedWorkflowData: mock<IWorkflowBase>({
@@ -2026,7 +2287,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						pinData: undefined,
 						runData: {},
 					},
-					startData: {},
+					startData: { triggerNodeType: 'n8n-nodes-base.executeWorkflowTrigger' },
 				}),
 				executionMode: 'integrated',
 				workflowData: workflow,
@@ -2062,7 +2323,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						workflowId: '567',
 					},
 					resultData: { runData: {} },
-					startData: {},
+					startData: { triggerNodeType: 'n8n-nodes-base.executeWorkflowTrigger' },
 				}),
 				executionMode: 'integrated',
 				workflowData: workflow,
@@ -2099,6 +2360,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 	describe('getPublishedWorkflowData', () => {
 		beforeEach(() => {
 			workflowRepository.get.mockClear();
+			workflowRepository.existsBy.mockClear();
 			workflowPublishedDataService.getPublishedWorkflowData.mockClear();
 		});
 
@@ -2191,40 +2453,18 @@ describe('WorkflowExecuteAdditionalData', () => {
 			await expect(promise).rejects.toThrow('Workflow is not active and cannot be executed.');
 		});
 
-		it('should load activeVersion relation when tags are disabled', async () => {
-			const globalConfig = Container.get(GlobalConfig);
-			globalConfig.tags.disabled = true;
+		// Regression test for CET-178: a missing sub-workflow is a user error, so it
+		// must throw a non-reportable UserError that names the workflow ID.
+		it('should throw a UserError naming the workflow ID when workflow does not exist', async () => {
+			workflowRepository.get.mockResolvedValueOnce(null);
 
-			workflowRepository.get.mockResolvedValue(
-				mock<WorkflowEntity>({
-					id: 'workflow-123',
-					active: true,
-					activeVersionId: 'active-version-id',
-					nodes: [],
-					connections: {},
-					activeVersion: {
-						nodes: [],
-						connections: {},
-					},
-				}),
-			);
+			const promise = getPublishedWorkflowData({ id: 'non-existent' }, 'parent-workflow-id');
 
-			await getPublishedWorkflowData({ id: 'workflow-123' }, 'parent-workflow-id');
-
-			expect(workflowRepository.get).toHaveBeenCalledWith(
-				{ id: 'workflow-123' },
-				{ relations: ['activeVersion'] },
-			);
-
-			globalConfig.tags.disabled = false;
-		});
-
-		it('should throw error when workflow does not exist', async () => {
-			workflowRepository.get.mockResolvedValue(null);
-
-			await expect(
-				getPublishedWorkflowData({ id: 'non-existent' }, 'parent-workflow-id'),
-			).rejects.toThrow('Workflow does not exist');
+			await expect(promise).rejects.toBeInstanceOf(UserError);
+			await expect(promise).rejects.toMatchObject({
+				shouldReport: false,
+				message: expect.stringContaining('non-existent'),
+			});
 		});
 
 		it('should use provided workflow code when id is not provided', async () => {
@@ -2306,6 +2546,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			);
 			// Single query: the workflow is not loaded separately under the flag.
 			expect(workflowRepository.get).not.toHaveBeenCalled();
+			expect(workflowRepository.existsBy).not.toHaveBeenCalled();
 			expect(result.nodes).toEqual(mappingNodes);
 			expect(result.connections).toEqual(mappingConnections);
 			expect(result.versionId).toBe('published-version');
@@ -2313,12 +2554,130 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 		it('throws when there is no published version (flag on)', async () => {
 			workflowsConfig.useWorkflowPublicationService = true;
-			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValue(null);
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce(null);
+			workflowRepository.existsBy.mockResolvedValueOnce(true);
 
-			await expect(
-				getPublishedWorkflowData({ id: 'workflow-123' }, 'parent-workflow-id'),
-			).rejects.toThrow('Workflow is not active and cannot be executed.');
+			const promise = getPublishedWorkflowData({ id: 'workflow-123' }, 'parent-workflow-id');
+
+			await expect(promise).rejects.toBeInstanceOf(OperationalError);
+			await expect(promise).rejects.toThrow('Workflow is not active and cannot be executed.');
 		});
+
+		it('should throw a UserError naming the workflow ID when workflow does not exist (flag on)', async () => {
+			workflowsConfig.useWorkflowPublicationService = true;
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce(null);
+			workflowRepository.existsBy.mockResolvedValueOnce(false);
+
+			const promise = getPublishedWorkflowData({ id: 'non-existent' }, 'parent-workflow-id');
+
+			await expect(promise).rejects.toBeInstanceOf(UserError);
+			await expect(promise).rejects.toMatchObject({
+				shouldReport: false,
+				message: expect.stringContaining('non-existent'),
+			});
+			expect(workflowRepository.existsBy).toHaveBeenCalledWith({ id: 'non-existent' });
+		});
+
+		it.each([
+			{ usePublicationService: false, label: 'empty string', invalidId: '' },
+			{ usePublicationService: true, label: 'empty string', invalidId: '' },
+			{ usePublicationService: false, label: 'NaN', invalidId: Number.NaN },
+			{ usePublicationService: true, label: 'NaN', invalidId: Number.NaN },
+			{ usePublicationService: false, label: 'Infinity', invalidId: Number.POSITIVE_INFINITY },
+			{ usePublicationService: true, label: 'Infinity', invalidId: Number.POSITIVE_INFINITY },
+			{ usePublicationService: false, label: 'boolean (true)', invalidId: true },
+			{ usePublicationService: true, label: 'boolean (true)', invalidId: true },
+		])(
+			'should throw a UserError without querying the database when workflow ID is $label (flag=$usePublicationService)',
+			async ({ usePublicationService, invalidId }) => {
+				workflowsConfig.useWorkflowPublicationService = usePublicationService;
+
+				const promise = getPublishedWorkflowData(
+					{ id: invalidId as unknown as string },
+					'parent-workflow-id',
+				);
+
+				await expect(promise).rejects.toBeInstanceOf(UserError);
+				await expect(promise).rejects.toMatchObject({ shouldReport: false });
+				expect(workflowRepository.get).not.toHaveBeenCalled();
+				expect(workflowRepository.existsBy).not.toHaveBeenCalled();
+				expect(workflowPublishedDataService.getPublishedWorkflowData).not.toHaveBeenCalled();
+			},
+		);
+
+		it('should coerce finite numeric workflow IDs to string before lookup (flag off)', async () => {
+			workflowsConfig.useWorkflowPublicationService = false;
+			workflowRepository.get.mockResolvedValueOnce(
+				mock<WorkflowEntity>({
+					id: '5',
+					active: true,
+					activeVersionId: 'version-5',
+					nodes: [],
+					connections: {},
+					activeVersion: mock<WorkflowHistory>({
+						versionId: 'version-5',
+						nodes: [],
+						connections: {},
+					}),
+				}),
+			);
+
+			const result = await getPublishedWorkflowData(
+				{ id: 5 as unknown as string },
+				'parent-workflow-id',
+			);
+
+			expect(workflowRepository.get).toHaveBeenCalledWith(
+				{ id: '5' },
+				{ relations: ['activeVersion', 'tags'] },
+			);
+			expect(result.id).toBe('5');
+		});
+
+		it('should coerce finite numeric workflow IDs to string before lookup (flag on)', async () => {
+			workflowsConfig.useWorkflowPublicationService = true;
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce({
+				workflow: mock<WorkflowEntity>({ id: '5', name: 'Legacy Numeric ID' }),
+				publishedVersion: mock<WorkflowHistory>({
+					versionId: 'version-5',
+					nodes: [],
+					connections: {},
+				}),
+			});
+
+			const result = await getPublishedWorkflowData(
+				{ id: 5 as unknown as string },
+				'parent-workflow-id',
+			);
+
+			expect(workflowPublishedDataService.getPublishedWorkflowData).toHaveBeenCalledWith('5');
+			expect(result.id).toBe('5');
+		});
+
+		it.each([false, true])(
+			'should throw a UserError naming the numeric workflow ID when not found (flag=%s)',
+			async (usePublicationService) => {
+				workflowsConfig.useWorkflowPublicationService = usePublicationService;
+				if (usePublicationService) {
+					workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce(null);
+					workflowRepository.existsBy.mockResolvedValueOnce(false);
+				} else {
+					workflowRepository.get.mockResolvedValueOnce(null);
+				}
+
+				const promise = getPublishedWorkflowData(
+					{ id: 123 as unknown as string },
+					'parent-workflow-id',
+				);
+
+				await expect(promise).rejects.toBeInstanceOf(UserError);
+				await expect(promise).rejects.toMatchObject({
+					shouldReport: false,
+					message: 'Workflow "123" does not exist.',
+					extra: { workflowId: '123', parentWorkflowId: 'parent-workflow-id' },
+				});
+			},
+		);
 	});
 
 	describe('getDraftWorkflowData', () => {
@@ -2418,6 +2777,103 @@ describe('WorkflowExecuteAdditionalData', () => {
 			// Should use draft nodes/connections even without active version
 			expect(result.nodes).toEqual(draftNodes);
 			expect(result.connections).toEqual(draftConnections);
+		});
+
+		// Regression test for CET-178: a missing sub-workflow is a user error, so it
+		// must throw a non-reportable UserError that names the workflow ID.
+		it('should throw a UserError naming the workflow ID when workflow does not exist', async () => {
+			workflowRepository.get.mockResolvedValueOnce(null);
+
+			const promise = getDraftWorkflowData({ id: 'missing-workflow-id' }, 'parent-workflow-id');
+
+			await expect(promise).rejects.toBeInstanceOf(UserError);
+			await expect(promise).rejects.toMatchObject({
+				shouldReport: false,
+				message: expect.stringContaining('missing-workflow-id'),
+			});
+		});
+
+		// Regression test for CET-178: an expression that resolves to an empty string,
+		// whitespace, null, a non-finite number, or another non-string value must throw
+		// a non-reportable UserError without querying the database.
+		it.each([
+			['empty string', '', 'Workflow ID is empty.'],
+			['whitespace', '   ', 'Workflow ID is empty.'],
+			['null', null, 'Workflow ID is empty.'],
+			['object', {}, 'Workflow ID is invalid.'],
+			['array', [], 'Workflow ID is invalid.'],
+			['boolean', true, 'Workflow ID is invalid.'],
+			['NaN', Number.NaN, 'Workflow ID is invalid.'],
+			['Infinity', Number.POSITIVE_INFINITY, 'Workflow ID is invalid.'],
+			['-Infinity', Number.NEGATIVE_INFINITY, 'Workflow ID is invalid.'],
+			['bigint', BigInt(42), 'Workflow ID is invalid.'],
+			['symbol', Symbol('id'), 'Workflow ID is invalid.'],
+			['function', () => 'id', 'Workflow ID is invalid.'],
+		])(
+			'should throw a UserError without querying the database when the workflow ID is %s',
+			async (_label, invalidId, expectedMessage) => {
+				const promise = getDraftWorkflowData(
+					{ id: invalidId as unknown as string },
+					'parent-workflow-id',
+				);
+
+				await expect(promise).rejects.toBeInstanceOf(UserError);
+				await expect(promise).rejects.toMatchObject({
+					shouldReport: false,
+					message: expect.stringContaining(expectedMessage),
+				});
+				const caught = await promise.catch((error: unknown) => error);
+				expect(() => JSON.stringify((caught as UserError).extra)).not.toThrow();
+				expect(workflowRepository.get).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			[5, '5'],
+			[0, '0'],
+		])(
+			'should coerce finite numeric workflow ID %d to string "%s" before querying',
+			async (numericId, expectedId) => {
+				workflowRepository.get.mockResolvedValueOnce(
+					mock<WorkflowEntity>({ id: expectedId, nodes: [], connections: {} }),
+				);
+
+				const result = await getDraftWorkflowData(
+					{ id: numericId as unknown as string },
+					'parent-workflow-id',
+				);
+
+				expect(workflowRepository.get).toHaveBeenCalledWith(
+					{ id: expectedId },
+					{ relations: ['activeVersion', 'tags'] },
+				);
+				expect(result.id).toBe(expectedId);
+			},
+		);
+
+		it('should throw a UserError naming the numeric workflow ID when workflow does not exist', async () => {
+			workflowRepository.get.mockResolvedValueOnce(null);
+
+			const promise = getDraftWorkflowData({ id: 123 as unknown as string }, 'parent-workflow-id');
+
+			await expect(promise).rejects.toBeInstanceOf(UserError);
+			await expect(promise).rejects.toMatchObject({
+				shouldReport: false,
+				message: 'Workflow "123" does not exist.',
+				extra: { workflowId: '123', parentWorkflowId: 'parent-workflow-id' },
+			});
+			expect(workflowRepository.get).toHaveBeenCalledWith(
+				{ id: '123' },
+				{ relations: ['activeVersion', 'tags'] },
+			);
+		});
+
+		it('should throw a UserError without querying the database when neither id nor code is provided', async () => {
+			const promise = getDraftWorkflowData({ id: undefined }, 'parent-workflow-id');
+
+			await expect(promise).rejects.toBeInstanceOf(UserError);
+			await expect(promise).rejects.toMatchObject({ shouldReport: false });
+			expect(workflowRepository.get).not.toHaveBeenCalled();
 		});
 	});
 

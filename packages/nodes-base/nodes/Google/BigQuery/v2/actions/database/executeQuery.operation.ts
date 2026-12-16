@@ -1,6 +1,8 @@
+import { DateTime, Duration, Interval } from 'luxon';
 import type {
 	IDataObject,
 	IExecuteFunctions,
+	INode,
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
@@ -13,11 +15,106 @@ import type { ResponseWithJobReference } from '../../helpers/interfaces';
 import { prepareOutput } from '../../helpers/utils';
 import { googleBigQueryApiRequestAllItems, googleBigQueryApiRequest } from '../../transport';
 
+interface INamedQueryParameter {
+	name: string;
+	value: unknown;
+	type?: string;
+}
+
 interface IQueryParameterOptions {
-	namedParameters: Array<{
-		name: string;
-		value: string;
-	}>;
+	namedParameters?: INamedQueryParameter[];
+}
+
+const ISO_DATE_TIME_REGEX =
+	/^(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?$/;
+const ISO_TIME_WITH_OFFSET_REGEX =
+	/^(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)$/;
+
+function isValidJson(value: string): boolean {
+	try {
+		JSON.parse(value);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function toIsoString(value: object): string | null | undefined {
+	if (value instanceof Date) {
+		return value.toISOString();
+	}
+	if (DateTime.isDateTime(value) || Duration.isDuration(value)) {
+		return value.toISO();
+	}
+	if (Interval.isInterval(value)) {
+		// cleanupParameterData turns start and end into strings, so toISO() fails
+		return value.isValid ? `${String(value.start)}/${String(value.end)}` : null;
+	}
+	return undefined;
+}
+
+function trimIsoForParameterType(value: string, parameterType: string): string {
+	const isoValue = value.replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T');
+	if (!DateTime.fromISO(isoValue, { setZone: true }).isValid) return value;
+	const dateTimeMatch = ISO_DATE_TIME_REGEX.exec(isoValue);
+	if (dateTimeMatch) {
+		const [, date, time] = dateTimeMatch;
+		if (parameterType === 'DATE') return date;
+		if (parameterType === 'DATETIME') return `${date}T${time}`;
+		if (parameterType === 'TIME') return time;
+		return value;
+	}
+	const timeMatch = parameterType === 'TIME' ? ISO_TIME_WITH_OFFSET_REGEX.exec(value) : null;
+	return timeMatch ? timeMatch[1] : value;
+}
+
+function serializeQueryParameterValue(
+	value: unknown,
+	parameterType: string,
+	context: { node: INode; itemIndex: number; parameterName: string },
+): string | null {
+	// An invalid Date is sent as null, as JSON.stringify did before typed parameters
+	if (
+		value === null ||
+		value === undefined ||
+		(value instanceof Date && Number.isNaN(value.getTime()))
+	) {
+		return null;
+	}
+	if (typeof value === 'string') {
+		if (parameterType === 'JSON') {
+			return isValidJson(value) ? value : JSON.stringify(value);
+		}
+		return trimIsoForParameterType(value, parameterType);
+	}
+	if (typeof value !== 'object') {
+		return String(value);
+	}
+
+	const isoValue = toIsoString(value);
+	if (isoValue === null) {
+		return String(value);
+	}
+	if (isoValue !== undefined) {
+		return parameterType === 'JSON'
+			? JSON.stringify(isoValue)
+			: trimIsoForParameterType(isoValue, parameterType);
+	}
+	if (parameterType === 'JSON') {
+		return JSON.stringify(value) ?? null;
+	}
+	if (Buffer.isBuffer(value)) {
+		return value.toString('base64');
+	}
+	throw new NodeOperationError(
+		context.node,
+		`Array and struct values are not supported for parameter "${context.parameterName}" of type "${parameterType}"`,
+		{
+			description:
+				'Select type "JSON" to pass an object or array as a JSON parameter, or convert the value to a string.',
+			itemIndex: context.itemIndex,
+		},
+	);
 }
 
 const properties: INodeProperties[] = [
@@ -179,6 +276,7 @@ const properties: INodeProperties[] = [
 						{
 							name: '',
 							value: '',
+							type: 'STRING',
 						},
 					],
 				},
@@ -200,7 +298,30 @@ const properties: INodeProperties[] = [
 								type: 'string',
 								default: '',
 								description:
-									'The substitute value. It must be a string. Arrays, dates and struct types mentioned in <a href="https://cloud.google.com/bigquery/docs/parameterized-queries#using_structs_in_parameterized_queries" target="_blank">the official documentation</a> are not yet supported.',
+									'The substitute value for the parameter. Arrays and struct types mentioned in <a href="https://cloud.google.com/bigquery/docs/parameterized-queries#using_structs_in_parameterized_queries" target="_blank">the official documentation</a> are not yet supported.',
+							},
+							{
+								displayName: 'Type',
+								name: 'type',
+								type: 'options',
+								default: 'STRING',
+								description: 'BigQuery data type of the parameter',
+								options: [
+									{ name: 'BigNumeric', value: 'BIGNUMERIC' },
+									{ name: 'Boolean', value: 'BOOL' },
+									{ name: 'Bytes', value: 'BYTES' },
+									{ name: 'Date', value: 'DATE' },
+									{ name: 'DateTime', value: 'DATETIME' },
+									{ name: 'Float64', value: 'FLOAT64' },
+									{ name: 'Geography', value: 'GEOGRAPHY' },
+									{ name: 'Int64', value: 'INT64' },
+									{ name: 'Interval', value: 'INTERVAL' },
+									{ name: 'JSON', value: 'JSON' },
+									{ name: 'Numeric', value: 'NUMERIC' },
+									{ name: 'String', value: 'STRING' },
+									{ name: 'Time', value: 'TIME' },
+									{ name: 'Timestamp', value: 'TIMESTAMP' },
+								],
 							},
 						],
 					},
@@ -296,23 +417,36 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				body.useLegacySql = false;
 			}
 
-			if (typeof body.queryParameters === 'object') {
-				const { namedParameters } = body.queryParameters as IQueryParameterOptions;
+			if (body.queryParameters !== undefined) {
+				const rawNamedParameters = options.queryParameters?.namedParameters;
+				const namedParameters = Array.isArray(rawNamedParameters)
+					? rawNamedParameters.filter(
+							(parameter) => typeof parameter?.name === 'string' && parameter.name.trim() !== '',
+						)
+					: [];
 
-				body.parameterMode = 'NAMED';
+				if (namedParameters.length > 0) {
+					body.parameterMode = 'NAMED';
 
-				body.queryParameters = namedParameters.map(({ name, value }) => {
-					// BigQuery type descriptors are very involved, and it would be hard to support all possible
-					// options, that's why the only supported type here is "STRING".
-					//
-					// If we switch this node to the official JS SDK from Google, we should be able to use `getTypeDescriptorFromValue`
-					// at runtime, which would infer BQ type descriptors of any valid JS value automatically:
-					//
-					// https://github.com/googleapis/nodejs-bigquery/blob/22021957f697ce67491bd50535f6fb43a99feea0/src/bigquery.ts#L1111
-					//
-					// Another, less user-friendly option, would be to allow users to specify the types manually.
-					return { name, parameterType: { type: 'STRING' }, parameterValue: { value } };
-				});
+					body.queryParameters = namedParameters.map(({ name, value, type }) => {
+						const parameterName = name.trim();
+						const parameterType = type?.trim().toUpperCase() || 'STRING';
+
+						return {
+							name: parameterName,
+							parameterType: { type: parameterType },
+							parameterValue: {
+								value: serializeQueryParameterValue(value, parameterType, {
+									node: this.getNode(),
+									itemIndex: i,
+									parameterName,
+								}),
+							},
+						};
+					});
+				} else {
+					delete body.queryParameters;
+				}
 			}
 
 			//https://cloud.google.com/bigquery/docs/reference/rest/v2/jobs/insert
@@ -385,6 +519,9 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				);
 				returnData.push(...executionErrorData);
 				continue;
+			}
+			if (error instanceof NodeOperationError) {
+				throw error;
 			}
 			if ((error.message as string).includes('location') || error.httpCode === '404') {
 				error.description =

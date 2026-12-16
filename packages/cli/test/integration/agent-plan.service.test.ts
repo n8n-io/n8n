@@ -1,4 +1,5 @@
 import { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
+import { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { TransactionRunner } from '@n8n/db';
@@ -126,6 +127,7 @@ describe('AgentPlanService', () => {
 			transactionRunner,
 			Container.get(AgentExecutionThreadRepository),
 			Container.get(AgentExecutionUpdateBroadcaster),
+			Container.get(AgentGoalBasedTelemetryService),
 		);
 
 		expect(await fresh.findActivePlan(threadId, {})).toEqual(updated);
@@ -377,6 +379,7 @@ describe('AgentPlanService', () => {
 					transactionRunner,
 					Container.get(AgentExecutionThreadRepository),
 					Container.get(AgentExecutionUpdateBroadcaster),
+					Container.get(AgentGoalBasedTelemetryService),
 				),
 			).find((entry) => entry.name === name);
 

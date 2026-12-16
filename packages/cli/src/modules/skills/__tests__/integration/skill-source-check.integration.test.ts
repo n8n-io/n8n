@@ -1,6 +1,5 @@
 import {
 	AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH,
-	SKILL_SYNC_FLAG,
 	type SkillListItem,
 	type SkillSourceUpdates,
 	type SkillSourceCheckResponse,
@@ -15,7 +14,7 @@ import {
 	mockInstance,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { GLOBAL_OWNER_ROLE, type Project, type User } from '@n8n/db';
+import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { UserError } from '@n8n/errors';
@@ -35,6 +34,7 @@ import { SkillSourceCheckTask } from '../../services/skill-source-check.task';
 import { SkillUsageProxy } from '../../services/skill-usage-proxy.service';
 import type { SkillUsage } from '../../services/skill-usage.contracts';
 import { SkillSourceBackoff } from '../../services/skill-source-backoff';
+import { SkillSyncSettingsService } from '../../services/skill-sync-settings.service';
 import { SkillSyncService } from '../../services/skill-sync.service';
 import { SkillService } from '../../services/skill.service';
 import { SkillsTelemetry } from '../../services/skills-telemetry.service';
@@ -73,7 +73,7 @@ afterAll(() => {
 
 describe('Skill source checks', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let ownerUser: User;
 	let memberUser: User;
@@ -100,7 +100,6 @@ describe('Skill source checks', () => {
 	beforeEach(async () => {
 		await deleteAllSkills();
 		await db().delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 		// The rate limit budget lives in memory on the service, so one test's limit stays there.
 		(Reflect.get(Container.get(SkillSourceBackoff), 'waits') as Map<string, unknown>).clear();
 		Reflect.get(sync(), 'commits').clear();
@@ -144,10 +143,6 @@ describe('Skill source checks', () => {
 	const pushChange = (files: Record<string, string>) =>
 		github.push('acme/skills', { ...github.files('acme/skills'), ...files });
 
-	/** The instance owner, as the check task reads it: a user with the owner role. */
-	const isOwner = (user: Pick<User, 'id'> & { role?: { slug: string } }) =>
-		user.role?.slug === GLOBAL_OWNER_ROLE.slug;
-
 	const linkOf = async (skillId: string) =>
 		await db().findOneByOrFail(SkillSourceLink, { skillId });
 
@@ -185,6 +180,55 @@ describe('Skill source checks', () => {
 				.expect(status);
 		const sources = async (): Promise<SkillSourceListItem[]> =>
 			(await editor.get('/skill-sources').expect(200)).body.data;
+
+		it.each([false, true])(
+			'keeps sibling source updates within each folder (legacy source: %s)',
+			async (legacy) => {
+				const first = await importAll(['docx'], `${FOLDER}/docx`);
+				if (legacy) {
+					await db().update(
+						SkillSourceConnection,
+						{ id: first.sourceId },
+						{ identityKey: 'github:github.com/acme/skills' },
+					);
+				}
+				const second = await importAll(['xlsx'], `${FOLDER}/xlsx`);
+				pushChange({
+					'skills/docx/SKILL.md': skillMd('docx', 'Updated document instructions.'),
+					'skills/xlsx/SKILL.md': skillMd('xlsx', 'Updated spreadsheet instructions.'),
+					'skills/pdf/SKILL.md': skillMd('pdf'),
+				});
+				for (const [sourceId, skillId, instructions] of [
+					[first.sourceId, first.docx, 'Updated document instructions.'],
+					[second.sourceId, second.xlsx, 'Updated spreadsheet instructions.'],
+				]) {
+					await age(sourceId);
+					const checked = await checkNow(editor, skillId);
+					expect(checked.data.newSkillsFound).toBe(0);
+					const link = await linkOf(skillId);
+					expect(link).toMatchObject({
+						sourceId,
+						state: 'update_available',
+						pendingContent: { instructions },
+					});
+					const reviewed = await review(sourceId);
+					expect(reviewed.newSkills).toEqual([]);
+					expect((await sourceOf(sourceId)).unlinkedSkills).toEqual([]);
+					await editor
+						.post(`/skill-sources/${sourceId}/updates/accept`)
+						.send({
+							updates: reviewed.updates.map(({ skillId, contentHash, baseVersionId }) => ({
+								skillId,
+								contentHash,
+								baseVersionId,
+							})),
+						})
+						.expect(200);
+					expect((await findLatestSkillVersion(skillId))?.instructions).toBe(instructions);
+					expect((await linkOf(skillId)).state).toBe('up_to_date');
+				}
+			},
+		);
 
 		it('checks new skills, stores metadata only, and imports them into the source scope with links', async () => {
 			const { sourceId } = await importAll();
@@ -1780,12 +1824,10 @@ describe('Skill source checks', () => {
 			expect((await sourceOf(sourceId)).probeCursor).toBe('c'.repeat(40));
 		});
 
-		it('skips a source whose creator does not have Skill Sync', async () => {
+		it('skips checks while Skill Sync is off', async () => {
 			const { sourceId } = await importAll();
 			const before = await sourceOf(sourceId);
-			postHog.getFeatureFlags.mockImplementation(async (user) =>
-				user.id === memberUser.id ? {} : { [SKILL_SYNC_FLAG]: true },
-			);
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 
 			await sync().checkAll();
 
@@ -1793,31 +1835,15 @@ describe('Skill source checks', () => {
 			expect((await sourceOf(sourceId)).lastCheckedAt).toEqual(before.lastCheckedAt);
 		});
 
-		it('checks a source whose creator is gone with the flag of the instance owner', async () => {
+		it('checks a source whose creator is gone', async () => {
 			const { sourceId, docx } = await importAll();
 			await db().update(SkillSourceConnection, { id: sourceId }, { createdById: null });
 			pushChange({ 'skills/docx/SKILL.md': skillMd('docx', 'v2') });
-			// The test database has more than one owner, so the flag goes by role, not by one id.
-			postHog.getFeatureFlags.mockImplementation(async (user) =>
-				isOwner(user) ? { [SKILL_SYNC_FLAG]: true } : {},
-			);
 
 			await sync().checkAll();
 
 			expect(github.requests.refs).toBe(1);
 			expect(await linkOf(docx)).toMatchObject({ state: 'update_available' });
-		});
-
-		it('skips a source whose creator is gone when the instance owner does not have Skill Sync', async () => {
-			const { sourceId } = await importAll();
-			await db().update(SkillSourceConnection, { id: sourceId }, { createdById: null });
-			postHog.getFeatureFlags.mockImplementation(async (user) =>
-				isOwner(user) ? {} : { [SKILL_SYNC_FLAG]: true },
-			);
-
-			await sync().checkAll();
-
-			expect(github.requests.refs).toBe(0);
 		});
 
 		it('checks the source as it is now, not as the run read it at the start', async () => {
@@ -1918,13 +1944,13 @@ describe('Skill source checks', () => {
 			);
 		});
 
-		it('refuses a viewer, hides the skill from an outsider, and is off with the flag', async () => {
+		it('refuses a viewer, hides the skill from an outsider, and is off when Skill Sync is off', async () => {
 			const { sourceId, docx } = await importAll();
 			await age(sourceId);
 
 			await checkNow(viewer, docx, 403);
 			await checkNow(outsider, docx, 404);
-			postHog.getFeatureFlags.mockResolvedValue({});
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 			await checkNow(editor, docx, 404);
 			expect(github.requests.refs).toBe(0);
 		});

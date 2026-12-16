@@ -5,11 +5,25 @@ import { readPrLabels } from './github-helpers.mjs';
 let event;
 let commits;
 let runs;
+let issueEvents;
 let labels;
+let draft;
 const listCommits = () => {};
 const listWorkflowRuns = () => {};
-const paginate = mock.fn(async (method) => (method === listCommits ? commits : runs));
-const octokit = { paginate, rest: { pulls: { listCommits }, actions: { listWorkflowRuns } } };
+const listEvents = () => {};
+const paginate = mock.fn(async (method) => {
+	if (method === listCommits) return commits;
+	if (method === listEvents) return issueEvents;
+	return runs;
+});
+const octokit = {
+	paginate,
+	rest: {
+		pulls: { listCommits },
+		actions: { listWorkflowRuns },
+		issues: { listEvents },
+	},
+};
 
 mock.module('./github-helpers.mjs', {
 	namedExports: {
@@ -18,13 +32,13 @@ mock.module('./github-helpers.mjs', {
 			return process.env[name];
 		},
 		getEventFromGithubEventPath: () => event,
-		getPullRequestById: async () => ({ labels }),
+		getPullRequestById: async () => ({ labels, draft }),
 		readPrLabels,
 		initGithub: () => ({ octokit, owner: 'n8n-io', repo: 'n8n' }),
 	},
 });
 
-const { main, pickLastGreenCommit, workflowFileFromRef } = await import(
+const { findLastReadyForReviewAt, main, pickLastGreenCommit, workflowFileFromRef } = await import(
 	'./find-last-green-commit.mjs'
 );
 
@@ -68,6 +82,26 @@ describe('workflowFileFromRef', () => {
 	});
 });
 
+describe('findLastReadyForReviewAt', () => {
+	it('returns an empty string when there is no ready_for_review event', () => {
+		assert.equal(
+			findLastReadyForReviewAt([{ event: 'labeled', created_at: '2026-11-01T11:00:00Z' }]),
+			'',
+		);
+	});
+
+	it('returns the latest ready_for_review timestamp', () => {
+		assert.equal(
+			findLastReadyForReviewAt([
+				{ event: 'ready_for_review', created_at: '2026-11-01T11:00:00Z' },
+				{ event: 'convert_to_draft', created_at: '2026-11-01T12:00:00Z' },
+				{ event: 'ready_for_review', created_at: '2026-11-01T13:00:00Z' },
+			]),
+			'2026-11-01T13:00:00Z',
+		);
+	});
+});
+
 describe('main', () => {
 	beforeEach(() => {
 		process.env.GITHUB_WORKFLOW_REF =
@@ -81,7 +115,9 @@ describe('main', () => {
 		};
 		commits = [{ sha: 'a' }, { sha: 'b' }, { sha: 'c' }];
 		runs = [run('a')];
+		issueEvents = [];
 		labels = [];
+		draft = false;
 		paginate.mock.resetCalls();
 		paginate.mock.restore();
 	});
@@ -99,6 +135,23 @@ describe('main', () => {
 			created: '>=2026-11-01T10:00:00Z',
 			per_page: 100,
 		});
+	});
+
+	it('ignores draft-era runs when a ready PR has a ready_for_review event', async () => {
+		issueEvents = [{ event: 'ready_for_review', created_at: '2026-11-01T12:30:00Z' }];
+		assert.equal(await main(), 'a');
+		const runsCall = paginate.mock.calls.find((call) => call.arguments[0] === listWorkflowRuns);
+		assert.equal(runsCall?.arguments[1]?.created, '>=2026-11-01T12:30:00Z');
+	});
+
+	it('does not query issue events while the PR is still a draft', async () => {
+		draft = true;
+		issueEvents = [{ event: 'ready_for_review', created_at: '2026-11-01T12:30:00Z' }];
+		assert.equal(await main(), 'a');
+		const eventsCall = paginate.mock.calls.find((call) => call.arguments[0] === listEvents);
+		assert.equal(eventsCall, undefined);
+		const runsCall = paginate.mock.calls.find((call) => call.arguments[0] === listWorkflowRuns);
+		assert.equal(runsCall?.arguments[1]?.created, '>=2026-11-01T10:00:00Z');
 	});
 
 	it('returns an empty string when the PR has the force-full-ci label', async () => {

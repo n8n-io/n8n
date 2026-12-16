@@ -25,6 +25,32 @@ const renderComponent = createComponentRenderer(McpConnectClientDialog, {
 			McpAccessTokenTab: {
 				template: '<div data-test-id="token-tab-stub" />',
 			},
+			// The real menu mounts a teleported Reka menu with a tooltip and floating
+			// positioning for each client. Opening it and picking a client took most of
+			// each test and timed out on busy CI runners. This stub keeps the contract
+			// the dialog uses: the trigger and item slots, and `select` with the item id.
+			// `DropdownMenu` is the name Vue infers for `N8nDropdownMenu` from its file.
+			DropdownMenu: {
+				props: ['items'],
+				emits: ['select'],
+				data: () => ({ open: false }),
+				template: `
+					<div>
+						<div @click="open = !open"><slot name="trigger" /></div>
+						<div v-if="open" role="menu">
+							<div
+								v-for="item in items"
+								:key="item.id"
+								role="menuitem"
+								@click="if (!item.disabled) { open = false; $emit('select', item.id); }"
+							>
+								<slot name="item-leading" :item="item" />
+								<slot name="item-label" :item="item" />
+							</div>
+						</div>
+					</div>
+				`,
+			},
 			RouterLink: {
 				props: ['to'],
 				template: '<a :data-to="JSON.stringify(to)"><slot /></a>',

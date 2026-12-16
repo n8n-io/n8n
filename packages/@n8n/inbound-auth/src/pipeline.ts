@@ -63,6 +63,8 @@ export type ExternalIdentity = {
 	emailVerified?: boolean;
 	displayName?: string;
 	clientId?: string;
+	/** The value that tells logins apart, as the token holds it. Absent when the token has no usable one. */
+	subIdentity?: string;
 	scopes: string[];
 	assurance?: { acr?: string; amr?: string[]; authTime?: Date };
 	raw: Readonly<Record<string, unknown>>;

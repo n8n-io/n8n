@@ -36,6 +36,7 @@ import {
 import { sampleDimensionTuples } from './case-generation/dimensions';
 import { resolveCredentialAwareModelConfig } from '../agents/json-config/model-config';
 import { createAgentCredentialProvider } from '../agents/utils/agent-credential-provider';
+import { runAgentSideModelCalls } from '../agents/utils/agent-side-model-calls';
 import { DataTableService, DataTableNameConflictError } from '@n8n/backend-module-data-table';
 
 const DEFAULT_CASE_COUNT = 6;
@@ -124,10 +125,14 @@ export class AgentEvalCaseGenerationService {
 		const example = toExampleContext(options);
 
 		const summary = buildAgentSummary(config);
-		const generated = await this.invokeModel(
-			modelConfig,
-			buildCaseGenerationUserPrompt(summary, tuples, revision, example, rule),
-			tuples.length,
+		const generated = await runAgentSideModelCalls(
+			{ agentId, projectId, user },
+			async () =>
+				await this.invokeModel(
+					modelConfig,
+					buildCaseGenerationUserPrompt(summary, tuples, revision, example, rule),
+					tuples.length,
+				),
 		);
 		// Cap to the requested count and bound each field: the model output is
 		// untrusted, so a runaway or prompt-injected response can't balloon the
@@ -324,7 +329,9 @@ export class AgentEvalCaseGenerationService {
 			projectId,
 			user,
 		);
-		return await resolveCredentialAwareModelConfig(model, credential, credentialProvider);
+		return await resolveCredentialAwareModelConfig(model, credential, credentialProvider, {
+			responsesApiEnabled: config.config?.responsesApiEnabled,
+		});
 	}
 
 	/**

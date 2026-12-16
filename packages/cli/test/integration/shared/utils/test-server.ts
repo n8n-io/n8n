@@ -433,6 +433,13 @@ export const setupTestServer = ({
 						await import('@/modules/mcp/mcp.module.js');
 						break;
 
+					case 'mcp-servers': {
+						// The manifest also registers the tool adapters that the module needs at init.
+						const { packagedModules } = await import('@/modules/modules.manifest.js');
+						await packagedModules['mcp-servers']?.();
+						break;
+					}
+
 					case 'module-settings':
 						await import('@/controllers/module-settings.controller.js');
 						break;
@@ -457,6 +464,10 @@ export const setupTestServer = ({
 						await import('@/modules/inbound-auth-core/trusted-source.controller.js');
 						break;
 
+					case 'service-accounts':
+						await import('@/modules/service-accounts/service-accounts.controller.js');
+						break;
+
 					case 'test-webhooks':
 						await import('@/webhooks/test-webhooks.controller.js');
 						break;
@@ -465,6 +476,10 @@ export const setupTestServer = ({
 						await import(
 							'@/modules/type-availability-policies/type-availability-policies.module.js'
 						);
+						break;
+
+					case 'execution-limits':
+						await import('@n8n/backend-module-execution-limits/module');
 						break;
 				}
 			}

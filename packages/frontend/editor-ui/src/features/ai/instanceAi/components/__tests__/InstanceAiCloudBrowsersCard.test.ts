@@ -100,6 +100,16 @@ describe('InstanceAiCloudBrowsersCard', () => {
 		);
 	});
 
+	it('blocks the live view from session recordings', () => {
+		const { container } = render(makeTask(), {
+			status: 'live',
+			liveViewUrl: 'https://live.example.com/1',
+			windowId: 'window-1',
+		});
+
+		expect(container.querySelector('iframe')).toHaveClass('ph-no-capture');
+	});
+
 	it('says when the browser closed', () => {
 		const { getByTestId, container } = render(makeTask(), {
 			status: 'disconnected',
@@ -133,6 +143,25 @@ describe('InstanceAiCloudBrowsersCard', () => {
 		await fireEvent.click(getByTestId('instance-ai-cloud-browser-stop'));
 
 		expect(thread.cancelBackgroundTask).toHaveBeenCalledWith('task-1');
+	});
+
+	it('stops a task through the handler of the view when the view provides one', async () => {
+		const stopCloudBrowserTask = vi.fn();
+		const { getByTestId } = renderComponent({
+			global: {
+				provide: {
+					[CloudBrowserTasksKey as symbol]: computed(() => [makeTask()]),
+					stopCloudBrowserTask,
+				},
+			},
+		});
+
+		await fireEvent.click(getByTestId('instance-ai-cloud-browser-stop'));
+
+		expect(stopCloudBrowserTask).toHaveBeenCalledWith('task-1');
+		// The Assistant agent view has no v1 thread to read.
+		expect(useThread).not.toHaveBeenCalled();
+		expect(thread.cancelBackgroundTask).not.toHaveBeenCalled();
 	});
 
 	it('says the task needs the user while it waits for them', () => {

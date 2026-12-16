@@ -23,6 +23,15 @@ export function isSessionGrantableDataTableAction(action: DataTableWriteToolActi
 	return DATA_TABLE_CHANGE_SEVERITY[action] !== 'destructive';
 }
 
+/** Most file names that an approval card lists. `moreFiles` counts the rest. */
+export const MAX_APPROVAL_FILE_NAMES = 5;
+
+/** The conversation files that a run gets, by the names that n8n stored for them. */
+const approvalFilesSchema = {
+	files: z.array(z.string()).max(MAX_APPROVAL_FILE_NAMES).optional(),
+	moreFiles: z.number().int().positive().optional(),
+};
+
 const valuePreviewSchema = z.object({ column: z.string(), value: z.string().nullable() });
 const rowPreviewSchema = z.object({
 	values: z.array(valuePreviewSchema),
@@ -128,6 +137,7 @@ export const instanceAiApprovalDetailsSchema = z.discriminatedUnion('action', [
 			.min(1),
 	}),
 	z.object({ action: z.literal('archive-workflow'), name: z.string(), id: z.string() }),
+	z.object({ action: z.literal('archive-agent'), name: z.string(), id: z.string() }),
 	z.object({ action: z.literal('restore-workflow'), name: z.string(), id: z.string() }),
 	z.object({ action: z.literal('unpublish-workflow'), name: z.string(), id: z.string() }),
 	z.object({
@@ -145,6 +155,7 @@ export const instanceAiApprovalDetailsSchema = z.discriminatedUnion('action', [
 		action: z.literal('run-workflow'),
 		summary: z.string().optional(),
 		trigger: z.string().optional(),
+		...approvalFilesSchema,
 	}),
 	z.object({
 		action: z.literal('publish-agent'),
@@ -193,10 +204,8 @@ export type InstanceAiApprovalMode = z.infer<typeof instanceAiApprovalModeSchema
 
 /** A user's approval mode, as `GET` and `PUT /assistant/preferences` return it. */
 export const instanceAiApprovalPreferencesSchema = z.object({
-	/** The mode that applies to this user's next run. Always `manual` when approval modes are off. */
+	/** The mode that applies to this user's next run. */
 	approvalMode: instanceAiApprovalModeSchema,
-	/** Whether the user can choose an approval mode. */
-	approvalModesAvailable: z.boolean(),
 });
 export type InstanceAiApprovalPreferences = z.infer<typeof instanceAiApprovalPreferencesSchema>;
 

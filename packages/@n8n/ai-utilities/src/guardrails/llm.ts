@@ -1,5 +1,5 @@
 import { OutputParserException, StructuredOutputParser } from '@langchain/core/output_parsers';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { GuardrailModelRunner, GuardrailResult, LlmGuardrailConfig } from './types';
 import { GuardrailError } from './types';
@@ -91,7 +91,8 @@ async function runLLM(
 	const fullPrompt = buildFullPrompt(prompt, outputParser.getFormatInstructions(), systemMessage);
 
 	try {
-		const text = await run(fullPrompt, inputText);
+		const result = await run(fullPrompt, inputText);
+		const text = typeof result === 'string' ? result : result.text;
 		const { confidenceScore, flagged } = await outputParser.parse(text);
 
 		// Validate output consistency

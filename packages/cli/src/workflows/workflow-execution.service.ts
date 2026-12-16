@@ -12,10 +12,13 @@ import type {
 	User,
 	CreateExecutionPayload,
 	WorkflowEntity,
+	OperationContext,
 	PollLeaseFence,
 } from '@n8n/db';
-import { WorkflowRepository } from '@n8n/db';
+import { TransactionRunner, WorkflowRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import type { LeaseFence } from '@n8n/leases';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Response } from 'express';
@@ -37,6 +40,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	WorkflowExecuteMode,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	IWorkflowBase,
 	PollCursor,
 } from 'n8n-workflow';
@@ -49,6 +53,7 @@ import {
 
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import { ConflictError, ForbiddenError, OperationalError, UnexpectedError } from '@n8n/errors';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
@@ -62,6 +67,7 @@ import type { RegisterWebhooksOptions } from '@/webhooks/test-webhooks';
 import { TestWebhooks } from '@/webhooks/test-webhooks';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowRunner } from '@/workflow-runner';
+import { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
 import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
@@ -94,6 +100,8 @@ export class WorkflowExecutionService {
 		private readonly executionCrashService: ExecutionCrashService,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly engineV2ActiveTriggers: EngineV2ActiveTriggers,
 	) {}
 
 	async runWorkflow(
@@ -131,7 +139,7 @@ export class WorkflowExecutionService {
 			},
 		});
 
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -146,6 +154,7 @@ export class WorkflowExecutionService {
 			deduplicationKey,
 			projectId,
 			projectName,
+			projectType,
 			callerAwaitsOutcome,
 		};
 
@@ -193,7 +202,7 @@ export class WorkflowExecutionService {
 			},
 		});
 
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -206,6 +215,7 @@ export class WorkflowExecutionService {
 			workflowData,
 			projectId,
 			projectName,
+			projectType,
 			callerAwaitsOutcome,
 		};
 
@@ -227,8 +237,9 @@ export class WorkflowExecutionService {
 			return undefined;
 		}
 
+		let admission: PolicyCleared<'executionAdmission'>;
 		try {
-			await this.workflowRunner.prepareNewExecution(runData, true);
+			({ admission } = await this.workflowRunner.prepareNewExecution(runData, true));
 		} catch (error) {
 			if (error instanceof PreExecuteBlockedError) {
 				this.logger.error('Blocked a polled execution before its row was committed', {
@@ -280,6 +291,7 @@ export class WorkflowExecutionService {
 			payload,
 			projectId,
 			fence,
+			admission,
 		});
 
 		if (commitResult === null) {
@@ -312,7 +324,163 @@ export class WorkflowExecutionService {
 					executionId,
 				});
 			} else {
-				await this.crashFailedPolledExecution(executionId, error, responsePromise);
+				await this.crashFailedCommittedExecution(executionId, error, responsePromise);
+			}
+		}
+
+		return executionId;
+	}
+
+	/**
+	 * Starts an execution for a leased trigger, committing its row in the same transaction
+	 * that checks the lease. A trigger that no longer holds its lease starts nothing and is refused.
+	 * Engine v2 starts skip the lease check.
+	 */
+	async runFencedWorkflow(
+		fence: LeaseFence<OperationContext>,
+		workflowData: IWorkflowBase,
+		node: INode,
+		data: INodeExecutionData[][],
+		additionalData: IWorkflowExecuteAdditionalData,
+		mode: WorkflowExecuteMode,
+		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		deduplicationKey?: string,
+		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
+	): Promise<string | undefined> {
+		// Engine v2 keeps no control-plane execution row, so there is no row to commit with the lease check.
+		if (this.engineV2ActiveTriggers.handles(workflowData, mode)) {
+			return await this.runWorkflow(
+				workflowData,
+				node,
+				data,
+				additionalData,
+				mode,
+				responsePromise,
+				deduplicationKey,
+				callerAwaitsOutcome,
+			);
+		}
+
+		const binaryDataAccess = await collectAllowedBinaryDataIds(
+			data.flat(),
+			additionalData.binaryDataAccess,
+			workflowData,
+		);
+		const nodeExecutionStack: IExecuteData[] = [
+			{
+				node,
+				data: {
+					main: data,
+				},
+				source: null,
+			},
+		];
+
+		const executionData = createRunExecutionData({
+			binaryDataAccess,
+			executionData: {
+				nodeExecutionStack,
+			},
+		});
+
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
+			this.ownershipService,
+			workflowData.id,
+		);
+
+		const runData: IWorkflowExecutionDataProcess = {
+			...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
+			userId: additionalData.userId,
+			executionMode: mode,
+			executionData,
+			workflowData,
+			deduplicationKey,
+			projectId,
+			projectName,
+			projectType,
+			callerAwaitsOutcome,
+		};
+
+		const establishContextError = await this.workflowRunner.establishContextForPersistence(runData);
+
+		if (establishContextError) {
+			this.errorReporter.error(establishContextError, { shouldBeLogged: false });
+			this.logger.error('Failed to prepare a leased trigger execution, so it was not committed', {
+				workflowId: workflowData.id,
+				nodeName: node.name,
+				error: establishContextError,
+			});
+
+			const error = ensureError(establishContextError);
+			responsePromise?.reject(error);
+
+			throw error;
+		}
+
+		let admission: PolicyCleared<'executionAdmission'>;
+		try {
+			({ admission } = await this.workflowRunner.prepareNewExecution(runData, true));
+		} catch (error) {
+			if (error instanceof PreExecuteBlockedError) {
+				this.logger.error('Blocked a leased trigger execution before its row was committed', {
+					workflowId: workflowData.id,
+					nodeName: node.name,
+					error: error.cause,
+				});
+
+				responsePromise?.reject(error.cause);
+
+				throw error.cause;
+			}
+
+			throw error;
+		}
+
+		const payload: CreateExecutionPayload = {
+			data: executionData,
+			mode,
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
+			finished: false,
+			workflowData,
+			status: 'new',
+			workflowId: workflowData.id,
+			deduplicationKey,
+		};
+
+		const afterCommit: Array<() => Promise<void>> = [];
+		const executionId = await this.transactionRunner.run({}, async (ctx) => {
+			if (!(await fence.isHeld(ctx))) return null;
+
+			return await this.executionPersistence.createForAdmittedRun(
+				payload,
+				{ ...ctx, policyCleared: admission },
+				{ projectId, deferUntilCommitted: (task) => afterCommit.push(task) },
+			);
+		});
+		for (const task of afterCommit) await task();
+
+		if (executionId === null) {
+			const error = new LeasedTriggerStartRefusedError();
+			responsePromise?.reject(error);
+
+			throw error;
+		}
+
+		try {
+			await this.workflowRunner.run(
+				runData,
+				true,
+				undefined,
+				{ executionId, expectedStatus: 'new' },
+				responsePromise,
+			);
+		} catch (error) {
+			if (error instanceof ExecutionAlreadyResumingError) {
+				this.logger.debug('Leased trigger execution was already claimed, leaving it to its owner', {
+					executionId,
+				});
+			} else {
+				await this.crashFailedCommittedExecution(executionId, error, responsePromise);
 			}
 		}
 
@@ -370,13 +538,13 @@ export class WorkflowExecutionService {
 	 * Marks a committed row that failed to start as crashed, so it does not sit at
 	 * `new` indefinitely.
 	 */
-	private async crashFailedPolledExecution(
+	private async crashFailedCommittedExecution(
 		executionId: string,
 		error: unknown,
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
 	): Promise<void> {
 		this.errorReporter.error(error, { executionId, shouldBeLogged: false });
-		this.logger.error('Failed to start the execution committed for a poll', {
+		this.logger.error('Failed to start a committed execution', {
 			executionId,
 			error,
 		});
@@ -418,6 +586,7 @@ export class WorkflowExecutionService {
 		pushRef,
 		n8nAuthCookie,
 		waitForWebhook = true,
+		telemetryMetadata,
 	}: {
 		workflowData: IWorkflowBase;
 		payload: WorkflowRequest.ManualRunPayload;
@@ -425,6 +594,7 @@ export class WorkflowExecutionService {
 		pushRef?: string;
 		n8nAuthCookie?: string;
 		waitForWebhook?: boolean;
+		telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 	}): Promise<ManualRunResponse> {
 		this.assertManualExecutionAllowed();
 
@@ -579,20 +749,21 @@ export class WorkflowExecutionService {
 				if (binaryDataAccess.length > 0) data.binaryDataAccess = binaryDataAccess;
 			}
 
-			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 				this.ownershipService,
 				workflowData.id,
 			);
 			data.projectId = projectId;
 			data.projectName = projectName;
+			data.projectType = projectType;
+
+			if (telemetryMetadata) {
+				data.telemetryMetadata = telemetryMetadata;
+			}
 
 			data.encryptedRunnerIdentity = n8nAuthCookie
 				? await this.executionContextService.buildManualExecutionCredentials(n8nAuthCookie)
 				: undefined;
-
-			const offloadingManualExecutionsInQueueMode =
-				this.globalConfig.executions.mode === 'queue' &&
-				process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 
 			/**
 			 * Historically, manual executions in scaling mode ran in the main process,
@@ -601,7 +772,7 @@ export class WorkflowExecutionService {
 			 * Currently, manual executions in scaling mode are offloaded to workers,
 			 * so we persist all details to give workers full access to them.
 			 */
-			if (data.executionMode === 'manual' && offloadingManualExecutionsInQueueMode) {
+			if (data.executionMode === 'manual' && this.globalConfig.executions.mode === 'queue') {
 				data.executionData = createRunExecutionData({
 					binaryDataAccess: data.binaryDataAccess,
 					startData: {
@@ -647,7 +818,7 @@ export class WorkflowExecutionService {
 		executionMode: WorkflowExecuteMode = 'chat',
 		pushRef?: string,
 	) {
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -662,6 +833,7 @@ export class WorkflowExecutionService {
 			pushRef,
 			projectId,
 			projectName,
+			projectType,
 		};
 
 		const executionId = await this.workflowRunner.run(data, undefined, true);
@@ -799,7 +971,7 @@ export class WorkflowExecutionService {
 						workflowId: workflowData.id,
 					};
 
-					await this.executionPersistence.create(fullExecutionData);
+					await this.executionPersistence.createRecordWithoutRun(fullExecutionData);
 				}
 				this.logger.info('Error workflow execution blocked due to subworkflow settings', {
 					erroredWorkflowId: workflowErrorData.workflow.id,

@@ -35,8 +35,9 @@ export interface AgentsChatInteractionRenderer {
  * section when the step opens.
  *
  * An extension can also render a footer for a finished tool call
- * (`matchToolFooter` and `toolFooterComponent`). The chat keeps the default
- * tool step, and shows the host component after the tool steps of the message.
+ * (`matchToolFooter` and `toolFooterComponent`). The chat does not change how
+ * it shows the call, and shows the host component after the tool steps of the
+ * message.
  *
  * An extension can also render host events (`matchHostEvent`,
  * `hostEventComponent` and `hostEventPlacement`). The placement sets where the
@@ -54,13 +55,6 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	 * typed extension fits in an `AgentsChatInteractionExtension[]` list.
 	 */
 	getProps?(input: TInput): Record<string, unknown>;
-	/**
-	 * Resume data for an open card of this type, from the composer text. For
-	 * example, a review card where typed text means "request changes" returns
-	 * `{ approved: false, feedback: text }`. Return `undefined` to keep the
-	 * default: the chat cancels the card and steers the run with the text.
-	 */
-	composerResumeData?(input: TInput, text: string): unknown;
 	/**
 	 * True when the host renders the result of this tool call. The chat asks
 	 * only for calls that finished with an output, without an error or a cancel.
@@ -86,7 +80,7 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	toolOutputComponent?: Component;
 	/**
 	 * True when the host renders a footer for this tool call. The chat asks only
-	 * for finished calls that it shows as default tool steps.
+	 * for finished calls.
 	 */
 	matchToolFooter?(toolCall: ToolCall): boolean;
 	/** Renders a matched tool footer. It gets the finished call as the `toolCall` prop. */

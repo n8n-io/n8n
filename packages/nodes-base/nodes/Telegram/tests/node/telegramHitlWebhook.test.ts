@@ -45,7 +45,7 @@ function makeCallbackQueryBody(overrides: Record<string, unknown> = {}) {
 	return {
 		callback_query: {
 			id: 'cbq-1',
-			data: buildHitlCallbackReference('42', 'a', TEST_HMAC_SECRET),
+			data: buildHitlCallbackReference('42', 'wait-1', 'a', TEST_HMAC_SECRET),
 			from: { id: 777, username: 'ada', first_name: 'Ada', last_name: 'Lovelace' },
 			message: { message_id: 55, chat: { id: 999 }, text: 'Approve this?' },
 			...overrides,
@@ -328,7 +328,9 @@ describe('telegramSendAndWaitWebhook', () => {
 
 	it('resumes with approved: false for a decline decision', async () => {
 		webhookFns.getBodyData.mockReturnValue(
-			makeCallbackQueryBody({ data: buildHitlCallbackReference('42', 'd', TEST_HMAC_SECRET) }),
+			makeCallbackQueryBody({
+				data: buildHitlCallbackReference('42', 'wait-1', 'd', TEST_HMAC_SECRET),
+			}),
 		);
 		webhookFns.getNodeParameter.mockImplementation((name: unknown, fallback?: unknown) => {
 			if (name === 'chatApproval') return true;
@@ -411,7 +413,9 @@ describe('telegramSendAndWaitWebhook', () => {
 
 	it('emits an actioned telemetry event with approved: false for a decline', async () => {
 		webhookFns.getBodyData.mockReturnValue(
-			makeCallbackQueryBody({ data: buildHitlCallbackReference('42', 'd', TEST_HMAC_SECRET) }),
+			makeCallbackQueryBody({
+				data: buildHitlCallbackReference('42', 'wait-1', 'd', TEST_HMAC_SECRET),
+			}),
 		);
 		webhookFns.getNodeParameter.mockImplementation((name: unknown, fallback?: unknown) => {
 			if (name === 'chatApproval') return true;

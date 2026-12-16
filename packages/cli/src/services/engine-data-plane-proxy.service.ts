@@ -1,5 +1,6 @@
 import { Service } from '@n8n/di';
 import type {
+	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
@@ -18,6 +19,12 @@ import type { ExecutionIdV2 } from '@/executions/execution-id';
 
 /** The engine refused the workflow before it saved an execution for it. */
 export class EngineRejectedWorkflowError extends UserError {}
+
+export class EngineV2UnavailableError extends UserError {
+	constructor() {
+		super('Engine v2 is not available. Enable the `engine-v2` module with N8N_ENABLED_MODULES.');
+	}
+}
 
 /** The engine did not admit the run, and saved no execution for it. */
 export class EngineDidNotAdmitError extends OperationalError {}
@@ -78,6 +85,13 @@ export interface EngineDataPlaneProvider {
 		options?: { includeSteps?: boolean },
 	): Promise<ExecutionSnapshot | undefined>;
 
+	/**
+	 * Fetches the status of the execution, and the status and the timing of
+	 * each step. It returns no graph, no workflow and no step output.
+	 * `undefined` when the data plane holds no execution under that id.
+	 */
+	getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined>;
+
 	/** `undefined` when the data plane holds no execution under that id. */
 	cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined>;
 
@@ -135,9 +149,7 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 
 	async startExecution(request: StartExecutionRequest): Promise<StartExecutionResult> {
 		if (!this.provider) {
-			throw new UserError(
-				'Engine v2 is not available. Enable the `engine-v2` module with N8N_ENABLED_MODULES.',
-			);
+			throw new EngineV2UnavailableError();
 		}
 
 		return await this.provider.startExecution(request);
@@ -151,6 +163,13 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		if (!this.provider) return undefined;
 
 		return await this.provider.getExecution(id, options);
+	}
+
+	/** As `getExecution`: no provider, no v2 execution to report on. */
+	async getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined> {
+		if (!this.provider) return undefined;
+
+		return await this.provider.getExecutionProgress(id);
 	}
 
 	/** As `getExecution`: no provider, no v2 execution to cancel. */

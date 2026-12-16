@@ -24,7 +24,7 @@ import { getNewEmails } from './utils';
 const versionDescription: INodeTypeDescription = {
 	displayName: 'Email Trigger (IMAP)',
 	name: 'emailReadImap',
-	icon: 'fa:inbox',
+	icon: 'node:email-trigger',
 	iconColor: 'green',
 	group: ['trigger'],
 	version: [2, 2.1, 2.2],
@@ -32,7 +32,6 @@ const versionDescription: INodeTypeDescription = {
 	eventTriggerDescription: 'Waiting for you to receive an email',
 	defaults: {
 		name: 'Email Trigger (IMAP)',
-		color: '#44AA22',
 	},
 	triggerPanel: {
 		header: '',
@@ -339,13 +338,18 @@ export class EmailReadImapV2 implements INodeType {
 			}
 		};
 
-		const connection = await ImapSimple.connect(toImapCredentials(credentials), {
-			mailbox,
-			interval:
-				options.forceReconnect === undefined
-					? undefined
-					: (options.forceReconnect as number) * 1000 * 60,
-		});
+		let connection: ImapSimple;
+		try {
+			connection = await ImapSimple.connect(toImapCredentials(credentials), {
+				mailbox,
+				interval:
+					options.forceReconnect === undefined
+						? undefined
+						: (options.forceReconnect as number) * 1000 * 60,
+			});
+		} catch (error) {
+			throw new NodeOperationError(this.getNode(), error as Error);
+		}
 
 		connection.onArrival(async ({ count }) => await fetchNewEmails(connection, count));
 

@@ -58,6 +58,26 @@ describe('shared agents chat display groups', () => {
 		]);
 	});
 
+	it('keeps a model guardrail stop from a tool-only folded message on the group', () => {
+		const messages: AgentsChatMessage[] = [
+			{ id: 'u1', role: 'user', content: 'start' },
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'tc1', state: 'done' }],
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+
+		const groups = buildDisplayGroups(messages);
+
+		expect(groups[1].kind).toBe('toolRun');
+		if (groups[1].kind === 'toolRun') {
+			expect(groups[1].guardrailStopCode).toBe('guardrail.pii.pii_1');
+		}
+	});
+
 	it('keeps budget notices from a tool-only folded message on the group', () => {
 		const messages: AgentsChatMessage[] = [
 			{ id: 'u1', role: 'user', content: 'start' },
@@ -319,7 +339,7 @@ describe('shared agents chat display groups', () => {
 		}
 	});
 
-	it('moves reasoning from narrated tool steps to the final assistant group', () => {
+	it('moves reasoning from later tool steps to the first assistant group', () => {
 		const messages: AgentsChatMessage[] = [
 			{ id: 'u1', role: 'user', content: 'research this', executionId: 'exec-1' },
 			{
@@ -353,8 +373,8 @@ describe('shared agents chat display groups', () => {
 		expect(groups[1].kind).toBe('message');
 		expect(groups[2].kind).toBe('toolRun');
 		if (groups[1].kind !== 'message' || groups[2].kind !== 'toolRun') return;
-		expect(groups[1].thinkingSegments).toEqual([]);
-		expect(groups[2].thinkingSegments.map((segment) => segment.id)).toEqual(['r1', 'r2', 'r3']);
+		expect(groups[1].thinkingSegments.map((segment) => segment.id)).toEqual(['r1', 'r2', 'r3']);
+		expect(groups[2].thinkingSegments).toEqual([]);
 	});
 
 	it('does not group assistant messages with visible text as tool-only messages', () => {

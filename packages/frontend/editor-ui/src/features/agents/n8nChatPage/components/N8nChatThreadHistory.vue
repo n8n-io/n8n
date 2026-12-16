@@ -6,7 +6,7 @@ import type { AgentN8nChatThreadSummary } from '@n8n/api-types';
 import type { ChatHistoryItem } from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
 import ChatHistoryDropdown from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
 import ChatHistoryDropdownTrigger from '@/features/ai/shared/components/ChatHistoryDropdownTrigger.vue';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
@@ -14,6 +14,7 @@ import { DEBOUNCE_TIME } from '@/app/constants';
 import { usePagedN8nChatThreads } from '../usePagedN8nChatThreads';
 import { useAgentN8nChatThreadsStore } from '../n8nChatThreads.store';
 import { agentThreadActions } from '../mergeRecentChats';
+import { formatThreadTitle } from '../../utils/thread-title';
 import { AGENT_N8N_CHAT_HISTORY_PAGE_SIZE, AGENT_N8N_CHAT_VIEW } from '../../constants';
 
 const props = defineProps<{
@@ -28,8 +29,13 @@ const route = useRoute();
 const threadsStore = useAgentN8nChatThreadsStore();
 
 const NEW_CHAT_ITEM_ID = '__new-chat__';
+const RETRY_ITEM_ID = '__retry__';
+const LOAD_MORE_ITEM_ID = '__load-more__';
 
 const open = ref(false);
+// The tooltip stays closed after the panel opens or closes (focus returns to the button, which
+// would reopen it) until the pointer re-enters or focus leaves the button.
+const tooltipHidden = ref(false);
 
 const currentThreadId = computed(() =>
 	typeof route.params.agentThreadId === 'string' ? route.params.agentThreadId : undefined,
@@ -64,6 +70,7 @@ function handleAction(action: string, itemId: string): void {
 
 function handleOpenChange(isOpen: boolean): void {
 	open.value = isOpen;
+	tooltipHidden.value = true;
 	// Reopening keeps the shown items and refreshes the first page in the background
 	// (replaced once it lands) — only a first-ever open has nothing to show meanwhile.
 	if (isOpen) {
@@ -75,6 +82,10 @@ function handleOpenChange(isOpen: boolean): void {
 function handleSelect(itemId: string): void {
 	if (itemId === NEW_CHAT_ITEM_ID) {
 		void router.push({ name: AGENT_N8N_CHAT_VIEW, params: { agentId: props.agentId } });
+		return;
+	}
+	if (itemId === RETRY_ITEM_ID || itemId === LOAD_MORE_ITEM_ID) {
+		loadMore();
 		return;
 	}
 	void router.push({
@@ -98,7 +109,8 @@ const newChatItem: ChatHistoryItem = {
 const items = computed<ChatHistoryItem[]>(() =>
 	paged.items.value.map((thread) => ({
 		id: thread.id,
-		label: thread.title ?? i18n.baseText('commandBar.instanceAi.newThread'),
+		// Same fallback as the header and the other chat lists: title, first message, then a label.
+		label: formatThreadTitle(thread, i18n.baseText('commandBar.instanceAi.newThread')),
 		checked: thread.id === currentThreadId.value,
 		testId: 'agent-n8n-chat-history-item',
 		data: { updatedAt: thread.updatedAt, actions: threadActions },
@@ -126,6 +138,32 @@ const showLoadMore = computed(
 		!paged.isLoading.value &&
 		paged.items.value.length > 0,
 );
+
+const trailingItems = computed<ChatHistoryItem[]>(() => {
+	if (showRetry.value) {
+		return [
+			{
+				id: RETRY_ITEM_ID,
+				label: i18n.baseText('generic.retry'),
+				testId: 'agent-n8n-chat-history-retry',
+				keepOpen: true,
+				divided: true,
+			},
+		];
+	}
+	if (showLoadMore.value) {
+		return [
+			{
+				id: LOAD_MORE_ITEM_ID,
+				label: i18n.baseText('agentSessions.loadMore'),
+				testId: 'agent-n8n-chat-history-load-more',
+				keepOpen: true,
+				divided: true,
+			},
+		];
+	}
+	return [];
+});
 </script>
 
 <template>
@@ -133,6 +171,7 @@ const showLoadMore = computed(
 		:model-value="open"
 		:items="items"
 		:leading-item="newChatItem"
+		:trailing-items="trailingItems"
 		:loading="showLoadingState"
 		:empty-text="emptyText"
 		:search-placeholder="i18n.baseText('generic.search')"
@@ -146,34 +185,18 @@ const showLoadMore = computed(
 		<template #trigger>
 			<ChatHistoryDropdownTrigger
 				:title="props.title"
+				:hide-tooltip="tooltipHidden"
 				data-test-id="agent-n8n-chat-history-toggle"
+				@pointerenter="tooltipHidden = false"
+				@blur="tooltipHidden = false"
 			/>
 		</template>
 
-		<template #footer>
-			<div v-if="showRetry || showLoadMore" :class="$style.footer">
-				<template v-if="showRetry">
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('instanceAi.threads.loadError') }}
-					</N8nText>
-					<N8nButton
-						variant="ghost"
-						size="xsmall"
-						data-test-id="agent-n8n-chat-history-retry"
-						@click="loadMore"
-					>
-						{{ i18n.baseText('generic.retry') }}
-					</N8nButton>
-				</template>
-				<N8nButton
-					v-else
-					variant="ghost"
-					size="xsmall"
-					data-test-id="agent-n8n-chat-history-load-more"
-					@click="loadMore"
-				>
-					{{ i18n.baseText('agentSessions.loadMore') }}
-				</N8nButton>
+		<template v-if="showRetry" #footer>
+			<div :class="$style.footer" role="alert">
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('instanceAi.threads.loadError') }}
+				</N8nText>
 			</div>
 		</template>
 	</ChatHistoryDropdown>
@@ -181,10 +204,6 @@ const showLoadMore = computed(
 
 <style lang="scss" module>
 .footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--2xs);
 	border-top: var(--border);
 	padding: var(--spacing--2xs) var(--spacing--xs);
 }

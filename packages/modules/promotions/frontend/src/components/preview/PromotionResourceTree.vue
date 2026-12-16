@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { PromotionDirection, PromotionResource } from '@n8n/api-types';
+import type {
+	PromotionDirection,
+	PromotionMissingDependency,
+	PromotionResource,
+} from '@n8n/api-types';
 import { N8nButton, N8nCheckbox, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
@@ -23,15 +27,18 @@ const props = withDefaults(
 		graph: SelectionGraph;
 		selected: ReadonlySet<ResourceKey>;
 		inclusion: Inclusion;
-		/** Included changes, out of the total in the tab above the tree. */
-		includedChanges: number;
-		totalChanges: number;
 		inspectedKey?: ResourceKey;
 		/** Blocked workflows, which users cannot add. */
 		disabled: DisabledKeys;
 		locked: boolean;
 		direction: PromotionDirection;
 		blockers: BlockerIndex;
+		/**
+		 * By workflow: the missing dependencies that the Issues tab lists. A workflow that no blocker
+		 * stops gets a muted marker for them. The marker of a workflow that a blocker stops also
+		 * counts those that are outside the access of the user.
+		 */
+		missingDependencies?: ReadonlyMap<ResourceKey, readonly PromotionMissingDependency[]>;
 		/** False for a list that users only read, such as a review. Rows then only open their card. */
 		selectable?: boolean;
 	}>(),
@@ -49,16 +56,22 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const { blockerMessage, selectLabel } = usePromotionPreviewLabels();
+const { blockerMessage, missingDependencyMarker, selectLabel, lockedReason } =
+	usePromotionPreviewLabels();
 
 function markers(resource: PromotionResource) {
 	const blockers = blockersOf(props.blockers, resource);
-	const blocked = blockerMessage(resource, blockers);
+	const missing = props.missingDependencies?.get(resource.key);
+	const blocked = blockerMessage(resource, blockers, missing);
 	const meta =
 		resource.type !== 'workflow' && blockers?.some(({ kind }) => kind === 'warning')
 			? i18n.baseText('promotions.preview.marker.warning')
 			: undefined;
-	return { blocked, meta: blocked ? undefined : meta };
+	return {
+		blocked,
+		meta: blocked ? undefined : meta,
+		missing: missing?.length ? missingDependencyMarker(missing, props.direction) : undefined,
+	};
 }
 
 const rows = computed(() =>
@@ -91,6 +104,15 @@ const allState = computed(() => {
 	return available.value.every((key) => props.selected.has(key)) ? 'checked' : 'indeterminate';
 });
 
+// The row of the projects that users may not know holds more than one project.
+function projectLockedReason(plain: PreviewTreeItem['plain']) {
+	return i18n.baseText(
+		plain === 'otherProjects'
+			? 'promotions.preview.tree.otherProjects.locked'
+			: 'promotions.preview.tree.project.locked',
+	);
+}
+
 function onToggle(resource: PromotionResource) {
 	if (isContainer(resource)) emit('toggleContainer', resource.key);
 	else emit('toggle', resource.key);
@@ -111,16 +133,6 @@ function onToggle(resource: PromotionResource) {
 				/>
 				<N8nText step="xs" bold color="text-dark" :class="$style.selectAllLabel">
 					{{ i18n.baseText('promotions.preview.tree.selectAll') }}
-				</N8nText>
-				<N8nText step="xs" color="text-light" data-test-id="promotion-preview-counts">
-					{{
-						i18n.baseText('promotions.preview.tree.selectedOfTotal', {
-							interpolate: {
-								selected: String(includedChanges),
-								total: String(totalChanges),
-							},
-						})
-					}}
 				</N8nText>
 			</div>
 			<span :class="$style.separator" aria-hidden="true" />
@@ -159,27 +171,83 @@ function onToggle(resource: PromotionResource) {
 					/>
 					<N8nText step="xs" bold color="text-dark" :class="$style.groupLabel">
 						{{ item.label }}
-					</N8nText>
-					<N8nText
-						v-if="selectable && group"
-						step="2xs"
-						color="text-light"
-						data-test-id="promotion-preview-group-count"
-					>
-						{{
-							i18n.baseText('promotions.preview.tree.selectedOfTotal', {
-								interpolate: { selected: String(group.included), total: String(group.total) },
-							})
-						}}
+						<!-- Inside the label, so the total looks like part of the group name. -->
+						<span v-if="group" data-test-id="promotion-preview-group-total"
+							>({{ group.total }})</span
+						>
 					</N8nText>
 				</li>
 				<li
+					v-else-if="item.plain"
+					:class="[$style.row, $style.resource]"
+					data-test-id="promotion-preview-tree-label-row"
+				>
+					<!-- The same checkbox as the project rows, so the names line up. Users cannot select this row. -->
+					<N8nCheckbox
+						v-if="selectable"
+						:model-value="false"
+						disabled
+						:aria-label="item.label"
+						data-test-id="promotion-preview-tree-checkbox"
+					/>
+					<span :class="[$style.name, $style.static]" :style="{ '--preview-tree--indent': indent }">
+						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
+						<span :class="$style.text">
+							<N8nText step="xs" color="text-dark" :class="[$style.label, $style.muted]">{{
+								item.label
+							}}</N8nText>
+						</span>
+					</span>
+					<N8nTooltip placement="right" as-child>
+						<template #content>{{ projectLockedReason(item.plain) }}</template>
+						<span
+							role="img"
+							tabindex="0"
+							:aria-label="projectLockedReason(item.plain)"
+							:class="$style.lock"
+							data-test-id="promotion-preview-tree-lock"
+						>
+							<N8nIcon icon="lock" size="small" color="text-light" />
+						</span>
+					</N8nTooltip>
+				</li>
+				<li
+					v-else-if="item.locked && !resource"
+					:class="[$style.row, $style.resource]"
+					data-test-id="promotion-preview-tree-locked-row"
+					:data-locked-id="item.id"
+				>
+					<N8nCheckbox
+						v-if="selectable"
+						:model-value="false"
+						disabled
+						:aria-label="selectLabel({ name: item.label } as PromotionResource)"
+						data-test-id="promotion-preview-tree-checkbox"
+					/>
+					<span :class="[$style.name, $style.static]" :style="{ '--preview-tree--indent': indent }">
+						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
+						<span :class="$style.text">
+							<N8nText step="xs" color="text-dark" :class="[$style.label, $style.muted]">{{
+								item.label
+							}}</N8nText>
+						</span>
+					</span>
+					<N8nTooltip placement="right" as-child>
+						<template #content>{{ lockedReason(item.locked) }}</template>
+						<span
+							role="img"
+							tabindex="0"
+							:aria-label="lockedReason(item.locked)"
+							:class="$style.lock"
+							data-test-id="promotion-preview-tree-lock"
+						>
+							<N8nIcon icon="lock" size="small" color="text-light" />
+						</span>
+					</N8nTooltip>
+				</li>
+				<li
 					v-else-if="resource && check && marker"
-					:class="[
-						$style.row,
-						$style.resource,
-						{ [$style.inspected]: inspectedKey === item.id, [$style.blocked]: marker.blocked },
-					]"
+					:class="[$style.row, $style.resource, { [$style.inspected]: inspectedKey === item.id }]"
 					data-test-id="promotion-preview-tree-row"
 					:data-resource-key="item.id"
 				>
@@ -187,28 +255,45 @@ function onToggle(resource: PromotionResource) {
 						v-if="selectable"
 						:model-value="check.checked"
 						:indeterminate="check.indeterminate"
-						:disabled="check.disabled"
+						:disabled="check.disabled || !!item.locked"
 						:aria-label="selectLabel(resource)"
 						data-test-id="promotion-preview-tree-checkbox"
 						@update:model-value="onToggle(resource)"
 					/>
 					<button
 						type="button"
-						:class="$style.name"
+						:class="[$style.name, { [$style.muted]: selectable && check.disabled }]"
 						:style="{ '--preview-tree--indent': indent }"
 						:aria-current="inspectedKey === item.id ? 'true' : undefined"
 						@click="emit('inspect', item.id)"
 					>
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
-							<N8nText step="xs" color="text-dark" :class="$style.label">{{ item.label }}</N8nText>
+							<N8nText
+								step="xs"
+								color="text-dark"
+								:class="[$style.label, { [$style.muted]: item.locked }]"
+								>{{ item.label }}</N8nText
+							>
 							<N8nText v-if="marker.meta" step="2xs" color="text-light" :class="$style.meta">
 								{{ marker.meta }}
 							</N8nText>
 						</span>
 					</button>
-					<!-- Only Apply has a Blockers tab to open, so Promote shows a plain marker. As the
-					trigger itself, each one opens the tooltip on keyboard focus. -->
+					<N8nTooltip v-if="item.locked" placement="right" as-child>
+						<template #content>{{ lockedReason(item.locked) }}</template>
+						<span
+							role="img"
+							tabindex="0"
+							:aria-label="lockedReason(item.locked)"
+							:class="$style.lock"
+							data-test-id="promotion-preview-tree-lock"
+						>
+							<N8nIcon icon="lock" size="small" color="text-light" />
+						</span>
+					</N8nTooltip>
+					<!-- Only the Issues tab of Apply lists these blockers, so Promote shows a plain marker. As
+					the trigger itself, each one opens the tooltip on keyboard focus. -->
 					<N8nTooltip v-if="marker.blocked" placement="right" as-child>
 						<!-- Plain text: a personal project name such as `Name <email>` is not HTML. -->
 						<template #content>{{ marker.blocked }}</template>
@@ -222,7 +307,7 @@ function onToggle(resource: PromotionResource) {
 							@click="emit('showBlockers')"
 						>
 							<template #icon>
-								<N8nIcon icon="circle-alert" size="small" color="warning" />
+								<N8nIcon icon="triangle-alert" size="small" color="warning" />
 							</template>
 						</N8nButton>
 						<span
@@ -233,8 +318,24 @@ function onToggle(resource: PromotionResource) {
 							:class="$style.blockerMarker"
 							data-test-id="promotion-preview-tree-blocker"
 						>
-							<N8nIcon icon="circle-alert" size="small" color="warning" />
+							<N8nIcon icon="triangle-alert" size="small" color="warning" />
 						</span>
+					</N8nTooltip>
+					<!-- A missing dependency does not stop the workflow, so the marker is muted, not amber. -->
+					<N8nTooltip v-else-if="marker.missing" placement="right" as-child>
+						<template #content>{{ marker.missing }}</template>
+						<N8nButton
+							variant="ghost"
+							size="xsmall"
+							icon-only
+							:aria-label="marker.missing"
+							data-test-id="promotion-preview-tree-dependencies"
+							@click="emit('showBlockers')"
+						>
+							<template #icon>
+								<N8nIcon icon="triangle-alert" size="small" color="text-light" />
+							</template>
+						</N8nButton>
 					</N8nTooltip>
 				</li>
 			</template>
@@ -273,6 +374,11 @@ function onToggle(resource: PromotionResource) {
 	padding-left: calc(var(--spacing--2xs) + var(--spacing--xs));
 }
 
+/* The warning icon and the lock end the row. Both sit 4px closer to the right edge, in one column. */
+.resource > :last-child:not(.name) {
+	margin-right: calc(-1 * var(--spacing--4xs));
+}
+
 .resource:hover {
 	background-color: var(--background--hover);
 }
@@ -280,10 +386,6 @@ function onToggle(resource: PromotionResource) {
 .inspected,
 .inspected:hover {
 	background-color: var(--background--active);
-}
-
-.resource.blocked {
-	background-color: var(--callout--color--background--warning);
 }
 
 .heading {
@@ -350,6 +452,36 @@ function onToggle(resource: PromotionResource) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The checkbox mutes its own label when disabled. The name and its icon are a separate button, so they need the same token. */
+.muted .icon,
+.muted .label {
+	color: var(--checkbox--label--color--disabled);
+}
+
+/* A row that users cannot open is not a button, so it keeps the default cursor. */
+.static {
+	cursor: default;
+}
+
+/* A locked row mutes its label element itself. */
+.label.muted {
+	color: var(--checkbox--label--color--disabled);
+}
+
+.lock {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	/* The same box as the ghost button of the warning icon, so the icons line up in one column. */
+	flex-shrink: 0;
+	width: var(--height--xs);
+	height: var(--height--xs);
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
 }
 
 .blockerMarker {

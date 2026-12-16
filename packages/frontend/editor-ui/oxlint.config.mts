@@ -1,4 +1,4 @@
-import { frontendConfig } from '@n8n/oxlint-config/frontend';
+import { frontendConfig, tournamentRootImport } from '@n8n/oxlint-config/frontend';
 import { defineConfig } from 'oxlint';
 
 /**
@@ -34,7 +34,31 @@ const extractedFeatures = [
 		message:
 			'mcpAccess is the @n8n/frontend-module-mcp package. The shell registers a module through src/app/modules.manifest.ts.',
 	},
+	{
+		group: ['@/features/settings/apiKeys', '@/features/settings/apiKeys/*'],
+		message:
+			'apiKeys is the @n8n/frontend-module-api-keys package. The shell registers a module through src/app/modules.manifest.ts.',
+	},
+	{
+		group: ['@/features/roles', '@/features/roles/*'],
+		message:
+			'roles is the @n8n/frontend-module-roles package. The shell registers a module through src/app/modules.manifest.ts.',
+	},
+	{
+		group: ['@/features/integrations/logStreaming.ee', '@/features/integrations/logStreaming.ee/*'],
+		message:
+			'logStreaming.ee is the @n8n/frontend-module-log-streaming package. The shell registers a module through src/app/modules.manifest.ts.',
+	},
 ];
+
+/**
+ * The scopes selector moved out of the shell with the API keys feature. It is not a
+ * feature, so it is not in `extractedFeatures`. Spread it beside `extractedFeatures`.
+ */
+const scopesSelectorImport = {
+	group: ['@/app/components/scopes', '@/app/components/scopes/*'],
+	message: 'ScopesSelector and the scope utils are exported by @n8n/frontend-module-api-keys.',
+};
 
 const prettierImport = {
 	group: ['prettier', 'prettier/*'],
@@ -75,7 +99,13 @@ export default defineConfig({
 		'typescript/no-base-to-string': 'warn',
 		'typescript/restrict-template-expressions': 'warn',
 
-		'no-restricted-imports': ['error', { patterns: [...extractedFeatures, prettierImport] }],
+		'no-restricted-imports': [
+			'error',
+			{
+				paths: [tournamentRootImport],
+				patterns: [...extractedFeatures, scopesSelectorImport, prettierImport],
+			},
+		],
 
 		// Vite bundles everything this package imports and nothing resolves it from
 		// node_modules at runtime, so every dependency is a devDependency. That keeps
@@ -91,11 +121,26 @@ export default defineConfig({
 		{
 			files: ['src/features/agents/**/*.ts', 'src/features/agents/**/*.vue'],
 			rules: {
+				'no-restricted-properties': [
+					'error',
+					{
+						property: 'subtle',
+						message:
+							'crypto.subtle is unavailable on non-secure HTTP origins. Use sha256 from @n8n/utils/sha256 instead.',
+					},
+					{
+						property: 'clipboard',
+						message:
+							'navigator.clipboard is unavailable on non-secure HTTP origins. Use useClipboard from @n8n/composables/useClipboard instead.',
+					},
+				],
 				'no-restricted-imports': [
 					'error',
 					{
+						paths: [tournamentRootImport],
 						patterns: [
 							...extractedFeatures,
+							scopesSelectorImport,
 							prettierImport,
 							{
 								group: ['**/ndv/runData/components/RunData.vue'],
@@ -108,6 +153,94 @@ export default defineConfig({
 			},
 		},
 		{
+			// Legacy navigator.clipboard call sites in features/agents; migrate to useClipboard.
+			files: [
+				'src/features/agents/channels/linear/AgentChannelLinearSetup.vue',
+				'src/features/agents/components/AgentChannelSlackSetup.vue',
+				'src/features/agents/components/AgentSectionEditor.vue',
+			],
+			rules: {
+				'no-restricted-properties': [
+					'error',
+					{
+						property: 'subtle',
+						message:
+							'crypto.subtle is unavailable on non-secure HTTP origins. Use sha256 from @n8n/utils/sha256 instead.',
+					},
+				],
+			},
+		},
+		{
+			// Tests may delete or stub crypto.subtle / navigator.clipboard to verify HTTP fallbacks.
+			files: ['src/features/agents/**/*.test.ts'],
+			rules: {
+				'no-restricted-properties': 'off',
+			},
+		},
+		{
+			files: ['src/app/stores/workflowDocument/useWorkflowDocument*.ts'],
+			rules: {
+				'no-restricted-imports': [
+					'error',
+					{
+						paths: [tournamentRootImport],
+						patterns: [
+							...extractedFeatures,
+							scopesSelectorImport,
+							prettierImport,
+							{
+								group: ['@/app/stores/*', '@/features/**/stores/*', '*EventBus*'],
+								message:
+									'workflowDocument composables must not import global stores or event buses directly. Inject dependencies through parameters.',
+							},
+						],
+					},
+				],
+			},
+		},
+		{
+			// Existing exception documented for render-data projection; do not expand.
+			files: [
+				'src/app/stores/workflowDocument/useWorkflowDocumentRenderData.ts',
+				'src/app/stores/workflowDocument/**/*.test.ts',
+			],
+			rules: {
+				'no-restricted-imports': [
+					'error',
+					{
+						paths: [tournamentRootImport],
+						patterns: [...extractedFeatures, scopesSelectorImport, prettierImport],
+					},
+				],
+			},
+		},
+		{
+			files: ['src/experiments/**/*.ts', 'src/experiments/**/*.vue'],
+			rules: {
+				'no-restricted-globals': [
+					'error',
+					{
+						name: 'localStorage',
+						message:
+							'Use VueUse useStorage or the shared experiment persistence helper instead of raw localStorage.',
+					},
+				],
+			},
+		},
+		{
+			// Legacy raw localStorage call sites in experiments; migrate to useStorage.
+			files: [
+				'src/experiments/**/*.test.ts',
+				'src/experiments/personalizedTemplatesV3/stores/personalizedTemplatesV3.store.ts',
+				'src/experiments/resourceCenter/stores/resourceCenter.store.ts',
+				'src/experiments/sidebarExpanded/useSidebarExpandedExperiment.ts',
+				'src/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderHandoff.ts',
+			],
+			rules: {
+				'no-restricted-globals': 'off',
+			},
+		},
+		{
 			// Oxlint also checks a dynamic `import()`, which ESLint did not. These files
 			// load prettier on purpose: the loader itself, and tests that mock it.
 			files: [
@@ -116,7 +249,24 @@ export default defineConfig({
 				'src/features/shared/editors/plugins/codemirror/format.test.ts',
 			],
 			rules: {
-				'no-restricted-imports': ['error', { patterns: extractedFeatures }],
+				'no-restricted-imports': [
+					'error',
+					{
+						paths: [tournamentRootImport],
+						patterns: [...extractedFeatures, scopesSelectorImport],
+					},
+				],
+			},
+		},
+		{
+			// The only frontend file allowed to import the root entry point of
+			// `@n8n/tournament` (which holds the legacy function evaluator).
+			files: ['src/app/init/legacyExpressionEvaluator.ts'],
+			rules: {
+				'no-restricted-imports': [
+					'error',
+					{ patterns: [...extractedFeatures, scopesSelectorImport, prettierImport] },
+				],
 			},
 		},
 		{

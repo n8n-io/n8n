@@ -1,0 +1,310 @@
+import type { AgentJsonConfig } from '@n8n/api-types';
+import { createTeamProject, testModules } from '@n8n/backend-test-utils';
+import { ProjectRepository } from '@n8n/db';
+import { Container } from '@n8n/di';
+import type { AgentUserReply } from '@n8n/instance-ai/simulated-user';
+import { NotFoundError } from '@n8n/errors';
+import { jsonParse } from 'n8n-workflow';
+import { randomUUID } from 'node:crypto';
+
+import { GoldCaseConversationRunner } from '@/modules/agent-evals/gold-case/gold-case-conversation.service';
+import { GoldCaseService } from '@/modules/agent-evals/gold-case/gold-case.service';
+import { ModelComparisonService } from '@/modules/agent-evals/model-comparison/model-comparison.service';
+import { ModelComparisonRunner } from '@/modules/agent-evals/model-comparison/model-comparison-runner.service';
+import { ModelComparisonRecordingRepository } from '@/modules/agent-evals/repositories/model-comparison-recording.repository';
+import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories/model-comparison-run.repository';
+import { ModelComparisonRepository } from '@/modules/agent-evals/repositories/model-comparison.repository';
+import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+
+import { createAgent } from '../shared/db/agents';
+import { saveCredential } from '../shared/db/credentials';
+import { createOwner } from '../shared/db/users';
+import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { plainReply, streamedReply } from './scripted-openai';
+
+/**
+ * A full model comparison on the real runner, orchestrator, goal check and database. Two things are
+ * scripted: the model (a fake `fetch` with the OpenAI Responses stream, for the agent and for the
+ * goal check) and the simulated user. No guarded tool runs, so the gym is not needed.
+ */
+
+const modelRequests: Array<{ model?: string }> = [];
+let streamedCalls = 0;
+// When set, the first streamed model call waits for it. A test uses it to cancel a run in flight.
+let streamedGate: Promise<void> | undefined;
+
+const GOAL_CHECK_MARKER = 'You are checking a conversation between a user and an AI assistant';
+
+const GOAL_CHECK_REPLY = JSON.stringify({
+	goal: 'Learn which tasks are open.',
+	verdict: 'achieved',
+	reason: 'The agent answered.',
+});
+
+async function scriptedFetch(_input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+	const raw = typeof init?.body === 'string' ? init.body : '{}';
+	const body = jsonParse<{ stream?: boolean; model?: string }>(raw);
+	// The goal check asks in the format of its own call. The agent never sends this sentence.
+	if (raw.includes(GOAL_CHECK_MARKER)) {
+		return body.stream ? streamedReply(GOAL_CHECK_REPLY) : plainReply(GOAL_CHECK_REPLY);
+	}
+	// The other calls that do not stream are thread titles.
+	if (!body.stream) return plainReply('Scripted title');
+	modelRequests.push({ model: body.model });
+	const index = streamedCalls++;
+	if (index === 0 && streamedGate) await streamedGate;
+	return streamedReply('You have two open tasks.');
+}
+
+// The agent reaches its model through the AI proxy fetch.
+vi.mock('@/utils/ai-proxy-fetch', async (importOriginal) => {
+	const original = await importOriginal<typeof import('@/utils/ai-proxy-fetch')>();
+	return { ...original, createAiProxyFetch: () => scriptedFetch };
+});
+
+vi.mock('@n8n/instance-ai/simulated-user', async (importOriginal) => {
+	const original = await importOriginal<typeof import('@n8n/instance-ai/simulated-user')>();
+	return {
+		...original,
+		createAgentUserProxy: () => ({
+			nextMessage: async (): Promise<AgentUserReply> => ({ kind: 'done' }),
+		}),
+	};
+});
+
+beforeAll(async () => {
+	await testModules.loadModules(['agents', 'agent-evals']);
+	// The goal check builds its model client with the global fetch, so script that path too.
+	const realFetch = globalThis.fetch;
+	vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+		/api\.openai\.com/.test(input instanceof Request ? input.url : String(input))
+			? await scriptedFetch(input, init)
+			: await realFetch(input, init),
+	);
+});
+
+afterAll(() => {
+	vi.unstubAllGlobals();
+});
+
+setupTestServer({ endpointGroups: ['ai'] });
+
+describe('model comparison on the real agent runtime', () => {
+	beforeAll(async () => {
+		await initCredentialsTypes();
+	});
+
+	beforeEach(() => {
+		modelRequests.length = 0;
+		streamedCalls = 0;
+		streamedGate = undefined;
+		process.env.MCP_GUARD_HYDRATION = 'plan';
+	});
+
+	afterEach(() => {
+		delete process.env.MCP_GUARD_HYDRATION;
+	});
+
+	async function createAgentWithGoldCase() {
+		const owner = await createOwner();
+		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			owner.id,
+		);
+		const credential = await saveCredential(
+			{ name: 'OpenAI', type: 'openAiApi', data: { apiKey: 'sk-test-scripted' } },
+			{ project, role: 'credential:owner' },
+		);
+		const schema: AgentJsonConfig = {
+			name: 'Comparison test agent',
+			model: 'openai/gpt-4o-mini',
+			credential: credential.id,
+			instructions: 'Answer the user in one short sentence.',
+			memory: { enabled: true, storage: 'n8n' },
+		};
+		const agent = await createAgent({
+			id: randomUUID(),
+			name: schema.name,
+			projectId: project.id,
+			schema: storedAgentConfig(schema),
+			versionId: randomUUID(),
+		});
+
+		// A real session for the gold case: one replay-style conversation of the agent.
+		const original = await Container.get(GoldCaseConversationRunner).run(
+			{ goal: 'Learn which tasks are open.', userMessages: ['How many tasks are open?'] },
+			{ agentId: agent.id, projectId: project.id, user: owner },
+		);
+		await Container.get(GoldCaseService).setState(
+			owner,
+			project.id,
+			agent.id,
+			original.sessionId,
+			'gold',
+		);
+		const [goldCase] = await Container.get(GoldCaseService).list(owner, project.id, agent.id);
+		modelRequests.length = 0;
+		streamedCalls = 0;
+		return { owner, project, agent, credential, goldCase };
+	}
+
+	const waitForEnd = async (agentId: string, id: string) =>
+		await vi.waitFor(
+			async () => {
+				const row = await Container.get(ModelComparisonRepository).find(agentId, id);
+				expect(row && ['completed', 'failed', 'cancelled'].includes(row.status)).toBe(true);
+			},
+			{ timeout: 90_000, interval: 250 },
+		);
+
+	it('replays a gold case on the baseline and a candidate and builds the report', async () => {
+		const { owner, project, agent, credential, goldCase } = await createAgentWithGoldCase();
+
+		const { id } = await Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+			models: [{ model: 'openai/gpt-4o', credential: credential.id }],
+			repeats: 2,
+		});
+		await waitForEnd(agent.id, id);
+
+		const comparison = await Container.get(ModelComparisonRepository).find(agent.id, id);
+		expect(comparison?.status).toBe('completed');
+		// The replay sessions are real sessions and show in the Sessions list, so they carry a label.
+		const listed = await Container.get(AgentExecutionService).getThreads(
+			project.id,
+			agent.id,
+			owner.id,
+			100,
+			undefined,
+			{},
+		);
+		const replayTitles = listed.threads
+			.filter((thread) => thread.title?.startsWith('Replay: '))
+			.map((thread) => thread.title)
+			.sort();
+		expect(replayTitles).toEqual([
+			'Replay: openai/gpt-4o #1',
+			'Replay: openai/gpt-4o #2',
+			'Replay: openai/gpt-4o-mini #1',
+			'Replay: openai/gpt-4o-mini #2',
+		]);
+		const runs = await Container.get(ModelComparisonRunRepository).listByComparison(id);
+		expect(runs).toHaveLength(4);
+		expect(runs.filter((run) => run.isBaseline)).toHaveLength(2);
+		for (const run of runs) {
+			expect(run).toMatchObject({ status: 'completed', verdict: 'achieved', turns: 1 });
+			expect(run.sessionId).toEqual(expect.any(String));
+		}
+		// The candidate runs used the override and the baseline runs used the saved model.
+		expect(modelRequests.map((request) => request.model).sort()).toEqual([
+			'gpt-4o',
+			'gpt-4o',
+			'gpt-4o-mini',
+			'gpt-4o-mini',
+		]);
+		// The first baseline run saved a recording row (it has no reads, as no guarded tool ran).
+		expect(
+			await Container.get(ModelComparisonRecordingRepository).load({
+				comparisonId: id,
+				goldCaseId: goldCase.id,
+			}),
+		).toEqual([]);
+
+		const report = await Container.get(ModelComparisonService).get(owner, project.id, agent.id, id);
+		expect(report.models.map((model) => model.runs)).toEqual([2, 2]);
+		expect(report.models.map((model) => model.achieved)).toEqual([2, 2]);
+		expect(report.cases).toHaveLength(1);
+		// The owner can open the original session, so the report shows its title.
+		expect(report.cases[0].caseTitle).not.toBe('');
+
+		await Container.get(ModelComparisonService).remove(project.id, agent.id, id);
+		expect(await Container.get(ModelComparisonRunRepository).listByComparison(id)).toEqual([]);
+		expect(
+			await Container.get(ModelComparisonRecordingRepository).load({
+				comparisonId: id,
+				goldCaseId: goldCase.id,
+			}),
+		).toBeUndefined();
+	}, 180_000);
+
+	it('does not start when the MCP guard is off, and writes nothing', async () => {
+		const { owner, project, agent, credential } = await createAgentWithGoldCase();
+		delete process.env.MCP_GUARD_HYDRATION;
+
+		await expect(
+			Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+				models: [{ model: 'openai/gpt-4o', credential: credential.id }],
+			}),
+		).rejects.toThrow(/MCP guard/);
+
+		expect(await Container.get(ModelComparisonRepository).listByAgent(agent.id)).toEqual([]);
+	}, 180_000);
+
+	it('cancels a comparison: the runs end cancelled and none completes after the cancel', async () => {
+		const { owner, project, agent, credential } = await createAgentWithGoldCase();
+		let release: () => void = () => {};
+		streamedGate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+
+		const runner = Container.get(ModelComparisonRunner);
+		const { id } = await runner.start(owner, project.id, agent.id, {
+			models: [{ model: 'openai/gpt-4o', credential: credential.id }],
+			repeats: 2,
+		});
+		await vi.waitFor(() => expect(streamedCalls).toBe(1), { timeout: 60_000, interval: 100 });
+
+		expect(await runner.cancel(agent.id, id)).toBe(true);
+		release();
+		await waitForEnd(agent.id, id);
+
+		expect((await Container.get(ModelComparisonRepository).find(agent.id, id))?.status).toBe(
+			'cancelled',
+		);
+		const runs = await Container.get(ModelComparisonRunRepository).listByComparison(id);
+		expect(runs).toHaveLength(4);
+		expect(runs.map((run) => run.status)).toEqual([
+			'cancelled',
+			'cancelled',
+			'cancelled',
+			'cancelled',
+		]);
+		// Only the run that was in flight started. The others never reached the model.
+		expect(streamedCalls).toBe(1);
+	}, 180_000);
+
+	it('does not show or change the data of an agent to a caller from another project', async () => {
+		const { owner, project, agent, goldCase } = await createAgentWithGoldCase();
+		const stranger = await createTeamProject();
+		const comparison = await Container.get(ModelComparisonRepository).create({
+			agentId: agent.id,
+			createdBy: owner.id,
+			baseline: { model: 'openai/gpt-4o-mini', credential: 'cred-1' },
+			models: [{ model: 'openai/gpt-4o', credential: 'cred-1' }],
+			repeats: 1,
+			skipped: [],
+		});
+		const goldCases = Container.get(GoldCaseService);
+		const comparisons = Container.get(ModelComparisonService);
+
+		await expect(goldCases.list(owner, stranger.id, agent.id)).rejects.toThrow(NotFoundError);
+		await expect(
+			goldCases.setState(owner, stranger.id, agent.id, goldCase.threadId, 'empty'),
+		).rejects.toThrow(NotFoundError);
+		await expect(comparisons.list(stranger.id, agent.id)).rejects.toThrow(NotFoundError);
+		await expect(comparisons.get(owner, stranger.id, agent.id, comparison.id)).rejects.toThrow(
+			NotFoundError,
+		);
+		await expect(comparisons.cancel(stranger.id, agent.id, comparison.id)).rejects.toThrow(
+			NotFoundError,
+		);
+		await expect(comparisons.remove(stranger.id, agent.id, comparison.id)).rejects.toThrow(
+			NotFoundError,
+		);
+
+		// Nothing was removed.
+		expect(await goldCases.list(owner, project.id, agent.id)).toHaveLength(1);
+		expect(
+			await Container.get(ModelComparisonRepository).find(agent.id, comparison.id),
+		).not.toBeNull();
+	}, 180_000);
+});

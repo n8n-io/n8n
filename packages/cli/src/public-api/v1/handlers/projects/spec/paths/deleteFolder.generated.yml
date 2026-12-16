@@ -11,21 +11,22 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project, or `personal` for the calling user's own personal project.
+    description: The ID of the project, or `personal` for the calling user's own personal project
     name: projectId
     in: path
   - schema:
       type: string
     required: true
-    description: The ID of the folder.
+    description: The ID of the folder
     name: folderId
     in: path
   - schema:
       type: string
       minLength: 1
       maxLength: 36
-      description: Optional target folder ID to move workflows and sub-folders into before deleting.
+      description: Optional target folder ID to move workflows and sub-folders into before deleting
     required: false
+    description: Optional target folder ID to move workflows and sub-folders into before deleting
     name: transferToFolderId
     in: query
 responses:

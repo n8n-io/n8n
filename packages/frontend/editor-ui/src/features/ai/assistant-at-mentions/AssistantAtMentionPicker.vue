@@ -14,7 +14,15 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useDebounceFn, useElementSize } from '@vueuse/core';
 import type { INodeTypeDescription } from 'n8n-workflow';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	ref,
+	useTemplateRef,
+	watch,
+	type ComponentPublicInstance,
+} from 'vue';
 
 import { DEBOUNCE_TIME } from '@/app/constants';
 import NodeIcon from '@/app/components/NodeIcon.vue';
@@ -58,8 +66,9 @@ const props = withDefaults(
 		activeWorkflowId?: string;
 		excludedKeys?: readonly string[];
 		excludedWorkflowIds?: readonly string[];
-		inputElement?: HTMLTextAreaElement | null;
-		reference?: HTMLElement | null;
+		inputElement?: HTMLElement | null;
+		/** The element the menu opens over, at its width, or a place such as the typed `@`. */
+		reference?: HTMLElement | { getBoundingClientRect: () => DOMRect } | null;
 		disabled?: boolean;
 	}>(),
 	{
@@ -90,7 +99,32 @@ const settingsStore = useSettingsStore();
 // Read once: the providers are fixed for the life of the picker.
 const includesAgents = settingsStore.isAgentsEnabled;
 const dropdownRef = ref<DropdownMenuExposed>();
-const referenceElement = computed(() => props.reference);
+const referenceElement = computed(() =>
+	props.reference instanceof HTMLElement ? props.reference : null,
+);
+const triggerButton = useTemplateRef<ComponentPublicInstance>('triggerButton');
+
+function currentAnchor(): Element | { getBoundingClientRect: () => DOMRect } | undefined {
+	if (props.reference) return props.reference;
+	const button: unknown = triggerButton.value?.$el;
+	return button instanceof Element ? button : undefined;
+}
+
+/**
+ * reka-ui forwards a menu prop only when the first render set it, so a reference that
+ * arrives later is lost. The menu always gets this anchor instead. It follows the
+ * `reference` while there is one, for example the typed `@`, and else the button.
+ */
+const menuAnchor = {
+	getBoundingClientRect: () => currentAnchor()?.getBoundingClientRect() ?? new DOMRect(),
+	get contextElement(): Element | undefined {
+		const anchor = currentAnchor();
+		if (anchor instanceof Element) return anchor;
+		return anchor && 'contextElement' in anchor && anchor.contextElement instanceof Element
+			? anchor.contextElement
+			: undefined;
+	},
+};
 const { width: referenceWidth } = useElementSize(referenceElement);
 const menuWidth = computed(() =>
 	referenceWidth.value > 0 ? `${referenceWidth.value}px` : undefined,
@@ -177,9 +211,29 @@ function toMenuItem(item: AssistantMentionItem, searchMode: boolean): MentionMen
 	};
 }
 
+function sourceErrorItems(errorItemId: string, divided: boolean): MentionMenuItem[] {
+	return [
+		{
+			id: errorItemId,
+			label: i18n.baseText('instanceAi.mentions.loadError'),
+			disabled: true,
+			divided,
+		},
+		{
+			id: RETRY_SOURCES_ITEM_ID,
+			label: i18n.baseText('generic.retry'),
+			keepOpen: true,
+		},
+	];
+}
+
 const menuItems = computed<MentionMenuItem[]>(() => {
 	if (props.query.trim()) {
-		return sources.searchResults.value.map((item) => toMenuItem(item, true)).filter(isMenuItem);
+		const results = sources.searchResults.value
+			.map((item) => toMenuItem(item, true))
+			.filter(isMenuItem);
+		if (results.length === 0 || sources.providerErrors.value.size === 0) return results;
+		return [...results, ...sourceErrorItems('state:search-error', true)];
 	}
 
 	const sections = sources.browseSections.value.map((section) => ({
@@ -198,18 +252,7 @@ const menuItems = computed<MentionMenuItem[]>(() => {
 				!sources.isBrowsing.value &&
 				sources.providerErrors.value.has('workflows');
 			if (!failedToLoadWorkflows) return [];
-			return [
-				{
-					id: 'state:workflows-error',
-					label: i18n.baseText('instanceAi.mentions.loadError'),
-					disabled: true,
-				},
-				{
-					id: RETRY_SOURCES_ITEM_ID,
-					label: i18n.baseText('generic.retry'),
-					keepOpen: true,
-				},
-			];
+			return sourceErrorItems('state:workflows-error', false);
 		}
 		return section.items;
 	});
@@ -470,7 +513,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		:model-value="modelValue"
 		:items="menuItems"
 		:external-focus-target="inputElement"
-		:reference="reference ?? undefined"
+		:reference="menuAnchor"
 		:width="menuWidth"
 		:extra-popper-class="$style.menuContent"
 		:disabled="disabled"
@@ -502,6 +545,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		<template #trigger>
 			<N8nTooltip as-child :content="buttonLabel" placement="top">
 				<N8nIconButton
+					ref="triggerButton"
 					icon="at-sign"
 					variant="ghost"
 					size="medium"
@@ -562,17 +606,6 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 			>
 				{{ nodeCountOf(item.data.item) }}
 			</N8nText>
-		</template>
-		<template
-			v-if="query.trim() && menuItems.length > 0 && sources.providerErrors.value.size > 0"
-			#footer
-		>
-			<div :class="$style.errorState">
-				<N8nText size="small">{{ i18n.baseText('instanceAi.mentions.loadError') }}</N8nText>
-				<N8nButton size="small" variant="outline" @click="retrySources">
-					{{ i18n.baseText('generic.retry') }}
-				</N8nButton>
-			</div>
 		</template>
 	</N8nDropdownMenu>
 </template>

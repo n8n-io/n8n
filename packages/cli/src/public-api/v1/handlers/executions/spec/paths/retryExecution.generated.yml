@@ -13,7 +13,7 @@ parameters:
       type: integer
       minimum: 1
     required: true
-    description: The ID of the execution.
+    description: The ID of the execution
     name: executionId
     in: path
 requestBody:
@@ -62,9 +62,9 @@ responses:
               example: '1000'
             finished:
               type: boolean
-              description: Whether the execution ran to completion. Use `status` instead.
               example: true
               deprecated: true
+              description: Whether the execution ran to completion. Use `status` instead.
             retryOf:
               type: string
               nullable: true
@@ -87,8 +87,8 @@ responses:
               description: The time at which a waiting execution resumes.
             data:
               type: object
-              description: Run data of the new execution. Absent when the API key's user cannot read the executions of the workflow.
               additionalProperties: true
+              description: Run data of the new execution. Absent when the API key's user cannot read the executions of the workflow.
               properties:
                 redactionInfo:
                   type: object
@@ -106,13 +106,13 @@ responses:
                       description: Whether the current user has permission to reveal the redacted data.
             workflowData:
               type: object
-              description: The workflow as it was saved when the original execution ran. `loadWorkflow` changes which workflow the retry runs, not what this field reports. Absent when the API key's user cannot read the executions of the workflow.
               additionalProperties: true
+              description: The workflow as it was saved when the original execution ran. `loadWorkflow` changes which workflow the retry runs, not what this field reports. Absent when the API key's user cannot read the executions of the workflow.
             customData:
               type: object
-              description: Execution metadata carried over from the original execution. Absent when the API key's user cannot read the executions of the workflow.
               additionalProperties:
                 type: string
+              description: Execution metadata carried over from the original execution. Absent when the API key's user cannot read the executions of the workflow.
             annotation:
               type: object
               properties:
@@ -121,10 +121,10 @@ responses:
                 vote:
                   type: string
                   nullable: true
-                  description: Vote left on the original execution.
                   enum:
                     - up
                     - down
+                  description: Vote left on the original execution.
                 tags:
                   type: array
                   items:
@@ -144,12 +144,12 @@ responses:
               description: Annotation on the original execution. Absent when it carries none, or when the API key's user cannot read the executions of the workflow.
             storedAt:
               type: string
-              description: Where the execution data is stored.
               enum:
                 - db
                 - fs
                 - s3
                 - az
+              description: Where the execution data is stored.
           required:
             - id
             - mode

@@ -1,7 +1,10 @@
 import {
 	Agent,
+	Memory,
 	Workspace,
 	type BuiltTool,
+	type CheckpointStore,
+	type ObservationLogObserverMemory,
 	type WorkspaceFilesystem,
 	type WorkspaceSandbox,
 } from '@n8n/agents';
@@ -48,6 +51,7 @@ async function createAgent(
 		modelId: new MockLanguageModelV3(),
 		context,
 		verifyCandidate,
+		submitInvestigation: vi.fn().mockReturnValue({ accepted: true }),
 	});
 }
 
@@ -80,12 +84,18 @@ function modelTurn(parts: MockStreamPart[], callsTool = false): MockStreamResult
 	};
 }
 
-function outputTurn(output: Record<string, unknown>): MockStreamResult {
-	return modelTurn([
-		{ type: 'text-start', id: 'result' },
-		{ type: 'text-delta', id: 'result', delta: JSON.stringify(output) },
-		{ type: 'text-end', id: 'result' },
-	]);
+function outputTurn(output: Record<string, unknown>, toolCallId = 'submit'): MockStreamResult {
+	return modelTurn(
+		[
+			{
+				type: 'tool-call',
+				toolCallId,
+				toolName: 'submit_investigation',
+				input: JSON.stringify(output),
+			},
+		],
+		true,
+	);
 }
 
 describe('createSelfHealingAgent', () => {
@@ -143,7 +153,13 @@ describe('createSelfHealingAgent', () => {
 		const verifyCandidate = vi
 			.fn<SelfHealingCandidateVerifier>()
 			.mockResolvedValue({ valid: true });
-		const agent = await createSelfHealingAgent({ context, modelId: model, verifyCandidate });
+		const submitInvestigation = vi.fn().mockReturnValue({ accepted: true });
+		const agent = await createSelfHealingAgent({
+			context,
+			modelId: model,
+			verifyCandidate,
+			submitInvestigation,
+		});
 		const eventBus = mock<InstanceAiEventBus>();
 		const signal = new AbortController().signal;
 		const result = await streamAgentRun(
@@ -166,7 +182,11 @@ describe('createSelfHealingAgent', () => {
 		);
 
 		expect(result.status).toBe('completed');
-		expect(result.structuredOutput).toEqual({ ...output, summary: output.summary.slice(0, 80) });
+		expect(model.doStreamCalls).toHaveLength(3);
+		expect(submitInvestigation).toHaveBeenCalledExactlyOnceWith({
+			...output,
+			summary: output.summary.slice(0, 80),
+		});
 		expect(result.finishReason).toBe('stop');
 		expect(context.executionService.getStatus).toHaveBeenCalledWith('execution');
 		expect(verifyCandidate).toHaveBeenCalledTimes(1);
@@ -176,14 +196,96 @@ describe('createSelfHealingAgent', () => {
 		turns.push(outputTurn(output));
 		const continued = await agent.stream('Continue the investigation.', { persistence });
 		await continued.stream.pipeTo(new WritableStream());
-		expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).toContain(output.summary);
+		expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).toContain(
+			output.summary.slice(0, 80),
+		);
 
-		const nextAgent = await createSelfHealingAgent({ context, modelId: model, verifyCandidate });
+		const nextAgent = await createSelfHealingAgent({
+			context,
+			modelId: model,
+			verifyCandidate,
+			submitInvestigation,
+		});
 		turns.push(outputTurn(output));
 		const fresh = await nextAgent.stream('Investigate another failure.', { persistence });
 		await fresh.stream.pipeTo(new WritableStream());
 		expect(model.doStreamCalls).toHaveLength(5);
-		expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).not.toContain(output.summary);
+		expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).not.toContain(
+			output.summary.slice(0, 80),
+		);
+	});
+
+	it('stores the investigation and its checkpoints in the supplied stores', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+		const memory = new Memory().storage('memory').build().memory as ObservationLogObserverMemory;
+		const checkpointStore = mock<CheckpointStore>();
+		const output = {
+			outcome: 'could_not_fix',
+			summary: 'No fix found',
+			report: 'No changes were made.',
+			candidateWorkflowIds: [],
+		};
+		const model = new MockLanguageModelV3({
+			doStream: [outputTurn(output), outputTurn(output, 'retry')],
+		});
+		const agent = await createSelfHealingAgent({
+			context: createContext(),
+			modelId: model,
+			verifyCandidate: vi.fn(),
+			submitInvestigation: vi
+				.fn()
+				.mockReturnValueOnce({ accepted: false, error: 'Try again.' })
+				.mockReturnValue({ accepted: true }),
+			persistence: { memory, checkpointStore },
+		});
+		const { stream } = await agent.stream('Investigate execution 42.', {
+			stepCheckpoints: true,
+			persistence: { threadId: 'internal-thread', resourceId: 'ia-self-healing:actor' },
+		});
+		await stream.pipeTo(new WritableStream());
+
+		expect(JSON.stringify(await memory.getMessages('internal-thread'))).toContain(
+			'Investigate execution 42.',
+		);
+		expect(checkpointStore.save).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ status: 'running' }),
+		);
+	});
+
+	it('lets the model correct invalid and unverified submissions before ending the turn', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+		const output = {
+			outcome: 'fix_ready',
+			summary: 'Repair',
+			report: 'Changed the mapping.',
+			candidateWorkflowIds: ['workflow'],
+		};
+		const model = new MockLanguageModelV3({
+			doStream: [
+				outputTurn({ ...output, candidateWorkflowIds: [] }, 'invalid'),
+				outputTurn(output),
+				outputTurn({ ...output, outcome: 'needs_you', candidateWorkflowIds: [] }, 'corrected'),
+			],
+		});
+		const submitInvestigation = vi
+			.fn()
+			.mockReturnValueOnce({ accepted: false, error: 'Verify the workflow first.' })
+			.mockReturnValue({ accepted: true });
+		const agent = await createSelfHealingAgent({
+			context: createContext(),
+			modelId: model,
+			verifyCandidate: vi.fn(),
+			submitInvestigation,
+		});
+		const { stream } = await agent.stream('Investigate.', { maxIterations: 4 });
+		await stream.pipeTo(new WritableStream());
+		expect(model.doStreamCalls).toHaveLength(3);
+		expect(JSON.stringify(model.doStreamCalls[2].prompt)).toContain('Verify the workflow first.');
+		expect(submitInvestigation).toHaveBeenCalledTimes(2);
+		expect(submitInvestigation).toHaveBeenLastCalledWith(
+			expect.objectContaining({ outcome: 'needs_you' }),
+		);
 	});
 
 	it('sends model calls through the given transport', async () => {
@@ -194,11 +296,27 @@ describe('createSelfHealingAgent', () => {
 			modelId: new MockLanguageModelV3(),
 			context: createContext(),
 			verifyCandidate: vi.fn(),
+			submitInvestigation: vi.fn().mockReturnValue({ accepted: true }),
 			modelFetch,
 		});
 
 		expect(setModelFetch).toHaveBeenCalledWith(modelFetch);
 		setModelFetch.mockRestore();
+	});
+
+	it('sets the output token limit on the agent', async () => {
+		const setMaxOutputTokens = vi.spyOn(Agent.prototype, 'maxOutputTokens');
+
+		await createSelfHealingAgent({
+			modelId: new MockLanguageModelV3(),
+			context: createContext(),
+			verifyCandidate: vi.fn(),
+			submitInvestigation: vi.fn().mockReturnValue({ accepted: true }),
+			maxOutputTokens: 20_000,
+		});
+
+		expect(setMaxOutputTokens).toHaveBeenCalledWith(20_000);
+		setMaxOutputTokens.mockRestore();
 	});
 
 	it('names its model calls only when request labels are on', async () => {
@@ -207,6 +325,7 @@ describe('createSelfHealingAgent', () => {
 			modelId: new MockLanguageModelV3(),
 			context: createContext(),
 			verifyCandidate: vi.fn(),
+			submitInvestigation: vi.fn().mockReturnValue({ accepted: true }),
 		};
 
 		await createSelfHealingAgent(options);
@@ -237,20 +356,13 @@ describe('createSelfHealingAgent', () => {
 			context,
 			modelId: model,
 			verifyCandidate: vi.fn<SelfHealingCandidateVerifier>(),
+			submitInvestigation: vi.fn().mockReturnValue({ accepted: true }),
 		});
 		const { stream } = await agent.stream('Investigate the failed execution.');
 		await stream.pipeTo(new WritableStream());
 		expect(model.doStreamCalls).toHaveLength(1);
 		const request = model.doStreamCalls[0];
-		expect(request.responseFormat).toMatchObject({
-			type: 'json',
-			schema: {
-				required: ['outcome', 'summary', 'report', 'candidateWorkflowIds'],
-				properties: {
-					candidateWorkflowIds: { type: 'array', items: { type: 'string', minLength: 1 } },
-				},
-			},
-		});
+		expect(request.responseFormat?.type).not.toBe('json');
 		const instructions = request.prompt
 			.filter((message) => message.role === 'system')
 			.map((message) => message.content)
@@ -273,6 +385,7 @@ describe('createSelfHealingAgent', () => {
 				DOMAIN_TOOL_IDS.N8N_DOCS,
 				DOMAIN_TOOL_IDS.RESEARCH,
 				'verify_candidate',
+				'submit_investigation',
 				'workspace_read_file',
 				'workspace_read_files',
 				'workspace_read_tool_result',
@@ -451,6 +564,7 @@ describe('createSelfHealingAgent', () => {
 				context: createContext(),
 				modelId: new MockLanguageModelV3(),
 				verifyCandidate,
+				submitInvestigation: vi.fn().mockReturnValue({ accepted: true }),
 				abortSignal: controller.signal,
 			});
 			const tool = findTool(agent.declaredTools, 'verify_candidate');

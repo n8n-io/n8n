@@ -24,6 +24,10 @@ const searchInputSchema = {
 const searchOutputSchema = {
 	data: z.array(dataTableSchema).describe('List of data tables matching the query'),
 	count: z.number().int().min(0).describe('Total number of matching data tables'),
+	error: z
+		.string()
+		.optional()
+		.describe('Error message if the search failed. Present only on failure.'),
 } satisfies z.ZodRawShape;
 
 export const createSearchDataTablesTool = (

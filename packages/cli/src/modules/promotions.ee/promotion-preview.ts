@@ -1,8 +1,11 @@
 import type {
 	PromotionBlocker,
+	PromotionDependencyWarning,
 	PromotionDirection,
+	PromotionMissingDependency,
 	PromotionPreview,
 	PromotionPreviewCheck,
+	PromotionPromoteCheck,
 	PromotionResource,
 	PromotionResourceDependency,
 	PromotionResourceType,
@@ -39,6 +42,7 @@ export type PreviewSide = {
 	 * Lists the credentials that the project holds in its own folder, even when no workflow uses
 	 * them. The file decides a change, like any other resource. A package file holds no secret
 	 * value, so a secret that changes is not a change. An expression, the name and the type are.
+	 * On Apply, the import plan decides what changes.
 	 */
 	ownedCredentials?: boolean;
 	/**
@@ -135,6 +139,7 @@ export function indexSide(side: PreviewSide, projectId: string): Map<string, Sid
 		collection: keyof typeof RESOURCE_TYPES,
 		entry: ManifestEntry | WorkflowManifestEntry,
 		key: string,
+		inContainer = true,
 	) => {
 		const path = packagePath(collection, entry.target);
 		index.set(key, {
@@ -143,7 +148,9 @@ export function indexSide(side: PreviewSide, projectId: string): Map<string, Sid
 			id: entry.id,
 			name: entry.name,
 			target: entry.target,
-			parentKey: containerKeys.get(containerTarget(collection, entry.target)) ?? null,
+			parentKey: inContainer
+				? (containerKeys.get(containerTarget(collection, entry.target)) ?? null)
+				: null,
 			path,
 			blobSha: side.blobByPath.get(path) ?? null,
 			isArchived: 'isArchived' in entry && entry.isArchived,
@@ -169,7 +176,13 @@ export function indexSide(side: PreviewSide, projectId: string): Map<string, Sid
 		const entries = new Map(manifest[collection]?.map((entry) => [entry.id, entry]));
 		for (const { id } of requirements?.[collection] ?? []) {
 			const entry = entries.get(id);
-			if (entry) add(collection, entry, resourceKey(RESOURCE_TYPES[collection], id));
+			// A required credential that the user cannot see stays a dependency: no parent, so the
+			// user cannot select it.
+			const hidden =
+				collection === 'credentials' &&
+				side.visibleCredentialIds !== undefined &&
+				!side.visibleCredentialIds.has(id);
+			if (entry) add(collection, entry, resourceKey(RESOURCE_TYPES[collection], id), !hidden);
 		}
 	}
 
@@ -316,18 +329,15 @@ function applyOperationRules(
 }
 
 /**
- * A workflow, or a project or folder that the operation adds or changes. On Promote also a
- * credential that the project owns and that the operation adds or changes. A credential outside the
- * folder of its owner project has no parent here, and only its owner project can select it.
+ * A workflow, or a project, folder or credential that the operation adds or changes. A credential
+ * is selectable on Promote and on Apply when its owner project holds it in its own folder. A
+ * credential outside that folder has no parent here, and only its owner project can select it.
  */
-function isSelectable(
-	{ type, change, parentKey }: PromotionResource,
-	direction: PromotionDirection,
-): boolean {
+function isSelectable({ type, change, parentKey }: PromotionResource): boolean {
 	if (type === 'workflow') return true;
 	const changed = change === 'added' || change === 'modified';
 	// `parentKey` is set only when the credential sits in the folder of a project or a folder in it.
-	if (type === 'credential') return direction === 'promote' && changed && parentKey !== null;
+	if (type === 'credential') return changed && parentKey !== null;
 	return (type === 'project' || type === 'folder') && changed;
 }
 
@@ -470,12 +480,7 @@ export function buildPreview({
 		const compared = compareResource(current, before, after);
 		const resource = operation ? applyOperationRules(compared, { ...operation, before }) : compared;
 		if (resource)
-			all.set(
-				key,
-				operation
-					? { ...resource, selectable: isSelectable(resource, operation.direction) }
-					: resource,
-			);
+			all.set(key, operation ? { ...resource, selectable: isSelectable(resource) } : resource);
 	}
 
 	const { links, missingWorkflows } = dependencyLinks(desired, desiredIndex, projectIds);
@@ -490,8 +495,14 @@ export function buildPreview({
 	for (const [key, resource] of all) {
 		if (resource.change !== 'unchanged') listed.add(key);
 	}
+	// A changed dependency travels with a workflow that uses it, so that workflow is listed too.
+	// A selectable credential travels by itself and needs no workflow.
 	for (const link of dependencies) {
-		if (listed.has(link.resourceKey) && link.included) listed.add(link.workflowKey);
+		const dependency = all.get(link.resourceKey);
+		const travelsAlone = dependency?.type === 'credential' && dependency.selectable;
+		if (listed.has(link.resourceKey) && link.included && !travelsAlone) {
+			listed.add(link.workflowKey);
+		}
 	}
 	// Promote selects whole containers, so it lists the workflows inside a changed one. Apply moves
 	// or renames a folder only together with a selected workflow inside it, so it lists those too.
@@ -540,7 +551,7 @@ export function buildPreview({
 }
 
 /** Raise when the preview changes shape, so that a revision from an older version never matches. */
-const PREVIEW_SCHEMA_VERSION = 1;
+const PREVIEW_SCHEMA_VERSION = 3;
 
 /** JSON with object keys in a fixed order, so equal values give equal text. */
 export function canonicalJson(value: unknown): string {
@@ -564,7 +575,20 @@ export function previewRevision(shown: {
 	source?: PromotionPreview['source'];
 	createBranchOnPromotion?: boolean;
 	blocker?: PromotionBlocker;
+	missingDependencies?: PromotionMissingDependency[];
+	warnings?: PromotionDependencyWarning[];
 }): string {
+	return revisionOf(shown);
+}
+
+/** A hash of the two lists of an instance Promote check. The check has no resources. */
+export function promoteCheckRevision(
+	shown: Pick<PromotionPromoteCheck, 'missingDependencies' | 'warnings'>,
+): string {
+	return revisionOf(shown);
+}
+
+function revisionOf(shown: object): string {
 	return createHash('sha256')
 		.update(canonicalJson({ schemaVersion: PREVIEW_SCHEMA_VERSION, ...shown }))
 		.digest('hex');

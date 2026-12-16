@@ -28,10 +28,25 @@ describe('start-cloud-browser-task tool', () => {
 			).toEqual({ title: 'Find the price', goal: 'Find it' });
 		});
 
+		it("accepts the user's request and the context, trimmed", () => {
+			expect(
+				cloudBrowserTaskInputSchema.parse({
+					...task,
+					userRequest: ' How much is the Pro plan? ',
+					context: ' The user means the plan from the earlier answer. ',
+				}),
+			).toMatchObject({
+				userRequest: 'How much is the Pro plan?',
+				context: 'The user means the plan from the earlier answer.',
+			});
+		});
+
 		it.each([
 			['an empty title', { ...task, title: '  ' }],
 			['a title longer than 60 characters', { ...task, title: 'x'.repeat(61) }],
 			['an empty goal', { ...task, goal: '' }],
+			['an empty user request', { ...task, userRequest: '  ' }],
+			['an empty context', { ...task, context: '  ' }],
 			['a start URL that is not a URL', { ...task, startUrl: 'example.com' }],
 			['a start URL that is not a website', { ...task, startUrl: 'ftp://example.com' }],
 		])('rejects %s', (_, input) => {

@@ -2,7 +2,7 @@
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	SOURCE_CONTROL_PULL_MODAL_KEY,
 	SOURCE_CONTROL_PULL_RESULT_MODAL_KEY,
@@ -51,12 +51,11 @@ import {
 	N8nLink,
 	N8nNewBadge,
 	N8nNotice,
-	N8nOption,
 	N8nScrollArea,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 type SourceControlledFileType = SourceControlledFile['type'];
@@ -92,9 +91,24 @@ const isLoading = ref(false);
 // Auto-publish selection
 const autoPublish = ref<AutoPublishMode>('none');
 
+function canAutoPublishWorkflow(file: SourceControlledFile, mode: AutoPublishMode) {
+	return (
+		file.type === SOURCE_CONTROL_FILE_TYPE.workflow &&
+		file.status !== 'deleted' &&
+		!isBlockedByPolicy(file) &&
+		shouldAutoPublishWorkflow({
+			isNewWorkflow: file.status === 'created',
+			isLocalPublished: file.isLocalPublished ?? false,
+			isRemoteArchived: file.isRemoteArchived ?? false,
+			autoPublish: mode,
+		})
+	);
+}
+
 const autoPublishOptions = computed(() => {
-	const workflows = status.value.filter((f) => f.type === SOURCE_CONTROL_FILE_TYPE.workflow);
-	const hasPublishedWorkflows = workflows.some((w) => w.isLocalPublished && w.status !== 'created');
+	const canAutoPublishExisting = status.value.some((file) =>
+		canAutoPublishWorkflow(file, 'published'),
+	);
 
 	return [
 		{
@@ -110,7 +124,6 @@ const autoPublishOptions = computed(() => {
 				'settings.sourceControl.modals.pull.autoPublish.options.published.description',
 			),
 			value: 'published',
-			disabled: !hasPublishedWorkflows,
 		},
 		{
 			label: i18n.baseText('settings.sourceControl.modals.pull.autoPublish.options.on'),
@@ -119,7 +132,7 @@ const autoPublishOptions = computed(() => {
 			),
 			value: 'all',
 		},
-	];
+	].filter((option) => option.value !== 'published' || canAutoPublishExisting);
 });
 
 // A blocked workflow is not overwritten, so it does not make the pull an override.
@@ -209,16 +222,7 @@ const baseSortedWorkflows = useSourceControlFileList({
 const sortedWorkflows = computed(() =>
 	baseSortedWorkflows.value.map((file) => ({
 		...file,
-		willBeAutoPublished:
-			file.type === SOURCE_CONTROL_FILE_TYPE.workflow &&
-			file.status !== 'deleted' &&
-			!isBlockedByPolicy(file) &&
-			shouldAutoPublishWorkflow({
-				isNewWorkflow: file.status === 'created',
-				isLocalPublished: file.isLocalPublished ?? false,
-				isRemoteArchived: file.isRemoteArchived ?? false,
-				autoPublish: autoPublish.value,
-			}),
+		willBeAutoPublished: canAutoPublishWorkflow(file, autoPublish.value),
 	})),
 );
 
@@ -575,7 +579,6 @@ onMounted(() => {
 						:key="option.value"
 						:value="option.value"
 						:label="option.label"
-						:disabled="option.disabled"
 					>
 						<div :class="$style.listOption">
 							<N8nText bold>{{ option.label }}</N8nText>

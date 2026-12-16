@@ -9,7 +9,10 @@ import {
 	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
-import { fetchAssistantAgentThreadCredits } from '../assistantAgentTabs.api';
+import {
+	dismissAssistantAgentContextKey,
+	fetchAssistantAgentThreadCredits,
+} from '../assistantAgentTabs.api';
 import { knownAssistantThreadRuntime } from '../assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgentThreads.store';
 
@@ -21,6 +24,7 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 }));
 
 vi.mock('../assistantAgentTabs.api', () => ({
+	dismissAssistantAgentContextKey: vi.fn(),
 	fetchAssistantAgentThreadCredits: vi.fn(),
 }));
 
@@ -48,7 +52,80 @@ describe('useAssistantAgentThreadsStore', () => {
 		vi.mocked(deleteSystemAgentThread).mockReset();
 		vi.mocked(renameSystemAgentThread).mockReset();
 		vi.mocked(fetchAssistantAgentThreadCredits).mockReset();
+		vi.mocked(dismissAssistantAgentContextKey).mockReset();
 		showError.mockReset();
+	});
+
+	describe('generated titles', () => {
+		const titlePush = (threadId: string, agentId = 'assistant') => ({
+			projectId: 'project-1',
+			agentId,
+			threadId,
+			title: 'Berlin rain alert',
+		});
+		const untitled = (id: string): SystemAgentThreadSummary => ({
+			...thread(id, '2026-01-02T00:00:00.000Z'),
+			title: null,
+		});
+
+		it('shows a pushed title on a thread that the lists hold', async () => {
+			vi.mocked(listSystemAgentThreads).mockResolvedValue({
+				data: [untitled('t1')],
+				nextCursor: null,
+			});
+			const store = useAssistantAgentThreadsStore();
+			await store.fetchRecent();
+
+			store.applyGeneratedTitle(titlePush('t1'));
+
+			expect(store.threadsById.get('t1')?.title).toBe('Berlin rain alert');
+			expect(getSystemAgentThread).not.toHaveBeenCalled();
+		});
+
+		it('loads a thread that the lists do not hold yet', async () => {
+			vi.mocked(getSystemAgentThread).mockResolvedValue({
+				...untitled('t1'),
+				title: 'Berlin rain alert',
+			});
+			const store = useAssistantAgentThreadsStore();
+
+			store.applyGeneratedTitle(titlePush('t1'));
+
+			await vi.waitFor(() => expect(store.threadsById.get('t1')?.title).toBe('Berlin rain alert'));
+		});
+
+		it('keeps a title that the user renamed the thread to', async () => {
+			vi.mocked(listSystemAgentThreads).mockResolvedValue({
+				data: [untitled('t1')],
+				nextCursor: null,
+			});
+			vi.mocked(renameSystemAgentThread).mockResolvedValue(undefined);
+			const store = useAssistantAgentThreadsStore();
+			await store.fetchRecent();
+			await store.renameThread('t1', 'My alerts');
+
+			store.applyGeneratedTitle(titlePush('t1'));
+
+			expect(store.threadsById.get('t1')?.title).toBe('My alerts');
+		});
+
+		it('ignores titles of other agents and of deleted threads', async () => {
+			vi.mocked(listSystemAgentThreads).mockResolvedValue({
+				data: [untitled('t1'), untitled('t2')],
+				nextCursor: null,
+			});
+			vi.mocked(deleteSystemAgentThread).mockResolvedValue(undefined);
+			const store = useAssistantAgentThreadsStore();
+			await store.fetchRecent();
+			await store.deleteThread(untitled('t2'));
+
+			store.applyGeneratedTitle(titlePush('t1', 'other-agent'));
+			store.applyGeneratedTitle(titlePush('t2'));
+
+			expect(store.threadsById.get('t1')?.title).toBeNull();
+			expect(store.threadsById.has('t2')).toBe(false);
+			expect(getSystemAgentThread).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('thread credits', () => {
@@ -231,6 +308,68 @@ describe('useAssistantAgentThreadsStore', () => {
 
 		expect(store.knownThreads).toEqual([]);
 		expect(runtimeOf('overtaken')).toBeUndefined();
+	});
+
+	it('keeps the sent text as the preview of a new thread that the server has no preview for yet', async () => {
+		vi.mocked(getSystemAgentThread)
+			.mockResolvedValueOnce({ ...thread('queued', '2026-01-02T00:00:00.000Z'), title: null })
+			.mockResolvedValueOnce({
+				...thread('admitted', '2026-01-02T00:00:00.000Z'),
+				title: null,
+				firstMessage: 'Server preview',
+			});
+		const store = useAssistantAgentThreadsStore();
+
+		await store.loadThread('queued', 'Build a digest');
+		await store.loadThread('admitted', 'Build a digest');
+
+		expect(store.threadsById.get('queued')?.firstMessage).toBe('Build a digest');
+		expect(store.threadsById.get('admitted')?.firstMessage).toBe('Server preview');
+	});
+
+	it('hides a dismissed offer at once and saves the dismissal in the thread metadata', async () => {
+		const store = useAssistantAgentThreadsStore();
+		store.addOpenedThread({
+			...thread('t1', '2026-01-01T00:00:00.000Z'),
+			metadata: { dismissedContextKeys: ['test-agent:a1'], assistantTabs: { tabs: [] } },
+		});
+
+		const saving = store.dismissContextKey('t1', 'post-publish:wf-1');
+
+		expect(store.threadsById.get('t1')?.metadata).toEqual({
+			dismissedContextKeys: ['test-agent:a1', 'post-publish:wf-1'],
+			assistantTabs: { tabs: [] },
+		});
+		expect(dismissAssistantAgentContextKey).toHaveBeenCalledWith(
+			expect.anything(),
+			't1',
+			'post-publish:wf-1',
+		);
+		await saving;
+	});
+
+	it('keeps a dismissed offer hidden over a response that the dismissal overtook', async () => {
+		let finishList!: (response: SystemAgentThreadsResponse) => void;
+		const page = { data: [thread('a', '2026-01-02T00:00:00.000Z')], nextCursor: null };
+		vi.mocked(listSystemAgentThreads)
+			.mockResolvedValueOnce(page)
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishList = resolve;
+				}),
+			);
+		const store = useAssistantAgentThreadsStore();
+		await store.fetchRecent();
+
+		// The list request starts before the dismissal and answers after it, without the key.
+		const staleFetch = store.fetchRecent();
+		await store.dismissContextKey('a', 'post-publish:wf-1');
+		finishList(page);
+		await staleFetch;
+
+		expect(store.threadsById.get('a')?.metadata).toEqual({
+			dismissedContextKeys: ['post-publish:wf-1'],
+		});
 	});
 
 	it('adds a thread that the route view looked up, so the thread view does not load it again', async () => {

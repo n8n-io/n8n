@@ -5,6 +5,7 @@ import {
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
 	POLICY_MANAGE_SCOPE,
+	PROJECT_POLICIES_VIEW,
 	PROJECT_POLICY_VIEW,
 	TYPE_AVAILABILITY_POLICIES_MODULE_ID,
 } from './type-availability-policies.constants';
@@ -17,6 +18,10 @@ const PoliciesLandingView = async () => await import('./policies-landing/Policie
 const InstancePolicyView = async () => await import('./instance-policy/InstancePolicyView.vue');
 // eslint-disable-next-line @typescript-eslint/no-unsafe-return
 const ProjectPolicyView = async () => await import('./project-policy/ProjectPolicyView.vue');
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-return
+const ProjectPoliciesOverviewView = async () =>
+	await import('./project-policies-overview/ProjectPoliciesOverviewView.vue');
 
 const policyPageMeta = {
 	layout: 'settings',
@@ -53,6 +58,12 @@ export const TypeAvailabilityPoliciesModule = defineFrontendModule({
 			path: 'security/node-and-credential-policies/instance',
 			name: INSTANCE_POLICY_VIEW,
 			component: InstancePolicyView,
+			meta: policyPageMeta,
+		},
+		{
+			path: 'security/node-and-credential-policies/project-policies',
+			name: PROJECT_POLICIES_VIEW,
+			component: ProjectPoliciesOverviewView,
 			meta: policyPageMeta,
 		},
 		{

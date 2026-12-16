@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import type { IWorkflowDb } from '@/Interface';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -238,12 +238,12 @@ const mappedNodesThrottled = throttledRef(mappedNodes, 200);
 const mappedConnectionsThrottled = throttledRef(mappedConnections, 200);
 
 defineExpose({
-	executeContextMenuAction: (action: ContextMenuAction, nodeIds: string[]) =>
-		canvasRef.value?.executeContextMenuAction(action, nodeIds),
+	executeCanvasMenuAction: (action: CanvasMenuAction, nodeIds: string[]) =>
+		canvasRef.value?.executeCanvasMenuAction(action, nodeIds),
 	ensureNodesAreVisible: (ids: string[]) => {
 		const canvasElement = viewportRef.value;
 
-		if (!canvasElement) {
+		if (!canvasElement || ids.length === 0) {
 			return;
 		}
 
@@ -251,6 +251,8 @@ defineExpose({
 		const targetNodes = getNodes.value.filter((node) => ids.includes(node.id));
 
 		if (targetNodes.length === 0) {
+			// The canvas selects the nodes and pans to them when they mount
+			props.eventBus.emit('nodes:select', { ids, panIntoView: true });
 			return;
 		}
 

@@ -17,7 +17,31 @@ export type SecretKeysConfig = {
 
 // Vendor prefixes stay detected even with a file suffix. Generic prefixes
 // remain allowlisted so filenames like api-client.ts are not flagged.
-const VENDOR_KEY_PREFIXES = ['sk-', 'sk_', 'pk_', 'pk-', 'ghp_', 'AKIA', 'xox', 'SG.', 'hf_'];
+const VENDOR_KEY_PREFIXES = [
+	'sk-',
+	'sk_',
+	'pk_',
+	'pk-',
+	'ghp_',
+	'AKIA',
+	'xox',
+	'SG.',
+	'hf_',
+	// Shopify: Admin API, custom app, private app tokens and app shared secrets
+	'shpat_',
+	'shpca_',
+	'shppa_',
+	'shpss_',
+	// DigitalOcean: personal access, OAuth and refresh tokens
+	'dop_v1_',
+	'doo_v1_',
+	'dor_v1_',
+	// Supabase personal access tokens
+	'sbp_',
+	// Shippo live and test API tokens
+	'shippo_live_',
+	'shippo_test_',
+];
 const GENERIC_KEY_PREFIXES = ['key-', 'api-', 'apikey-', 'token-', 'secret-', 'SHA:', 'Bearer '];
 const COMMON_KEY_PREFIXES = [...VENDOR_KEY_PREFIXES, ...GENERIC_KEY_PREFIXES];
 

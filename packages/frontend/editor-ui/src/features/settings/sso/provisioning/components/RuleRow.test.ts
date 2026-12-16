@@ -10,7 +10,8 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 
 // Expose the grouped instance-role dropdown's items as buttons. The project
-// select is a plain N8nSelect (element-plus) and is unaffected by this mock.
+// select also uses N8nSelect2 and is covered by the same stub.
+// A multiple select emits an array. A single select emits the chosen value.
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const original = await importOriginal<object>();
 	return {
@@ -19,7 +20,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			name: 'N8nSelect2',
 			props: {
 				items: { type: Array, default: () => [] },
-				modelValue: { type: [String, Number], default: undefined },
+				modelValue: { type: [String, Number, Array], default: undefined },
+				multiple: { type: Boolean, default: false },
 			},
 			emits: ['update:modelValue', 'update:open'],
 			template: `
@@ -30,7 +32,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 								<li v-for="item in entry.items" :key="item.value">
 									<button
 										:data-test-id="'role-' + item.value"
-										@click="$emit('update:modelValue', item.value)"
+										@click="$emit('update:modelValue', multiple ? [item.value] : item.value)"
 									>
 										<slot name="item" :item="item" />
 									</button>
@@ -39,7 +41,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 							<li v-else-if="entry.value">
 								<button
 									:data-test-id="'role-' + entry.value"
-									@click="$emit('update:modelValue', entry.value)"
+									@click="$emit('update:modelValue', multiple ? [entry.value] : entry.value)"
 								>
 									<slot name="item" :item="entry" />
 								</button>
@@ -57,15 +59,12 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	};
 });
 
-vi.mock('@/features/roles/components/RoleHoverPopover.vue', () => ({
-	default: { name: 'RoleHoverPopover', template: '<div><slot /></div>' },
-}));
-vi.mock('@/features/roles/components/RoleContactAdminModal.vue', () => ({
-	default: { name: 'RoleContactAdminModal', template: '<div />' },
-}));
-vi.mock('@/features/roles/components/CustomRolesUpgradeModal.vue', () => ({
-	default: { name: 'CustomRolesUpgradeModal', template: '<div />' },
-}));
+// Stub out heavy sub-components that rely on router / dialogs.
+const roleComponentStubs = {
+	RoleHoverPopover: { template: '<div><slot /></div>' },
+	RoleContactAdminModal: { template: '<div />' },
+	CustomRolesUpgradeModal: { template: '<div />' },
+};
 
 vi.mock('@/app/utils/rbac/permissions', () => ({
 	hasPermission: vi.fn(),
@@ -125,7 +124,10 @@ const makeRule = (overrides: Partial<RoleMappingRuleResponse> = {}): RoleMapping
 });
 
 const renderRow = (props: Record<string, unknown>) =>
-	createComponentRenderer(RuleRow, { pinia: pinia() })({
+	createComponentRenderer(RuleRow, {
+		pinia: pinia(),
+		global: { stubs: roleComponentStubs },
+	})({
 		props: { priority: 1, ...props },
 	});
 
