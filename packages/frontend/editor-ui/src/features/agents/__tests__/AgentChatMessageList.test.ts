@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { h, ref } from 'vue';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { h } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type {
 	AgentsChatHostEvent,
@@ -169,11 +169,6 @@ vi.mock('@/features/agents/components/AgentBudgetNoticeCard.vue', () => ({
 		props: ['code', 'canIncrease', 'pending'],
 		emits: ['increase'],
 	},
-}));
-
-const activityTraceV2 = ref(false);
-vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({
-	useActivityTraceV2Enabled: () => activityTraceV2,
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -619,12 +614,7 @@ describe('AgentChatMessageList', () => {
 		});
 
 		const shells = wrapper.findAll('[data-testid="chat-message-shell"]');
-		expect(shells.map((shell) => shell.attributes('data-role'))).toEqual([
-			'user',
-			'assistant',
-			'assistant',
-		]);
-		expect(shells.map((shell) => shell.text())).toEqual(['Question', 'Searching.', 'Answer']);
+		expect(shells.map((shell) => shell.attributes('data-role'))).toEqual(['user', 'assistant']);
 		expect(wrapper.findAll('[data-test-id="agent-chat-message-actions"]')).toHaveLength(1);
 		wrapper.unmount();
 	});
@@ -774,11 +764,16 @@ describe('AgentChatMessageList', () => {
 			expect(wrapper.findAll('[data-test-id="ai-typing-indicator"]')).toHaveLength(1);
 
 			const finalMessage: ChatMessage = { id: 'final', role: 'assistant', content: '', status };
-			await wrapper.setProps({ messages: [previous, progress, finalMessage] });
+			/** A settled step keeps the dots while the run still receives, so a finished run goes idle. */
+			await wrapper.setProps({
+				messages: [previous, progress, finalMessage],
+				messagingState: status === 'success' ? 'idle' : 'receiving',
+			});
 			expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(false);
 
 			await wrapper.setProps({
 				messages: [previous, progress, { ...finalMessage, status: 'streaming' }],
+				messagingState: 'receiving',
 			});
 			expect(wrapper.findAll('[data-test-id="ai-typing-indicator"]')).toHaveLength(1);
 
@@ -1245,7 +1240,7 @@ describe('AgentChatMessageList', () => {
 		const renderOrder = wrapper
 			.findAll('[data-testid="markdown-chunk"], [data-test-id="shared-thinking-block"]')
 			.map((element) => element.attributes('data-testid') ?? element.attributes('data-test-id'));
-		expect(renderOrder).toEqual(['shared-thinking-block', 'markdown-chunk', 'markdown-chunk']);
+		expect(renderOrder).toEqual(['shared-thinking-block', 'markdown-chunk']);
 		expect(
 			wrapper.findAll('[data-test-id="shared-reasoning-block"]').map((element) => element.text()),
 		).toEqual(['Choose a query.', 'Compose the answer.']);
@@ -1278,7 +1273,7 @@ describe('AgentChatMessageList', () => {
 		const renderOrder = wrapper
 			.findAll('[data-testid="markdown-chunk"], [data-test-id="shared-thinking-block"]')
 			.map((element) => element.attributes('data-testid') ?? element.attributes('data-test-id'));
-		expect(renderOrder).toEqual(['shared-thinking-block', 'markdown-chunk']);
+		expect(renderOrder).toEqual(['shared-thinking-block']);
 		const blocks = wrapper.findAll('[data-test-id="shared-thinking-block"]');
 		expect(blocks.map((block) => block.attributes('data-active'))).toEqual(['true']);
 	});
@@ -2421,7 +2416,7 @@ describe('AgentChatMessageList', () => {
 			const results = wrapper.findAll('[data-testid="test-tool-result"]');
 			expect(results).toHaveLength(1);
 			expect(results[0].text()).toContain('{"saved":true}');
-			expect(stepToolCallIds(wrapper)).toEqual(['tc-note']);
+			expect(stepToolCallIds(wrapper)).toEqual([]);
 			wrapper.unmount();
 		});
 
@@ -2712,10 +2707,6 @@ describe('AgentChatMessageList', () => {
 		});
 
 		it('keeps transient events from settled steps until their ordered run finishes', async () => {
-			activityTraceV2.value = true;
-			onTestFinished(() => {
-				activityTraceV2.value = false;
-			});
 			const previous = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'previous')], {
 				id: 'previous',
 				executionId: 'previous-run',
@@ -2891,15 +2882,7 @@ describe('AgentChatMessageList', () => {
 	});
 });
 
-describe('AgentChatMessageList with activity trace v2', () => {
-	beforeEach(() => {
-		activityTraceV2.value = true;
-	});
-
-	afterEach(() => {
-		activityTraceV2.value = false;
-	});
-
+describe('AgentChatMessageList ordered trace', () => {
 	const run: ChatMessage[] = [
 		{ id: 'user', role: 'user', content: 'Question' },
 		{

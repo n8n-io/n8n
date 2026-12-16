@@ -1,9 +1,14 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import AiActivityThinkingStep from './AiActivityThinkingStep.vue';
+
+const draftPreviewEnabled = ref(true);
+vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled', () => ({
+	useDraftWorkflowPreviewEnabled: () => draftPreviewEnabled,
+}));
 
 const renderComponent = createComponentRenderer(AiActivityThinkingStep);
 
@@ -14,6 +19,7 @@ describe('AiActivityThinkingStep', () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+		draftPreviewEnabled.value = true;
 	});
 
 	it('shows a thinking word, not the trace text, while active', () => {
@@ -61,12 +67,12 @@ describe('AiActivityThinkingStep', () => {
 		expect(getByTestId('ai-activity-step-meta')).toHaveTextContent('1m 12s');
 	});
 
-	it('shows the duration when done', () => {
+	it('reads "Thought" when done', () => {
 		const { getByTestId, queryByTestId } = renderComponent({
 			props: { active: false, segments: [{ content: 'Done.' }], durationSec: 5 },
 		});
 
-		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Thought for 5s');
+		expect(getByTestId('ai-thinking-step-label')).toHaveTextContent(/^Thought$/);
 		expect(queryByTestId('ai-activity-step-meta')).toBeNull();
 	});
 
@@ -82,12 +88,18 @@ describe('AiActivityThinkingStep', () => {
 		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Checked the schema.');
 	});
 
-	it('shows a fallback when done without a duration', () => {
-		const { getByTestId } = renderComponent({
-			props: { active: false, segments: [{ content: 'Done.' }] },
+	it('reads "Thinking…" and then "Thought" for the draft workflow preview control group', async () => {
+		draftPreviewEnabled.value = false;
+		const { getByTestId, queryByTestId, rerender } = renderComponent({
+			props: { active: true, segments: [], idleLabel: 'Joining the dots' },
 		});
 
-		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Finished thinking');
+		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Thinking…');
+		expect(queryByTestId('ai-activity-step-meta')).toBeNull();
+
+		await rerender({ active: false });
+
+		expect(getByTestId('ai-thinking-step-label')).toHaveTextContent(/^Thought$/);
 	});
 
 	it('says that it waits for input and hides the timer', () => {
@@ -108,7 +120,7 @@ describe('AiActivityThinkingStep', () => {
 			},
 		});
 
-		await userEvent.click(getByRole('button', { name: /Thought for 2s/ }));
+		await userEvent.click(getByRole('button', { name: /Thought/ }));
 
 		expect(
 			getAllByTestId('ai-thinking-step-segment').map((node) => node.textContent?.trim()),

@@ -8,7 +8,6 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 import { computed, type FunctionalComponent } from 'vue';
-import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 import ChatMarkdown from '../ChatMarkdown/ChatMarkdown.vue';
 import ToolResultJson from '../ToolResult/ToolResultJson.vue';
 import ToolResultRenderer from '../ToolResult/ToolResultRenderer.vue';
@@ -48,12 +47,11 @@ const slots = defineSlots<{
 }>();
 
 const i18n = useI18n();
-const activityTraceV2 = useActivityTraceV2Enabled();
 
 const renderItems = computed(() => {
 	const settledText = new Map<AiActivityThinkingItem, string>();
 	const items = props.items.filter((item) => {
-		if (!activityTraceV2.value || item.kind !== 'thinking' || item.active) return true;
+		if (item.kind !== 'thinking' || item.active) return true;
 		const content = item.segments
 			.map((segment) => segment.content.trim())
 			.filter(Boolean)

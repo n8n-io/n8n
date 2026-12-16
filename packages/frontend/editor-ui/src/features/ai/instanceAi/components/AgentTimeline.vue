@@ -44,7 +44,6 @@ import {
 import AiTypingIndicator from '../../shared/components/AiTypingIndicator.vue';
 import { useInstanceAiActivityItems } from '../composables/useInstanceAiActivityItems';
 import { useQuietPeriod } from '../composables/useQuietPeriod';
-import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 
 const i18n = useI18n();
 const thread = useThread();
@@ -95,8 +94,6 @@ const preferencesEnabled = computed(() => isContextPreferencesEnabled());
 const timelineEntries = computed(() => props.visibleEntries ?? props.agentNode.timeline);
 
 const { activityItems } = useInstanceAiActivityItems(() => props.agentNode);
-const activityTraceV2 = useActivityTraceV2Enabled();
-
 /**
  * Changes whenever the run visibly advances: a new run, a new timeline entry,
  * or more text in the tail entry. The tail entry keeps its identity while it
@@ -138,7 +135,7 @@ const renderBlocks = computed(() =>
 		childrenById.value,
 		props.agentNode.status,
 		preferencesEnabled.value,
-		activityTraceV2.value,
+		true,
 	),
 );
 
@@ -268,7 +265,7 @@ const isAwaitingConfirmation = computed(() => {
  * A failed turn stays open, so the steps that led to the error stay in view.
  */
 const collapsesWork = computed(() => {
-	if (!activityTraceV2.value || props.visibleEntries) return false;
+	if (props.visibleEntries) return false;
 	const { status } = props.agentNode;
 	if (status === 'error') return false;
 	return status !== 'active' || isAwaitingConfirmation.value;

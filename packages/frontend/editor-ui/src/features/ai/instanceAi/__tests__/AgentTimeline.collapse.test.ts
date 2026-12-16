@@ -1,15 +1,9 @@
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { ref } from 'vue';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import type { InstanceAiAgentNode, InstanceAiTimelineEntry } from '@n8n/api-types';
 import { createThreadComponentRenderer, makeThread } from './createThreadComponentRenderer';
 import AgentTimeline from '@/features/ai/instanceAi/components/AgentTimeline.vue';
 import type { PendingConfirmationItem } from '@/features/ai/instanceAi/instanceAi.store';
-
-const activityTraceV2 = ref(true);
-vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({
-	useActivityTraceV2Enabled: () => activityTraceV2,
-}));
 
 const renderOptions = {
 	global: {
@@ -57,20 +51,9 @@ function texts(container: Element): string[] {
 	);
 }
 
-describe('AgentTimeline settled work (activity trace v2)', () => {
+describe('AgentTimeline settled work', () => {
 	beforeEach(() => {
 		createTestingPinia({ stubActions: false });
-	});
-
-	afterEach(() => {
-		activityTraceV2.value = true;
-	});
-
-	it('does not collapse the work for the control group', () => {
-		activityTraceV2.value = false;
-		const { queryByTestId } = renderComponent({ props: { agentNode: agentNode() } });
-
-		expect(queryByTestId('ai-activity-work-group')).not.toBeInTheDocument();
 	});
 
 	it('collapses the work and the narration of a finished turn above the response', () => {

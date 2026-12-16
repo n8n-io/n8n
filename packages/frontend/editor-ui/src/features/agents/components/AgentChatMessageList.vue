@@ -83,7 +83,6 @@ import {
 } from '../constants';
 
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
-import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
 
@@ -247,7 +246,7 @@ function getMessageRenderItems(message: ChatMessage, groupId: string): MessageRe
 			part.messageId === message.id && part.partIndex !== undefined ? [part.partIndex] : [],
 		),
 	);
-	const ordered = activityTraceV2.value && hasOrderedTrace(message);
+	const ordered = hasOrderedTrace(message);
 	const renderableByToolCallId = new Map(
 		renderableInteractives.map((payload) => [payload.toolCallId, payload]),
 	);
@@ -290,14 +289,9 @@ function getMessageRenderItems(message: ChatMessage, groupId: string): MessageRe
 
 const interactionExtensions = inject(AGENTS_CHAT_INTERACTION_EXTENSIONS, undefined);
 
-/** The variant of the activity trace v2 experiment shows each run in its real order. */
-const activityTraceV2 = useActivityTraceV2Enabled();
-
 /** Events on earlier steps stay live while their ordered run is still in progress. */
 const liveToolRunMessageIds = computed(() => {
 	const ids = new Set<string>();
-	if (!activityTraceV2.value) return ids;
-
 	const groups = buildDisplayGroups(props.messages, { orderedRuns: true });
 	const receivingGroup = props.messagingState === 'receiving' ? groups.at(-1) : undefined;
 	for (const group of groups) {
@@ -370,7 +364,7 @@ const visibleMessages = computed(() => {
 });
 
 const displayGroups = computed(() =>
-	buildAgentPlanDisplayGroups(visibleMessages.value, { orderedRuns: activityTraceV2.value }),
+	buildAgentPlanDisplayGroups(visibleMessages.value, { orderedRuns: true }),
 );
 
 const lastAssistantGroupId = computed(
@@ -673,7 +667,6 @@ function isLiveGroup(group: TurnDisplayGroup): boolean {
 /** The trace and the response of each assistant group, in the real order of the run. */
 const turnsByGroupId = computed(() => {
 	const turns = new Map<string, GroupTurn>();
-	if (!activityTraceV2.value) return turns;
 	for (const group of displayGroups.value) {
 		if (!isAssistantGroup(group)) continue;
 		const messages = groupMessages(group);
@@ -719,23 +712,17 @@ const turnsByGroupId = computed(() => {
 	return turns;
 });
 
-/** Undefined in the control of the activity trace v2 experiment. */
 function getGroupTurn(groupId: string): GroupTurn | undefined {
 	return turnsByGroupId.value.get(groupId);
 }
 
-/** The text below the steps: the response in v2, else the text of the final message. */
+/** The text below the steps: the response, else the text of the final message. */
 function getGroupResponseText(group: Extract<DisplayGroup, { kind: 'toolRun' }>): string {
 	return getGroupTurn(group.id)?.responseText ?? group.finalMessage?.content ?? '';
 }
 
 /** The step that streams now shows nothing yet: no text, no reasoning and no visible tool call. */
 function isStreamingStepEmpty(group: Extract<DisplayGroup, { kind: 'toolRun' }>): boolean {
-	if (!activityTraceV2.value) {
-		return (
-			!group.finalMessage?.content && !group.toolCalls.length && !group.thinkingSegments.length
-		);
-	}
 	/** Between steps nothing else moves, so the indicator shows until the next model output. **/
 	/** Text from an earlier step must not hide the indicator, so only the latest step counts. **/
 	const latestStep = group.messages.at(-1);
@@ -754,9 +741,9 @@ function hasOpenReasoning(message: ChatMessage): boolean {
 	);
 }
 
-/** In v2 a step can settle before the next step starts, while the run still receives. **/
+/** A step can settle before the next step starts, while the run still receives. **/
 const typingGroupId = computed(() => {
-	if (!activityTraceV2.value || streamingGroupId.value) return streamingGroupId.value;
+	if (streamingGroupId.value) return streamingGroupId.value;
 	const status = props.messages.at(-1)?.status;
 	if (
 		props.messagingState === 'receiving' &&
@@ -1404,9 +1391,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							group.message.status === CHAT_MESSAGE_STATUS.STREAMING &&
 							!group.message.content &&
 							!group.message.toolCalls?.length &&
-							(activityTraceV2
-								? !hasOpenReasoning(group.message)
-								: !getMessageThinkingSegments(group.message).length)
+							!hasOpenReasoning(group.message)
 						"
 						:class="$style.typingIndicator"
 					/>

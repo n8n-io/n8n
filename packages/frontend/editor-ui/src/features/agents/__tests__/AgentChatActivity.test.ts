@@ -255,7 +255,7 @@ describe('AgentChatActivity', () => {
 			});
 
 			expect(rowKinds(wrapper)).toEqual([
-				'agent-chat-thinking-block',
+				'ai-activity-text',
 				'ai-activity-tool',
 				'ai-activity-text',
 				'ai-activity-tool',
