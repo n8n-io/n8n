@@ -330,7 +330,8 @@ function syncImages(): boolean {
 	return true;
 }
 
-watch(() => props.images?.(), syncImages);
+// Apply a new draft first. Otherwise removing chips can write the old text back after send.
+watch(() => props.images?.(), syncImages, { flush: 'post' });
 
 /** Inserts text at the caret, replacing the selection. Tokens in the text stay tokens. */
 function insertText(text: string): void {

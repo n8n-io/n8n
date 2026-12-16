@@ -2,7 +2,7 @@ import { generateJSON } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 
 import N8nChatInput from './ChatInput.vue';
 import { ChatTokenNode, textToDoc } from './chatInputTokens';
@@ -83,6 +83,20 @@ describe('N8nChatInput with tokens', () => {
 		await nextTick();
 		expect(lastModelValue(wrapper)).toBe('Before [Image 2] after');
 		expect(wrapper.get('img').attributes('src')).toBe('blob:second');
+		wrapper.unmount();
+	});
+
+	it('keeps the composer empty when sending clears the draft and images together', async () => {
+		const images = ref([{ label: 'Image 1', thumbnail: 'blob:first' }]);
+		const wrapper = await mountTokenInput('Check [Image 1]', false, {
+			tokens: { images: () => images.value },
+		});
+		expect(wrapper.get('img').attributes('src')).toBe('blob:first');
+		const cleared = wrapper.setProps({ modelValue: '' });
+		images.value = [];
+		await cleared;
+		expect(wrapper.vm.getEditorElement()?.textContent).toBe('');
+		expect(wrapper.props('modelValue')).toBe('');
 		wrapper.unmount();
 	});
 
