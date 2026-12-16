@@ -1,0 +1,31 @@
+packages/frontend/editor-ui/src/features/credentials/credentials.test.ts
+  s_7e9d002e1bb303::t_612c4a8cf80634 7-9,127-177
+  s_7e9d002e1bb303::t_c7a9345015637b 178-180
+packages/frontend/editor-ui/src/features/credentials/credentials.api.test.ts
+  s_7e9d002e1bb303::t_612c4a8cf80634 4,22-23,28-41
+  s_7e9d002e1bb303::t_40a56942ac7dce 13
+  s_7e9d002e1bb303::t_1efe45bc4a032e 42
+packages/frontend/@n8n/rest-api-client/src/api/__tests__/nodeTypes.test.ts
+  s_7e9d002e1bb303::t_612c4a8cf80634 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "118e41d398321669323f56e4af797cbf781e166a",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_7e9d002e1bb303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e008c38a-e1d9-47d3-a1ab-b14beb1d4475",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
