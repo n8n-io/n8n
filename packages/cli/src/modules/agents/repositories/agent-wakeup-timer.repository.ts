@@ -265,6 +265,39 @@ export class AgentWakeupTimerRepository {
 		return (update.affected ?? 0) > 0;
 	}
 
+	async releaseFireClaim(id: string, ctx: OperationContext = {}): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(AgentWakeupTimer)
+			.set({ status: 'pending', firedAt: null })
+			.where('id = :id', { id })
+			.andWhere('status = :status', { status: 'fired' })
+			.execute();
+	}
+
+	async findPendingByAgent(
+		agentId: string,
+		options?: { publishedOnly?: boolean },
+		ctx: OperationContext = {},
+	): Promise<CancelledWakeupRow[]> {
+		const qb = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentWakeupTimer, 'timer')
+			.select([
+				'timer.id',
+				'timer.threadId',
+				'timer.projectId',
+				'timer.agentId',
+				'timer.executionId',
+			])
+			.where('timer.agentId = :agentId AND timer.status = :status', { agentId, status: 'pending' });
+		if (options?.publishedOnly) {
+			qb.andWhere('timer.resourceId NOT LIKE :draftPrefix', { draftPrefix: 'draft-chat:%' });
+		}
+		return await qb.getMany();
+	}
+
 	async cancelById(
 		id: string,
 		threadId: string | null,
@@ -334,22 +367,7 @@ export class AgentWakeupTimerRepository {
 		ctx: OperationContext = {},
 	): Promise<CancelledWakeupRow[]> {
 		return await this.transactionRunner.run(ctx, async (txCtx) => {
-			const qb = this.table
-				.managerFor(txCtx)
-				.createQueryBuilder(AgentWakeupTimer, 'timer')
-				.select([
-					'timer.id',
-					'timer.threadId',
-					'timer.projectId',
-					'timer.agentId',
-					'timer.executionId',
-				])
-				.where('timer.agentId = :agentId', { agentId })
-				.andWhere('timer.status = :status', { status: 'pending' });
-			if (options?.publishedOnly) {
-				qb.andWhere('timer.resourceId NOT LIKE :draftPrefix', { draftPrefix: 'draft-chat:%' });
-			}
-			const pending = await qb.getMany();
+			const pending = await this.findPendingByAgent(agentId, options, txCtx);
 			return await this.cancelPendingRows(pending, now, txCtx);
 		});
 	}

@@ -429,8 +429,12 @@ describe('AgentWakeupTimerService', () => {
 	});
 
 	describe('cancelAllForThread', () => {
-		it('cancels all pending timers, deprovisions the thread owner, and broadcasts an update', async () => {
-			timerRepository.cancelAllPendingForThread.mockResolvedValue(['timer-1', 'timer-2']);
+		it('cancels all pending timers under lock, deprovisions the thread owner, and broadcasts an update', async () => {
+			timerRepository.findPendingByThread.mockResolvedValue([
+				makeTimer({ id: 'timer-1', threadId: 'thread-1' }),
+				makeTimer({ id: 'timer-2', threadId: 'thread-1' }),
+			]);
+			timerRepository.cancelById.mockResolvedValue(true);
 
 			const count = await service.cancelAllForThread('thread-1', {
 				projectId: 'project-1',
@@ -438,6 +442,7 @@ describe('AgentWakeupTimerService', () => {
 			});
 
 			expect(count).toBe(2);
+			expect(timerRepository.cancelById).toHaveBeenCalledTimes(2);
 			expect(scheduledTaskManager.deregisterGroup).toHaveBeenCalledWith({
 				type: 'agent-wakeup-timer',
 				id: 'thread:thread-1',
@@ -555,7 +560,7 @@ describe('AgentWakeupTimerService', () => {
 		});
 
 		it('cancels all pending timers for an agent across threads and standalone owners', async () => {
-			timerRepository.cancelAllPendingForAgent.mockResolvedValue([
+			timerRepository.findPendingByAgent.mockResolvedValue([
 				{
 					id: 'timer-thread',
 					threadId: 'thread-1',
@@ -571,15 +576,12 @@ describe('AgentWakeupTimerService', () => {
 					executionId: null,
 				},
 			]);
+			timerRepository.cancelById.mockResolvedValue(true);
 
 			const count = await service.cancelAllForAgent('agent-1');
 
 			expect(count).toBe(2);
-			expect(timerRepository.cancelAllPendingForAgent).toHaveBeenCalledWith(
-				'agent-1',
-				expect.any(Date),
-				undefined,
-			);
+			expect(timerRepository.findPendingByAgent).toHaveBeenCalledWith('agent-1', undefined);
 			expect(scheduledTaskManager.deregisterTarget).toHaveBeenCalledWith(
 				{ type: 'agent-wakeup-timer', id: 'thread:thread-1' },
 				'timer-thread',
@@ -603,7 +605,7 @@ describe('AgentWakeupTimerService', () => {
 		});
 
 		it('cancels only published timers on unpublish without clearing standalone draft owners', async () => {
-			timerRepository.cancelAllPendingForAgent.mockResolvedValue([
+			timerRepository.findPendingByAgent.mockResolvedValue([
 				{
 					id: 'timer-prod',
 					threadId: 'thread-prod',
@@ -612,17 +614,51 @@ describe('AgentWakeupTimerService', () => {
 					executionId: null,
 				},
 			]);
+			timerRepository.cancelById.mockResolvedValue(true);
 
 			const count = await service.cancelAllForAgent('agent-1', { publishedOnly: true });
 
 			expect(count).toBe(1);
-			expect(timerRepository.cancelAllPendingForAgent).toHaveBeenCalledWith(
-				'agent-1',
-				expect.any(Date),
-				{ publishedOnly: true },
-			);
+			expect(timerRepository.findPendingByAgent).toHaveBeenCalledWith('agent-1', {
+				publishedOnly: true,
+			});
 			expect(provisioner.deprovisionOwnerMember).toHaveBeenCalledTimes(1);
 			expect(provisioner.deprovisionOwner).not.toHaveBeenCalled();
+		});
+
+		it('reconciles past-due durable timers at now + 1s to avoid colliding with prior completed rows', async () => {
+			const pastWakeAt = new Date(now.getTime() - 30_000);
+			timerRepository.findAllPending.mockResolvedValue([makeTimer({ wakeAt: pastWakeAt })]);
+
+			await service.reconcilePendingDurableTimers();
+
+			expect(provisioner.provision).toHaveBeenCalledWith(
+				expect.objectContaining({
+					desired: [
+						expect.objectContaining({
+							schedule: { kind: 'one_off', fireAt: new Date(now.getTime() + 1_000) },
+						}),
+					],
+				}),
+			);
+		});
+
+		it('re-provisions an early durable fire at wakeAt + 1s so it does not collide with the running row', async () => {
+			const futureWakeAt = new Date(now.getTime() + 50);
+			timerRepository.findById.mockResolvedValue(makeTimer({ wakeAt: futureWakeAt }));
+
+			const outcome = await service.handleScheduledFire('timer-1');
+
+			expect(outcome).toBe('duplicate');
+			expect(provisioner.provision).toHaveBeenCalledWith(
+				expect.objectContaining({
+					desired: [
+						expect.objectContaining({
+							schedule: { kind: 'one_off', fireAt: new Date(futureWakeAt.getTime() + 1_000) },
+						}),
+					],
+				}),
+			);
 		});
 	});
 });
