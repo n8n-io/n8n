@@ -1510,6 +1510,31 @@ describe('AgentChatMessageList', () => {
 			expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
 		});
 
+		it('hides the toolbar when a run without response text gets no host action', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						{
+							id: 'a-1',
+							role: 'assistant',
+							content: 'Sending the email now.',
+							status: 'success',
+							executionId: 'exec-1',
+							renderParts: [
+								{ type: 'text', text: 'Sending the email now.' },
+								{ type: 'tool-call', toolCallId: 'tc-1' },
+							],
+							toolCalls: [{ tool: 'send_email', toolCallId: 'tc-1', state: 'done', output: {} }],
+						},
+					] satisfies ChatMessage[],
+					messagingState: 'idle',
+				},
+				slots: { 'message-actions': () => null },
+			});
+
+			expect(wrapper.find('[data-test-id="agent-chat-message-actions"]').exists()).toBe(false);
+		});
+
 		it('does not render the slot while the reply streams', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {

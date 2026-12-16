@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch } from 'vue';
+import { Comment, Fragment, computed, inject, isVNode, ref, watch } from 'vue';
 import {
 	N8nButton,
 	N8nCallout,
@@ -768,8 +768,26 @@ function getAssistantGroupContent(group: DisplayGroup): string {
 }
 
 /** The host actions, such as feedback, show also when the run has no response text. */
-function shouldShowAssistantActions(groupId: string): boolean {
-	return Boolean(getAssistantRunContent(groupId) || slots['message-actions']);
+function shouldShowAssistantActions(
+	groupId: string,
+	message: ChatMessage | undefined,
+	executionId: string | undefined,
+): boolean {
+	if (getAssistantRunContent(groupId)) return true;
+	if (!message) return false;
+	const nodes = slots['message-actions']?.({ message, executionId });
+	return Array.isArray(nodes) && hasRenderedContent(nodes);
+}
+
+/** A slot with only `v-if` branches that are false returns comment nodes. */
+function hasRenderedContent(nodes: unknown[]): boolean {
+	return nodes.some((node) => {
+		if (!isVNode(node) || node.type === Comment) return false;
+		if (node.type === Fragment) {
+			return Array.isArray(node.children) && hasRenderedContent(node.children);
+		}
+		return true;
+	});
 }
 
 function getAssistantRunContent(groupId: string): string {
@@ -1100,7 +1118,13 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 								@update:open="setMemoryFooterOpen(group.id, $event)"
 							/>
 							<AgentChatMessageActions
-								v-if="shouldShowAssistantActions(group.id)"
+								v-if="
+									shouldShowAssistantActions(
+										group.id,
+										group.finalMessage,
+										group.executionId ?? group.finalMessage?.executionId,
+									)
+								"
 								:content="getAssistantRunContent(group.id)"
 								:can-send-to-assistant="canSendToAssistant"
 								@send-to-assistant="emit('sendToAssistant')"
@@ -1370,7 +1394,9 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
 							<AgentChatMessageActions
-								v-if="shouldShowAssistantActions(group.id)"
+								v-if="
+									shouldShowAssistantActions(group.id, group.message, group.message.executionId)
+								"
 								:content="getAssistantRunContent(group.id)"
 								:can-send-to-assistant="canSendToAssistant"
 								@send-to-assistant="emit('sendToAssistant')"
