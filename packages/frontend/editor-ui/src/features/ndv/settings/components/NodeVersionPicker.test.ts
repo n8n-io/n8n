@@ -235,6 +235,31 @@ describe('NodeVersionPicker', () => {
 			);
 		});
 
+		it('gives both reasons, as separate sentences, when older and deprecated versions are disabled', async () => {
+			renderComponent({
+				props: { currentVersion: 2, latest: 3, versions: [4, 3, 2, 1], deprecated: [4] },
+			});
+
+			await openMenu();
+
+			expect(screen.getByText(`${OLDER_DISABLED} ${DEPRECATED_DISABLED}`)).toBeInTheDocument();
+		});
+
+		it('shows no tooltip on a supported version', async () => {
+			renderComponent({
+				props: { currentVersion: 1, latest: 2, versions: [3, 2, 1], deprecated: [3] },
+			});
+
+			const listbox = await openMenu();
+			await hover(within(optionOf(listbox, '2')).getByText('2'));
+			// Longer than the tooltip delay, so a tooltip would have opened.
+			await new Promise((resolve) => setTimeout(resolve, 900));
+
+			expect(
+				screen.queryByText("n8n deprecated this version. You can't move the node to it."),
+			).not.toBeInTheDocument();
+		});
+
 		it('does not offer Undo for an older version that is deprecated', async () => {
 			renderComponent({
 				props: { currentVersion: 2, latest: 3, versions: [3, 2, 1], deprecated: [1] },

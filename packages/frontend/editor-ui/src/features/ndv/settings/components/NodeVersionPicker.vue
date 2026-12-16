@@ -53,6 +53,14 @@ const hasDisabledVersion = computed(() =>
 	props.versions.some((version) => version < props.currentVersion && !isDeprecated(version)),
 );
 const hasDeprecatedOther = computed(() => props.versions.some(isDeprecatedOther));
+const footerText = computed(() =>
+	[
+		hasDisabledVersion.value && i18n.baseText('nodeSettings.versionPicker.olderDisabled'),
+		hasDeprecatedOther.value && i18n.baseText('nodeSettings.versionPicker.deprecatedDisabled'),
+	]
+		.filter(Boolean)
+		.join(' '),
+);
 
 const items = computed(() => {
 	const toItem = (version: number) => ({
@@ -111,7 +119,7 @@ function onOpenChange(open: boolean) {
 				<template v-if="isCurrentDeprecated" #default>
 					<span :class="$style.item">
 						{{ currentVersion }}
-						<N8nBadge variant="warning" size="xxsmall" :class="$style.latestTag">{{
+						<N8nBadge variant="warning" size="xxsmall" :class="$style.tag">{{
 							i18n.baseText('nodeSettings.deprecated')
 						}}</N8nBadge>
 					</span>
@@ -127,14 +135,14 @@ function onOpenChange(open: boolean) {
 								v-if="item.value === latest"
 								variant="subtle"
 								size="xxsmall"
-								:class="$style.latestTag"
+								:class="$style.tag"
 								>{{ i18n.baseText('nodeSettings.latest') }}</N8nBadge
 							>
 							<N8nBadge
 								v-if="isDeprecated(item.value)"
 								variant="warning"
 								size="xxsmall"
-								:class="$style.latestTag"
+								:class="$style.tag"
 								>{{ i18n.baseText('nodeSettings.deprecated') }}</N8nBadge
 							>
 							<N8nText
@@ -148,14 +156,9 @@ function onOpenChange(open: boolean) {
 						</span>
 					</N8nTooltip>
 				</template>
-				<template v-if="hasDisabledVersion || hasDeprecatedOther" #footer>
+				<template v-if="footerText" #footer>
 					<N8nText tag="div" size="small" color="text-light" :class="$style.footer">
-						<template v-if="hasDisabledVersion">
-							{{ i18n.baseText('nodeSettings.versionPicker.olderDisabled') }}
-						</template>
-						<template v-if="hasDeprecatedOther">
-							{{ i18n.baseText('nodeSettings.versionPicker.deprecatedDisabled') }}
-						</template>
+						{{ footerText }}
 					</N8nText>
 				</template>
 			</N8nSelect2>
@@ -201,7 +204,7 @@ function onOpenChange(open: boolean) {
 <style lang="scss" module>
 // Same compact tag as the "New" tag on parameters.
 // The doubled class wins over the badge size class, which sets the same variables.
-.latestTag.latestTag {
+.tag.tag {
 	--n8n-badge--height: var(--height--3xs);
 	--n8n-badge--padding-inline-start: var(--spacing--4xs);
 	--n8n-badge--padding-inline-end: var(--spacing--4xs);
