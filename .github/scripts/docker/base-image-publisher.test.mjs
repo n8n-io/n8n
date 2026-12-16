@@ -1,10 +1,13 @@
 import { describe, it } from 'node:test';
+import childProcess from 'node:child_process';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import {
 	checkProvenance,
 	hubPushTime,
 	publisherOf,
 	signatureTime,
+	verifyPublisher,
 } from './base-image-publisher.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -130,6 +133,124 @@ describe('checkProvenance', () => {
 		};
 		const provenance = { 'linux/amd64': v1, 'linux/arm64': v1 };
 		assert.equal(checkProvenance(provenance, 'python', platforms), null);
+	});
+});
+
+describe('verifyPublisher for Debian OCI imports', () => {
+	const platforms = ['linux/amd64', 'linux/arm64'];
+	const pin = { repository: 'debian', tag: 'trixie-slim' };
+	const mediaType = 'application/vnd.oci.image.manifest.v1+json';
+	const amd64 = {
+		mediaType,
+		platform: { os: 'linux', architecture: 'amd64' },
+		digest: digest('a'),
+	};
+	const arm64 = {
+		mediaType,
+		platform: { os: 'linux', architecture: 'arm64', variant: 'v8' },
+		digest: digest('b'),
+	};
+	const library = `# Debian builds
+
+GitRepo: https://github.com/debuerreotype/docker-debian-artifacts.git
+# dist-amd64
+amd64-GitCommit: ${'1'.repeat(40)}
+# dist-arm64v8
+arm64v8-GitCommit: ${'2'.repeat(40)}
+
+Tags: trixie-slim, 13-slim
+Architectures: amd64, arm64v8
+Builder: oci-import
+Directory: trixie/slim/oci
+File: index.json`;
+
+	function registry(t, { manifests = [amd64, arm64], provenance = {}, catalog = library } = {}) {
+		const raw = JSON.stringify({ manifests });
+		const index = `sha256:${createHash('sha256').update(raw).digest('hex')}`;
+		t.mock.method(childProcess, 'execFileSync', (_, args) =>
+			args.includes('--raw') ? raw : JSON.stringify(provenance),
+		);
+		const files = new Map([
+			[
+				'https://raw.githubusercontent.com/docker-library/official-images/master/library/debian',
+				catalog,
+			],
+			...['1', '2'].map((id) => [
+				`https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/${id.repeat(40)}/trixie/slim/oci/index.json`,
+				JSON.stringify({ manifests: [id === '1' ? amd64 : arm64] }),
+			]),
+			[
+				'https://hub.docker.com/v2/repositories/library/debian/tags/trixie-slim',
+				JSON.stringify({ digest: index, tag_last_pushed: '2026-11-24T05:28:36Z' }),
+			],
+		]);
+		t.mock.method(
+			globalThis,
+			'fetch',
+			async (url) => new Response(files.get(url), { status: files.has(url) ? 200 : 404 }),
+		);
+		return index;
+	}
+
+	it('accepts both official OCI manifests without SLSA and returns the Hub time for the index', async (t) => {
+		const result = await verifyPublisher(pin, registry(t), platforms);
+		assert.equal(result.verified, true, result.error);
+		assert.equal(result.publisher, 'docker-official (Debian OCI import)');
+		assert.equal(result.publishedAt, '2026-11-24T05:28:36.000Z');
+	});
+
+	for (const [reason, manifests] of [
+		['a missing platform', [amd64]],
+		['a different manifest', [amd64, { ...arm64, digest: digest('c') }]],
+		['two manifests for one platform', [amd64, arm64, amd64]],
+	]) {
+		it(`rejects ${reason}`, async (t) => {
+			const result = await verifyPublisher(pin, registry(t, { manifests }), platforms);
+			assert.equal(result.verified, false);
+			assert.match(result.error, /manifest does not match/);
+		});
+	}
+
+	it('rejects an index that does not hash to the candidate digest', async (t) => {
+		registry(t);
+		const result = await verifyPublisher(pin, digest('d'), platforms);
+		assert.equal(result.verified, false);
+		assert.match(result.error, /index does not match/);
+	});
+
+	it('does not use an outdated global revision when a tag overrides it', async (t) => {
+		const catalog = `${library}\narm64v8-GitCommit: ${'3'.repeat(40)}`;
+		const result = await verifyPublisher(pin, registry(t, { catalog }), platforms);
+		assert.equal(result.verified, false);
+	});
+
+	it('rejects an index with an additional nested index', async (t) => {
+		const nested = { mediaType: 'application/vnd.oci.image.index.v1+json', digest: digest('e') };
+		const result = await verifyPublisher(
+			pin,
+			registry(t, { manifests: [nested, amd64, arm64] }),
+			platforms,
+		);
+		assert.equal(result.verified, false);
+	});
+
+	it('holds the digest if the official artifact is not available', async (t) => {
+		const catalog = library.replace('2'.repeat(40), '3'.repeat(40));
+		const result = await verifyPublisher(pin, registry(t, { catalog }), platforms);
+		assert.equal(result.verified, false);
+		assert.match(result.error, /404/);
+	});
+
+	it('does not accept a different tag with the same manifest digests', async (t) => {
+		const result = await verifyPublisher({ ...pin, tag: 'bookworm-slim' }, registry(t), platforms);
+		assert.equal(result.verified, false);
+	});
+
+	it('does not replace incomplete provenance with an OCI import check', async (t) => {
+		const provenance = { 'linux/arm64': { SLSA: {} } };
+		const result = await verifyPublisher(pin, registry(t, { provenance }), platforms);
+		assert.equal(result.verified, false);
+		assert.match(result.error, /builder is missing/);
 	});
 });
 

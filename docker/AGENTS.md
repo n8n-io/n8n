@@ -104,6 +104,12 @@ Pin `alpine:<major>.<minor>` by digest so the refresh can find patch releases.
 Automatic updates require a verified publisher and a digest at least 72 hours old.
 This hold applies to upstream images, not to packages from live OS repositories.
 
-Update Python and distroless pins in one PR. The refresh checks both platforms
-for Docker Official Image provenance. If a publisher does not provide it,
-the refresh holds the update for review.
+Update Python and distroless pins in one PR. The refresh checks the distroless
+signature and the SLSA provenance of Docker Official Images on both platforms.
+
+Docker imports `debian:trixie-slim` from OCI artifacts. If there is no provenance,
+the refresh checks the index digest and compares both platform manifests with
+`trixie/slim/oci/index.json` at the commits in the [official catalog](https://github.com/docker-library/official-images/blob/master/library/debian).
+This verifies the imported content, not the build process. If the catalog and
+registry disagree, the refresh sends an alert and does not open a PR for that
+digest. A manual run skips only the age check, not the publisher check.

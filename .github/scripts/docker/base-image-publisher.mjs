@@ -5,12 +5,13 @@
  * gives the publication time. Rekor signs that time, so the registry cannot
  * change it. A digest signed before its push would pass the age check early.
  * We accept this: the signature follows the push by seconds.
- * Docker Official Images have no signature. For them, the SLSA provenance
- * must name the docker-library builder and the source of the image, and
- * Docker Hub gives the push time of the tag.
+ * For Docker Official Images, check the SLSA builder and source. For Debian
+ * OCI imports without provenance, compare the manifests with the official
+ * build artifacts instead. Docker Hub gives the push time of the tag.
  */
 
-import { execFileSync } from 'node:child_process';
+import childProcess from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const DISTROLESS_IDENTITY = [
 	'--certificate-identity',
@@ -20,11 +21,12 @@ const DISTROLESS_IDENTITY = [
 ];
 
 const DOCKER_LIBRARY = 'https://github.com/docker-library';
+const DEBIAN_ARTIFACTS = 'debuerreotype/docker-debian-artifacts';
 
 /** The source of a Docker Official Image that docker-library builds from another repository. */
 const OFFICIAL_SOURCES = {
 	alpine: 'https://github.com/alpinelinux/docker-alpine.git#',
-	debian: 'https://github.com/debuerreotype/docker-debian-artifacts.git#',
+	debian: `https://github.com/${DEBIAN_ARTIFACTS}.git#`,
 	node: 'https://github.com/nodejs/docker-node.git#',
 };
 
@@ -65,15 +67,88 @@ export function hubPushTime(tag, digest) {
 }
 
 function cosignVerify(ref) {
-	const out = execFileSync('cosign', ['verify', ...DISTROLESS_IDENTITY, '--output', 'json', ref], {
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'pipe'],
-	});
+	const out = childProcess.execFileSync(
+		'cosign',
+		['verify', ...DISTROLESS_IDENTITY, '--output', 'json', ref],
+		{
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+		},
+	);
 	return JSON.parse(out);
 }
 
+const DEBIAN_ARCHES = { 'linux/amd64': 'amd64', 'linux/arm64': 'arm64v8' };
+
+async function officialFile(path) {
+	const response = await fetch(`https://raw.githubusercontent.com/${path}`, {
+		signal: AbortSignal.timeout(30_000),
+		redirect: 'error',
+	});
+	if (!response.ok) throw new Error(`${path} returned ${response.status}`);
+	return await response.text();
+}
+
+// Docker imports Debian's OCI manifests unchanged. Get the trusted revisions
+// from the Docker Official Images catalog, not from the registry annotations.
+async function checkDebianImport(digest) {
+	const raw = childProcess.execFileSync('docker', [
+		'buildx',
+		'imagetools',
+		'inspect',
+		`debian@${digest}`,
+		'--raw',
+	]);
+	if (`sha256:${createHash('sha256').update(raw).digest('hex')}` !== digest)
+		return 'the Debian index does not match its digest';
+	const { manifests } = JSON.parse(raw);
+	// A nested index can select a different manifest for the same platform.
+	const image = 'application/vnd.oci.image.manifest.v1+json';
+	if (manifests.some((item) => item.mediaType !== image || !item.platform))
+		return 'expected an index of Debian platform manifests';
+
+	const library = await officialFile('docker-library/official-images/master/library/debian');
+	const [header, ...entries] = library
+		.replace(/^#.*\n/gm, '')
+		.trim()
+		.split(/\n\n+/);
+	const entriesForTag = entries.filter((block) => /^Tags: trixie-slim(?:,|$)/m.test(block));
+	const fields = entriesForTag[0]?.split('\n') ?? [];
+	// Only accept the current import format, with no tag-specific overrides.
+	if (
+		!header.split('\n').includes(`GitRepo: https://github.com/${DEBIAN_ARTIFACTS}.git`) ||
+		entriesForTag.length !== 1 ||
+		fields.length !== 5 ||
+		!fields.includes('Builder: oci-import') ||
+		!fields.includes('Directory: trixie/slim/oci') ||
+		!fields.includes('File: index.json')
+	)
+		return 'no official Debian trixie-slim OCI import';
+	const arches = entriesForTag[0].match(/^Architectures: (.+)$/m)?.[1].split(', ');
+
+	for (const [platform, arch] of Object.entries(DEBIAN_ARCHES)) {
+		const revision = header.match(new RegExp(`^${arch}-GitCommit: ([a-f0-9]{40})$`, 'm'))?.[1];
+		if (!revision || !arches?.includes(arch)) return `${platform}: no official Debian revision`;
+		const file = await officialFile(`${DEBIAN_ARTIFACTS}/${revision}/trixie/slim/oci/index.json`);
+		const expected = JSON.parse(file).manifests;
+		const matches = manifests.filter(
+			({ platform: p }) => `${p?.os}/${p?.architecture}` === platform,
+		);
+		if (
+			matches.length !== 1 ||
+			expected.length !== 1 ||
+			!/^sha256:[a-f0-9]{64}$/.test(expected[0].digest) ||
+			matches[0].digest !== expected[0].digest ||
+			`${expected[0].platform.os}/${expected[0].platform.architecture}` !== platform ||
+			matches[0].platform.variant !== expected[0].platform.variant
+		)
+			return `${platform}: the manifest does not match the official Debian artifact`;
+	}
+	return null;
+}
+
 async function verifyDockerOfficial(pin, digest, platforms) {
-	const out = execFileSync(
+	const out = childProcess.execFileSync(
 		'docker',
 		[
 			'buildx',
@@ -85,17 +160,28 @@ async function verifyDockerOfficial(pin, digest, platforms) {
 		],
 		{ encoding: 'utf8' },
 	);
-	const error = checkProvenance(JSON.parse(out), pin.repository, platforms);
+	// A partial or invalid attestation must still fail the SLSA check.
+	const debianImport =
+		pin.repository === 'debian' &&
+		pin.tag === 'trixie-slim' &&
+		platforms.every((platform) => Object.hasOwn(DEBIAN_ARCHES, platform)) &&
+		out.trim() === '{}';
+	const error = debianImport
+		? await checkDebianImport(digest)
+		: checkProvenance(JSON.parse(out), pin.repository, platforms);
 	if (error) return { verified: false, publishedAt: null, error };
 
-	// The provenance passed, so a Docker Hub failure only leaves the time unknown.
+	// The publisher passed, so a Docker Hub failure only leaves the time unknown.
+	const verified = debianImport
+		? { verified: true, publisher: 'docker-official (Debian OCI import)' }
+		: { verified: true };
 	const url = `https://hub.docker.com/v2/repositories/library/${pin.repository}/tags/${pin.tag}`;
 	try {
 		const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
 		if (!response.ok) throw new Error(`${url} returned ${response.status}`);
-		return { verified: true, publishedAt: hubPushTime(await response.json(), digest) };
+		return { ...verified, publishedAt: hubPushTime(await response.json(), digest) };
 	} catch (error) {
-		return { verified: true, publishedAt: null, error: error.message };
+		return { ...verified, publishedAt: null, error: error.message };
 	}
 }
 
