@@ -1,0 +1,20 @@
+packages/cli/src/modules/agents/builder/prompts/config-mutation.prompt.ts
+  h_23d60aac2fe72e 130,134-135
+packages/cli/src/modules/agents/evaluation/__tests__/evaluation-config.test.ts
+  h_23d60aac2fe72e 70-93
+packages/cli/src/modules/agents/evaluation/evaluation-config.ts
+  h_23d60aac2fe72e 3,113
+packages/frontend/editor-ui/src/features/agents/components/AgentInfoPanel.vue
+  h_23d60aac2fe72e 283-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "78b535adcec8986d927ec1be414eec5e49c10952",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
