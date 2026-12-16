@@ -1,0 +1,37 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 6,44,174,176
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 275
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  ai_agent 404,406
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 8,97,101
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 15,147,150,154
+packages/@n8n/api-types/src/dto/index.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 941
+packages/cli/src/modules/promotions.ee/__tests__/project-apply-environment-link.integration.test.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 96
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 203
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 19,1637-1639
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_ec13910ebe4a55::t_1fd66a9f4da58e 25,551,561,566,571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b8b19d3363dddf3249074e3d78ffc8fe412cdb67",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
