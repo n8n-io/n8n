@@ -35,7 +35,9 @@ const fieldStyle = computed(() =>
 		:data-layout="layout"
 	>
 		<template #default="{ controlProps }">
-			<slot :control-props="controlProps" />
+			<div :class="$style.control">
+				<slot :control-props="controlProps" />
+			</div>
 		</template>
 	</N8nFormField>
 </template>
@@ -43,5 +45,11 @@ const fieldStyle = computed(() =>
 <style lang="scss" module>
 .singleLine.singleLine {
 	align-items: center;
+}
+
+.control {
+	display: flex;
+	align-items: center;
+	min-width: 0;
 }
 </style>

@@ -138,6 +138,42 @@ it('shows the saved destination inline without the platform prefix and updates t
 	wrapper.unmount();
 });
 
+it('announces the label and selected destination on the trigger and keeps the open menu named', async () => {
+	const wrapper = mount(AgentHitlConfigurationModal, {
+		attachTo: document.body,
+		props: {
+			projectId: 'project',
+			context,
+			configuration,
+		},
+		global: {
+			stubs: {
+				AgentHitlToolsSelect: true,
+				AgentModal: {
+					props: ['title'],
+					template:
+						'<div><span data-testid="title">{{ title }}</span><slot /><slot name="footerActions" /></div>',
+				},
+			},
+		},
+	});
+	try {
+		const trigger = wrapper.get('[data-testid="agent-hitl-destination"]');
+		expect(trigger.element).toHaveAccessibleName('Send approval to #finance');
+		expect(trigger.element).toHaveAccessibleDescription(
+			'A workflow, a person or a group in one of your channels',
+		);
+
+		await trigger.trigger('click');
+		await flushPromises();
+		const menu = wrapper.get('[role="menu"]');
+		expect(menu.attributes('aria-labelledby')).toBe(trigger.attributes('id'));
+		expect(menu.element).toHaveAccessibleName('#finance');
+	} finally {
+		wrapper.unmount();
+	}
+});
+
 it('opens the selected approval workflow in a new tab from the external link button', async () => {
 	const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 	const wrapper = render({

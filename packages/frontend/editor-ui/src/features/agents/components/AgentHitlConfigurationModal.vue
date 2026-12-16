@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	N8nButton,
@@ -36,6 +36,7 @@ const emit = defineEmits<{
 	remove: [];
 }>();
 const i18n = useI18n();
+const destinationLabelId = useId();
 const router = useRouter();
 const workflowList = useWorkflowsListStore();
 const destination = ref<ApprovalDestination>({
@@ -136,7 +137,8 @@ function save() {
 							>
 								<template #trigger>
 									<N8nButton
-										v-bind="controlProps"
+										:aria-labelledby="`${controlProps['aria-labelledby']} ${destinationLabelId}`"
+										:aria-describedby="controlProps['aria-describedby']"
 										variant="outline"
 										size="small"
 										:class="$style.selectTrigger"
@@ -148,7 +150,9 @@ function save() {
 											:class="$style.selectIcon"
 											aria-hidden="true"
 										/>
-										<span :class="$style.selectLabel">{{ destination.name }}</span>
+										<span :id="destinationLabelId" :class="$style.selectLabel">{{
+											destination.name
+										}}</span>
 										<N8nIcon
 											icon="chevron-down"
 											size="small"
