@@ -1,0 +1,47 @@
+packages/quality/testing/playwright/services/public-api-helper.ts
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 148-161
+packages/quality/testing/playwright/scripts/distribution-images.mjs
+  s_1f69244fdaddd0::t_f2fe3971167f56 13
+packages/quality/testing/playwright/tests/e2e/service-accounts/service-account-surfaces.spec.ts
+  s_1f69244fdaddd0::t_117d5557cc2ff9 1-2,4-14,16-18,20,25-26,32-33,40-69,72-85,88-96,99-242,244-250,252-269
+  s_1f69244fdaddd0::t_55c76869984119 70-71
+  s_1f69244fdaddd0::t_7eb65834f6320c 15,19,21-24,34,38
+  s_1f69244fdaddd0::t_2ac19647adf2ea 3,27-31,35-37,39,86-87,97-98,243,251
+  s_1f69244fdaddd0::t_2db26f599323e4 270
+packages/quality/testing/playwright/services/service-account-api-helper.ts
+  s_1f69244fdaddd0::t_60e0f6da744062 1-13,16,18-75
+  s_1f69244fdaddd0::t_2ac19647adf2ea 14-15,17
+packages/quality/testing/playwright/tests/e2e/service-accounts/fixtures.ts
+  s_1f69244fdaddd0::t_2ac19647adf2ea 7-12,19,84,100-104,110-124,146-151,161
+  s_1f69244fdaddd0::t_7eb65834f6320c 20-23,86
+  s_1f69244fdaddd0::t_cc053c406d59cb 1-6,13-18,24-36,38-83,85,87-99,105-109,125-145,152-160,162-172
+  s_1f69244fdaddd0::t_75b39119755935 37
+packages/quality/testing/playwright/services/api-helper.ts
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 38,97,133
+packages/quality/testing/playwright/services/project-api-helper.ts
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 124-143
+packages/quality/testing/playwright/fixtures/capabilities.ts
+  s_1f69244fdaddd0::t_abb1f6f87891f8 55
+  s_1f69244fdaddd0::t_e26db9a219d3c1 53-54,56,58-62
+  s_1f69244fdaddd0::t_2ac19647adf2ea 57
+packages/quality/testing/playwright/tests/e2e/inbound-auth/fixtures.ts
+  s_1f69244fdaddd0::t_9f12bc82e31ca3 321-339,341-344
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 320
+  s_1f69244fdaddd0::t_351c26c788b18b 276,318,345,353,358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8995ac3b31cb2e76898c6e7190db1b256dcac3a9",
+  "prompts": {},
+  "sessions": {
+    "s_1f69244fdaddd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91ed4983-2691-4680-a55c-bfe5680ff70f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    }
+  }
+}

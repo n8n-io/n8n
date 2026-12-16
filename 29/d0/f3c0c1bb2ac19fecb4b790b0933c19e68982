@@ -1,0 +1,52 @@
+packages/@n8n/db/src/repositories/index.ts
+  s_bc8c702bc683f3::t_97e11c03482d44 183-186
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_bc8c702bc683f3::t_1c99f30711758c 272-281,2108-2118
+  s_bc8c702bc683f3::t_dfd7c4b79d1946 2119
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_bc8c702bc683f3::t_2b75c4a1b5cff0 10,16,90,102-103,159-160
+packages/cli/src/modules/oauth-server/client-secret.ts
+  s_bc8c702bc683f3::t_557e4e799d1b02 21-24
+  s_bc8c702bc683f3::t_f29e117a236dae 1-14,30,33
+  s_bc8c702bc683f3::t_2b75c4a1b5cff0 15-20,25-29,31-32
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  s_bc8c702bc683f3::t_36433901e02494 15,78,85
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_3eb58a51e87876 3,130-144,148
+packages/cli/src/events/maps/relay.event-map.ts
+  s_bc8c702bc683f3::t_1c99f30711758c 1654-1670
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_bc8c702bc683f3::t_1c99f30711758c 165-166
+packages/cli/src/modules/oauth-server/internal-client-credential.service.ts
+  s_bc8c702bc683f3::t_1c99f30711758c 8,50,62,69,80,83,103,105-114,122,128,135-139,145,147-156
+  s_bc8c702bc683f3::t_d06c0dcbf71dbf 1-7,9-49,51-61,63-68,70-79,81-82,84-102,104,115-121,123-127,129-134,140-144,146,157-195
+packages/cli/src/modules/oauth-server/__tests__/internal-client-credential.integration.test.ts
+  s_bc8c702bc683f3::t_0c5ecd4dd3a32c 1-14,16-112,114-131,133-149,169-193,195-248,295-301
+  s_bc8c702bc683f3::t_dcc28d0f4b85d4 15,250-251
+  s_bc8c702bc683f3::t_557e4e799d1b02 150-168
+  s_bc8c702bc683f3::t_6c0415c1165fec 249,252-294
+  s_bc8c702bc683f3::t_a54d0e781c0985 113,132,194
+packages/@n8n/db/src/repositories/service-account-client-credential.repository.ts
+  s_bc8c702bc683f3::t_97e11c03482d44 1-46,48-63
+  s_bc8c702bc683f3::t_18c3ef30c68cf5 47
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client-credential.repository.ts
+  s_bc8c702bc683f3::t_9be4ac29646a0c 79-89,97-98
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_bc8c702bc683f3::t_6c0415c1165fec 1492-1518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29d0f3c0c1bb2ac19fecb4b790b0933c19e68982",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

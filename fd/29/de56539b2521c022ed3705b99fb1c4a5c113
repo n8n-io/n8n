@@ -1,0 +1,47 @@
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  s_7e9d002e1bb303::t_1d33ceac7700be 437-438,442,446-449,455-456
+packages/frontend/editor-ui/src/app/init/uiCatalog.ts
+  s_7e9d002e1bb303::t_20f363afc23c6b 73-77,80-84
+packages/frontend/editor-ui/src/app/utils/typeFilesLocale.test.ts
+  s_7e9d002e1bb303::t_634b2736c1992f 2,11
+  s_7e9d002e1bb303::t_40578cd3d1f4f0 5,9-10,12-14,19,30,36-43
+  s_7e9d002e1bb303::t_2996d35ee5086d 44-47
+packages/cli/src/controllers/node-types.controller.ts
+  s_7e9d002e1bb303::t_1b68942dc5481b 2,4,40,42,45,55-56,60,68,77-82
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.test.ts
+  s_7e9d002e1bb303::t_a26437d120c4cc 8-9
+  s_7e9d002e1bb303::t_6b8811d0e6f406 593,595-611
+  s_7e9d002e1bb303::t_8caaacd212dc5b 594
+packages/frontend/editor-ui/src/features/credentials/credentials.store.ts
+  s_7e9d002e1bb303::t_1d33ceac7700be 355-357,365,375,377,382
+packages/frontend/editor-ui/src/app/utils/typeFilesLocale.ts
+  s_7e9d002e1bb303::t_20f363afc23c6b 2-4,7-9,12-13,18
+packages/cli/src/services/locales/__tests__/locales.service.test.ts
+  s_7e9d002e1bb303::t_6ae8068b81d240 399-416
+packages/cli/src/controllers/__tests__/node-types.controller.test.ts
+  s_7e9d002e1bb303::t_9ca004ba7f3f5e 1-2,30-32,35-37,53,73,81-96
+  s_7e9d002e1bb303::t_33062241b64e03 97
+packages/cli/src/services/locales/locales.service.ts
+  s_7e9d002e1bb303::t_1b68942dc5481b 150-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fd29de56539b2521c022ed3705b99fb1c4a5c113",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_7e9d002e1bb303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e008c38a-e1d9-47d3-a1ab-b14beb1d4475",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
