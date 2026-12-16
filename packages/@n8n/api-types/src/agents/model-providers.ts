@@ -25,11 +25,13 @@ export const CHAT_MODEL_NODE_PROVIDER = 'community';
 /**
  * Canonical `provider/model-name` validation shared by API schemas and editor parsing.
  * An installed chat model node gets its model ids from its provider, so after `community/`
- * the id can have any characters, for example `community/Llama 3 70B`. The id cannot have
- * control characters, or whitespace at its start or end.
+ * the id can have any printable characters, for example `community/Llama 3 70B`. The id cannot
+ * start or end with a space.
+ * The pattern has no flags, because JSON Schema keeps only its source. The character ranges
+ * leave out the ASCII and Latin-1 control characters.
  */
 export const AGENT_MODEL_STRING_REGEX =
-	/^(?:[A-Za-z0-9-]+\/(?:[A-Za-z0-9._:@-]+\/)*[A-Za-z0-9._:@-]+|community\/[^\s\p{Cc}](?:\P{Cc}*[^\s\p{Cc}])?)$/u;
+	/^(?:[A-Za-z0-9-]+\/(?:[A-Za-z0-9._:@-]+\/)*[A-Za-z0-9._:@-]+|community\/[!-~\u00A1-\uFFFF](?:[ -~\u00A0-\uFFFF]*[!-~\u00A1-\uFFFF])?)$/;
 
 export type AgentModelProvider = (typeof AGENT_MODEL_PROVIDERS)[number];
 

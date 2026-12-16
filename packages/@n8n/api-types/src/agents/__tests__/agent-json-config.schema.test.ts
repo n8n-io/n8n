@@ -1,5 +1,8 @@
+import { z } from 'zod';
+
 import {
 	AgentJsonConfigSchema,
+	AgentModelSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
 	findReservedToolCatalogNameCollisions,
@@ -98,6 +101,15 @@ describe('AgentJsonConfigSchema — model', () => {
 		{ model: 'community/Llama\n3', reason: 'the model id has a control character' },
 	])('rejects $model because $reason', ({ model }) => {
 		expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(false);
+	});
+
+	it('gives JSON Schema clients a model pattern that works without regex flags', () => {
+		const { pattern } = z.toJSONSchema(AgentModelSchema) as { pattern: string };
+		const clientRegex = new RegExp(pattern);
+
+		expect(clientRegex.test('community/Llama 3 70B')).toBe(true);
+		expect(clientRegex.test('anthropic/claude-sonnet-5-5')).toBe(true);
+		expect(clientRegex.test('community/Llama\n3')).toBe(false);
 	});
 
 	it('rejects a model without a provider', () => {
