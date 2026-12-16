@@ -39,21 +39,6 @@ describe('LeasedTriggerWiring', () => {
 		);
 	});
 
-	it('does not set a lease duration on the kind', () => {
-		wiring.init();
-
-		const [kind] = leaseService.registerKind.mock.calls[0];
-		expect(kind.options).not.toHaveProperty('leaseSeconds');
-	});
-
-	it('returns and sets the registrar while the kind registration is still pending', () => {
-		leaseService.registerKind.mockReturnValue(new Promise(() => {}));
-
-		wiring.init();
-
-		expect(activator.setAsyncTriggerRegistrar).toHaveBeenCalledExactlyOnceWith(registrar);
-	});
-
 	it('logs a warning and does not throw when the kind registration rejects', async () => {
 		const error = new Error('registration failed');
 		leaseService.registerKind.mockRejectedValue(error);

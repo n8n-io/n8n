@@ -266,10 +266,7 @@ describe('Start - AuthRolesService initialization', () => {
 		// @ts-expect-error - Accessing private method for testing
 		start.generateStaticAssets = vi.fn().mockResolvedValue(undefined);
 		// @ts-expect-error - Accessing protected property for testing
-		start.moduleRegistry = {
-			initModules: vi.fn().mockResolvedValue(undefined),
-			isActive: vi.fn().mockReturnValue(false),
-		};
+		start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined) };
 		// @ts-expect-error - Accessing protected property for testing
 		start.executionContextHookRegistry = { init: vi.fn().mockResolvedValue(undefined) };
 		// @ts-expect-error - Accessing protected property for testing
@@ -299,7 +296,7 @@ describe('Start - AuthRolesService initialization', () => {
 			const pushProxy = mockInstance(PushProxy);
 			const initModules = vi.fn().mockResolvedValue(undefined);
 			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules, isActive: vi.fn().mockReturnValue(false) };
+			start.moduleRegistry = { initModules };
 
 			await start.init();
 
@@ -318,7 +315,7 @@ describe('Start - AuthRolesService initialization', () => {
 				expect(names).toContain('workflow_statistics');
 			});
 			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules, isActive: vi.fn().mockReturnValue(false) };
+			start.moduleRegistry = { initModules };
 
 			await start.init();
 
@@ -336,7 +333,7 @@ describe('Start - AuthRolesService initialization', () => {
 			const nodeTypesProxy = mockInstance(NodeTypesProxy);
 			const initModules = vi.fn().mockResolvedValue(undefined);
 			// @ts-expect-error - Accessing protected property for testing
-			start.moduleRegistry = { initModules, isActive: vi.fn().mockReturnValue(false) };
+			start.moduleRegistry = { initModules };
 
 			await start.init();
 
