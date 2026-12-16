@@ -161,6 +161,11 @@ export const overrides = {
 		},
 	},
 
+	getAssistantCredits: { exclude: 'API only, like the Insights summary' },
+	getAssistantInsightsSummary: { exclude: 'API only, like the Insights summary' },
+	getAssistantInsightsByTime: { exclude: 'API only, like the Insights summary' },
+	getAssistantInsightsByUser: { exclude: 'API only, like the Insights summary' },
+	getAssistantInsightsByProject: { exclude: 'API only, like the Insights summary' },
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
 	createLogStreamingDestination: { exclude: 'Not reviewed yet' },

@@ -1,5 +1,4 @@
 import type {
-	AssistantUsageDay,
 	AssistantUsageResponse,
 	AssistantUsageProjectsResponse,
 	AssistantUsageProjectsSortBy,
@@ -13,12 +12,15 @@ import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import type { BuilderUsageItem, InstanceAiChangedArtifact } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import omit from 'lodash/omit';
 import { DateTime } from 'luxon';
 
 import type { AssistantUsageEventType } from './database/assistant-usage-event.entity';
 import {
+	type AssistantUsageRange,
 	AssistantUsageRepository,
 	type NewAssistantTokenUsage,
+	type UsageDay,
 } from './database/assistant-usage.repository';
 
 /** The user, the thread and the working project of the thread that a record belongs to. */
@@ -34,6 +36,18 @@ export type AssistantUserAction =
 			resourceId: string;
 			data: { rating: 'up' | 'down' };
 	  };
+
+type UserReportQuery = AssistantUsageRange & {
+	offset: number;
+	limit: number;
+	sortBy?: AssistantUsageUsersSortBy;
+};
+
+type ProjectReportQuery = Omit<AssistantUsageRange, 'projectId'> & {
+	offset: number;
+	limit: number;
+	sortBy?: AssistantUsageProjectsSortBy;
+};
 
 /** The length of the `model` column. */
 const MAX_MODEL_LENGTH = 128;
@@ -132,20 +146,38 @@ export class AssistantUsageService {
 		});
 	}
 
-	async getUsage(query: {
-		startDate: Date;
-		endDate: Date;
-		projectId?: string;
-		timeZone?: string;
-	}): Promise<AssistantUsageResponse> {
-		const { startDate, endDate, projectId } = query;
-		const timeZone = query.timeZone ?? 'UTC';
+	async getSummary(range: AssistantUsageRange) {
+		return await this.repository.summarize(range, {});
+	}
+
+	async getByTime({ timeZone = 'UTC', ...range }: AssistantUsageRange & { timeZone?: string }) {
+		const days = await this.repository.countByDay(range, timeZone, {});
+		return fillDays(days, range.startDate, range.endDate, timeZone);
+	}
+
+	async getByUser(query: UserReportQuery) {
+		const { data, count } = await this.loadUsers(query);
+		return { data: data.map((row) => omit(row, 'firstName', 'lastName', 'email')), count };
+	}
+
+	async getByProject(query: ProjectReportQuery) {
+		const { data, count } = await this.loadProjects(query);
+		return { data: data.map((row) => omit(row, 'name', 'type')), count };
+	}
+
+	async getUsage(
+		query: AssistantUsageRange & { timeZone?: string },
+	): Promise<AssistantUsageResponse> {
+		const { startDate, endDate, projectId, timeZone } = query;
 		const range = { startDate, endDate, projectId };
 		const [summary, days] = await Promise.all([
-			this.repository.summarize(range, {}),
-			this.repository.countByDay(range, timeZone, {}),
+			this.getSummary(range),
+			this.getByTime({ ...range, timeZone }),
 		]);
-		return { summary, byDay: fillDays(days, startDate, endDate, timeZone) };
+		return {
+			summary: omit(summary, 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'),
+			byDay: days.map((day) => omit(day, 'activeUsers', 'cacheReadTokens', 'cacheWriteTokens')),
+		};
 	}
 
 	async getUsers(query: {
@@ -156,10 +188,16 @@ export class AssistantUsageService {
 		take: number;
 		sortBy?: AssistantUsageUsersSortBy;
 	}): Promise<AssistantUsageUsersResponse> {
-		const { startDate, endDate, projectId, skip, take } = query;
+		const { skip, take, ...range } = query;
+		const { data, count } = await this.loadUsers({ ...range, offset: skip, limit: take });
+		return { data: data.map((row) => omit(row, 'cacheReadTokens', 'cacheWriteTokens')), count };
+	}
+
+	private async loadUsers(query: UserReportQuery) {
+		const { startDate, endDate, projectId, offset, limit } = query;
 		return await this.repository.countByUser(
 			{ startDate, endDate, projectId },
-			{ skip, take, sortBy: query.sortBy ?? 'messages:desc' },
+			{ skip: offset, take: limit, sortBy: query.sortBy ?? 'messages:desc' },
 			{},
 		);
 	}
@@ -171,11 +209,20 @@ export class AssistantUsageService {
 		take: number;
 		sortBy?: AssistantUsageProjectsSortBy;
 	}): Promise<AssistantUsageProjectsResponse> {
-		const { startDate, endDate, skip, take } = query;
+		const { skip, take, ...range } = query;
+		const { data, count } = await this.loadProjects({ ...range, offset: skip, limit: take });
+		return {
+			data: data.map((row) => omit(row, 'activeUsers', 'cacheReadTokens', 'cacheWriteTokens')),
+			count,
+		};
+	}
+
+	private async loadProjects(query: ProjectReportQuery) {
+		const { startDate, endDate, offset, limit } = query;
 		// Tokens first: admins compare projects to share the cost of the model.
 		return await this.repository.countByProject(
 			{ startDate, endDate },
-			{ skip, take, sortBy: query.sortBy ?? 'tokens:desc' },
+			{ skip: offset, take: limit, sortBy: query.sortBy ?? 'tokens:desc' },
 			{},
 		);
 	}
@@ -210,14 +257,9 @@ export class AssistantUsageService {
 }
 
 /** Every day of the range in the time zone, with zeros for days without usage. */
-function fillDays(
-	days: AssistantUsageDay[],
-	startDate: Date,
-	endDate: Date,
-	timeZone: string,
-): AssistantUsageDay[] {
+function fillDays(days: UsageDay[], startDate: Date, endDate: Date, timeZone: string): UsageDay[] {
 	const byDate = new Map(days.map((day) => [day.date, day]));
-	const result: AssistantUsageDay[] = [];
+	const result: UsageDay[] = [];
 	const last = DateTime.fromJSDate(endDate).setZone(timeZone).startOf('day');
 	// The controller caps the range, so this loop is short.
 	for (
@@ -237,6 +279,9 @@ function fillDays(
 				dataTablesCreated: 0,
 				inputTokens: 0,
 				outputTokens: 0,
+				activeUsers: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
 			},
 		);
 	}
