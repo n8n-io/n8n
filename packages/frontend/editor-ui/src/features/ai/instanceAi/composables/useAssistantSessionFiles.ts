@@ -60,9 +60,13 @@ export function useAssistantSessionFiles(options: {
 		);
 	}
 
+	/** Increases for each request and each thread change. Only the latest request changes the state. **/
+	let latestRequest = 0;
+
 	async function load() {
-		const threadId = toValue(options.threadId);
 		if (!toValue(options.enabled) || toValue(options.isNewSession)) return;
+		const request = ++latestRequest;
+		const isLatest = () => request === latestRequest;
 		loading.value = true;
 		error.value = false;
 		try {
@@ -70,21 +74,21 @@ export function useAssistantSessionFiles(options: {
 				rootStore.restApiContext,
 				toValue(options.projectId),
 				ASSISTANT_AGENT_ID,
-				threadId,
+				toValue(options.threadId),
 				'system',
 			);
-			if (toValue(options.threadId) === threadId) files.value = response.files;
+			if (isLatest()) files.value = response.files;
 		} catch {
-			/** A response for a previous thread must not change the state of the open one. **/
-			if (toValue(options.threadId) === threadId) error.value = true;
+			if (isLatest()) error.value = true;
 		} finally {
-			if (toValue(options.threadId) === threadId) loading.value = false;
+			if (isLatest()) loading.value = false;
 		}
 	}
 
 	watch(
 		() => [toValue(options.threadId), toValue(options.enabled), toValue(options.isNewSession)],
 		() => {
+			latestRequest++;
 			files.value = [];
 			error.value = false;
 			loading.value = false;

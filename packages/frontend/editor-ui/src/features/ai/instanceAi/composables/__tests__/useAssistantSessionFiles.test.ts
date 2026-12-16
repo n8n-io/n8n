@@ -125,4 +125,22 @@ describe('useAssistantSessionFiles', () => {
 			'system',
 		);
 	});
+
+	it('ignores an older response for the same thread', async () => {
+		const older = createDeferredPromise<{ files: AgentSessionFile[] }>();
+		getSessionFilesMock.mockReturnValueOnce(older.promise);
+		const { sessionFiles, isStreaming } = setup();
+
+		isStreaming.value = true;
+		await nextTick();
+		isStreaming.value = false;
+		await flushPromises();
+		expect(sessionFiles.files.value).toEqual([file]);
+
+		older.resolve({ files: [] });
+		await flushPromises();
+
+		expect(sessionFiles.files.value).toEqual([file]);
+		expect(sessionFiles.loading.value).toBe(false);
+	});
 });
