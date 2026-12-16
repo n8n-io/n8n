@@ -14,7 +14,6 @@ import {
 import { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import { Container } from '@n8n/di';
 import { ActiveWorkflowTriggers, ExternalSecretsProxy, InstanceSettings } from 'n8n-core';
-import { ScheduleTrigger } from 'n8n-nodes-base/nodes/Schedule/ScheduleTrigger.node';
 import type { INode, INodeType, INodeTypeData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -26,8 +25,7 @@ import { Push } from '@/push';
 import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
 import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
-import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
-import { WorkflowTriggerActivator } from '@/workflows/triggers/workflow-trigger-activator';
+import { LeasedTriggerWiring } from '@/workflows/triggers/leased-trigger-wiring';
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { createOwner } from '../shared/db/users';
@@ -72,20 +70,10 @@ class ListedTestTrigger implements INodeType {
 	}
 }
 
-const scheduleNode = (suffix: string): INode => ({
-	id: `node-${suffix}`,
-	name: `Schedule ${suffix}`,
-	type: 'n8n-nodes-base.scheduleTrigger',
-	typeVersion: 1,
-	position: [0, 0],
-	parameters: {},
-});
-
 beforeAll(async () => {
 	await testDb.init();
 
 	const nodes: INodeTypeData = {
-		'n8n-nodes-base.scheduleTrigger': { type: new ScheduleTrigger(), sourcePath: '' },
 		[LISTED_TRIGGER_TYPE]: { type: new ListedTestTrigger(), sourcePath: '' },
 	};
 	await utils.initNodeTypes(nodes);
@@ -96,10 +84,10 @@ beforeAll(async () => {
 	workflowsConfig.useWorkflowPublicationService = true;
 	workflowsConfig.leasedTriggerNodeTypes = [];
 
-	Container.set(DurableLeaseService, mock<DurableLeaseService>());
-	Container.get(WorkflowTriggerActivator).setAsyncTriggerRegistrar(
-		Container.get(LeaseTriggerRegistrar),
-	);
+	const leaseService = mock<DurableLeaseService>();
+	leaseService.registerKind.mockResolvedValue(undefined);
+	Container.set(DurableLeaseService, leaseService);
+	Container.get(LeasedTriggerWiring).init();
 
 	consumer = Container.get(WorkflowPublicationOutboxConsumer);
 	activeWorkflowManager = Container.get(ActiveWorkflowManager);
@@ -107,6 +95,12 @@ beforeAll(async () => {
 	outboxRepository = Container.get(WorkflowPublicationOutboxRepository);
 	publishedVersionRepository = Container.get(WorkflowPublishedVersionRepository);
 	registrationRepository = Container.get(WorkflowTriggerRegistrationRepository);
+});
+
+beforeEach(() => {
+	vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockImplementation(
+		(name) => name === 'durable-leases',
+	);
 });
 
 afterEach(async () => {
@@ -129,56 +123,51 @@ afterAll(async () => {
 	await testDb.terminate();
 });
 
-describe('publishing with the lease registrar set and no leased trigger types (integration)', () => {
-	test('arms the trigger on the leader and creates no trigger registration row', async () => {
-		const owner = await createOwner();
-		const trigger = scheduleNode('only');
-		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
-		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+const listedNode: INode = {
+	id: 'node-listed',
+	name: 'Listed Test Trigger',
+	type: LISTED_TRIGGER_TYPE,
+	typeVersion: 1,
+	position: [0, 0],
+	parameters: {},
+};
 
-		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
-		const record = await outboxRepository.claimNextPendingRecord();
-		await consumer.processRecord(record!, abortSignal);
+const publish = async () => {
+	const owner = await createOwner();
+	const workflow = await createWorkflowWithHistory({ active: true, nodes: [listedNode] }, owner);
+	await setActiveVersion(workflow.id, workflow.versionId);
+	await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
 
-		expect(activeWorkflowTriggers.get(workflow.id)?.has(trigger.id)).toBe(true);
+	await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
+	const record = await outboxRepository.claimNextPendingRecord();
+	await consumer.processRecord(record!, abortSignal);
+	return workflow;
+};
+
+describe('publishing a leasable trigger type with the durable-leases module active (integration)', () => {
+	test('arms the trigger on the leader and creates no registration row when the type is not listed', async () => {
+		const workflow = await publish();
+
+		expect(activeWorkflowTriggers.get(workflow.id)?.has(listedNode.id)).toBe(true);
 		expect(
 			await registrationRepository.findByPositions([
-				{ workflowId: workflow.id, nodeId: trigger.id },
+				{ workflowId: workflow.id, nodeId: listedNode.id },
 			]),
 		).toEqual([]);
 	});
-});
 
-describe('publishing with the lease registrar set and a listed leased trigger type (integration)', () => {
-	test('registers the trigger as a lease row and does not arm it on the leader', async () => {
-		vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockImplementation(
-			(name) => name === 'durable-leases',
-		);
+	test('registers a lease row and does not arm the trigger on the leader when the type is listed', async () => {
 		Container.get(WorkflowsConfig).leasedTriggerNodeTypes = [
 			{ nodeType: LISTED_TRIGGER_TYPE, minVersion: 1 },
 		];
-		const owner = await createOwner();
-		const trigger: INode = {
-			id: 'node-listed',
-			name: 'Listed Test Trigger',
-			type: LISTED_TRIGGER_TYPE,
-			typeVersion: 1,
-			position: [0, 0],
-			parameters: {},
-		};
-		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
-		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
 
-		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
-		const record = await outboxRepository.claimNextPendingRecord();
-		await consumer.processRecord(record!, abortSignal);
+		const workflow = await publish();
 
-		expect(activeWorkflowTriggers.get(workflow.id)?.has(trigger.id) ?? false).toBe(false);
-		const rows = await registrationRepository.findByPositions([
-			{ workflowId: workflow.id, nodeId: trigger.id },
-		]);
-		expect(rows).toHaveLength(1);
+		expect(activeWorkflowTriggers.get(workflow.id)?.has(listedNode.id) ?? false).toBe(false);
+		expect(
+			await registrationRepository.findByPositions([
+				{ workflowId: workflow.id, nodeId: listedNode.id },
+			]),
+		).toHaveLength(1);
 	});
 });
