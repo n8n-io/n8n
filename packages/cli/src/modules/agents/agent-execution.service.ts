@@ -15,6 +15,7 @@ import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import chunk from 'lodash/chunk';
 import groupBy from 'lodash/groupBy';
 import { ErrorReporter, StorageConfig } from 'n8n-core';
@@ -36,7 +37,11 @@ import {
 	type AgentMetricsSubject,
 	type FinishedAgentExecutionStatus,
 } from './agent-execution-metrics';
-import { AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS } from './agent-execution-liveness';
+import {
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS,
+	AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS,
+	AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
+} from './agent-execution-liveness';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionInterruptedError } from './agent-execution-interrupted.error';
@@ -223,13 +228,6 @@ export interface DurableStopRequest {
 export class AgentExecutionService {
 	/** Batch size mirrors ExecutionPersistence.bulkDeletionBatchSize. */
 	private static readonly logDeletionBatchSize = 500;
-
-	/**
-	 * Abort a turn whose heartbeat failed for this long. The turn must stop
-	 * before the sweeper interrupts its row, or a resumed or queued turn can run
-	 * next to it.
-	 */
-	static readonly heartbeatFailureLimitMs = 90_000;
 
 	private readonly heartbeatTimers = new Map<string, NodeJS.Timeout>();
 
@@ -801,15 +799,30 @@ export class AgentExecutionService {
 		}
 	}
 
+	/**
+	 * Refresh the row's liveness time every heartbeat. When a heartbeat fails
+	 * or times out and none has reached the database for
+	 * `AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS`, the turn aborts itself
+	 * ("fail closed"). That happens by `AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS`,
+	 * before any sweeper grace lets another process settle the row.
+	 */
 	private startHeartbeat(executionId: string): void {
 		const ownerKey = this.cluster.instanceKey;
+		// Start time of the last heartbeat that reached the database. Its write is not older.
 		let lastSuccess = Date.now();
 		let stopApplied = false;
+		// False once the turn ended or a heartbeat aborted it. Late answers are ignored then.
+		const isCurrent = () => this.heartbeatTimers.get(executionId) === timer;
 		const timer = setInterval(() => {
-			void this.agentExecutionRepository
-				.touchRunning(executionId, ownerKey)
+			const startedAt = Date.now();
+			void withTimeout(
+				this.agentExecutionRepository.touchRunning(executionId, ownerKey),
+				AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
+				() => new OperationalError('Agent execution heartbeat timed out'),
+			)
 				.then((heartbeat) => {
-					lastSuccess = Date.now();
+					if (!isCurrent()) return;
+					lastSuccess = Math.max(lastSuccess, startedAt);
 					if (!heartbeat.owned) {
 						this.abortLostExecution(executionId, 'Agent execution ownership was lost');
 						return;
@@ -820,6 +833,7 @@ export class AgentExecutionService {
 					}
 				})
 				.catch((error: unknown) => {
+					if (!isCurrent()) return;
 					const failingForMs = Date.now() - lastSuccess;
 					this.logger.warn('Failed to heartbeat a running agent execution', {
 						executionId,
@@ -827,7 +841,7 @@ export class AgentExecutionService {
 						error: error instanceof Error ? error.message : String(error),
 					});
 					// Fail closed: the sweeper will soon treat this turn as abandoned.
-					if (failingForMs >= AgentExecutionService.heartbeatFailureLimitMs) {
+					if (failingForMs >= AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS) {
 						this.abortLostExecution(
 							executionId,
 							'Agent execution stopped because n8n could not reach the database',

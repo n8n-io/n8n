@@ -129,7 +129,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 			const { sweeper, repository, executionService } = setup({
 				cluster: queueCluster(['main-a']),
 			});
-			const row = ownedRow('worker-gone', 50);
+			const row = ownedRow('worker-gone', 80);
 			repository.findRunning.mockResolvedValue([row]);
 
 			await sweeper.sweep();

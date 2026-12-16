@@ -17,6 +17,13 @@ import {
 } from '../agent-execution.service';
 import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
 import { AgentInstanceShuttingDownError } from '../agent-instance-shutting-down.error';
+import {
+	AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS,
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS,
+	AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS,
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
+} from '../agent-execution-liveness';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
@@ -806,22 +813,77 @@ describe('AgentExecutionService', () => {
 		}
 	});
 
-	it('aborts the turn when the heartbeat fails for longer than the limit', async () => {
-		vi.useFakeTimers();
-		try {
+	describe('fail closed', () => {
+		beforeEach(() => vi.useFakeTimers());
+		afterEach(() => vi.useRealTimers());
+
+		it('aborts the turn at the failure limit, before the sweeper may settle its row', async () => {
+			// The row was written when the turn started. No heartbeat reaches the database after that.
+			const lastWrite = Date.now();
 			await startSnapshotExecution();
 			const signal = service.getAbortSignal('execution-1');
 			agentExecutionRepository.touchRunning.mockRejectedValue(new Error('database down'));
 
-			await vi.advanceTimersByTimeAsync(60_000);
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS - 1);
 			expect(signal.aborted).toBe(false);
 
-			await vi.advanceTimersByTimeAsync(AgentExecutionService.heartbeatFailureLimitMs - 60_000);
+			await vi.advanceTimersByTimeAsync(1);
 			expect(signal.aborted).toBe(true);
 			expect(String(signal.reason)).toContain('could not reach the database');
-		} finally {
-			vi.useRealTimers();
-		}
+			// No sweeper grace has passed yet, so no other process can have settled the row.
+			const rowAge = Date.now() - lastWrite;
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_OWNER_GONE_GRACE_MS);
+
+			// The aborted turn stops heartbeating.
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS * 2);
+			expect(agentExecutionRepository.touchRunning).toHaveBeenCalledTimes(2);
+		});
+
+		it('treats a hanging heartbeat as failed and still aborts before any sweeper grace', async () => {
+			const lastWrite = Date.now();
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning.mockReturnValue(new Promise(() => {}));
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('could not reach the database');
+			const rowAge = Date.now() - lastWrite;
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_OWNER_GONE_GRACE_MS);
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
+		});
+
+		it('tolerates one failed heartbeat when the next one gets through', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValue({ owned: true, stopRequest: null });
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_LIVENESS_GRACE_MS * 2);
+			expect(signal.aborted).toBe(false);
+		});
+
+		it('counts the limit from the last heartbeat that reached the database', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValueOnce({ owned: true, stopRequest: null })
+				.mockRejectedValue(new Error('database down'));
+
+			// Heartbeats at 30 s (fails) and 60 s (succeeds).
+			await vi.advanceTimersByTimeAsync(2 * AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+		});
 	});
 
 	it('applies a durable stop request once through the registered handler', async () => {

@@ -10,12 +10,35 @@ export const AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS = 30 * Time.seconds.toMillise
 export const AGENT_EXECUTION_LIVENESS_GRACE_MS = 3 * AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS;
 
 /**
- * Grace for a running execution whose owner left the instance registry. The
- * registry drops a process 60 s after its last registry heartbeat. A fresh row
- * heartbeat means the owner still reaches the database, so wait one heartbeat
- * plus margin before the sweeper takes the execution.
+ * A running execution aborts itself when a heartbeat fails and no heartbeat
+ * has reached the database for this long ("fail closed"). It is one heartbeat
+ * shorter than the liveness grace, so one failed heartbeat is tolerated, and
+ * the turn stops before another process can settle its row and start the next
+ * turn on the thread.
  */
-export const AGENT_EXECUTION_OWNER_GONE_GRACE_MS = 45 * Time.seconds.toMilliseconds;
+export const AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS =
+	AGENT_EXECUTION_LIVENESS_GRACE_MS - AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS;
+
+/** A heartbeat that has not answered after this long counts as failed. */
+export const AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS = AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS / 3;
+
+/**
+ * The latest time, after its last write reached the database, at which a turn
+ * that lost the database has aborted itself: the last heartbeat before the
+ * limit can take its full timeout to fail.
+ */
+export const AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS =
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS + AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS;
+
+/**
+ * Grace for a running execution whose owner left the instance registry. The
+ * registry drops a process 60 s after its last registry heartbeat, so the
+ * owner is gone or has lost Redis. If it lost the database too, it has
+ * aborted itself by `AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS`, so this grace
+ * waits a little longer than that.
+ */
+export const AGENT_EXECUTION_OWNER_GONE_GRACE_MS =
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS + AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS / 2;
 
 /** Tells which running agent executions still have a live process. */
 @Service()
