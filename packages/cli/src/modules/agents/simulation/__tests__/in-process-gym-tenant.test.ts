@@ -1,3 +1,6 @@
+import type { Logger } from '@n8n/backend-common';
+import { mock } from 'vitest-mock-extended';
+
 import type { GymRequest, GymResponse } from '../gym/agent-simulation-gym';
 import {
 	type GymCredential,
@@ -22,10 +25,13 @@ function setup(credential: GymCredential = { token: 'xoxb-minted' }) {
 		requestHandler: vi.fn(() => handler),
 		destroy: vi.fn(async () => {}),
 	} satisfies InProcessGymTenant;
-	const adapter = new InProcessGymTenantAdapter(tenant, (url) =>
-		new URL(url).pathname.startsWith('/_gym'),
+	const logger = mock<Logger>();
+	const adapter = new InProcessGymTenantAdapter(
+		tenant,
+		(url) => new URL(url).pathname.startsWith('/_gym'),
+		logger,
 	);
-	return { adapter, tenant, handler };
+	return { adapter, tenant, handler, logger };
 }
 
 describe('InProcessGymTenantAdapter', () => {
@@ -55,7 +61,7 @@ describe('InProcessGymTenantAdapter', () => {
 	});
 
 	it('sends basic auth with the user name that the credential names', async () => {
-		const { adapter, handler } = setup({
+		const { adapter, handler, logger } = setup({
 			token: 'key-1',
 			type: 'basic',
 			username: 'me@example.com',
@@ -64,18 +70,25 @@ describe('InProcessGymTenantAdapter', () => {
 		await adapter.handle('jira', request);
 
 		const basic = Buffer.from('me@example.com:key-1').toString('base64');
+		expect(logger.warn).not.toHaveBeenCalled();
 		expect(handler.mock.calls[0][0].headers).toEqual({
 			'content-type': 'application/json',
 			authorization: `Basic ${basic}`,
 		});
 	});
 
-	it('sends no basic auth for a user name with a colon', async () => {
-		const { adapter, handler } = setup({ token: 'key-1', type: 'basic', username: 'a:b' });
+	it('sends no basic auth for a user name with a colon, and warns once', async () => {
+		const { adapter, handler, logger } = setup({ token: 'key-1', type: 'basic', username: 'a:b' });
 
+		await adapter.handle('jira', request);
 		await adapter.handle('jira', request);
 
 		expect(handler.mock.calls[0][0].headers).toEqual(request.headers);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('colon'), {
+			vendor: 'jira',
+			tenant: 'tenant-1',
+		});
 	});
 
 	it('puts the token in the query parameter that the credential names', async () => {

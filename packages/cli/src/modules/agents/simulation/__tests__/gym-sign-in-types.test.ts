@@ -1,4 +1,6 @@
 import { Gym, type ProviderAuth, type ProviderDefinition } from '@n8n/ai-gym-ts';
+import type { Logger } from '@n8n/backend-common';
+import { mock } from 'vitest-mock-extended';
 
 import { InProcessGymTenantAdapter } from '../gym/in-process-gym-tenant';
 
@@ -61,7 +63,7 @@ describe('sign-in types of the AI Gym', () => {
 
 	beforeEach(async () => {
 		gym = await Gym.create({ providers: [signInProvider] });
-		adapter = new InProcessGymTenantAdapter(await gym.createTenant(), () => false);
+		adapter = new InProcessGymTenantAdapter(await gym.createTenant(), () => false, mock<Logger>());
 	});
 
 	afterEach(async () => {

@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import { OperationalError } from '@n8n/errors';
 
 import type { AgentSimulationGymTenant, GymRequest, GymResponse } from './agent-simulation-gym';
@@ -43,6 +44,7 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 	constructor(
 		private readonly tenant: InProcessGymTenant,
 		private readonly isRefused: (url: string) => boolean,
+		private readonly logger: Logger,
 	) {}
 
 	get id(): string {
@@ -91,14 +93,33 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 	private async credential(vendor: string): Promise<GymCredential> {
 		let credential = this.credentials.get(vendor);
 		if (!credential) {
-			credential = this.tenant.mintCredential(vendor).catch((error: unknown) => {
-				// A later request can try again.
-				this.credentials.delete(vendor);
-				throw error;
-			});
+			credential = this.tenant.mintCredential(vendor).then(
+				(minted) => {
+					this.warnIfUnsigned(vendor, minted);
+					return minted;
+				},
+				(error: unknown) => {
+					// A later request can try again.
+					this.credentials.delete(vendor);
+					throw error;
+				},
+			);
 			this.credentials.set(vendor, credential);
 		}
 		return await credential;
+	}
+
+	/**
+	 * Basic auth cannot carry a user name with a colon (RFC 7617), so the requests to the vendor
+	 * go out without auth and the Gym refuses them. Log it once, when the credential is minted.
+	 */
+	private warnIfUnsigned(vendor: string, credential: GymCredential) {
+		if (credential.type !== 'basic' || typeof credential.username !== 'string') return;
+		if (!credential.username.includes(':')) return;
+		this.logger.warn(
+			'[SafeTesting] The AI Gym gave a basic auth user name with a colon. Requests to the vendor go out without auth.',
+			{ vendor, tenant: this.tenant.id },
+		);
 	}
 
 	/** A reply of the Gym must not send the tool to a URL that the tool cannot ask for. */

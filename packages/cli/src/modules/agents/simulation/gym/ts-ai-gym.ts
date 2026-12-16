@@ -77,7 +77,7 @@ export class TsAiGym implements AgentSimulationGym {
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
 		// This Gym has no management routes on the vendor hosts: a tenant answers them with 404.
-		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false);
+		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false, this.logger);
 	}
 
 	/** Runs after the test chats closed their tenants. */
