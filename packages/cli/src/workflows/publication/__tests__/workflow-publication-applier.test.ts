@@ -325,6 +325,54 @@ describe('WorkflowPublicationApplier', () => {
 				ownerId: 'wf-1',
 			});
 		});
+
+		describe('without an owner row', () => {
+			beforeEach(() => {
+				sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue([]);
+				workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([triggerNode('a')]);
+			});
+
+			test('an unpublish removes the triggers as the column project', async () => {
+				workflowPublishedVersionRepository.findOne.mockResolvedValue(
+					makePublishedVersion(oldVersion),
+				);
+
+				const result = await applier.apply(makeRecord(), abort);
+
+				expect({
+					type: result.type,
+					removedAs: workflowTriggerActivator.deactivate.mock.calls.map(
+						([, projectId]) => projectId,
+					),
+					mappingRemoved:
+						workflowPublishedVersionRepository.removePublishedVersion.mock.calls.length,
+				}).toEqual({ type: 'unpublished', removedAs: ['project-1'], mappingRemoved: 1 });
+			});
+
+			test('an unpublish without a mapping completes', async () => {
+				workflowPublishedVersionRepository.findOne.mockResolvedValue(null);
+
+				const result = await applier.apply(makeRecord(), abort);
+
+				expect(result.type).toBe('unpublished');
+			});
+
+			test('an unpublish without a column project fails before any teardown, keeping the mapping', async () => {
+				workflowPublishedVersionRepository.findOne.mockResolvedValue({
+					...makePublishedVersion(oldVersion),
+					publishedProjectId: null,
+				} as unknown as WorkflowPublishedVersionEntity);
+
+				await expect(applier.apply(makeRecord(), abort)).rejects.toThrow(
+					'Workflow has no owner project',
+				);
+				expect({
+					deactivated: workflowTriggerActivator.deactivate.mock.calls.length,
+					mappingRemoved:
+						workflowPublishedVersionRepository.removePublishedVersion.mock.calls.length,
+				}).toEqual({ deactivated: 0, mappingRemoved: 0 });
+			});
+		});
 	});
 
 	describe('credential access', () => {
@@ -1694,6 +1742,24 @@ describe('WorkflowPublicationApplier', () => {
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 			);
+		});
+
+		test('unpublishing without an owner row or a column project completes when only the unknown node remains', async () => {
+			workflowRepository.findOneBy.mockResolvedValue(makeWorkflow({ activeVersionId: null }));
+			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([]);
+			sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue([]);
+			workflowPublishedVersionRepository.findOne.mockResolvedValue({
+				...makePublishedVersion(withNodes(oldVersion, [unknownNode])),
+				publishedProjectId: null,
+			} as unknown as WorkflowPublishedVersionEntity);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect({
+				type: result.type,
+				deactivated: workflowTriggerActivator.deactivate.mock.calls.length,
+				mappingRemoved: workflowPublishedVersionRepository.removePublishedVersion.mock.calls.length,
+			}).toEqual({ type: 'unpublished', deactivated: 0, mappingRemoved: 1 });
 		});
 
 		test('fails even when the unknown node is disabled', async () => {
