@@ -839,7 +839,7 @@ function describeLateDispatch(
 	};
 
 	const genericCauses =
-		'Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, or a clock difference.';
+		'Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, slow database writes, or a clock difference.';
 	const prefix = `Scheduler fired task "${task.taskType}" ${roundedLag}s after its scheduled time.`;
 	let detail = genericCauses;
 	if (roundedClaimLag !== undefined && roundedPostClaimDelay !== undefined) {
