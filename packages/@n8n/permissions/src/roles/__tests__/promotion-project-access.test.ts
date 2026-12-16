@@ -18,22 +18,22 @@ describe('getPromotionScopesOfProjectRoles', () => {
 			editor: [],
 		},
 		{
-			name: 'promote by project admins gives admins promote and readReviews, editors nothing',
-			access: { whoCanPromote: 'projectAdmins' },
-			admin: ['promotions:promote', 'promotions:readReviews'],
+			name: 'approve by project admins gives admins approveReviews, editors nothing',
+			access: { whoCanApprove: 'projectAdmins' },
+			admin: ['promotions:approveReviews'],
 			editor: [],
 		},
 		{
-			name: 'approve by project admins and editors gives both readReviews and approveReviews',
+			name: 'approve by project admins and editors gives both approveReviews',
 			access: { whoCanApprove: 'projectAdminsAndEditors' },
-			admin: ['promotions:readReviews', 'promotions:approveReviews'],
-			editor: ['promotions:readReviews', 'promotions:approveReviews'],
+			admin: ['promotions:approveReviews'],
+			editor: ['promotions:approveReviews'],
 		},
 		{
-			name: 'editors keep readReviews from approve when only admins can promote',
-			access: { whoCanPromote: 'projectAdmins', whoCanApprove: 'projectAdminsAndEditors' },
-			admin: ['promotions:promote', 'promotions:readReviews', 'promotions:approveReviews'],
-			editor: ['promotions:readReviews', 'promotions:approveReviews'],
+			name: 'promote and apply settings give no scope, the roles hold them statically',
+			access: { whoCanPromote: 'projectAdminsAndEditors', whoCanApply: 'projectAdminsAndEditors' },
+			admin: [],
+			editor: [],
 		},
 	] satisfies Array<{
 		name: string;

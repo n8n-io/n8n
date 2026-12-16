@@ -30,10 +30,14 @@ export const PROMOTION_PROJECT_ACCESS_SETTING_KEYS = {
 
 type PromotionProjectRole = typeof PROJECT_ADMIN_ROLE_SLUG | typeof PROJECT_EDITOR_ROLE_SLUG;
 
+/**
+ * Project admins and editors hold `promote`, `apply` and `readReviews` through their static role
+ * scopes. Only `approveReviews` still depends on a setting.
+ */
 const SCOPES_OF_SETTING = {
-	whoCanPromote: ['promotions:promote', 'promotions:readReviews'],
-	whoCanApprove: ['promotions:readReviews', 'promotions:approveReviews'],
-	whoCanApply: ['promotions:apply'],
+	whoCanPromote: [],
+	whoCanApprove: ['promotions:approveReviews'],
+	whoCanApply: [],
 } satisfies Record<PromotionProjectAccessSetting, Scope[]>;
 
 /** Every scope that these settings can give to a system project role. */
@@ -47,10 +51,7 @@ const ROLES_OF_ACCESS = {
 	projectAdminsAndEditors: [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG],
 } satisfies Record<PromotionProjectAccess, PromotionProjectRole[]>;
 
-/**
- * Computes the promotion scopes of the system project roles from all three settings together.
- * Promote and Approve both give `readReviews`, so one setting alone cannot decide it.
- */
+/** Computes the promotion scopes that the settings add to the system project roles. */
 export function getPromotionScopesOfProjectRoles(
 	access: PromotionProjectAccessSettings,
 ): Record<PromotionProjectRole, Scope[]> {

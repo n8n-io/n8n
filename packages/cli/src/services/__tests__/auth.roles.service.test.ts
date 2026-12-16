@@ -952,41 +952,70 @@ describe('AuthRolesService', () => {
 			});
 
 			describe('promotion project access', () => {
-				test('should give admin and editor roles exactly the promotion scopes of the stored settings', async () => {
-					const allScopes = createAllScopes();
-					setupDefaultMocks(allScopes);
+				const promotionScopesOf = (slug: string) => {
+					const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
+					return (call?.[0] as Role).scopes
+						.map((s: Scope) => s.slug)
+						.filter((scope) => scope.startsWith('promotions:'))
+						.sort();
+				};
+
+				test('should give admin and editor roles promote, apply and readReviews without any setting', async () => {
+					setupDefaultMocks(createAllScopes());
+
+					await authRolesService.init();
+
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
+						expect(promotionScopesOf(slug)).toEqual([
+							'promotions:apply',
+							'promotions:promote',
+							'promotions:readReviews',
+						]);
+					}
+				});
+
+				test('should ignore the stored promote and apply settings', async () => {
+					setupDefaultMocks(createAllScopes());
 					mockEntityManager.findBy.mockResolvedValue([
 						{
 							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanPromote,
-							value: 'projectAdmins',
+							value: 'instanceAdmins',
 							loadOnStartup: true,
 						},
 						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
-							value: 'projectAdminsAndEditors',
+							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApply,
+							value: 'instanceAdmins',
 							loadOnStartup: true,
 						},
 					]);
 
 					await authRolesService.init();
 
-					// No apply row is stored, so nobody below instance admin gets `promotions:apply`.
-					const expected = {
-						[PROJECT_ADMIN_ROLE_SLUG]: [
-							'promotions:approveReviews',
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
+						expect(promotionScopesOf(slug)).toEqual([
+							'promotions:apply',
 							'promotions:promote',
 							'promotions:readReviews',
-						],
-						[PROJECT_EDITOR_ROLE_SLUG]: ['promotions:approveReviews', 'promotions:readReviews'],
-					};
-					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG] as const) {
-						const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
-						const promotionScopes = (call?.[0] as Role).scopes
-							.map((s: Scope) => s.slug)
-							.filter((scope) => scope.startsWith('promotions:'))
-							.sort();
-						expect(promotionScopes).toEqual(expected[slug]);
+						]);
 					}
+				});
+
+				test('should add approveReviews to the roles that the approve setting names', async () => {
+					setupDefaultMocks(createAllScopes());
+					mockEntityManager.findBy.mockResolvedValue([
+						{
+							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
+							value: 'projectAdmins',
+							loadOnStartup: true,
+						},
+					]);
+
+					await authRolesService.init();
+
+					expect(promotionScopesOf(PROJECT_ADMIN_ROLE_SLUG)).toContain('promotions:approveReviews');
+					expect(promotionScopesOf(PROJECT_EDITOR_ROLE_SLUG)).not.toContain(
+						'promotions:approveReviews',
+					);
 				});
 			});
 
