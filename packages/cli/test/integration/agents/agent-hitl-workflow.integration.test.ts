@@ -1,6 +1,8 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { ExecutionRepository, WorkflowRepository, SharedWorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
+import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentHitlWorkflowRepository } from '@/modules/agents/repositories/agent-hitl-workflow.repository';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
@@ -98,9 +100,9 @@ describe('Private approval execution ownership', () => {
 	it('keeps an Agent while an unconsumed decision workflow receipt exists', async () => {
 		const project = await createTeamProject();
 		const agent = await createAgent({ projectId: project.id });
-		const jobs = Container.get(AgentBackgroundJobRepository);
-		const job = await jobs.save(
-			jobs.create({
+		const jobTable = Container.get(DataSource).getRepository(AgentBackgroundJob);
+		const job = await jobTable.save(
+			jobTable.create({
 				kind: 'approval',
 				status: 'running',
 				parentAgentId: agent.id,
@@ -115,17 +117,17 @@ describe('Private approval execution ownership', () => {
 			'approval started during cleanup',
 		);
 		expect(await agents.findOneBy({ id: agent.id })).not.toBeNull();
-		await jobs.update(job.id, { status: 'cancelled' });
+		await jobTable.update(job.id, { status: 'cancelled' });
 		await expect(agents.removeAfterApprovalCleanup(agent.id, project.id)).rejects.toThrow(
 			'approval started during cleanup',
 		);
 		expect(await agents.findOneBy({ id: agent.id })).not.toBeNull();
-		await jobs.update(job.id, { notifiedAt: new Date() });
+		await jobTable.update(job.id, { notifiedAt: new Date() });
 		await agents.removeAfterApprovalCleanup(agent.id, project.id);
 		expect(await agents.findOneBy({ id: agent.id })).toBeNull();
 		await expect(
-			jobs.save(
-				jobs.create({
+			jobTable.save(
+				jobTable.create({
 					kind: 'approval',
 					status: 'running',
 					parentAgentId: agent.id,
@@ -163,9 +165,10 @@ describe('Private approval execution ownership', () => {
 		const project = await createTeamProject();
 		const agent = await createAgent({ projectId: project.id });
 		const jobs = Container.get(AgentBackgroundJobRepository);
+		const jobTable = Container.get(DataSource).getRepository(AgentBackgroundJob);
 		const create = async (status: 'running' | 'completed' | 'failed', title: string) =>
-			await jobs.save(
-				jobs.create({
+			await jobTable.save(
+				jobTable.create({
 					kind: 'approval',
 					status,
 					parentAgentId: agent.id,
@@ -179,10 +182,10 @@ describe('Private approval execution ownership', () => {
 		const active = await create('running', 'Active review');
 		const other = await create('failed', 'Other review');
 
-		await jobs.consumeSettledApprovals([completed.id, active.id]);
+		await jobs.consumeSettledApprovals([completed.id, active.id], {});
 
-		expect(await jobs.findById(completed.id)).toMatchObject({ notifiedAt: expect.any(Date) });
-		expect(await jobs.findById(active.id)).toMatchObject({ notifiedAt: null });
-		expect(await jobs.findById(other.id)).toMatchObject({ notifiedAt: null });
+		expect(await jobs.findById(completed.id, {})).toMatchObject({ notifiedAt: expect.any(Date) });
+		expect(await jobs.findById(active.id, {})).toMatchObject({ notifiedAt: null });
+		expect(await jobs.findById(other.id, {})).toMatchObject({ notifiedAt: null });
 	});
 });

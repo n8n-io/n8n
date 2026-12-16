@@ -31,6 +31,7 @@ export default {
 	'generic.moreInfo': 'More info',
 	'generic.delete': 'Delete',
 	'menuItem.new': 'New',
+	'menuItem.withCount': '{label} ({count})',
 	'aiModelSelector.credentialsMissing': 'Credentials missing',
 	'nds.auth.roles.owner': 'Owner',
 	'nds.userInfo.you': '(you)',

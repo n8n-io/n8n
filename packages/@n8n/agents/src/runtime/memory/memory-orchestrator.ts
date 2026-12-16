@@ -617,7 +617,8 @@ export class MemoryOrchestrator {
 		let calls: string | undefined;
 		if (observationalMemory?.historyRecall) {
 			const all = list.messages();
-			const visible = list.llmVisibleMessages();
+			// The index must outlive the one request that still includes fresh results.
+			const visible = list.llmVisibleMessages({ includeUnseenTools: false });
 			const kept = new Set(visible);
 			const masked = all === visible ? [] : all.filter((message) => !kept.has(message));
 			calls = renderCompactedToolCalls(

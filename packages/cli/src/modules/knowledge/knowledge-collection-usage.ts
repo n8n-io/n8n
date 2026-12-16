@@ -25,4 +25,11 @@ export abstract class KnowledgeCollectionUsage {
 		agentIds: string[],
 		ctx: OperationContext,
 	): Promise<KnowledgeCollectionAgent[]>;
+
+	/**
+	 * Whether an admin has Agents on. Collections are off while it is false. Read from the
+	 * database, not from the cached module settings, which workers do not refresh.
+	 * Temporary, while Agents are the only consumer of knowledge.
+	 */
+	abstract isAgentsEnabled(): Promise<boolean>;
 }

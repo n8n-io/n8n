@@ -2,7 +2,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { STORES } from '@n8n/stores';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -22,6 +22,12 @@ export type TopUpNudgePlacement =
 
 export type ChatNudgePlacement = 'canvas_chat' | 'n8n_chat' | 'agent_chat';
 
+/** A low-balance card for one chat. `runsLeft` is 0 when there is no estimate. */
+export type ChatNudge = { level: 'low' | 'empty'; balance: number; runsLeft: number };
+
+/** A chat card and the chat that it belongs to. */
+export type StoredChatNudge = ChatNudge & { chatKey: string };
+
 export const useGatewayCreditsTopUpNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES,
 	() => {
@@ -32,6 +38,11 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 		const exposedPlacements = new Set<TopUpNudgePlacement>();
 		// Placements that applied before PostHog returned the variant.
 		const pendingPlacements = new Set<TopUpNudgePlacement>();
+
+		/** The chat card of each chat placement. */
+		const chatNudges = ref<Partial<Record<ChatNudgePlacement, StoredChatNudge>>>({});
+		// A chat shows its card once per page load, so that each reply does not repeat it.
+		const nudgedChats = new Set<string>();
 
 		const experimentVariant = computed<ExperimentVariant | null>(() => {
 			const variant = posthogStore.getVariant(GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name);
@@ -75,10 +86,29 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 		/** False when the flag is off for the user or not loaded yet. */
 		const isInExperiment = computed(() => experimentVariant.value !== null);
 
+		function isChatNudgeClaimed(placement: ChatNudgePlacement, chatKey: string): boolean {
+			return nudgedChats.has(`${placement}:${chatKey}`);
+		}
+
+		/** Marks the chat as nudged. Returns false when it already was. */
+		function claimChatNudge(placement: ChatNudgePlacement, chatKey: string): boolean {
+			if (isChatNudgeClaimed(placement, chatKey)) return false;
+			nudgedChats.add(`${placement}:${chatKey}`);
+			return true;
+		}
+
+		function setChatNudge(placement: ChatNudgePlacement, nudge: StoredChatNudge | undefined) {
+			chatNudges.value = { ...chatNudges.value, [placement]: nudge };
+		}
+
 		return {
 			isInExperiment,
 			shouldShowNudges,
 			trackExposure,
+			chatNudges,
+			isChatNudgeClaimed,
+			claimChatNudge,
+			setChatNudge,
 		};
 	},
 );

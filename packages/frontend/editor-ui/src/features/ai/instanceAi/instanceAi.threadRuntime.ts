@@ -118,6 +118,8 @@ import {
 export interface PendingHandoff {
 	workflowId: string;
 	workflow?: IWorkflowDb;
+	/** Whether the server has the workflow. A new editor workflow has an id before it is saved. */
+	workflowSaved?: boolean;
 	execution?: IExecutionResponse;
 }
 
@@ -646,7 +648,11 @@ export function createThreadRuntime(
 		const pending = pendingHandoff.value;
 		if (pending?.workflowId !== workflowId) return undefined;
 		pendingHandoff.value = null;
-		return { workflow: pending.workflow, execution: pending.execution };
+		return {
+			workflow: pending.workflow,
+			workflowSaved: pending.workflowSaved,
+			execution: pending.execution,
+		};
 	}
 
 	/** Workflow stashed by a no-message hand-off; cleared after the first send. */

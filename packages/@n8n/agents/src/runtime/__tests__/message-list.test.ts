@@ -881,6 +881,29 @@ describe('AgentMessageList — observation masking', () => {
 		expect(JSON.stringify(messages)).not.toContain('sig-m2');
 	});
 
+	it('keeps a settled batch through a checkpoint even if observation covered both results', () => {
+		const list = new AgentMessageList();
+		list.addResponse([makePendingToolCallMsg('a'), makePendingToolCallMsg('b')]);
+		list.setToolCallResult('a', 'build instructions');
+		list.setToolCallError('b', new Error('schema unavailable'));
+
+		const checkpoint = JSON.stringify(list.serialize());
+		const restored = AgentMessageList.deserialize(JSON.parse(checkpoint));
+		const last = restored.messages().at(-1)!;
+		restored.maskObservedMessages({
+			lastObservedAt: last.createdAt,
+			lastObservedMessageId: last.id,
+		});
+		const prompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(prompt).toContain('build instructions');
+		expect(prompt).toContain('schema unavailable');
+
+		restored.clearUnseenToolHosts();
+		const nextPrompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(nextPrompt).not.toContain('build instructions');
+		expect(nextPrompt).not.toContain('schema unavailable');
+	});
+
 	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
 		const list = new AgentMessageList();
 		list.addHistory([dbMsgWithId('deleted', 'Deleted input', at(1))]);

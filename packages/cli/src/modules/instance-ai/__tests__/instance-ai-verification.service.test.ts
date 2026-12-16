@@ -105,6 +105,7 @@ describe('InstanceAiVerificationService', () => {
 
 			expect(settingsService.resolveModelConnectionForVerification).toHaveBeenCalledWith(
 				connection,
+				user,
 			);
 			expect(settingsService.buildModelConfigForConnection).toHaveBeenCalledWith(
 				restored,

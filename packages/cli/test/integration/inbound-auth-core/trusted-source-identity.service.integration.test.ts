@@ -1,5 +1,5 @@
 import { BLOCK_ACCESS_ASSIGNMENT } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { CacheService, EventService } from '@n8n/backend-services';
 import { RoleMappingProxyService } from '@n8n/backend-services/auth';
 import { createTeamProject, linkUserToProject, testDb, testModules } from '@n8n/backend-test-utils';
@@ -346,6 +346,136 @@ describe('TrustedSourceIdentityService (integration)', () => {
 
 			expect(rejectReason(result)).toBe('user-disabled');
 			expect(await bindings.count()).toBe(0);
+		});
+	});
+
+	describe('sub-identity of a service account login', () => {
+		// The prototype, so that a scoped logger counts too.
+		const spyOnWarn = () => vi.spyOn(Logger.prototype, 'warn');
+
+		it('names the service account, its client and the token id', async () => {
+			const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+			const account = await createUser({ kind: 'service' });
+			const warn = spyOnWarn();
+
+			const context = expectOk(
+				await service.identify(
+					verified(source, { sub: account.id, client_id: 'client-a', jti: 'token-1' }),
+				),
+			);
+
+			expect(context).toMatchObject({
+				subject: { id: account.id, type: 'service' },
+				clientId: 'client-a',
+				subIdentityId: 'token-1',
+			});
+			expect(warn).not.toHaveBeenCalled();
+		});
+
+		it('names the token id for a service account that a binding resolves', async () => {
+			const source = await seedSource();
+			const account = await createUser({ kind: 'service' });
+			await bind(source, 'deploy-bot', account.id);
+
+			const context = expectOk(
+				await service.identify(verified(source, { sub: 'deploy-bot', jti: 'token-1' })),
+			);
+
+			expect(context).toMatchObject({
+				subject: { id: account.id, type: 'service' },
+				subIdentityId: 'token-1',
+			});
+		});
+
+		it('gives a person no sub-identity when the token has an id', async () => {
+			const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+			const member = await createMember();
+
+			const context = expectOk(
+				await service.identify(verified(source, { sub: member.id, jti: 'token-1' })),
+			);
+
+			expect(context.subject).toMatchObject({ id: member.id, type: 'person' });
+			expect(context).not.toHaveProperty('subIdentityId');
+		});
+
+		it('accepts a service account token without an id and writes one warning', async () => {
+			const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+			const account = await createUser({ kind: 'service' });
+			const warn = spyOnWarn();
+
+			const context = expectOk(await service.identify(verified(source, { sub: account.id })));
+
+			expect(context.subject).toMatchObject({ id: account.id, type: 'service' });
+			expect(context).not.toHaveProperty('subIdentityId');
+			expect(warn).toHaveBeenCalledTimes(1);
+			// The exact metadata: the line must hold nothing from the token.
+			expect(warn).toHaveBeenCalledWith(expect.any(String), {
+				sourceId: source.id,
+				userId: account.id,
+			});
+		});
+
+		// With a binding, the subject of the token differs from the account id.
+		it('names the account, not the subject of the token, in the warning', async () => {
+			const source = await seedSource();
+			const account = await createUser({ kind: 'service' });
+			await bind(source, 'deploy-bot', account.id);
+			const warn = spyOnWarn();
+
+			expectOk(await service.identify(verified(source, { sub: 'deploy-bot' })));
+
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(warn).toHaveBeenCalledWith(expect.any(String), {
+				sourceId: source.id,
+				userId: account.id,
+			});
+		});
+
+		it('writes no warning for a person whose token has no id', async () => {
+			const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+			const member = await createMember();
+			const warn = spyOnWarn();
+
+			expectOk(await service.identify(verified(source, { sub: member.id })));
+
+			expect(warn).not.toHaveBeenCalled();
+		});
+
+		describe('on a source that refuses a token without a sub-identity', () => {
+			const seedRefusingSource = async () =>
+				await seedSource({ subject: 'n8n-user-id', missingSubIdentity: 'refuse' }, 'system');
+
+			it('refuses a service account token without an id', async () => {
+				const source = await seedRefusingSource();
+				const account = await createUser({ kind: 'service' });
+
+				const result = await service.identify(verified(source, { sub: account.id }));
+
+				expect(rejectReason(result)).toBe('not-an-access-token');
+			});
+
+			it('accepts a service account token that has an id', async () => {
+				const source = await seedRefusingSource();
+				const account = await createUser({ kind: 'service' });
+
+				const context = expectOk(
+					await service.identify(verified(source, { sub: account.id, jti: 'token-1' })),
+				);
+
+				expect(context.subIdentityId).toBe('token-1');
+			});
+
+			it('accepts a person whose token has no id', async () => {
+				const source = await seedRefusingSource();
+				const member = await createMember();
+				const warn = spyOnWarn();
+
+				const context = expectOk(await service.identify(verified(source, { sub: member.id })));
+
+				expect(context.subject.id).toBe(member.id);
+				expect(warn).not.toHaveBeenCalled();
+			});
 		});
 	});
 

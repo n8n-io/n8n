@@ -6,6 +6,9 @@ pg, TypeORM, config, DI, and `database/`) is enforced by
 `src/__tests__/dependency-purity.test.ts`.
 
 - **Naming:** write **engine v2** (`engine-v2` / `engineV2`), never "Engine 2.0".
+- **Glossary:** use the terms in [GLOSSARY.md](GLOSSARY.md) in names, types,
+  comments and PR text. When a review settles a new term, add it to the
+  glossary in the same PR.
 - **Migrations:** additive only — never edit a migration already on `master`,
   and never use `CREATE INDEX CONCURRENTLY` in engine migrations.
 - **Crash recovery (standing ADR):** prefer reconciliation over cross-store

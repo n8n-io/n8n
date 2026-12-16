@@ -9,13 +9,14 @@ describe('isFocusHandoffAction', () => {
 		// (the latter on the freshly created group).
 		expect(isFocusHandoffAction('rename_group')).toBe(true);
 		expect(isFocusHandoffAction('group_nodes')).toBe(true);
+		// `open` opens the node panel, which focuses its first field.
+		expect(isFocusHandoffAction('open')).toBe(true);
 	});
 
 	it('returns false for regular actions that do not hand off focus', () => {
 		expect(isFocusHandoffAction('delete')).toBe(false);
 		expect(isFocusHandoffAction('duplicate')).toBe(false);
 		expect(isFocusHandoffAction('rename')).toBe(false);
-		expect(isFocusHandoffAction('open')).toBe(false);
 		expect(isFocusHandoffAction('ungroup_nodes')).toBe(false);
 	});
 });

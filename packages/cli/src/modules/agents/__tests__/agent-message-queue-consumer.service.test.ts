@@ -730,6 +730,7 @@ describe('AgentMessageQueueConsumer', () => {
 			const provider = {
 				agentId: 'agent',
 				name: 'System Agent',
+				visibility: 'internal',
 				authorizeUser: vi.fn(async () => true),
 				authorize: vi.fn(async () => authorized),
 				prepareTurn: vi.fn(),
@@ -756,7 +757,7 @@ describe('AgentMessageQueueConsumer', () => {
 			);
 		}
 
-		it('routes a system message to the system-agent runtime after the floor check', async () => {
+		it('runs an internal system agent after the floor and provider checks', async () => {
 			const provider = registerSystemAgent();
 			const item = systemClaim('session');
 			systemAgentExecution.consume.mockImplementation(async (_claim, _user, _signal, send) => {

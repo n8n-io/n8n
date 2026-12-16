@@ -101,7 +101,11 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 		.fn<(agentIds: string[], ctx: OperationContext) => Promise<KnowledgeCollectionAgent[]>>()
 		.mockResolvedValue([]);
 	const collectionUsage = new KnowledgeCollectionUsageProxy();
-	collectionUsage.register({ countAgentsByCollection, findAgents });
+	collectionUsage.register({
+		countAgentsByCollection,
+		findAgents,
+		isAgentsEnabled: async () => true,
+	});
 
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
 	projectDeletionRepository.withWritableProject.mockImplementation(

@@ -73,7 +73,23 @@ describe('N8nItem', () => {
 			'data-orientation',
 			'auto',
 		);
+		expect(container.querySelector('[data-stack-below]')).toHaveAttribute(
+			'data-stack-below',
+			'default',
+		);
 		expect(screen.getByTestId('item-actions')).toBeInTheDocument();
+	});
+
+	it('renders the compact stack threshold in auto orientation', () => {
+		const { container } = render(N8nItem, {
+			props: { title: 'Title', orientation: 'auto', stackBelow: 'compact' },
+			slots: { actions: '<button>Do</button>' },
+		});
+
+		expect(container.querySelector('[data-stack-below]')).toHaveAttribute(
+			'data-stack-below',
+			'compact',
+		);
 	});
 
 	it('does not render wrappers for empty slots and props', () => {

@@ -15,6 +15,13 @@ vi.mock('@/app/utils/rbac/permissions', () => ({
 	hasPermission: () => permissions.managePreferences,
 }));
 
+const waitForFlags = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock('@/app/stores/posthog.store', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/stores/posthog.store')>()),
+	waitForFeatureFlagsWithTimeout: waitForFlags,
+}));
+
 // Avoid loading the views during route tests.
 const withStubs = (route: RouteRecordRaw): RouteRecordRaw =>
 	({
@@ -145,13 +152,25 @@ describe('ContextModule routes', () => {
 	describe('collections', () => {
 		const limits = { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 };
 
-		const setupKnowledge = (knowledgeActive: boolean, collectionsEnabled: boolean) => {
-			setup(false, { knowledge: { limits, collectionsEnabled } } as FrontendModuleSettings);
+		const setupKnowledge = (
+			knowledgeActive: boolean,
+			collectionsEnabled: boolean,
+			agentsEnabled = true,
+			agentsActive = true,
+		) => {
+			setup(false, {
+				knowledge: { limits, collectionsEnabled },
+				agents: { enabled: agentsEnabled },
+			} as FrontendModuleSettings);
 			const settingsStore = useSettingsStore();
 			settingsStore.settings = {
 				...settingsStore.settings,
-				activeModules: knowledgeActive ? ['knowledge'] : [],
+				activeModules: [
+					...(knowledgeActive ? ['knowledge'] : []),
+					...(agentsActive ? ['agents'] : []),
+				],
 			};
+			waitForFlags.mockClear();
 		};
 
 		test('opens the collections page while collections are on', async () => {
@@ -199,6 +218,45 @@ describe('ContextModule routes', () => {
 				projectId: 'project-1',
 				collectionId: 'c1',
 			});
+		});
+
+		test.each(['/settings/context/collections', '/settings/context/collections/project-1/c1'])(
+			'redirects %s to the homepage while an admin has Agents off',
+			async (path) => {
+				setupKnowledge(true, true, false);
+				const router = createTestRouter();
+
+				await router.push(path);
+
+				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
+			},
+		);
+
+		test.each([
+			{ name: 'an admin has Agents off', agentsEnabled: false, agentsActive: true },
+			{ name: 'the agents module is off', agentsEnabled: true, agentsActive: false },
+		])(
+			'redirects to the homepage without waiting for the flags while $name',
+			async ({ agentsEnabled, agentsActive }) => {
+				// The flag is still off, as on a page reload before PostHog answers.
+				setupKnowledge(true, false, agentsEnabled, agentsActive);
+				const router = createTestRouter();
+
+				await router.push('/settings/context/collections');
+
+				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
+				expect(waitForFlags).not.toHaveBeenCalled();
+			},
+		);
+
+		test('waits for the flags while only the flag is off', async () => {
+			setupKnowledge(true, false);
+			const router = createTestRouter();
+
+			await router.push('/settings/context/collections');
+
+			expect(waitForFlags).toHaveBeenCalledOnce();
+			expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 		});
 
 		test('redirects the collection page to the homepage while collections are off', async () => {

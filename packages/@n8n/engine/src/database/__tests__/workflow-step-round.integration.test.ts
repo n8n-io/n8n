@@ -354,16 +354,15 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			},
 		);
 
-		it('creates nothing once a graph step of the execution has failed', async () => {
-			const { executionId, stepId, spawn } = await seedRound();
+		it('creates the steps while a graph step of the execution has failed', async () => {
+			// Only the orchestrator ends the execution, when it handles the failure.
+			const { executionId, spawn } = await seedRound();
 			const steps = dataSource.getRepository(WorkflowStepExecution);
 			await steps.save(
 				steps.create({ executionId, nodeId: 'other', iteration: 0, status: 'failed' }),
 			);
 
-			expect(await store.createSpawnedSteps(spawn)).toEqual([]);
-
-			expect(await loadSpawned(stepId)).toEqual([]);
+			expect(await store.createSpawnedSteps(spawn)).toHaveLength(spawn.nodeIds.length);
 		});
 
 		it('waits out a concurrently committing end of the execution and creates nothing', async () => {
@@ -418,26 +417,24 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			['cancelled', 1],
 			['failed', 2],
 		])(
-			'counts the actions of round 0, its spawned steps, and those with an outcome when one action is %s',
+			'counts the actions of round 0 and its spawned steps with an outcome when one action is %s',
 			async (status, settled) => {
 				const { stepId } = await seedSpawnedRound(status);
 
 				expect(await store.loadRoundProgress(stepId, 0)).toEqual({
 					actionCount: 2,
-					spawnedCount: 2,
 					settledCount: settled,
 				});
 				expect(await store.loadRoundProgress(stepId, 1)).toBeNull();
 			},
 		);
 
-		it('counts zero actions, zero spawned and zero settled steps for a round without actions', async () => {
+		it('counts zero actions and zero settled steps for a round without actions', async () => {
 			const { stepId } = await seedRunningStep();
 			await store.recordRound(stepId, 1, { actions: [], payload: 'empty' });
 
 			expect(await store.loadRoundProgress(stepId, 0)).toEqual({
 				actionCount: 0,
-				spawnedCount: 0,
 				settledCount: 0,
 			});
 		});

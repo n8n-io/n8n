@@ -1562,7 +1562,9 @@ describe('LogStreamingEventRelay', () => {
 				clientId: 'client-1',
 				credentialId: 'credential-1',
 				loginId: 'login-1',
+				loginSourceId: 'n8n-internal',
 				resource: 'https://n8n.test/api/v1',
+				surface: 'public-api',
 				scopes: ['workflow:read'],
 				clientIp: '203.0.113.7',
 			};
@@ -2811,6 +2813,50 @@ describe('LogStreamingEventRelay', () => {
 				}),
 			);
 			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user505');
+		});
+
+		it('should name the login on `auth-request-rejected` when the event has the user fields', () => {
+			eventService.emit('auth-request-rejected', {
+				user: {
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				},
+				loginId: 'token-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: expect.objectContaining({ userId: 'user505', loginId: 'token-1' }),
+			});
+		});
+
+		it('should name the login on `auth-request-rejected` when the gate only had the user id', async () => {
+			userRepository.findByIdWithRole.mockResolvedValue(
+				mock<Person>({ id: 'user505', role: { slug: 'global:member' } }),
+			);
+
+			eventService.emit('auth-request-rejected', {
+				user: { id: 'user505' },
+				loginId: 'token-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			});
+
+			await vi.waitFor(() =>
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.auth.request.rejected',
+					payload: expect.objectContaining({ userId: 'user505', loginId: 'token-1' }),
+				}),
+			);
 		});
 
 		it('should log on `auth-request-rejected` event without a user', () => {
@@ -5149,6 +5195,35 @@ describe('LogStreamingEventRelay', () => {
 
 	describe('trusted source events', () => {
 		it.each([
+			['created', 'n8n.audit.trusted-source.created'],
+			['updated', 'n8n.audit.trusted-source.updated'],
+			['login-removed', 'n8n.audit.trusted-source.updated'],
+			['deleted', 'n8n.audit.trusted-source.deleted'],
+		] as const)(
+			'should log an SSO settings change `%s` as `%s` with the origin',
+			(change, auditEventName) => {
+				eventService.emit('sso-trusted-source-changed', {
+					protocol: 'saml',
+					origin: 'sso-settings',
+					sourceId: 'source-1',
+					issuer: 'https://idp.example.com',
+					change,
+				});
+
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: auditEventName,
+					payload: {
+						sourceId: 'source-1',
+						issuer: 'https://idp.example.com',
+						origin: 'sso-settings',
+						protocol: 'saml',
+						ssoLoginChange: change,
+					},
+				});
+			},
+		);
+
+		it.each([
 			['trusted-source-created', 'n8n.audit.trusted-source.created'],
 			['trusted-source-updated', 'n8n.audit.trusted-source.updated'],
 			['trusted-source-deleted', 'n8n.audit.trusted-source.deleted'],
@@ -5263,6 +5338,12 @@ describe('LogStreamingEventRelay', () => {
 			instanceEnvironmentId: 'env-1',
 			commitSha: 'a'.repeat(40),
 		} as const;
+		const projectUnlink = {
+			environmentId: 'env-2',
+			environmentName: 'Orders',
+			direction: 'promote',
+			projectId: 'project-1',
+		} as const;
 
 		it('should log provider and environment changes without telemetry-only fields', () => {
 			eventService.emit('promotion-provider-created', {
@@ -5295,6 +5376,10 @@ describe('LogStreamingEventRelay', () => {
 				user: user(),
 				...projectLink,
 			});
+			eventService.emit('promotion-environment-project-unlinked', {
+				user: user(),
+				...projectUnlink,
+			});
 
 			expect(vi.mocked(eventBus.sendAuditEvent).mock.calls.map(([event]) => event)).toEqual([
 				{
@@ -5324,6 +5409,10 @@ describe('LogStreamingEventRelay', () => {
 				{
 					eventName: 'n8n.audit.promotions.environment.project-linked',
 					payload: { ...redactedUser, ...projectLink },
+				},
+				{
+					eventName: 'n8n.audit.promotions.environment.project-unlinked',
+					payload: { ...redactedUser, ...projectUnlink },
 				},
 			]);
 		});
@@ -5594,6 +5683,17 @@ describe('LogStreamingEventRelay', () => {
 				{
 					event: 'promotion-environment-project-linked',
 					auditName: 'n8n.audit.promotions.environment.project-linked',
+					payload: {
+						user,
+						environmentId: 'env-1',
+						environmentName: 'Orders',
+						direction: 'apply',
+						projectId: 'project-1',
+					},
+				},
+				{
+					event: 'promotion-environment-project-unlinked',
+					auditName: 'n8n.audit.promotions.environment.project-unlinked',
 					payload: {
 						user,
 						environmentId: 'env-1',
@@ -5882,6 +5982,173 @@ describe('LogStreamingEventRelay', () => {
 				],
 				'sendMcpEvent',
 			);
+		});
+	});
+	describe('login of a service account', () => {
+		// This event repeats a stored row, and that row has no column for the source of a login.
+		type EventOfStoredRow = 'execution-limit-audit-recorded';
+		type EventWithLogin = Exclude<
+			{
+				[K in keyof RelayEventMap]: 'loginId' extends keyof RelayEventMap[K] ? K : never;
+			}[keyof RelayEventMap],
+			EventOfStoredRow
+		>;
+		type EventWithoutLoginSource = {
+			[K in EventWithLogin]: 'loginSourceId' extends keyof RelayEventMap[K] ? never : K;
+		}[EventWithLogin];
+
+		// A login id is unique only within its trusted source, so an event must not name one alone.
+		// This line compiles only when each event that names a login can also name its source.
+		const everyLoginNamesItsSource: [EventWithoutLoginSource] extends [never] ? true : false = true;
+
+		/**
+		 * Each event that names a login, with the fields its handler needs beyond the common ones.
+		 * The type refuses a missing key, so a new event with a login cannot skip this test.
+		 */
+		const eventsWithLogin: Record<EventWithLogin, Record<string, unknown>> = {
+			'workflow-created': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'n8n-package-imported': {},
+			'n8n-package-exported': {},
+			'n8n-package-export-failed': {},
+			'n8n-package-import-failed': {},
+			'workflow-deleted': {},
+			'workflow-archived': {},
+			'workflow-unarchived': {},
+			'workflow-saved': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'workflow-activated': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'workflow-deactivated': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'workflow-executed': {},
+			'user-deleted': {},
+			'user-invited': {},
+			'auth-request-rejected': {},
+			'email-failed': {},
+			'credentials-created': {},
+			'credentials-updated': {},
+			'credentials-deleted': {},
+			'community-package-installed': {},
+			'community-package-updated': {},
+			'community-package-deleted': {},
+			'execution-data-revealed': {},
+			'execution-data-reveal-failure': {},
+			'variable-created': {},
+			'variable-updated': {},
+			'variable-deleted': {},
+			'role-mapping-rule-created': {},
+			'role-mapping-rule-updated': {},
+			'role-mapping-rule-deleted': {},
+			'service-account-login-succeeded': {},
+			'agent-archived': {},
+			'agent-unarchived': {},
+			'agent-service-account-created': {},
+			'agent-service-account-deleted': {},
+			'service-account-created': {},
+			'service-account-updated': {},
+			'service-account-disabled': {},
+			'service-account-enabled': {},
+			'service-account-deleted': {},
+			'service-account-credential-created': {},
+			'service-account-credential-revoked': {},
+			'instance-policies-updated': { settingName: 'workflow_publishing', value: true },
+			'redaction-enforcement-updated': {},
+			'promotion-settings-updated': {},
+			'promotion-provider-created': { outcome: 'success' },
+			'promotion-environment-created': {},
+			'promotion-provider-updated': { outcome: 'success' },
+			'promotion-provider-deleted': {},
+			'promotion-environment-updated': {},
+			'promotion-environment-deleted': {},
+			'promotion-environment-project-linked': {},
+			'promotion-environment-project-unlinked': {},
+			'mcp-tool-called': {},
+			'node-type-policy-scope-updated': {},
+			'node-type-policy-document-created': { after: { rules: [], version: 2 } },
+			'node-type-policy-document-updated': {
+				before: { rules: [], version: 1 },
+				after: { rules: [], version: 2 },
+			},
+			'node-type-policy-scope-deleted': {
+				before: { defaultAction: 'allow', attachments: [], version: 1 },
+			},
+			'node-type-policy-document-deleted': { before: { rules: [], version: 1 } },
+			'node-type-policy-attachments-updated': {
+				before: { attachments: [], version: 1 },
+				after: { attachments: [], version: 2 },
+			},
+		};
+
+		const user = {
+			id: 'user-1',
+			email: 'bot@example.com',
+			firstName: 'Deploy',
+			lastName: 'Bot',
+			role: { slug: 'global:member' },
+		};
+
+		const sendMethods = [
+			'sendAuditEvent',
+			'sendWorkflowEvent',
+			'sendExecutionEvent',
+			'sendNodeEvent',
+			'sendAiNodeEvent',
+			'sendMcpEvent',
+		] as const;
+
+		const sentPayloads = () =>
+			sendMethods.flatMap((method) =>
+				vi.mocked(eventBus[method]).mock.calls.map(([message]) => message.payload),
+			);
+
+		it('pairs each login with its source in the event types', () => {
+			expect(everyLoginNamesItsSource).toBe(true);
+		});
+
+		const names = (field: 'loginId' | 'loginSourceId', value: string) =>
+			sentPayloads().some((payload) => payload?.[field] === value);
+
+		it.each(Object.entries(eventsWithLogin))(
+			'forwards the login and its source on `%s`',
+			async (name, fields) => {
+				const event = { user, ...fields, loginId: 'login-1', loginSourceId: 'source-1' };
+
+				eventService.emit(name as EventWithLogin, event as never);
+
+				await vi.waitFor(() => expect(names('loginId', 'login-1')).toBe(true), { timeout: 200 });
+				expect(names('loginSourceId', 'source-1')).toBe(true);
+			},
+		);
+
+		const loginKeys = () =>
+			sentPayloads().filter(
+				(payload) =>
+					Object.hasOwn(payload ?? {}, 'loginId') || Object.hasOwn(payload ?? {}, 'loginSourceId'),
+			);
+
+		// A payload must not carry one of the keys with the value `undefined`.
+		it.each(Object.entries(eventsWithLogin))(
+			'adds no key for the login or its source on `%s` when the event names no login',
+			async (name, fields) => {
+				eventService.emit(name as EventWithLogin, { user, ...fields } as never);
+
+				await vi.waitFor(() => expect(sentPayloads()).not.toHaveLength(0), { timeout: 200 });
+				expect(loginKeys()).toHaveLength(0);
+			},
+		);
+
+		it('adds no key for the login or its source on `workflow-executed` without a user and without a login', () => {
+			eventService.emit('workflow-executed', { workflowId: 'wf-1' } as never);
+
+			expect(sentPayloads()).not.toHaveLength(0);
+			expect(loginKeys()).toHaveLength(0);
+		});
+
+		// The table sends a user with each event, so it reaches only the handler for a user.
+		it('forwards the login and its source on `workflow-executed` without a user', () => {
+			const event = { workflowId: 'wf-1', loginId: 'login-1', loginSourceId: 'source-1' };
+
+			eventService.emit('workflow-executed', event as never);
+
+			expect(names('loginId', 'login-1')).toBe(true);
+			expect(names('loginSourceId', 'source-1')).toBe(true);
 		});
 	});
 });

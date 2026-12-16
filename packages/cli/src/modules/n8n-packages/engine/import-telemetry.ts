@@ -1,5 +1,5 @@
 import type { SkillImportCounts } from '@n8n/api-types';
-import { type EventService, loginIdOf } from '@n8n/backend-services';
+import { type EventService, loginOf } from '@n8n/backend-services';
 
 import { resolveCredentialConflictPolicy } from '../entities/credential/credential-conflict-policy';
 import type { AgentImportOutcome } from '../entities/agent/agent-import.types';
@@ -197,6 +197,6 @@ export function emitPackageImportedEvent(
 			},
 			...(skills !== undefined ? { skills } : {}),
 		},
-		loginId: loginIdOf(request.ctx),
+		...loginOf(request.ctx),
 	});
 }
