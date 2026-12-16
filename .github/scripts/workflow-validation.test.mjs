@@ -691,6 +691,20 @@ printf '%s\\n' "$GH_RESPONSE"
 	});
 });
 
+describe('test-db-reusable.yml', () => {
+	const workflow = workflowFile('test-db-reusable.yml');
+	for (const job of ['integration', 'migration']) {
+		it(`pulls only Postgres and Redis for ${job} and skips SQLite`, () => {
+			const step = stepNamed(workflow, job, 'Pre-pull Test Container Images');
+			assert.equal(workflow.jobs[job].env.TEST_IMAGE_POSTGRES, '${{ matrix.TEST_IMAGE_POSTGRES }}');
+			assert.equal(evaluateStepCondition(step.if), false);
+			const env = { TEST_IMAGE_POSTGRES: 'postgres:18.4-alpine' };
+			assert.equal(evaluateStepCondition(step.if, { env }), true);
+			assert.match(step.run, /pull-test-images\.ts postgres redis(?: \|\| true)?$/);
+		});
+	}
+});
+
 describe('test-e2e-reusable.yml', () => {
 	const workflow = workflowFile('test-e2e-reusable.yml');
 	const shardUpload = stepNamed(workflow, 'test', 'Upload Shard Artifacts');
