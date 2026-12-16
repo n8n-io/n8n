@@ -1061,7 +1061,6 @@ async function collectValidationWarnings(
 	updated: Pick<WorkflowEntity, 'name' | 'nodes' | 'connections'>,
 	existing: Pick<WorkflowEntity, 'name' | 'nodes' | 'connections'>,
 	nodeTypes: INodeTypes,
-	readCredential?: ReadCredential,
 ): Promise<Array<ValidationWarning & { preExisting?: boolean }>> {
 	const { ParseValidateHandler, getWarningKey } = await import('@n8n/ai-workflow-builder');
 
@@ -1076,9 +1075,7 @@ async function collectValidationWarnings(
 			connections: workflow.connections,
 		});
 
-	const checkCredentials = createHttpCredentialCheck(readCredential);
 	const postUpdateWarnings = validate(updated);
-	postUpdateWarnings.push(...(await checkCredentials(updated.nodes)));
 
 	if (postUpdateWarnings.length === 0) {
 		return postUpdateWarnings;
@@ -1088,7 +1085,6 @@ async function collectValidationWarnings(
 
 	try {
 		preUpdateWarnings = validate(existing);
-		preUpdateWarnings.push(...(await checkCredentials(existing.nodes)));
 	} catch {
 		/*
 		 * deliberate: A pre-update state too broken to validate (which this batch may be
@@ -1388,7 +1384,10 @@ export const createUpdateWorkflowTool = (
 					workflowUpdateData,
 					existingWorkflow,
 					nodeTypes,
-					options.readCredential,
+				);
+				const checkCredentials = createHttpCredentialCheck(options.readCredential);
+				validationWarnings.push(
+					...(await checkCredentials(workflowUpdateData.nodes, existingWorkflow.nodes)),
 				);
 
 				for (const link of addedSubnodeLinks) {

@@ -41,6 +41,20 @@ describe('HTTP Request credential warnings', () => {
 		]);
 	});
 
+	it('checks fixed hosts in expressions but skips dynamic hosts', async () => {
+		const check = createHttpCredentialCheck(async () => ({
+			mode: 'domains',
+			allowedDomains: 'api.example.org',
+		}));
+		const warnings = await check([
+			request('=https://other.example.org/v1'),
+			{ ...request('=https://other.example.org/users/{{ $json.id }}'), name: 'Path' },
+			{ ...request('=https://api.example.org?q={{ $json.query }}'), name: 'Allowed' },
+			{ ...request('=https://api.{{ $json.domain }}/users'), name: 'Dynamic' },
+		]);
+		expect(warnings.map((warning) => warning.nodeName)).toEqual(['Fetch', 'Path']);
+	});
+
 	it('warns for an empty list even when the URL is dynamic', async () => {
 		const check = createHttpCredentialCheck(async () => ({ mode: 'domains', allowedDomains: ' ' }));
 		expect(await check([request('={{ $json.url }}')])).toMatchObject([
