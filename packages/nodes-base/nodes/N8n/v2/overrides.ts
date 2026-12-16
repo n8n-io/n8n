@@ -126,6 +126,7 @@ export const overrides = {
 	updateExecutionTags: {
 		fields: {
 			body: {
+				displayName: 'Tags',
 				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
 			},
 		},

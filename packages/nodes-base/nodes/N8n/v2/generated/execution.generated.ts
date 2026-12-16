@@ -820,7 +820,7 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Body",
+		displayName: "Tags",
 		name: "body",
 		type: "json",
 		default: "[]",
