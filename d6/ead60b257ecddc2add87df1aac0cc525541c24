@@ -93,6 +93,7 @@ packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccoun
   s_bc8c702bc683f3::t_97f3a44eb81e7a 17,19,38
   s_bc8c702bc683f3::t_6fe57627bc9d1c 2-6,16,47,50,55-57,64,67,72-84,156,166-177,185-191,193,231-232,234-237
   s_bc8c702bc683f3::t_2868392af46dc0 7-14,20-25,30,41,51-54,85-86,88-134,137-145,199,203-224
+  s_bc8c702bc683f3::t_7f4f998f63d98d 87
 packages/cli/src/modules/service-accounts/service-account-management.service.ts
   s_bc8c702bc683f3::t_d1dbabcc0ac321 89-97,101
   s_bc8c702bc683f3::t_d3905ebc546fd3 26,49,107-110,112-115,124-128,309-313,322
