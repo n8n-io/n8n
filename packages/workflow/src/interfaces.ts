@@ -4434,7 +4434,7 @@ export interface WorkflowTestData {
 			requestBody?: RequestBodyMatcher;
 			requestHeaders?: Record<string, RequestHeaderMatcher>;
 			statusCode: number;
-			responseBody: string | object;
+			responseBody: string | object | boolean;
 			responseHeaders?: ReplyHeaders;
 		}>;
 	};
