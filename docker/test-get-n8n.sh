@@ -58,7 +58,7 @@ SANDBOX_PIN="$(sed -n 's/^SANDBOX_VERSION="\(.*\)"$/\1/p' "$SCRIPT")"
 # the lines (and their comments) that migrate_compose_volume_store adds back.
 v2_compose() { # v2_compose <compose-file>  (stdout)
 	sed -e '/VOLUME_/d' -e '/sandbox-api-data/d' -e '/Shared volumes, such as/,/certificate must cover/d' \
-		-e '/The volume cache keeps/,/not a laptop/d' -e '/database, and the volume store/d' \
+		-e '/Volume cache limit:/,/least recently used/d' -e '/database, and the volume store/d' \
 		-e 's|^# compose-version: .*|# compose-version: 2|' "$1"
 }
 # Recreates what stack definition v1 wrote: fixed sandbox image tags and an

@@ -82,9 +82,8 @@ services:
       SANDBOX_RUNNER_CONTROL_GRPC_TLS_CERT_FILE: /tls/runner/control-grpc-server.crt
       SANDBOX_RUNNER_CONTROL_GRPC_TLS_KEY_FILE: /tls/runner/control-grpc-server.key
       SANDBOX_RUNNER_CONTROL_GRPC_TLS_CLIENT_CA_FILE: /tls/runner/ca.crt
-      # The volume cache keeps its default dir: the runner wipes it on start.
-      # 2 GiB holds the Assistant volume of about ten n8n versions; the 20 GiB
-      # default suits a dedicated runner disk, not a laptop or small server.
+      # Volume cache limit: 2 GiB (the default is 20 GiB), room for about ten
+      # n8n versions. The least recently used volume is removed first.
       SANDBOX_RUNNER_VOLUME_CACHE_MAX_BYTES: '2147483648'
     volumes:
       - sandbox-tls:/tls:ro

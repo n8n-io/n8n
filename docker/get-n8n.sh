@@ -406,9 +406,8 @@ STORE_API_ENV="      # Shared volumes, such as the Assistant's dependencies. Run
       SANDBOX_API_VOLUME_LOCAL_URL: https://sandbox-api:8443"
 STORE_API_VOLUME="      # The service's database, and the volume store in volumes/ below it.
       - sandbox-api-data:/var/lib/n8n-sandbox-api"
-STORE_RUNNER_ENV="      # The volume cache keeps its default dir: the runner wipes it on start.
-      # 2 GiB holds the Assistant volume of about ten n8n versions; the 20 GiB
-      # default suits a dedicated runner disk, not a laptop or small server.
+STORE_RUNNER_ENV="      # Volume cache limit: 2 GiB (the default is 20 GiB), room for about ten
+      # n8n versions. The least recently used volume is removed first.
       SANDBOX_RUNNER_VOLUME_CACHE_MAX_BYTES: '2147483648'"
 
 # Adds the volume store to a compose.yml from before stack definition v3, and
