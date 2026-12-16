@@ -360,6 +360,7 @@ jobs:
     needs:
       [
         pr-policy,
+        changes,
         check-pr-size,
         check-merge-queue-guard,
         check-static-analysis,
@@ -367,7 +368,7 @@ jobs:
         check-knip,
         check-do-not-merge,
       ]
-    if: always() && needs.pr-policy.result != 'skipped'
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -377,6 +378,22 @@ jobs:
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check merge group results
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          CHECKS: |-
+            pr-policy ${{ needs.pr-policy.result }}
+            changes ${{ needs.changes.result }}
+            check-static-analysis ${{ needs.check-static-analysis.result }}
+            check-knip ${{ needs.check-knip.result }}
+        run: |
+          while read -r job result; do
+            if [[ "$result" != success ]]; then
+              echo "::error::Required merge group check $job did not succeed: $result"
+              exit 1
+            fi
+          done <<< "$CHECKS"
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'
