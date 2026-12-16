@@ -61,14 +61,17 @@ export TESTCONTAINERS_RYUK_DISABLED=true
    `errorOutput`) with node parameter drafts from the
    catalog. fast-check shrinks this tree. `toIr` lowers it to the plain-data IR
    (`ir.ts`) and fills expression holes with the names of upstream nodes.
-   Every shape is valid by construction: each block has one way in and one way
-   out, and only `merge` joins branches.
+   Only `merge` joins branches. The regular output of `errorOutput` continues
+   the main flow. Its error handler does not rejoin that flow.
 2. **Compile** (`src/compile/to-sdk.ts`). The IR goes through
    `@n8n/workflow-sdk` with `connect()` and `regenerateNodeIds()`, so the same
    seed gives byte-identical JSON.
 3. **Eligibility.** `checkEngineV2Eligibility` runs on the workflow. The
    harness discards a case that the check refuses, and counts
-   the reason.
+   the reason. Engine v2 does not support error outputs yet. If only
+   `CONTINUE_ERROR_OUTPUT` blocks a case, the report also counts it as a
+   known divergence. Neither engine runs that case. The `errorOutputs` rule
+   set is opt-in.
 4. **Runners** (`src/runners`). Both runners use one node registry, one
    expression evaluator, and one set of additional data, so a difference comes
    from the engine.
