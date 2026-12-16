@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { UpdatePromotionSettingsDto, type PromotionSettings } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nSelect2, N8nSettingsRow, N8nSettingsRowGroup } from '@n8n/design-system';
+import { N8nSelect2, N8nSettingsRow, N8nSettingsRowGroup, N8nText } from '@n8n/design-system';
 import type { SelectOptionBase, SelectValue } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { PromotionProjectAccess, PromotionProjectAccessSetting } from '@n8n/permissions';
@@ -97,12 +97,15 @@ async function save(setting: PromotionSetting, selected: SelectValue | undefined
 
 <template>
 	<N8nSettingsRowGroup>
-		<N8nSettingsRow
-			v-for="setting in props.settings"
-			:key="setting"
-			:title="i18n.baseText(SETTING_TEXT[setting].title)"
-			:description="i18n.baseText(SETTING_TEXT[setting].description)"
-		>
+		<N8nSettingsRow v-for="setting in props.settings" :key="setting">
+			<template #info>
+				<N8nText bold size="medium">
+					{{ i18n.baseText(SETTING_TEXT[setting].title) }}
+				</N8nText>
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText(SETTING_TEXT[setting].description) }}
+				</N8nText>
+			</template>
 			<template #action>
 				<N8nSelect2
 					:model-value="values?.[setting]"
