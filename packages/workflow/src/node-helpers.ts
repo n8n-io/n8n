@@ -1811,31 +1811,12 @@ function formatParameterLabel(
 		candidates = !property
 			? []
 			: 'values' in property
-				? (property.values ?? [])
+				? property.values
 				: 'options' in property
 					? (property.options ?? [])
 					: [];
 	});
 	return levels.join(' > ');
-}
-
-/** Finds a definition by name only, for a parameter that is not displayed. */
-function findPropertyByName(path: ParameterPath, properties: INodeProperties[]) {
-	let candidates: Array<INodePropertyOptions | INodeProperties | INodePropertyCollection> =
-		properties;
-	let property: (typeof candidates)[number] | undefined;
-	for (const segment of path) {
-		if (typeof segment === 'number') continue;
-		property = candidates.find((candidate) => candidate.name === segment);
-		if (!property) return undefined;
-		candidates =
-			'values' in property
-				? property.values
-				: 'options' in property
-					? (property.options ?? [])
-					: [];
-	}
-	return property;
 }
 
 /**
@@ -1910,6 +1891,7 @@ export function carryOverNodeParameters(
 	// The saved form can keep raw values, so remove each set-aside value here.
 	for (const { path } of entries) unset(parameters, path);
 	// A level is checked against the old values at its parent, as in `getNodeParameters`.
+	// A hidden or stale parent has no values, so the level reads as not displayed and the first definition with that name is used.
 	const isDisplayed = (definition: ParameterDefinition, parentPath: ParameterPath) =>
 		displayParameter(
 			(parentPath.length ? get(oldFull, parentPath) : oldFull) as INodeParameters,
@@ -1934,7 +1916,7 @@ export function carryOverNodeParameters(
 						oldFull,
 						node,
 						currentNodeType,
-					)) ?? findPropertyByName(path, currentNodeType.properties);
+					)) ?? currentNodeType.properties.find((candidate) => candidate.name === path[0]);
 		return {
 			name,
 			path,
