@@ -18,10 +18,19 @@ Use the skill in `.agents/skills/ui-review/SKILL.md`. Read it and every file in 
 
 ## Policy enforcement
 
-Applies to: `packages/cli/src/policy/`, `packages/cli/src/modules/type-availability-policies/`, `packages/cli/src/modules/policy-infrastructure/`, `packages/modules/execution-limits/backend/`, and any new path that publishes, starts, imports, transfers, admits or decrypts a workflow or credential. This is a root-level rule because a new path matching that description can appear anywhere in the codebase, not only in the directories listed.
+Applies to: `packages/cli/src/policy/`, `packages/cli/src/modules/type-availability-policies/`, `packages/cli/src/modules/policy-infrastructure/`, `packages/modules/execution-limits/backend/`, and any new path that saves, publishes, starts, imports, transfers, admits or decrypts a workflow or credential. This is a root-level rule because a new path matching that description can appear anywhere in the codebase, not only in the directories listed.
 
-- A new path matching the actions above that does not call `PolicyEnforcementService`'s matching `enforce*` gate (`enforceWorkflowSave`, `enforceWorkflowPublish`, `enforceExecutionAdmission`, `enforceWorkflowStart`, `enforceWorkflowTransfer`, `enforceCredentialSave`, `enforceCredentialTransfer`, `enforceCredentialDecrypt`, `enforceContentImport` in `policy-enforcement.service.ts`); the advisory `evaluate*` twin never clears it, so calling only that does not count — the seal lint rules (`no-unsealed-*-entity-write`) already cover the save path's write
+- A new path that saves, publishes, transfers or imports a workflow or credential without calling `PolicyEnforcementService`'s own gate (`enforceWorkflowSave`, `enforceWorkflowPublish`, `enforceWorkflowTransfer`, `enforceCredentialSave`, `enforceCredentialTransfer`, `enforceContentImport` in `policy-enforcement.service.ts`) — none of these four actions has a shared choke point, so each call site must gate itself; the advisory `evaluate*` twin never clears it, so calling only that does not count. The seal lint rules (`no-unsealed-*-entity-write`) already cover the save path's write.
+- A new way to start or admit a workflow execution, or to decrypt a credential, that bypasses the shared gate every normal path already goes through: `PolicyLifecycleHandler` (`workflowExecuteBefore`, calls `enforceWorkflowStart`), `admitExecution` (`enforceExecutionAdmission`, called from `WorkflowPreExecute`), and `CredentialsHelper.getDecrypted` / `CredentialsService.decryptForUse` (both call `enforceCredentialDecrypt`). Do not flag a path that already runs or decrypts through one of these — only one that does so some other way, such as a standalone executor.
 - A new policy check that denies outside `PolicyDecisionService`, so it writes no audit line and fires no `n8n.audit.policy.decision.blocked` event
 - A PR that touches any Applies-to path above, or `packages/cli/src/public-api/v1/controllers/execution-limit*.ts` or `packages/cli/src/metrics/prometheus/execution-limits-metrics.service.ts`: list these G&O docs as possibly needing an update (the agent does not edit them):
   - Policy Infrastructure - Engineering docs: https://app.notion.com/p/3d55b6e0c94f80a1acfedc8db01f5085
   - Node & credential type policies: https://app.notion.com/p/3ea5b6e0c94f81b08ae3c9a13f4aa239
+
+## Picker restricted state
+
+Applies to: node and credential pickers in `packages/frontend/editor-ui`, and the shared restricted-state components in `packages/modules/type-availability-policies/frontend/` and `packages/modules/execution-limits/frontend/`.
+
+- A new picker or type list that skips the restricted-state UX (sort restricted rows last, `RestrictedNodePopover`) that `NodeItem.vue`/`CredentialsSelect.vue` already use — table in `packages/modules/type-availability-policies/frontend/README.md`
+
+Do NOT flag a type `useTypeAvailability` reports as unrestricted, or a surface that both sorts restricted rows last and shows `RestrictedNodePopover`/`RestrictedMenuItemMarker`.
