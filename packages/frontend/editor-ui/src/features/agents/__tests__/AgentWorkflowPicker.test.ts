@@ -123,9 +123,8 @@ function nativeItemsSelect(name: string) {
 				:key="String(item.value)"
 				type="button"
 				:disabled="item.disabled"
-				data-testid="agent-workflow-picker-create"
 				@click="onAction(item, $event)"
-			>{{ item.label }}</button>
+			><slot name="item-label" :item="item">{{ item.label }}</slot></button>
 		</div>`,
 		watch: {
 			modelValue: {
@@ -198,6 +197,16 @@ function mountPicker(modelValue = '', forGuardrailCheck = false) {
 	});
 }
 
+/** The create action's label. The combobox item cannot carry the analytics attributes. */
+function createAction(wrapper: ReturnType<typeof mountPicker>) {
+	const label = wrapper.get('[data-testid="agent-workflow-picker-create"]');
+	const button = label.element.closest('button');
+	if (!(button instanceof HTMLButtonElement)) {
+		throw new Error('Create action label is not inside a button');
+	}
+	return { label, button };
+}
+
 function optionValues(wrapper: ReturnType<typeof mountPicker>, testId: string) {
 	return Array.from(
 		(wrapper.get(`[data-testid="${testId}"]`).element as HTMLSelectElement).options,
@@ -226,7 +235,9 @@ describe('AgentWorkflowPicker', () => {
 			const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
 			const wrapper = mountPicker();
 
-			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			const { label } = createAction(wrapper);
+			expect(label.attributes('data-attr')).toBe('agent-workflow-picker-create');
+			await label.trigger('click');
 			expect(open).toHaveBeenCalledWith('', '_blank');
 			await flushPromises();
 
@@ -251,7 +262,7 @@ describe('AgentWorkflowPicker', () => {
 			const open = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountPicker();
 
-			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			await createAction(wrapper).label.trigger('click');
 			await flushPromises();
 
 			expect(open).toHaveBeenNthCalledWith(1, '', '_blank');
@@ -265,7 +276,7 @@ describe('AgentWorkflowPicker', () => {
 			const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
 			const wrapper = mountPicker();
 
-			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			await createAction(wrapper).label.trigger('click');
 			await flushPromises();
 
 			expect(mocks.showError).toHaveBeenCalledWith(
@@ -290,18 +301,18 @@ describe('AgentWorkflowPicker', () => {
 			);
 			const open = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountPicker();
-			const create = wrapper.get('[data-testid="agent-workflow-picker-create"]');
+			const { label, button } = createAction(wrapper);
 
-			await create.trigger('click');
+			await label.trigger('click');
 			await flushPromises();
-			expect(create.attributes('disabled')).toBeDefined();
+			expect(button.disabled).toBe(true);
 
-			await create.trigger('click');
+			await label.trigger('click');
 			expect(mocks.createSampleSubworkflowInProject).toHaveBeenCalledTimes(1);
 
 			resolveCreate({ id: 'wf-new' });
 			await flushPromises();
-			expect(create.attributes('disabled')).toBeUndefined();
+			expect(button.disabled).toBe(false);
 			open.mockRestore();
 		});
 	});

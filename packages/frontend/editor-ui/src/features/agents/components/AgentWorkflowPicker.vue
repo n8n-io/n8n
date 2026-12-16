@@ -218,6 +218,13 @@ function openWorkflow() {
 							{{ workflowMeta(item.value) }}
 						</N8nText>
 					</div>
+					<!-- ComboboxItem drops fallthrough attributes. The create label carries the analytics id. -->
+					<span
+						v-else-if="item.value === CREATE_WORKFLOW_VALUE"
+						data-attr="agent-workflow-picker-create"
+						data-testid="agent-workflow-picker-create"
+						>{{ item.label }}</span
+					>
 					<template v-else>{{ item.label }}</template>
 				</template>
 			</N8nCombobox2>
