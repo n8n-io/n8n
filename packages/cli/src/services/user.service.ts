@@ -6,7 +6,7 @@ import {
 	RoleService,
 	JwtService,
 	PostHogClient,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthIdentity, OperationContext, Person, PublicUser } from '@n8n/db';
@@ -331,7 +331,7 @@ export class UserService {
 						publicApi,
 						emailSent: result.emailSent,
 						inviteeRole: role, // same role for all invited users
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 				} catch (e) {
 					if (e instanceof Error) {
@@ -339,7 +339,7 @@ export class UserService {
 							user: owner,
 							messageType: 'New user invite',
 							publicApi,
-							loginId: loginIdOf(ctx),
+							...loginOf(ctx),
 						});
 						// Do not log inviteAcceptUrl: it contains a live JWT that must not appear in logs
 						this.logger.error('Failed to send email', {
@@ -865,7 +865,7 @@ export class UserService {
 			targetUserKind: userToDelete.kind,
 			migrationStrategy: transferId ? 'transfer_data' : 'delete_data',
 			migrationUserId: transfereeId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		// The cloud hooks are for people. A service account has its own audit event.

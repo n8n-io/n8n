@@ -13,6 +13,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { ServiceAccountLoginFailureReason } from '@/events/maps/relay.event-map';
 import { EventService } from '@n8n/backend-services';
 import { advertisedScopesOf, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 
 import { credentialRefusal, hashClientSecret } from './client-secret';
 import type { OAuthClientCredential } from './database/entities/oauth-client-credential.entity';
@@ -169,6 +170,7 @@ export class OAuthClientCredentialsService {
 			clientId: client.id,
 			credentialId,
 			loginId,
+			loginSourceId: SYSTEM_TRUSTED_SOURCE_ID,
 			resource: audience,
 			surface: target.surface,
 			scopes,
