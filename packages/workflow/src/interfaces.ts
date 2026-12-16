@@ -4845,6 +4845,7 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;

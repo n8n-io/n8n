@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PLAN_TASK_METADATA_KEY } from '../../plans/agent-plan-task-context';
 import type { CredentialProvider } from '@n8n/agents';
 import { mock } from 'vitest-mock-extended';
-import type { ZodTypeAny } from 'zod';
+import type { ZodTypeAny } from 'zod/v3';
 
 import {
 	encodeAgentSandboxHostMetadata,

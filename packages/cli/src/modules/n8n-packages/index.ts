@@ -1,0 +1,13 @@
+// The public entry of the n8n-packages module. Code outside the module imports from here.
+// Older imports of internal files are legacy: move them here when you change them.
+export { FORMAT_VERSION, MANIFEST_FILE } from './spec/constants';
+export type { PackageManifest } from './spec/manifest.schema';
+export type { PackageRequirements } from './spec/requirements.schema';
+export { PackageImportConfig } from './n8n-packages.config';
+export {
+	PackageDirectoryInventoryReader,
+	type PackageDirectoryInventory,
+	type PackageFileSource,
+} from './io/directory/package-directory-inventory-reader';
+export { gitBlobSha } from './io/hashing-package-writer';
+export { readWorkflowMetadataFile } from './io/workflow-metadata-file';

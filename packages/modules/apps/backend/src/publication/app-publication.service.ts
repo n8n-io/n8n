@@ -24,7 +24,7 @@ export class AppPublicationService {
 
 	async assertCanPublish(projectId: string, appId: string, versionId: string) {
 		this.assertValidIds(appId, versionId);
-		const app = await this.apps.findInProject(projectId, appId);
+		const app = await this.apps.findInProject(projectId, appId, {});
 		if (!app) throw new NotFoundError('App not found.');
 		await this.assertPublishable(app, versionId);
 	}

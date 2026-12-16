@@ -7,6 +7,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 
+import { EXECUTION_LIMITS_DOCS_URL } from '../execution-limits.constants';
+import InstancePolicySection from '../instance/InstancePolicySection.vue';
+
 const i18n = useI18n();
 const router = useRouter();
 const settingsStore = useSettingsStore();
@@ -31,8 +34,9 @@ onMounted(() => {
 		<N8nSettingsPageHeader
 			:title="i18n.baseText('executionLimits.page.title')"
 			:description="i18n.baseText('executionLimits.page.description')"
-			:show-docs-link="false"
+			:docs-url="EXECUTION_LIMITS_DOCS_URL"
 		/>
+		<InstancePolicySection />
 	</N8nSettingsLayout>
 </template>
 

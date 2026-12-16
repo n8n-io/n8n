@@ -296,6 +296,8 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
 `delete` also removes the project links and the local checkout. The provider
 stays. Nothing in the Git repository changes. The open promotion reviews of the
 environment close in n8n. Their merge requests stay open on the Git host.
+Open promotion reviews that hold a linked project stop the delete of a Promote
+environment.
 
 ## `promotion-environment connect` / `disconnect`
 
@@ -1208,8 +1210,9 @@ n8n-cli promotion-environment create-missing-projects env-2 --admin proj-abc=use
 Projects are matched by ID, not by name. Each project is created empty, with the
 ID, name, icon, description, and telemetry tags from the package. You become its
 project admin. Use `--admin <projectId>=<userId>` to add another user as project
-admin of a new project. Nothing else is imported. Then apply changes to each project with
-`apply-selection`.
+admin of a new project. Nothing else is imported. For a project Apply
+environment, link the new project with `add-project`. Then apply changes to each
+project with `apply-selection`.
 
 Without `-p`, the command creates every missing project. Each result has the
 status `created`, `already-exists`, `failed`, or `admin-failed`. For
@@ -1227,16 +1230,31 @@ n8n-cli promotion-environment add-project env-3 proj-abc
 n8n-cli promotion-environment remove-project env-3 proj-abc
 ```
 
-A project can have one environment for each direction. A direction without a
-project environment uses the instance environment.
+A project can have one environment for each direction. A new link needs an
+environment without a linked project. A direction without a project environment
+uses the default environment.
+
+`add-project` with an Apply environment reads the repository of the environment.
+The repository must hold this project and no other project, else the link fails
+and nothing is saved.
 
 `add-project` with a Promote environment first removes the project from the
-repository of the instance Promote environment, when that repository holds the
+repository of the default Promote environment, when that repository holds the
 project. n8n commits the removal to the base branch and pushes it, without a
 promotion branch or an approval. The provider credentials need push access to
 this base branch. When the Git host rejects the push, for example on a protected
 branch, the link fails and nothing is saved. Other Git errors are those of a
-`promote`. A repeated link and an Apply link make no commit.
+`promote`. A repeated link and an Apply link make no commit. Open promotion
+reviews of the default Promote environment that hold the project stop the
+link. Another operation on the project environment also stops it.
+
+`remove-project` changes nothing in Git. The repository of the project
+environment keeps its last content. n8n refuses the unlink while project
+environments are off, and when you cannot update the project. A project that is
+linked to another environment of that direction stops the unlink. Open
+promotion reviews of a Promote environment that hold the project stop the
+unlink. Close them first. Another operation on a Promote environment also stops
+its unlink: try again when it finishes.
 
 ## `promotion-review list` / `get`
 

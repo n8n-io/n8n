@@ -1,15 +1,14 @@
 <script lang="ts" setup>
 import { ref, shallowRef, watch } from 'vue';
 import type { SkillDetail } from '@n8n/api-types';
-import { useToast } from '@n8n/composables/useToast';
 import { N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import AgentSkillModal, {
 	type AgentSkillModalData,
 	type AgentSkillConfirmFailure,
 } from '@/features/agents/components/AgentSkillModal.vue';
-import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
+import { useSaveSkillContent } from '@/features/shared/skills/useSaveSkillContent';
 
 const props = withDefaults(
 	defineProps<{
@@ -22,7 +21,7 @@ const props = withDefaults(
 
 const i18n = useI18n();
 const skillsStore = useSkillsStore();
-const { showError } = useToast();
+const { saveSkillContent } = useSaveSkillContent();
 
 const detail = shallowRef<SkillDetail | null>(null);
 const isLoading = ref(false);
@@ -61,31 +60,19 @@ async function saveSkill({
 }: Parameters<AgentSkillModalData['onConfirm']>[0]): Promise<AgentSkillConfirmFailure | undefined> {
 	const current = detail.value;
 	if (!current?.canEdit || isLoading.value) return { saved: false };
-	try {
-		const saved = await skillsStore.saveSkill(current.id, {
-			name: skill.name,
-			description: skill.description,
-			instructions: skill.instructions,
-			references: skill.references ?? [],
-			baseSkillHash: current.skillHash,
-		});
-		// A skill switch or an Assistant reload can finish while this save runs.
-		if (detail.value !== current) return { saved: false };
-		detail.value = {
-			...current,
-			name: saved.skill.name,
-			description: saved.skill.description,
-			skill: saved.skill,
-			skillHash: saved.skillHash,
-			latestVersion: saved.version,
-		};
-	} catch (error) {
-		if (isSkillNameTakenError(error)) {
-			return { saved: false, nameError: i18n.baseText('settings.context.skills.error.nameTaken') };
-		}
-		showError(error, i18n.baseText('settings.context.skills.error.save'));
-		return { saved: false };
-	}
+	const result = await saveSkillContent(current, skill);
+	if (!result.saved) return result;
+	const saved = result.response;
+	// A skill switch or an Assistant reload can finish while this save runs.
+	if (detail.value !== current) return { saved: false };
+	detail.value = {
+		...current,
+		name: saved.skill.name,
+		description: saved.skill.description,
+		skill: saved.skill,
+		skillHash: saved.skillHash,
+		latestVersion: saved.version,
+	};
 	return undefined;
 }
 </script>
