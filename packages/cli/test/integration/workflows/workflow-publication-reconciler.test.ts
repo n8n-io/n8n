@@ -1,5 +1,6 @@
 import { EventService } from '@n8n/backend-services';
 import {
+	createTeamProject,
 	createWorkflowHistory,
 	createWorkflowWithHistory,
 	setPublishedVersionAsOwner,
@@ -8,7 +9,9 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
+import type { WorkflowEntity } from '@n8n/db';
 import {
+	SharedWorkflowRepository,
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationRetryStateRepository,
 	WorkflowPublicationTriggerStatusRepository,
@@ -711,5 +714,98 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		// Same response object: the trigger was left untouched, not re-registered.
 		expect(activeWorkflowTriggers.get(workflow.id)?.get(trigger.id)).toBe(registeredBefore);
 		expect(await outboxRepository.claimNextPendingRecord()).toBeNull();
+	});
+});
+
+describe('WorkflowPublicationReconciler owner check (integration)', () => {
+	const FOUR_HOURS_IN_SECONDS = 4 * 60 * 60;
+
+	async function publishedWorkflow(nodes: INode[]): Promise<WorkflowEntity> {
+		const owner = await createOwner();
+		const workflow = await createWorkflowWithHistory({ active: true, nodes }, owner);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
+		const record = await outboxRepository.claimNextPendingRecord();
+		await consumer.processRecord(record!, abortSignal);
+		return workflow;
+	}
+
+	/** Moves the owner row to a new team project, as a path that queues no record does. */
+	async function moveToTeamProject(workflow: WorkflowEntity): Promise<string> {
+		const team = await createTeamProject();
+		await Container.get(SharedWorkflowRepository).update(
+			{ workflowId: workflow.id, role: 'workflow:owner' },
+			{ projectId: team.id },
+		);
+		return team.id;
+	}
+
+	async function recordsQueuedByOnePass(workflowId: string): Promise<number> {
+		const before = await outboxRepository.countBy({ workflowId });
+		await reconciler.reconcile('reconcile');
+		const after = await outboxRepository.countBy({ workflowId });
+		return after - before;
+	}
+
+	async function columnOf(workflowId: string): Promise<string | null | undefined> {
+		const mapping = await publishedVersionRepository.findOneBy({ workflowId });
+		return mapping?.publishedProjectId;
+	}
+
+	test('queues a workflow whose column equals no owner row', async () => {
+		const workflow = await publishedWorkflow([scheduleNode('moved')]);
+		const teamId = await moveToTeamProject(workflow);
+
+		const queued = await recordsQueuedByOnePass(workflow.id);
+
+		expect({ queued, column: await columnOf(workflow.id) }).toEqual({ queued: 1, column: teamId });
+	});
+
+	test('skips a workflow with a record in flight', async () => {
+		const workflow = await publishedWorkflow([scheduleNode('in-flight')]);
+		await moveToTeamProject(workflow);
+		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
+		await outboxRepository.claimNextPendingRecord();
+
+		expect(await recordsQueuedByOnePass(workflow.id)).toBe(0);
+	});
+
+	test.each([
+		['a 4 hour delay', FOUR_HOURS_IN_SECONDS],
+		['no delay', null],
+	])('skips a workflow that has a retry note with %s', async (_, retryDelaySeconds) => {
+		const workflow = await publishedWorkflow([scheduleNode('noted')]);
+		await moveToTeamProject(workflow);
+		await retryStateRepository.suppressRetry(workflow.id, workflow.versionId);
+		await retryStateRepository.update({ workflowId: workflow.id }, { retryDelaySeconds });
+
+		expect(await recordsQueuedByOnePass(workflow.id)).toBe(0);
+	});
+
+	test('queues a workflow whose retry note is for another version', async () => {
+		const workflow = await publishedWorkflow([scheduleNode('old-note')]);
+		await moveToTeamProject(workflow);
+		await retryStateRepository.suppressRetry(workflow.id, 'an-older-version');
+
+		expect(await recordsQueuedByOnePass(workflow.id)).toBe(1);
+	});
+
+	test('skips a published workflow that has no owner row', async () => {
+		const workflow = await publishedWorkflow([scheduleNode('ownerless')]);
+		await Container.get(SharedWorkflowRepository).delete({ workflowId: workflow.id });
+
+		expect(await recordsQueuedByOnePass(workflow.id)).toBe(0);
+	});
+
+	test('queues a workflow whose column is empty', async () => {
+		const workflow = await publishedWorkflow([scheduleNode('empty')]);
+		await publishedVersionRepository.update(
+			{ workflowId: workflow.id },
+			{ publishedProjectId: null },
+		);
+
+		const queued = await recordsQueuedByOnePass(workflow.id);
+
+		expect(queued).toBe(1);
 	});
 });

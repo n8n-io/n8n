@@ -202,6 +202,16 @@ describe('PrometheusWorkflowPublicationMetricsService', () => {
 			expect(mockHistogramObserve).toHaveBeenCalledWith({ result: 'success' }, 0.5);
 		});
 
+		it('records the reconciliation owner-mismatch count', () => {
+			eventHandler('workflow-publication-reconciliation')!({
+				result: 'success',
+				ownerMismatchCount: 2,
+				durationMs: 500,
+			} as never);
+
+			expect(mockCounterInc).toHaveBeenCalledWith(2);
+		});
+
 		it('records ghost-trigger sweep removals', () => {
 			eventHandler('workflow-publication-ghost-trigger-sweep')!({ removedCount: 3 } as never);
 

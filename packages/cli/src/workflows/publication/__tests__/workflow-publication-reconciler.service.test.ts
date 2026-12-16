@@ -66,6 +66,7 @@ beforeEach(() => {
 	outboxRepository.enqueueByWorkflowIds.mockResolvedValue();
 	outboxRepository.findInFlightByWorkflowId.mockResolvedValue(null);
 	outboxRepository.findVersionSkewedWorkflowIds.mockResolvedValue([]);
+	outboxRepository.findOwnerMismatchedWorkflowIds.mockResolvedValue([]);
 	outboxRepository.findTriggerStatusDriftedWorkflowIds.mockResolvedValue([]);
 	outboxRepository.findUnreportedPublishedWorkflowIds.mockResolvedValue([]);
 	outboxRepository.findRetryDueWorkflowIds.mockResolvedValue([]);
@@ -323,6 +324,18 @@ describe('WorkflowPublicationReconciler', () => {
 			);
 		});
 
+		it('counts a workflow re-enqueued because its published project is no longer an owner', async () => {
+			outboxRepository.findOwnerMismatchedWorkflowIds.mockResolvedValue(['wf-moved']);
+
+			await service.reconcile('reconcile');
+
+			expect(outboxRepository.enqueueByWorkflowIds).toHaveBeenCalledWith(['wf-moved'], 'reconcile');
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'workflow-publication-reconciliation',
+				expect.objectContaining({ result: 'success', ownerMismatchCount: 1 }),
+			);
+		});
+
 		it('catches and reports errors without throwing', async () => {
 			triggerStatusRepository.findActivatedInMemoryTriggers.mockRejectedValue(
 				new Error('DB error'),
@@ -332,7 +345,7 @@ describe('WorkflowPublicationReconciler', () => {
 			expect(errorReporter.error).toHaveBeenCalled();
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'workflow-publication-reconciliation',
-				expect.objectContaining({ result: 'failure' }),
+				expect.objectContaining({ result: 'failure', ownerMismatchCount: 0 }),
 			);
 		});
 

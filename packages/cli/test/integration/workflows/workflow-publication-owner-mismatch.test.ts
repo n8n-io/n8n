@@ -1,7 +1,9 @@
+import type { SourceControlledFile } from '@n8n/api-types';
 import { CacheService, WorkflowPublishedDataService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflowWithHistory,
+	getPersonalProject,
 	mockInstance,
 	setActiveVersion,
 	testDb,
@@ -10,6 +12,7 @@ import { WorkflowsConfig } from '@n8n/config';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type { Project, WorkflowEntity, WorkflowPublicationReason } from '@n8n/db';
 import {
+	ProjectRepository,
 	ScheduledJobRepository,
 	SharedWorkflowRepository,
 	WorkflowPublicationOutboxRepository,
@@ -31,6 +34,9 @@ import type {
 	WorkflowActivateMode,
 } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -43,7 +49,11 @@ import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks'
 import { ExternalHooks } from '@/external-hooks';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { Reset } from '@/commands/user-management/reset';
+import { SourceControlImportService } from '@/modules/source-control.ee/source-control-import.service.ee';
 import { Push } from '@/push';
+import { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
+import { ProjectService } from '@/services/project.service.ee';
 import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
@@ -52,6 +62,7 @@ import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { createDueJobFactory, workflowOwned } from '../scheduling/shared/job-factory';
+import { createMember, createOwner } from '../shared/db/users';
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 import * as utils from '../shared/utils/';
 
@@ -64,7 +75,6 @@ mockInstance(ActiveExecutions);
 mockInstance(Push);
 mockInstance(ExternalSecretsProxy);
 mockInstance(ExecutionService);
-mockInstance(WorkflowService);
 mockInstance(ExternalHooks);
 mockInstance(Telemetry);
 
@@ -89,7 +99,14 @@ const fixture: {
 	events: TriggerEvent[];
 	failure: Error | undefined;
 	failuresLeft: number;
-} = { getBase: undefined, events: [], failure: undefined, failuresLeft: 0 };
+	closeFailure: Error | undefined;
+} = {
+	getBase: undefined,
+	events: [],
+	failure: undefined,
+	failuresLeft: 0,
+	closeFailure: undefined,
+};
 
 /** The project of the latest `getBase` call, which the activator made for this start or stop. */
 function latestGetBaseProject(): string | undefined {
@@ -123,6 +140,7 @@ const recordingTrigger: INodeType = {
 		});
 		return {
 			closeFunction: async () => {
+				if (fixture.closeFailure) throw fixture.closeFailure;
 				fixture.events.push({ event: 'removed', nodeId: id, projectId: latestGetBaseProject() });
 			},
 		};
@@ -194,6 +212,7 @@ afterEach(async () => {
 	fixture.events = [];
 	fixture.failure = undefined;
 	fixture.failuresLeft = 0;
+	fixture.closeFailure = undefined;
 	await Container.get(ActiveWorkflowManager).removeAll();
 	await cacheService.delete(OWNER_CACHE);
 	await testDb.truncate([
@@ -651,7 +670,7 @@ describe('owner mismatch on the leader (integration)', () => {
 			triggerNode('a'),
 			{ ...triggerNode('b'), id: 'node-a' },
 		]);
-		vi.mocked(Container.get(WorkflowService).publishAsSystem).mockResolvedValue({
+		vi.spyOn(Container.get(WorkflowService), 'publishAsSystem').mockResolvedValue({
 			published: true,
 			versionId: 'healed-version',
 		});
@@ -662,5 +681,175 @@ describe('owner mismatch on the leader (integration)', () => {
 		await apply(workflow.id, healedVersionId);
 
 		expect(await mappingOf(workflow.id)).toEqual(NO_MAPPING);
+	});
+});
+
+describe('owner changes that queue no record, found by the reconciler (integration)', () => {
+	async function recordsOf(workflowId: string): Promise<number> {
+		return await outboxRepository.countBy({ workflowId });
+	}
+
+	async function teamProjectWithId(id: string): Promise<Project> {
+		const projectRepository = Container.get(ProjectRepository);
+		return await projectRepository.save(projectRepository.create({ id, name: id, type: 'team' }));
+	}
+
+	async function addOwnerRow(workflow: WorkflowEntity, project: Project): Promise<void> {
+		await Container.get(SharedWorkflowRepository).insert({
+			workflowId: workflow.id,
+			projectId: project.id,
+			role: 'workflow:owner',
+		});
+	}
+
+	async function ownerProjectOf(workflowId: string): Promise<Project> {
+		const ownerRow = await Container.get(SharedWorkflowRepository).findOneOrFail({
+			where: { workflowId, role: 'workflow:owner' },
+			relations: { project: true },
+		});
+		return ownerRow.project;
+	}
+
+	describe('a project delete with a target, while two owner rows exist', () => {
+		test('nothing happens while two owner rows exist', async () => {
+			const oldOwner = await teamProjectWithId(`b${uuid().slice(0, 30)}`);
+			const target = await teamProjectWithId(`a${uuid().slice(0, 30)}`);
+			const workflow = await armedWorkflowIn(oldOwner, [triggerNode('a')]);
+			await addOwnerRow(workflow, target);
+			const recordsBefore = await recordsOf(workflow.id);
+
+			await reconciler.reconcile('reconcile');
+
+			expect(await recordsOf(workflow.id)).toBe(recordsBefore);
+		});
+	});
+
+	test('project delete with a target', async () => {
+		const user = await createOwner();
+		const deleted = await createTeamProject();
+		const target = await createTeamProject();
+		const workflow = await armedWorkflowIn(deleted, [triggerNode('a')]);
+		fixture.events = [];
+
+		await Container.get(ProjectService).deleteProject(user, deleted.id, {
+			migrateToProject: target.id,
+		});
+		await reconciler.reconcile('reconcile');
+
+		expect({
+			removedAs: removedAs(),
+			armed: armed(workflow.id),
+			mapping: await mappingOf(workflow.id),
+		}).toEqual({
+			removedAs: [deleted.id],
+			armed: ARMED_AS(target, ['node-a']),
+			mapping: MAPPING_IN(target),
+		});
+	});
+
+	test('user delete with a transfer', async () => {
+		const member = await createMember();
+		const personalProject = await getPersonalProject(member);
+		const target = await createTeamProject();
+		const workflow = await armedWorkflowIn(personalProject, [triggerNode('a')]);
+
+		await Container.get(OwnershipTransferService).transferAllResources(
+			[personalProject.id],
+			target.id,
+		);
+		await reconciler.reconcile('reconcile');
+
+		expect({ armed: armed(workflow.id), mapping: await mappingOf(workflow.id) }).toEqual({
+			armed: ARMED_AS(target, ['node-a']),
+			mapping: MAPPING_IN(target),
+		});
+	});
+
+	test('source control pull that changes the owner', async () => {
+		const importer = await createOwner();
+		const oldOwner = await createTeamProject();
+		const target = await createTeamProject();
+		const workflow = await armedWorkflowIn(oldOwner, [triggerNode('a')]);
+		const workFolder = await mkdtemp(join(tmpdir(), 'owner-mismatch-pull-'));
+		const file = join(workFolder, `${workflow.id}.json`);
+		await writeFile(
+			file,
+			JSON.stringify({
+				id: workflow.id,
+				name: workflow.name,
+				versionId: workflow.versionId,
+				nodes: workflow.nodes,
+				connections: {},
+				settings: {},
+				parentFolderId: null,
+				active: true,
+				isArchived: false,
+				activeVersionId: workflow.versionId,
+				owner: { type: 'team', teamId: target.id, teamName: target.name },
+			}),
+		);
+
+		try {
+			await Container.get(SourceControlImportService).importWorkflowFromWorkFolder(
+				[{ id: workflow.id, file } as SourceControlledFile],
+				importer.id,
+			);
+		} finally {
+			await rm(workFolder, { recursive: true });
+		}
+		await reconciler.reconcile('reconcile');
+
+		expect({ armed: armed(workflow.id), mapping: await mappingOf(workflow.id) }).toEqual({
+			armed: ARMED_AS(target, ['node-a']),
+			mapping: MAPPING_IN(target),
+		});
+	});
+
+	test('user-management:reset', async () => {
+		const oldOwner = await createTeamProject();
+		const workflow = await armedWorkflowIn(oldOwner, [triggerNode('a')]);
+
+		await new Reset().run();
+		const instanceOwnerProject = await ownerProjectOf(workflow.id);
+		await reconciler.reconcile('startup');
+
+		expect({ armed: armed(workflow.id), mapping: await mappingOf(workflow.id) }).toEqual({
+			armed: ARMED_AS(instanceOwnerProject, ['node-a']),
+			mapping: MAPPING_IN(instanceOwnerProject),
+		});
+	});
+
+	test('a failed removal of the old triggers waits for its retry delay', async () => {
+		const oldOwner = await createTeamProject();
+		const newOwner = await createTeamProject();
+		const workflow = await movedWorkflow(oldOwner, newOwner, [triggerNode('a')]);
+		fixture.closeFailure = UNREACHABLE;
+		await reconciler.reconcile('reconcile');
+		const recordsAfterFailure = await recordsOf(workflow.id);
+
+		await reconciler.reconcile('reconcile');
+
+		expect(await recordsOf(workflow.id)).toBe(recordsAfterFailure);
+	});
+
+	test('the due retry finishes the move after a failed removal', async () => {
+		const oldOwner = await createTeamProject();
+		const newOwner = await createTeamProject();
+		const workflow = await movedWorkflow(oldOwner, newOwner, [triggerNode('a')]);
+		fixture.closeFailure = UNREACHABLE;
+		await reconciler.reconcile('reconcile');
+		fixture.closeFailure = undefined;
+
+		await retryDue(workflow.id);
+
+		expect({
+			removedAs: removedAs(),
+			armed: armed(workflow.id),
+			mapping: await mappingOf(workflow.id),
+		}).toEqual({
+			removedAs: [oldOwner.id],
+			armed: ARMED_AS(newOwner, ['node-a']),
+			mapping: MAPPING_IN(newOwner),
+		});
 	});
 });
