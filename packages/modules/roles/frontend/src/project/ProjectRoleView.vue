@@ -271,8 +271,12 @@ function setPreset(slug: string) {
 		return;
 	}
 
-	form.value.scopes = structuredClone(toRaw(preset.scopes)).filter((s) =>
-		CUSTOM_ROLE_SCOPE_WHITELIST.project.has(s),
+	// The admin cannot see the scopes of a hidden feature, so a preset must not copy them.
+	const hidden = new Set(hiddenResources.value);
+	if (!isPromotionsEnabled.value) hidden.add('promotions');
+	form.value.scopes = withoutHiddenScopes(
+		structuredClone(toRaw(preset.scopes)).filter((s) => CUSTOM_ROLE_SCOPE_WHITELIST.project.has(s)),
+		hidden,
 	);
 }
 
