@@ -12,7 +12,7 @@
  * Types and AA thresholds:
  *   text        normal text           4.5:1
  *   large-text  >= 24px or >= 18.66px bold  3:1
- *   solid       non-text UI (borders, icons, fills)  3:1
+ *   solid       icons and fills that are the only cue for a control or state  3:1
  *
  * Colors: hex (#rgb, #rgba, #rrggbb, #rrggbbaa), rgb[a](), hsl[a](), oklch().
  * A foreground with alpha is composited over the background.

@@ -6,7 +6,9 @@ Guidance for checking color contrast of visual changes against WCAG 2.2 Level AA
 
 - Normal text needs a contrast of at least 4.5:1 against its background.
 - Large text (≥ 24px, or ≥ 18.66px and bold) needs at least 3:1.
-- Non-text UI, such as borders, icons and solid fills, needs at least 3:1.
+- Non-text UI, such as icons and solid fills, needs at least 3:1 when it is the only cue for a control or its state.
+- Do not check borders. Borders are decorative.
+- Do not check disabled controls or their text. WCAG exempts inactive components.
 - Check light and dark theme values as separate pairs.
 - Use the script for each check. Do not estimate contrast by eye.
 - Report each `FAIL` as an Important issue (confidence 80-89). Include the ratio, the required ratio and a suggested fix that names the token to use (e.g. use `--text-color`, not `--text-color--subtler`).
@@ -19,7 +21,7 @@ Guidance for checking color contrast of visual changes against WCAG 2.2 Level AA
 4. Give each pair a type:
    - `text`: normal text (4.5:1)
    - `large-text`: large text (3:1)
-   - `solid`: non-text UI (3:1)
+   - `solid`: icons and solid fills that are the only cue for a control or its state (3:1)
 5. Send all pairs in one call as a JSON array of `[foreground, background, type]` tuples. Duplicates are allowed. The script checks each unique combination one time only.
 
 ```sh
@@ -34,5 +36,5 @@ Supported formats: hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`. The scr
 | --- | --- |
 | `text` pair fails with `--text-color--subtler` or `--text-color--subtle` | Use `--text-color` |
 | Pair passes in light theme but fails in dark theme | Change the dark value in `light-dark()` |
-| `solid` pair fails for a border that shows a control's edge | Use a stronger border token |
+| `solid` pair fails for an icon that is the only cue for a state | Use a stronger token, or add a text label |
 | Text on a brand or colored fill fails | Use the paired on-fill text token for that fill |
