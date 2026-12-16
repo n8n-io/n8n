@@ -38,18 +38,20 @@ and release branches. On a branch without a bake file, the pin PR edits the
 | `RUNTIME_IMAGE` (`1.x` Dockerfile) | `n8nio/base:<Node 24 version>-<commit>` |
 | `BUILDER_IMAGE` (`1.x` Dockerfile) | `n8nio/node-patched:<Node 24 version>-<commit>-dev` |
 
-The `n8n` and `n8n-pc` Dockerfiles build on `RUNTIME_IMAGE` (`n8nio/base`) and
-copy the compiled Node binaries from their `*-dev` builder image. OS base
-refreshes therefore pin `RUNTIME_IMAGE` only and do not recompile Node.
+The `n8n`, `n8n-pc`, and `n8n-debian` images build on `n8nio/base` and copy
+the compiled Node binaries from their `*-dev` builder image. The Debian runner
+takes Node from `DEBIAN_BUILDER_IMAGE`. Both Debian targets
+use the tested npm tree from the `npm-runtime` stage of the Alpine build.
 
-The Debian n8n image copies Node from `N8N_DEBIAN_BUILDER_IMAGE` onto
-`DEBIAN_RUNTIME_IMAGE`. Use the Debian builder that master publishes. The
-runner images keep their existing Node sources.
+`pnpm build:docker` uses the published base pins. `pnpm build:docker:clean`
+sets `DOCKER_BUILD_BASE_IMAGE=true` to build and consume the checked-out bases.
+To test all six images after `pnpm build:n8n`, run
+`DOCKER_BUILD_BASE_IMAGE=true docker buildx bake -f docker/docker-bake.hcl --load release`.
 
 | Image | Inputs (PR 1) | Pins (PR 2) |
 |---|---|---|
-| `n8nio/base` | `DHI_REF`, `n8n-base/Dockerfile` | `RUNTIME_IMAGE` |
-| `n8nio/base:*-debian` | `DEBIAN_DHI_REF`, `ALPINE_IMAGE`, `n8n-base/Dockerfile.debian` | `DEBIAN_RUNTIME_IMAGE` |
+| `n8nio/base` | `NODE_VERSION`, `ALPINE_IMAGE`, `n8n-base/Dockerfile` (alpine) | `RUNTIME_IMAGE` |
+| `n8nio/base:*-debian` | `NODE_VERSION`, `DEBIAN_IMAGE`, `ALPINE_IMAGE` (fonts), `n8n-base/Dockerfile` (debian) | `DEBIAN_RUNTIME_IMAGE` |
 | `n8nio/node-pc` | `NODE_VERSION`, `ALPINE_IMAGE`, `node-pc/Dockerfile`, `node-pc/patches/*`, `node-pc/check-v8-patches.js` | `PC_BUILDER_IMAGE` |
 | `n8nio/node-patched` (Node 24) | `NODE_24_VERSION`, `ALPINE_IMAGE`, and the `node-pc` files | `BUILDER_IMAGE` in `docker/images/n8n/Dockerfile` on the `1.x` branch |
 | `n8nio/node-patched` (Node 26) | `NODE_VERSION`, `ALPINE_IMAGE`, and the `node-pc` files | `N8N_BUILDER_IMAGE` |
@@ -57,8 +59,8 @@ runner images keep their existing Node sources.
 - A push to master publishes an image only when its inputs changed. A pin PR
   changes no input of the image that it pins, so the tag stays on the pin.
 - `n8nio/node-pc` and `n8nio/node-patched` do not depend on `RUNTIME_IMAGE`.
-  A base image refresh takes two PRs (`DHI_REF` → `RUNTIME_IMAGE`) and does
-  not trigger `build-node-pc-image.yml`.
+  A runtime package rebuild does not compile Node. An upstream OS digest
+  change also rebuilds the Node builders that use that digest.
 - Only master publishes. The workflows stop a dispatch with `push` on another
   branch.
 - A dispatch on master with `push` always publishes. Use it when a publish run
@@ -72,15 +74,30 @@ a multi-arch manifest for each tag.
 
 ### Example: a new Node version
 
-1. Change `DHI_REF`, `DEBIAN_DHI_REF`, `NODE_VERSION`, `BUILDER_IMAGE`, and
+1. Change `NODE_VERSION`, `BUILDER_IMAGE`, and
    `DEBIAN_BUILDER_IMAGE`. Master publishes the new bases (`n8nio/base`),
    `n8nio/node-pc:*-dev`, and `n8nio/node-patched:*-dev`.
 2. Pin `RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE`, `N8N_BUILDER_IMAGE`,
    `N8N_DEBIAN_BUILDER_IMAGE`, and `PC_BUILDER_IMAGE`.
 
-For a Node 24 update, change `NODE_24_DHI_REF` and `NODE_24_VERSION`. After
+For a Node 24 update, change `NODE_24_VERSION`. After
 master publishes `n8nio/base` and `n8nio/node-patched:*-dev`, pin
 `RUNTIME_IMAGE` and `BUILDER_IMAGE` in the `1.x` Dockerfile.
 
-Other third-party pins (`node`, `python`, `alpine`, distroless) change in one
-PR.
+Keep the Alpine, Node and Python images on the same Alpine release line.
+Pin `alpine:<major>.<minor>` by digest so the refresh can find patch releases.
+Automatic updates require a verified publisher and a digest at least 72 hours old.
+This hold applies to upstream images, not to packages from live OS repositories.
+
+Update Python and distroless pins in one PR. The refresh checks the distroless
+signature and the SLSA provenance of Docker Official Images on both platforms.
+
+Docker imports `debian:<codename>-slim` from OCI artifacts. If there is no
+provenance, the refresh checks the index digest and compares both platform
+manifests with `<codename>/slim/oci/index.json` at the commits in the
+[official catalog](https://github.com/docker-library/official-images/blob/master/library/debian).
+This verifies the imported content, not the build process. If the catalog and
+registry disagree, the refresh sends an alert and does not open a PR for that
+digest. Docker Hub gives a push time only for the current tag digest. The
+refresh waits 72 hours rather than use an older digest without that evidence.
+A manual run skips only the age check, not the publisher check.
