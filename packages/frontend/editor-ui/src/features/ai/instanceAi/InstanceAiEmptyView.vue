@@ -725,12 +725,13 @@ const visibleNotice = computed(() => {
 type AutoBuild = {
 	recoverDraft?: () => boolean;
 	navigating?: boolean;
+	isViewActive: () => boolean;
 	isCurrent: () => boolean;
 	isSameOwner: () => boolean;
 	submission?: Promise<void>;
 };
 let activeAutoBuild: AutoBuild | undefined;
-let hasSubmittedFromView = false;
+let lastSubmissionMode: OnboardingPromptSubmission['mode'] | undefined;
 const onboardingTracking = shallowRef<OnboardingPromptTracking>();
 useOnboardingPromptEdits(
 	() => chatInputRef.value?.getEditorElement?.(),
@@ -752,10 +753,10 @@ function revealComposer() {
 }
 
 async function claimAndOpenPrompt(id: string, allowAutoSubmit: boolean, autoBuild: AutoBuild) {
-	if (hasSubmittedFromView || chatInputRef.value?.isDirty()) return;
+	if (lastSubmissionMode || chatInputRef.value?.isDirty()) return;
 	const supportsAutoSubmit = allowAutoSubmit && canAutoSubmit.value;
 	const claim = await claimOnboardingBuild(rootStore.restApiContext, id, supportsAutoSubmit);
-	if (!autoBuild.isCurrent() || hasSubmittedFromView) return;
+	if (!autoBuild.isCurrent() || lastSubmissionMode) return;
 	if (claim.intent === 'already-claimed') {
 		showBuildHistoryNotice();
 		void router.replace({ hash: '' });
@@ -844,7 +845,7 @@ function openOnboardingPrompt(id: string) {
 		isOpeningOnboardingPrompt.value = true;
 		let timedOut = false;
 		const isCurrent = () => !timedOut && isActive();
-		const attempt: AutoBuild = { isCurrent, isSameOwner };
+		const attempt: AutoBuild = { isViewActive: isActive, isCurrent, isSameOwner };
 		// One deadline covers project lookup, the Cloud claim, and opening the thread.
 		timer = setTimeout(() => {
 			if (!isCurrent()) return;
@@ -870,7 +871,7 @@ function openOnboardingPrompt(id: string) {
 			}
 			await claimAndOpenPrompt(id, allowAutoSubmit, attempt);
 		} catch (error) {
-			if (!isCurrent() || hasSubmittedFromView) return;
+			if (!isCurrent() || lastSubmissionMode) return;
 			const expired = error instanceof ResponseError && error.httpStatusCode === 404;
 			toast.showMessage({
 				type: 'error',
@@ -994,11 +995,11 @@ async function submitMessage(
 	// Experiment cleanup (162_onboarding_builds_prompt): keep the ordinary send and draft
 	// restoration below. Remove the autoBuild checks when Cloud can no longer submit a prompt.
 	const autoBuild = activeAutoBuild;
+	// A manual send can leave the composer empty while the original send is still pending.
+	lastSubmissionMode = autoBuild ? 'auto' : 'manual';
 	const onboardingPrompt: OnboardingPromptSubmission | undefined = onboardingTracking.value
-		? { tracking: onboardingTracking.value, mode: autoBuild ? 'auto' : 'manual' }
+		? { tracking: onboardingTracking.value, mode: lastSubmissionMode }
 		: undefined;
-	// The composer becomes empty before navigation finishes. Ignore any outstanding Cloud claim.
-	hasSubmittedFromView = true;
 	onboardingNotice.value = undefined;
 	// EOF Experiment cleanup
 	if (settingsStore.isAssistantAgentEnabled) {
@@ -1105,9 +1106,14 @@ async function submitMessage(
 			store.disposeRuntime(threadId);
 		}
 		// Experiment cleanup (162_onboarding_builds_prompt)
-		if (autoBuild?.isCurrent()) {
-			if (deleted) restoreDraftAfterFailedSubmit(restoreDraft);
-			else showBuildHistoryNotice();
+		// After the timeout, only a confirmed deletion makes the draft safe to restore.
+		if (deleted && autoBuild?.isViewActive() && lastSubmissionMode === 'auto') {
+			onboardingNotice.value = undefined;
+			if (!chatInputRef.value?.isDirty() && restoreDraft()) {
+				onboardingTracking.value = onboardingPrompt?.tracking;
+			}
+		} else if (!deleted && autoBuild?.isCurrent()) {
+			showBuildHistoryNotice();
 		}
 		// EOF Experiment cleanup
 		return;

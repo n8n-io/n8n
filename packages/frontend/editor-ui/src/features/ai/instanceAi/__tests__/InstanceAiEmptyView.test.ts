@@ -1002,27 +1002,76 @@ describe('InstanceAiEmptyView', () => {
 			},
 		);
 
-		it('restores the build for manual retry after a refused send and confirmed thread deletion', async () => {
-			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-			vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
-			const view = renderDraft();
-			await flushPromises();
-			expect(thread.sendMessage).toHaveBeenCalledOnce();
-			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
-			expect(view.getByRole('textbox')).toHaveValue(prompt);
-			expect(replaceMock).not.toHaveBeenCalled();
-			expect(eventPayloads(acceptedEvent)).toEqual([]);
-			await fireEvent.click(view.getByTestId('instance-ai-send-button'));
-			await flushPromises();
-			expect(eventPayloads(acceptedEvent)).toEqual([
-				{
-					...treatment,
-					onboarding_action: 'build',
-					submission_mode: 'manual',
-					prompt_change: 'unchanged',
-				},
-			]);
-		});
+		it.each(['before', 'after'])(
+			'restores the draft when the server refuses the send %s the timeout and deletion succeeds',
+			async (timing) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const admission = createDeferredPromise<boolean>();
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(timing === 'after' ? 5000 : 100);
+				if (timing === 'after') {
+					expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+				}
+
+				admission.resolve(false);
+				await flushPromises();
+				expect(view.getByRole('textbox')).toHaveValue(prompt);
+				expect(view.queryByRole('button', { name: 'Open chat history' })).not.toBeInTheDocument();
+				expect(thread.sendMessage).toHaveBeenCalledOnce();
+				expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
+				expect(replaceMock).not.toHaveBeenCalled();
+				expect(eventPayloads(acceptedEvent)).toEqual([]);
+
+				await user.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				expect(thread.sendMessage).toHaveBeenCalledTimes(2);
+				expect(eventPayloads(acceptedEvent)).toEqual([
+					{
+						...treatment,
+						onboarding_action: 'build',
+						submission_mode: 'manual',
+						prompt_change: 'unchanged',
+					},
+				]);
+			},
+		);
+
+		it.each(['typing', 'sending and clearing another draft', 'changing projects'])(
+			'keeps the composer intact when deletion finishes after %s',
+			async (action) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const deletion = createDeferredPromise<boolean>();
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				vi.mocked(thread.sendMessage).mockResolvedValue(false);
+				store.deleteThread.mockReturnValueOnce(deletion.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+
+				const input = view.getByRole('textbox');
+				if (action === 'changing projects') {
+					routeQuery.projectId = 'team-project';
+					await flushPromises();
+				} else {
+					await user.type(input, 'My new task');
+					if (action === 'sending and clearing another draft') {
+						await user.click(view.getByTestId('instance-ai-send-button'));
+						await flushPromises();
+						expect(thread.sendMessage).toHaveBeenLastCalledWith('My new task', expect.anything());
+						await user.clear(input);
+					}
+				}
+
+				deletion.resolve(true);
+				await flushPromises();
+				expect(input).toHaveValue(action === 'typing' ? 'My new task' : '');
+				expect(view.queryByRole('button', { name: 'Open chat history' })).not.toBeInTheDocument();
+			},
+		);
 
 		it.each(['send threw', 'thread deletion failed'])(
 			'directs the owner to chat history when the send is uncertain (%s)',
