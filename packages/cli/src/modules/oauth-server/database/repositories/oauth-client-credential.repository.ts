@@ -76,6 +76,17 @@ export class OAuthClientCredentialRepository {
 		});
 	}
 
+	/** The credential of the client whose verifier is this one. */
+	async findOneByVerifier(
+		clientId: string,
+		verifier: string,
+		ctx: OperationContext,
+	): Promise<OAuthClientCredential | null> {
+		return await this.table
+			.managerFor(ctx)
+			.findOneBy(OAuthClientCredential, { clientId, verifier });
+	}
+
 	/**
 	 * Revokes the credential, only if it is not revoked yet. Returns `true` when
 	 * this call revoked it, and `false` when it is gone or another request revoked it first.
