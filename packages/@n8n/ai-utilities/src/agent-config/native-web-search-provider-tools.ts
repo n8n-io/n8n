@@ -17,6 +17,13 @@ export function hasNativeWebSearchProvider(modelId: string): boolean {
 	return isNativeWebSearchProvider(getProviderPrefix(modelId));
 }
 
+export function supportsNativeWebSearch(config: AgentJsonConfig): boolean {
+	const providerPrefix = getProviderPrefix(config.model);
+	if (!isNativeWebSearchProvider(providerPrefix)) return false;
+	if (providerPrefix === 'openai' && config.config?.responsesApiEnabled === false) return false;
+	return true;
+}
+
 export function isNativeWebSearchRequested(config: AgentJsonConfig): boolean {
 	const webSearch = config.config?.webSearch;
 	return (
@@ -37,9 +44,10 @@ export function getNativeWebSearchProviderTools(
 ): Record<string, Record<string, unknown>> {
 	const providerTools = { ...(config.providerTools ?? {}) };
 	const providerPrefix = getProviderPrefix(config.model);
-	const nativeWebSearch = isNativeWebSearchProvider(providerPrefix)
-		? NATIVE_WEB_SEARCH_DEFAULTS_BY_PROVIDER[providerPrefix]
-		: undefined;
+	const nativeWebSearch =
+		supportsNativeWebSearch(config) && isNativeWebSearchProvider(providerPrefix)
+			? NATIVE_WEB_SEARCH_DEFAULTS_BY_PROVIDER[providerPrefix]
+			: undefined;
 	const explicitDisabled = config.config?.webSearch?.enabled === false;
 	const isEnabled =
 		!!nativeWebSearch &&
