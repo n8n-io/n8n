@@ -2663,6 +2663,37 @@ describe('NodeCredentials', () => {
 				]);
 			});
 
+			it('keeps the backup off when the user selects the same credential again', async () => {
+				setVariant('variant');
+				const optedOut: INodeUi = {
+					...googleAiNode,
+					credentials: {
+						googlePalmApi: { id: 'cred-1', name: 'My Google Key', __aiGatewayFallback: false },
+					},
+				};
+				ndvStore.activeNode = optedOut;
+				const { emitted } = renderComponent({
+					props: { node: optedOut, overrideCredType: 'googlePalmApi' },
+				});
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-1'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: {
+								googlePalmApi: {
+									id: 'cred-1',
+									name: 'My Google Key',
+									__aiGatewayFallback: false,
+								},
+							},
+						},
+					}),
+				]);
+			});
+
 			it('does not add the backup flag for the control', async () => {
 				setVariant('control');
 				const { emitted } = renderComponent({

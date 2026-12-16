@@ -1580,4 +1580,21 @@ describe('executionFinished with the Gateway credits backup', () => {
 		);
 		expect(fetchWallet).not.toHaveBeenCalled();
 	});
+
+	it('closes the backup warning of an earlier run after a normal run', async () => {
+		const close = vi.fn();
+		mockShowMessage.mockImplementation((options: { title?: string }) =>
+			options.title === 'Ran on Gateway credits as a backup' ? { close } : undefined,
+		);
+		try {
+			await finishWith({
+				'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })],
+			});
+			await finishWith({ 'Draft reply': [task()] });
+
+			expect(close).toHaveBeenCalledTimes(1);
+		} finally {
+			mockShowMessage.mockReset();
+		}
+	});
 });

@@ -142,14 +142,10 @@ async function switchBack(original: AddedNode, replacementId: string, offer: Mod
 async function tryModel(offer: ModelOffer) {
 	const { suggestion, candidate } = offer;
 	store.trackClicked(props.node.type, 'try_model', toSuggested(offer));
-	// Keep a copy, so the user can switch back to this node from the toast.
-	const original: AddedNode = {
-		type: props.node.type,
-		typeVersion: props.node.typeVersion,
-		name: props.node.name,
-		parameters: deepCopy(props.node.parameters),
-		...(props.node.credentials && { credentials: deepCopy(props.node.credentials) }),
-	};
+	// Keep a full copy, so the user can switch back to this node from the toast. The
+	// replacement gets a new id and keeps the position of the node that it replaces.
+	const { id: _id, position: _position, ...snapshot } = deepCopy(props.node);
+	const original: AddedNode = snapshot;
 	const provider = getProviderName(props.node);
 	// When the panel switches directly to the new node, its parameter inputs mount
 	// before the node is ready and do not load the model list.

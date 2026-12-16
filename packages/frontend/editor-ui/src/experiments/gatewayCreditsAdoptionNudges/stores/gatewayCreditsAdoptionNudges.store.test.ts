@@ -37,6 +37,14 @@ describe('useGatewayCreditsAdoptionNudgesStore', () => {
 				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			},
 		);
+		expect(trackMock).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			{
+				placement: 'agent_tools_modal',
+				variant: 'variant',
+				'$feature/171_gateway_credits_adoption_nudges': 'variant',
+			},
+		);
 	});
 
 	it('shows no nudges to the control group, but tracks its exposure', () => {

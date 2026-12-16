@@ -699,12 +699,12 @@ describe('AiController', () => {
 
 		it('rejects when Gateway credits are off', async () => {
 			aiGatewayService.assertEnabled.mockImplementation(() => {
-				throw new Error('Gateway credits are not enabled on this instance');
+				throw new BadRequestError('Gateway credits are not enabled on this instance');
 			});
 
 			await expect(
 				controller.getGatewayModelPrices(request, response, { models: ['openai/gpt-4.1'] }),
-			).rejects.toThrow('Gateway credits are not enabled');
+			).rejects.toThrow(BadRequestError);
 			expect(aiModelPricesService.getPrices).not.toHaveBeenCalled();
 		});
 	});

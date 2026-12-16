@@ -87,6 +87,8 @@ describe('modelSuggestions', () => {
 		expect(getModelTier('google/gemini-4-carbon', 'gemini')).toBe(3);
 		expect(getModelTier('openai/gpt-oss-120b', 'gpt-oss')).toBeUndefined();
 		expect(getModelTier('openai/x', undefined)).toBeUndefined();
+		expect(getModelTier('openai/x', 'constructor')).toBeUndefined();
+		expect(getModelTier('constructor', undefined)).toBeUndefined();
 	});
 
 	it('suggests the strongest model of each family that saves at least 20% at the same tier', () => {

@@ -67,6 +67,7 @@ export class AiModelPricesService {
 			});
 			if (!response.ok) throw new Error(`models.dev responded with ${response.status}`);
 			const prices = toPriceMap(await response.json());
+			if (prices.size === 0) throw new Error('models.dev returned no prices');
 			this.prices = prices;
 			this.fetchedAt = Date.now();
 			this.failedAt = 0;

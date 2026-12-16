@@ -33,17 +33,24 @@ model, although most steps need much less.
    - Qwen (node `@n8n/n8n-nodes-langchain.lmChatAlibabaCloud`, credential type
      `alibabaCloudApi`): `qwen3.8-flash` for simple steps, `qwen4-max` for
      hard steps.
-   Suggest a model only when it is at a similar quality level as the current
-   model. Do not suggest a small model, such as `qwen3.8-flash`, in place of
-   a large or frontier model.
+   Suggest a model only when it is at the same quality tier as the current
+   model or higher. Do not suggest a small model, such as `qwen3.8-flash`, in
+   place of a large or frontier model.
+   Get the current prices of both models with `search_models`. Do not use
+   prices from memory. Suggest a model only when its price is at least 20%
+   lower than the price of the current model. Compare a blended price:
+   (3 x input price + output price) / 4.
    Prefer models that Gateway credits cover, because the user needs no new API
    key. Check the coverage with the node search results (`gatewayCredits`)
-   before you suggest a model. When Gateway credits are not available on the
-   instance, suggest the same models with the user's own credential.
+   before you suggest a model. Then run `get_node_parameter_options` through
+   `call_tool` on the suggested node with its credential, and make sure that
+   the model is in the list. Do not suggest a model that is not in the list.
+   When Gateway credits are not available on the instance, suggest the same
+   models with the user's own credential.
 4. Show one short table, with one row for each chat model node: node, current
-   model, suggested model, why it fits, and the trade-off. Describe the cost
-   as relative ("usually much lower"), because prices change. Quote exact
-   prices only when a tool returned them.
+   model, suggested model, why it fits, the trade-off, and the price
+   difference from step 3. When no price is available, describe the cost as
+   relative ("usually much lower").
 5. Ask the user which suggestions to apply, with one `ask_user` call. Do not
    change the workflow before the user answers.
 6. To apply a suggestion, replace the chat model sub-node with the new node

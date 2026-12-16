@@ -64,6 +64,8 @@ const openAiChatModel: INodeUi = {
 	position: [0, 0],
 	parameters: { model: { __rl: true, mode: 'list', value: 'gpt-5.5' } },
 	credentials: { openAiApi: { id: 'cred-1', name: 'My OpenAI key' } },
+	onError: 'continueRegularOutput',
+	notes: 'Uses the support team key',
 };
 
 const renderComponent = createComponentRenderer(ByokModelSuggestion);
@@ -183,6 +185,8 @@ describe('ByokModelSuggestion', () => {
 					name: openAiChatModel.name,
 					parameters: openAiChatModel.parameters,
 					credentials: openAiChatModel.credentials,
+					onError: 'continueRegularOutput',
+					notes: 'Uses the support team key',
 				},
 			],
 			[],

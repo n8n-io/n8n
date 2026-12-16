@@ -110,7 +110,8 @@ const TIER_BY_MODEL: Record<string, ModelTier> = {
 
 /** The tier of the current model, or `undefined` when it is not known. */
 export function getModelTier(catalogId: string, family: string | undefined): ModelTier | undefined {
-	return TIER_BY_MODEL[catalogId] ?? (family ? TIER_BY_FAMILY[family] : undefined);
+	if (Object.hasOwn(TIER_BY_MODEL, catalogId)) return TIER_BY_MODEL[catalogId];
+	return family && Object.hasOwn(TIER_BY_FAMILY, family) ? TIER_BY_FAMILY[family] : undefined;
 }
 
 export function isSuggestibleChatModel(nodeType: string): boolean {

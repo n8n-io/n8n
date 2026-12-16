@@ -25,8 +25,8 @@ When the user only asks to cut costs, start with the AI steps that run most ofte
 
 Gateway credits serve lower-cost model families, so the user does not need another API key:
 
-- Kimi (Moonshot): node \`@n8n/n8n-nodes-langchain.lmChatMoonshot\`, credential type \`moonshotApi\`. Strong at tool calling and long context. Good replacement for agents.
-- Qwen (Alibaba Cloud): node \`@n8n/n8n-nodes-langchain.lmChatAlibabaCloud\`, credential type \`alibabaCloudApi\`. Use \`qwen-flash\` for simple tasks, \`qwen-plus\` as the general default, and \`qwen-max\` for hard tasks.
+- Kimi (Moonshot): node \`@n8n/n8n-nodes-langchain.lmChatMoonshot\`, credential type \`moonshotApi\`. Strong at tool calling and long context. Good replacement for agents. Use \`kimi-k3.1-pro\`.
+- Qwen (Alibaba Cloud): node \`@n8n/n8n-nodes-langchain.lmChatAlibabaCloud\`, credential type \`alibabaCloudApi\`. Use \`qwen3.8-flash\` for simple tasks and \`qwen4-max\` for hard tasks. Do not suggest a small model, such as \`qwen3.8-flash\`, in place of a large or frontier model.
 
 Check the coverage before you suggest a model: discovery tools return \`gatewayCredits.nodes\`, and \`list_n8n_gateway_services\` returns the supported nodes and minimum type versions. Do not quote exact prices from memory. Prices change. Describe cost as relative ("usually much lower than GPT or Claude models") unless a tool returns the price.
 

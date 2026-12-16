@@ -94,4 +94,17 @@ describe('AiModelPricesService', () => {
 
 		expect(await service.getPrices(['openai/gpt-4.1'])).toEqual({ 'openai/gpt-4.1': null });
 	});
+
+	it('keeps the last prices when models.dev returns an empty catalog', async () => {
+		vi.useFakeTimers();
+		respondWith(catalog);
+		await service.getPrices(['openai/gpt-4.1']);
+
+		respondWith({});
+		vi.advanceTimersByTime(25 * 60 * 60 * 1000);
+
+		expect(await service.getPrices(['openai/gpt-4.1'])).toEqual({
+			'openai/gpt-4.1': { input: 2, output: 8, family: 'gpt' },
+		});
+	});
 });

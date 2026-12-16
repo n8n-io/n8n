@@ -235,12 +235,13 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 		// Experiment cleanup (171_gateway_credits_adoption_nudges)
 		const runData = runExecutionData.resultData.runData;
-		if (getGatewayCreditsBackupNodes(runData).length > 0) {
-			if (!suppressExecutionSuccessToasts) {
-				useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId);
-			}
+		// Also called for a run without the backup, so that the toast of an earlier run closes.
+		if (!suppressExecutionSuccessToasts) {
+			useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId);
+		}
+		if (getGatewayCreditsBackupNodes(runData).length > 0 && !walletRefresh) {
 			// The saved nodes keep the user's own credential, so the refresh above skips this run.
-			if (!walletRefresh) void useAiGatewayStore().fetchWallet({ force: true });
+			void useAiGatewayStore().fetchWallet({ force: true });
 		}
 		// EOF Experiment cleanup
 	}
