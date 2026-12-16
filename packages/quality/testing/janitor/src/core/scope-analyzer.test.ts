@@ -88,6 +88,7 @@ describe('computeScope', () => {
 		'vitest.config.migration.ts',
 		'vitest.config.migration.testcontainers.ts',
 		'vitest.workspace-externals.ts',
+		'vitest.mcp-tool-conformance.ts',
 	])('runs the full CLI suite when %s changes', (file) => {
 		const rootDir = makePackageDir('packages/cli');
 		const result = computeScope({
@@ -136,18 +137,20 @@ describe('computeScope', () => {
 		expect(result).toMatchObject({ kind: 'full', trigger: `packages/cli/${file}` });
 	});
 
-	it.each(['test/setup-mocks.test.ts', 'test/integration/setup.ts', 'src/setup.ts'])(
-		'keeps %s scoped: it is a test or a nested file, not a setup file',
-		(file) => {
-			const rootDir = makePackageDir('packages/cli');
-			const result = computeScope({
-				packageDir: 'packages/cli',
-				rootDir,
-				changedFiles: [`packages/cli/${file}`],
-			});
-			expect(result.kind).toBe('scoped');
-		},
-	);
+	it.each([
+		'test/setup-mocks.test.ts',
+		'test/integration/setup.ts',
+		'src/setup.ts',
+		'src/vitest.helper.ts',
+	])('keeps %s scoped: it is not a setup file or a package-level config', (file) => {
+		const rootDir = makePackageDir('packages/cli');
+		const result = computeScope({
+			packageDir: 'packages/cli',
+			rootDir,
+			changedFiles: [`packages/cli/${file}`],
+		});
+		expect(result.kind).toBe('scoped');
+	});
 
 	describe('global triggers force RUN_FULL', () => {
 		it.each([
