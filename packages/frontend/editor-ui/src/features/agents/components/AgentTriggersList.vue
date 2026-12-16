@@ -12,7 +12,7 @@ import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariant
 import AgentChatChip from './AgentChatChip.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
-import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
+import { formatScheduleInterval } from '@/features/agents/utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
@@ -138,14 +138,15 @@ function channelReasons(channel: AgentTriggerChannelItem) {
 	return channel.invalidReasons.length > 0 ? channel.invalidReasons : channel.warningReasons;
 }
 
+const DEFAULT_SCHEDULE_NAME = 'New schedule';
+
 function scheduleTitle(task: AgentTaskRow) {
-	const summary = summarizeSchedule(task.cronExpression);
-	if (summary) {
-		return i18n.baseText(summary.key, {
-			interpolate: 'values' in summary ? summary.values : undefined,
-		});
+	const trimmedName = task.name.trim();
+	const defaultName = i18n.baseText('agents.builder.tasks.defaultName');
+	if (trimmedName && trimmedName !== defaultName && trimmedName !== DEFAULT_SCHEDULE_NAME) {
+		return trimmedName;
 	}
-	return describeSchedule(task.cronExpression) ?? task.name;
+	return formatScheduleInterval(task.cronExpression, i18n) ?? task.name;
 }
 
 /**
@@ -186,6 +187,7 @@ defineExpose({ reloadTasks });
 								$style.item,
 								$style.button,
 								{
+									[$style.hasActions]: isN8nChat(channel),
 									[$style.deactivated]: !channel.connected,
 									[$style.invalid]: channel.invalidReasons.length > 0,
 								},
@@ -268,6 +270,7 @@ defineExpose({ reloadTasks });
 					:class="[
 						$style.item,
 						$style.button,
+						$style.hasActions,
 						{ [$style.deactivated]: !task.enabled, [$style.invalid]: task.invalid },
 					]"
 					:disabled="props.disabled || removingTaskId === task.id"
@@ -370,6 +373,11 @@ defineExpose({ reloadTasks });
 	user-select: none;
 }
 
+.hasActions {
+	/** Reserves space for the right-aligned switch (32px) plus breathing room so text never collides with it. */
+	padding-inline-end: calc(var(--spacing--xs) + 2rem + var(--spacing--sm));
+}
+
 .row {
 	position: relative;
 }
@@ -433,14 +441,15 @@ defineExpose({ reloadTasks });
 .title,
 .source {
 	@include utils.utils-ellipsis;
-}
-
-.title {
 	min-width: 0;
 }
 
+.title {
+	flex-shrink: 1;
+}
+
 .source {
-	flex-shrink: 0;
+	flex-shrink: 2;
 }
 
 .deactivated {

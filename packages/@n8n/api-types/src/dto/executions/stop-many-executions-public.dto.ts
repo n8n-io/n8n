@@ -2,6 +2,7 @@ import '../../openapi-extend';
 
 import type { ExecutionStatus } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 
@@ -34,12 +35,12 @@ export class StopManyExecutionsPublicDto extends Z.class({
 				'omitting it.',
 			example: '2tUt1wbLX592XDdX',
 		}),
-	startedAfter: z.string().datetime({ offset: true }).optional().openapi({
-		description: 'Only stop executions that started after this time.',
+	startedAfter: isoDateTime({ offset: true }).optional().openapi({
+		description: 'Only stop executions that started after this time',
 		example: '2024-01-01T00:00:00.000Z',
 	}),
-	startedBefore: z.string().datetime({ offset: true }).optional().openapi({
-		description: 'Only stop executions that started before this time.',
+	startedBefore: isoDateTime({ offset: true }).optional().openapi({
+		description: 'Only stop executions that started before this time',
 		example: '2024-12-31T23:59:59.999Z',
 	}),
 }) {}

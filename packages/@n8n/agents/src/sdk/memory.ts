@@ -21,6 +21,7 @@ import { createEmbeddingModel } from '../runtime/model/model-factory';
 import type {
 	BuiltMemory,
 	EpisodicMemoryConfig,
+	MemoryClock,
 	MemoryConfig,
 	ObservationalMemoryConfig,
 	TitleGenerationConfig,
@@ -183,6 +184,8 @@ export class Memory {
 
 	private observationalMemoryConfig?: ObservationalMemoryConfig;
 
+	private clockFn?: MemoryClock;
+
 	/**
 	 * Set the storage backend for conversation history.
 	 *
@@ -234,10 +237,20 @@ export class Memory {
 	}
 
 	/**
+	 * Set the clock that dates memory. The default is the real clock.
+	 * Give a custom storage backend the same clock.
+	 */
+	clock(clock: MemoryClock): this {
+		this.clockFn = clock;
+		return this;
+	}
+
+	/**
 	 * Validate configuration and produce a `MemoryConfig`.
 	 */
 	build(): MemoryConfig {
-		const memory: BuiltMemory = this.memoryBackend ?? new InMemoryMemory();
+		const memory: BuiltMemory =
+			this.memoryBackend ?? new InMemoryMemory(this.clockFn ? { clock: this.clockFn } : {});
 
 		if (isEpisodicMemoryEnabled(this.episodicMemoryConfig)) {
 			if (!hasEpisodicMemoryStore(memory)) {
@@ -251,6 +264,7 @@ export class Memory {
 			memory,
 			episodicMemory: this.episodicMemoryConfig,
 			titleGeneration: this.titleGenerationConfig,
+			...(this.clockFn ? { clock: this.clockFn } : {}),
 		};
 
 		if (!this.observationalMemoryConfig) {

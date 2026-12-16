@@ -8,8 +8,13 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { getNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import {
+	getNodeTypeRestriction,
+	INSTANCE_POLICY_VIEW,
+	usePolicyAdminAccess,
+} from '@n8n/frontend-module-type-availability-policies';
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import {
 	findVettedCommunityNodeAttributes,
 	isCommunityPackageUpdateAvailable,
@@ -38,6 +43,8 @@ const { openCommunityPackageUpdateConfirmModal, openCommunityPackageUninstallCon
 	useUIStore();
 const i18n = useI18n();
 const telemetry = useTelemetry();
+const router = useRouter();
+const { manageableKinds } = usePolicyAdminAccess();
 
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
@@ -69,6 +76,10 @@ const blockedNodes = computed<PublicInstalledNode[]>(() => {
 		return restriction?.scope === 'instance' && !restriction.optInAvailable;
 	});
 });
+
+const showManagePolicies = computed(
+	() => blockedNodes.value.length > 0 && manageableKinds.value.includes('node'),
+);
 
 const packageActions = computed<Array<ActionDropdownItem<string>>>(() => {
 	const actions: Array<ActionDropdownItem<string>> = [
@@ -108,6 +119,10 @@ async function onAction(value: string) {
 function onUpdateClick() {
 	if (!props.communityPackage) return;
 	openCommunityPackageUpdateConfirmModal(props.communityPackage.packageName, 'instance settings');
+}
+
+function onManagePoliciesClick() {
+	void router.push({ name: INSTANCE_POLICY_VIEW });
 }
 
 watch(
@@ -201,6 +216,15 @@ watch(
 					</template>
 					<N8nIcon icon="circle-check" color="text-light" size="large" />
 				</N8nTooltip>
+				<N8nButton
+					v-if="showManagePolicies"
+					variant="ghost"
+					data-test-id="community-package-manage-policies"
+					data-attr="community-package-manage-policies"
+					@click="onManagePoliciesClick"
+				>
+					{{ i18n.baseText('settings.communityNodes.restricted.managePolicies.label') }}
+				</N8nButton>
 				<div v-if="packageActions.length > 0" :class="$style.cardActions">
 					<N8nActionDropdown :items="packageActions" placement="bottom-end" @select="onAction" />
 				</div>

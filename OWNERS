@@ -357,7 +357,10 @@ packages/cli/src/modules/agents/integrations/           @n8n-io/nodes
 packages/@n8n/api-types/src/schemas/mcp-registry.schema.ts @n8n-io/nodes required
 packages/cli/templates/send-and-wait-no-action-required.handlebars @n8n-io/nodes required
 
-# Relay (AI gateway & credits)
+# Relay (AI gateway, credits & model usage)
+packages/@n8n/ai-utilities/src/model-usage/             @n8n-io/relay
+packages/core/src/execution-engine/model-usage-context.ts @n8n-io/relay
+packages/core/src/execution-engine/__tests__/model-usage-context.test.ts @n8n-io/relay
 packages/cli/src/services/ai-gateway.service.ts         @n8n-io/relay required
 packages/cli/src/services/ai-gateway-eligibility.ts     @n8n-io/relay required
 packages/cli/src/services/free-ai-credits.service.ts    @n8n-io/relay required
@@ -373,10 +376,12 @@ packages/frontend/editor-ui/src/features/credentials/gatewayCreditsPromotion/ @n
 packages/frontend/editor-ui/src/features/shared/nodeCreator/components/SectionHeaderCreditsTag.vue @n8n-io/relay
 packages/frontend/editor-ui/src/app/utils/formatters/aiGatewayBalanceFormatter.ts @n8n-io/relay
 packages/frontend/editor-ui/src/features/credentials/components/AiGatewayCredits/ @n8n-io/relay
+packages/modules/model-usage/                           @n8n-io/relay
 
 # Enterprise Nodes & Partnerships
 
 packages/nodes-base/nodes/Databricks/                                    @n8n-io/enterprise-nodes
+packages/nodes-base/nodes/SAP/                                           @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Kafka/                                         @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Confluence/                                    @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Jira/                                          @n8n-io/enterprise-nodes
@@ -519,3 +524,4 @@ packages/quality/testing/playwright/tests/evals/instance-ai/ @n8n-io/ai-trust
 packages/cli/src/modules/agent-evals/                    @n8n-io/ai-trust
 packages/@n8n/agents/src/evals/                          @n8n-io/ai-trust
 packages/frontend/editor-ui/src/features/ai/evaluation.ee/ @n8n-io/ai-trust
+packages/@n8n/ai-gym-ts/                                 @n8n-io/ai-trust

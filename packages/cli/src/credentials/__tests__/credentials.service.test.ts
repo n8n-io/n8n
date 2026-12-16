@@ -737,7 +737,7 @@ describe('CredentialsService', () => {
 			const notAString = prepare(42 as unknown as string);
 
 			await expect(notAString).rejects.toThrow(BadRequestError);
-			await expect(notAString).rejects.toThrow('Expected string, received number');
+			await expect(notAString).rejects.toThrow('Invalid input: expected string, received number');
 		});
 
 		it('accepts a description that only exceeds the cap before trimming', async () => {
