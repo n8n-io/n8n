@@ -1148,6 +1148,23 @@ describe('CollectionView', () => {
 			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
 		});
 
+		it('ignores Esc and Cmd or Ctrl+Enter while an IME keyboard composes a word', async () => {
+			await setup();
+			await typeDescription('Refunds', '');
+
+			await fireEvent.keyDown(descriptionInput(), { key: 'Escape', isComposing: true });
+			await fireEvent.keyDown(descriptionInput(), { key: 'Escape', keyCode: 229 });
+			await fireEvent.keyDown(descriptionInput(), {
+				key: 'Enter',
+				ctrlKey: true,
+				isComposing: true,
+			});
+
+			expect(descriptionInput()).toHaveValue('Refunds');
+			expect(descriptionInput()).toHaveFocus();
+			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
+		});
+
 		it('drops the changes and sends nothing when the user presses Esc', async () => {
 			await setup();
 

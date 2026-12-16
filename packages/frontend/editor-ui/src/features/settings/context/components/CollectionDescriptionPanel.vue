@@ -44,13 +44,29 @@ function onBlur() {
 	emit('update:modelValue', trimmed);
 }
 
-function onEsc() {
-	draft.value = props.modelValue;
-	input.value?.blur();
-}
+// Some browsers send this key code, without `isComposing`, while an IME keyboard composes a word.
+const IME_COMPOSITION_KEYCODE = 229;
 
-function onSubmitKey() {
-	input.value?.blur();
+function onKeydown(event: KeyboardEvent) {
+	// Make sure the Esc or Enter that confirms or drops a word of an IME keyboard does not cancel
+	// or save. For the IME composing event, there is no `event.code` yet, so we keep the
+	// deprecated keyCode check for now.
+	const isImeComposing = event.isComposing || event.keyCode === IME_COMPOSITION_KEYCODE;
+	if (isImeComposing) {
+		return;
+	}
+
+	if (event.key === 'Escape') {
+		event.stopPropagation();
+		draft.value = props.modelValue;
+		input.value?.blur();
+		return;
+	}
+
+	if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+		event.preventDefault();
+		input.value?.blur();
+	}
 }
 
 // Put the saved text back, for example after a failed save.
@@ -81,9 +97,7 @@ defineExpose({ cancel });
 				:aria-label="i18n.baseText('settings.context.collections.modal.description.label')"
 				data-test-id="collection-description-input"
 				@blur="onBlur"
-				@keydown.esc.stop="onEsc"
-				@keydown.enter.meta.prevent="onSubmitKey"
-				@keydown.enter.ctrl.prevent="onSubmitKey"
+				@keydown="onKeydown"
 			/>
 			<N8nText
 				step="2xs"
