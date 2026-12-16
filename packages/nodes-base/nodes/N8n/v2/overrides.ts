@@ -72,7 +72,14 @@ export const overrides = {
 	updatePackage: { exclude: 'Not reviewed yet' },
 
 	getCredentials: { default: true },
-	updateCredential: { fields: { isPartialData: { default: true } } },
+	updateCredential: {
+		fields: {
+			isPartialData: { default: true },
+			data: {
+				hint: 'Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.',
+			},
+		},
+	},
 
 	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },

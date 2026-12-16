@@ -610,6 +610,7 @@ export const properties: INodeProperties[] = [
 				type: "json",
 				default: "{}",
 				description: "The credential data. Required when changing credential type. Fields also accept n8n expressions, which are strings that start with \"=\".",
+				hint: "Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.",
 				routing: {
 					send: {
 						type: "body",
