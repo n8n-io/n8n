@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { OperationContext, Transaction, TransactionRunner, WorkflowRepository } from '@n8n/db';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError } from '@n8n/errors';
 import type { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import { mock } from 'vitest-mock-extended';
 
@@ -106,15 +106,30 @@ describe('LeaseTriggerRegistrar', () => {
 			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['2:wf:a', '2:wf:b']);
 		});
 
-		it('rejects with an error that is not a user error when the announcement rejects', async () => {
+		it('rejects with an unexpected error when the announcement rejects', async () => {
 			repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
 			leaseService.changed.mockRejectedValue(new Error('lease down'));
 
 			const error = await registrar.deregister('wf', ['a']).catch((e: unknown) => e);
 
-			expect(error).toBeInstanceOf(Error);
-			expect(error).not.toBeInstanceOf(UserError);
+			expect(error).toBeInstanceOf(UnexpectedError);
 			expect((error as Error).cause).toEqual(new Error('lease down'));
+		});
+
+		it('opens no transaction and announces nothing for no nodes', async () => {
+			await registrar.deregister('wf', []);
+
+			expect(txRunner.run).not.toHaveBeenCalled();
+			expect(leaseService.changed).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('handles', () => {
+		it.each([true, false])('answers as the leased trigger policy does (%s)', (isLeased) => {
+			policy.isLeased.mockReturnValue(isLeased);
+
+			expect(registrar.handles({ type: 't', typeVersion: 1 })).toBe(isLeased);
+			expect(policy.isLeased).toHaveBeenCalledWith({ type: 't', typeVersion: 1 });
 		});
 	});
 
