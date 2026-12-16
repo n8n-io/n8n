@@ -444,7 +444,7 @@ describe('Public API /ai-preferences', () => {
 		});
 
 		test('accepts null for an ID that the scope does not use', async () => {
-			const bodies: CreateAiPreferencePublicDto[] = [
+			const bodies = [
 				{ content: 'null ids for me', scope: 'user', userId: null, projectId: null },
 				{
 					content: 'null user for the project',
@@ -467,7 +467,7 @@ describe('Public API /ai-preferences', () => {
 		});
 
 		test('refuses an ID that the scope does not use', async () => {
-			const bodies: CreateAiPreferencePublicDto[] = [
+			const bodies = [
 				{ content: 'stray project', scope: 'user', projectId: editorProject.id },
 				{ content: 'stray user', scope: 'instance', userId: member.id },
 				{ content: 'stray user', scope: 'project', projectId: editorProject.id, userId: member.id },
