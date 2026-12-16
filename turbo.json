@@ -157,22 +157,40 @@
 		// Turbo hashes those arguments into every task of the run, the builds included.
 		// VITEST_SHARD is in `env` of the test tasks only, so each shard caches its own
 		// result and the builds keep the hash that `turbo run build` gives them.
+		"//#test-inputs": {
+			"inputs": [
+				".github/workflows/test-unit-reusable.yml",
+				"pnpm-workspace.yaml",
+				"tsconfig.json",
+				"turbo.json",
+				"vitest.workspace.ts"
+			]
+		},
 		"test": {
-			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
 		"@n8n/oxlint-config#test": {
-			"dependsOn": ["^build:lint-config", "build:lint-config"],
+			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"@n8n/eslint-config#test": {
-			"dependsOn": ["^build:lint-config", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": [
+				"^build:lint-config",
+				"@n8n/vitest-config#build:test-tooling",
+				"//#test-inputs"
+			],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"@n8n/playwright-janitor#test": {
-			"dependsOn": ["^build", "build:test-tooling", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": [
+				"^build",
+				"build:test-tooling",
+				"@n8n/vitest-config#build:test-tooling",
+				"//#test-inputs"
+			],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"test:changed": {
@@ -187,25 +205,34 @@
 			"cache": false
 		},
 		"test:unit": {
-			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
 		"@n8n/oxlint-config#test:unit": {
-			"dependsOn": ["^build:lint-config", "build:lint-config"],
+			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"@n8n/eslint-config#test:unit": {
-			"dependsOn": ["^build:lint-config", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": [
+				"^build:lint-config",
+				"@n8n/vitest-config#build:test-tooling",
+				"//#test-inputs"
+			],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"@n8n/playwright-janitor#test:unit": {
-			"dependsOn": ["^build", "build:test-tooling", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": [
+				"^build",
+				"build:test-tooling",
+				"@n8n/vitest-config#build:test-tooling",
+				"//#test-inputs"
+			],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"@n8n/n8n-node-codegen#test:unit": {
-			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
 			"passThroughEnv": ["CHANGED_FILES"],
@@ -227,7 +254,7 @@
 			"cache": false
 		},
 		"test:integration": {
-			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]

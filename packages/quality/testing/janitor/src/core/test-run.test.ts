@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ScopeResult } from './scope-analyzer.js';
-import { parseTestRunArgs, runTestRun, type DryRunTask, type TestRunDeps } from './test-run.js';
+import {
+	parseDryRun,
+	parseTestRunArgs,
+	runTestRun,
+	type DryRunTask,
+	type TestRunDeps,
+} from './test-run.js';
 
 const task = (
 	name: string,
@@ -124,23 +130,34 @@ describe('test-run', () => {
 		expect(run).not.toHaveBeenCalled();
 	});
 
-	it('runs the job unplanned when the dry run fails', () => {
-		const { run, deps: d } = deps({}, {});
-		d.dryRun.mockImplementation(() => {
-			throw new Error('turbo failed');
-		});
+	it.each(['test:unit', 'test:unit:changed'])(
+		'runs the full task with dependencies when the %s dry run fails',
+		(failedTask) => {
+			const job = deps({}, {});
+			job.dryRun.mockImplementation((taskName) => {
+				if (taskName === failedTask) throw new Error('turbo failed');
+				return [task('pkg', taskName)];
+			});
+			job.run.mockReturnValue(23);
 
-		d.run.mockReturnValue(1);
+			expect(runTestRun(args, job.deps)).toBe(23);
+			expect(job.run.mock.calls).toEqual([
+				['test:unit', ['--summarize'], args.filters, args.taskArgs],
+			]);
+		},
+	);
 
-		expect(runTestRun(args, d)).toBe(1);
-		expect(run.mock.calls).toEqual([
-			[
-				'test:unit:changed',
-				['--only', '--summarize'],
-				['--filter=!./packages/frontend/**'],
-				['--shard=1/2'],
-			],
-		]);
+	it.each(['invalid', '{}', '{"tasks":{}}', '{"tasks":[{}]}', '{"tasks":[null]}'])(
+		'rejects a malformed dry run: %s',
+		(output) => {
+			expect(() => parseDryRun(output)).toThrow();
+		},
+	);
+
+	it('accepts an empty task list for a glob with no matches', () => {
+		const job = deps({}, { 'test:unit': parseDryRun('{"tasks":[]}') });
+		expect(runTestRun(args, job.deps)).toBe(0);
+		expect(job.run).not.toHaveBeenCalled();
 	});
 
 	it('runs the full task without --only when the dry run fails and there is no scoped task', () => {

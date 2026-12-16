@@ -80,12 +80,17 @@ describe('computeScope', () => {
 		expect(result.kind).toBe('skip');
 	});
 
-	it('bails to full on vitest.config change', () => {
+	it.each([
+		'vitest.config.ts',
+		'vitest.config.base.ts',
+		'vitest.config.integration.testcontainers.ts',
+		'vitest.integration.config.ts',
+	])('bails to full on %s change', (file) => {
 		const rootDir = makePackageDir('packages/cli');
 		const result = computeScope({
 			packageDir: 'packages/cli',
 			rootDir,
-			changedFiles: ['packages/cli/vitest.config.ts'],
+			changedFiles: [`packages/cli/${file}`],
 		});
 		expect(result.kind).toBe('full');
 	});
@@ -145,6 +150,11 @@ describe('computeScope', () => {
 		it.each([
 			['pnpm-lock.yaml', 'pnpm-lock.yaml'],
 			['root package.json', 'package.json'],
+			['workspace definition', 'pnpm-workspace.yaml'],
+			['root TypeScript config', 'tsconfig.json'],
+			['Turbo config', 'turbo.json'],
+			['Vitest workspace', 'vitest.workspace.ts'],
+			['unit test workflow', '.github/workflows/test-unit-reusable.yml'],
 			['@n8n/db entity', 'packages/@n8n/db/src/entities/user.entity.ts'],
 			['workflow source', 'packages/workflow/src/Workflow.ts'],
 			['core source', 'packages/core/src/x.ts'],
