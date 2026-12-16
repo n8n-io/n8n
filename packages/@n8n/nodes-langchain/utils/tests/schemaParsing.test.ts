@@ -442,4 +442,18 @@ describe('toolSchemaToJsonSchema', () => {
 			);
 		},
 	);
+
+	it('leaves additionalProperties out on allOf members, so they do not reject each other', () => {
+		const schema = z
+			.object({ a: z.string() })
+			.describe('A')
+			.and(z.object({ b: z.string() }));
+
+		const result = toolSchemaToJsonSchema(schema) as { allOf: JSONSchema7[] };
+
+		expect(result.allOf.map((member) => member.additionalProperties)).toEqual([
+			undefined,
+			undefined,
+		]);
+	});
 });

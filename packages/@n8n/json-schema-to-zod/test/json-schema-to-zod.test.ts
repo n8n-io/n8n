@@ -58,7 +58,7 @@ describe('jsonSchemaToZod', () => {
 					},
 				},
 			}),
-		).toMatchZod(z.object({ prop: z.string().default('def') }));
+		).toMatchZod(z.object({ prop: z.string().prefault('def') }));
 	});
 
 	test('will handle falsy defaults', () => {
@@ -67,7 +67,7 @@ describe('jsonSchemaToZod', () => {
 				type: 'boolean',
 				default: false,
 			}),
-		).toMatchZod(z.boolean().default(false));
+		).toMatchZod(z.boolean().prefault(false));
 	});
 
 	test('will ignore undefined as default', () => {
@@ -102,5 +102,66 @@ describe('jsonSchemaToZod', () => {
 				},
 			),
 		).toMatchZod(z.intersection(z.string(), z.intersection(z.number(), z.null())));
+	});
+});
+
+describe('jsonSchemaToZod validates like zod 3', () => {
+	const parse = (schema: object, input: unknown) =>
+		jsonSchemaToZod(schema as JSONSchema7Definition).safeParse(input);
+
+	test('parses a default through its schema, so nested defaults apply', () => {
+		const schema = {
+			type: 'object',
+			properties: {
+				opts: {
+					type: 'object',
+					default: {},
+					properties: { level: { type: 'number', default: 1 } },
+				},
+			},
+		};
+
+		expect(parse(schema, {}).data).toEqual({ opts: { level: 1 } });
+	});
+
+	test('keeps a uri value as it is, so pattern checks it and allOf does not throw', () => {
+		const uri = { type: 'string', format: 'uri' };
+
+		expect(parse({ ...uri, pattern: '^https://' }, ' https://a.com').success).toBe(false);
+		expect(parse(uri, 'not a url').success).toBe(false);
+		expect(
+			parse(
+				{
+					allOf: [
+						{ type: 'object', properties: { u: uri } },
+						{ type: 'object', properties: { u: { type: 'string' } } },
+					],
+				},
+				{ u: 'https://a.com' },
+			).data,
+		).toEqual({ u: 'https://a.com' });
+	});
+
+	test('rejects unknown keys with additionalProperties: false when anyOf is present', () => {
+		const schema = {
+			type: 'object',
+			additionalProperties: false,
+			properties: { x: { type: 'string' } },
+			anyOf: [{ required: ['x'] }, { required: ['y'] }],
+		};
+
+		expect(parse(schema, { x: '1' }).success).toBe(true);
+		expect(parse(schema, { x: '1', c: 1 }).success).toBe(false);
+	});
+
+	test('accepts an integer above the safe integer range', () => {
+		expect(parse({ type: 'integer' }, 1234567890123456789).success).toBe(true);
+		expect(parse({ type: 'integer' }, 1.5).success).toBe(false);
+	});
+
+	test('compares array and object values of const and enum as one value', () => {
+		expect(parse({ const: ['a', 'b'] }, ['a', 'b']).success).toBe(true);
+		expect(parse({ const: ['a', 'b'] }, 'a').success).toBe(false);
+		expect(parse({ enum: [{ a: 1, b: 2 }, 'x'] }, { b: 2, a: 1 }).success).toBe(true);
 	});
 });

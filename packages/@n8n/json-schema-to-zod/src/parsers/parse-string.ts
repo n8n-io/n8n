@@ -5,6 +5,8 @@ import { extendSchemaWithMessage } from '../utils/extend-schema';
 
 type StringSchema = z.ZodString | z.ZodStringFormat;
 
+const isUrl = (value: string) => URL.canParse(value);
+
 const isIp = (value: string) =>
 	z.ipv4().safeParse(value).success || z.ipv6().safeParse(value).success;
 
@@ -22,7 +24,11 @@ const formatSchema = (format: string | undefined, error: string | undefined): St
 		case 'ipv6':
 			return z.ipv6(error);
 		case 'uri':
-			return z.url(error);
+			// z.url() trims and normalizes the value. This check keeps the value as it is, like zod 3.
+			return z
+				.string()
+				.refine(isUrl, error ?? 'Invalid url')
+				.meta({ format: 'uri' });
 		case 'uuid':
 			// z.uuid() accepts only RFC 9562 versions and variants. z.guid() accepts any 8-4-4-4-12 hex string.
 			return z.guid(error);

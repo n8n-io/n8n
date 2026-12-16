@@ -41,6 +41,31 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
 	return z.object(properties);
 }
 
+const hasCombinator = (objectSchema: JsonSchemaObject) =>
+	its.an.anyOf(objectSchema) || its.a.oneOf(objectSchema) || its.an.allOf(objectSchema);
+
+/**
+ * An object with `additionalProperties: false` that is combined with `anyOf`, `oneOf` or `allOf`.
+ * A zod 4 intersection drops the unknown-key issue of one side when the other side accepts the
+ * key, so this object reports unknown keys as a custom issue. `meta` keeps
+ * `additionalProperties: false` in JSON Schema.
+ */
+const closedObject = (shape: Record<string, z.ZodType>) =>
+	z
+		.looseObject(shape)
+		.superRefine((value, ctx) => {
+			const unknownKeys = Object.keys(value).filter(
+				(key) => !Object.prototype.hasOwnProperty.call(shape, key),
+			);
+			if (unknownKeys.length > 0) {
+				ctx.addIssue({
+					code: 'custom',
+					message: `Unrecognized key(s) in object: ${unknownKeys.join(', ')}`,
+				});
+			}
+		})
+		.meta({ additionalProperties: false });
+
 export function parseObject(
 	objectSchema: JsonSchemaObject & { type: 'object' },
 	refs: Refs,
@@ -146,7 +171,9 @@ export function parseObject(
 			output = zodSchema!;
 		} else if (additionalProperties) {
 			if (additionalProperties instanceof z.ZodNever) {
-				output = z.strictObject(propertiesSchema.shape);
+				output = hasCombinator(objectSchema)
+					? closedObject(propertiesSchema.shape)
+					: z.strictObject(propertiesSchema.shape);
 			} else {
 				output = propertiesSchema.catchall(additionalProperties);
 			}

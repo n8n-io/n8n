@@ -84,6 +84,7 @@ type ToolSchemaTarget = keyof typeof ZOD4_TARGETS;
 type Zod4OverrideContext = {
 	zodSchema: { _zod: { def: { type: string; catchall?: unknown } } };
 	jsonSchema: JSONSchema7;
+	path: Array<string | number>;
 };
 
 type Zod4Schema = { toJSONSchema: (params: object) => JSONSchema7 };
@@ -92,20 +93,23 @@ type Zod4Schema = { toJSONSchema: (params: object) => JSONSchema7 };
  * Changes the zod 4 output to what zod-to-json-schema writes for zod 3, where model APIs depend on it:
  * - `additionalProperties` on an object that strips unknown keys. zod 4 leaves it out on the input
  *   side. It is `false`, because OpenAI strict mode rejects a tool schema without it, except in
- *   `draft2020-12` for the MCP Trigger, which allows other keys.
+ *   `draft2020-12` for the MCP Trigger, which allows other keys. It is left out on `allOf` members,
+ *   because each member would then reject the keys of the other members.
  * - `null` in OpenAPI 3.0 as `{ enum: ['null'], nullable: true }`. zod 4 writes
  *   `{ type: 'string', enum: [null] }`, and Gemini accepts only string enum values.
  * - No `items: {}` on an array of any values. zod-to-json-schema leaves it out, and Gemini may reject it.
  */
 function matchZodToJsonSchemaOutput(
-	{ zodSchema, jsonSchema }: Zod4OverrideContext,
+	{ zodSchema, jsonSchema, path }: Zod4OverrideContext,
 	target: ToolSchemaTarget,
 ) {
 	const { type, catchall } = zodSchema._zod.def;
+	const isAllOfMember = path.at(-2) === 'allOf';
 	if (
 		type === 'object' &&
 		catchall === undefined &&
-		jsonSchema.additionalProperties === undefined
+		jsonSchema.additionalProperties === undefined &&
+		!isAllOfMember
 	) {
 		jsonSchema.additionalProperties = target === 'draft2020-12';
 	}
@@ -151,4 +155,18 @@ export function throwIfToolSchema(ctx: IExecuteFunctions, error: Error) {
 			This is most likely because some of your tools are configured to require a specific schema. This is not supported by Conversational Agent. Remove the schema from the tool configuration or use Tools agent instead.`,
 		);
 	}
+}
+
+/**
+ * The kind of a zod 3 or a zod 4 schema in lower case, for example `object` or `number`.
+ * `instanceof` against zod classes matches only one of the two versions.
+ */
+export function zodKind(schema: unknown): string | undefined {
+	if (typeof schema !== 'object' || schema === null) return undefined;
+	const internals = schema as {
+		_zod?: { def?: { type?: unknown } };
+		_def?: { typeName?: unknown };
+	};
+	const kind = internals._zod?.def?.type ?? internals._def?.typeName;
+	return typeof kind === 'string' ? kind.replace(/^Zod/, '').toLowerCase() : undefined;
 }

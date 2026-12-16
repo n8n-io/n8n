@@ -8,7 +8,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { type IDataObject } from 'n8n-workflow';
 import { z } from 'zod';
 
-import { convertJsonSchemaToZod } from '@utils/schemaParsing';
+import { convertJsonSchemaToZod, zodKind } from '@utils/schemaParsing';
 
 import type { McpToolIncludeMode } from './types';
 import type { McpTool } from '../shared/types';
@@ -131,13 +131,7 @@ export function buildMcpToolName(serverName: string, toolName: string): string {
 }
 
 export function isZodObjectSchema(schema: z.ZodType): schema is z.ZodObject<z.ZodRawShape> {
-	// zod v4 exposes internals under `_zod.def` (type: 'object'); zod v3 under `_def` (typeName: 'ZodObject').
-	const internals = schema as {
-		_zod?: { def?: { type?: unknown } };
-		_def?: { typeName?: unknown };
-	};
-	if (internals._zod?.def) return internals._zod.def.type === 'object';
-	return internals._def?.typeName === 'ZodObject';
+	return zodKind(schema) === 'object';
 }
 
 export function mcpToolToDynamicTool(
