@@ -300,23 +300,12 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
-<<<<<<< HEAD
-=======
 // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 export const TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT = createExperiment(
 	'167_trigger_picker_schedule_first',
 );
 // EOF Experiment cleanup
 
-/**
- * With the flag on, the editor loads node types only through the local SQLite data worker
- * (`@/app/workers`). For local development only. Turn it on with one of these, then reload:
- * - Backend: start n8n with `N8N_FEATURE_FLAG_OVERRIDES='{"163_frontend_data_worker":true}'`.
- * - Browser console: `window.featureFlags.override('163_frontend_data_worker', true)`.
- */
-export const FRONTEND_DATA_WORKER_EXPERIMENT = createExperiment('163_frontend_data_worker');
-
->>>>>>> 29e0c4cc6 (feat(editor): Add trigger picker schedule first experiment (no-changelog) (#47120))
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
@@ -377,11 +366,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
 	// EOF Experiment cleanup
-<<<<<<< HEAD
-=======
 	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 	TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT.name,
 	// EOF Experiment cleanup
-	FRONTEND_DATA_WORKER_EXPERIMENT.name,
->>>>>>> 29e0c4cc6 (feat(editor): Add trigger picker schedule first experiment (no-changelog) (#47120))
 ];
