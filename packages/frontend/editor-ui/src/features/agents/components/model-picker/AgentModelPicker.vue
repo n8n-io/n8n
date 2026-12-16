@@ -271,7 +271,10 @@ const credentialLabel = computed(() =>
  */
 const credentialDisabled = computed(
 	() =>
-		props.disabled || triggerLoading.value || !props.selected || credentialItems.value.length === 0,
+		props.disabled ||
+		credentialLoading.value ||
+		!props.selected ||
+		credentialItems.value.length === 0,
 );
 
 function selectCredential(credentialId: string) {
@@ -288,6 +291,11 @@ const triggerLoading = computed(
 	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
 );
 
+/** The credential's name also needs the credential list and the Gateway config. */
+const credentialLoading = computed(
+	() => triggerLoading.value || (Boolean(props.selected) && props.providersLoading),
+);
+
 const [DefineCredentialTrigger, ReuseCredentialTrigger] = createReusableTemplate();
 const credentialReasonId = useId();
 
@@ -297,14 +305,16 @@ const credentialNeedsModel = computed(
 );
 
 const credentialText = computed(() =>
-	props.selected && credentialLabel.value && !triggerLoading.value
+	props.selected && credentialLabel.value && !credentialLoading.value
 		? credentialLabel.value
 		: i18n.baseText('agents.modelPicker.credential.placeholder'),
 );
 
 /** The name starts with the text that the trigger shows, for voice control. */
 const credentialAriaLabel = computed(() =>
-	[credentialText.value, modelWarning.value].filter(Boolean).join('. '),
+	credentialLoading.value
+		? i18n.baseText('generic.loading')
+		: [credentialText.value, modelWarning.value].filter(Boolean).join('. '),
 );
 
 /**
@@ -565,13 +575,22 @@ defineExpose({ open: openPicker });
 			</div>
 			<!-- The row's text, in the menu's trigger and in the trigger that waits for a model. -->
 			<DefineCredentialTrigger>
-				<N8nIcon
-					v-if="modelWarning"
-					icon="triangle-alert"
-					size="small"
-					:class="$style.warningIcon"
+				<!-- The same placeholder as the model above, so the field does not ask for a credential it has. -->
+				<N8nLoading2
+					v-if="credentialLoading"
+					variant="text"
+					:class="$style.triggerLoading"
+					data-testid="agent-model-picker-credential-loading"
 				/>
-				<N8nText size="small" bold :class="$style.selectedName">{{ credentialText }}</N8nText>
+				<template v-else>
+					<N8nIcon
+						v-if="modelWarning"
+						icon="triangle-alert"
+						size="small"
+						:class="$style.warningIcon"
+					/>
+					<N8nText size="small" bold :class="$style.selectedName">{{ credentialText }}</N8nText>
+				</template>
 				<N8nIcon icon="chevron-down" size="small" :class="$style.arrow" />
 			</DefineCredentialTrigger>
 			<!--
@@ -619,6 +638,7 @@ defineExpose({ open: openPicker });
 						:disabled="credentialDisabled"
 						:data-disabled="credentialDisabled ? '' : undefined"
 						:aria-label="credentialAriaLabel"
+						:aria-busy="credentialLoading"
 						data-testid="agent-model-picker-credential"
 					>
 						<ReuseCredentialTrigger />

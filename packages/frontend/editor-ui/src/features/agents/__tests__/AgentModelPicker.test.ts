@@ -247,11 +247,13 @@ describe('AgentModelPicker', () => {
 		const trigger = screen.getByTestId('agent-model-picker-trigger');
 		// The raw id and the credential do not show while the catalog loads.
 		expect(screen.getByTestId('agent-model-picker-trigger-loading')).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Loading' })).toBe(trigger);
+		expect(trigger).toHaveAccessibleName('Loading');
 		expect(trigger).not.toHaveTextContent('gpt-mini');
 		const credential = screen.getByTestId('agent-model-picker-credential');
 		expect(credential).toBeDisabled();
-		expect(credential).toHaveTextContent('Select credential');
+		expect(screen.getByTestId('agent-model-picker-credential-loading')).toBeInTheDocument();
+		expect(credential).toHaveAccessibleName('Loading');
+		expect(credential).not.toHaveTextContent('Select credential');
 
 		await rerender({ isLoading: false });
 
@@ -259,6 +261,30 @@ describe('AgentModelPicker', () => {
 		expect(screen.queryByTestId('agent-model-picker-trigger-loading')).toBeNull();
 		expect(trigger).not.toHaveAttribute('aria-label');
 		expect(credential).toHaveTextContent('OpenAI account');
+	});
+
+	it('should show a placeholder for the credential until the credentials have loaded', async () => {
+		const { rerender } = renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'OpenAI account',
+				providers,
+				providersLoading: true,
+			},
+		});
+		const credential = screen.getByTestId('agent-model-picker-credential');
+		expect(screen.getByTestId('agent-model-picker-credential-loading')).toBeInTheDocument();
+		expect(credential).toBeDisabled();
+		expect(credential).not.toHaveTextContent('Select credential');
+
+		await rerender({ providersLoading: false });
+
+		await waitFor(() =>
+			expect(screen.queryByTestId('agent-model-picker-credential-loading')).toBeNull(),
+		);
+		expect(credential).toHaveTextContent('OpenAI account');
+		expect(credential).toBeEnabled();
 	});
 
 	it('should show the credential field greyed out until a model is selected', async () => {
@@ -873,7 +899,8 @@ describe('ModelPickerList', () => {
 			maxima: { context: 1, input: 1, output: 1 },
 			resetKey: 'filters-a',
 		};
-		const { container, rerender } = renderList({ props });
+		const { container: rendered, rerender } = renderList({ props });
+		const container = rendered as HTMLElement;
 		container.style.overflowY = 'auto';
 		container.scrollTop = 120;
 
@@ -899,7 +926,6 @@ describe('ModelPickerList', () => {
 		renderList({
 			props: {
 				rows,
-				variant: 'all',
 				label: 'All',
 				maxima: { context: 1, input: 1, output: 1 },
 				pageSize: 2,

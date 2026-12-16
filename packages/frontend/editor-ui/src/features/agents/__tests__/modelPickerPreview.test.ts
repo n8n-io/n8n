@@ -7,7 +7,7 @@ import {
 } from '@/features/agents/components/model-picker/modelPickerPreview';
 
 function model(id: string, snapshot = false): ModelPickerModel {
-	return { key: `openai/${id}`, provider: 'openai', name: id, snapshot };
+	return { key: `openai/${id}`, id, provider: 'openai', name: id, snapshot };
 }
 
 describe('providerPreviewLine', () => {
