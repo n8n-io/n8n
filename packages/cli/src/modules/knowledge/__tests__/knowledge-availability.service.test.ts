@@ -101,6 +101,16 @@ describe('KnowledgeAvailabilityService', () => {
 			expect(isAgentsEnabled).not.toHaveBeenCalled();
 		});
 
+		it('is off when a read fails', async () => {
+			const availability = makeKnowledgeAvailabilityService({
+				isAgentsEnabled: async () => {
+					throw new Error('database is down');
+				},
+			});
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
+		});
+
 		it('does not need the sandbox', async () => {
 			const availability = makeKnowledgeAvailabilityService({ isSandboxEnabled: false });
 

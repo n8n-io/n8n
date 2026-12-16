@@ -1,5 +1,6 @@
 import { KNOWLEDGE_COLLECTIONS_FLAG } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
+import { mockLogger } from '@n8n/backend-test-utils';
 import type { PostHogClient } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
@@ -57,5 +58,6 @@ export function makeKnowledgeAvailabilityService({
 		mock<KnowledgeConfig>({ collectionsEnabled: collectionsOverride }),
 		collectionUsage,
 		mock<KnowledgeCollectionsSettingsService>({ isEnabled: async () => collectionsSwitch }),
+		mockLogger(),
 	);
 }
