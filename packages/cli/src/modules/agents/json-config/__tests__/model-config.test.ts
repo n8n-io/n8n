@@ -225,6 +225,76 @@ describe('resolveCredentialAwareModelConfig', () => {
 		});
 	});
 
+	describe('openai responses API setting', () => {
+		it.each([
+			{ responsesApiEnabled: false, expectedApiStyle: 'chat' },
+			{ responsesApiEnabled: true, expectedApiStyle: 'responses' },
+		])(
+			'sets apiStyle to $expectedApiStyle when responsesApiEnabled is $responsesApiEnabled',
+			async ({ responsesApiEnabled, expectedApiStyle }) => {
+				const credentialProvider = mock<CredentialProvider>();
+				credentialProvider.resolve.mockResolvedValue({
+					apiKey: 'real-key',
+					url: 'https://api.openai.com',
+				} as ResolvedCredential);
+
+				const result = await resolveCredentialAwareModelConfig(
+					'openai/gpt-5',
+					'cred-123',
+					credentialProvider,
+					{ responsesApiEnabled },
+				);
+
+				expect(result).toEqual({
+					id: 'openai/gpt-5',
+					apiKey: 'real-key',
+					baseURL: 'https://api.openai.com',
+					apiStyle: expectedApiStyle,
+					modelUsageCredential: { id: 'cred-123' },
+				});
+			},
+		);
+
+		it('overrides the gateway default to chat when responsesApiEnabled is false', async () => {
+			const credentialProvider = mock<CredentialProvider & AiGatewayModelCredentialResolver>();
+			credentialProvider.resolveAiGatewayModelCredential.mockResolvedValue({
+				apiKey: 'gateway-jwt',
+				url: 'https://gw.example/v1/gateway/openai/v1',
+			} as ResolvedCredential);
+
+			const result = await resolveCredentialAwareModelConfig(
+				'openai/gpt-5',
+				AI_GATEWAY_MANAGED_TAG,
+				credentialProvider,
+				{ responsesApiEnabled: false },
+			);
+
+			expect(result).toEqual({
+				id: 'openai/gpt-5',
+				apiKey: 'gateway-jwt',
+				baseURL: 'https://gw.example/v1/gateway/openai/v1',
+				apiStyle: 'chat',
+				modelUsageCredential: { managedBy: 'aiGateway' },
+			});
+		});
+
+		it('ignores responsesApiEnabled for non-OpenAI providers', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				apiKey: 'ant-key',
+			} as ResolvedCredential);
+
+			const result = await resolveCredentialAwareModelConfig(
+				'anthropic/claude-sonnet-4',
+				'cred-ant',
+				credentialProvider,
+				{ responsesApiEnabled: false },
+			);
+
+			expect(result).not.toHaveProperty('apiStyle');
+		});
+	});
+
 	describe('model usage credential', () => {
 		it('names the credential of an Ollama model, which skips the shared path', async () => {
 			const credentialProvider = mock<CredentialProvider>();

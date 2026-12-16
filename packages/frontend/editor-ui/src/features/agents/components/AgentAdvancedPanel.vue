@@ -227,33 +227,52 @@ function onReasoningLevelChange(value: AgentReasoningLevel) {
 	emitReasoning();
 }
 
-const showResponsesApiToggle = computed(() => {
+const isOpenAiModel = computed(() => selectedModel.value?.provider === 'openai');
+const isFoundryOpenAiModel = computed(() => {
 	const model = modelToString(props.config?.model);
-	const parsed = parseModelString(model);
-	return parsed?.provider === 'azure-openai' && !isAzureFoundryAnthropicModel(model);
+	return selectedModel.value?.provider === 'azure-openai' && !isAzureFoundryAnthropicModel(model);
 });
-const responsesApiEnabled = computed(() => props.config?.config?.responsesApiEnabled === true);
+const showResponsesApiToggle = computed(() => isOpenAiModel.value || isFoundryOpenAiModel.value);
+const responsesApiEnabled = computed(() => {
+	const stored = props.config?.config?.responsesApiEnabled;
+	if (isOpenAiModel.value) return stored !== false;
+	return stored === true;
+});
+const responsesApiHintKey = computed(() =>
+	isOpenAiModel.value
+		? 'agents.builder.advanced.responsesApi.openAiHint'
+		: 'agents.builder.advanced.responsesApi.hint',
+);
 
-function onResponsesApiToggle(enabled: boolean) {
+function clearResponsesApiEnabled() {
 	const rest = { ...(props.config?.config ?? {}) };
-	if (enabled) {
-		emit('update:config', { config: { ...rest, responsesApiEnabled: true } });
-		return;
-	}
 	delete rest.responsesApiEnabled;
 	emit('update:config', { config: rest });
 }
 
-// The switch is hidden for this model. Remove the stored flag. A later Foundry
-// deployment then starts with the switch off.
+function onResponsesApiToggle(enabled: boolean) {
+	const rest = { ...(props.config?.config ?? {}) };
+	if (isOpenAiModel.value) {
+		emit('update:config', { config: { ...rest, responsesApiEnabled: enabled } });
+		return;
+	}
+	if (enabled) {
+		emit('update:config', { config: { ...rest, responsesApiEnabled: true } });
+		return;
+	}
+	clearResponsesApiEnabled();
+}
+
+// The switch is hidden for this model. Remove the stored flag so a later
+// OpenAI or Foundry model starts with its default API.
 watch(
 	() => modelToString(props.config?.model),
 	(model, previous) => {
 		if (props.disabled || previous === undefined || model === previous) return;
-		if (showResponsesApiToggle.value || props.config?.config?.responsesApiEnabled !== true) {
+		if (showResponsesApiToggle.value || props.config?.config?.responsesApiEnabled === undefined) {
 			return;
 		}
-		onResponsesApiToggle(false);
+		clearResponsesApiEnabled();
 	},
 );
 
@@ -385,7 +404,7 @@ function onSandboxEgressToggle(enabled: boolean) {
 							i18n.baseText('agents.builder.advanced.responsesApi.label')
 						}}</N8nText>
 						<N8nText size="small" :class="shared.dataEntrySubLabel">
-							{{ i18n.baseText('agents.builder.advanced.responsesApi.hint') }}
+							{{ i18n.baseText(responsesApiHintKey) }}
 						</N8nText>
 					</div>
 					<N8nSwitch
