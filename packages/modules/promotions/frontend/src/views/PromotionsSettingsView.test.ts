@@ -146,7 +146,8 @@ describe('PromotionsSettingsView', () => {
 		renderView();
 
 		const reviews = await screen.findByTestId('promotion-reviews-section');
-		expect(screen.queryByTestId('promotion-project-access-section')).not.toBeInTheDocument();
+		expect(screen.queryByText('Project access')).not.toBeInTheDocument();
+		expect(screen.queryByRole('combobox', { name: /Who can (promote|apply)/ })).toBeNull();
 		expect(
 			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
 		).toBeVisible();
