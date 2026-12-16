@@ -20,7 +20,12 @@ export type SharePointContext = IExecuteFunctions | ILoadOptionsFunctions | IPol
 
 export const SERVICE_PRINCIPAL_AUTH = 'microsoftEntraServicePrincipalApi';
 
-export type SharePointCredentialType = 'microsoftOAuth2Api' | typeof SERVICE_PRINCIPAL_AUTH;
+export const AGENT_ID_AUTH = 'microsoftEntraAgentIdApi';
+
+export type SharePointCredentialType =
+	| 'microsoftOAuth2Api'
+	| typeof SERVICE_PRINCIPAL_AUTH
+	| typeof AGENT_ID_AUTH;
 
 export const DEFAULT_GRAPH_BASE_URL = 'https://graph.microsoft.com';
 
@@ -84,7 +89,8 @@ export function getSharePointCredentialType(this: SharePointContext): SharePoint
 	try {
 		// In load-options contexts the 2nd arg is the fallback, not an item index — keep the 2-arg form
 		const selected = this.getNodeParameter('authentication', 0);
-		return selected === SERVICE_PRINCIPAL_AUTH ? SERVICE_PRINCIPAL_AUTH : 'microsoftOAuth2Api';
+		if (selected === SERVICE_PRINCIPAL_AUTH || selected === AGENT_ID_AUTH) return selected;
+		return 'microsoftOAuth2Api';
 	} catch {
 		return 'microsoftOAuth2Api';
 	}
@@ -253,8 +259,8 @@ export async function microsoftApiRequest(
 		if (Object.keys(headers).length !== 0) {
 			options.headers = Object.assign({}, options.headers, headers);
 		}
-		// The SP credential is not an oAuth2Api type, so it can't go through requestOAuth2
-		if (isServicePrincipal) {
+		// These credentials are not an oAuth2Api type, so they can't go through requestOAuth2
+		if (isServicePrincipal || credentialType === AGENT_ID_AUTH) {
 			return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
 		}
 		return await this.helpers.requestOAuth2.call(this, credentialType, options);

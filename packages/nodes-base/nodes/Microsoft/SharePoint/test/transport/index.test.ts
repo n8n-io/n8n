@@ -8,6 +8,7 @@ import {
 	microsoftApiRequest,
 	microsoftApiRequestAllItems,
 	SERVICE_PRINCIPAL_AUTH,
+	AGENT_ID_AUTH,
 } from '../../transport';
 
 describe('Microsoft SharePoint v2 Transport', () => {
@@ -144,6 +145,17 @@ describe('Microsoft SharePoint v2 Transport', () => {
 			expect(ctx.getCredentials).toHaveBeenCalledWith('microsoftOAuth2Api');
 			expect(mockRequestOAuth2).toHaveBeenCalledTimes(1);
 			expect(mockRequestWithAuthentication).not.toHaveBeenCalled();
+		});
+
+		it('should route Agent ID requests through requestWithAuthentication', async () => {
+			setParams({ authentication: AGENT_ID_AUTH });
+
+			await microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`);
+
+			expect(getSharePointCredentialType.call(ctx)).toBe(AGENT_ID_AUTH);
+			expect(ctx.getCredentials).toHaveBeenCalledWith(AGENT_ID_AUTH);
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(AGENT_ID_AUTH, expect.anything());
+			expect(mockRequestOAuth2).not.toHaveBeenCalled();
 		});
 
 		it('should route Service Principal requests through requestWithAuthentication', async () => {
