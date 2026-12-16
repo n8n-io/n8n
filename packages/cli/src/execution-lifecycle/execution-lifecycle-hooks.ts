@@ -1098,23 +1098,35 @@ export function getLifecycleHooksForScalingWorker(
 }
 
 /**
+ * Adds the handlers that send the workflow start and end events for a run that main puts
+ * into the queue. Main uses these handlers in its scaling hooks. Main also adds them to the
+ * hooks that record a failed enqueue, because then its own end hook does not run.
+ */
+export function addScalingMainWorkflowEventHooks(
+	hooks: ExecutionLifecycleHooks,
+	data: IWorkflowExecutionDataProcess,
+) {
+	// Read the marker here: the run that main gets back from a worker can be a slim summary without it.
+	hookFunctionsWorkflowEvents(
+		hooks,
+		data.userId,
+		data.projectId,
+		data.projectName,
+		data.source,
+		data.telemetryMetadata,
+		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
+	);
+}
+
+/**
  * Returns ExecutionLifecycleHooks instance for main process in scaling mode.
  */
 export function getLifecycleHooksForScalingMain(
 	data: IWorkflowExecutionDataProcess,
 	executionId: string,
 ): ExecutionLifecycleHooks {
-	const {
-		pushRef,
-		retryOf,
-		executionMode,
-		workflowData,
-		userId,
-		projectId,
-		projectName,
-		source,
-		telemetryMetadata,
-	} = data;
+	const { pushRef, retryOf, executionMode, workflowData, source } = data;
 	const hooks = new ExecutionLifecycleHooks(
 		executionMode,
 		executionId,
@@ -1127,17 +1139,7 @@ export function getLifecycleHooksForScalingMain(
 	const executionPersistence = Container.get(ExecutionPersistence);
 	const unsavedManualExecutionService = Container.get(UnsavedManualExecutionService);
 
-	// Read the marker here: the run that main gets back from a worker can be a slim summary without it.
-	hookFunctionsWorkflowEvents(
-		hooks,
-		userId,
-		projectId,
-		projectName,
-		source,
-		telemetryMetadata,
-		data.executionData?.parentAgentRun,
-		data.executionData?.startData?.triggerNodeType,
-	);
+	addScalingMainWorkflowEventHooks(hooks, data);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsPostExecute(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);

@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { testDb, createWorkflow, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -1858,6 +1859,37 @@ describe('enqueueExecution', () => {
 			expect(addJob).not.toHaveBeenCalled();
 			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
+	});
+
+	it('sends the workflow end event after the start event when the job cannot be enqueued', async () => {
+		vi.spyOn(Container.get(ActiveExecutions), 'finalizeExecution').mockReturnValue();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const data = mock<IWorkflowExecutionDataProcess>({
+			executionMode: 'webhook',
+			workflowData: { id: 'workflow-xyz', nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingWorker').mockReturnValueOnce(
+			new core.ExecutionLifecycleHooks('webhook', '1', data.workflowData),
+		);
+		addJob.mockRejectedValueOnce(new Error('queue unavailable'));
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow(
+			'queue unavailable',
+		);
+
+		const workflowEvents = emit.mock.calls
+			.map(([name]) => name)
+			.filter((name) => name === 'workflow-pre-execute' || name === 'workflow-post-execute');
+		expect(workflowEvents).toEqual(['workflow-pre-execute', 'workflow-post-execute']);
+		expect(emit).toHaveBeenCalledWith(
+			'workflow-post-execute',
+			expect.objectContaining({
+				executionId: '1',
+				runData: expect.objectContaining({ status: 'error' }),
+			}),
+		);
 	});
 
 	it('keeps the recorded trigger and failedBeforeStart in the job result', async () => {

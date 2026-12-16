@@ -53,6 +53,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 // in `execute-error-workflow`, which creates no evaluation-order edge.
 
 import {
+	addScalingMainWorkflowEventHooks,
 	getLifecycleHooksForRegularMain,
 	getLifecycleHooksForScalingWorker,
 	getLifecycleHooksForScalingMain,
@@ -961,6 +962,7 @@ export class WorkflowRunner {
 		//       Check if they get retried by default and how often.
 		let job: Job | undefined;
 		let lifecycleHooks: ExecutionLifecycleHooks;
+		let startHookRan = false;
 		try {
 			const { queueName, poolName } = await this.poolConfigService.resolvePoolForExecution(data);
 
@@ -995,6 +997,7 @@ export class WorkflowRunner {
 			// the queue first, the worker can start before the save is complete.
 			// Normally also workflow should be supplied here but as it only used for sending
 			// data to editor-UI is not needed.
+			startHookRan = true;
 			await lifecycleHooks.runHook('workflowExecuteBefore', [undefined, data.executionData]);
 
 			job = await this.scalingService.addJob(jobData, { priority: realtime ? 50 : 100, queueName });
@@ -1002,6 +1005,9 @@ export class WorkflowRunner {
 			// We use "getLifecycleHooksForScalingWorker" as "getLifecycleHooksForScalingMain" does not contain the
 			// "workflowExecuteAfter" which we require.
 			const lifecycleHooks = getLifecycleHooksForScalingWorker(data, executionId);
+			// The start hook on main sent the workflow start event. The job is not in the queue,
+			// so the end hook of main does not run. Add the handler that sends the end event.
+			if (startHookRan) addScalingMainWorkflowEventHooks(lifecycleHooks, data);
 			// Without a job, no worker can have run a node.
 			const failedBeforeStart =
 				job === undefined &&
