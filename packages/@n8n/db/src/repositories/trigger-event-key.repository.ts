@@ -27,7 +27,6 @@ export const TRIGGER_EVENT_KEY_PRUNE_GRACE_MS = 10 * Time.minutes.toMilliseconds
 const MAX_KEY_LENGTH = 255;
 const KEY_DIGEST_LENGTH = 64;
 const KEY_PREFIX_LENGTH = MAX_KEY_LENGTH - KEY_DIGEST_LENGTH - 1;
-const MAX_WINDOW_SECONDS = 3600;
 /** How long a claim holds the key before an execution owns it; a claim left by a crash expires after this. */
 const CLAIM_TIMEOUT_MS = 2 * Time.minutes.toMilliseconds;
 
@@ -64,7 +63,7 @@ function normaliseTriggerEventKeyClaim(
 	return {
 		key: shortenTriggerEventKey(input.key),
 		workflowId: input.workflowId,
-		windowSeconds: Math.min(input.windowSeconds, MAX_WINDOW_SECONDS),
+		windowSeconds: input.windowSeconds,
 		acceptedStatuses,
 		redelivered: input.redelivered,
 	};

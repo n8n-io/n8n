@@ -452,12 +452,10 @@ describe('TriggerEventKeyRepository', () => {
 			},
 		);
 
-		it('keeps windowSeconds 3600 and clamps 3601', async () => {
-			await repository.claim(claimInput('at', { windowSeconds: 3600 }), {});
-			await repository.claim(claimInput('over', { windowSeconds: 3601 }), {});
+		it('keeps a window longer than one hour', async () => {
+			await repository.claim(claimInput('day', { windowSeconds: 86_400 }), {});
 
-			expect((await findRow('at'))?.windowSeconds).toBe(3600);
-			expect((await findRow('over'))?.windowSeconds).toBe(3600);
+			expect((await findRow('day'))?.windowSeconds).toBe(86_400);
 		});
 	});
 
