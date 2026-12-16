@@ -52,6 +52,8 @@ const { isCreating, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
 
 const listOpen = ref(false);
 const searchTerm = ref('');
+/** Remounts the combobox so a create action drops the typed search. */
+const listFieldKey = ref(0);
 const isLoading = ref(true);
 const mode = ref<'list' | 'id'>('list');
 const enteredId = ref('');
@@ -188,6 +190,12 @@ async function handleCreateWorkflow() {
 	if (!projectId || !canCreateWorkflow.value || isCreating.value || props.disabled) return;
 
 	listOpen.value = false;
+	// Setting `open` skips the combobox close step, so the typed search stays in the input.
+	// Remount the field. It drops that text and shows the name of the workflow this creates.
+	// Do not wait for the remount. The new tab has to open during this click.
+	searchTerm.value = '';
+	listFieldKey.value += 1;
+
 	const workflow = await createAndOpenWorkflow(projectId, (created) =>
 		emit('update:modelValue', created.id),
 	);
@@ -223,6 +231,7 @@ function openWorkflow() {
 
 			<N8nCombobox2
 				v-if="mode === 'list'"
+				:key="listFieldKey"
 				v-model:open="listOpen"
 				:model-value="modelValue"
 				:items="workflowItems"

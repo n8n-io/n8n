@@ -104,7 +104,7 @@ function nativeItemsSelect(name: string, searchable = false) {
 		inheritAttrs: false,
 		emits: ['update:modelValue', 'update:open', 'update:searchTerm'],
 		data() {
-			return { search: '' };
+			return { search: '', userTyped: false };
 		},
 		computed: {
 			selectableItems(): Array<{ value: string; label?: string }> {
@@ -153,18 +153,21 @@ function nativeItemsSelect(name: string, searchable = false) {
 			modelValue: {
 				handler(value: unknown) {
 					this.applySelection(value);
+					this.applyDisplayValue();
 				},
 				flush: 'post',
 			},
 			items: {
 				handler() {
 					this.applySelection(this.modelValue);
+					this.applyDisplayValue();
 				},
 				flush: 'post',
 			},
 		},
 		mounted() {
 			this.applySelection(this.modelValue);
+			this.applyDisplayValue();
 		},
 		methods: {
 			applySelection(value: unknown) {
@@ -180,8 +183,17 @@ function nativeItemsSelect(name: string, searchable = false) {
 				item.onSelect?.(event);
 			},
 			onSearch(event: Event) {
+				this.userTyped = true;
 				this.search = (event.target as HTMLInputElement).value;
 				this.$emit('update:searchTerm', this.search);
+			},
+			// A fresh field shows the selected label. Typed text stays until the field remounts.
+			applyDisplayValue() {
+				if (!searchable || this.userTyped) return;
+				const selected = (this.selectableItems as Array<{ value: string; label?: string }>).find(
+					(item) => String(item.value) === String(this.modelValue),
+				);
+				this.search = selected?.label ?? '';
 			},
 			// N8nCombobox2 hides every item whose label and keywords miss the query.
 			// ignore-filter is the only way an action stays visible.
@@ -340,18 +352,19 @@ describe('AgentWorkflowPicker', () => {
 			);
 			const open = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountPicker();
-			const { label, button } = createAction(wrapper);
 
-			await label.trigger('click');
+			await createAction(wrapper).label.trigger('click');
 			await flushPromises();
-			expect(button.disabled).toBe(true);
+			// Create remounts the field, so the button from before the click is gone.
+			const creating = createAction(wrapper);
+			expect(creating.button.disabled).toBe(true);
 
-			await label.trigger('click');
+			await creating.label.trigger('click');
 			expect(mocks.createSampleSubworkflowInProject).toHaveBeenCalledTimes(1);
 
 			resolveCreate({ id: 'wf-new' });
 			await flushPromises();
-			expect(button.disabled).toBe(false);
+			expect(creating.button.disabled).toBe(false);
 			open.mockRestore();
 		});
 
@@ -371,6 +384,51 @@ describe('AgentWorkflowPicker', () => {
 				expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual(workflowIds);
 			},
 		);
+
+		it('shows the new workflow name instead of the search text after Create workflow', async () => {
+			const previousWorkflows = [...workflows.value];
+			mocks.createSampleSubworkflowInProject.mockResolvedValue({ id: 'wf-new' });
+			mocks.loadWorkflows.mockImplementation(async () => {
+				workflows.value = [
+					{
+						id: 'wf-new',
+						name: 'My workflow',
+						description: '',
+						updatedAt: '2026-12-16T12:00:00Z',
+					},
+					...previousWorkflows,
+				];
+			});
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountPicker();
+			await flushPromises();
+
+			try {
+				await searchWorkflows(wrapper, 'invoice');
+				await createAction(wrapper).label.trigger('click');
+				await flushPromises();
+				await wrapper.setProps({ modelValue: 'wf-new' });
+				await nextTick();
+
+				expect(
+					(wrapper.get('[data-testid="agent-workflow-picker-search"]').element as HTMLInputElement)
+						.value,
+				).toBe('My workflow');
+
+				wrapper.getComponent({ name: 'N8nCombobox2' }).vm.$emit('update:open', true);
+				await nextTick();
+				expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual([
+					'wf-new',
+					'wf-1',
+					'wf-2',
+				]);
+			} finally {
+				workflows.value = previousWorkflows;
+				mocks.loadWorkflows.mockReset();
+				mocks.loadWorkflows.mockResolvedValue(true);
+				open.mockRestore();
+			}
+		});
 
 		it('shows every workflow when the menu opens on the selected name', async () => {
 			const wrapper = mountPicker('wf-1');
