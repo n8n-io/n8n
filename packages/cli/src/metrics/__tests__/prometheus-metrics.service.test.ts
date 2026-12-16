@@ -29,6 +29,7 @@ import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.se
 import type { PrometheusExecutionLedgerMetricsService } from '../prometheus/execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusLeaseMetricsService } from '../prometheus/lease-metrics.service';
+import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
@@ -77,6 +78,7 @@ describe('PrometheusMetricsService', () => {
 	let executionLedger: Mocked<PrometheusExecutionLedgerMetricsService>;
 	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	let lease: Mocked<PrometheusLeaseMetricsService>;
+	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
@@ -115,6 +117,7 @@ describe('PrometheusMetricsService', () => {
 			executionLedger,
 			executionLimits,
 			lease,
+			ssoLogin,
 			databaseIndependentRoutes,
 		);
 
@@ -160,6 +163,7 @@ describe('PrometheusMetricsService', () => {
 		executionLedger = mock<PrometheusExecutionLedgerMetricsService>({ enabled: true });
 		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 		lease = mock<PrometheusLeaseMetricsService>({ enabled: true });
+		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 
 		service = buildService();
 	});
@@ -203,6 +207,7 @@ describe('PrometheusMetricsService', () => {
 			expect(executionLedger.init).toHaveBeenCalledWith(app);
 			expect(executionLimits.init).toHaveBeenCalledWith(app);
 			expect(lease.init).toHaveBeenCalledWith(app);
+			expect(ssoLogin.init).toHaveBeenCalledWith(app);
 		});
 
 		it('should NOT call init on disabled collectors', () => {
