@@ -2410,7 +2410,7 @@ describe('StepReadyHandler lifecycle events', () => {
 		});
 	});
 
-	it('announces the failure of a spawned step itself, as a spawned step does not end the execution', async () => {
+	it('leaves the failure of a spawned step to the orchestrator too', async () => {
 		const publisher = makeLifecycleEventPublisher();
 		const stepStore = makeStepStore(
 			{
@@ -2440,8 +2440,8 @@ describe('StepReadyHandler lifecycle events', () => {
 
 		await handler.handle({ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' });
 
-		expect(publisher.publish).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'step:failed', stepId: 'step-s' }),
+		expect(publisher.publish).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed' }),
 		);
 	});
 

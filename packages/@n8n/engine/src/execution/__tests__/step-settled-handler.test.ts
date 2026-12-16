@@ -964,7 +964,9 @@ describe('StepSettledHandler spawned steps', () => {
 			expect(executionStore.finishExecution).not.toHaveBeenCalled();
 			expect(stepQueue.publish).not.toHaveBeenCalled();
 			expect(orchestrationQueue.publish).not.toHaveBeenCalled();
-			expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+			// The orchestrator announces the failure of a spawned step too.
+			const announced = vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type);
+			expect(announced).toEqual(outcome.status === 'failed' ? ['step:failed'] : []);
 			expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
 			expect(stepStore.acknowledgeSettledStep).toHaveBeenCalledExactlyOnceWith('step-s');
 		},

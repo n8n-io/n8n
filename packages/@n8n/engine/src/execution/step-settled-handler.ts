@@ -99,6 +99,8 @@ export class StepSettledHandler {
 			await this.failExecution(execution, step, node);
 			return;
 		}
+		// A failed spawned step goes to its declaring step, below.
+		if (step.status === 'failed') this.announceFailure(execution, step, node);
 
 		// A `waiting` execution is live, and this settlement may be what lets it
 		// move on, so only an ended one stops here.
@@ -127,22 +129,29 @@ export class StepSettledHandler {
 		);
 	}
 
-	private async failExecution(
-		execution: ExecutionRecord,
-		step: StepRecord,
-		node: GraphNode,
-	): Promise<void> {
-		// Here, and not in the step worker. Also when another failure ended the
-		// execution first, so a second failed branch shows its error. The push
-		// relay drops a second outcome for one step, so a settled event that is
-		// delivered again is harmless. Lifecycle events are a freshness signal:
-		// when the winner's execution:failed has already closed the push session,
-		// the relay drops this event, and the read path still shows the failure.
+	/**
+	 * Announces a step failure. Here, where the settled event of every step
+	 * arrives, and not in the step worker. Also when another failure ended the
+	 * execution first, so a second failed branch shows its error. The push relay
+	 * drops a second outcome for one step, so a settled event that is delivered
+	 * again is harmless. Lifecycle events are a freshness signal: when the end
+	 * of the execution has already closed the push session, the relay drops this
+	 * event, and the read path still shows the failure.
+	 */
+	private announceFailure(execution: ExecutionRecord, step: StepRecord, node: GraphNode): void {
 		this.lifecycleEventPublisherFactory.create(execution).publish({
 			type: 'step:failed',
 			...stepEventFields(step, node),
 			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
 		});
+	}
+
+	private async failExecution(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<void> {
+		this.announceFailure(execution, step, node);
 		// Only the worker whose write won announces the outcome.
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
