@@ -9,9 +9,7 @@ import {
 } from '@/roles/scopes/project-scopes.ee';
 
 const instanceAdminsOnly: PromotionProjectAccessSettings = {
-	whoCanPromote: 'instanceAdmins',
 	whoCanApprove: 'instanceAdmins',
-	whoCanApply: 'instanceAdmins',
 };
 
 describe('getPromotionScopesOfProjectRoles', () => {
@@ -33,12 +31,6 @@ describe('getPromotionScopesOfProjectRoles', () => {
 			access: { whoCanApprove: 'projectAdminsAndEditors' },
 			admin: ['promotions:approveReviews'],
 			editor: ['promotions:approveReviews'],
-		},
-		{
-			name: 'promote and apply settings give no scope, the roles hold them statically',
-			access: { whoCanPromote: 'projectAdminsAndEditors', whoCanApply: 'projectAdminsAndEditors' },
-			admin: [],
-			editor: [],
 		},
 	] satisfies Array<{
 		name: string;

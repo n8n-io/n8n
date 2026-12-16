@@ -1010,16 +1010,16 @@ describe('AuthRolesService', () => {
 					}
 				});
 
-				test('should ignore the stored promote and apply settings', async () => {
+				test('should ignore the rows of the removed promote and apply settings', async () => {
 					setupDefaultMocks(createAllScopes());
 					mockEntityManager.findBy.mockResolvedValue([
 						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanPromote,
+							key: 'promotions.whoCanPromote',
 							value: 'projectAdminsAndEditors',
 							loadOnStartup: true,
 						},
 						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApply,
+							key: 'promotions.whoCanApply',
 							value: 'projectAdminsAndEditors',
 							loadOnStartup: true,
 						},

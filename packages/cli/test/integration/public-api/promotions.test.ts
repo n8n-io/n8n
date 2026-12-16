@@ -140,9 +140,7 @@ describe('Promotions in Public API', () => {
 	/** The settings change the system project roles, which every test in this file shares. */
 	async function setPromotionSettings(settings: Partial<PromotionProjectAccessSettings> = {}) {
 		await Container.get(PromotionSettingsService).update(owner, {
-			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			...settings,
 		});
 		// No stored row, as on an instance that upgrades to this version.
@@ -293,9 +291,7 @@ describe('Promotions in Public API', () => {
 			onTestFinished(() => emit.mockRestore());
 
 			const widened = await agent.patch('/promotions/settings').send({
-				whoCanPromote: 'projectAdminsAndEditors',
 				whoCanApprove: 'projectAdminsAndEditors',
-				whoCanApply: 'projectAdminsAndEditors',
 			});
 			expect(widened.status, JSON.stringify(widened.body)).toBe(200);
 			// Nothing stored yet, so the default applies.
@@ -307,13 +303,11 @@ describe('Promotions in Public API', () => {
 
 			// whoCanApprove is left out, so it keeps its value.
 			const narrowed = await agent.patch('/promotions/settings').send({
-				whoCanPromote: 'projectAdmins',
-				whoCanApply: 'instanceAdmins',
 				requireApproval: 'alwaysRequired',
 			});
 			expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
 
-			// The promote and apply settings give no scope. The roles hold these scopes by default.
+			// The roles hold the promote, apply and read scopes by default.
 			const adminScopes = await scopesOf(PROJECT_ADMIN_ROLE_SLUG);
 			const editorScopes = await scopesOf(PROJECT_EDITOR_ROLE_SLUG);
 			const defaultScopes = ['promotions:promote', 'promotions:apply', 'promotions:readReviews'];
@@ -330,9 +324,7 @@ describe('Promotions in Public API', () => {
 
 			const read = await agent.get('/promotions/settings');
 			expect(read.body).toEqual({
-				whoCanPromote: 'projectAdmins',
 				whoCanApprove: 'projectAdminsAndEditors',
-				whoCanApply: 'instanceAdmins',
 				reviewsEnabled: true,
 				requireApproval: 'alwaysRequired',
 				projectEnvironments: true,
@@ -341,26 +333,8 @@ describe('Promotions in Public API', () => {
 			const user = expect.objectContaining({ id: owner.id });
 			expect(emit).toHaveBeenCalledWith('promotion-settings-updated', {
 				user,
-				before: {
-					whoCanPromote: 'projectAdminsAndEditors',
-					whoCanApply: 'projectAdminsAndEditors',
-					requireApproval: 'whenConfigured',
-				},
-				after: {
-					whoCanPromote: 'projectAdmins',
-					whoCanApply: 'instanceAdmins',
-					requireApproval: 'alwaysRequired',
-				},
-			});
-			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
-				user,
-				settingName: 'promotions_who_can_promote',
-				value: 'projectAdmins',
-			});
-			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
-				user,
-				settingName: 'promotions_who_can_apply',
-				value: 'instanceAdmins',
+				before: { requireApproval: 'whenConfigured' },
+				after: { requireApproval: 'alwaysRequired' },
 			});
 			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
 				user,
@@ -378,11 +352,7 @@ describe('Promotions in Public API', () => {
 			});
 			const owners = testServer.publicApiAgentFor(owner);
 			const before = (await owners.get('/promotions/settings')).body;
-			const widened = {
-				whoCanPromote: 'projectAdminsAndEditors',
-				whoCanApprove: 'projectAdminsAndEditors',
-				whoCanApply: 'projectAdminsAndEditors',
-			};
+			const widened = { whoCanApprove: 'projectAdminsAndEditors' };
 
 			for (const caller of [member, promotionsOnlyOwner]) {
 				const agent = testServer.publicApiAgentFor(caller);
@@ -394,8 +364,16 @@ describe('Promotions in Public API', () => {
 			}
 			const unknownOption = await owners
 				.patch('/promotions/settings')
-				.send({ ...widened, whoCanApply: 'everyone' });
+				.send({ whoCanApprove: 'everyone' });
 			expect(unknownOption.status).toBe(400);
+
+			// The settings of earlier versions are gone, so the strict body refuses them.
+			for (const removed of ['whoCanPromote', 'whoCanApply']) {
+				const response = await owners
+					.patch('/promotions/settings')
+					.send({ [removed]: 'projectAdmins' });
+				expect(response.status, removed).toBe(400);
+			}
 
 			expect((await owners.get('/promotions/settings')).body).toEqual(before);
 		});
@@ -2805,7 +2783,7 @@ describe('Promotions in Public API', () => {
 
 				const refused = await agent
 					.patch(path)
-					.send({ projectEnvironments: false, whoCanPromote: 'projectAdmins' });
+					.send({ projectEnvironments: false, requireApproval: 'alwaysRequired' });
 
 				expect(refused.status).toBe(409);
 				expect((await agent.get(path)).body).toEqual(before);
@@ -2825,12 +2803,12 @@ describe('Promotions in Public API', () => {
 
 				const response = await agent
 					.patch(path)
-					.send({ projectEnvironments: false, whoCanPromote: 'projectAdmins' });
+					.send({ projectEnvironments: false, requireApproval: 'alwaysRequired' });
 
 				expect(response.status, JSON.stringify(response.body)).toBe(200);
 				expect(response.body).toMatchObject({
 					projectEnvironments: false,
-					whoCanPromote: 'projectAdmins',
+					requireApproval: 'alwaysRequired',
 				});
 			});
 		});
