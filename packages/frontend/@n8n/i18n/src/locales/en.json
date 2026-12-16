@@ -10145,7 +10145,7 @@
 	"instanceAi.cloudBrowser.noteDescription": "Share a short summary to help n8n Assistant keep working smoothly.",
 	"instanceAi.cloudBrowser.notePlaceholder": "I changed some preferences so that…",
 	"instanceAi.cloudBrowser.noteSkip": "Skip",
-	"instanceAi.cloudBrowser.noteSubmit": "Submit context",
+	"instanceAi.cloudBrowser.noteSubmit": "Done",
 	"instanceAi.cloudBrowser.noteMaxLength": "Max {max} characters",
 	"instanceAi.cloudBrowser.done": "I'm done",
 	"instanceAi.cloudBrowser.returnControlFailed": "Could not give control back to the assistant",
