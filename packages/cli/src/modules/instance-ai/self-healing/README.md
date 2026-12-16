@@ -67,8 +67,9 @@ Leaving the project does not delete those records or necessarily remove globally
 The user who re-enables self-healing becomes the background user for new investigations.
 Re-enablement does not change the background user recorded on an existing investigation.
 
-The producer calls `InstanceAiService.startSelfHealingRun()` with its stored thread and run IDs.
-This uses the existing Assistant run lifecycle. It does not create another job runner.
+The producer asks `SelfHealingRunner` to start the run with its stored thread and run IDs.
+The runner uses the Assistant lifecycle to start and cancel runs and detect interruptions.
+The investigation service owns the claim and saves the result before the workspace closes.
 
 The backend binds `verify_candidate({ workflowId, filePath, validationOnly?, triggerNodeName?, inputData? })` to this investigation.
 It checks current access before it reads and compiles the candidate against the captured baseline.

@@ -21,10 +21,6 @@ import { randomUUID } from 'node:crypto';
 import { TelemetryProxy } from '@n8n/backend-services';
 
 import { afterCommit, runInTransaction } from '../after-commit';
-import { DurableEventLog } from '../event-bus/durable-event-log';
-import { InterruptedRunSweeper } from '../event-bus/interrupted-run-sweeper';
-import { InstanceAiService } from '../instance-ai.service';
-import { InstanceAiEventLogRepository } from '../repositories/instance-ai-event-log.repository';
 import { hasGraphChanges } from '../workflow-suggestions/workflow-suggestion-graph';
 import { WorkflowSuggestionService } from '../workflow-suggestions/workflow-suggestion.service';
 import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
@@ -33,7 +29,8 @@ import type { SelfHealingResult } from './database/self-healing-result.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
 import { SelfHealingResultRepository } from './database/self-healing-result.repository';
-import type { SelfHealingRunResult } from './self-healing-agent.service';
+import type { SelfHealingRunResult } from './self-healing-run';
+import { SelfHealingRunner } from './self-healing-runner.service';
 import { SelfHealingConfigurationService } from './self-healing-configuration.service';
 import { SelfHealingExecutionReferenceService } from './self-healing-execution-reference.service';
 import {
@@ -76,10 +73,7 @@ export class SelfHealingInvestigationService {
 		private readonly resultRepository: SelfHealingResultRepository,
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly executions: SelfHealingExecutionReferenceService,
-		private readonly runtime: InstanceAiService,
-		private readonly events: InstanceAiEventLogRepository,
-		private readonly eventLog: DurableEventLog,
-		private readonly sweeper: InterruptedRunSweeper,
+		private readonly runner: SelfHealingRunner,
 		private readonly txRunner: TransactionRunner,
 		private readonly config: InstanceAiConfig,
 		private readonly logger: Logger,
@@ -326,7 +320,7 @@ export class SelfHealingInvestigationService {
 	) {
 		let completedRun: SelfHealingRunResult | undefined;
 		try {
-			await this.runtime.startSelfHealingRun(
+			await this.runner.start(
 				{
 					user,
 					baseline,
@@ -450,31 +444,15 @@ export class SelfHealingInvestigationService {
 		for (const investigation of await this.investigations.listUnfinished()) {
 			if (signal?.aborted) return;
 			try {
-				await this.reconcileInvestigation(investigation);
+				if (await this.runner.isInterrupted(investigation)) {
+					await this.finishWithoutResult(investigation, 'crash_interrupted');
+				}
 			} catch (error) {
 				this.logger.warn('Could not reconcile a self-healing investigation.', {
 					investigationId: investigation.id,
 					error,
 				});
 			}
-		}
-	}
-
-	private async reconcileInvestigation(investigation: SelfHealingInvestigation) {
-		const { threadId, runId } = investigation;
-		if (this.runtime.isRunLive(threadId, runId)) return;
-		// Allow another main to finish admission before its first run event is saved.
-		if (Date.now() - investigation.createdAt.getTime() < InterruptedRunSweeper.LIVENESS_GRACE_MS) {
-			return;
-		}
-		if (!(await this.events.lastFactAt(threadId, runId, {}))) {
-			await this.finishWithoutResult(investigation, 'crash_interrupted');
-			return;
-		}
-		await this.sweeper.sweepRun(threadId, runId);
-		await this.eventLog.flush(threadId);
-		if (await this.events.getRunFinish(threadId, runId, {})) {
-			await this.finishWithoutResult(investigation, 'crash_interrupted');
 		}
 	}
 
