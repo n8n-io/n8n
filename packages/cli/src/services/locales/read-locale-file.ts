@@ -38,7 +38,9 @@ export async function readLocaleFile(
 			return { status: 'skipped', reason: `it is larger than ${maxSizeMb} MB` };
 		}
 
-		parsed = JSON.parse(await readFile(realFile, 'utf-8'));
+		const text = await readFile(realFile, 'utf-8');
+		// Some editors start a file with a byte order mark, which is not valid JSON.
+		parsed = JSON.parse(text.startsWith('\uFEFF') ? text.slice(1) : text);
 	} catch (error) {
 		if (isFileNotFoundError(error)) return { status: 'missing' };
 
