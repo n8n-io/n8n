@@ -803,7 +803,9 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 
 			const result = await runTool(ctx, { workItemId: 'wi-1', workflowId: 'wf-1' });
 
-			expect(result.guidance?.includes('Setup is still open') ?? false).toBe(asksForSetup);
+			const setupRequest =
+				'run `setup_workflow` through `call_tool` with workflowId "wf-1" before you reply';
+			expect(result.guidance?.includes(setupRequest) ?? false).toBe(asksForSetup);
 			if (result.remediation) expect(result.guidance).toContain(result.remediation.guidance);
 		},
 	);
