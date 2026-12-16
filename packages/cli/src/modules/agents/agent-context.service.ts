@@ -62,7 +62,7 @@ const toSessionDetailSummary = (detail: ThreadDetail): AgentSessionSummary => {
 		0,
 	);
 	const latestStatus = detail.executions.at(-1)?.status;
-	const status = toSessionStatus(latestStatus);
+	const status = toSessionStatus(latestStatus, (detail.pendingWakeups?.length ?? 0) > 0);
 
 	return {
 		threadId: detail.thread.id,
