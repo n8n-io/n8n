@@ -78,22 +78,6 @@ const containsTrigger = computed((): boolean => {
 	return foundTriggers.value.length > 0;
 });
 
-// Experiment cleanup (169_clarify_publishing)
-const clarifyPublishingStore = useClarifyPublishingStore();
-/** `variant-b` names the action "Update" once the workflow is published. */
-const isUpdate = computed(
-	() => clarifyPublishingStore.isVariantBEnabled && !!workflowDocumentStore.value?.activeVersion,
-);
-const submitLabelKey = computed<BaseTextKey>(() =>
-	isUpdate.value ? 'workflows.publish.clarifyPublishing.variantB.update' : 'workflows.publish',
-);
-const headerKey = computed<BaseTextKey>(() =>
-	isUpdate.value
-		? 'workflows.publish.clarifyPublishing.variantB.updateModalTitle'
-		: 'workflows.publishModal.title',
-);
-// EOF Experiment cleanup
-
 const wfHasAnyChanges = computed(() => {
 	return (
 		workflowDocumentStore.value?.versionId !== workflowDocumentStore.value?.activeVersion?.versionId
@@ -105,6 +89,28 @@ const isReattempt = computed(
 		workflowDocumentStore.value.publicationStatus === 'partial' ||
 		workflowDocumentStore.value.publicationStatus === 'failed',
 );
+
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingStore = useClarifyPublishingStore();
+/**
+ * `variant-b` names the action "Update" once the workflow is published. A partial or failed
+ * publication keeps "Turn on", as the header button does.
+ */
+const isUpdate = computed(
+	() =>
+		clarifyPublishingStore.isVariantBEnabled &&
+		!!workflowDocumentStore.value?.activeVersion &&
+		!isReattempt.value,
+);
+const submitLabelKey = computed<BaseTextKey>(() =>
+	isUpdate.value ? 'workflows.publish.clarifyPublishing.variantB.update' : 'workflows.publish',
+);
+const headerKey = computed<BaseTextKey>(() =>
+	isUpdate.value
+		? 'workflows.publish.clarifyPublishing.variantB.updateModalTitle'
+		: 'workflows.publishModal.title',
+);
+// EOF Experiment cleanup
 
 // The nodes that actually block publishing, so this list and the Publish button
 // cannot disagree about what needs fixing.

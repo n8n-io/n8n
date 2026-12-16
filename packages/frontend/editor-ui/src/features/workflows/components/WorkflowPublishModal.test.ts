@@ -404,6 +404,21 @@ describe('WorkflowPublishModal', () => {
 			expect(getByTestId('workflow-publish-button')).toHaveTextContent('Turn on');
 		});
 
+		it.each(['partial', 'failed'] as const)(
+			'names the modal and its button "Turn on" after a %s publication',
+			(status) => {
+				setFlag('variant-b');
+				workflowDocumentStore.setPublicationStatus({ status });
+
+				const { getByTestId, getByRole } = renderComponent();
+
+				expect(getByRole('heading')).toHaveTextContent('Turn on workflow');
+				expect(getByTestId('workflow-publish-button')).toHaveTextContent('Turn on');
+
+				workflowDocumentStore.setPublicationStatus({ status: 'idle' });
+			},
+		);
+
 		it('keeps the regular wording for the control arm', () => {
 			setFlag('control');
 
