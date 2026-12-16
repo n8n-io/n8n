@@ -211,6 +211,16 @@ describe('WontExecuteWorkflowsProvider', () => {
 			).toHaveBeenCalledWith(['empty'], {});
 		});
 
+		it('checks the data again on each request, so a credential that gets data leaves', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('first')]);
+			credentialsService.decryptOrFail
+				.mockResolvedValueOnce({ apiKey: '' })
+				.mockResolvedValueOnce({ apiKey: 'secret' });
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			await expect(needsSetupQuery()).resolves.toBeNull();
+		});
+
 		it('matches nothing when every credential has data', async () => {
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('filled')]);
 			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'secret' });

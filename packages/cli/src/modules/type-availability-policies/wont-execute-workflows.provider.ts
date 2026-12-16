@@ -49,8 +49,9 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 	);
 
 	/**
-	 * Not cached: a credential that gets data must leave the list on the next request. Only the
-	 * credentials that running versions use are decrypted, not every credential of the instance.
+	 * Not cached: a credential that gets data must leave the list on the next request. A request
+	 * that arrives while a check runs shares that check, so it can still see the old result. Only
+	 * the credentials that running versions use are decrypted, not every credential of the instance.
 	 * Decrypting runs on the main thread, so a large instance yields to other requests.
 	 */
 	private readonly credentialNeedsSetupWorkflowIds = singleFlight(
