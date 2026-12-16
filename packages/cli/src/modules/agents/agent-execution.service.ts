@@ -1134,7 +1134,7 @@ export class AgentExecutionService {
 				baseStatus === 'running' || baseStatus === 'awaiting' || baseStatus === 'error'
 					? baseStatus
 					: nextWakeup
-						? 'waiting'
+						? 'awaiting'
 						: baseStatus;
 			return {
 				...t,
