@@ -34,6 +34,15 @@ describe('DockerConventionsRule', () => {
 		expect(await rule.analyze({ rootDir })).toEqual([]);
 	});
 
+	it('rejects npm rebuild in runner Dockerfiles too', async () => {
+		write('docker/images/runners/Dockerfile.distroless', 'RUN npm rebuild isolated-vm\n');
+
+		const violations = await rule.analyze({ rootDir });
+		expect(violations.map(({ message }) => message)).toEqual([
+			expect.stringContaining('Avoid `npm rebuild`'),
+		]);
+	});
+
 	it('flags floating tags, digest-only pins, n8n-base default pin ARGs, npm rebuild, and npx node-gyp', async () => {
 		const digest = 'b'.repeat(64);
 		write(

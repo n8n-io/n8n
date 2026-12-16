@@ -221,6 +221,7 @@ async function buildWithPodman(platform) {
 		},
 		{
 			dockerfile: 'docker/images/runners/Dockerfile',
+			target: 'alpine',
 			tag: `${runnersImageBaseName}:${imageTag}`,
 			args: [
 				['NODE_IMAGE', builderImage],
@@ -233,12 +234,14 @@ async function buildWithPodman(platform) {
 	if (withDistroless) {
 		const debianPythonImage = await bakeVariable('DEBIAN_PYTHON_IMAGE');
 		podmanTargets.push({
-			dockerfile: 'docker/images/runners/Dockerfile.distroless',
+			dockerfile: 'docker/images/runners/Dockerfile',
+			target: 'distroless',
 			tag: `${runnersImageBaseName}:${imageTag}-distroless`,
 			args: [
 				['NODE_IMAGE', await bakeVariable('DEBIAN_BUILDER_IMAGE')],
 				['PYTHON_IMAGE', debianPythonImage],
 				['PYTHON_VERSION', pythonVersion(debianPythonImage)],
+				['UV_LIBC', 'gnu'],
 				alpineImage,
 				uvVersion,
 				['DISTROLESS_BASE_IMAGE', await bakeVariable('DISTROLESS_BASE_IMAGE')],
@@ -248,11 +251,11 @@ async function buildWithPodman(platform) {
 
 	echo(chalk.yellow('INFO: docker buildx bake unavailable - building with podman...'));
 
-	for (const { dockerfile, tag, args } of podmanTargets) {
+	for (const { dockerfile, target, tag, args } of podmanTargets) {
 		const buildArgs = args.flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]);
 		await $({
 			verbose: true,
-		})`podman build --platform ${platform} --build-arg TARGETPLATFORM=${platform} ${buildArgs} ${noCache ? ['--no-cache'] : []} -t ${tag} -f ${path.join(rootDir, dockerfile)} ${rootDir}`;
+		})`podman build --platform ${platform} ${target ? ['--target', target] : []} --build-arg TARGETPLATFORM=${platform} ${buildArgs} ${noCache ? ['--no-cache'] : []} -t ${tag} -f ${path.join(rootDir, dockerfile)} ${rootDir}`;
 	}
 
 	return podmanTargets.map(({ tag }) => tag);

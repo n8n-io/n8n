@@ -153,6 +153,7 @@ target "n8n-debian" {
 target "runners" {
   inherits   = ["_app"]
   dockerfile = "docker/images/runners/Dockerfile"
+  target     = "alpine"
   tags       = tags(RUNNERS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}")
   args = {
     UV_VERSION   = UV_VERSION
@@ -162,33 +163,28 @@ target "runners" {
   }
 }
 
-target "runners-debian" {
-  inherits   = ["_debian"]
-  dockerfile = "docker/images/runners/Dockerfile.debian"
-  tags       = tags(RUNNERS_DEBIAN_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
+# Both glibc runtimes use the same Debian 13 builders.
+target "_glibc-runners" {
+  inherits = ["runners"]
   args = {
-    UV_VERSION     = UV_VERSION
-    BUILDER_IMAGE  = DEBIAN_BUILDER_IMAGE
+    NODE_IMAGE     = DEBIAN_BUILDER_IMAGE
     PYTHON_IMAGE   = DEBIAN_PYTHON_IMAGE
     PYTHON_VERSION = python_version(DEBIAN_PYTHON_IMAGE)
-    ALPINE_IMAGE   = ALPINE_IMAGE
+    UV_LIBC        = "gnu"
   }
 }
 
-# Every stage that supplies runtime files is on Debian 13, the release of the
-# distroless runtime.
+target "runners-debian" {
+  inherits = ["_glibc-runners", "_debian"]
+  target   = "debian"
+  tags     = tags(RUNNERS_DEBIAN_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
+}
+
 target "runners-distroless" {
-  inherits   = ["_app"]
-  dockerfile = "docker/images/runners/Dockerfile.distroless"
-  tags       = tags(RUNNERS_DISTROLESS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-distroless")
-  args = {
-    UV_VERSION            = UV_VERSION
-    NODE_IMAGE            = DEBIAN_BUILDER_IMAGE
-    PYTHON_IMAGE          = DEBIAN_PYTHON_IMAGE
-    PYTHON_VERSION        = python_version(DEBIAN_PYTHON_IMAGE)
-    ALPINE_IMAGE          = ALPINE_IMAGE
-    DISTROLESS_BASE_IMAGE = DISTROLESS_BASE_IMAGE
-  }
+  inherits = ["_glibc-runners"]
+  target   = "distroless"
+  tags     = tags(RUNNERS_DISTROLESS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-distroless")
+  args     = { DISTROLESS_BASE_IMAGE = DISTROLESS_BASE_IMAGE }
 }
 
 target "base" {

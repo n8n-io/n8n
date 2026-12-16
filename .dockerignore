@@ -9,7 +9,7 @@
 !compiled/**
 !THIRD_PARTY_LICENSES.md
 
-# === runners image (docker/images/runners/Dockerfile + Dockerfile.distroless) ===
+# === runners images (docker/images/runners/Dockerfile) ===
 !dist
 !dist/task-runner-javascript
 !dist/task-runner-javascript/**
