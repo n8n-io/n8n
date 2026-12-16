@@ -167,4 +167,83 @@ describe('GroupDeleteSender', () => {
 		);
 		expect(sentGroups()).toEqual([...groupsNamed(20), 'last']);
 	});
+
+	describe('waitForUnfinishedDeletes', () => {
+		afterEach(() => vi.useRealTimers());
+
+		it('resolves at once when no delete runs', async () => {
+			await expect(senderWithTaskTimeout(60).waitForUnfinishedDeletes()).resolves.toBeUndefined();
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('waits for the requests that run and for the deletes that wait', async () => {
+			const requests = groupsNamed(21).map(() => deferred());
+			requests.forEach(({ promise }) => client.deleteGroup.mockReturnValueOnce(promise));
+			const sender = senderWithTaskTimeout(60);
+			groupsNamed(21).forEach((group) => sender.send(group, 'ended'));
+			const finished = vi.fn();
+
+			const wait = sender.waitForUnfinishedDeletes().then(finished);
+			requests.slice(0, 20).forEach(({ resolve }) => resolve());
+			await settleRequests();
+			expect(sentGroups()).toEqual(groupsNamed(21));
+			expect(finished).not.toHaveBeenCalled();
+
+			requests[20].resolve();
+			await wait;
+			expect(finished).toHaveBeenCalledOnce();
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('waits for a request that fails, and does not reject', async () => {
+			const request = deferred();
+			client.deleteGroup.mockReturnValueOnce(
+				request.promise.then(() => {
+					throw new SandboxServiceError('bad gateway', 502);
+				}),
+			);
+			const sender = senderWithTaskTimeout(60);
+			sender.send('a', 'ended');
+
+			const wait = sender.waitForUnfinishedDeletes();
+			request.resolve();
+
+			await expect(wait).resolves.toBeUndefined();
+		});
+
+		it('stops the wait after 5 seconds, and logs the deletes that are not finished', async () => {
+			vi.useFakeTimers();
+			client.deleteGroup.mockReturnValue(deferred().promise);
+			const sender = senderWithTaskTimeout(60);
+			groupsNamed(22).forEach((group) => sender.send(group, 'ended'));
+			const finished = vi.fn();
+
+			const wait = sender.waitForUnfinishedDeletes().then(finished);
+			await vi.advanceTimersByTimeAsync(4_999);
+			expect(finished).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1);
+			await wait;
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Stopped the wait for the last code sandbox group deletes',
+				{
+					runningDeletes: 20,
+					waitingDeletes: 2,
+					error: expect.objectContaining({
+						message: 'The last code sandbox group deletes timed out',
+					}),
+				},
+			);
+		});
+
+		it('still sends a group that comes after the wait', async () => {
+			const sender = senderWithTaskTimeout(60);
+			await sender.waitForUnfinishedDeletes();
+
+			sender.send('a', 'ended');
+
+			expect(sentGroups()).toEqual(['a']);
+		});
+	});
 });
