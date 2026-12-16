@@ -110,7 +110,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		);
 		const abort = new AbortController();
 		const ready = vi.fn().mockResolvedValue(undefined);
-		const lease: Lease<LeaseTransaction> = {
+		const lease: Lease<LeaseTransaction, 'workflow-trigger'> = {
 			kind: 'workflow-trigger',
 			...workflowTriggerLeaseSpec(row),
 			group: undefined,
