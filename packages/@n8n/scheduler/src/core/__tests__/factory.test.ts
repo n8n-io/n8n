@@ -11,7 +11,7 @@ import {
 	InvalidSchedulerDepsError,
 } from '../errors';
 import { DEFAULT_EXECUTOR_OPTIONS } from '../executor';
-import { createScheduler, DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS } from '../factory';
+import { createScheduler } from '../factory';
 import type { SchedulerDeps, SchedulerEvent, SchedulerTaskStore } from '../factory';
 import { DEFAULT_LIFECYCLE_OPTIONS, PASS_TIMED_OUT, pollLookaheadSeconds } from '../lifecycle';
 import { DEFAULT_MATERIALIZER_OPTIONS } from '../materializer';
@@ -867,7 +867,7 @@ describe('createScheduler late dispatch', () => {
 		expect(onEvent).toHaveBeenCalledWith({
 			level: 'warn',
 			message:
-				'Scheduler fired task "test-task" 45s after its scheduled time. It was 20s overdue when claimed and delayed 25s more before dispatch. Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, or a clock difference.',
+				'Scheduler fired task "test-task" 45s after its scheduled time. It was 20s overdue when claimed and delayed 25s more before dispatch. Common causes: a backlog after a restart or downtime, a job concurrency limit, a blocked event loop, slow database writes, or a clock difference.',
 			context: {
 				taskId: '43',
 				jobId: 8,
@@ -883,12 +883,11 @@ describe('createScheduler late dispatch', () => {
 	});
 
 	it('stays silent within the configured lag threshold', async () => {
-		vi.setSystemTime(new Date('2026-12-16T08:08:05.000Z'));
+		vi.setSystemTime(new Date('2026-12-16T08:08:21.000Z'));
 		const { scheduler, taskStore, onEvent } = makeScheduler({
-			dispatchLagWarnThresholdSeconds: DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS,
+			dispatchLagWarnThresholdSeconds: 60,
 		});
 		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
-		// 29s past runAt: just under the 30s warn threshold.
 		taskStore.claimDueTasks.mockResolvedValue([
 			claimedTask({ runAt: new Date('2026-12-16T08:07:36.000Z') }),
 		]);
