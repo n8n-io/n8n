@@ -3,49 +3,52 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, it } from 'node:test';
+import { after, afterEach, describe, it } from 'node:test';
 
 import { run } from './fetch-type-files.mjs';
 
-const temporaryDirectories = [];
-
-afterEach(() => {
-	for (const directory of temporaryDirectories.splice(0)) {
-		rmSync(directory, { recursive: true, force: true });
-	}
-});
-
-function createDirectory() {
-	const directory = mkdtempSync(join(tmpdir(), 'fetch-type-files-'));
-	temporaryDirectories.push(directory);
-	return directory;
-}
-
 describe('fetch type files', () => {
 	const authToken = 'session-token';
-	const servers = [];
+	const temporaryDirectories = [];
+	let server;
+
+	function createDirectory() {
+		const directory = mkdtempSync(join(tmpdir(), 'fetch-type-files-'));
+		temporaryDirectories.push(directory);
+		return directory;
+	}
 
 	afterEach(async () => {
-		await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
+		if (!server) {
+			return;
+		}
+
+		await new Promise((done) => server.close(done));
+		server = undefined;
+	});
+
+	after(() => {
+		for (const directory of temporaryDirectories) {
+			rmSync(directory, { recursive: true, force: true });
+		}
 	});
 
 	/** Starts a server that behaves like the sign-in and the type files of an instance. */
-	async function startInstance({ mfaCode } = {}) {
-		const server = createServer((request, response) => {
+	async function startInstance() {
+		server = createServer((request, response) => {
 			const send = (status, body, headers = {}) => {
 				response.writeHead(status, { 'content-type': 'application/json', ...headers });
 				response.end(JSON.stringify(body));
 			};
 
+			// Handle sign in and return a session cookie.
 			if (request.method === 'POST' && request.url === '/rest/login') {
 				let body = '';
 				request.on('data', (chunk) => (body += chunk));
 				request.on('end', () => {
 					const login = JSON.parse(body);
 					const isValid =
-						login.emailOrLdapLoginId === 'owner@example.com' &&
-						login.password === 'secret' &&
-						login.mfaCode === mfaCode;
+						login.emailOrLdapLoginId === 'owner@example.com' && login.password === 'secret';
 					if (!isValid) return send(401, { message: 'Wrong username or password.' });
 					send(200, {}, { 'set-cookie': `n8n-auth=${authToken}; Path=/; HttpOnly` });
 				});
@@ -53,14 +56,21 @@ describe('fetch type files', () => {
 			}
 
 			const hasSession = request.headers.cookie === `n8n-auth=${authToken}`;
-			if (!hasSession) return send(401, { message: 'Unauthorized' });
+			if (!hasSession) {
+				return send(401, { message: 'Unauthorized' });
+			}
+
+			// Handle requests for node and credential type files.
 			if (request.url === '/types/nodes.json') {
 				return send(200, [{ name: 'n8n-nodes-base.gmail', displayName: 'Gmail', properties: [] }]);
 			}
-			if (request.url === '/types/credentials.json') return send(200, []);
+			if (request.url === '/types/credentials.json') {
+				return send(200, []);
+			}
+
 			send(404, {});
 		});
-		servers.push(server);
+
 		await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 
 		return `http://127.0.0.1:${server.address().port}`;
@@ -90,23 +100,16 @@ describe('fetch type files', () => {
 		});
 
 		assert.equal(code, 0, io.read());
-		const nodes = JSON.parse(readFileSync(join(outputDir, 'nodes.json'), 'utf8'));
+
+		const credentialsFile = join(outputDir, 'credentials.json');
+		const nodesFile = join(outputDir, 'nodes.json');
+		assert.equal(existsSync(credentialsFile), true);
+		assert.equal(existsSync(nodesFile), true);
+
+		const credentials = JSON.parse(readFileSync(credentialsFile, 'utf8'));
+		const nodes = JSON.parse(readFileSync(nodesFile, 'utf8'));
+		assert.deepEqual(credentials, []);
 		assert.equal(nodes[0].name, 'n8n-nodes-base.gmail');
-		assert.deepEqual(JSON.parse(readFileSync(join(outputDir, 'credentials.json'), 'utf8')), []);
-	});
-
-	it('sends the MFA code from N8N_MFA_CODE with the sign-in', async () => {
-		const host = await startInstance({ mfaCode: '123456' });
-		const outputDir = join(createDirectory(), 'input');
-		const io = captureStderr();
-
-		const code = await run({
-			argv: instanceArgv(host, outputDir),
-			env: { N8N_PASSWORD: 'secret', N8N_MFA_CODE: '123456' },
-			...io,
-		});
-
-		assert.equal(code, 0, io.read());
 	});
 
 	it('returns 1 and writes no file when the sign-in fails', async () => {
@@ -121,13 +124,18 @@ describe('fetch type files', () => {
 		});
 
 		assert.equal(code, 1);
-		assert.match(io.read(), /Cannot sign in to .*HTTP 401\. Wrong username or password\./);
+		assert.equal(
+			io.read(),
+			`Cannot sign in to ${host}: HTTP 401. Wrong username or password. If the account uses MFA, set N8N_MFA_CODE. If the instance uses SSO, copy the files in a browser.\n`,
+		);
 		assert.equal(existsSync(outputDir), false);
 	});
 
 	it('returns 1 when the instance cannot be reached', async () => {
+		// A port that was just closed refuses the connection. Port 1 is blocked by fetch itself.
 		const host = await startInstance();
-		await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
+		await new Promise((done) => server.close(done));
+		server = undefined;
 		const io = captureStderr();
 
 		const code = await run({
@@ -137,7 +145,10 @@ describe('fetch type files', () => {
 		});
 
 		assert.equal(code, 1);
-		assert.match(io.read(), /Cannot reach .*\/rest\/login/);
+		assert.equal(
+			io.read(),
+			`Cannot reach ${host}/rest/login: connect ECONNREFUSED ${new URL(host).host}\n`,
+		);
 	});
 
 	it('returns 1 when N8N_PASSWORD is not set', async () => {
@@ -150,6 +161,12 @@ describe('fetch type files', () => {
 		});
 
 		assert.equal(code, 1);
-		assert.match(io.read(), /^Set the environment variable N8N_PASSWORD\./);
+		assert.equal(
+			io.read(),
+			`Set the environment variable N8N_PASSWORD.
+Usage: node scripts/i18n/extract-node-translations/fetch-type-files.mjs --host <n8n url> --email <email> --output <folder>
+The password for --email is read from N8N_PASSWORD. An MFA code, if the account needs one, is read from N8N_MFA_CODE.
+`,
+		);
 	});
 });

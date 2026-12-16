@@ -4,8 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const SCRIPT = 'scripts/i18n/extract-node-translations/fetch-type-files.mjs';
-const USAGE = `Usage: node ${SCRIPT} --host <n8n url> --email <email> --output <folder>
+const USAGE = `Usage: node scripts/i18n/extract-node-translations/fetch-type-files.mjs --host <n8n url> --email <email> --output <folder>
 The password for --email is read from N8N_PASSWORD. An MFA code, if the account needs one, is read from N8N_MFA_CODE.
 `;
 
@@ -20,46 +19,27 @@ const AUTH_COOKIE_NAME = 'n8n-auth';
 const SIGN_IN_HINT =
 	'If the account uses MFA, set N8N_MFA_CODE. If the instance uses SSO, copy the files in a browser.';
 
-/** Signs in to an instance and returns the parsed `/types/nodes.json` and `/types/credentials.json`. */
-export async function fetchTypeFiles({ host, email, password, mfaCode }) {
-	const baseUrl = host.replace(/\/+$/, '');
-	const authCookie = await signIn(baseUrl, { email, password, mfaCode });
+const CREDENTIALS_PATH = '/types/credentials.json';
+const NODES_PATH = '/types/nodes.json';
 
-	return {
-		nodes: await fetchJsonArray(`${baseUrl}/types/nodes.json`, authCookie),
-		credentials: await fetchJsonArray(`${baseUrl}/types/credentials.json`, authCookie),
-	};
+async function request(url, init) {
+	try {
+		return await fetch(url, init);
+	} catch (error) {
+		throw new Error(`Cannot reach ${url}: ${error.cause?.message ?? error.message}`);
+	}
 }
 
-async function signIn(baseUrl, { email, password, mfaCode }) {
-	const url = `${baseUrl}/rest/login`;
-	const response = await request(url, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ emailOrLdapLoginId: email, password, ...(mfaCode && { mfaCode }) }),
-	});
-
-	if (!response.ok) {
-		throw new Error(
-			`Cannot sign in to ${baseUrl}: ${await describeFailure(response)} ${SIGN_IN_HINT}`,
-		);
-	}
-
-	const authCookie = response.headers
-		.getSetCookie()
-		.map((cookie) => cookie.split(';')[0])
-		.find((cookie) => cookie.startsWith(`${AUTH_COOKIE_NAME}=`));
-	if (!authCookie) {
-		throw new Error(`Cannot sign in to ${baseUrl}: the server did not return a session cookie.`);
-	}
-
-	return authCookie;
+function describeFailure(status, responseBody) {
+	const message = typeof responseBody?.message === 'string' ? ` ${responseBody.message}` : '';
+	return `HTTP ${status}.${message}`;
 }
 
 async function fetchJsonArray(url, authCookie) {
 	const response = await request(url, { headers: { cookie: authCookie } });
 	if (!response.ok) {
-		throw new Error(`Cannot read ${url}: ${await describeFailure(response)}`);
+		const errorResponseBody = await response.json().catch(() => undefined);
+		throw new Error(`Cannot read ${url}: ${describeFailure(response.status, errorResponseBody)}`);
 	}
 
 	const parsed = await response.json().catch((error) => {
@@ -71,18 +51,41 @@ async function fetchJsonArray(url, authCookie) {
 	return parsed;
 }
 
-async function request(url, init) {
-	try {
-		return await fetch(url, init);
-	} catch (error) {
-		throw new Error(`Cannot reach ${url}: ${error.cause?.message ?? error.message}`);
-	}
-}
+export async function fetchTypeFiles({ host, email, password, mfaCode }) {
+	const baseUrl = host.replace(/\/+$/, '');
 
-async function describeFailure(response) {
-	const body = await response.json().catch(() => undefined);
-	const message = typeof body?.message === 'string' ? ` ${body.message}` : '';
-	return `HTTP ${response.status}.${message}`;
+	// Login to the instance and get the session cookie. The cookie is needed to fetch the type files.
+	const authUrl = `${baseUrl}/rest/login`;
+	const authResponse = await request(authUrl, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ emailOrLdapLoginId: email, password, ...(mfaCode && { mfaCode }) }),
+	});
+
+	if (!authResponse.ok) {
+		const authErrorResponseBody = await authResponse.json().catch(() => undefined);
+		const failure = describeFailure(authResponse.status, authErrorResponseBody);
+		throw new Error(`Cannot sign in to ${baseUrl}: ${failure} ${SIGN_IN_HINT}`);
+	}
+
+	const authCookie = authResponse.headers
+		.getSetCookie()
+		.map((cookie) => cookie.split(';')[0])
+		.find((cookie) => cookie.startsWith(`${AUTH_COOKIE_NAME}=`));
+	if (!authCookie) {
+		throw new Error(`Cannot sign in to ${baseUrl}: the server did not return a session cookie.`);
+	}
+
+	// Fetch the type files using the session cookie.
+	const [nodes, credentials] = await Promise.all([
+		fetchJsonArray(`${baseUrl}${NODES_PATH}`, authCookie),
+		fetchJsonArray(`${baseUrl}${CREDENTIALS_PATH}`, authCookie),
+	]);
+
+	return {
+		nodes,
+		credentials,
+	};
 }
 
 export async function run({ argv, stderr, env = process.env }) {
