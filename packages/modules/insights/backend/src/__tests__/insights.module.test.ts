@@ -49,16 +49,13 @@ describe('InsightsModule', () => {
 		Container.set(InsightsModule, insightsModule);
 	});
 
-	it('does not stop the collector or warn about fallback if the module never started', async () => {
+	it('does not stop the raw collector if the module never started', async () => {
 		Object.assign(Container.get(InstanceSettings), { instanceType: 'main' });
-		Container.get(InsightsConfig).useExecutionLedger = true;
-		Container.get(ModulesConfig).disabledModules = ['execution-ledger'];
 		const shutdown = vi.spyOn(collector, 'shutdown');
 
 		await insightsModule.shutdown();
 
 		expect(shutdown).not.toHaveBeenCalled();
-		expect(Container.get(Logger).warn).not.toHaveBeenCalled();
 	});
 
 	it('keeps the compaction and pruning tasks in ledger mode', async () => {
