@@ -384,6 +384,41 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent('1');
 	});
 
+	it('should show the all-hidden state on the list step when every provider is hidden', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-show-all'));
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
+
+		expect(within(dialog).getByTestId('agent-model-picker-list-all-hidden')).toBeVisible();
+		expect(within(dialog).queryByTestId('agent-model-picker-no-match')).toBeNull();
+	});
+
+	it('should keep room for the tick next to the balance of unticked Gateway credits', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'OpenAI account',
+				providers: [{ ...providers[0], selectedId: 'openai-1' }],
+				gatewayBalance: { text: '$12.30 left', type: 'default' },
+			},
+		});
+
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
+		const gateway = within(await screen.findByRole('menu')).getByRole('menuitem', {
+			name: /Gateway credits/,
+		});
+		expect(gateway).toHaveTextContent('$12.30 left');
+		expect(gateway.querySelector('[class*="tickSpace"]')).not.toBeNull();
+	});
+
 	it('should emit the credential chosen in the sub-menu of a provider', async () => {
 		const user = userEvent.setup();
 		const { emitted } = renderComponent({ props: { models, selected: null, providers } });

@@ -499,7 +499,7 @@ defineExpose({ open: openPicker });
 					</N8nBadge>
 					<!-- Room for the menu's tick on unticked rows, so the menu keeps its width when the tick moves. -->
 					<N8nIcon
-						v-else-if="item.checked === false"
+						v-if="item.checked === false"
 						icon="check"
 						size="large"
 						:class="[ui.class, $style.tickSpace]"
@@ -722,7 +722,7 @@ defineExpose({ open: openPicker });
 						@select="selectModel"
 					/>
 					<N8nEmptyState
-						v-else
+						v-else-if="visibleModels.length > 0"
 						:icon="{ type: 'icon', value: 'search' }"
 						:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
 						:description="i18n.baseText('agents.modelPicker.noMatch.description')"
@@ -731,6 +731,15 @@ defineExpose({ open: openPicker });
 						:class="$style.emptyState"
 						data-testid="agent-model-picker-no-match"
 						@click:button="clearFilters"
+					/>
+					<!-- Clear filters does not show hidden providers, so this state has no button. -->
+					<N8nEmptyState
+						v-else
+						:icon="{ type: 'icon', value: 'funnel' }"
+						:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
+						:description="i18n.baseText('agents.modelPicker.hidden.description')"
+						:class="$style.emptyState"
+						data-testid="agent-model-picker-list-all-hidden"
 					/>
 				</N8nScrollArea>
 			</div>

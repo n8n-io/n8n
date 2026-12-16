@@ -252,15 +252,20 @@ const gatewayBalance = computed(() => getAiGatewayBalancePill(aiGatewayStore.bal
 
 /**
  * The agent has no credential that it can run with: the bound credential is
- * gone, or the agent has none. An unbound Gateway credits default does not count.
+ * gone, Gateway credits no longer serve its provider, or the agent has none.
+ * An unbound Gateway credits default does not count.
  */
 const isCredentialMissing = computed(() => {
-	if (!selectedAgent.value || credentialsByProvider.value === null) return false;
+	const selected = selectedAgent.value;
+	if (!selected || credentialsByProvider.value === null) return false;
 	const bound = props.config?.credential;
-	return !(
-		bound === AI_GATEWAY_MANAGED_TAG ||
-		(bound && credentialsStore.getCredentialById(bound))
-	);
+	if (bound === AI_GATEWAY_MANAGED_TAG) {
+		if (!settingsStore.isAiGatewayEnabled) return true;
+		// Before the gateway config loads, no provider looks served.
+		return aiGatewayStore.config !== null && !supportsManagedCredits(selected.provider);
+	}
+	// The menus list the project's usable credentials, so the check reads the same map.
+	return !(bound && credentialsStore.getUsableCredentialById(bound));
 });
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
@@ -355,7 +360,9 @@ watch(
 );
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
-	if (provider === 'ollama') {
+	// The old selector stages an Ollama credential until the user picks a model of that server.
+	// The new picker binds it at once when the agent runs Ollama, as for other providers.
+	if (provider === 'ollama' && !(isModelPickerEnabled.value && configProvider.value === 'ollama')) {
 		pendingOllamaCredential.value = credentialId;
 		return;
 	}
