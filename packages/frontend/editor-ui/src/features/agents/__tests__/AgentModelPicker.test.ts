@@ -235,6 +235,21 @@ describe('AgentModelPicker', () => {
 		expect(screen.getByTestId('agent-model-picker-credential')).toHaveTextContent('OpenAI account');
 	});
 
+	it('should show placeholders, not an empty choice, while a new agent waits for its default model', async () => {
+		const { rerender } = renderComponent({
+			props: { models, selected: null, providers, defaultLoading: true },
+		});
+		const trigger = screen.getByTestId('agent-model-picker-trigger');
+		expect(screen.getByTestId('agent-model-picker-trigger-loading')).toBeInTheDocument();
+		expect(trigger).toHaveAccessibleName('Loading');
+		expect(trigger).not.toHaveTextContent('Select model');
+		expect(screen.getByTestId('agent-model-picker-credential')).toBeDisabled();
+		expect(screen.getByTestId('agent-model-picker-credential-loading')).toBeInTheDocument();
+
+		await rerender({ defaultLoading: false });
+		await waitFor(() => expect(trigger).toHaveTextContent('Select model'));
+	});
+
 	it('should show a placeholder on the trigger until the catalog has loaded', async () => {
 		const { rerender } = renderComponent({
 			props: {

@@ -20,6 +20,7 @@ const loadVerifiedModelsMock = vi.fn();
 // call the mock must re-run when tests change the value.
 const defaultModelHolder = ref<Record<string, unknown> | null>(null);
 const getDefaultModelForPickerMock = vi.fn((..._args: unknown[]) => defaultModelHolder.value);
+const verificationStatus = ref<'idle' | 'loading' | 'resolved' | 'failed'>('resolved');
 
 function makeCatalog(): ProviderCatalog {
 	return {
@@ -224,6 +225,7 @@ vi.mock('../composables/useModelCatalog', () => {
 					},
 				}),
 				getDefaultModelForPicker: getDefaultModelForPickerMock,
+				getVerificationStatus: () => verificationStatus.value,
 				getVerifiedModels: (...args: unknown[]) =>
 					instance.loaded ? getVerifiedModelsMock(...args) : undefined,
 				loadVerifiedModels: async (...args: unknown[]) =>
@@ -287,6 +289,7 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 			modelUnavailable: { type: Boolean, default: false },
 			providers: { type: null, default: null },
 			providersLoading: { type: Boolean, default: false },
+			defaultLoading: { type: Boolean, default: false },
 			gatewayBalance: { type: null, default: undefined },
 			defaultModelKey: { type: null, default: undefined },
 			canCreateCredential: { type: Boolean, default: false },
@@ -348,6 +351,7 @@ describe('AgentInfoPanel', () => {
 		credsHolder.value = { anthropic: 'credential-1' };
 		credentialsLoading.value = false;
 		defaultModelHolder.value = null;
+		verificationStatus.value = 'resolved';
 	});
 
 	it('keeps the card heading accessible in the builder', function rendersCardHeader() {
@@ -920,6 +924,34 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		expect(settled.findComponent({ name: 'AgentModelPicker' }).props('providersLoading')).toBe(
 			false,
 		);
+	});
+
+	it('shows the picker placeholders while a new agent waits for its default model', () => {
+		pickerFlag.value = true;
+		const newAgent = { name: 'Support agent', model: '', instructions: '' };
+		const defaultLoading = () =>
+			mountModelPanel(newAgent).findComponent({ name: 'AgentModelPicker' }).props('defaultLoading');
+
+		(credsHolder as { value: unknown }).value = null;
+		credentialsLoading.value = true;
+		expect(defaultLoading()).toBe(true);
+
+		// The credentials are in. The model list of the default provider still loads.
+		credsHolder.value = { anthropic: 'credential-1' };
+		credentialsLoading.value = false;
+		verificationStatus.value = 'loading';
+		expect(defaultLoading()).toBe(true);
+
+		// The list failed, so no default comes. The user can pick a model.
+		verificationStatus.value = 'failed';
+		expect(defaultLoading()).toBe(false);
+	});
+
+	it('does not wait for a default model without a credential to give one', () => {
+		pickerFlag.value = true;
+		(credsHolder as { value: unknown }).value = {};
+		const wrapper = mountModelPanel({ name: 'Support agent', model: '', instructions: '' });
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('defaultLoading')).toBe(false);
 	});
 
 	it('recommends the default of a personal credential before the managed one', () => {

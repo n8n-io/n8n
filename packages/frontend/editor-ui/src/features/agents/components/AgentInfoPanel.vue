@@ -78,6 +78,7 @@ const {
 	getCatalogForPicker,
 	getDefaultModelForPicker,
 	getVerifiedModels,
+	getVerificationStatus,
 	loadVerifiedModels,
 	isLoading,
 } = useModelCatalog();
@@ -276,6 +277,21 @@ watch(
 	{ immediate: true },
 );
 
+/**
+ * A new agent has no model until its default arrives: first the credentials, then the model
+ * list of the default provider. The picker shows its placeholders meanwhile, not an empty choice.
+ * A failed fetch ends the wait, so the user can pick a model.
+ */
+const defaultModelLoading = computed(() => {
+	if (props.disabled || modelToString(props.config?.model)) return false;
+	if (!initialDefaultSeeded.value) return credentialsLoading.value;
+	const provider = pendingDefaultProvider.value;
+	const credentialId = provider ? effectiveCredentials.value?.[provider] : undefined;
+	if (!provider || !credentialId || !projectId.value) return false;
+	const status = getVerificationStatus(projectId.value, provider, credentialId);
+	return status === 'idle' || status === 'loading';
+});
+
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
 	// The old selector stages an Ollama credential until the user picks a model of that server.
 	// The new picker binds it at once when the agent runs Ollama, as for other providers.
@@ -389,6 +405,7 @@ defineExpose({ focusInstructions, focusModel });
 						:default-model-key="defaultModelKey"
 						:can-create-credential="picker.canCreateCredential"
 						:providers-loading="picker.providersLoading"
+						:default-loading="defaultModelLoading"
 						:project-id="projectId"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
