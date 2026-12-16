@@ -4,6 +4,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
+	SOURCE_CONTROL_DIALOG_Z_INDEX,
 	SOURCE_CONTROL_PULL_MODAL_KEY,
 	SOURCE_CONTROL_PULL_RESULT_MODAL_KEY,
 } from '../sourceControl.constants';
@@ -521,6 +522,7 @@ onMounted(() => {
 		size="2xlarge"
 		:container-class="$style.fixedHeight"
 		:data-test-id="`${SOURCE_CONTROL_PULL_MODAL_KEY}-modal`"
+		:z-index="SOURCE_CONTROL_DIALOG_Z_INDEX"
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogHeader :class="$style.dialogHeader">
