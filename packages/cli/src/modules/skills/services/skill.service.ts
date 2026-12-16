@@ -475,9 +475,12 @@ export class SkillService {
 	}
 
 	/** The id of the latest version of each skill, keyed by skill id, for a custom MCP server. */
-	async latestVersionIdsForMcpServer(skillIds: string[]): Promise<Map<string, string>> {
+	async latestVersionIdsForMcpServer(
+		skillIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
 		if (skillIds.length === 0) return new Map();
-		return await this.skillRepository.findLatestVersionIds(skillIds);
+		return await this.skillRepository.findLatestVersionIds(skillIds, ctx);
 	}
 
 	/**

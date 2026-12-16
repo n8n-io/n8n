@@ -52,7 +52,7 @@ export type McpServerDraftPublish = {
 	 * Runs after the lock and the draft check, before the publish. It throws to stop the publish,
 	 * and returns the workflow, agent, and skill versions that are live, for the publish event.
 	 */
-	prepare: () => Promise<unknown[]>;
+	prepare: (ctx: OperationContext) => Promise<unknown[]>;
 };
 
 export type McpServerDraftPublishResult<T> = {
@@ -189,7 +189,7 @@ export class McpServerDraftsService {
 				throw new BadRequestError('The draft has no changes to publish.');
 			}
 			const previous = await this.servers.findPublishedInProject(projectId, serverId, ctx);
-			const dependencies = await prepare();
+			const dependencies = await prepare(ctx);
 
 			const versionNumber = await this.versions.assignNextNumber(serverId, version.id, ctx);
 			await this.versions.setLabel(serverId, version.id, label, ctx);

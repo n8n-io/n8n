@@ -10,7 +10,7 @@ import {
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
@@ -99,10 +99,10 @@ export class AgentToolAdapter extends AgentToolPort {
 		return await userHasScopes(user, ['agent:list', 'agent:execute'], false, { projectId });
 	}
 
-	async list(projectId: string): Promise<AgentToolListItem[]> {
+	async list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]> {
 		if (!this.agentsEnabled()) return [];
 		const { agents, runRequiresApproval } = await agentServices();
-		const projectAgents = await agents.findByProjectId(projectId);
+		const projectAgents = await agents.findByProjectId(projectId, ctx);
 		return projectAgents
 			.filter((agent) => !agent.isArchived)
 			.map((agent) => ({
@@ -117,11 +117,11 @@ export class AgentToolAdapter extends AgentToolPort {
 	async describe(
 		projectId: string,
 		agentId: string,
-		options?: { allowDraft?: boolean },
+		options?: { allowDraft?: boolean; ctx?: OperationContext },
 	): Promise<AgentToolDescription> {
 		if (!this.agentsEnabled()) return { callable: false, reason: 'agents_disabled' };
 		const { agents, runRequiresApproval } = await agentServices();
-		const agent = await agents.findById(agentId);
+		const agent = await agents.findById(agentId, undefined, options?.ctx);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
 		const published = publishedConfig(agent);
@@ -138,10 +138,11 @@ export class AgentToolAdapter extends AgentToolPort {
 	async publishedVersionIds(
 		projectId: string,
 		agentIds: string[],
+		ctx: OperationContext,
 	): Promise<Map<string, string | null>> {
 		if (!this.agentsEnabled()) return new Map(agentIds.map((id) => [id, null]));
 		const { agents } = await agentServices();
-		const projectAgents = await agents.findByProjectId(projectId);
+		const projectAgents = await agents.findByProjectId(projectId, ctx);
 		const versions = new Map(projectAgents.map((agent) => [agent.id, agent.activeVersionId]));
 		return new Map(agentIds.map((id) => [id, versions.get(id) ?? null]));
 	}

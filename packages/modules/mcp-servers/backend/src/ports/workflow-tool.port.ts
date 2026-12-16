@@ -1,5 +1,5 @@
 import type { CustomMcpWorkflowTriggerKind, McpServerToolField } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
 
@@ -62,6 +62,7 @@ export type WorkflowToolDescription =
 	| { callable: false; reason: WorkflowToolRefusal };
 
 export interface WorkflowToolDescribeOptions {
+	ctx?: OperationContext;
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
 }
@@ -113,9 +114,17 @@ export abstract class WorkflowToolPort {
 	 * Every workflow that the project owns, for the workflow picker, or only the given workflows.
 	 * A workflow that another project shares is not in the list. It does not run `check`.
 	 */
-	abstract list(projectId: string, workflowIds?: string[]): Promise<WorkflowToolListItem[]>;
+	abstract list(
+		projectId: string,
+		workflowIds?: string[],
+		ctx?: OperationContext,
+	): Promise<WorkflowToolListItem[]>;
 
-	abstract check(projectId: string, workflowId: string): Promise<WorkflowToolCheck>;
+	abstract check(
+		projectId: string,
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<WorkflowToolCheck>;
 
 	abstract describe(
 		projectId: string,
@@ -147,6 +156,7 @@ export abstract class WorkflowToolPort {
 	abstract publishedVersionIds(
 		projectId: string,
 		workflowIds: string[],
+		ctx: OperationContext,
 	): Promise<Map<string, string | null>>;
 
 	/** Runs the published version in the mode `integrated`, with the credentials of the workflow. */

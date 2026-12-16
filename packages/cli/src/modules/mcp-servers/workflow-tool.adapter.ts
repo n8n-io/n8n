@@ -14,7 +14,12 @@ import {
 	type WorkflowToolRunOptions,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
-import { SharedWorkflowRepository, type User, WorkflowRepository } from '@n8n/db';
+import {
+	type OperationContext,
+	SharedWorkflowRepository,
+	type User,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import type { INodeExecutionData } from 'n8n-workflow';
@@ -106,13 +111,21 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		super();
 	}
 
-	async list(projectId: string, workflowIds?: string[]): Promise<WorkflowToolListItem[]> {
-		const owned = await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId]);
+	async list(
+		projectId: string,
+		workflowIds?: string[],
+		ctx?: OperationContext,
+	): Promise<WorkflowToolListItem[]> {
+		const owned = await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects(
+			[projectId],
+			ctx,
+		);
 		const wanted = workflowIds ? new Set(workflowIds) : undefined;
 		const ids = wanted ? owned.filter((id) => wanted.has(id)) : owned;
 		if (ids.length === 0) return [];
 		const workflows = await this.workflowRepository.findByIds(ids, {
 			fields: ['name', 'description', 'isArchived'],
+			ctx,
 		});
 		return workflows
 			.filter((workflow) => !workflow.isArchived)
@@ -126,26 +139,33 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 	async publishedVersionIds(
 		projectId: string,
 		workflowIds: string[],
+		ctx: OperationContext,
 	): Promise<Map<string, string | null>> {
 		const owned = new Set(
-			await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId]),
+			await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId], ctx),
 		);
 		const ids = workflowIds.filter((id) => owned.has(id));
 		const workflows = await this.workflowRepository.findByIds(ids, {
 			fields: ['activeVersionId'],
+			ctx,
 		});
 		const versions = new Map(workflows.map((workflow) => [workflow.id, workflow.activeVersionId]));
 		return new Map(workflowIds.map((id) => [id, versions.get(id) ?? null]));
 	}
 
-	async check(projectId: string, workflowId: string): Promise<WorkflowToolCheck> {
+	async check(
+		projectId: string,
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<WorkflowToolCheck> {
 		const check = await this.runner.check(projectId, workflowId, {
+			ctx,
 			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
 		});
 		if (check.callable) return check;
 		return {
 			callable: false,
-			reason: await this.classifyRefusal(projectId, workflowId, check.reason),
+			reason: await this.classifyRefusal(projectId, workflowId, check.reason, ctx),
 		};
 	}
 
@@ -161,7 +181,7 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		if (described.callable) return described;
 		return {
 			callable: false,
-			reason: await this.classifyRefusal(projectId, workflowId, described.reason),
+			reason: await this.classifyRefusal(projectId, workflowId, described.reason, options?.ctx),
 		};
 	}
 
@@ -259,18 +279,27 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		projectId: string,
 		workflowId: string,
 		reason: CallableWorkflowRefusal,
+		ctx?: OperationContext,
 	): Promise<WorkflowToolRefusal> {
 		if (reason !== 'not_found') return reason;
 		// The builder can move the workflow back, so a move is not a delete.
-		return (await this.isOwnedByAnotherProject(projectId, workflowId)) ? 'moved' : 'not_found';
+		return (await this.isOwnedByAnotherProject(projectId, workflowId, ctx)) ? 'moved' : 'not_found';
 	}
 
-	private async isOwnedByAnotherProject(projectId: string, workflowId: string): Promise<boolean> {
-		const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds([workflowId]);
+	private async isOwnedByAnotherProject(
+		projectId: string,
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<boolean> {
+		const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(
+			[workflowId],
+			ctx,
+		);
 		const owner = owners.get(workflowId);
 		if (!owner || owner.id === projectId) return false;
 		const [workflow] = await this.workflowRepository.findByIds([workflowId], {
 			fields: ['isArchived'],
+			ctx,
 		});
 		return !!workflow && !workflow.isArchived;
 	}

@@ -82,10 +82,14 @@ export class McpServerPublishService {
 					userId: actor.userId,
 					label: { labelName: dto.versionName, labelDescription: dto.description || null },
 					// The check again under the lock: a workflow or an agent can lose its publish meanwhile.
-					prepare: async () => {
-						const blockers = await this.toolsService.publishBlockers(projectId, dto.draftVersionId);
+					prepare: async (ctx) => {
+						const blockers = await this.toolsService.publishBlockers(
+							projectId,
+							dto.draftVersionId,
+							ctx,
+						);
 						if (blockers.length > 0) throw new McpServerPublishBlockedError(blockers);
-						return await this.toolsService.liveDependencies(projectId, dto.draftVersionId);
+						return await this.toolsService.liveDependencies(projectId, dto.draftVersionId, ctx);
 					},
 				},
 				async ({ server, previous, ctx }) => {

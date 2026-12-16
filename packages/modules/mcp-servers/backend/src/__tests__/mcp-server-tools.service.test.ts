@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { Transaction, User } from '@n8n/db';
 import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -1958,10 +1958,11 @@ describe('McpServerToolsService.liveDependencies', () => {
 			fakeMcpServerDrafts(),
 		);
 
-		await expect(service.liveDependencies(PROJECT_ID, 'version-1')).resolves.toEqual([
+		const ctx = { trx: mock<Transaction>() };
+		await expect(service.liveDependencies(PROJECT_ID, 'version-1', ctx)).resolves.toEqual([
 			{ kind: 'skill', id: 'skill-1', versionId: 'skill-version-3' },
 			{ kind: 'skill', id: 'skill-gone', versionId: null },
 		]);
-		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone']);
+		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
 	});
 });
