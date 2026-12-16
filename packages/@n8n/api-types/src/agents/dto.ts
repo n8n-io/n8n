@@ -82,7 +82,6 @@ export const DEFAULT_AGENTS_LIST_LIMIT = 10;
 
 export const AGENT_SESSION_STATUSES = [
 	'running',
-	'waiting',
 	'succeeded',
 	'error',
 	'cancelled',
