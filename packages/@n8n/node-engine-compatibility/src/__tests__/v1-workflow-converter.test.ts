@@ -400,6 +400,12 @@ describe('V1WorkflowConverter', () => {
 				).toMatchObject({ stopAfter: { attempts: 5 }, initialDelayMs: 5000 });
 			});
 
+			it('rounds a fractional number of tries up, as v1 runs it', () => {
+				expect(convert({ retryOnFail: true, maxTries: 2.5 })?.retryPolicy).toMatchObject({
+					stopAfter: { attempts: 3 },
+				});
+			});
+
 			it('goes on past the last failure when the node also continues on failure', () => {
 				expect(convert({ retryOnFail: true, continueOnFail: true })?.retryPolicy).toEqual({
 					retryOn: 'any-error',

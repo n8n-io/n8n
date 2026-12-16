@@ -502,8 +502,9 @@ function toRetryPolicy(node: INode): RetryPolicy | undefined {
 
 	const policy: RetryPolicy = { retryOn: 'any-error', stopAfter: { attempts: 1 } };
 	if (retries) {
+		// Rounded up: v1 loops while the try index is below the setting, so 2.5 means 3 tries.
 		policy.stopAfter.attempts = clamp(
-			node.maxTries || RETRY_DEFAULTS.maxTries,
+			Math.ceil(node.maxTries || RETRY_DEFAULTS.maxTries),
 			RETRY_BOUNDS.maxTries,
 		);
 		policy.initialDelayMs = clamp(

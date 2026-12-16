@@ -162,6 +162,42 @@ test.describe(
 			expect(await services.proxy.wasRequestMade({ method: 'GET', path }, 2)).toBe(true);
 		});
 
+		// The API answers 200 with an error field, so the node returns an error
+		// item without any On Error setting. v1 tries again, then keeps the
+		// output of the last try and goes on.
+		test('should keep the error item of the last try and go on @engine:v2', async ({
+			api,
+			services,
+		}) => {
+			const path = `/${nanoid()}`;
+			await services.proxy.createExpectation({
+				httpRequest: { method: 'GET', path },
+				httpResponse: {
+					statusCode: 200,
+					headers: { 'Content-Type': ['application/json'] },
+					body: JSON.stringify({ error: 'channel_not_found' }),
+				},
+				times: { unlimited: true },
+			});
+
+			const { execution, runs } = await runAndRead(
+				api,
+				flakyRequestWorkflow(path, {
+					retryOnFail: true,
+					maxTries: 2,
+					waitBetweenTries: SHORTEST_WAIT_MS,
+				}),
+			);
+
+			expect(execution.status).toBe('success');
+			expect(runs).toHaveLength(1);
+			expect(runs[0].executionStatus).toBe('success');
+			expect(runs[0].data?.main[0].map(({ json }) => json)).toEqual([
+				{ error: 'channel_not_found' },
+			]);
+			expect(await services.proxy.wasRequestMade({ method: 'GET', path }, 2)).toBe(true);
+		});
+
 		test('should fail the execution with the error of the last try @engine:v2', async ({
 			api,
 			services,
