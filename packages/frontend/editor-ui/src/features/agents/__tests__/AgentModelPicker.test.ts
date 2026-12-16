@@ -26,9 +26,16 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 	RestrictedMenuItemMarker: {
 		name: 'RestrictedMenuItemMarker',
 		props: ['nodeTypeName', 'restriction', 'kind', 'telemetrySource'],
-		template: '<span data-testid="restricted-marker">{{ nodeTypeName }}</span>',
+		emits: ['contactAdmin'],
+		template:
+			'<span data-testid="restricted-marker" @click="$emit(\'contactAdmin\', \'project\')">{{ nodeTypeName }}</span>',
 	},
-	ContactAdminModal: { name: 'ContactAdminModal', template: '<div />' },
+	ContactAdminModal: {
+		name: 'ContactAdminModal',
+		props: ['open', 'typeName', 'audience', 'kind', 'telemetrySource'],
+		template:
+			'<div v-if="open" data-testid="contact-admin-modal">{{ typeName }} {{ audience }}</div>',
+	},
 }));
 
 vi.mock('@/features/agents/components/model-picker/ModelPickerCredentialForm.vue', async () => {
@@ -692,6 +699,34 @@ describe('AgentModelPicker', () => {
 			within(dialog).getByTestId('agent-model-picker-providers'),
 			'only the usable providers count',
 		).toHaveTextContent('2');
+	});
+
+	it('should close the Providers menu when the user contacts an admin about a restricted node', async () => {
+		const user = userEvent.setup();
+		const locked: ModelPickerProvider = {
+			provider: 'installed:CUSTOM.lockedChatModel',
+			name: 'Locked Chat Model',
+			icon: { credentialType: 'lockedApi', nodeType: 'CUSTOM.lockedChatModel' },
+			selectedId: null,
+			credentials: [],
+			restriction: { name: 'lockedApi', available: false, scope: 'project' },
+		};
+		renderComponent({ props: { models, selected: null, providers: [...providers, locked] } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		await user.click(await screen.findByTestId('restricted-marker'));
+
+		await waitFor(() =>
+			expect(
+				screen.queryByRole('menuitem', { name: /^OpenAI/ }),
+				'the menu must not stay open over the dialog',
+			).toBeNull(),
+		);
+		expect(screen.getByTestId('contact-admin-modal')).toHaveTextContent(
+			'Locked Chat Model project',
+		);
 	});
 
 	it('should not show the create button in the empty state without permission', async () => {

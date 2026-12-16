@@ -19,7 +19,7 @@ import {
 	type ContactAudience,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
@@ -93,6 +93,13 @@ const restrictedItems = computed<Item[]>(() =>
 );
 
 const contactAdmin = ref<{ subject: string; audience: ContactAudience } | null>(null);
+const menu = useTemplateRef('menu');
+
+/** The marker leaves the menu to its caller, and the menu would stay open over the dialog. */
+function requestContactAdmin(subject: string, audience: ContactAudience) {
+	menu.value?.close();
+	contactAdmin.value = { subject, audience };
+}
 
 const providerItems = computed<Item[]>(() =>
 	usableProviders.value.map(({ provider, name, icon, credentials, selectedId }) => {
@@ -164,7 +171,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 </script>
 
 <template>
-	<N8nDropdownMenu :items="items" placement="bottom-end" @select="onSelect">
+	<N8nDropdownMenu ref="menu" :items="items" placement="bottom-end" @select="onSelect">
 		<template #trigger>
 			<N8nButton variant="outline" size="small" data-testid="agent-model-picker-providers">
 				{{
@@ -235,7 +242,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 				kind="credential"
 				:node-type-name="item.label"
 				:restriction="item.data.restriction"
-				@contact-admin="(audience) => (contactAdmin = { subject: item.label, audience })"
+				@contact-admin="(audience) => requestContactAdmin(item.label, audience)"
 			/>
 			<N8nBadge
 				v-if="item.data?.balance"
