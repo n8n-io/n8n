@@ -83,6 +83,7 @@ import {
 	type AppResponse,
 } from '@n8n/api-types';
 
+import { CredentialTypes } from '@/credential-types';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import type { ExecutionIdV2 } from '@/executions/execution-id';
@@ -9379,7 +9380,14 @@ describe('createCredentialAdapter — getAiGatewayNodeRejection', () => {
 });
 
 describe('createCredentialAdapter — isAiGatewayCredentialType', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	async function isGatewayType(credentialType: string, options?: { enabled?: boolean }) {
+		vi.spyOn(Container.get(CredentialTypes), 'recognizes').mockImplementation(
+			(type) => type === 'n8nConnectReadWebPageMcpAiGatewayApi',
+		);
 		const adapter = createAdapterWithGatewayMock(
 			vi.fn().mockResolvedValue({
 				nodes: ['@mendable/n8n-nodes-firecrawl.firecrawl'],
@@ -9396,7 +9404,11 @@ describe('createCredentialAdapter — isAiGatewayCredentialType', () => {
 
 	it.each([
 		{ case: 'a credential type the AI Gateway config lists', type: 'firecrawlApi', expected: true },
-		// Registry MCP servers, actions included, generate these only for servers the AI Gateway lists.
+		{
+			case: 'an unknown type with the registry suffix',
+			type: 'unknownMcpAiGatewayApi',
+			expected: false,
+		},
 		{
 			case: 'a registry MCP server type for Gateway credits',
 			type: 'n8nConnectReadWebPageMcpAiGatewayApi',
@@ -10320,7 +10332,11 @@ describe('createContext — builder delegate wiring', () => {
 		const service = createAdapterWithGatewayMock(vi.fn(), { telemetry: { track: vi.fn() } });
 		const builderDelegateAdapter = mockBuilderModuleActive(mock<InstanceAiBuilderDelegate>());
 
-		service.createContext(mockUser, { threadId: 'thread-1', projectId: 'proj-1' });
+		service.createContext(mockUser, {
+			threadId: 'thread-1',
+			projectId: 'proj-1',
+			getCredentialIdAllowlist: () => undefined,
+		});
 
 		const providerFor = builderDelegateAdapter.createDelegate.mock.calls[0][2] as (
 			agentId: string,

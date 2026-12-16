@@ -185,6 +185,7 @@ import path from 'node:path';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
+import { CredentialTypes } from '@/credential-types';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialsService } from '@/credentials/credentials.service';
 import {
@@ -863,7 +864,8 @@ export class InstanceAiAdapterService {
 			projectId,
 			agentId,
 		);
-		return getCredentialIdAllowlist
+		// Both runtimes pass a callback. Only eval threads with an allowlist need the wrapper.
+		return getCredentialIdAllowlist?.() !== undefined
 			? scopeCredentialProvider(provider, getCredentialIdAllowlist)
 			: provider;
 	}
@@ -3912,13 +3914,13 @@ export class InstanceAiAdapterService {
 			},
 
 			async isAiGatewayCredentialType(credType: string): Promise<boolean> {
-				// Fail open if the gateway config is unavailable — the credential
-				// type check is a best-effort validation, not a security gate.
 				const config = await getGatewayConfig();
 				if (!config) return false;
-				// Registry MCP servers (actions included) generate these types only for
-				// servers that the AI Gateway lists, so the config does not name them.
-				return isMcpAiGatewayAuthentication(credType) || config.credentialTypes.includes(credType);
+				// The registry registers MCP types separately from the Gateway config.
+				if (isMcpAiGatewayAuthentication(credType)) {
+					return Container.get(CredentialTypes).recognizes(credType);
+				}
+				return config.credentialTypes.includes(credType);
 			},
 
 			async getAiGatewayNodeRejection(node, credType) {
