@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class CreateTriggerEventKeyTable1797332783361 implements ReversibleMigration {
+export class CreateTriggerEventKeyTable1797347413990 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, createIndex, column } }: MigrationContext) {
 		await createTable('trigger_event_key').withColumns(
 			column('key').varchar(255).primary.comment('Deduplication key of a trigger event'),
