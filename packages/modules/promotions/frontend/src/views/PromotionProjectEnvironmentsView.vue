@@ -25,15 +25,16 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { searchProjects } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
 import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionMissingProjectsDialog from '../components/PromotionMissingProjectsDialog.vue';
+import PromotionProjectChangeDialog from '../components/PromotionProjectChangeDialog.vue';
 import PromotionProjectEnvironmentsTable from '../components/PromotionProjectEnvironmentsTable.vue';
-import PromotionProjectLinkDialog from '../components/PromotionProjectLinkDialog.vue';
-import PromotionProjectUnlinkDialog from '../components/PromotionProjectUnlinkDialog.vue';
+import type { PromotionProjectPage } from '../components/PromotionProjectPicker.vue';
 import {
 	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
@@ -62,11 +63,15 @@ const isLoading = ref(true);
 const loadError = ref(false);
 const removing = ref(false);
 const reloading = ref(false);
-const linking = ref<PromotionEnvironmentSummary>();
-const unlinking = ref<{
+const projectChange = ref<{
 	environment: PromotionEnvironmentSummary;
-	project: PromotionEnvironmentProject;
+	from?: PromotionEnvironmentProject;
+	to?: PromotionEnvironmentProject;
 }>();
+/** The instance environment of each direction, which a removed project goes back to. */
+const instanceEnvironmentNames = ref<Partial<Record<PromotionDirection, string>>>({});
+/** The projects in the repository of each Apply environment that has no project yet. */
+const applyPackages = ref(new Map<string, PromotionApplyPackageProjectListPublicDto['data']>());
 const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
 let dialogTriggerEnvironmentId: string | undefined;
@@ -104,11 +109,28 @@ const busy = computed(
 	() => removing.value || reloading.value || applyLinkingId.value !== undefined,
 );
 
-const promoteProjectIds = computed(() =>
-	environments.value
-		.filter((environment) => environment.direction === 'promote')
-		.flatMap((environment) => environment.projects.map((project) => project.id)),
-);
+/**
+ * Why a project can't be picked for an environment: a project has one environment
+ * in each direction, so a project that another environment of the same direction uses is taken.
+ */
+function takenReason(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionEnvironmentProject,
+): string | undefined {
+	const other = environments.value.find(
+		(candidate) =>
+			candidate.id !== environment.id &&
+			candidate.direction === environment.direction &&
+			candidate.projects.some(({ id }) => id === project.id),
+	);
+	if (!other) return undefined;
+	return i18n.baseText(
+		environment.direction === 'promote'
+			? 'settings.promotions.projectEnvironments.project.taken.promote'
+			: 'settings.promotions.projectEnvironments.project.taken.apply',
+		{ interpolate: { project: project.name, environment: other.name } },
+	);
+}
 
 async function load() {
 	try {
@@ -116,12 +138,132 @@ async function load() {
 			scope: 'projects',
 		});
 		loadError.value = false;
+		await Promise.all([loadInstanceEnvironments(), loadApplyPackages()]);
 	} catch (error) {
 		loadError.value = true;
 		toast.showError(error, i18n.baseText('settings.promotions.environments.error.title'));
 	} finally {
 		isLoading.value = false;
 	}
+}
+
+async function loadInstanceEnvironments() {
+	try {
+		const summaries = await fetchPromotionEnvironments(rootStore.publicApiContext, {
+			scope: 'instance',
+		});
+		instanceEnvironmentNames.value = Object.fromEntries(
+			summaries.map(({ direction: value, name }) => [value, name]),
+		);
+	} catch {
+		// The dialogs then say that the project has no environment.
+		instanceEnvironmentNames.value = {};
+	}
+}
+
+// Prototype: the page reads every repository up front, so the picker can say why it is locked.
+type PackageEntry = [string, PromotionApplyPackageProjectListPublicDto['data']];
+async function loadApplyPackages() {
+	const unassigned = environments.value.filter(
+		(environment) => environment.direction === 'apply' && environment.projects.length === 0,
+	);
+	const entries = await Promise.all(
+		unassigned.map(async (environment): Promise<PackageEntry> => {
+			try {
+				const { data } = await fetchPromotionApplyPackageProjects(
+					rootStore.publicApiContext,
+					environment.id,
+				);
+				return [environment.id, data];
+			} catch {
+				return [environment.id, []];
+			}
+		}),
+	);
+	applyPackages.value = new Map(entries);
+}
+
+const PAGE_SIZE = 20;
+
+async function fetchTeamProjects(
+	environment: PromotionEnvironmentSummary,
+	search: string,
+	skip: number,
+): Promise<PromotionProjectPage> {
+	const { count, data } = await searchProjects(rootStore.restApiContext, {
+		type: 'team',
+		search: search || undefined,
+		take: PAGE_SIZE,
+		skip,
+	});
+	return {
+		items: data.map((project) => {
+			const option = { id: project.id, name: project.name ?? '' };
+			return { ...option, disabledReason: takenReason(environment, option) };
+		}),
+		total: count,
+	};
+}
+
+function pickerFor(environment: PromotionEnvironmentSummary) {
+	if (environment.direction === 'promote') {
+		return {
+			fetchPage: async (search: string, skip: number) =>
+				await fetchTeamProjects(environment, search, skip),
+		};
+	}
+	// An Apply environment takes the one project that its repository holds.
+	const packaged = applyPackages.value.get(environment.id) ?? [];
+	const options = [
+		...environment.projects,
+		...packaged.map(({ id, name }) => ({ id, name })),
+	].filter((project, index, all) => all.findIndex(({ id }) => id === project.id) === index);
+	return {
+		fetchPage: async (search: string) => {
+			const term = search.toLowerCase();
+			const items = options
+				.filter(({ name }) => name.toLowerCase().includes(term))
+				.map((option) => ({ ...option, disabledReason: takenReason(environment, option) }));
+			return { items, total: items.length };
+		},
+		lockedReason:
+			packaged.length === 1
+				? undefined
+				: i18n.baseText(
+						packaged.length
+							? 'settings.promotions.projectEnvironments.addProject.error.severalProjects'
+							: 'settings.promotions.projectEnvironments.addProject.error.noProject',
+					),
+	};
+}
+
+function onProjectChange(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionEnvironmentProject | undefined,
+) {
+	dialogTriggerEnvironmentId = environment.id;
+	const from = environment.projects[0];
+	const packaged = applyPackages.value.get(environment.id)?.find(({ id }) => id === project?.id);
+	// The project does not exist on this instance yet, so the missing projects dialog adds it.
+	if (!from && packaged?.missing) {
+		const { missing, ...rest } = packaged;
+		linkTrigger = document.activeElement;
+		pendingLink.value = { environment, project: rest };
+		missingDialogOpen.value = true;
+		return;
+	}
+	projectChange.value = { environment, from, to: project };
+}
+
+async function onProjectChanged(to: PromotionEnvironmentProject | undefined) {
+	const current = projectChange.value;
+	projectChange.value = undefined;
+	await reloadEnvironments();
+	if (current) {
+		if (to) showAddedToast(current.environment, to);
+		else if (current.from) showRemovedToast(current.environment, current.from);
+	}
+	await focusRowMenu();
 }
 
 onMounted(async () => {
@@ -159,45 +301,6 @@ async function focusRowMenu() {
 	await nextTick();
 	if (!dialogTriggerEnvironmentId || !table.value?.focusMenuIfPresent(dialogTriggerEnvironmentId))
 		await focusAddButton();
-}
-
-async function openLinkDialog(environment: PromotionEnvironmentSummary) {
-	dialogTriggerEnvironmentId = environment.id;
-	if (environment.direction === 'promote') {
-		linkTrigger = document.activeElement;
-		linking.value = environment;
-		return;
-	}
-	if (applyLinkingId.value !== undefined) return;
-	linkTrigger = document.activeElement;
-	applyLinkingId.value = environment.id;
-	let projects: PromotionApplyPackageProjectListPublicDto['data'];
-	try {
-		({ data: projects } = await fetchPromotionApplyPackageProjects(
-			rootStore.publicApiContext,
-			environment.id,
-		));
-	} catch (error) {
-		await onApplyLinkFailed(error);
-		return;
-	}
-	if (projects.length !== 1) {
-		const message = i18n.baseText(
-			projects.length
-				? 'settings.promotions.projectEnvironments.addProject.error.severalProjects'
-				: 'settings.promotions.projectEnvironments.addProject.error.noProject',
-		);
-		await onApplyLinkFailed(new Error(message));
-		return;
-	}
-	const [{ missing, ...project }] = projects;
-	if (!missing) {
-		await linkApply(environment, project);
-		return;
-	}
-	pendingLink.value = { environment, project };
-	applyLinkingId.value = undefined;
-	missingDialogOpen.value = true;
 }
 
 async function linkApply(
@@ -248,42 +351,9 @@ async function linkPending() {
 	await linkApply(pending.environment, pending.project);
 }
 
-// The reload still disables the Add project button when the dialog restores focus to it.
-async function onOutdated() {
+async function afterLink(environment: PromotionEnvironmentSummary, project: { name: string }) {
 	await reloadEnvironments();
-	await focusLinkTrigger();
-}
-
-async function onLinked(project: { name: string }) {
-	const environment = linking.value;
-	linking.value = undefined;
-	await afterLink(environment, project);
-}
-
-async function afterLink(
-	environment: PromotionEnvironmentSummary | undefined,
-	project: { name: string },
-) {
-	await reloadEnvironments();
-	const name =
-		environments.value.find(({ id }) => id === environment?.id)?.projects[0]?.name ?? project.name;
-	if (environment) showAddedToast(environment, { name });
-	await focusRowMenu();
-}
-
-function openUnlinkDialog(
-	environment: PromotionEnvironmentSummary,
-	project: PromotionEnvironmentProject,
-) {
-	dialogTriggerEnvironmentId = environment.id;
-	unlinking.value = { environment, project };
-}
-
-async function onUnlinked() {
-	const current = unlinking.value;
-	unlinking.value = undefined;
-	await reloadEnvironments();
-	if (current) showRemovedToast(current.environment, current.project);
+	showAddedToast(environment, project);
 	await focusRowMenu();
 }
 
@@ -469,8 +539,8 @@ async function onRemoved() {
 			:linking-id="applyLinkingId"
 			@edit="edit"
 			@remove="openRemoveDialog"
-			@link="openLinkDialog"
-			@unlink="openUnlinkDialog"
+			:picker-for="pickerFor"
+			@change="onProjectChange"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
 				<div
@@ -512,25 +582,16 @@ async function onRemoved() {
 			@update:open="onMissingDialogOpen"
 			@changed="linkPending"
 		/>
-		<PromotionProjectLinkDialog
-			v-if="linking"
+		<PromotionProjectChangeDialog
+			v-if="projectChange"
 			open
-			:environment-id="linking.id"
-			:environment-name="linking.name"
-			:linked-project-ids="promoteProjectIds"
-			@update:open="linking = undefined"
-			@linked="onLinked"
-			@outdated="onOutdated"
-		/>
-		<PromotionProjectUnlinkDialog
-			v-if="unlinking"
-			open
-			:environment="unlinking.environment"
-			:project="unlinking.project"
-			@update:open="unlinking = undefined"
-			@unlinked="onUnlinked"
+			:environment="projectChange.environment"
+			:from="projectChange.from"
+			:to="projectChange.to"
+			:instance-environment-name="instanceEnvironmentNames[projectChange.environment.direction]"
+			@update:open="projectChange = undefined"
+			@done="onProjectChanged"
 			@outdated="onRemoveDialogOutdated"
-			@close-auto-focus="onRemoveDialogCloseAutoFocus"
 		/>
 		<PromotionEnvironmentRemoveDialog
 			v-if="removal"
