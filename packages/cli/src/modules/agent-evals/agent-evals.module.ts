@@ -21,11 +21,16 @@ export class AgentEvalsModule implements ModuleInterface {
 			'./entities/agent-model-comparison-recording.entity.js'
 		);
 
+		const { AgentQualityCheckSchedule } = await import(
+			'./entities/agent-quality-check-schedule.entity.js'
+		);
+
 		return [
 			AgentGoldCase,
 			AgentModelComparison,
 			AgentModelComparisonRun,
 			AgentModelComparisonRecording,
+			AgentQualityCheckSchedule,
 		];
 	}
 

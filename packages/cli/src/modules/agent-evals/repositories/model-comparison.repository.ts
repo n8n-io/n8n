@@ -1,7 +1,12 @@
-import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
+import type {
+	ModelComparisonStatus,
+	ModelComparisonTrigger,
+	ModelRef,
+	SkippedCase,
+} from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, LessThan } from '@n8n/typeorm';
+import { DataSource, In, LessThan, Not } from '@n8n/typeorm';
 import { validate as isUuid, v7 as uuidv7 } from 'uuid';
 
 import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
@@ -22,6 +27,10 @@ export interface NewComparison {
 	models: ModelRef[];
 	repeats: number;
 	skipped: SkippedCase[];
+	/** Defaults to `manual`. */
+	trigger?: ModelComparisonTrigger;
+	/** The cap of a scheduled check. Defaults to `null`: no cap. */
+	spendCapUsd?: number | null;
 }
 
 export type ComparisonPatch = Partial<
@@ -45,6 +54,8 @@ export class ModelComparisonRepository {
 		await manager.insert(AgentModelComparison, {
 			id,
 			...input,
+			trigger: input.trigger ?? 'manual',
+			spendCapUsd: input.spendCapUsd ?? null,
 			status: 'queued',
 			error: null,
 			startedAt: null,
@@ -122,6 +133,19 @@ export class ModelComparisonRepository {
 		return await this.table
 			.managerFor(ctx)
 			.exists(AgentModelComparison, { where: { agentId, status: In(UNFINISHED) } });
+	}
+
+	/** The ended scheduled comparisons of the agent, other than `keepId`. A new check replaces them. */
+	async listScheduledIdsBefore(
+		agentId: string,
+		keepId: string,
+		ctx: OperationContext = {},
+	): Promise<string[]> {
+		const rows = await this.table.managerFor(ctx).find(AgentModelComparison, {
+			select: { id: true },
+			where: { agentId, trigger: 'schedule', id: Not(keepId), status: Not(In(UNFINISHED)) },
+		});
+		return rows.map(({ id }) => id);
 	}
 
 	/** The runs and the recordings go with it (foreign key cascade). */
