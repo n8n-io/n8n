@@ -168,6 +168,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		placeholder: "name@email.com",
+		hint: "If a user with this email already exists, the node returns no item for it",
 		routing: {
 			send: {
 				type: "body",

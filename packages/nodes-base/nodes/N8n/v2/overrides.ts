@@ -287,7 +287,13 @@ export const overrides = {
 	createUser: {
 		summary: 'Create a user',
 		flatten: REQUEST_BODY,
-		fields: { email: { placeholder: 'name@email.com' }, role: globalRoleField },
+		fields: {
+			email: {
+				placeholder: 'name@email.com',
+				hint: 'If a user with this email already exists, the node returns no item for it',
+			},
+			role: globalRoleField,
+		},
 	},
 	deleteUser: {
 		fields: {
