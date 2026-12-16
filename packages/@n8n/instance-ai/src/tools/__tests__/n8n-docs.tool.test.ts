@@ -342,6 +342,17 @@ describe('n8n-docs tool', () => {
 		expect(top.path).toBe(expectedPath);
 	});
 
+	it('gives no node page bonus to a credential page that a bare node name matches', () => {
+		const registry = parseN8nDocsRegistry(
+			'- [Slack credentials](https://docs.n8n.io/integrations/builtin/credentials/slack.md)',
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, { intent: 'node-help', nodeType: 'slack' });
+
+		expect(top.reason).not.toContain('node page match');
+	});
+
 	it('ranks the credential page first when a node type comes with a credential type', () => {
 		const registry = parseN8nDocsRegistry(
 			[

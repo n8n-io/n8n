@@ -213,14 +213,6 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 			appliesWhen: 'The workflow starts with a Webhook trigger or a Form Trigger.',
 		},
 		{
-			id: 'link-node-version-notes',
-			phase: 'editing',
-			requiresAny: ['version', 'upgrade', 'downgrade', 'bump'],
-			text: 'Before you change a node\'s `version`, look up its page with `n8n-docs(action="lookup", intent="node-help", nodeType)`. If the page has a versions section, such as `## Node versions`, link it and say what changed between the old and new version. Build the link from the returned `url` plus `#` and the heading anchor: its `id` if set, else the heading in lowercase with spaces as hyphens (`#node-versions`). Without such a section, do not mention version notes or invent a link.',
-			appliesWhen:
-				'The user asks to upgrade, downgrade, update, bump, switch or move a node to another version (latest, newest, v1, v2, v3, v4, v5) in an existing workflow.',
-		},
-		{
 			id: 'inbound-auth-none',
 			text: 'Inbound trigger nodes (Webhook, Form, Chat, MCP Trigger) keep authentication `none` unless the user asks to authenticate inbound traffic.',
 			appliesWhen:
