@@ -6236,9 +6236,6 @@ importers:
       highlight.js:
         specifier: catalog:frontend
         version: 11.12.0
-      markdown-it:
-        specifier: 'catalog:'
-        version: 14.3.3
       markdown-it-link-attributes:
         specifier: 'catalog:'
         version: 4.0.1
