@@ -6,7 +6,6 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import type { Lease, LeaseHandler } from '@n8n/leases';
 import { LeasedTriggerRegistry } from 'n8n-core';
-import { Workflow } from 'n8n-workflow';
 
 import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { NodeTypes } from '@/node-types';
@@ -20,6 +19,7 @@ import {
 	TriggerExecutionContextFactory,
 	type TriggerRunWorkflow,
 } from './trigger-execution-context.factory';
+import { createTriggerWorkflow } from './trigger-workflow';
 
 /** Arms the trigger node of a claimed lease and disarms it when the lease ends or the trigger fails. */
 @Service()
@@ -66,8 +66,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 			throw new UnexpectedError('Workflow has no published version', { extra });
 		}
 		const { workflow: dbWorkflow, publishedVersion } = published;
-		dbWorkflow.nodes = publishedVersion.nodes;
-		dbWorkflow.connections = publishedVersion.connections;
+		const workflow = createTriggerWorkflow(dbWorkflow, publishedVersion, this.nodeTypes);
 
 		const node = dbWorkflow.nodes.find((candidate) => candidate.id === nodeId);
 		if (!node) {
@@ -125,17 +124,6 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 				runWorkflow,
 			},
 		);
-
-		const workflow = new Workflow({
-			id: workflowId,
-			name: dbWorkflow.name,
-			nodes: dbWorkflow.nodes,
-			connections: dbWorkflow.connections,
-			active: true,
-			nodeTypes: this.nodeTypes,
-			staticData: dbWorkflow.staticData,
-			settings: dbWorkflow.settings,
-		});
 
 		if (lease.signal.aborted) return;
 
