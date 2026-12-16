@@ -1374,6 +1374,39 @@ describe('clarify publishing success toast', () => {
 		});
 	});
 
+	it('keeps the toast until it is closed when it carries the Publish button', () => {
+		setFlag('variant-a');
+		const store = useClarifyPublishingStore();
+		store.publishedBefore = { wf: false };
+		store.setWorkflowPublishable('wf', true);
+		store.recordSuccessfulManualExecution('wf');
+
+		handleExecutionFinishedWithSuccessOrOther(
+			createWorkflowDocumentId('wf'),
+			'success',
+			false,
+			false,
+			true,
+		);
+
+		expect(mockShowMessage).toHaveBeenCalledWith({
+			title: 'Workflow executed successfully',
+			type: 'success',
+			customClass: 'content-toast clarify-publishing-toast clarify-publishing-toast-for-wf',
+			duration: 0,
+		});
+	});
+
+	it('keeps the default duration when the toast gets no Publish button', () => {
+		setFlag('variant-a');
+
+		showWorkflowSuccessToast(true);
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.not.objectContaining({ duration: expect.anything() }),
+		);
+	});
+
 	it.each([
 		['the control arm', 'control', true],
 		['the variant-b arm', 'variant-b', true],

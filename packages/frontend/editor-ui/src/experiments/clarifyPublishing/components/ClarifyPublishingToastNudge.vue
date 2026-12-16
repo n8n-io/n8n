@@ -71,7 +71,10 @@ function syncEmbedHost() {
 	const root = document.getElementById('n8n-app') ?? document;
 	const toast = topmostToast(nudgeToasts(root));
 	const group = toast ? toastGroup(toast) : null;
-	if (!group) return;
+	if (!group) {
+		removeEmbedHost();
+		return;
+	}
 	if (embedHost.value?.isConnected && embedHost.value.parentElement === group) return;
 
 	removeEmbedHost();
@@ -103,8 +106,8 @@ function onPublish() {
 }
 
 watch(
-	nudgeActive,
-	(active) => {
+	[nudgeActive, currentWorkflowId],
+	([active]) => {
 		if (!active) {
 			stopTracking();
 			return;

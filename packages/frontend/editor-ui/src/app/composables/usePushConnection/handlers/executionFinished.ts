@@ -561,6 +561,18 @@ export function handleExecutionFinishedWithErrorOrCanceled(
 	}
 }
 
+// Experiment cleanup (169_clarify_publishing)
+function clarifyPublishingToastOptions(canCarryPublishNudge: boolean, workflowId: string) {
+	const store = useClarifyPublishingStore();
+	if (!canCarryPublishNudge || !store.isVariantAEnabled) return {};
+
+	return {
+		customClass: getClarifyPublishingToastCustomClass(workflowId),
+		...(store.isToastNudgeActive(workflowId) ? { duration: 0 } : {}),
+	};
+}
+// EOF Experiment cleanup
+
 /**
  * Handle the case when the workflow execution finished successfully.
  *
@@ -587,13 +599,11 @@ function handleExecutionFinishedSuccessfully(
 			type: 'success',
 			// Experiment cleanup (169_clarify_publishing)
 			// Marks the toast. The experiment decides later whether it gets a "Publish workflow" button.
-			...(canCarryPublishNudge && useClarifyPublishingStore().isVariantAEnabled
-				? {
-						customClass: getClarifyPublishingToastCustomClass(
-							useWorkflowDocumentStore(documentId).workflowId,
-						),
-					}
-				: {}),
+			// A toast that carries the button stays until the user closes it.
+			...clarifyPublishingToastOptions(
+				canCarryPublishNudge,
+				useWorkflowDocumentStore(documentId).workflowId,
+			),
 			// EOF Experiment cleanup
 		});
 	}

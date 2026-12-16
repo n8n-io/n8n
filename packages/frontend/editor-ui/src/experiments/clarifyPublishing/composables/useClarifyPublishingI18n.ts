@@ -10,7 +10,8 @@ import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
  * - `publish` (Turn on): header button, version menu item, publish modal button.
  * - `published` (On): status pills, history labels, status filter.
  * - `unpublish` (Turn off): version menu item, confirmation button.
- * - `update` (Update): the same button for a workflow that is already published.
+ * - `update` (Update): not in this map. Callers pass `workflows.publish.clarifyPublishing.variantB.update`
+ *   to `baseText` directly, for a workflow that is already published.
  */
 const VARIANT_B_WORDING: Partial<Record<BaseTextKey, BaseTextKey>> = {
 	// Publish

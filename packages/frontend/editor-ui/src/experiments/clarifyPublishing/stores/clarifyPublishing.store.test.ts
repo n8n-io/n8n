@@ -50,9 +50,11 @@ describe('clarifyPublishing store', () => {
 	it('keeps the styling and the toast button out of variant-b', () => {
 		const store = useClarifyPublishingStore();
 		setFlag('variant-b');
+		store.publishedBefore = { 'wf-1': false };
 		store.setWorkflowPublishable('wf-1', true);
 		store.recordSuccessfulManualExecution('wf-1');
 
+		expect(store.hasSuccessfulManualExecution('wf-1')).toBe(true);
 		expect(store.isNudgeActive('wf-1', true)).toBe(false);
 		expect(store.isToastNudgeActive('wf-1')).toBe(false);
 	});
@@ -198,7 +200,7 @@ describe('clarifyPublishing store', () => {
 			expect(mockGetPublishTimeline).toHaveBeenCalledTimes(1);
 		});
 
-		it('hides it at once when the workflow gets published, also after an unpublish', async () => {
+		it('hides it at once when the workflow gets published', async () => {
 			const store = useClarifyPublishingStore();
 			arrange(store);
 			await store.loadPublishHistory('wf-1');
@@ -206,7 +208,6 @@ describe('clarifyPublishing store', () => {
 
 			store.markPublished('wf-1');
 
-			// The workflow is unpublished again, and the run record is still there.
 			expect(store.isNudgeActive('wf-1', true)).toBe(false);
 			expect(store.isToastNudgeActive('wf-1')).toBe(false);
 		});

@@ -3,7 +3,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
 import { within } from '@testing-library/vue';
-import { nextTick } from 'vue';
+import { nextTick, reactive } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
@@ -13,10 +13,11 @@ import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
 import ClarifyPublishingToastNudge from './ClarifyPublishingToastNudge.vue';
 
 const WORKFLOW_ID = 'wf-1';
+const route = reactive({ params: { workflowId: WORKFLOW_ID }, query: {} });
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push: vi.fn() }),
-	useRoute: () => ({ params: { workflowId: WORKFLOW_ID }, query: {} }),
+	useRoute: () => route,
 }));
 
 const renderComponent = createComponentRenderer(ClarifyPublishingToastNudge);
@@ -66,6 +67,7 @@ async function setup({
 
 describe('ClarifyPublishingToastNudge', () => {
 	afterEach(() => {
+		route.params.workflowId = WORKFLOW_ID;
 		unmount?.();
 		unmount = undefined;
 		appRoot?.remove();
@@ -109,9 +111,23 @@ describe('ClarifyPublishingToastNudge', () => {
 		['a workflow that was published before', { publishedBefore: true }],
 		['a workflow that is not ready to publish', { publishable: false }],
 		['a workflow that has not run successfully', { ran: false }],
-		['a toast of another workflow', { workflowId: 'other-workflow' }],
+		['another workflow being the one that ran', { workflowId: 'other-workflow' }],
 	])('does not inject the button for %s', async (_label, options) => {
 		const { root } = await setup(options);
+
+		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
+	});
+
+	it('removes the button when navigating to another workflow while the toast is still shown', async () => {
+		const { root, store } = await setup();
+		expect(root.getByTestId('clarify-publishing-toast-action')).toBeTruthy();
+
+		// Even when the destination workflow is also eligible, the lingering toast of wf-1 must not keep the button.
+		store.publishedBefore = { ...store.publishedBefore, 'wf-2': false };
+		store.setWorkflowPublishable('wf-2', true);
+		store.recordSuccessfulManualExecution('wf-2');
+		route.params.workflowId = 'wf-2';
+		await nextTick();
 
 		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
 	});
