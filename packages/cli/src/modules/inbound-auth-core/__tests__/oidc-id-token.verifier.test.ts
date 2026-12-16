@@ -7,7 +7,12 @@ import {
 	type TrustedSourceMetadata,
 } from '@n8n/inbound-auth';
 import { sign, type Algorithm, type JwtHeader } from 'jsonwebtoken';
-import { createSecretKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import {
+	createSecretKey,
+	generateKeyPairSync,
+	sign as signBytes,
+	type KeyObject,
+} from 'node:crypto';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import {
@@ -30,6 +35,9 @@ const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const otherRsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const ecP384 = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+const ed25519 = generateKeyPairSync('ed25519');
+const otherEd25519 = generateKeyPairSync('ed25519');
+const ed448 = generateKeyPairSync('ed448');
 
 const jwkOf = (publicKey: KeyObject, fields: Record<string, unknown>): Jwk =>
 	JwkSchema.parse({ ...publicKey.export({ format: 'jwk' }), use: 'sig', ...fields });
@@ -37,6 +45,7 @@ const jwkOf = (publicKey: KeyObject, fields: Record<string, unknown>): Jwk =>
 const RSA_JWK = jwkOf(rsa.publicKey, { kid: 'rsa-1', alg: 'RS256' });
 const OTHER_RSA_JWK = jwkOf(otherRsa.publicKey, { kid: 'rsa-2', alg: 'RS256' });
 const EC_JWK = jwkOf(ec.publicKey, { kid: 'ec-1', alg: 'ES256' });
+const ED25519_JWK = jwkOf(ed25519.publicKey, { kid: 'ed-1', alg: 'EdDSA' });
 
 const BASE_CLAIMS = {
 	iss: ISSUER,
@@ -77,6 +86,25 @@ function idToken({
 	});
 }
 
+const encode = (part: unknown) => Buffer.from(JSON.stringify(part)).toString('base64url');
+
+type EdDsaTokenOptions = Pick<TokenOptions, 'claims' | 'header'> & { key?: KeyObject };
+
+/** An EdDSA ID token from `ed25519` with kid `ed-1` and typ `JWT`. `jsonwebtoken` cannot sign EdDSA. */
+function edDsaToken({
+	claims = {},
+	key = ed25519.privateKey,
+	header = {},
+}: EdDsaTokenOptions = {}) {
+	const header64 = encode({ alg: 'EdDSA', kid: 'ed-1', typ: 'JWT', ...header });
+	const signingInput = `${header64}.${encode(claimsWith(claims))}`;
+	return `${signingInput}.${signBytes(null, Buffer.from(signingInput), key).toString('base64url')}`;
+}
+
+/** A token with alg `none` and no signature. */
+const unsignedToken = (kid: string) =>
+	`${encode({ alg: 'none', typ: 'JWT', kid })}.${encode(BASE_CLAIMS)}.`;
+
 const jwksMetadata = (keys: Jwk[]): TrustedSourceMetadata => ({
 	version: 1,
 	documents: [{ kind: 'jwks', fetchedAt: '2026-12-16T11:00:00.000Z', url: `${ISSUER}/keys`, keys }],
@@ -87,10 +115,10 @@ type SourceOverrides = Partial<Omit<TrustedSource, 'config'>> & {
 	keys?: Jwk[];
 };
 
-/** The source that the OIDC settings save writes, with a JWKS of `RSA_JWK` and `EC_JWK`. */
+/** The source that the OIDC settings save writes, with a JWKS of `RSA_JWK`, `EC_JWK` and `ED25519_JWK`. */
 function source({
 	authentication = {},
-	keys = [RSA_JWK, EC_JWK],
+	keys = [RSA_JWK, EC_JWK, ED25519_JWK],
 	...rest
 }: SourceOverrides = {}): TrustedSource {
 	return {
@@ -179,55 +207,99 @@ describe('OidcIdTokenVerifier', () => {
 			},
 		);
 
-		it('accepts an HS256 ID token signed with the client secret', async () => {
-			const token = idToken({ algorithm: 'HS256', key: CLIENT_SECRET, header: { kid: undefined } });
+		const HMAC_ALGORITHMS = ['HS256', 'HS384', 'HS512'] as const;
 
-			expect(await verify(token)).toMatchObject({ ok: true, claims: { sub: 'alice' } });
-		});
+		it.each(HMAC_ALGORITHMS)(
+			'accepts an %s ID token signed with the client secret',
+			async (algorithm) => {
+				const token = idToken({ algorithm, key: CLIENT_SECRET, header: { kid: undefined } });
 
-		it('refuses an HS256 ID token signed with another secret', async () => {
-			const token = idToken({
-				algorithm: 'HS256',
-				key: 'another-secret',
-				header: { kid: undefined },
+				expect(await verify(token)).toMatchObject({ ok: true, claims: { sub: 'alice' } });
+			},
+		);
+
+		it.each(HMAC_ALGORITHMS)(
+			'refuses an %s ID token signed with another secret',
+			async (algorithm) => {
+				const token = idToken({ algorithm, key: 'another-secret', header: { kid: undefined } });
+
+				expect(await verify(token)).toEqual(invalid('invalid signature'));
+			},
+		);
+
+		it.each(HMAC_ALGORITHMS)(
+			'refuses %s when the client secret is empty, also for a token signed with an empty key',
+			async (algorithm) => {
+				const token = idToken({
+					algorithm,
+					key: createSecretKey(Buffer.alloc(0)),
+					header: { kid: undefined },
+				});
+
+				expect(await verify(token, { clientSecret: '' })).toEqual(
+					invalid(`${algorithm} needs a client secret`),
+				);
+			},
+		);
+
+		it.each(HMAC_ALGORITHMS)(
+			'refuses an %s token that uses the public key of the JWKS as the secret',
+			async (algorithm) => {
+				const publicPem = rsa.publicKey.export({ type: 'spki', format: 'pem' });
+				const token = idToken({ algorithm, key: createSecretKey(Buffer.from(publicPem)) });
+
+				expect(await verify(token)).toEqual(invalid('invalid signature'));
+			},
+		);
+
+		it.each(HMAC_ALGORITHMS)(
+			'does not verify an %s token with an oct key of the JWKS',
+			async (algorithm) => {
+				const jwksSecret = 'jwks-secret-value';
+				const octJwk = JwkSchema.parse({
+					kty: 'oct',
+					kid: 'oct-1',
+					k: Buffer.from(jwksSecret).toString('base64url'),
+				});
+				const token = idToken({ algorithm, key: jwksSecret, header: { kid: 'oct-1' } });
+
+				expect(await verify(token, { source: source({ keys: [octJwk] }) })).toEqual(
+					invalid('invalid signature'),
+				);
+				expect(discovery.refresh).not.toHaveBeenCalled();
+			},
+		);
+
+		it('accepts an EdDSA ID token signed with an Ed25519 key, also when the source list does not hold EdDSA', async () => {
+			const src = source({ authentication: { algorithms: ['RS256'] } });
+
+			expect(await verify(edDsaToken(), { source: src })).toEqual({
+				ok: true,
+				claims: {
+					iss: ISSUER,
+					sub: 'alice',
+					aud: CLIENT_ID,
+					nonce: NONCE,
+					iat: NOW_S,
+					exp: NOW_S + 3600,
+				},
 			});
-
-			expect(await verify(token)).toEqual(invalid('invalid signature'));
+			expect(discovery.refresh).not.toHaveBeenCalled();
 		});
 
-		it('refuses HS256 when the client secret is empty, also for a token signed with an empty key', async () => {
-			const token = idToken({
-				algorithm: 'HS256',
-				key: createSecretKey(Buffer.alloc(0)),
-				header: { kid: undefined },
-			});
-
-			expect(await verify(token, { clientSecret: '' })).toEqual(
-				invalid('HS256 needs a client secret'),
-			);
-		});
-
-		it('refuses an HS256 token that uses the public key of the JWKS as the secret', async () => {
-			const publicPem = rsa.publicKey.export({ type: 'spki', format: 'pem' });
-			const token = idToken({ algorithm: 'HS256', key: createSecretKey(Buffer.from(publicPem)) });
+		it('refuses an EdDSA ID token signed with another Ed25519 key', async () => {
+			const token = edDsaToken({ key: otherEd25519.privateKey });
 
 			expect(await verify(token)).toEqual(invalid('invalid signature'));
 		});
 
 		it('refuses an unsigned token (alg none)', async () => {
-			const encode = (part: unknown) => Buffer.from(JSON.stringify(part)).toString('base64url');
-			const token = `${encode({ alg: 'none', typ: 'JWT', kid: 'rsa-1' })}.${encode(BASE_CLAIMS)}.`;
-
-			expect(await verify(token)).toEqual(invalid('algorithm is not allowed'));
+			expect(await verify(unsignedToken('rsa-1'))).toEqual(invalid('algorithm is not allowed'));
 		});
 
-		it.each([
-			['ES256 when the source allows only RS256', 'ES256', ec.privateKey, 'ec-1', ['RS256']],
-			['HS384', 'HS384', CLIENT_SECRET, undefined, undefined],
-			['HS512', 'HS512', CLIENT_SECRET, undefined, undefined],
-		] as const)('refuses %s', async (_name, alg, key, kid, algorithms) => {
-			const token = idToken({ algorithm: alg, key, header: { kid } });
-			const src = source({ authentication: algorithms ? { algorithms: [...algorithms] } : {} });
+		it('refuses ES256 when the source allows only RS256', async () => {
+			const token = idToken({ algorithm: 'ES256', key: ec.privateKey, header: { kid: 'ec-1' } });
+			const src = source({ authentication: { algorithms: ['RS256'] } });
 
 			expect(await verify(token, { source: src })).toEqual(invalid('algorithm is not allowed'));
 			expect(discovery.refresh).not.toHaveBeenCalled();
@@ -276,6 +348,28 @@ describe('OidcIdTokenVerifier', () => {
 			const token = idToken({ algorithm: alg, key });
 
 			expect(await verify(token, { source: src })).toEqual({
+				ok: false,
+				reason: 'unknown-key',
+				detail: 'no JWKS key fits the token',
+			});
+		});
+
+		it('accepts an EdDSA token with an Ed25519 key without alg and use', async () => {
+			const src = source({ keys: [jwkOf(ed25519.publicKey, { kid: 'ed-1', use: undefined })] });
+
+			expect(await verify(edDsaToken(), { source: src })).toMatchObject({ ok: true });
+		});
+
+		it.each([
+			['is of another kty', jwkOf(ec.publicKey, { kid: 'ed-1' })],
+			['is on another curve', jwkOf(ed448.publicKey, { kid: 'ed-1' })],
+			['is for another algorithm', { ...ED25519_JWK, alg: 'ES256' }],
+			['is for encryption', { ...ED25519_JWK, use: 'enc' }],
+		])('does not use a key that %s for an EdDSA token', async (_name, jwk) => {
+			const src = source({ keys: [jwk] });
+			store.getById.mockResolvedValue(src);
+
+			expect(await verify(edDsaToken(), { source: src })).toEqual({
 				ok: false,
 				reason: 'unknown-key',
 				detail: 'no JWKS key fits the token',
@@ -347,19 +441,21 @@ describe('OidcIdTokenVerifier', () => {
 		});
 
 		it.each([
-			['typ is not JWT', { header: { kid: 'rsa-2', typ: 'at+jwt' } }, 'typ is not allowed'],
 			[
-				'the algorithm is not allowed',
-				{ algorithm: 'HS384', key: CLIENT_SECRET, header: { kid: 'rsa-2' } },
-				'algorithm is not allowed',
+				'typ is not JWT',
+				idToken({ header: { kid: 'rsa-2', typ: 'at+jwt' } }),
+				'typ is not allowed',
 			],
-		] as const)(
-			'does not refresh for an unknown kid when %s',
-			async (_name, options: TokenOptions, detail) => {
-				expect(await verify(idToken(options))).toEqual(invalid(detail));
-				expect(discovery.refresh).not.toHaveBeenCalled();
-			},
-		);
+			['the algorithm is not allowed', unsignedToken('rsa-2'), 'algorithm is not allowed'],
+			[
+				'the token is HS384',
+				idToken({ algorithm: 'HS384', key: 'another-secret', header: { kid: 'rsa-2' } }),
+				'invalid signature',
+			],
+		])('does not refresh for an unknown kid when %s', async (_name, token, detail) => {
+			expect(await verify(token)).toEqual(invalid(detail));
+			expect(discovery.refresh).not.toHaveBeenCalled();
+		});
 
 		describe('cooldown', () => {
 			beforeEach(() => {
@@ -491,19 +587,95 @@ describe('OidcIdTokenVerifier', () => {
 			expect(await verify(idToken({ claims }))).toMatchObject({ ok: true });
 		});
 
-		it('refuses a token that lives longer than the source maximum', async () => {
+		it('accepts a token that lives longer than 86400 s', async () => {
+			const token = idToken({ claims: { exp: NOW_S + 86400 + 3600 } });
+
+			expect(await verify(token)).toMatchObject({ ok: true });
+		});
+
+		it('accepts a token that lives longer than the source maximum', async () => {
 			const src = source({ authentication: { maxTokenLifetimeSeconds: 3600 } });
 			const token = idToken({ claims: { exp: NOW_S + 3601 } });
 
-			expect(await verify(token, { source: src })).toEqual(
-				invalid('lifetime 3601s exceeds the source maximum of 3600s'),
-			);
+			expect(await verify(token, { source: src })).toMatchObject({ ok: true });
 		});
 
-		it('accepts a token that lives exactly the source maximum', async () => {
-			const src = source({ authentication: { maxTokenLifetimeSeconds: 3600 } });
+		it.each([
+			['exp 61 s in the past', { iat: NOW_S - 3600, exp: NOW_S - 61 }, 'jwt expired'],
+			['nbf 61 s in the future', { nbf: NOW_S + 61 }, 'jwt not active'],
+		])('refuses an EdDSA token with %s', async (_name, claims, detail) => {
+			expect(await verify(edDsaToken({ claims }))).toEqual(invalid(detail));
+		});
 
-			expect(await verify(idToken(), { source: src })).toMatchObject({ ok: true });
+		it.each([
+			['exp 59 s in the past, within the clock skew', { iat: NOW_S - 3600, exp: NOW_S - 59 }],
+			['nbf 60 s in the future, within the clock skew', { nbf: NOW_S + 60 }],
+		])('accepts an EdDSA token with %s', async (_name, claims) => {
+			expect(await verify(edDsaToken({ claims }))).toMatchObject({ ok: true });
+		});
+	});
+
+	describe('multi-tenant Entra ID issuer', () => {
+		const ENTRA_ISSUER = 'https://login.microsoftonline.com/{tenantid}/v2.0';
+		const TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
+		const tenantIssuer = (tid: string) => `https://login.microsoftonline.com/${tid}/v2.0`;
+		const entraSource = () => source({ issuer: ENTRA_ISSUER });
+		const entraToken = (claims: Record<string, unknown> = {}) =>
+			idToken({ claims: { iss: tenantIssuer(TENANT_ID), tid: TENANT_ID, ...claims } });
+
+		it('accepts a token when iss is the source issuer with the tid of the token', async () => {
+			expect(await verify(entraToken(), { source: entraSource() })).toMatchObject({
+				ok: true,
+				claims: { iss: tenantIssuer(TENANT_ID), tid: TENANT_ID },
+			});
+		});
+
+		const noTid = invalid('tid must be a non-empty string for a multi-tenant Entra ID issuer');
+
+		it.each([
+			['no tid', { tid: undefined }, noTid],
+			['a tid that is not a string', { tid: 42 }, noTid],
+			['an empty tid', { tid: '' }, noTid],
+			['a tid of another tenant', { tid: 'other-tenant' }, invalid('iss is not the source issuer')],
+			[
+				'iss with the text {tenantid}',
+				{ iss: ENTRA_ISSUER },
+				invalid('iss is not the source issuer'),
+			],
+			[
+				'a tid with a $ character and iss with the text {tenantid}',
+				{ tid: '$&', iss: ENTRA_ISSUER },
+				invalid('iss is not the source issuer'),
+			],
+		])('refuses a token with %s', async (_name, claims, expected) => {
+			expect(await verify(entraToken(claims), { source: entraSource() })).toEqual(expected);
+		});
+
+		it.each([
+			['another host', 'https://idp.example/{tenantid}/v2.0'],
+			[
+				'a host that starts with the Entra ID host',
+				'https://login.microsoftonline.com.idp.example/{tenantid}/v2.0',
+			],
+		])('needs an exact iss for an issuer with {tenantid} on %s', async (_name, issuer) => {
+			const src = source({ issuer });
+			const withTenant = idToken({
+				claims: { iss: issuer.replace('{tenantid}', TENANT_ID), tid: TENANT_ID },
+			});
+
+			expect(await verify(withTenant, { source: src })).toEqual(
+				invalid('iss is not the source issuer'),
+			);
+			expect(
+				await verify(idToken({ claims: { iss: issuer, tid: TENANT_ID } }), { source: src }),
+			).toMatchObject({ ok: true });
+		});
+
+		it('needs an exact iss for a single-tenant Entra ID issuer', async () => {
+			const src = source({ issuer: tenantIssuer(TENANT_ID) });
+			const token = idToken({ claims: { iss: tenantIssuer('other-tenant'), tid: 'other-tenant' } });
+
+			expect(await verify(token, { source: src })).toEqual(invalid('iss is not the source issuer'));
 		});
 	});
 
