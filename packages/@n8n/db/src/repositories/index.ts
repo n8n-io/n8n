@@ -77,7 +77,11 @@ export {
 	type LeaseAssignment,
 	type LeaseHoldEnding,
 	type LeaseHolderFence,
+	type LeaseKeyColumn,
 	type StoredLeaseDigest,
+	type StoredLeaseKey,
+	type StoredLeaseRef,
+	LEASE_KEY_COLUMNS,
 } from './lease.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';

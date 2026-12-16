@@ -7,6 +7,7 @@ import type {
 	LeaseAssignment,
 	LeaseHoldEnding,
 	LeaseHolderFence,
+	StoredLeaseKey,
 } from '@n8n/db';
 import {
 	DbConnectionOptions,
@@ -42,8 +43,16 @@ describe('LeaseRepository', () => {
 	let secondaryDataSource: DataSource | undefined;
 	let secondaryRunner: TransactionRunner;
 
+	let ids: Map<string, number>;
+
 	const leases = () => Container.get(DataSource).getRepository(Lease);
-	const findRow = async (key: string) => await leases().findOneByOrFail({ leaseKind: kind, key });
+	const findRow = async (key: string) =>
+		await leases().findOneByOrFail({ leaseKind: kind, workflowId: key });
+	const idOf = (key: string) => ids.get(key) ?? 0;
+	const k = (...keys: string[]) => keys.map((key) => ({ workflowId: key }));
+	const namesOf = (keys: readonly StoredLeaseKey[]) => keys.map((key) => key.workflowId);
+	const byName = (x: { key: StoredLeaseKey }, y: { key: StoredLeaseKey }) =>
+		(x.key.workflowId ?? '').localeCompare(y.key.workflowId ?? '');
 
 	const readDbNow = async () => {
 		const [row]: { dbNow: Date | string }[] = await Container.get(DataSource).query(
@@ -71,13 +80,14 @@ describe('LeaseRepository', () => {
 	};
 
 	const insertLease = async (key: string, overrides: QueryDeepPartialEntity<Lease> = {}) => {
-		await leases().insert({
+		const result = await leases().insert({
 			leaseKind: kind,
-			key,
+			workflowId: key,
 			data: { name: key },
 			dataHash: `hash-${key}`,
 			...overrides,
 		});
+		ids.set(key, result.identifiers[0].id as number);
 	};
 
 	const filter = (overrides: Partial<ClaimableFilter> = {}): ClaimableFilter => ({
@@ -91,18 +101,20 @@ describe('LeaseRepository', () => {
 
 	const claimableKeys = async (overrides: Partial<ClaimableFilter> = {}, limit = 100) =>
 		await Container.get(TransactionRunner).run({}, async (ctx) =>
-			(await repository.lockAndFetchClaimable(filter(overrides), limit, ctx)).map((row) => row.key),
+			(await repository.lockAndFetchClaimable(filter(overrides), limit, ctx)).map(
+				(row) => row.key.workflowId,
+			),
 		);
 
 	const fence = (key: string, leaseSessionId: string, fencingToken: number): LeaseHolderFence => ({
 		leaseKind: kind,
-		key,
+		id: idOf(key),
 		leaseSessionId,
 		fencingToken,
 	});
 
 	const assignment = (key: string, overrides: Partial<LeaseAssignment> = {}): LeaseAssignment => ({
-		key,
+		id: idOf(key),
 		fencingToken: 1,
 		failedStartAttempts: 1,
 		backoffSeconds: 0,
@@ -123,6 +135,7 @@ describe('LeaseRepository', () => {
 	});
 
 	beforeEach(async () => {
+		ids = new Map();
 		await testDb.truncate(['Lease', 'LeaseSession', 'LeaseKind']);
 		await Container.get(DataSource).getRepository(LeaseKind).insert({ kind });
 		ownSessionId = await insertSession();
@@ -151,7 +164,7 @@ describe('LeaseRepository', () => {
 			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
 			await leases().insert({
 				leaseKind: 'other-kind',
-				key: 'a',
+				workflowId: 'a',
 				data: {},
 				dataHash: 'hash',
 			});
@@ -167,7 +180,7 @@ describe('LeaseRepository', () => {
 
 			await expect(
 				repository.hasClaimableWithoutLocking(
-					filter({ maxFailedStartAttempts: 5, excludedKeys: ['unfinished'] }),
+					filter({ maxFailedStartAttempts: 5, excludedKeys: k('unfinished') }),
 					{},
 				),
 			).resolves.toBe(false);
@@ -240,7 +253,20 @@ describe('LeaseRepository', () => {
 			await insertLease('b');
 			await insertLease('c');
 
-			expect(await claimableKeys({ excludedKeys: ['a', 'c'] })).toEqual(['b']);
+			expect(await claimableKeys({ excludedKeys: k('a', 'c') })).toEqual(['b']);
+		});
+
+		it('skips only the row of an unfinished key whose unused fields are null', async () => {
+			await insertLease('w');
+			await insertLease('w-and-n', { workflowId: 'w', nodeId: 'n' });
+
+			const claimed = await Container.get(TransactionRunner).run({}, async (ctx) =>
+				(await repository.lockAndFetchClaimable(filter({ excludedKeys: k('w') }), 10, ctx)).map(
+					(row) => row.key,
+				),
+			);
+
+			expect(claimed).toEqual([{ workflowId: 'w', nodeId: 'n' }]);
 		});
 
 		it('skips keys with unfinished holders beyond the bind parameter limit of the driver', async () => {
@@ -248,17 +274,17 @@ describe('LeaseRepository', () => {
 			await insertLease('free');
 			await insertLease(excludedKeys[excludedKeys.length - 1]);
 
-			expect(await claimableKeys({ excludedKeys })).toEqual(['free']);
+			expect(await claimableKeys({ excludedKeys: k(...excludedKeys) })).toEqual(['free']);
 		});
 
-		it('orders by next start attempt with nulls first, then by key', async () => {
+		it('orders by next start attempt with nulls first, then by ID', async () => {
 			const past = (ms: number) => new Date(Date.now() - ms);
 			await insertLease('c', { nextStartAttemptAt: past(60_000) });
 			await insertLease('d', { nextStartAttemptAt: past(120_000) });
 			await insertLease('b');
 			await insertLease('a');
 
-			expect(await claimableKeys()).toEqual(['a', 'b', 'd', 'c']);
+			expect(await claimableKeys()).toEqual(['b', 'a', 'd', 'c']);
 		});
 
 		it('returns at most the limit', async () => {
@@ -269,7 +295,7 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys({}, 2)).toEqual(['a', 'b']);
 		});
 
-		it('returns key, data, failed start attempts, revoke time and the database time of the claim', async () => {
+		it('returns ID, key, data, failed start attempts, revoke time and the database time of the claim', async () => {
 			await insertLease('a', { data: { name: 'x', n: 1 }, failedStartAttempts: 3 });
 			const before = await readDbNow();
 
@@ -280,7 +306,8 @@ describe('LeaseRepository', () => {
 			const after = await readDbNow();
 			expect(rows).toEqual([
 				{
-					key: 'a',
+					id: idOf('a'),
+					key: { workflowId: 'a' },
 					data: { name: 'x', n: 1 },
 					failedStartAttempts: 3,
 					revokedAt: null,
@@ -327,7 +354,9 @@ describe('LeaseRepository', () => {
 
 				const keys = await Container.get(TransactionRunner).run({}, async (ctx) => {
 					await sleep(600);
-					return (await repository.lockAndFetchClaimable(filter(), 100, ctx)).map((row) => row.key);
+					return (await repository.lockAndFetchClaimable(filter(), 100, ctx)).map(
+						(row) => row.key.workflowId,
+					);
 				});
 
 				expect(keys).toEqual(['a']);
@@ -384,10 +413,12 @@ describe('LeaseRepository', () => {
 					await repository.assignToSession(
 						kind,
 						sessionId,
-						rows.map((row, index) => assignment(row.key, { fencingToken: index + 1 })),
+						rows.map((row, index) =>
+							assignment(row.key.workflowId ?? '', { fencingToken: index + 1 }),
+						),
 						ctx,
 					);
-					return rows.map((row) => row.key);
+					return rows.map((row) => row.key.workflowId);
 				});
 
 			const [first, second] = await Promise.all([
@@ -399,12 +430,12 @@ describe('LeaseRepository', () => {
 			expect(second).toHaveLength(3);
 			expect([...first, ...second].sort()).toEqual(keys);
 			const rows = await leases().find({ where: { leaseKind: kind } });
-			expect(rows.filter((row) => row.leaseSessionId === sessionA).map((row) => row.key)).toEqual(
-				expect.arrayContaining(first),
-			);
-			expect(rows.filter((row) => row.leaseSessionId === sessionB).map((row) => row.key)).toEqual(
-				expect.arrayContaining(second),
-			);
+			expect(
+				rows.filter((row) => row.leaseSessionId === sessionA).map((row) => row.workflowId),
+			).toEqual(expect.arrayContaining(first));
+			expect(
+				rows.filter((row) => row.leaseSessionId === sessionB).map((row) => row.workflowId),
+			).toEqual(expect.arrayContaining(second));
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
@@ -413,21 +444,21 @@ describe('LeaseRepository', () => {
 				for (const key of ['a', 'b', 'c', 'd']) await insertLease(key);
 				let releaseA!: () => void;
 				const aMayFinish = new Promise<void>((resolve) => (releaseA = resolve));
-				let aLocked!: (keys: string[]) => void;
-				const aHasLocked = new Promise<string[]>((resolve) => (aLocked = resolve));
+				let aLocked!: (keys: Array<string | undefined>) => void;
+				const aHasLocked = new Promise<Array<string | undefined>>((resolve) => (aLocked = resolve));
 
 				const transactionA = secondaryRunner.run({}, async (ctx) => {
 					const rows = await repository.lockAndFetchClaimable(filter(), 2, ctx);
-					aLocked(rows.map((row) => row.key));
+					aLocked(rows.map((row) => row.key.workflowId));
 					await aMayFinish;
 				});
-				let lockedByA: string[];
-				let takenByB: string[];
+				let lockedByA: Array<string | undefined>;
+				let takenByB: Array<string | undefined>;
 				try {
 					lockedByA = await aHasLocked;
 					takenByB = await Container.get(TransactionRunner).run({}, async (ctx) => {
 						const rows = await repository.lockAndFetchClaimable(filter(), 4, ctx);
-						return rows.map((row) => row.key);
+						return rows.map((row) => row.key.workflowId);
 					});
 				} finally {
 					releaseA();
@@ -630,7 +661,7 @@ describe('LeaseRepository', () => {
 				const before = await findRow('a');
 
 				const result = await Container.get(TransactionRunner).run({}, async (ctx) => {
-					await repository.fetchHeldKeysAndTokens(kind, shortLived, 5000, ctx);
+					await repository.fetchHeldIdsAndTokens(kind, shortLived, 5000, ctx);
 					await sleep(1500);
 					return await repository.markReadyIfStillHeld(fence('a', shortLived, 7), ctx);
 				});
@@ -855,7 +886,7 @@ describe('LeaseRepository', () => {
 				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
 
 				expect(result).toBe(true);
-				expect(await leases().findOneBy({ leaseKind: kind, key: 'a' })).toBeNull();
+				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'a' })).toBeNull();
 			},
 		);
 
@@ -898,7 +929,7 @@ describe('LeaseRepository', () => {
 				try {
 					await queryRunner.manager
 						.createQueryBuilder(Lease, 'lease')
-						.where('lease.leaseKind = :kind AND lease.key = :key', { kind, key: 'a' })
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
 						.setLock('for_key_share')
 						.getOne();
 
@@ -1020,7 +1051,7 @@ describe('LeaseRepository', () => {
 					.getRepository(Lease)
 					.createQueryBuilder('l')
 					.select('1')
-					.where('l.leaseKind = :kind AND l.key = :key', { kind, key: 'a' })
+					.where('l.leaseKind = :kind AND l.workflowId = :key', { kind, key: 'a' })
 					.setLock('pessimistic_write')
 					.getRawOne();
 				await Container.get(DataSource)
@@ -1122,7 +1153,7 @@ describe('LeaseRepository', () => {
 				const held = await fenceHasChecked;
 				await repository.replaceDataAndRevokeHeld(
 					kind,
-					[{ key: 'a', data: { name: 'changed-a' }, dataHash: 'changed-hash-a' }],
+					[{ key: { workflowId: 'a' }, data: { name: 'changed-a' }, dataHash: 'changed-hash-a' }],
 					{},
 				);
 				const released = await repository.releaseIfStillHeld(
@@ -1165,19 +1196,19 @@ describe('LeaseRepository', () => {
 		});
 	});
 
-	describe('fetchHeldKeysAndTokens', () => {
-		it('returns the key and token of the rows the session holds', async () => {
+	describe('fetchHeldIdsAndTokens', () => {
+		it('returns the ID and token of the rows the session holds', async () => {
 			const other = await insertSession();
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 3 });
 			await insertLease('b', { leaseSessionId: ownSessionId, fencingToken: 4 });
 			await insertLease('c', { leaseSessionId: other, fencingToken: 5 });
 			await insertLease('d');
 
-			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 5000, {});
+			const rows = await repository.fetchHeldIdsAndTokens(kind, ownSessionId, 5000, {});
 
-			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', fencingToken: 3, revoked: false },
-				{ key: 'b', fencingToken: 4, revoked: false },
+			expect([...rows].sort((x, y) => x.id - y.id)).toEqual([
+				{ id: idOf('a'), fencingToken: 3, revoked: false },
+				{ id: idOf('b'), fencingToken: 4, revoked: false },
 			]);
 		});
 
@@ -1189,11 +1220,11 @@ describe('LeaseRepository', () => {
 				revokedAt: new Date(Date.now() - 1000),
 			});
 
-			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 5000, {});
+			const rows = await repository.fetchHeldIdsAndTokens(kind, ownSessionId, 5000, {});
 
-			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', fencingToken: 3, revoked: false },
-				{ key: 'b', fencingToken: 4, revoked: true },
+			expect([...rows].sort((x, y) => x.id - y.id)).toEqual([
+				{ id: idOf('a'), fencingToken: 3, revoked: false },
+				{ id: idOf('b'), fencingToken: 4, revoked: true },
 			]);
 		});
 
@@ -1213,7 +1244,7 @@ describe('LeaseRepository', () => {
 
 				try {
 					await expect(
-						repository.fetchHeldKeysAndTokens(kind, ownSessionId, 100, {}),
+						repository.fetchHeldIdsAndTokens(kind, ownSessionId, 100, {}),
 					).rejects.toThrow('statement timeout');
 				} finally {
 					unlock();
@@ -1228,7 +1259,7 @@ describe('LeaseRepository', () => {
 				const timeout = await Container.get(TransactionRunner).run({}, async (ctx) => {
 					const manager = entityManagerOf(ctx.trx!);
 					await manager.query("SET LOCAL statement_timeout = '7s'");
-					await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 100, ctx);
+					await repository.fetchHeldIdsAndTokens(kind, ownSessionId, 100, ctx);
 					const [row]: Array<{ statement_timeout: string }> =
 						await manager.query('SHOW statement_timeout');
 					return row.statement_timeout;
@@ -1241,7 +1272,7 @@ describe('LeaseRepository', () => {
 
 	describe('insertMissing', () => {
 		const desired = (key: string, overrides: Partial<DesiredLease> = {}): DesiredLease => ({
-			key,
+			key: { workflowId: key },
 			data: { name: `new-${key}` },
 			dataHash: `new-hash-${key}`,
 			...overrides,
@@ -1285,13 +1316,42 @@ describe('LeaseRepository', () => {
 			);
 
 			const rows = await leases().findBy({ leaseKind: kind });
-			expect(rows.map((row) => row.key).sort()).toEqual([...keys].sort());
+			expect(rows.map((row) => row.workflowId).sort()).toEqual([...keys].sort());
+		});
+
+		it('inserts a key with an unused field once and keeps keys that hold the value in other fields', async () => {
+			await repository.insertMissing(kind, [desired('w')], {});
+
+			await repository.insertMissing(
+				kind,
+				[
+					desired('w'),
+					{ key: { nodeId: 'w' }, data: {}, dataHash: 'node-only' },
+					{ key: { workflowId: 'w', nodeId: 'n' }, data: {}, dataHash: 'both' },
+				],
+				{},
+			);
+
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(
+				rows
+					.map((row) => ({
+						workflowId: row.workflowId,
+						nodeId: row.nodeId,
+						dataHash: row.dataHash,
+					}))
+					.sort((x, y) => x.dataHash.localeCompare(y.dataHash)),
+			).toEqual([
+				{ workflowId: 'w', nodeId: 'n', dataHash: 'both' },
+				{ workflowId: 'w', nodeId: null, dataHash: 'new-hash-w' },
+				{ workflowId: null, nodeId: 'w', dataHash: 'node-only' },
+			]);
 		});
 	});
 
 	describe('replaceDataAndRevokeHeld', () => {
 		const changed = (key: string): DesiredLease => ({
-			key,
+			key: { workflowId: key },
 			data: { name: `changed-${key}` },
 			dataHash: `changed-hash-${key}`,
 		});
@@ -1335,7 +1395,7 @@ describe('LeaseRepository', () => {
 
 			await repository.replaceDataAndRevokeHeld(
 				kind,
-				[{ key: 'a', data: { name: 'again' }, dataHash: 'again-hash' }],
+				[{ key: { workflowId: 'a' }, data: { name: 'again' }, dataHash: 'again-hash' }],
 				{},
 			);
 
@@ -1406,7 +1466,7 @@ describe('LeaseRepository', () => {
 			const rows = await leases().findBy({ leaseKind: kind });
 			expect(rows).toHaveLength(150);
 			for (const [index, key] of keys.entries()) {
-				const row = rows.find((candidate) => candidate.key === key)!;
+				const row = rows.find((candidate) => candidate.workflowId === key)!;
 				expect(row.data).toEqual({ name: `changed-${key}` });
 				expect(row.dataHash).toBe(`changed-hash-${key}`);
 				if (isHeld(index)) {
@@ -1427,7 +1487,7 @@ describe('LeaseRepository', () => {
 				try {
 					await queryRunner.manager
 						.createQueryBuilder(Lease, 'lease')
-						.where('lease.leaseKind = :kind AND lease.key = :key', { kind, key: 'a' })
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
 						.setLock('for_key_share')
 						.getOne();
 
@@ -1460,8 +1520,21 @@ describe('LeaseRepository', () => {
 				{},
 			);
 
-			expect([...updated].sort()).toEqual(['a', 'b']);
-			expect(await leases().findOneBy({ leaseKind: kind, key: 'missing' })).toBeNull();
+			expect(namesOf(updated).sort()).toEqual(['a', 'b']);
+			expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'missing' })).toBeNull();
+		});
+
+		it('changes only the row whose unused fields are null', async () => {
+			await insertLease('w');
+			await insertLease('w-and-n', { workflowId: 'w', nodeId: 'n' });
+
+			const updated = await repository.replaceDataAndRevokeHeld(kind, [changed('w')], {});
+
+			expect(updated).toEqual([{ workflowId: 'w' }]);
+			expect((await leases().findOneByOrFail({ id: idOf('w') })).dataHash).toBe('changed-hash-w');
+			expect((await leases().findOneByOrFail({ id: idOf('w-and-n') })).dataHash).toBe(
+				'hash-w-and-n',
+			);
 		});
 
 		it('clears the removal of a row', async () => {
@@ -1480,7 +1553,17 @@ describe('LeaseRepository', () => {
 	});
 
 	describe('removeOrMarkRemoved', () => {
-		type RemoveResult = { deleted: string[]; marked: string[]; skipped: string[] };
+		type RemoveResult = {
+			deleted: StoredLeaseKey[];
+			marked: StoredLeaseKey[];
+			skipped: StoredLeaseKey[];
+		};
+
+		const removalNames = (result: RemoveResult) => ({
+			deleted: namesOf(result.deleted).sort(),
+			marked: namesOf(result.marked).sort(),
+			skipped: namesOf(result.skipped).sort(),
+		});
 
 		const lockInOtherTransaction = async <T>(
 			keys: string[],
@@ -1493,7 +1576,7 @@ describe('LeaseRepository', () => {
 			try {
 				await queryRunner.manager
 					.createQueryBuilder(Lease, 'lease')
-					.where('lease.leaseKind = :kind AND lease.key IN (:...keys)', { kind, keys })
+					.where('lease.leaseKind = :kind AND lease.workflowId IN (:...keys)', { kind, keys })
 					.setLock(lock)
 					.getMany();
 				return await work();
@@ -1507,7 +1590,7 @@ describe('LeaseRepository', () => {
 			const timeout = new Promise<'timed out'>((resolve) =>
 				setTimeout(() => resolve('timed out'), 2000),
 			);
-			return await Promise.race([repository.removeOrMarkRemoved(kind, keys, {}), timeout]);
+			return await Promise.race([repository.removeOrMarkRemoved(kind, k(...keys), {}), timeout]);
 		};
 
 		it('deletes unlocked rows, ignores keys without a row and reports the deleted keys', async () => {
@@ -1515,15 +1598,26 @@ describe('LeaseRepository', () => {
 			await insertLease('b', { leaseSessionId: ownSessionId, fencingToken: 7 });
 			await insertLease('c');
 
-			const result = await repository.removeOrMarkRemoved(kind, ['a', 'b', 'missing'], {});
+			const result = await repository.removeOrMarkRemoved(kind, k('a', 'b', 'missing'), {});
 
-			expect({ ...result, deleted: [...result.deleted].sort() }).toEqual({
+			expect(removalNames(result)).toEqual({
 				deleted: ['a', 'b'],
 				marked: [],
 				skipped: [],
 			});
 			const rows = await leases().findBy({ leaseKind: kind });
-			expect(rows.map((row) => row.key)).toEqual(['c']);
+			expect(rows.map((row) => row.workflowId)).toEqual(['c']);
+		});
+
+		it('deletes only the row whose unused fields are null', async () => {
+			await insertLease('w');
+			await insertLease('w-and-n', { workflowId: 'w', nodeId: 'n' });
+
+			const result = await repository.removeOrMarkRemoved(kind, k('w'), {});
+
+			expect(result).toEqual({ deleted: [{ workflowId: 'w' }], marked: [], skipped: [] });
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows.map((row) => row.id)).toEqual([idOf('w-and-n')]);
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
@@ -1547,11 +1641,12 @@ describe('LeaseRepository', () => {
 				const dbAfter = await readDbNow();
 
 				expect(result).not.toBe('timed out');
-				const { deleted, marked, skipped } = result as RemoveResult;
-				expect(deleted).toEqual(['c']);
-				expect([...marked].sort()).toEqual(['a', 'b']);
-				expect(skipped).toEqual([]);
-				expect(await leases().findOneBy({ leaseKind: kind, key: 'c' })).toBeNull();
+				expect(removalNames(result as RemoveResult)).toEqual({
+					deleted: ['c'],
+					marked: ['a', 'b'],
+					skipped: [],
+				});
+				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'c' })).toBeNull();
 				const a = await findRow('a');
 				expect(a.leaseSessionId).toBe(ownSessionId);
 				expect(a.removedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
@@ -1574,11 +1669,11 @@ describe('LeaseRepository', () => {
 				try {
 					await queryRunner.manager
 						.createQueryBuilder(Lease, 'lease')
-						.where('lease.leaseKind = :kind AND lease.key = :key', { kind, key: 'a' })
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
 						.setLock('for_no_key_update')
 						.getMany();
 
-					const removal = repository.removeOrMarkRemoved(kind, ['a'], {});
+					const removal = repository.removeOrMarkRemoved(kind, k('a'), {});
 					const pause = new Promise<'pending'>((resolve) =>
 						setTimeout(() => resolve('pending'), 500),
 					);
@@ -1586,12 +1681,12 @@ describe('LeaseRepository', () => {
 
 					await queryRunner.manager.update(
 						Lease,
-						{ leaseKind: kind, key: 'a' },
+						{ leaseKind: kind, workflowId: 'a' },
 						{ leaseSessionId: null },
 					);
 					await queryRunner.commitTransaction();
 
-					expect(await removal).toEqual({ deleted: [], marked: ['a'], skipped: [] });
+					expect(removalNames(await removal)).toEqual({ deleted: [], marked: ['a'], skipped: [] });
 				} finally {
 					if (queryRunner.isTransactionActive) await queryRunner.rollbackTransaction();
 					await queryRunner.release();
@@ -1612,12 +1707,12 @@ describe('LeaseRepository', () => {
 				const result = await lockInOtherTransaction(
 					['a'],
 					'for_no_key_update',
-					async () => await repository.removeOrMarkRemoved(kind, ['a', 'b'], {}),
+					async () => await repository.removeOrMarkRemoved(kind, k('a', 'b'), {}),
 				);
 
-				expect(result).toEqual({ deleted: ['b'], marked: [], skipped: ['a'] });
+				expect(removalNames(result)).toEqual({ deleted: ['b'], marked: [], skipped: ['a'] });
 				expect(await findRow('a')).toEqual(before);
-				expect(await leases().findOneBy({ leaseKind: kind, key: 'b' })).toBeNull();
+				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'b' })).toBeNull();
 			},
 		);
 	});
@@ -1628,11 +1723,23 @@ describe('LeaseRepository', () => {
 			await insertLease('b');
 			await insertLease('c');
 
-			const digests = await repository.fetchStoredDigests(kind, ['a', 'c', 'missing'], {});
+			const digests = await repository.fetchStoredDigests(kind, k('a', 'c', 'missing'), {});
 
-			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', dataHash: 'hash-a', removed: false, held: false, revoked: false },
-				{ key: 'c', dataHash: 'hash-c', removed: false, held: false, revoked: false },
+			expect([...digests].sort(byName)).toEqual([
+				{
+					key: { workflowId: 'a' },
+					dataHash: 'hash-a',
+					removed: false,
+					held: false,
+					revoked: false,
+				},
+				{
+					key: { workflowId: 'c' },
+					dataHash: 'hash-c',
+					removed: false,
+					held: false,
+					revoked: false,
+				},
 			]);
 		});
 
@@ -1640,11 +1747,23 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { removedAt: new Date(Date.now() - 1000) });
 			await insertLease('b');
 
-			const digests = await repository.fetchStoredDigests(kind, ['a', 'b'], {});
+			const digests = await repository.fetchStoredDigests(kind, k('a', 'b'), {});
 
-			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', dataHash: 'hash-a', removed: true, held: false, revoked: false },
-				{ key: 'b', dataHash: 'hash-b', removed: false, held: false, revoked: false },
+			expect([...digests].sort(byName)).toEqual([
+				{
+					key: { workflowId: 'a' },
+					dataHash: 'hash-a',
+					removed: true,
+					held: false,
+					revoked: false,
+				},
+				{
+					key: { workflowId: 'b' },
+					dataHash: 'hash-b',
+					removed: false,
+					held: false,
+					revoked: false,
+				},
 			]);
 		});
 
@@ -1656,10 +1775,12 @@ describe('LeaseRepository', () => {
 			});
 			await insertLease('free');
 
-			const digests = await repository.fetchStoredDigests(kind, ['held', 'revoked', 'free'], {});
+			const digests = await repository.fetchStoredDigests(kind, k('held', 'revoked', 'free'), {});
 
 			expect(
-				Object.fromEntries(digests.map(({ key, held, revoked }) => [key, { held, revoked }])),
+				Object.fromEntries(
+					digests.map(({ key, held, revoked }) => [key.workflowId, { held, revoked }]),
+				),
 			).toEqual({
 				held: { held: true, revoked: false },
 				revoked: { held: true, revoked: true },
@@ -1669,9 +1790,14 @@ describe('LeaseRepository', () => {
 
 		it('ignores rows of another kind', async () => {
 			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
-			await leases().insert({ leaseKind: 'other-kind', key: 'a', data: {}, dataHash: 'other' });
+			await leases().insert({
+				leaseKind: 'other-kind',
+				workflowId: 'a',
+				data: {},
+				dataHash: 'other',
+			});
 
-			await expect(repository.fetchStoredDigests(kind, ['a'], {})).resolves.toEqual([]);
+			await expect(repository.fetchStoredDigests(kind, k('a'), {})).resolves.toEqual([]);
 		});
 
 		it('returns the stored rows among 600 requested keys', async () => {
@@ -1680,47 +1806,78 @@ describe('LeaseRepository', () => {
 				await leases().insert(
 					keys.slice(start, start + 100).map((key) => ({
 						leaseKind: kind,
-						key,
+						workflowId: key,
 						data: {},
 						dataHash: `hash-${key}`,
 					})),
 				);
 			}
 
-			const digests = await repository.fetchStoredDigests(kind, [...keys, 'missing'], {});
+			const digests = await repository.fetchStoredDigests(kind, k(...keys, 'missing'), {});
 
 			expect(digests).toHaveLength(600);
-			expect(new Set(digests.map((digest) => digest.key))).toEqual(new Set(keys));
-			expect(digests.every((digest) => digest.dataHash === `hash-${digest.key}`)).toBe(true);
+			expect(new Set(digests.map((digest) => digest.key.workflowId))).toEqual(new Set(keys));
+			expect(digests.every((digest) => digest.dataHash === `hash-${digest.key.workflowId}`)).toBe(
+				true,
+			);
+		});
+
+		it('matches a field that the key does not use only to a null column', async () => {
+			await insertLease('w');
+			await insertLease('w-and-n', { workflowId: 'w', nodeId: 'n' });
+			await insertLease('n-only', { workflowId: null, nodeId: 'w' });
+
+			const digests = await repository.fetchStoredDigests(kind, k('w'), {});
+
+			expect(digests).toEqual([
+				{
+					key: { workflowId: 'w' },
+					dataHash: 'hash-w',
+					removed: false,
+					held: false,
+					revoked: false,
+				},
+			]);
 		});
 	});
 
 	describe('fetchKeysAfter', () => {
-		it('returns every stored key of the kind ordered by key when no key is given', async () => {
-			for (const key of ['c', 'a', 'd', 'b']) await insertLease(key);
+		it('returns the ID and key of every stored lease of the kind in ID order when no ID is given', async () => {
+			for (const key of ['c', 'a']) await insertLease(key);
+			await insertLease('d-and-n', { workflowId: 'd', nodeId: 'n' });
 
 			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
-				'a',
-				'b',
-				'c',
-				'd',
+				{ id: idOf('c'), key: { workflowId: 'c' } },
+				{ id: idOf('a'), key: { workflowId: 'a' } },
+				{ id: idOf('d-and-n'), key: { workflowId: 'd', nodeId: 'n' } },
 			]);
 		});
 
-		it('returns only the keys greater than the given key', async () => {
+		it('returns only the leases with a greater ID than the given one', async () => {
 			for (const key of ['c', 'a', 'd', 'b', 'e']) await insertLease(key);
+			const page = async (afterKey: string) =>
+				(await repository.fetchKeysAfter(kind, idOf(afterKey), 2, {})).map(
+					(lease) => lease.key.workflowId,
+				);
 
-			await expect(repository.fetchKeysAfter(kind, 'b', 2, {})).resolves.toEqual(['c', 'd']);
-			await expect(repository.fetchKeysAfter(kind, 'd', 2, {})).resolves.toEqual(['e']);
-			await expect(repository.fetchKeysAfter(kind, 'e', 2, {})).resolves.toEqual([]);
+			await expect(page('a')).resolves.toEqual(['d', 'b']);
+			await expect(page('b')).resolves.toEqual(['e']);
+			await expect(page('e')).resolves.toEqual([]);
 		});
 
 		it('ignores rows of another kind', async () => {
 			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
-			await leases().insert({ leaseKind: 'other-kind', key: 'a', data: {}, dataHash: 'other' });
+			await leases().insert({
+				leaseKind: 'other-kind',
+				workflowId: 'a',
+				data: {},
+				dataHash: 'other',
+			});
 			await insertLease('b');
 
-			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual(['b']);
+			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
+				{ id: idOf('b'), key: { workflowId: 'b' } },
+			]);
 		});
 	});
 
