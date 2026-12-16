@@ -13,10 +13,14 @@ import { computed, ref } from 'vue';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { sessionFileBaseName, sessionFileIcon } from '@/features/agents/utils/sessionFile';
 
-const props = defineProps<{
-	files: AgentSessionFile[];
-	fileHref: (fileId: string) => string;
-}>();
+const props = withDefaults(
+	defineProps<{
+		files: AgentSessionFile[];
+		fileHref: (fileId: string) => string;
+		size?: 'small' | 'medium';
+	}>(),
+	{ size: 'small' },
+);
 
 const i18n = useI18n();
 const open = ref(false);
@@ -64,7 +68,7 @@ function downloadFile(fileId: string) {
 			<template #trigger>
 				<N8nIconButton
 					variant="ghost"
-					size="small"
+					:size="size"
 					icon="list"
 					icon-size="large"
 					:aria-label="label"

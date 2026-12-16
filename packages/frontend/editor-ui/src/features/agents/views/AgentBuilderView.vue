@@ -172,6 +172,9 @@ import AgentBuilderIntro from '../components/AgentBuilderIntro.vue';
 import AgentAssistantPanelEmptyState from '@/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentTestHeader from '../components/AgentTestHeader.vue';
+import AgentSessionFilesDropdown from '../components/AgentSessionFilesDropdown.vue';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
+import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
@@ -1001,6 +1004,19 @@ function onSessionPick(sessionId: string) {
 	previewRequest++;
 	selectSession(sessionId);
 }
+
+/** The standalone preview page has no dock, so its header shows the session files. **/
+const standalonePreviewStreaming = ref(false);
+const sessionFilesFlag = useAgentSandboxFilesFlag();
+const standaloneSessionFiles = useAgentSessionFiles({
+	projectId,
+	agentId,
+	channel: 'chat',
+	threadId: effectiveSessionId,
+	enabled: computed(() => isStandalonePreview.value && sessionFilesFlag.value),
+	isNewSession: currentSessionIsEphemeral,
+	isStreaming: standalonePreviewStreaming,
+});
 
 const { dismissedToolCallIds: dismissedFixToolCallIds, trackAcceptedFixHandoff: trackFixHandoff } =
 	useFixWithAssistantCalloutDismissal(effectiveSessionId);
@@ -3673,7 +3689,16 @@ useKeybindings({
 			@new-session="startNewPreviewSession"
 			@session-select="pickPreviewSession"
 			@view-trace="viewPreviewTrace"
-		/>
+		>
+			<template #actions>
+				<AgentSessionFilesDropdown
+					v-if="standaloneSessionFiles.files.value.length > 0"
+					:files="standaloneSessionFiles.files.value"
+					:file-href="standaloneSessionFiles.fileHref"
+					size="medium"
+				/>
+			</template>
+		</AgentTestHeader>
 		<AgentBuilderHeader
 			v-else
 			v-show="!compactChatLayout || showConfiguration"
@@ -3892,6 +3917,7 @@ useKeybindings({
 					@initial-consumed="taskPreviewPrompt = undefined"
 					@schedule-test-run-again="onRunScheduleTestAgain"
 					@schedule-test-chat="startNewPreviewSession"
+					@update:streaming="standalonePreviewStreaming = $event"
 				>
 					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 						<AgentTestRunEmptyState
