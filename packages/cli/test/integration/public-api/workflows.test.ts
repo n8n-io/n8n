@@ -1,4 +1,4 @@
-import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import { LICENSE_FEATURES, N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	createTeamProject,
@@ -5006,6 +5006,22 @@ describe('POST /workflows/:workflowId/run', () => {
 		await testDb.truncate(['ExecutionEntity']);
 	});
 
+	beforeEach(() => {
+		license.enable(LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN);
+	});
+
+	test('should send a Deprecation header', async () => {
+		const workflow = await createMockWorkflow();
+
+		const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+			runData: { [TRIGGER_NODE_NAME]: taskData({}) },
+			destinationNode: toLastNode,
+		});
+
+		expect(response.statusCode).toBe(200);
+		expect(response.headers.deprecation).toMatch(/^@\d+$/);
+	});
+
 	describe('starting an execution', () => {
 		test('should start a manual execution from run data', async () => {
 			const workflow = await createMockWorkflow();
@@ -5240,6 +5256,20 @@ describe('POST /workflows/:workflowId/run', () => {
 			registerWebhooks.mockRestore();
 			cancelWebhook.mockRestore();
 		});
+	});
+
+	test('should return 403 and start no execution without the licence feature', async () => {
+		license.disable(LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN);
+		const workflow = await createMockWorkflow();
+
+		const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+			runData: { [TRIGGER_NODE_NAME]: taskData({}) },
+			destinationNode: toLastNode,
+		});
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toContain(LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN);
+		expect(await fetchExecutionsForWorkflow(workflow.id)).toHaveLength(0);
 	});
 });
 

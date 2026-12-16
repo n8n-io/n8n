@@ -124,6 +124,14 @@ export class CredentialsRepository extends BaseRepository<CredentialsEntity> {
 		});
 	}
 
+	async findTypeById(id: string): Promise<string | null> {
+		const row = await this.findOne({
+			where: { id },
+			select: ['type'],
+		});
+		return row?.type ?? null;
+	}
+
 	/** Id and name for each of the given credential ids. */
 	async findNamesByIds(ids: string[]): Promise<Array<Pick<CredentialsEntity, 'id' | 'name'>>> {
 		if (ids.length === 0) return [];

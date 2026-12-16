@@ -11,6 +11,8 @@ on:
       - ready_for_review
       - edited
 
+permissions: {}
+
 jobs:
   block-fork-prs:
     runs-on: ubuntu-slim

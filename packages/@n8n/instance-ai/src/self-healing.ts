@@ -34,7 +34,7 @@ export const selfHealingOutputSchema = z
 	.superRefine((output, ctx) => {
 		if (output.outcome === 'fix_ready' && output.candidateWorkflowIds.length === 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['candidateWorkflowIds'],
 				message: 'A ready fix requires a changed workflow.',
 			});
@@ -42,7 +42,7 @@ export const selfHealingOutputSchema = z
 
 		if (output.outcome === 'could_not_fix' && output.candidateWorkflowIds.length > 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['candidateWorkflowIds'],
 				message: 'An unsuccessful investigation cannot return a changed workflow.',
 			});
@@ -83,7 +83,7 @@ export const selfHealingCandidateInputSchema = z
 					'Required when the workflow has more than one trigger. Use a separate call for each trigger.',
 			),
 		inputData: z
-			.record(z.unknown())
+			.record(z.string(), z.unknown())
 			.optional()
 			.describe(
 				'Test input for the selected trigger. Match its output shape. ' +

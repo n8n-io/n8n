@@ -376,10 +376,12 @@ packages/frontend/editor-ui/src/features/credentials/gatewayCreditsPromotion/ @n
 packages/frontend/editor-ui/src/features/shared/nodeCreator/components/SectionHeaderCreditsTag.vue @n8n-io/relay
 packages/frontend/editor-ui/src/app/utils/formatters/aiGatewayBalanceFormatter.ts @n8n-io/relay
 packages/frontend/editor-ui/src/features/credentials/components/AiGatewayCredits/ @n8n-io/relay
+packages/modules/model-usage/                           @n8n-io/relay
 
 # Enterprise Nodes & Partnerships
 
 packages/nodes-base/nodes/Databricks/                                    @n8n-io/enterprise-nodes
+packages/nodes-base/nodes/SAP/                                           @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Kafka/                                         @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Confluence/                                    @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Jira/                                          @n8n-io/enterprise-nodes

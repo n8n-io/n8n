@@ -28,6 +28,7 @@ export class TypeAvailabilityPoliciesModule implements ModuleInterface {
 		await import('./credential-type-policy-project.controller.js');
 		await import('./available-types.controller.js');
 		await import('./available-credential-types.controller.js');
+		await import('./workflow-available-types.controller.js');
 		await import('./sub-workflow-policy-check.controller.js');
 		await import('./project-policies.controller.js');
 

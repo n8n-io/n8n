@@ -1,4 +1,4 @@
-import { Z } from '@n8n/api-types';
+import { Z, type DtoParseParams } from '@n8n/api-types';
 import { z } from 'zod';
 
 const updateMcpSettingsShape = {
@@ -19,8 +19,8 @@ export class UpdateMcpSettingsDto extends Z.class(updateMcpSettingsShape) {
 		super(updateMcpSettingsSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateMcpSettingsSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateMcpSettingsSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
