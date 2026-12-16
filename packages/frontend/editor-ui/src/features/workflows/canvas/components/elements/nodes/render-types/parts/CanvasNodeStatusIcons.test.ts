@@ -645,7 +645,7 @@ describe('CanvasNodeStatusIcons', () => {
 
 				// The tooltip also renders a visually hidden copy for screen readers.
 				expect(
-					(await screen.findAllByText('Node type: restricted on this instance')).length,
+					(await screen.findAllByText('This node type is restricted on this instance.')).length,
 				).toBeGreaterThan(0);
 				expect(
 					(await screen.findAllByText(/^Restricted by the current policy\./)).length,
