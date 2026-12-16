@@ -10,7 +10,7 @@ import { CHAT_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/const
 import { codeNodeEditorEventBus, globalLinkActionsEventBus } from '@/app/event-bus';
 // Experiment cleanup (169_clarify_publishing)
 import {
-	CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS,
+	getClarifyPublishingToastCustomClass,
 	useClarifyPublishingStore,
 } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
 // EOF Experiment cleanup
@@ -588,7 +588,11 @@ function handleExecutionFinishedSuccessfully(
 			// Experiment cleanup (169_clarify_publishing)
 			// Marks the toast. The experiment decides later whether it gets a "Publish workflow" button.
 			...(canCarryPublishNudge && useClarifyPublishingStore().isVariantAEnabled
-				? { customClass: CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS }
+				? {
+						customClass: getClarifyPublishingToastCustomClass(
+							useWorkflowDocumentStore(documentId).workflowId,
+						),
+					}
 				: {}),
 			// EOF Experiment cleanup
 		});

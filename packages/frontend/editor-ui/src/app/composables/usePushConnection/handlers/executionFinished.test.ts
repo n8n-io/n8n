@@ -1370,7 +1370,7 @@ describe('clarify publishing success toast', () => {
 		expect(mockShowMessage).toHaveBeenCalledWith({
 			title: 'Workflow executed successfully',
 			type: 'success',
-			customClass: 'content-toast clarify-publishing-toast',
+			customClass: 'content-toast clarify-publishing-toast clarify-publishing-toast-for-',
 		});
 	});
 

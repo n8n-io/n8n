@@ -3,7 +3,8 @@
 	Injects a "Publish workflow" button inside the "Workflow executed successfully" toast.
 	It follows `WorkflowErrorNudge` (the "Fix with n8n Assistant" button on the error toast) and
 	shares its toast stacking helpers. It only touches toasts that carry
-	`CLARIFY_PUBLISHING_TOAST_CLASS`, so the error nudge is not affected.
+	the class of the current workflow, so the error nudge and the toasts of other workflows
+	are not affected.
 -->
 <script setup lang="ts">
 import { N8nButton } from '@n8n/design-system';
@@ -13,7 +14,7 @@ import { useWorkflowId } from '@/app/composables/useWorkflowId';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { restackContentToasts } from '@/features/ai/instanceAi/workflowErrorNudge/workflowErrorNudgePosition';
 import {
-	CLARIFY_PUBLISHING_TOAST_CLASS,
+	getClarifyPublishingToastWorkflowClass,
 	useClarifyPublishingStore,
 } from '../stores/clarifyPublishing.store';
 
@@ -36,10 +37,12 @@ function contentToasts(root: ParentNode): HTMLElement[] {
 	return [...root.querySelectorAll<HTMLElement>('.el-notification.content-toast')];
 }
 
+// Only the toasts of the current workflow: the button publishes the workflow of the header.
 function nudgeToasts(root: ParentNode): HTMLElement[] {
-	return [
-		...root.querySelectorAll<HTMLElement>(`.el-notification.${CLARIFY_PUBLISHING_TOAST_CLASS}`),
-	];
+	const workflowClass = getClarifyPublishingToastWorkflowClass(currentWorkflowId.value);
+	return [...root.querySelectorAll<HTMLElement>('.el-notification')].filter((toast) =>
+		toast.classList.contains(workflowClass),
+	);
 }
 
 function topmostToast(toasts: HTMLElement[]): HTMLElement | undefined {

@@ -9,7 +9,13 @@ import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/wo
 
 /** Marks the success toast that can carry the "Publish workflow" button. */
 export const CLARIFY_PUBLISHING_TOAST_CLASS = 'clarify-publishing-toast';
-export const CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS = `content-toast ${CLARIFY_PUBLISHING_TOAST_CLASS}`;
+
+/** Names the workflow that a marked toast belongs to, so its button never acts on another one. */
+export const getClarifyPublishingToastWorkflowClass = (workflowId: string) =>
+	`${CLARIFY_PUBLISHING_TOAST_CLASS}-for-${workflowId}`;
+
+export const getClarifyPublishingToastCustomClass = (workflowId: string) =>
+	`content-toast ${CLARIFY_PUBLISHING_TOAST_CLASS} ${getClarifyPublishingToastWorkflowClass(workflowId)}`;
 
 export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_PUBLISHING, () => {
 	const posthogStore = usePostHog();

@@ -42,7 +42,7 @@ async function setup({
 	ran = true,
 	workflowId = WORKFLOW_ID,
 	publishedBefore = false,
-	toasts = TOAST('clarify-publishing-toast', 16),
+	toasts = TOAST(`clarify-publishing-toast clarify-publishing-toast-for-${WORKFLOW_ID}`, 16),
 }: Options = {}) {
 	appRoot = document.createElement('div');
 	appRoot.id = 'n8n-app';
@@ -116,6 +116,28 @@ describe('ClarifyPublishingToastNudge', () => {
 		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
 	});
 
+	it('does not put the button into a toast of another workflow', async () => {
+		const { root } = await setup({
+			toasts: TOAST('clarify-publishing-toast clarify-publishing-toast-for-other-workflow', 16),
+		});
+
+		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
+	});
+
+	it('puts the button into the toast of the current workflow, even below a toast of another one', async () => {
+		const { root } = await setup({
+			toasts:
+				TOAST('clarify-publishing-toast clarify-publishing-toast-for-other-workflow', 88) +
+				TOAST(`clarify-publishing-toast clarify-publishing-toast-for-${WORKFLOW_ID}`, 16),
+		});
+
+		const button = root.getByTestId('clarify-publishing-toast-action');
+
+		expect(button.closest('.el-notification')?.className).toContain(
+			`clarify-publishing-toast-for-${WORKFLOW_ID}`,
+		);
+	});
+
 	it('leaves toasts without the marker alone, such as the error toast', async () => {
 		const { root } = await setup({
 			toasts: TOAST('workflow-error-nudge-toast', 16) + TOAST('', 72),
@@ -139,7 +161,10 @@ describe('ClarifyPublishingToastNudge', () => {
 		expect(root.getAllByTestId('clarify-publishing-toast-action')).toHaveLength(1);
 
 		appRoot?.replaceChildren();
-		appRoot?.insertAdjacentHTML('beforeend', TOAST('clarify-publishing-toast', 16));
+		appRoot?.insertAdjacentHTML(
+			'beforeend',
+			TOAST(`clarify-publishing-toast clarify-publishing-toast-for-${WORKFLOW_ID}`, 16),
+		);
 		await vi.waitFor(() =>
 			expect(root.getAllByTestId('clarify-publishing-toast-action')).toHaveLength(1),
 		);
