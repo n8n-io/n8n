@@ -69,6 +69,22 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		return workflow;
 	};
 
+	const publishNodes = (...ids: string[]) => {
+		publish(ids.map((id) => node(id, 'trigger')));
+		repository.findByPositions.mockImplementation(async ([position]) => [
+			{ ...row, nodeId: position.nodeId },
+		]);
+	};
+
+	const leaseFor = (id: string, controller: AbortController) => ({
+		...lease,
+		key: { workflowId, nodeId: id },
+		signal: controller.signal,
+		ready: vi.fn().mockResolvedValue(undefined),
+	});
+
+	const flushPending = async () => await new Promise((resolve) => setImmediate(resolve));
+
 	const contextOptions = () => registrar.createRegistrationContext.mock.calls[0][1];
 	const reportTriggerFailure = (error: Error) => {
 		const payload = mock<Parameters<TriggerFailureHandler>[0]>();
@@ -172,10 +188,12 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(registry.addTriggers.mock.invocationCallOrder[0]).toBeLessThan(
 			workflowStaticDataService.saveStaticData.mock.invocationCallOrder[0],
 		);
+		expect(registry.removeTriggers).not.toHaveBeenCalled();
 
 		abort.abort();
-		await held;
+		await expect(held).resolves.toBeUndefined();
 
+		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
 		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(2);
 		expect(registry.removeTriggers.mock.invocationCallOrder[0]).toBeLessThan(
 			workflowStaticDataService.saveStaticData.mock.invocationCallOrder[1],
@@ -184,26 +202,18 @@ describe('WorkflowTriggerLeaseHolder', () => {
 
 	it('shares static data for a second node of the workflow only after the first node is armed', async () => {
 		const otherNodeId = 'node-2';
-		publish([node(nodeId, 'trigger'), node(otherNodeId, 'trigger')]);
-		repository.findByPositions.mockImplementation(async ([position]) => [
-			{ ...row, nodeId: position.nodeId },
-		]);
+		publishNodes(nodeId, otherNodeId);
 		let finishArming: () => void = () => {};
 		registry.addTriggers.mockImplementationOnce(
 			async () => await new Promise<void>((resolve) => (finishArming = resolve)),
 		);
 		const otherAbort = new AbortController();
-		const otherLease = {
-			...lease,
-			key: { workflowId, nodeId: otherNodeId },
-			signal: otherAbort.signal,
-			ready: vi.fn().mockResolvedValue(undefined),
-		};
+		const otherLease = leaseFor(otherNodeId, otherAbort);
 
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
 		const otherHeld = holder.hold(otherLease);
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flushPending();
 
 		expect(registry.shareStaticData).toHaveBeenCalledTimes(1);
 
@@ -222,10 +232,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 
 	it('loads the static data for a second node only after the disarm of the first node saved it', async () => {
 		const otherNodeId = 'node-2';
-		publish([node(nodeId, 'trigger'), node(otherNodeId, 'trigger')]);
-		repository.findByPositions.mockImplementation(async ([position]) => [
-			{ ...row, nodeId: position.nodeId },
-		]);
+		publishNodes(nodeId, otherNodeId);
 		const saved = { 'node:node-1': { cursor: 2 } };
 		workflowStaticDataService.getStaticDataById.mockResolvedValue(saved);
 		let finishDisarm: () => void = () => {};
@@ -233,19 +240,14 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			async () => await new Promise<void>((resolve) => (finishDisarm = resolve)),
 		);
 		const otherAbort = new AbortController();
-		const otherLease = {
-			...lease,
-			key: { workflowId, nodeId: otherNodeId },
-			signal: otherAbort.signal,
-			ready: vi.fn().mockResolvedValue(undefined),
-		};
+		const otherLease = leaseFor(otherNodeId, otherAbort);
 
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
 		abort.abort();
 		await vi.waitFor(() => expect(registry.removeTriggers).toHaveBeenCalledTimes(1));
 		const otherHeld = holder.hold(otherLease);
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flushPending();
 
 		expect(workflowStaticDataService.getStaticDataById).toHaveBeenCalledTimes(1);
 
@@ -265,17 +267,9 @@ describe('WorkflowTriggerLeaseHolder', () => {
 
 	it('disarms outside the turn when an arm of another node of the workflow does not finish', async () => {
 		const otherNodeId = 'node-2';
-		publish([node(nodeId, 'trigger'), node(otherNodeId, 'trigger')]);
-		repository.findByPositions.mockImplementation(async ([position]) => [
-			{ ...row, nodeId: position.nodeId },
-		]);
+		publishNodes(nodeId, otherNodeId);
 		const otherAbort = new AbortController();
-		const otherLease = {
-			...lease,
-			key: { workflowId, nodeId: otherNodeId },
-			signal: otherAbort.signal,
-			ready: vi.fn().mockResolvedValue(undefined),
-		};
+		const otherLease = leaseFor(otherNodeId, otherAbort);
 
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
@@ -299,90 +293,43 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(2);
 	});
 
-	it('returns without arming when its lease aborts while another node of the workflow is still arming', async () => {
-		const otherNodeId = 'node-2';
-		publish([node(nodeId, 'trigger'), node(otherNodeId, 'trigger')]);
-		repository.findByPositions.mockImplementation(async ([position]) => [
-			{ ...row, nodeId: position.nodeId },
-		]);
-		let finishArming: () => void = () => {};
-		registry.addTriggers.mockImplementationOnce(
-			async () => await new Promise<void>((resolve) => (finishArming = resolve)),
-		);
-		const otherAbort = new AbortController();
-		const otherLease = {
-			...lease,
-			key: { workflowId, nodeId: otherNodeId },
-			signal: otherAbort.signal,
-			ready: vi.fn().mockResolvedValue(undefined),
-		};
-
-		const held = holder.hold(lease);
-		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
-		const otherHeld = holder.hold(otherLease);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-		otherAbort.abort();
-
-		await expect(otherHeld).resolves.toBeUndefined();
-		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
-		expect(otherLease.ready).not.toHaveBeenCalled();
-
-		finishArming();
-		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
-		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
-		abort.abort();
-		await held;
-	});
-
-	it('keeps a third node of the workflow waiting until the first node is armed when the second aborts', async () => {
+	it('returns without arming when its lease aborts while another node of the workflow is still arming, and keeps a later node waiting', async () => {
 		const secondNodeId = 'node-2';
 		const thirdNodeId = 'node-3';
-		publish([node(nodeId, 'trigger'), node(secondNodeId, 'trigger'), node(thirdNodeId, 'trigger')]);
-		repository.findByPositions.mockImplementation(async ([position]) => [
-			{ ...row, nodeId: position.nodeId },
-		]);
+		publishNodes(nodeId, secondNodeId, thirdNodeId);
 		let finishArming: () => void = () => {};
 		registry.addTriggers.mockImplementationOnce(
 			async () => await new Promise<void>((resolve) => (finishArming = resolve)),
 		);
-		const leaseFor = (id: string, controller: AbortController) => ({
-			...lease,
-			key: { workflowId, nodeId: id },
-			signal: controller.signal,
-			ready: vi.fn().mockResolvedValue(undefined),
-		});
 		const secondAbort = new AbortController();
+		const secondLease = leaseFor(secondNodeId, secondAbort);
 		const thirdAbort = new AbortController();
 		const thirdLease = leaseFor(thirdNodeId, thirdAbort);
 
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
-		const secondHeld = holder.hold(leaseFor(secondNodeId, secondAbort));
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		const secondHeld = holder.hold(secondLease);
+		await flushPending();
 		secondAbort.abort();
-		await secondHeld;
+
+		await expect(secondHeld).resolves.toBeUndefined();
+		expect(secondLease.ready).not.toHaveBeenCalled();
+
 		const thirdHeld = holder.hold(thirdLease);
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flushPending();
 
 		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
 
 		finishArming();
 		await vi.waitFor(() => expect(thirdLease.ready).toHaveBeenCalled());
-		expect(registry.addTriggers).toHaveBeenCalledTimes(2);
+		expect(lease.ready).toHaveBeenCalled();
+		expect(registry.addTriggers.mock.calls.map((call) => call[2])).toEqual([
+			[nodeId],
+			[thirdNodeId],
+		]);
 		abort.abort();
 		thirdAbort.abort();
 		await Promise.all([held, thirdHeld]);
-	});
-
-	it('disarms only its node and returns when the lease signal aborts', async () => {
-		const held = holder.hold(lease);
-		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
-		expect(registry.removeTriggers).not.toHaveBeenCalled();
-
-		abort.abort();
-
-		await expect(held).resolves.toBeUndefined();
-		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
 	});
 
 	it('disarms and rethrows a runtime failure after the lease is ready', async () => {
