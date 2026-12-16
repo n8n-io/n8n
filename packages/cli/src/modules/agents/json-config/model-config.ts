@@ -98,11 +98,6 @@ export async function resolveCredentialAwareModelConfig(
 }
 
 /**
- * Selects the Responses API for a Foundry OpenAI deployment when the agent
- * asked for it. Claude on Foundry and classic Azure stay on their own routes.
- * Other providers are unchanged.
- */
-/**
  * Names the credential that pays for the model's calls, for model usage records. Set last, so a
  * field in the stored credential data can never override it.
  */
@@ -116,6 +111,11 @@ function withModelUsageCredential(
 	return { ...modelConfig, modelUsageCredential };
 }
 
+/**
+ * Selects the Responses API for a Foundry OpenAI deployment when the agent
+ * asked for it. Claude on Foundry and classic Azure stay on their own routes.
+ * Other providers are unchanged.
+ */
 function applyAzureResponsesApiStyle(
 	modelConfig: ModelConfig,
 	enabled: boolean | undefined,
