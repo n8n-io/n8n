@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import {
+	copyUnknownKeys,
 	loadTopology,
 	parseTopology,
 	requiredServices,
@@ -90,6 +91,19 @@ describe('loadTopology', () => {
 		expect(saved).not.toHaveProperty('owner');
 		expect(saved).not.toHaveProperty('services.mode');
 		expect(saved).not.toHaveProperty('webhooks');
+		warn.mockRestore();
+	});
+
+	it('should write the unknown keys of the source file to a copy', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const source = envYaml('name: a\nfuture: true\n');
+		const target = join(mkdtempSync(join(tmpdir(), 'rig-env-yaml-')), 'env.yaml');
+
+		const topology = loadTopology(source);
+		copyUnknownKeys(source, target);
+		saveTopology(target, { ...topology, name: 'b' });
+
+		expect(parse(readFileSync(target, 'utf8'))).toMatchObject({ name: 'b', future: true });
 		warn.mockRestore();
 	});
 

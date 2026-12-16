@@ -242,6 +242,12 @@ export function loadTopology(file: string): Topology {
 	return parseTopology(raw, file);
 }
 
+/** Makes the next save of `target` write the unknown keys that `source` had when it was loaded. */
+export function copyUnknownKeys(source: string, target: string): void {
+	const unknown = unknownKeysByFile.get(source);
+	if (unknown) unknownKeysByFile.set(target, unknown);
+}
+
 /** Puts the unknown keys of the file back, where their parent object still exists. */
 function withUnknownKeys(file: string, topology: Record<string, unknown>): unknown {
 	const unknown = unknownKeysByFile.get(file) ?? [];
