@@ -2859,6 +2859,7 @@ onBeforeUnmount(() => {
 .jobProgress {
 	flex-shrink: 0;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
 .jobStatus {

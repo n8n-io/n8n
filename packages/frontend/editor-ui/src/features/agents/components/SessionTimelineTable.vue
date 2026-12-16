@@ -23,6 +23,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	channel?: 'project' | 'system';
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	tools?: AgentJsonConfig['tools'];
 	memory?: AgentThreadMemoryDto;
@@ -298,6 +299,7 @@ onMounted(() => {
 							:project-id="props.projectId"
 							:agent-id="props.agentId"
 							:thread-id="props.threadId"
+							:channel="props.channel"
 							:item="row.item"
 							:respond-to-approval="props.respondToApproval"
 							:pending-approval-run-ids="props.pendingApprovalRunIds"
@@ -367,6 +369,7 @@ onMounted(() => {
 							:project-id="props.projectId"
 							:agent-id="props.agentId"
 							:thread-id="props.threadId"
+							:channel="props.channel"
 							:item="row.item"
 							:respond-to-approval="props.respondToApproval"
 							:pending-approval-run-ids="props.pendingApprovalRunIds"

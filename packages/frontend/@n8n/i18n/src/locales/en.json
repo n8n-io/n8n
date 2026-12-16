@@ -12016,6 +12016,8 @@
 	"agents.chat.toolNames.readFile": "Read file",
 	"agents.chat.toolNames.flagMemory": "Memory noted",
 	"agents.chat.toolNames.wakeup": "Scheduling",
+	"agents.chat.toolNames.wakeupCancel": "Cancelling wakeup",
+	"agents.chat.toolNames.wakeupList": "Checking schedule",
 	"agents.chat.approval.title": "Approval required",
 	"agents.chat.approval.description": "The agent wants to run the {toolName} tool.",
 	"agents.chat.approval.agentDescription": "{agentName} wants to use {toolName}",

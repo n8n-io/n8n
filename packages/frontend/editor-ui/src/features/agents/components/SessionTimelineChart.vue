@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useNow } from '@vueuse/core';
 import { truncate } from '@n8n/utils/string/truncate';
 import { useI18n } from '@n8n/i18n';
 import { N8nBadge, N8nHoverCard, N8nIconButton } from '@n8n/design-system';
@@ -32,6 +33,7 @@ const props = defineProps<{
 }>();
 
 const SCROLL_PADDING = 48;
+const now = useNow({ interval: 15_000 });
 
 const emit = defineEmits<{ select: [index: number] }>();
 
@@ -141,11 +143,13 @@ function popoverName(item: TimelineItem): string {
 		case 'agent':
 			return truncate(item.content ?? '', 80);
 		case 'skill':
-			return item.skillName ?? resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput);
+			return (
+				item.skillName ?? resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput, now.value)
+			);
 		case 'memory':
 			return memoryTimelineName(item, i18n);
 		case 'tool': {
-			return resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput);
+			return resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput, now.value);
 		}
 		case 'workflow':
 			return item.workflowName ?? formatToolNameForDisplay(item.toolName);
