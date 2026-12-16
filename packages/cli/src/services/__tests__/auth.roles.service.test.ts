@@ -954,6 +954,7 @@ describe('AuthRolesService', () => {
 			describe('promotion project access', () => {
 				const promotionScopesOf = (slug: string) => {
 					const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
+					expect(call, `no role was created for ${slug}`).toBeDefined();
 					return (call?.[0] as Role).scopes
 						.map((s: Scope) => s.slug)
 						.filter((scope) => scope.startsWith('promotions:'))
@@ -974,17 +975,52 @@ describe('AuthRolesService', () => {
 					}
 				});
 
+				test('should add the default promotion scopes to existing admin and editor roles', async () => {
+					const allScopes = createAllScopes();
+					setupDefaultMocks(allScopes);
+					// The stored roles hold their old scopes: the definition without the promotion scopes.
+					const existingRoles = [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG].map((slug) => {
+						const definition = ALL_ROLES.project.find((r) => r.slug === slug)!;
+						return createRole(slug, {
+							displayName: definition.displayName,
+							description: definition.description ?? null,
+							roleType: 'project',
+							scopes: allScopes.filter(
+								(s) => definition.scopes.includes(s.slug) && !s.slug.startsWith('promotions:'),
+							),
+						});
+					});
+					roleRepository.find.mockResolvedValue(existingRoles);
+
+					await authRolesService.init();
+
+					const savedRoles = roleRepository.save.mock.calls.flatMap((call) => call[0] as Role[]);
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
+						const saved = savedRoles.find((r) => r?.slug === slug);
+						expect(saved, `role ${slug} was not saved`).toBeDefined();
+						expect(
+							saved?.scopes.map((s: Scope) => s.slug).filter((s) => s.startsWith('promotions:')),
+						).toEqual(
+							expect.arrayContaining([
+								'promotions:apply',
+								'promotions:promote',
+								'promotions:readReviews',
+							]),
+						);
+					}
+				});
+
 				test('should ignore the stored promote and apply settings', async () => {
 					setupDefaultMocks(createAllScopes());
 					mockEntityManager.findBy.mockResolvedValue([
 						{
 							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanPromote,
-							value: 'instanceAdmins',
+							value: 'projectAdminsAndEditors',
 							loadOnStartup: true,
 						},
 						{
 							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApply,
-							value: 'instanceAdmins',
+							value: 'projectAdminsAndEditors',
 							loadOnStartup: true,
 						},
 					]);

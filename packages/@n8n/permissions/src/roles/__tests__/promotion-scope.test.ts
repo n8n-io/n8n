@@ -13,14 +13,17 @@ const DEFAULT_SCOPES: Scope[] = [
 	'promotions:apply',
 	'promotions:readReviews',
 ];
+const ALL_PROMOTION_SCOPES: Scope[] = [...DEFAULT_SCOPES, 'promotions:approveReviews'];
+
+const promotionScopesOf = (scopes: Scope[]) =>
+	scopes.filter((scope) => scope.startsWith('promotions:')).sort();
 
 describe('promotion scopes of the project roles', () => {
 	it.each([
 		['project admin', REGULAR_PROJECT_ADMIN_SCOPES],
 		['project editor', PROJECT_EDITOR_SCOPES],
-	])('gives the %s promote, apply and readReviews, but not approveReviews', (_name, scopes) => {
-		expect(scopes).toEqual(expect.arrayContaining(DEFAULT_SCOPES));
-		expect(scopes).not.toContain('promotions:approveReviews');
+	])('gives the %s exactly promote, apply and readReviews', (_name, scopes) => {
+		expect(promotionScopesOf(scopes)).toEqual([...DEFAULT_SCOPES].sort());
 	});
 
 	it.each([
@@ -28,11 +31,11 @@ describe('promotion scopes of the project roles', () => {
 		['personal project owner', PERSONAL_PROJECT_OWNER_SCOPES],
 		['project chat user', PROJECT_CHAT_USER_SCOPES],
 	])('gives the %s no promotion scope', (_name, scopes) => {
-		expect(scopes.filter((scope) => scope.startsWith('promotions:'))).toEqual([]);
+		expect(promotionScopesOf(scopes)).toEqual([]);
 	});
 
 	it('lets a custom project role hold all four promotion scopes', () => {
-		for (const scope of [...DEFAULT_SCOPES, 'promotions:approveReviews']) {
+		for (const scope of ALL_PROMOTION_SCOPES) {
 			expect(PROJECT_CUSTOM_ROLE_SCOPES.has(scope)).toBe(true);
 		}
 	});

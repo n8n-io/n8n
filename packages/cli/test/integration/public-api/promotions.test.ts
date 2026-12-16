@@ -26,6 +26,7 @@ import {
 	OWNER_API_KEY_SCOPES,
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
+	PROJECT_VIEWER_ROLE_SLUG,
 	type ApiKeyScope,
 	type PromotionProjectAccessSettings,
 } from '@n8n/permissions';
@@ -312,22 +313,17 @@ describe('Promotions in Public API', () => {
 			});
 			expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
 
+			// The promote and apply settings give no scope. The roles hold these scopes by default.
 			const adminScopes = await scopesOf(PROJECT_ADMIN_ROLE_SLUG);
 			const editorScopes = await scopesOf(PROJECT_EDITOR_ROLE_SLUG);
-			expect(adminScopes).not.toContain('promotions:apply');
-			expect(editorScopes).not.toContain('promotions:apply');
+			const defaultScopes = ['promotions:promote', 'promotions:apply', 'promotions:readReviews'];
+			// whoCanApprove is still on its wider value.
 			expect(adminScopes).toEqual(
-				expect.arrayContaining([
-					'promotions:promote',
-					'promotions:readReviews',
-					'promotions:approveReviews',
-				]),
+				expect.arrayContaining([...defaultScopes, 'promotions:approveReviews']),
 			);
-			// Approve still gives editors readReviews after Promote no longer does.
 			expect(editorScopes).toEqual(
-				expect.arrayContaining(['promotions:readReviews', 'promotions:approveReviews']),
+				expect.arrayContaining([...defaultScopes, 'promotions:approveReviews']),
 			);
-			expect(editorScopes).not.toContain('promotions:promote');
 			expect(await scopesOf(customRole.slug)).toEqual(
 				expect.arrayContaining(['promotions:promote', 'promotions:apply', 'workflow:read']),
 			);
@@ -2923,9 +2919,9 @@ describe('Promotions in Public API', () => {
 			expect(response.status).toBe(403);
 		});
 
-		it('lets a member key promote and apply only where the project role allows each', async () => {
+		it('lets a member key promote and apply only where the project role holds the scopes', async () => {
 			const member = await createMember();
-			// The member makes the key in the UI before they join the project.
+			// The member makes the key in the UI before they join the projects.
 			const created = await testServer
 				.authAgentFor(member)
 				.post('/api-keys')
@@ -2936,8 +2932,10 @@ describe('Promotions in Public API', () => {
 				});
 			expect(created.status, JSON.stringify(created.body)).toBe(200);
 			const key = testServer.publicApiAgentWithApiKey(created.body.data.rawApiKey as string);
-			const project = await createTeamProject('Billing', owner);
-			await linkUserToProject(member, project, PROJECT_ADMIN_ROLE_SLUG);
+			const billing = await createTeamProject('Billing', owner);
+			const support = await createTeamProject('Support', owner);
+			await linkUserToProject(member, billing, PROJECT_ADMIN_ROLE_SLUG);
+			await linkUserToProject(member, support, PROJECT_VIEWER_ROLE_SLUG);
 			const service = Container.get(PromotionsService);
 			const promote = vi.spyOn(service, 'promoteProjectSelection').mockResolvedValue(promoteResult);
 			const apply = vi.spyOn(service, 'applyProjectSelection').mockResolvedValue({
@@ -2945,40 +2943,31 @@ describe('Promotions in Public API', () => {
 				environmentId: 'env1',
 				git: { commitSha: 'a'.repeat(40), branchName: 'main' },
 			});
-			onTestFinished(async () => {
+			onTestFinished(() => {
 				promote.mockRestore();
 				apply.mockRestore();
-				await setPromotionSettings();
 			});
-			const statusOf = async (operation: 'promote' | 'apply') =>
+			const statusOf = async (operation: 'promote' | 'apply', projectId: string) =>
 				(
 					await key
-						.post(`/promotions/projects/${project.id}/${operation}`)
+						.post(`/promotions/projects/${projectId}/${operation}`)
 						.send({ workflowIds: ['w1'] })
 				).status;
 
-			expect(await statusOf('promote')).toBe(403);
-			expect(await statusOf('apply')).toBe(403);
-
-			// The two settings are independent.
-			await setPromotionSettings({ whoCanPromote: 'projectAdmins' });
-			expect(await statusOf('promote')).toBe(200);
-			expect(await statusOf('apply')).toBe(403);
-			expect(promote).toHaveBeenCalledWith(project.id, expect.objectContaining({ id: member.id }), {
+			// A project admin holds both scopes by default, with no setting.
+			expect(await statusOf('promote', billing.id)).toBe(200);
+			expect(await statusOf('apply', billing.id)).toBe(200);
+			expect(promote).toHaveBeenCalledWith(billing.id, expect.objectContaining({ id: member.id }), {
 				workflowIds: ['w1'],
 			});
-
-			await setPromotionSettings({ whoCanPromote: 'projectAdmins', whoCanApply: 'projectAdmins' });
-			expect(await statusOf('apply')).toBe(200);
 			expect(apply.mock.calls[0].slice(0, 2)).toEqual([
-				project.id,
+				billing.id,
 				expect.objectContaining({ id: member.id }),
 			]);
 
-			// Revoking the settings stops the existing key.
-			await setPromotionSettings();
-			expect(await statusOf('promote')).toBe(403);
-			expect(await statusOf('apply')).toBe(403);
+			// A project viewer holds neither scope.
+			expect(await statusOf('promote', support.id)).toBe(403);
+			expect(await statusOf('apply', support.id)).toBe(403);
 			expect(promote).toHaveBeenCalledTimes(1);
 			expect(apply).toHaveBeenCalledTimes(1);
 		});
@@ -3109,13 +3098,9 @@ describe('Promotions in Public API', () => {
 			const member = await createMemberWithApiKey({ scopes: OWNER_API_KEY_SCOPES });
 			// The member holds every promotion scope in Billing and none in Support.
 			await linkUserToProject(member, ownProject, PROJECT_ADMIN_ROLE_SLUG);
-			await linkUserToProject(member, otherProject, PROJECT_EDITOR_ROLE_SLUG);
+			await linkUserToProject(member, otherProject, PROJECT_VIEWER_ROLE_SLUG);
 			onTestFinished(async () => await setPromotionSettings());
-			await setPromotionSettings({
-				whoCanPromote: 'projectAdmins',
-				whoCanApprove: 'projectAdmins',
-				whoCanApply: 'projectAdmins',
-			});
+			await setPromotionSettings({ whoCanApprove: 'projectAdmins' });
 
 			// Only these routes accept a project role, so they go to Support. Every other route goes to
 			// Billing, where the member holds every promotion scope, and still needs the instance role.
