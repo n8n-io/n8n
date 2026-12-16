@@ -12,6 +12,7 @@ const props = withDefaults(
 	defineProps<{
 		icon?: IconName;
 		disabled?: boolean;
+		highlighted?: boolean;
 		deactivated?: boolean;
 		variant?: 'default' | 'suggestion';
 		active?: boolean;
@@ -33,6 +34,7 @@ const props = withDefaults(
 	}>(),
 	{
 		disabled: false,
+		highlighted: false,
 		deactivated: false,
 		variant: 'default',
 		active: false,
@@ -84,6 +86,7 @@ const emit = defineEmits<{
 			$style.chip,
 			props.variant === 'suggestion' ? $style.suggestion : $style.default,
 			{
+				[$style.highlighted]: props.highlighted,
 				[$style.active]: props.active,
 				[$style.deactivated]: props.deactivated,
 				[$style.restricted]: !!props.restriction,
@@ -151,7 +154,11 @@ const emit = defineEmits<{
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
+@use '@n8n/design-system/css/mixins/motion';
 .chip {
+	--agent-chip--base: light-dark(var(--background--surface), var(--background--subtle));
+	--agent-chip--background: var(--agent-chip--base);
+
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
@@ -159,7 +166,7 @@ const emit = defineEmits<{
 	padding: var(--spacing--xs);
 	border: var(--border);
 	border-radius: var(--radius--full);
-	background: light-dark(var(--background--surface), var(--background--subtle));
+	background: var(--agent-chip--background);
 	box-shadow: var(--shadow--xs);
 	font-family: inherit;
 	cursor: pointer;
@@ -175,7 +182,46 @@ a.chip {
 }
 
 .default:not(:disabled):not(.deactivated):hover {
-	background-color: var(--background--hover);
+	--agent-chip--background: var(--background--hover);
+}
+
+.highlighted {
+	position: relative;
+	overflow: hidden;
+	border-color: transparent;
+	// The hover color is translucent, so an opaque base keeps the border gradient out of the fill.
+	background:
+		linear-gradient(var(--agent-chip--background), var(--agent-chip--background)) padding-box,
+		linear-gradient(var(--agent-chip--base), var(--agent-chip--base)) padding-box,
+		var(--assistant--color--highlight-gradient) border-box;
+
+	// A light tint of the border gradient.
+	&::before,
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+
+	&::before {
+		background: var(--assistant--color--highlight-gradient);
+		opacity: 0.12;
+	}
+
+	// A light band that moves across the chip.
+	&::after {
+		background: linear-gradient(
+			105deg,
+			transparent 40%,
+			var(--color--white-alpha-200) 50%,
+			transparent 60%
+		);
+		background-size: 200% 100%;
+		animation: shimmer calc(var(--duration--slowest) * 2) var(--easing--ease-in-out) 2;
+
+		@include motion.reduced-motion;
+	}
 }
 
 .chip:disabled {

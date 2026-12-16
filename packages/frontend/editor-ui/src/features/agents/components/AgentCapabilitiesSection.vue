@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
+import { isAiGatewayMcpEntry } from '../utils/mcpRegistryCredentialRefs';
+import { useBlankAgentGatewayActions } from '../composables/useBlankAgentGatewayActions';
+import InstanceAiGatewayActionsOffer from '@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue';
+
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
@@ -71,6 +76,7 @@ const props = withDefaults(
 		outdatedSkillIds?: string[];
 		supportsActivation?: boolean;
 		disabled?: boolean;
+		offerGatewayActions?: boolean;
 		projectId: string;
 		agentId: string;
 		isPublished: boolean;
@@ -90,6 +96,7 @@ const props = withDefaults(
 	}>(),
 	{
 		disabled: false,
+		offerGatewayActions: false,
 		showSkillWorkflows: true,
 		supportsActivation: false,
 		taskRefs: () => [],
@@ -147,6 +154,50 @@ const {
 } = useProjectAgentsList(projectIdRef);
 
 const mcpServers = computed(() => props.config?.mcpServers ?? []);
+const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
+const gatewayCreditsServerNames = computed(() => {
+	if (!adoptionNudgesStore.shouldShowNudges) return new Set<string>();
+	return new Set(mcpServers.value.filter(isAiGatewayMcpEntry).map((server) => server.name));
+});
+
+const canOfferTools = computed(
+	() =>
+		props.offerGatewayActions &&
+		!props.disabled &&
+		showSection('tools') &&
+		props.tools.length === 0 &&
+		mcpServers.value.length === 0,
+);
+const {
+	chips: blankAgentGatewayActions,
+	addAll: addAllBlankAgentGatewayActions,
+	dismiss: dismissBlankAgentGatewayActions,
+} = useBlankAgentGatewayActions({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	isBlank: () => canOfferTools.value,
+});
+
+async function addBlankAgentGatewayActions(): Promise<void> {
+	if (!canOfferTools.value) return;
+	const { projectId, agentId } = props;
+	const servers = await addAllBlankAgentGatewayActions();
+	// Discovery can finish after navigation or a manual edit.
+	if (props.projectId !== projectId || props.agentId !== agentId || !canOfferTools.value) return;
+	if (servers.length === 0) {
+		toast.showError(
+			new Error(i18n.baseText('agents.builder.gatewayActions.addFailed.message')),
+			i18n.baseText('agents.builder.gatewayActions.addFailed.title'),
+		);
+		return;
+	}
+	emit('update:config', { mcpServers: [...mcpServers.value, ...servers] });
+}
+
+function isGatewayCreditsTool(target: ToolOpenTarget): boolean {
+	return target.kind === 'mcpServer' && gatewayCreditsServerNames.value.has(target.serverName);
+}
+
 const selectedSubAgentRefs = computed(() => props.config?.subAgents?.agents ?? []);
 const selectedSubAgentIds = computed(() =>
 	selectedSubAgentRefs.value.map(({ agentId }) => agentId),
@@ -827,6 +878,7 @@ function openExistingSubAgentModal(subAgent: {
 							:restriction="tool.restriction"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
+							:highlighted="isGatewayCreditsTool(tool.tool.openTarget)"
 							data-testid="agent-capabilities-tool-row"
 							@click="emit('open-tool', tool.tool.openTarget)"
 						>
@@ -846,6 +898,7 @@ function openExistingSubAgentModal(subAgent: {
 							:restriction="tool.restriction"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
+							:highlighted="isGatewayCreditsTool(tool.tool.openTarget)"
 							data-testid="agent-capabilities-tool-row"
 							@click="emit('open-tool', tool.tool.openTarget)"
 						>
@@ -1004,6 +1057,15 @@ function openExistingSubAgentModal(subAgent: {
 					</AgentItemContextMenu>
 				</div>
 			</component>
+			<InstanceAiGatewayActionsOffer
+				v-if="section === 'tools' && blankAgentGatewayActions.length > 0"
+				:chips="blankAgentGatewayActions"
+				target-type="agent"
+				show-more-tools
+				@add-all="addBlankAgentGatewayActions"
+				@dismiss="dismissBlankAgentGatewayActions"
+				@more-tools="emit('add-tool', 'tools')"
+			/>
 		</template>
 		<hr v-if="props.rowVariant === 'chipRow'" :class="$style.divider" aria-hidden="true" />
 		<AgentWebSearchSection
