@@ -92,7 +92,14 @@ describe('grammar', () => {
 		},
 	);
 
-	it.each(['smoke', 'multiTrigger'])('keeps %s cases within the node limit', (name) => {
+	it('includes plain fan-in and random edges in full workflows', () => {
+		const shapes = sample('full').flatMap(({ ir }) => ir.nodes.map((node) => node.via));
+
+		expect(shapes).toContain('fanInPlain');
+		expect(shapes).toContain('rawEdge');
+	});
+
+	it.each(['smoke', 'multiTrigger', 'full'])('keeps %s cases within the node limit', (name) => {
 		for (const { workflow } of sample(name)) {
 			expect(workflow.nodes.length).toBeLessThanOrEqual(ruleSets[name].limits.nodes);
 		}

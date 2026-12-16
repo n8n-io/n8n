@@ -116,13 +116,14 @@ export const ruleSets: Record<string, ParityRules> = {
 			'branch',
 			'switch',
 			'fanOut',
+			'fanInPlain',
 			'merge',
 			'loop',
 			'errorOutput',
 			'subWorkflow',
 		],
 		limits: { depth: 5, nodes: 16, width: 3, items: 5 },
-		features: { loops: true, errorOutputs: true, rawEdges: false, multiTrigger: true },
+		features: { loops: true, errorOutputs: true, rawEdges: true, multiTrigger: true },
 	},
 };
 
