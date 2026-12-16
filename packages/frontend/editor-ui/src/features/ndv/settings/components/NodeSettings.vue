@@ -216,7 +216,7 @@ const replacementNodeType = computed(() =>
 );
 
 const deprecatedNotice = computed(() => {
-	if (isVersionPickerEnabled.value && canLeaveDeprecatedVersion.value) {
+	if (hasNewerVersion.value) {
 		return i18n.baseText('node.deprecatedVersion');
 	}
 	return replacementNodeType.value
@@ -274,7 +274,8 @@ const versionChoices = computed(() => {
 		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
 		(version) => nodeTypesStore.isNodeDeprecated({ type, typeVersion: version }),
 		typeVersion,
-		nodeType.value?.defaultVersion,
+		// The newest description holds the current default version, like the server reads it.
+		nodeTypesStore.getNodeType(type)?.defaultVersion,
 	);
 });
 
@@ -289,7 +290,7 @@ const showVersionPicker = computed(
 );
 
 // Reads `latest` and not `hasNewerVersion`, which depends on the picker being enabled.
-const canLeaveDeprecatedVersion = computed(() => {
+const hasSupportedNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;
 	return latest !== undefined && !!node.value && node.value.typeVersion < latest;
 });
@@ -298,7 +299,7 @@ const isSavingVersion = ref(false);
 const isVersionPickerDisabled = computed(
 	() =>
 		isEditBlocked.value ||
-		(isDeprecated.value && !canLeaveDeprecatedVersion.value) ||
+		(isDeprecated.value && !hasSupportedNewerVersion.value) ||
 		isRestrictedByPolicy.value ||
 		isSavingVersion.value,
 );

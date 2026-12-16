@@ -1995,8 +1995,8 @@ describe('NodeSettings', () => {
 					template: '<div data-test-id="parameters-stub" :data-read-only="isReadOnly" />',
 				},
 			};
-			const renderDeprecated = (nodeTypes: INodeTypeDescription[]) =>
-				renderVersioned({ nodeTypes, stubs: { ...pickerStubs, ...readOnlyStub } });
+			const renderDeprecated = (nodeTypes: INodeTypeDescription[], options: RenderOptions = {}) =>
+				renderVersioned({ nodeTypes, stubs: { ...pickerStubs, ...readOnlyStub }, ...options });
 
 			it('keeps the parameters locked but lets the node move to a supported version', async () => {
 				const { findByTestId, findAllByTestId } = renderDeprecated([deprecatedV1, typeV2]);
@@ -2021,6 +2021,44 @@ describe('NodeSettings', () => {
 				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
 					'This node is deprecated and can no longer be edited.',
 				);
+			});
+
+			it('asks to move the node even when the version names a replacement node', async () => {
+				const codeType = {
+					...httpNodeType,
+					name: 'n8n-nodes-base.code',
+					displayName: 'Code',
+				} as INodeTypeDescription;
+				const { findByTestId } = renderDeprecated([
+					{ ...deprecatedV1, replacedByNodeType: 'n8n-nodes-base.code' },
+					typeV2,
+					codeType,
+				]);
+
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('locks the picker and keeps the node notice on a read-only canvas', async () => {
+				const { findByTestId } = renderDeprecated([deprecatedV1, typeV2], {
+					props: { readOnly: true },
+				});
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'true');
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This node is deprecated and can no longer be edited.',
+				);
+			});
+
+			it('uses the default version of the newest description as latest', async () => {
+				const { findByTestId } = renderDeprecated([
+					{ ...deprecatedV1, defaultVersion: 1.5 },
+					versionedType(1.5, { defaultVersion: 2 }),
+					versionedType(2, { defaultVersion: 2 }),
+				]);
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-latest', '2');
 			});
 
 			it('keeps the node notice when the flag is off', async () => {
