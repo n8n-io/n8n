@@ -203,7 +203,9 @@ test.describe(
 			services,
 		}) => {
 			const path = `/${nanoid()}`;
-			await respond(services.proxy, path, 500, { unlimited: true });
+			// A different error on each try, so the test can tell which one stands.
+			await respond(services.proxy, path, 500, { remainingTimes: 1, unlimited: false });
+			await respond(services.proxy, path, 503, { unlimited: true });
 
 			const { execution, runs, error } = await runAndRead(
 				api,
@@ -216,7 +218,8 @@ test.describe(
 
 			expect(execution.status).toBe('error');
 			expect(runs).toHaveLength(1);
-			expect(runs[0].error).toBeDefined();
+			// The 503 of the second try, not the 500 of the first.
+			expect(runs[0].error?.message).toContain('Service unavailable');
 			expect(error).toBeDefined();
 			expect(await services.proxy.wasRequestMade({ method: 'GET', path }, 2)).toBe(true);
 		});
