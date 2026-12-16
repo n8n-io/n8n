@@ -102,12 +102,15 @@ import {
 	type ToggleWorkflowsMcpAccessResponse,
 } from '@n8n/frontend-module-mcp';
 import {
-	parseExecutionBlockCauses,
 	useTypeAvailabilityPoliciesStore,
 	WontExecuteCallout,
 	WontExecuteFilter,
 } from '@n8n/frontend-module-type-availability-policies';
-import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
+import {
+	parseExecutionBlockCauses,
+	type WorkflowExecutionBlockCause,
+	type WorkflowExecutionBlockCounts,
+} from '@n8n/api-types';
 import {
 	type Project,
 	type ProjectSharingData,
@@ -662,10 +665,22 @@ const isWontExecuteFilterActive = computed(
 	() => typeAvailabilityPoliciesStore.isEnabled && filters.value.executionBlockedBy.length > 0,
 );
 
+// The cause counts of the page on screen. Every page fetch writes the store, a stale one too,
+// so the view copies them behind the same check as the page.
+const executionBlockedCounts = ref<WorkflowExecutionBlockCounts | undefined>();
+
 // With no match, the empty filtered list already says so; a warning would be a false alarm.
 const showWontExecuteCallout = computed(
 	() =>
 		isWontExecuteFilterActive.value && !loading.value && workflowsListStore.totalWorkflowCount > 0,
+);
+
+// The callout explains the filter and can clear it, so the list's "may be hidden" tip is not needed.
+// The callout hides while the list loads. The tip stays hidden then too, so it does not flash.
+const wontExecuteCalloutFilters = computed(() =>
+	isWontExecuteFilterActive.value && (loading.value || workflowsListStore.totalWorkflowCount > 0)
+		? ['executionBlockedBy']
+		: [],
 );
 
 const hasFilters = computed(() => {
@@ -1075,6 +1090,7 @@ const fetchWorkflows = async () => {
 		const fetchedResources = [...firstPage, ...morePages.flat()];
 
 		if (!isCurrent()) return [];
+		executionBlockedCounts.value = workflowsListStore.executionBlockedCounts;
 
 		onResourcesFetched(fetchedResources);
 
@@ -2428,6 +2444,7 @@ const onNameSubmit = async (name: string) => {
 		:total-items="workflowsListStore.totalWorkflowCount"
 		:dont-perform-sorting-and-filtering="true"
 		:has-empty-state="foldersStore.totalWorkflowCount === 0 && !currentFolderId"
+		:filters-explained-by-callout="wontExecuteCalloutFilters"
 		@click:add="addWorkflow"
 		@update:search="onSearchUpdated"
 		@update:filters="onFiltersUpdated"
@@ -2508,6 +2525,7 @@ const onNameSubmit = async (name: string) => {
 				v-if="showWontExecuteCallout"
 				:count="workflowsListStore.totalWorkflowCount"
 				:causes="filters.executionBlockedBy"
+				:cause-counts="executionBlockedCounts"
 				:class="$style['easy-ai-workflow-callout']"
 				@clear="onClearWontExecuteFilter"
 			/>

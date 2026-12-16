@@ -324,7 +324,7 @@ async function retryOriginalExecution(execution: ExecutionSummary) {
 async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolean) {
 	try {
 		const retriedExecution = await executionsStore.retryExecution(execution.id, loadWorkflow);
-		const retryMessage = executionRetryMessage(retriedExecution.status);
+		const retryMessage = executionRetryMessage(retriedExecution);
 
 		if (retryMessage) {
 			toast.showMessage(retryMessage);

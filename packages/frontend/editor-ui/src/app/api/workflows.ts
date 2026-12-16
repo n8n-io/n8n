@@ -12,7 +12,11 @@ import type {
 } from '@/features/execution/executions/executions.types';
 import { DEFAULT_NEW_WORKFLOW_NAME, DEFAULT_SETTINGS } from '@/app/constants';
 import { isEmpty } from '@/app/utils/typesUtils';
-import type { CallableSubworkflowsResponse, ExecutionRedactionQueryDto } from '@n8n/api-types';
+import type {
+	CallableSubworkflowsResponse,
+	ExecutionRedactionQueryDto,
+	WorkflowExecutionBlockCounts,
+} from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import type {
 	ExecutionFilters,
@@ -111,7 +115,11 @@ export async function getWorkflowsAndFolders(
 	includeFolders?: boolean,
 	onlySharedWithMe?: boolean,
 ) {
-	return await getFullApiResponse<WorkflowListResource[]>(context, 'GET', '/workflows', {
+	// With the "Won't execute" filter, the list also counts the workflows of each selected cause.
+	return await getFullApiResponse<
+		WorkflowListResource[],
+		{ executionBlockedCounts?: WorkflowExecutionBlockCounts }
+	>(context, 'GET', '/workflows', {
 		includeScopes: true,
 		includeFolders,
 		onlySharedWithMe,

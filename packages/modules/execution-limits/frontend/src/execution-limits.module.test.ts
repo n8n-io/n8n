@@ -1,11 +1,10 @@
 import { setActivePinia } from 'pinia';
 
+setActivePinia(undefined);
+const { ExecutionLimitsModule } = await import('./execution-limits.module');
+
 describe('ExecutionLimitsModule', () => {
-	it('registers the guarded policies and instance policy routes without active Pinia', async () => {
-		setActivePinia(undefined);
-
-		const { ExecutionLimitsModule } = await import('./execution-limits.module');
-
+	it('registers the guarded policies and instance policy routes without active Pinia', () => {
 		expect(ExecutionLimitsModule.id).toBe('execution-limits');
 		const meta = {
 			layout: 'settings',

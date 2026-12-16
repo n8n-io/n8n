@@ -74,6 +74,7 @@ import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.se
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { isUniqueConstraintError } from '@/response-helper';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { TagService } from '@/services/tag.service';
 import { assertNever } from '@/utils';
@@ -232,6 +233,7 @@ export class SourceControlImportService {
 		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly projectMutationHooks: ProjectMutationHooksProxy,
 		private readonly projectService: ProjectService,
+		private readonly ownershipService: OwnershipService,
 	) {
 		this.gitFolder = path.join(instanceSettings.n8nFolder, SOURCE_CONTROL_GIT_FOLDER);
 		this.workflowExportFolder = path.join(this.gitFolder, SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER);
@@ -1102,6 +1104,16 @@ export class SourceControlImportService {
 		);
 		if (moved) {
 			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
+			// Remove the cache entry so executions use the new owner project.
+			// A cache error must not stop the pull. It must still publish this workflow again and import the rest.
+			try {
+				await this.ownershipService.invalidateWorkflowProjectCacheByIds([id]);
+			} catch (error) {
+				this.logger.warn(
+					`Could not clear the cached owner project of workflow ${id}. Executions can use the old project until the cache entry is removed.`,
+					{ error },
+				);
+			}
 		}
 
 		// Now publish the workflow if needed (after history is saved)

@@ -553,7 +553,7 @@ describe('OidcService', () => {
 
 	describe('trusted source write', () => {
 		let store: Mocked<TrustedSourceDbStore>;
-		const holder = { id: 'source-1', issuer: 'https://example.com' };
+		const holder = { id: 'source-1', issuer: 'https://example.com', changes: [] };
 		const oidcSettings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 			clientId: mockOidcConfig.clientId,
 			clientSecret: mockOidcConfig.clientSecret,
