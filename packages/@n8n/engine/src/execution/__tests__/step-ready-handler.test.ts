@@ -1619,7 +1619,7 @@ describe('StepReadyHandler sub-executions', () => {
 		);
 	});
 
-	it('fails the waiting step and reports it when the sub-execution cannot start', async () => {
+	it('fails the waiting step and leaves the announcement to the orchestrator when the sub-execution cannot start', async () => {
 		const stepStore = makeStepStore();
 		const subExecutionStarter: SubExecutionStarter = {
 			start: vi.fn().mockRejectedValue(new Error('admittance rejected')),
