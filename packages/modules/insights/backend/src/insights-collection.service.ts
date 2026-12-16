@@ -226,10 +226,11 @@ export class InsightsCollectionService {
 
 		if (metadataToUpsert.length > 0) {
 			this.logger.debug(`Saving ${metadataToUpsert.length} insights metadata for workflows`);
-			await this.insightsMetadataRepository.upsertWorkflowMetadata(metadataToUpsert);
+			await this.insightsMetadataRepository.upsertWorkflowMetadata(metadataToUpsert, {});
 
 			const upsertMetadata = await this.insightsMetadataRepository.findByWorkflowIds(
 				metadataToUpsert.map((metadata) => metadata.workflowId),
+				{},
 			);
 			for (const metadata of upsertMetadata) {
 				this.cachedMetadata.set(metadata.workflowId, metadata);

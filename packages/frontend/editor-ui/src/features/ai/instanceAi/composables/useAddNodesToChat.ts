@@ -32,6 +32,8 @@ export function useAddNodesToChat() {
 		onStaged?: () => void;
 		workflowName?: string;
 		workflowSnapshot?: IWorkflowDb;
+		/** Whether the server has the workflow. A new workflow has an id before it is saved. */
+		workflowSaved?: boolean;
 		source?: AddNodesToChatSource;
 	}): Promise<void> {
 		const built = buildNodesAttachment(params.workflowId, params.selectedNodeIds, params.workflow);
@@ -61,6 +63,7 @@ export function useAddNodesToChat() {
 			id: params.workflowId,
 			name: params.workflowName,
 			snapshot: params.workflowSnapshot,
+			saved: params.workflowSaved,
 		});
 		if (!threadId) return;
 		stashPendingDraftAttachment(threadId, built.attachment.sets, params.workflowId);

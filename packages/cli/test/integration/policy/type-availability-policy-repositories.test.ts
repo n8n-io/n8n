@@ -1,7 +1,9 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
+import { TypeAvailabilityPolicyScope } from '@/modules/type-availability-policies/database/entities/type-availability-policy-scope.entity';
 import { TypeAvailabilityPolicyAttachmentRepository } from '@/modules/type-availability-policies/database/repositories/type-availability-policy-attachment.repository';
 import { TypeAvailabilityPolicyScopeRepository } from '@/modules/type-availability-policies/database/repositories/type-availability-policy-scope.repository';
 import { TypeAvailabilityPolicyRepository } from '@/modules/type-availability-policies/database/repositories/type-availability-policy.repository';
@@ -271,7 +273,8 @@ describe('type availability policy repositories', () => {
 		it('rejects a second instance scope for the same kind at the database level', async () => {
 			await createInstanceScope();
 
-			const secondRow = scopeRepo.create({
+			const rawScopeRepo = Container.get(DataSource).getRepository(TypeAvailabilityPolicyScope);
+			const secondRow = rawScopeRepo.create({
 				kind: KIND,
 				projectId: null,
 				defaultAction: 'deny',
@@ -279,7 +282,7 @@ describe('type availability policy repositories', () => {
 				version: 1,
 			});
 
-			await expect(scopeRepo.save(secondRow)).rejects.toThrow();
+			await expect(rawScopeRepo.save(secondRow)).rejects.toThrow();
 		});
 
 		it('bumps the version when the default action changes', async () => {
@@ -416,7 +419,9 @@ describe('type availability policy repositories', () => {
 				const projectId = (await createTeamProject()).id;
 				const before = await scopeRepo.readFingerprint(ROOT);
 
-				await scopeRepo.delete({ id: first.id });
+				await Container.get(DataSource)
+					.getRepository(TypeAvailabilityPolicyScope)
+					.delete({ id: first.id });
 				// The timestamp has millisecond precision, so a same-millisecond insert would tie.
 				await new Promise((resolve) => setTimeout(resolve, 10));
 				const second = await createProjectScope(projectId, 'deny');

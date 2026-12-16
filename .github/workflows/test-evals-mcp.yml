@@ -126,6 +126,8 @@ on:
         required: false
         default: ''
 
+permissions: {}
+
 jobs:
   run-evals:
     name: 'Run MCP Evals'
@@ -192,10 +194,12 @@ jobs:
           # workflow building with the production tool surface, catching
           # tool-choice regressions the extra tools could introduce.
           # E2E mode reports the Enterprise plan, where the Assistant is off by default.
+          # Concurrent builds share one IP. Disable the MCP request limit only on these eval lanes.
           for i in "${!PORTS[@]}"; do
             port="${PORTS[$i]}"
             docker run -d --name "n8n-eval-mcp-$((i + 1))" \
               -e E2E_TESTS=true \
+              -e N8N_MCP_SERVER_RATE_LIMIT=0 \
               -e N8N_INSTANCE_AI_ENABLED=true \
               -e N8N_ENABLED_MODULES=instance-ai,agents \
               -e N8N_AI_ENABLED=true \

@@ -35,7 +35,7 @@ const updateOidcConfigurationSchema = z
 	.object({
 		clientId: z.string().min(1).openapi(oidcConfigurationFieldDocs.clientId),
 		clientSecret: z.string().min(1).openapi(oidcConfigurationUpdateFieldDocs.clientSecret),
-		discoveryEndpoint: z.string().url().openapi(oidcConfigurationFieldDocs.discoveryEndpoint),
+		discoveryEndpoint: z.url().openapi(oidcConfigurationFieldDocs.discoveryEndpoint),
 		loginEnabled: z.boolean().openapi(oidcConfigurationFieldDocs.loginEnabled),
 		prompt: z.enum(OIDC_PROMPT_VALUES).openapi(oidcConfigurationUpdateFieldDocs.prompt),
 		authenticationContextClassReference: z

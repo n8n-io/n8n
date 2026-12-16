@@ -75,8 +75,8 @@ properties:
     description: PEM-encoded CA certificate used when `protocol` is `tls`.
   id:
     type: string
-    description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
     readOnly: true
+    description: Server-generated unique id of the destination. Returned in responses; not accepted in requests.
     example: 88be6560-bfb4-455c-8aa1-06971e9e5522
 required:
   - type

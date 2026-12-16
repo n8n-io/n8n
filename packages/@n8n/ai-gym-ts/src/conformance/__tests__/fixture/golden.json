@@ -1,0 +1,176 @@
+{
+	"header": {
+		"producedBy": "notes-fixture@1",
+		"platform": "any",
+		"node": "any",
+		"recordedAt": "2026-12-11T00:00:00.000Z",
+		"masking": "Masked as <masked>: Slack timestamps, UUIDs, ISO times, tokens, and the keys next_cursor, cursor, created, updated, last_set, date_create, gitBranchName and requestId. Spreadsheet IDs become <doc-id>. A case can mask more paths (new Slack channel IDs). MCP tool lists are keyed by tool name, and JSON in an MCP text result is compared field by field (#json)."
+	},
+	"services": ["notes"],
+	"modes": {
+		"plain": [
+			{
+				"name": "notes.list",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.notes[0].id": "\"welcome\"",
+					"body.notes[0].text": "\"hello\"",
+					"body.notes[0].created": "<masked>",
+					"body.next_cursor": "<masked>"
+				}
+			},
+			{
+				"name": "notes.create",
+				"served": true,
+				"status": 201,
+				"paths": {
+					"status": "201",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.note.id": "<masked>",
+					"body.note.text": "\"buy milk\"",
+					"body.note.created": "<masked>"
+				}
+			},
+			{
+				"name": "notes.get",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.note.id": "<masked>",
+					"body.note.text": "\"buy milk\"",
+					"body.note.created": "<masked>"
+				}
+			},
+			{
+				"name": "notes.get-missing",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json\"",
+					"body.ok": "false",
+					"body.error": "\"not_found\""
+				}
+			},
+			{
+				"name": "notes.list-no-auth",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json\"",
+					"body.ok": "false",
+					"body.error": "\"invalid_auth\""
+				}
+			},
+			{
+				"name": "notes.search",
+				"served": false,
+				"status": 501,
+				"paths": {}
+			},
+			{
+				"name": "notes.stats",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.count": "2",
+					"body.storageBytes": "128"
+				}
+			}
+		],
+		"seeded": [
+			{
+				"name": "notes.list",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.notes[0].id": "\"welcome\"",
+					"body.notes[0].text": "\"hello\"",
+					"body.notes[0].created": "<masked>",
+					"body.next_cursor": "<masked>"
+				}
+			},
+			{
+				"name": "notes.create",
+				"served": true,
+				"status": 201,
+				"paths": {
+					"status": "201",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.note.id": "<masked>",
+					"body.note.text": "\"buy milk\"",
+					"body.note.created": "<masked>"
+				}
+			},
+			{
+				"name": "notes.get",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.note.id": "<masked>",
+					"body.note.text": "\"buy milk\"",
+					"body.note.created": "<masked>"
+				}
+			},
+			{
+				"name": "notes.get-missing",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json\"",
+					"body.ok": "false",
+					"body.error": "\"not_found\""
+				}
+			},
+			{
+				"name": "notes.list-no-auth",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json\"",
+					"body.ok": "false",
+					"body.error": "\"invalid_auth\""
+				}
+			},
+			{
+				"name": "notes.search",
+				"served": false,
+				"status": 501,
+				"paths": {}
+			},
+			{
+				"name": "notes.stats",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.ok": "true",
+					"body.count": "2",
+					"body.storageBytes": "128"
+				}
+			}
+		]
+	}
+}

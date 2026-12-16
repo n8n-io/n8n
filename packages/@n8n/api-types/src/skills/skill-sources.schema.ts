@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { optionalSkillTelemetry } from './skill-telemetry.schema';
 
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
 import type { ProjectIcon } from '../schemas/project.schema';
 
@@ -495,12 +495,12 @@ const acceptSkillSourceUpdatesShape = {
 	newSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
+		.prefault([]),
 	skippedNewSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
-	reviewedWarnings: z.boolean().default(false),
+		.prefault([]),
+	reviewedWarnings: z.boolean().prefault(false),
 };
 const acceptSkillSourceUpdatesSchema = z.object(acceptSkillSourceUpdatesShape).refine((value) => {
 	const keys = [...value.newSkills, ...value.skippedNewSkills].map(({ key }) => key);
@@ -515,8 +515,8 @@ export class AcceptSkillSourceUpdatesDto extends Z.class(acceptSkillSourceUpdate
 	constructor(data: z.infer<typeof acceptSkillSourceUpdatesSchema>) {
 		super(acceptSkillSourceUpdatesSchema.parse(data));
 	}
-	static override safeParse(data: unknown) {
-		return acceptSkillSourceUpdatesSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return acceptSkillSourceUpdatesSchema.safeParse(data, params);
 	}
 	static override parse(data: unknown) {
 		return acceptSkillSourceUpdatesSchema.parse(data);
