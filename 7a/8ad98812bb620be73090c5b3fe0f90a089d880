@@ -15,6 +15,7 @@ packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAcc
   s_bc8c702bc683f3::t_3a972a3902c45d 121-127
   s_bc8c702bc683f3::t_2868392af46dc0 4-8,11,14,24-28,33,40,49-55,86-103,158-181,184-200,223-236,309-313
   s_bc8c702bc683f3::t_dffd1a56a53a87 314
+  s_bc8c702bc683f3::t_d2a8a8e76004ff 202
 packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.route.test.ts
   s_bc8c702bc683f3::t_4819c11450b6c4 1-5,12-33,35-54,56-60,72
 packages/frontend/@n8n/rest-api-client/src/api/service-accounts.ts
@@ -83,6 +84,7 @@ packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccoun
   s_bc8c702bc683f3::t_37639690f9b322 31,170
   s_bc8c702bc683f3::t_6fe57627bc9d1c 2-5,7,17,51,54,59-61,69,74,79-91,166,176-187,195-201,203,241-242,244-247
   s_bc8c702bc683f3::t_2868392af46dc0 8-15,21-26,32,43,55-58,92-93,98-144,147-155,209,213-234
+  s_bc8c702bc683f3::t_d2a8a8e76004ff 94-97
 packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.vue
   s_bc8c702bc683f3::t_15258fc6522cb6 1-183
 packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
