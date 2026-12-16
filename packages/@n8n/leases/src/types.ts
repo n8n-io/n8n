@@ -1,7 +1,26 @@
+/** Every column that can identify a lease within its kind. A kind uses some of them; the provider stores each in its own column. */
+export interface LeaseKeyFields {
+	workflowId: string;
+	nodeId: string;
+}
+
+/**
+ * The key type of each lease kind, by kind name. Each key type uses only fields of {@link LeaseKeyFields}.
+ * Add a kind with declaration merging: `declare module '@n8n/leases' { interface LeaseKeys { 'my-kind': Pick<LeaseKeyFields, 'workflowId'> } }`.
+ */
+export interface LeaseKeys {
+	'workflow-trigger': { workflowId: string; nodeId: string };
+}
+
+export type LeaseKindName = Extract<keyof LeaseKeys, string>;
+
+/** The key of a lease of kind `K`. */
+export type LeaseKey<K extends LeaseKindName = LeaseKindName> = LeaseKeys[K];
+
 /** One lease that a kind wants held by exactly one process in the cluster. */
-export interface LeaseSpec {
+export interface LeaseSpec<K extends LeaseKindName = LeaseKindName> {
 	/** Unique within its kind, and stable across restarts. */
-	key: string;
+	key: LeaseKey<K>;
 	/** What the holder needs to arm the resource. A change hands the lease to a new holder. */
 	data: Record<string, unknown>;
 	/**
@@ -35,9 +54,10 @@ export interface LeaseFence<TTransaction> {
 }
 
 /** One lease that this process holds. */
-export interface Lease<TTransaction> extends LeaseFence<TTransaction> {
-	readonly kind: string;
-	readonly key: string;
+export interface Lease<TTransaction, K extends LeaseKindName = LeaseKindName>
+	extends LeaseFence<TTransaction> {
+	readonly kind: K;
+	readonly key: LeaseKey<K>;
 	readonly data: Record<string, unknown>;
 	readonly group: string | undefined;
 	/** Increases each time the lease changes holder, also when the key is deleted and created again. */
@@ -52,23 +72,23 @@ export interface Lease<TTransaction> extends LeaseFence<TTransaction> {
  * Keeps one lease for as long as this process holds it: arm the resource, call
  * `lease.ready()`, wait on `lease.signal`, disarm, return.
  */
-export interface LeaseHandler<TTransaction> {
-	hold(lease: Lease<TTransaction>): Promise<void>;
+export interface LeaseHandler<TTransaction, K extends LeaseKindName = LeaseKindName> {
+	hold(lease: Lease<TTransaction, K>): Promise<void>;
 }
 
 /** A page of desired leases, in the source's own stable order. */
-export interface LeaseSpecPage {
-	specs: LeaseSpec[];
+export interface LeaseSpecPage<K extends LeaseKindName = LeaseKindName> {
+	specs: Array<LeaseSpec<K>>;
 	/** Opaque cursor for the next page; `undefined` on the last page. */
 	nextCursor: string | undefined;
 }
 
 /** The source of truth for which leases a kind wants held. */
-export interface LeaseSource {
+export interface LeaseSource<K extends LeaseKindName = LeaseKindName> {
 	/** The desired leases among `keys`. Keys that are not desired are left out. */
-	listDesired(keys: readonly string[]): Promise<LeaseSpec[]>;
+	listDesired(keys: ReadonlyArray<LeaseKey<K>>): Promise<Array<LeaseSpec<K>>>;
 	/** One page of all desired leases, starting after `cursor`. */
-	pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage>;
+	pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage<K>>;
 }
 
 export interface LeaseKindOptions {
@@ -82,8 +102,8 @@ export interface LeaseKindOptions {
 
 export type LeaseState = 'pending' | 'held' | 'failing';
 
-export interface LeaseStatus {
-	key: string;
+export interface LeaseStatus<K extends LeaseKindName = LeaseKindName> {
+	key: LeaseKey<K>;
 	state: LeaseState;
 	detail: 'ready' | 'handing-over' | 'starting' | 'unclaimed' | 'backoff' | 'exhausted';
 	attempts: number;
@@ -93,10 +113,10 @@ export interface LeaseStatus {
 }
 
 /** A family of leases with one handler, for example the triggers of published workflows. */
-export interface LeaseKind<TTransaction> {
+export interface LeaseKind<TTransaction, K extends LeaseKindName = LeaseKindName> {
 	/** Lower case letters, digits and dashes, starting with a letter, at most `MAX_LEASE_KIND_LENGTH` characters. */
-	name: string;
-	handler: LeaseHandler<TTransaction>;
-	source: LeaseSource;
+	name: K;
+	handler: LeaseHandler<TTransaction, K>;
+	source: LeaseSource<K>;
 	options?: Partial<LeaseKindOptions>;
 }
