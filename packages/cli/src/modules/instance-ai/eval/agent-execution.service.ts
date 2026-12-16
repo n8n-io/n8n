@@ -1232,9 +1232,11 @@ export class EvalAgentExecutionService {
 			);
 			// The reply can succeed before a later step throws: keep its usage in the total.
 			const failedTiming = timing ?? clock.finish();
+			// Side calls and sub-agents spent before the failure, as on success.
 			const output = {
 				...failed,
 				...(failedTiming.usage ? { usage: failedTiming.usage } : {}),
+				...(sideCalls.length > 0 ? { sideCallUsage: sideCalls } : {}),
 				turnTimings: [failedTiming],
 			};
 			return { output: withSubAgentUsage(output, evidence.subAgentUsage) };

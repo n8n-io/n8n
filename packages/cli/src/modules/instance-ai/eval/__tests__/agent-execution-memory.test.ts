@@ -8,7 +8,10 @@ import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
-import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
+import type {
+	AgentEvaluationPreparation,
+	AgentSubAgentUsageReport,
+} from '@/modules/agents/evaluation/agent-evaluation.contracts';
 
 import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
@@ -390,6 +393,57 @@ describe('EvalAgentExecutionService with memory', () => {
 			pendingCandidates: 0,
 			tasks: [{ taskKind: 'episodic', outcome: 'completed' }],
 		});
+	});
+
+	it('keeps the side-call and sub-agent usage of a turn whose Agent run fails', async () => {
+		generate.mockImplementationOnce(
+			async (_input: unknown, options: { onSideCallUsage: (r: SideCallUsageReport) => void }) => {
+				options.onSideCallUsage({
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 40, completionTokens: 6, totalTokens: 46 },
+					cost: 0.0001,
+					reportId: 'r1',
+				});
+				const instrumentation = buildRuntime.mock.calls[0][0] as {
+					onSubAgentUsage: (report: AgentSubAgentUsageReport) => void;
+				};
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'delegated',
+					usage: { promptTokens: 500, completionTokens: 50, totalTokens: 550, cost: 0.2 },
+				});
+				throw new Error('provider down');
+			},
+		);
+
+		const result = await buildService().executeWithLlmMock(
+			'agent-1',
+			user,
+			turn(THREAD_A, 'user-a', 'Hi'),
+		);
+
+		const subAgentCall = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'delegated',
+			usage: { inputTokens: 500, outputTokens: 50, costUsd: 0.2 },
+		};
+		expect(result.success).toBe(false);
+		expect(result.sideCallUsage).toEqual([
+			{
+				task: 'title',
+				model: 'anthropic/claude-haiku-5-5',
+				inputTokens: 40,
+				outputTokens: 6,
+				cost: 0.0001,
+			},
+		]);
+		expect(result.subAgentUsage).toEqual([subAgentCall]);
+		expect(result.turnTimings).toEqual([
+			expect.objectContaining({ subAgentUsage: [subAgentCall] }),
+		]);
 	});
 
 	it('records side-call usage reported during the turn', async () => {
