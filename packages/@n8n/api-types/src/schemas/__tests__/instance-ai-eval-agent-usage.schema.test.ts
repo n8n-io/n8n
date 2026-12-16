@@ -1,5 +1,6 @@
 import {
 	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
 	instanceAiEvalAgentTurnTimingSchema,
 	instanceAiEvalAgentUsageSchema,
 } from '../instance-ai-eval-agent-usage.schema';
@@ -23,7 +24,51 @@ describe('instanceAiEvalAgentUsageSchema', () => {
 	});
 });
 
+describe('instanceAiEvalAgentSubAgentUsageSchema', () => {
+	it('accepts a side call of a background sub-agent with its cost', () => {
+		const entry = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'background',
+			task: 'title',
+			model: 'anthropic/claude-haiku-5-5',
+			usage: { inputTokens: 40, outputTokens: 6, costUsd: 0.001 },
+			reportId: 'report-1',
+		};
+
+		expect(instanceAiEvalAgentSubAgentUsageSchema.parse(entry)).toEqual(entry);
+	});
+
+	it('refuses a mode other than delegated or background', () => {
+		const entry = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'inline',
+			usage: { inputTokens: 1, outputTokens: 1 },
+		};
+
+		expect(instanceAiEvalAgentSubAgentUsageSchema.safeParse(entry).success).toBe(false);
+	});
+});
+
 describe('instanceAiEvalAgentTurnTimingSchema', () => {
+	it('accepts the usage of the sub-agents of the turn', () => {
+		const timing = {
+			startedAt: '2026-12-15T10:00:00.000Z',
+			endMs: 1200,
+			subAgentUsage: [
+				{
+					agent: 'agent-2',
+					agentName: 'Researcher',
+					mode: 'delegated',
+					usage: { inputTokens: 1, outputTokens: 1 },
+				},
+			],
+		};
+
+		expect(instanceAiEvalAgentTurnTimingSchema.parse(timing)).toEqual(timing);
+	});
+
 	it('accepts a turn with only its start and end', () => {
 		const timing = { startedAt: '2026-12-15T10:00:00.000Z', endMs: 1200 };
 

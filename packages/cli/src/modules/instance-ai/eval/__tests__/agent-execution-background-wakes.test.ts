@@ -10,6 +10,7 @@ import { mock } from 'vitest-mock-extended';
 import type {
 	AgentEvaluationBackgroundJobs,
 	AgentEvaluationPreparation,
+	AgentSubAgentUsageReport,
 } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 
@@ -322,6 +323,40 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('gives the turn the usage of the background sub-agents it waited for', async () => {
+		agentEvaluation.evalBackgroundJobs
+			.mockImplementationOnce(async () => {
+				const instrumentation = buildRuntime.mock.calls[0][0] as {
+					onSubAgentUsage: (report: AgentSubAgentUsageReport) => void;
+				};
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'background',
+					model: 'openai/gpt-5-mini',
+					usage: { promptTokens: 700, completionTokens: 70, totalTokens: 770, cost: 0.3 },
+				});
+				return SETTLED;
+			})
+			.mockResolvedValueOnce(NO_JOBS);
+		generate.mockResolvedValueOnce(delegated).mockResolvedValueOnce(reported);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+		const background = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'background',
+			model: 'openai/gpt-5-mini',
+			usage: { inputTokens: 700, outputTokens: 70, costUsd: 0.3 },
+		};
+		expect(result.subAgentUsage).toEqual([background]);
+		expect(result.turnTimings).toHaveLength(1);
+		expect(result.turnTimings?.[0].subAgentUsage).toEqual([background]);
+		// The parent replies report no usage: none of the sub-agent's is added to it.
+		expect(result.usage).toBeUndefined();
 	});
 
 	it('runs the wake turn as an active wake of the eval thread', async () => {

@@ -208,7 +208,7 @@ interface DispatcherView {
 				/** Agent runs: the Agent's result; the golden set reads its timing, model and usage. */
 				agentEvalResult?: Pick<
 					InstanceAiEvalAgentExecutionResult,
-					'turnTimings' | 'model' | 'usage'
+					'turnTimings' | 'model' | 'usage' | 'subAgentUsage'
 				>;
 			}>;
 		}>;
@@ -536,7 +536,7 @@ describe('eval-results.json — dispatcher contract', () => {
 		expect(report.testCases[0].scenarios[0].runs[0].sideCallUsage).toHaveLength(2);
 	});
 
-	it('serializes the turn timings, model and usage of an Agent run on the run row', () => {
+	it('serializes the turn timings, model, usage and sub-agent usage of an Agent run on the run row', () => {
 		const directCase: WorkflowTestCase = {
 			complexity: 'simple',
 			tags: [],
@@ -550,6 +550,13 @@ describe('eval-results.json — dispatcher contract', () => {
 			firstToolCallMs: 900,
 			endMs: 2500,
 			usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+		};
+		const subAgentCall = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'background' as const,
+			model: 'openai/gpt-5-mini',
+			usage: { inputTokens: 700, outputTokens: 70, costUsd: 0.3 },
 		};
 		const usage = {
 			inputTokens: 300,
@@ -581,6 +588,7 @@ describe('eval-results.json — dispatcher contract', () => {
 						mockedCredentials: [],
 						model: 'anthropic/claude-sonnet-5-5',
 						usage,
+						subAgentUsage: [subAgentCall],
 						turnTimings: [timing, { ...timing, endMs: 1200 }],
 					},
 				},
@@ -603,6 +611,7 @@ describe('eval-results.json — dispatcher contract', () => {
 		expect(report.testCases[0].scenarios[0].runs[0].agentEvalResult).toMatchObject({
 			model: 'anthropic/claude-sonnet-5-5',
 			usage,
+			subAgentUsage: [subAgentCall],
 			turnTimings: [timing, { ...timing, endMs: 1200 }],
 		});
 	});

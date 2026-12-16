@@ -18,7 +18,10 @@ import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
-import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
+import type {
+	AgentEvaluationPreparation,
+	AgentSubAgentUsageReport,
+} from '@/modules/agents/evaluation/agent-evaluation.contracts';
 
 import { EvalAgentExecutionService, mcpUrlsMatch } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
@@ -732,7 +735,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 
 		it('records the time of the first tool call and of the end of the turn', async () => {
-			const handlers: Array<(data: AgentEventData) => void> = [];
+			const handlers: ((data: AgentEventData) => void)[] = [];
 			const on = vi.fn((event: AgentEvent, handler: (data: AgentEventData) => void) => {
 				if (event === AgentEvent.ToolExecutionStart) handlers.push(handler);
 			});
@@ -880,6 +883,61 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
 			);
 			expect(result.success).toBe(true);
+		});
+
+		it('records the usage of the sub-agents beside the parent usage, not in it', async () => {
+			const generate = vi.fn().mockImplementation(async () => {
+				const instrumentation = buildRuntime.mock.calls[0][0] as {
+					onSubAgentUsage: (report: AgentSubAgentUsageReport) => void;
+				};
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 500, completionTokens: 50, totalTokens: 550, cost: 0.2 },
+				});
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 30, completionTokens: 5, totalTokens: 35, cost: 0.01 },
+					reportId: 'report-1',
+				});
+				return makeGenerateResult({
+					usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110, cost: 0.05 },
+				});
+			});
+			buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			const subAgentUsage = [
+				{
+					agent: 'agent-2',
+					agentName: 'Researcher',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { inputTokens: 500, outputTokens: 50, costUsd: 0.2 },
+				},
+				{
+					agent: 'agent-2',
+					agentName: 'Researcher',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { inputTokens: 30, outputTokens: 5, costUsd: 0.01 },
+					reportId: 'report-1',
+				},
+			];
+			expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 10, costUsd: 0.05 });
+			expect(result.subAgentUsage).toEqual(subAgentUsage);
+			expect(result.turnTimings?.[0]).toMatchObject({
+				usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.05 },
+				subAgentUsage,
+			});
 		});
 
 		it('times a turn that failed', async () => {

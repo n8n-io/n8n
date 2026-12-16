@@ -346,6 +346,7 @@ export function mergeConversationResult(
 	}
 	const memory = conversationMemory(results);
 	const sideCallUsage = results.flatMap((r) => r.sideCallUsage ?? []);
+	const subAgentUsage = results.flatMap((r) => r.subAgentUsage ?? []);
 	const usage = results.reduce<InstanceAiEvalAgentUsage | undefined>(
 		(total, r) => addInstanceAiEvalAgentUsage(total, r.usage),
 		undefined,
@@ -365,6 +366,7 @@ export function mergeConversationResult(
 		...(turnTimings.length > 0 ? { turnTimings } : {}),
 		...(memory ? { memory } : {}),
 		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
+		...(subAgentUsage.length > 0 ? { subAgentUsage } : {}),
 	};
 }
 

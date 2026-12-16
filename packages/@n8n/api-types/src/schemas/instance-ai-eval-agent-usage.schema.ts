@@ -17,6 +17,29 @@ export const instanceAiEvalAgentUsageSchema = z.object({
 
 export type InstanceAiEvalAgentUsage = z.infer<typeof instanceAiEvalAgentUsageSchema>;
 
+/**
+ * The usage of one model call of a sub-agent during an eval Agent run: the
+ * sub-agent's own run, or one of its side calls. The parent's `usage` does
+ * not include it.
+ */
+export const instanceAiEvalAgentSubAgentUsageSchema = z.object({
+	/** The sub-agent's id. */
+	agent: z.string(),
+	agentName: z.string(),
+	/** Background when a background job ran it, else delegated in the turn. */
+	mode: z.enum(['delegated', 'background']),
+	/** The side call's task (title, observer, ...). Absent for the sub-agent's own run. */
+	task: z.string().optional(),
+	model: z.string().optional(),
+	usage: instanceAiEvalAgentUsageSchema,
+	/** The side call's stable id. */
+	reportId: z.string().optional(),
+});
+
+export type InstanceAiEvalAgentSubAgentUsage = z.infer<
+	typeof instanceAiEvalAgentSubAgentUsageSchema
+>;
+
 const durationMs = z.number().nonnegative();
 
 /**
@@ -34,6 +57,8 @@ export const instanceAiEvalAgentTurnTimingSchema = z.object({
 	/** The end of the Agent's reply. */
 	endMs: durationMs,
 	usage: instanceAiEvalAgentUsageSchema.optional(),
+	/** The model calls of the sub-agents the turn started, background ones included. */
+	subAgentUsage: z.array(instanceAiEvalAgentSubAgentUsageSchema).optional(),
 });
 
 export type InstanceAiEvalAgentTurnTiming = z.infer<typeof instanceAiEvalAgentTurnTimingSchema>;

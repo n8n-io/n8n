@@ -10,6 +10,7 @@ import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
 import type {
+	InstanceAiEvalAgentSubAgentUsage,
 	InstanceAiEvalAgentTurnTiming,
 	InstanceAiEvalAgentUsage,
 } from './instance-ai-eval-agent-usage.schema';
@@ -3858,6 +3859,11 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/**
+	 * The model calls of the sub-agents the Agent ran, delegated and background.
+	 * `usage` does not include them.
+	 */
+	subAgentUsage?: InstanceAiEvalAgentSubAgentUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**

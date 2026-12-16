@@ -41,6 +41,10 @@ export function startAgentTurnClock(
 }
 
 /** The runtime's token usage in the eval result's shape, with its cache split, reasoning and cost. */
+export function evalAgentUsageOf(usage: TokenUsage): InstanceAiEvalAgentUsage;
+export function evalAgentUsageOf(
+	usage: TokenUsage | undefined,
+): InstanceAiEvalAgentUsage | undefined;
 export function evalAgentUsageOf(
 	usage: TokenUsage | undefined,
 ): InstanceAiEvalAgentUsage | undefined {

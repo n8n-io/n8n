@@ -663,8 +663,10 @@ export {
 } from './schemas/instance-ai.schema';
 export {
 	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
 	instanceAiEvalAgentTurnTimingSchema,
 	instanceAiEvalAgentUsageSchema,
+	type InstanceAiEvalAgentSubAgentUsage,
 	type InstanceAiEvalAgentTurnTiming,
 	type InstanceAiEvalAgentUsage,
 } from './schemas/instance-ai-eval-agent-usage.schema';

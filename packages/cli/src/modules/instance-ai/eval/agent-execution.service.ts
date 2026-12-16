@@ -27,6 +27,7 @@ import type {
 	InstanceAiEvalAgentPinnedClock,
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentSideCallUsage,
+	InstanceAiEvalAgentSubAgentUsage,
 	InstanceAiEvalAgentApprovalPolicy,
 	InstanceAiEvalAgentBackgroundWake,
 	InstanceAiEvalAgentTurnTiming,
@@ -44,6 +45,7 @@ import type {
 	AgentEvaluationBackgroundJobs,
 	AgentEvaluationPreparation,
 	AgentEvaluationRuntime,
+	AgentSubAgentUsageReport,
 } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
@@ -127,13 +129,15 @@ interface AgentRunEvidence {
 	recorder: ReturnType<typeof createAgentModelTurnRecorder>;
 	toolLedger: ToolLedger;
 	credentialHelpers: EvalMockedCredentialsHelper[];
+	/** The model calls of sub-agents, delegated and background, while this evidence was current. */
+	subAgentUsage: InstanceAiEvalAgentSubAgentUsage[];
 }
 
 /** What background sub-agents recorded while the harness waited. */
 type BackgroundCalls = Pick<
 	InstanceAiEvalAgentExecutionResult,
 	'toolCalls' | 'modelTurns' | 'mockedCredentials'
->;
+> & { subAgentUsage: InstanceAiEvalAgentSubAgentUsage[] };
 
 interface AgentRunOutput {
 	result: GenerateResult;
@@ -815,6 +819,7 @@ export class EvalAgentExecutionService {
 			recorder: createAgentModelTurnRecorder(createAiProxyFetch(this.outboundHttp), this.logger),
 			toolLedger: new Map(),
 			credentialHelpers: [],
+			subAgentUsage: [],
 		};
 	}
 
@@ -920,7 +925,7 @@ export class EvalAgentExecutionService {
 	 */
 	private async backgroundCalls(
 		world: EvalAgentWorld,
-		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
+		{ recorder, toolLedger, credentialHelpers, subAgentUsage }: AgentRunEvidence,
 	): Promise<BackgroundCalls> {
 		await recorder.flush();
 		return {
@@ -931,6 +936,7 @@ export class EvalAgentExecutionService {
 			),
 			modelTurns: recorder.turns,
 			mockedCredentials: credentialHelpers.flatMap((helper) => helper.mockedCredentials),
+			subAgentUsage,
 		};
 	}
 
@@ -1112,6 +1118,10 @@ export class EvalAgentExecutionService {
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
 				recordSettledMcpCall(serverName, toolName, modelToolName);
 			},
+			// A background sub-agent reports into the evidence current when it ends.
+			onSubAgentUsage: (report) => {
+				evidence.current.subAgentUsage.push(subAgentUsageOf(report));
+			},
 			webSearch: webSearchMock,
 			configureToolAdditionalData: (additionalData, toolContext) => {
 				const helper = new EvalMockedCredentialsHelper(
@@ -1222,25 +1232,27 @@ export class EvalAgentExecutionService {
 			);
 			// The reply can succeed before a later step throws: keep its usage in the total.
 			const failedTiming = timing ?? clock.finish();
-			return {
-				output: {
-					...failed,
-					...(failedTiming.usage ? { usage: failedTiming.usage } : {}),
-					turnTimings: [failedTiming],
-				},
+			const output = {
+				...failed,
+				...(failedTiming.usage ? { usage: failedTiming.usage } : {}),
+				turnTimings: [failedTiming],
 			};
+			return { output: withSubAgentUsage(output, evidence.subAgentUsage) };
 		} finally {
 			await recorder.flush();
 			if (budgetSignal.aborted) void this.closeRuntime(agent);
 			else await this.closeRuntime(agent);
 		}
-		const output = withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
-			timing,
-			sideCalls,
-			memoryError,
-			// Only a turn with persistence used the memory config.
-			memoryConfig: memoryTurn ? config.memory : undefined,
-		});
+		const output = withSubAgentUsage(
+			withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
+				timing,
+				sideCalls,
+				memoryError,
+				// Only a turn with persistence used the memory config.
+				memoryConfig: memoryTurn ? config.memory : undefined,
+			}),
+			evidence.subAgentUsage,
+		);
 		return output.success
 			? { output, threadMessages: threadMessagesOf(run, output.finalText) }
 			: { output };
@@ -1553,11 +1565,50 @@ function withBackgroundCalls(
 	output: InstanceAiEvalAgentExecutionResult,
 	background: BackgroundCalls,
 ): InstanceAiEvalAgentExecutionResult {
+	return withSubAgentUsage(
+		{
+			...output,
+			toolCalls: [...output.toolCalls, ...background.toolCalls],
+			modelTurns: [...output.modelTurns, ...background.modelTurns],
+			mockedCredentials: [...output.mockedCredentials, ...background.mockedCredentials],
+		},
+		background.subAgentUsage,
+	);
+}
+
+/**
+ * Add sub-agent usage to the result and to the timing of its turn. Background
+ * work belongs to the turn that started it, as its wakes do.
+ */
+function withSubAgentUsage(
+	output: InstanceAiEvalAgentExecutionResult,
+	entries: InstanceAiEvalAgentSubAgentUsage[],
+): InstanceAiEvalAgentExecutionResult {
+	if (entries.length === 0) return output;
+	const [timing, ...laterTimings] = output.turnTimings ?? [];
 	return {
 		...output,
-		toolCalls: [...output.toolCalls, ...background.toolCalls],
-		modelTurns: [...output.modelTurns, ...background.modelTurns],
-		mockedCredentials: [...output.mockedCredentials, ...background.mockedCredentials],
+		subAgentUsage: [...(output.subAgentUsage ?? []), ...entries],
+		...(timing
+			? {
+					turnTimings: [
+						{ ...timing, subAgentUsage: [...(timing.subAgentUsage ?? []), ...entries] },
+						...laterTimings,
+					],
+				}
+			: {}),
+	};
+}
+
+function subAgentUsageOf(report: AgentSubAgentUsageReport): InstanceAiEvalAgentSubAgentUsage {
+	return {
+		agent: report.subAgentId,
+		agentName: report.subAgentName,
+		mode: report.mode,
+		...(report.task !== undefined ? { task: report.task } : {}),
+		...(report.model !== undefined ? { model: report.model } : {}),
+		usage: evalAgentUsageOf(report.usage),
+		...(report.reportId !== undefined ? { reportId: report.reportId } : {}),
 	};
 }
 
@@ -1588,6 +1639,7 @@ function extendTurnTiming(
 	const turnStart = Date.parse(turn.startedAt);
 	const wakeOffsetMs = Date.parse(wake.startedAt) - turnStart;
 	const usage = addInstanceAiEvalAgentUsage(turn.usage, wake.usage);
+	const subAgentUsage = [...(turn.subAgentUsage ?? []), ...(wake.subAgentUsage ?? [])];
 	const firstToolCallMs =
 		turn.firstToolCallMs ??
 		(wake.firstToolCallMs !== undefined ? wakeOffsetMs + wake.firstToolCallMs : undefined);
@@ -1597,6 +1649,7 @@ function extendTurnTiming(
 		...(firstToolCallMs !== undefined ? { firstToolCallMs } : {}),
 		endMs: wakeOffsetMs + wake.endMs,
 		...(usage ? { usage } : {}),
+		...(subAgentUsage.length > 0 ? { subAgentUsage } : {}),
 	};
 }
 
@@ -1616,6 +1669,7 @@ function mergeWakeOutput(
 	wake: InstanceAiEvalAgentExecutionResult,
 ): InstanceAiEvalAgentExecutionResult {
 	const sideCallUsage = [...(turn.sideCallUsage ?? []), ...(wake.sideCallUsage ?? [])];
+	const subAgentUsage = [...(turn.subAgentUsage ?? []), ...(wake.subAgentUsage ?? [])];
 	const usage = addInstanceAiEvalAgentUsage(turn.usage, wake.usage);
 	const turnTimings = mergeWakeTimings(turn.turnTimings, wake.turnTimings);
 	return {
@@ -1631,6 +1685,7 @@ function mergeWakeOutput(
 		...(usage ? { usage } : {}),
 		...(turnTimings ? { turnTimings } : {}),
 		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
+		...(subAgentUsage.length > 0 ? { subAgentUsage } : {}),
 	};
 }
 
