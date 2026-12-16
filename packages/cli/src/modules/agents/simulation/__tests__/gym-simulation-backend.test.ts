@@ -18,6 +18,11 @@ const CREDENTIAL_FIELDS: Record<string, GymCredentialFields> = {
 	slackApi: { vendor: 'slack', signingSecretField: 'signatureSecret' },
 	slackOAuth2Api: { vendor: 'slack', signingSecretField: 'signatureSecret' },
 	siteApi: { vendor: 'site', urlFields: { domain: 'https://gym.site.test' } },
+	slackSiteApi: {
+		vendor: 'slack',
+		signingSecretField: 'signatureSecret',
+		urlFields: { domain: 'https://gym.slack.test' },
+	},
 };
 
 /** A tenant that keeps Slack messages, so a later read sees an earlier write. */
@@ -617,6 +622,26 @@ describe('GymSimulationBackend', () => {
 			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
 
 			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
+		});
+
+		it('keeps the URL fields when the secret lookup fails', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
+
+			await expect(world.credentialValues?.('slackSiteApi')).resolves.toEqual({
+				domain: 'https://gym.slack.test',
+			});
+		});
+
+		it('gives the URL fields and the secret of a credential type that declares both', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('slackSiteApi')).resolves.toEqual({
+				domain: 'https://gym.slack.test',
+				signatureSecret: `signing-secret-of-${world.worldId}`,
+			});
 		});
 
 		it('asks the tenant for no secret when the run already stopped', async () => {
