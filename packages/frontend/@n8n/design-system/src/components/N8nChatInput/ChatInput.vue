@@ -335,6 +335,7 @@ function getTokenEditor() {
 	return {
 		insertToken: tokenEditor.insertToken,
 		removeEmptyTrigger: tokenEditor.removeEmptyTrigger,
+		removeTrigger: tokenEditor.removeTrigger,
 		dismissTrigger: tokenEditor.dismissTrigger,
 		insertText: tokenEditor.insertText,
 		getTriggerRect: tokenEditor.getTriggerRect,

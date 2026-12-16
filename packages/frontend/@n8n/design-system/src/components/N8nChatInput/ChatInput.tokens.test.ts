@@ -104,6 +104,18 @@ describe('N8nChatInput with tokens', () => {
 		wrapper.unmount();
 	});
 
+	it('removes just the active query when a pick creates an attachment', async () => {
+		const wrapper = await mountTokenInput('');
+		const editor = wrapper.vm.getTokenEditor();
+		editor?.insertText('Find @web');
+		await nextTick();
+		expect(editor?.removeEmptyTrigger()).toBe(false);
+		expect(editor?.removeTrigger()).toBe(true);
+		await nextTick();
+		expect(lastModelValue(wrapper)).toBe('Find ');
+		wrapper.unmount();
+	});
+
 	it('does not reopen a dismissed trigger', async () => {
 		const wrapper = await mountTokenInput('');
 		const tokenEditor = wrapper.vm.getTokenEditor();

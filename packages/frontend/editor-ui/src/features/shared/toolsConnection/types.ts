@@ -1,5 +1,6 @@
 import type {
 	AgentPersonalisation,
+	McpRegistryServerProviderResponse,
 	McpToolPermissions,
 	NodeTypeAvailability,
 } from '@n8n/api-types';
@@ -122,6 +123,8 @@ export interface McpServerConnectionItem extends BaseConnectionItem {
 	isOfficial?: boolean;
 	settings?: McpToolSettings;
 	publisher?: PublisherInfo;
+	/** The service that serves a Gateway credits action. It maintains the action, not n8n. */
+	provider?: McpRegistryServerProviderResponse;
 	version?: string;
 	docsUrl?: string;
 }

@@ -37,6 +37,7 @@ const IME_COMPOSITION_KEYCODE = 229;
 interface TokenEditor {
 	insertToken: (token: ChatToken) => void;
 	removeEmptyTrigger: () => boolean;
+	removeTrigger: () => boolean;
 	dismissTrigger: () => void;
 	getTriggerRect: () => DOMRect | undefined;
 }
@@ -195,6 +196,21 @@ export function useAssistantAgentMentions(options: {
 		return mentionAttachmentsOf(text, picked);
 	}
 
+	function clearPickedQuery() {
+		if (openSource === 'typed') options.composer()?.getTokenEditor()?.removeTrigger();
+		close('selected');
+	}
+
+	function atAttachmentLimit() {
+		const inline = withoutAttachedResources(
+			attachmentsFor(draft.value),
+			options.reservedResources(),
+		);
+		return (
+			inline.length + options.reservedAttachmentCount() >= MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE
+		);
+	}
+
 	function showLimitError(): void {
 		toast.showError(
 			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
@@ -326,6 +342,8 @@ export function useAssistantAgentMentions(options: {
 		query,
 		handleTokenQuery,
 		handleMenuOpenChange,
+		clearPickedQuery,
+		atAttachmentLimit,
 		handleSelect,
 		handleEmptySearch,
 		handleKeydown,
