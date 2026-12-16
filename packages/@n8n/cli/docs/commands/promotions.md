@@ -42,7 +42,8 @@ Requires the Promotions feature to be licensed. The API key scopes are:
 - `promotions:readReviews`: list and get promotion reviews. Every member can
   add it to a key. The key reads the reviews that the Inbox of its owner shows:
   instance owners and admins see every review, other users see the reviews of
-  the projects where their project role can read reviews. Only instance owners
+  the projects where their project role can read reviews: project admins and
+  editors, and custom project roles with this scope. Only instance owners
   and admins see a review of a whole-instance promotion. Reviews without a
   recorded project, including legacy reviews and reviews of deleted projects,
   are visible only to instance owners and admins
@@ -1301,6 +1302,6 @@ n8n-cli promotion-settings update --require-approval=alwaysRequired
 | `whenConfigured` | Each Promote environment uses its own `createBranchOnPromotion` setting (default) |
 | `alwaysRequired` | Every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes |
 
-A setting that you leave out keeps its value. `--who-can-approve` changes the
-project admin and project editor roles. Custom project roles keep their own
-scopes.
+A setting that you leave out keeps its value. `--who-can-approve` decides which
+of the project admin and project editor roles hold the approve scope. Custom
+project roles keep their own scopes.
