@@ -1863,6 +1863,11 @@ export interface INodeCredentialsDetails {
 	 * Not intended to be set or modified manually.
 	 */
 	__aiGatewayManaged?: boolean;
+	/**
+	 * When the credential fails with an authentication, quota, or rate-limit error,
+	 * the node runs again with Gateway credits. Ignored when `__aiGatewayManaged` is set.
+	 */
+	__aiGatewayFallback?: boolean;
 }
 
 export interface INodeCredentials {
@@ -3766,6 +3771,11 @@ export interface ITaskMetadata {
 	parentExecution?: RelatedExecution;
 	subExecution?: RelatedExecution;
 	subExecutionsCount?: number;
+	/**
+	 * Nodes whose own credential failed in this run, so the run used Gateway credits
+	 * as a backup. The editor uses it to tell the user after the run.
+	 */
+	gatewayCreditsFallback?: { nodes: string[] };
 	/** Sub-executions whose wait parked this execution; read by the sweep that resumes the parent. */
 	waitingChildExecutionIds?: string[];
 	/**

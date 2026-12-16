@@ -23,16 +23,17 @@ const managedAppVersion = z
 	);
 
 const topUpNudgesVariant = z.enum(['control', 'variant']);
-
 const adoptionNudgesVariant = z.enum(['control', 'variant']);
 
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
 		name: 'Gateway credits adoption nudge exposed',
 		description:
-			'The Assistant showed starter prompts to a user in either group of the Gateway credits adoption experiment.',
+			'A user in either group of the Gateway credits adoption experiment reached a point where a nudge applies, such as the starter prompts of the Assistant or the backup option of a node credential. Fires for the control variant too, which sees no nudge.',
 		properties: z.object({
-			placement: z.literal('assistant_starter_prompts').describe('Where the user saw the prompts'),
+			placement: z
+				.enum(['assistant_starter_prompts', 'node_credential_backup'])
+				.describe('Where the nudge applies'),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),
@@ -56,6 +57,18 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 				.describe('Where the nudge applies'),
 			variant: topUpNudgesVariant,
 			'$feature/168_gateway_credits_top_up_nudges': topUpNudgesVariant,
+		}),
+	},
+	USER_TOGGLED_GATEWAY_CREDITS_BACKUP: {
+		name: 'User toggled Gateway credits backup',
+		description:
+			'A user in the Gateway credits adoption experiment turned the "Use Gateway credits as backup" option of a node credential on or off. When it is on, a node whose own credential fails runs again with Gateway credits.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			enabled: z.boolean(),
+			variant: adoptionNudgesVariant,
+			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),
 	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {

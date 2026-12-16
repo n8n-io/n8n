@@ -1,0 +1,87 @@
+import { createTestingPinia } from '@pinia/testing';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { setActivePinia } from 'pinia';
+import { defineComponent, type VNode } from 'vue';
+import type { IRunData, ITaskData } from 'n8n-workflow';
+
+import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
+import { useNDVStore } from '@/features/ndv/shared/ndv.store';
+import {
+	getGatewayCreditsBackupNodes,
+	useGatewayCreditsBackupRunToast,
+} from './useGatewayCreditsBackupRunToast';
+
+const showMessage = vi.hoisted(() => vi.fn(() => ({ close: vi.fn() })));
+
+vi.mock('@n8n/composables/useToast', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	useToast: () => ({ showMessage }),
+}));
+
+const documentId = 'doc-1' as WorkflowDocumentId;
+
+function task(backupNodes?: string[]): ITaskData {
+	return {
+		startTime: 0,
+		executionIndex: 0,
+		executionTime: 1,
+		source: [],
+		...(backupNodes && { metadata: { gatewayCreditsFallback: { nodes: backupNodes } } }),
+	};
+}
+
+describe('getGatewayCreditsBackupNodes', () => {
+	it('returns each node that used the backup once', () => {
+		const runData: IRunData = {
+			Agent: [task(['OpenAI Chat Model']), task(['OpenAI Chat Model'])],
+			Chain: [task(['Anthropic Chat Model'])],
+			Trigger: [task()],
+		};
+
+		expect(getGatewayCreditsBackupNodes(runData)).toEqual([
+			'OpenAI Chat Model',
+			'Anthropic Chat Model',
+		]);
+	});
+
+	it('returns nothing without run data', () => {
+		expect(getGatewayCreditsBackupNodes(undefined)).toEqual([]);
+	});
+});
+
+describe('useGatewayCreditsBackupRunToast', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		setActivePinia(createTestingPinia({ stubActions: false }));
+	});
+
+	it('shows nothing when no node used the backup', () => {
+		const shown = useGatewayCreditsBackupRunToast().showIfBackupUsed(
+			{ Trigger: [task()] },
+			documentId,
+		);
+
+		expect(shown).toBe(false);
+		expect(showMessage).not.toHaveBeenCalled();
+	});
+
+	it('names the node and opens it from the link', async () => {
+		const shown = useGatewayCreditsBackupRunToast().showIfBackupUsed(
+			{ Chain: [task(['OpenAI Chat Model'])] },
+			documentId,
+		);
+
+		expect(shown).toBe(true);
+		const [[options]] = showMessage.mock.calls as unknown as Array<
+			[{ type: string; message: VNode }]
+		>;
+		expect(options.type).toBe('warning');
+		render(defineComponent({ render: () => options.message }));
+		expect(screen.getByText(/"OpenAI Chat Model" failed/)).toBeInTheDocument();
+
+		await userEvent.click(screen.getByTestId('gateway-credits-backup-toast-open-node'));
+
+		expect(useNDVStore(documentId).activeNodeName).toBe('OpenAI Chat Model');
+	});
+});

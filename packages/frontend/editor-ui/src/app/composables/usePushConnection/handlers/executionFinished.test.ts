@@ -1514,3 +1514,87 @@ describe('low Gateway credits balance toast', () => {
 		);
 	});
 });
+
+describe('executionFinished with the Gateway credits backup', () => {
+	const executionId = 'exec-backup';
+
+	function finishWith(runData: Record<string, unknown>) {
+		vi.spyOn(
+			useWorkflowExecutionStateStore(documentId),
+			'activeExecutionId',
+			'get',
+		).mockReturnValue(executionId);
+		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
+			id: executionId,
+			workflowId: '1',
+			finished: true,
+			mode: 'manual',
+			status: 'success',
+			startedAt: new Date(),
+			createdAt: new Date(),
+			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+			data: createRunExecutionData({ resultData: { runData: runData as never } }),
+		});
+		return executionFinished(
+			{ type: 'executionFinished', data: { executionId, workflowId: '1', status: 'success' } },
+			opts,
+		);
+	}
+
+	const task = (metadata?: object) => ({
+		executionStatus: 'success' as const,
+		executionTime: 0,
+		startTime: 0,
+		executionIndex: 0,
+		source: [],
+		...(metadata && { metadata }),
+	});
+
+	let fetchWallet: ReturnType<typeof vi.spyOn>;
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		mockShowMessage.mockClear();
+		fetchWallet = vi.spyOn(useAiGatewayStore(), 'fetchWallet').mockResolvedValue(undefined);
+	});
+
+	it('warns that the run used Gateway credits and refreshes the wallet', async () => {
+		await finishWith({
+			'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })],
+		});
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'warning',
+				title: 'Ran on Gateway credits as a backup',
+			}),
+		);
+		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
+	});
+
+	it('shows no backup warning for a normal run', async () => {
+		await finishWith({ 'Draft reply': [task()] });
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
+	it('closes the backup warning of an earlier run after a normal run', async () => {
+		const close = vi.fn();
+		mockShowMessage.mockImplementation((options: { title?: string }) =>
+			options.title === 'Ran on Gateway credits as a backup' ? { close } : undefined,
+		);
+		try {
+			await finishWith({
+				'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })],
+			});
+			await finishWith({ 'Draft reply': [task()] });
+
+			expect(close).toHaveBeenCalledTimes(1);
+		} finally {
+			mockShowMessage.mockReset();
+		}
+	});
+});
