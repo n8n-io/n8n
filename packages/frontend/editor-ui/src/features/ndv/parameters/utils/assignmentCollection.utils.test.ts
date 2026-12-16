@@ -28,6 +28,24 @@ describe('inputDataToAssignments', () => {
 		]);
 	});
 
+	it('should use bracket access for a key inside an array', () => {
+		expect(toNameValueType({ items: [{ 'full name': 'x' }] })).toEqual([
+			{ name: 'items[0].full name', value: "={{ $json.items[0]['full name'] }}", type: 'string' },
+		]);
+	});
+
+	it('should use bracket access for a key with a dot', () => {
+		expect(toNameValueType({ 'a.b': 1 })).toEqual([
+			{ name: 'a.b', value: "={{ $json['a.b'] }}", type: 'number' },
+		]);
+	});
+
+	it('should escape a backslash in a key', () => {
+		expect(toNameValueType({ 'C:\\temp': 1 })).toEqual([
+			{ name: 'C:\\temp', value: "={{ $json['C:\\\\temp'] }}", type: 'number' },
+		]);
+	});
+
 	it('should keep an empty key in the field name', () => {
 		expect(toNameValueType({ '': { value: 1 } })).toEqual([
 			{ name: '.value', value: "={{ $json[''].value }}", type: 'number' },

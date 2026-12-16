@@ -45,7 +45,7 @@ export function inputDataToAssignments(input: IDataObject): AssignmentValue[] {
 				if (typeof part === 'number') {
 					return `${fullPath}[${part}]`;
 				}
-				// Check the index, not fullPath, so an empty first key still gets its dot
+				// An empty first key must still produce `.value`, so check the index, not fullPath
 				return index === 0 ? part : `${fullPath}.${part}`;
 			}, '');
 
