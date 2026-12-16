@@ -48,12 +48,27 @@ describe('AgentQualityCheckSchedule', () => {
 		expect(emitted('save')).toEqual([[{ cadence: 'weekly', spendCapUsd: 5 }]]);
 	});
 
-	it('hides the cap while the checks are off', () => {
-		const { queryByTestId } = renderComponent({
+	it('shows the cap while the checks are off, so it is set before they turn on', () => {
+		const { getByTestId } = renderComponent({
 			props: { schedule: schedule({ cadence: 'disabled' }), disabledReason: null },
 		});
 
-		expect(queryByTestId('agent-quality-check-cap')).toBeNull();
+		expect(getByTestId('agent-quality-check-cap')).toBeInTheDocument();
+	});
+
+	it('turns checks on with the cap that was typed first', async () => {
+		const { getByTestId, emitted } = renderComponent({
+			props: { schedule: null, disabledReason: null },
+		});
+
+		const input = getByTestId('agent-quality-check-cap').querySelector('input');
+		if (!input) throw new Error('no cap input');
+		await fireEvent.update(input, '20');
+		// The input keeps its value on blur, which a click on the select causes first.
+		await fireEvent.blur(input);
+		await fireEvent.update(getByTestId('agent-quality-check-cadence'), 'weekly');
+
+		expect(emitted('save')?.at(-1)).toEqual([{ cadence: 'weekly', spendCapUsd: 20 }]);
 	});
 
 	it('saves a new cap with the cadence of the schedule', async () => {

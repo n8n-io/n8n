@@ -9,6 +9,7 @@ import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
+import { fitCheck, tooManyRuns } from './fit-check';
 import { QUALITY_CHECK_TASK_TYPE, isQualityCheckJobPayload } from './quality-check-job';
 import { QualityCheckJobRegistrar } from './quality-check-job-registrar';
 import { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
@@ -71,15 +72,9 @@ export class QualityCheckTaskHandler implements TaskHandler {
 		}
 
 		const lastRunAt = new Date();
+		let comparisonId: string;
 		try {
-			const { id } = await this.start(schedule);
-			await this.schedules.recordOutcome(agentId, {
-				lastRunAt,
-				lastOutcome: 'started',
-				lastError: null,
-				lastComparisonId: id,
-			});
-			return report.dispatched();
+			({ id: comparisonId } = await this.start(schedule));
 		} catch (error) {
 			const skip = toSkip(error);
 			if (!skip) throw error;
@@ -91,6 +86,24 @@ export class QualityCheckTaskHandler implements TaskHandler {
 			});
 			return report.notDispatched();
 		}
+
+		// The check runs now. A throw here would make the scheduler retry and start a second check, so a
+		// failed write is only logged.
+		try {
+			await this.schedules.recordOutcome(agentId, {
+				lastRunAt,
+				lastOutcome: 'started',
+				lastError: null,
+				lastComparisonId: comparisonId,
+			});
+		} catch (error) {
+			this.logger.warn('Failed to record a started quality check', {
+				agentId,
+				comparisonId,
+				error: getErrorMessage(error),
+			});
+		}
+		return report.dispatched();
 	}
 
 	private async start(schedule: QualityCheckScheduleRow): Promise<{ id: string }> {
@@ -118,7 +131,11 @@ export class QualityCheckTaskHandler implements TaskHandler {
 			throw new SkipCheck('skipped-no-models', 'No saved model is left to check.');
 		}
 
-		const input = { models: candidates, repeats: schedule.repeats };
+		// New gold cases since the save can push the check above the run limit.
+		const cases = await this.planner.countCases(agentId);
+		const input = fitCheck(candidates, schedule.repeats, cases);
+		if (!input) throw new SkipCheck('skipped-unavailable', tooManyRuns(cases));
+
 		const plan = await this.planner.plan(user, projectId, agentId, input, {
 			resolveGoals: false,
 		});
@@ -147,7 +164,7 @@ export class QualityCheckTaskHandler implements TaskHandler {
 			where: { id: schedule.runAsUserId },
 			relations: ['role'],
 		});
-		if (!user) throw noUser;
+		if (!user || user.disabled) throw noUser;
 		const allowed = await userHasScopes(user, ['agent:execute'], false, {
 			projectId: schedule.projectId,
 		});

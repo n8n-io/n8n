@@ -48,6 +48,7 @@ describe('QualityCheckScheduleService', () => {
 		registrar.isEnabled.mockReturnValue(true);
 		registrar.nextRunAt.mockResolvedValue(null);
 		planner.baselineOf.mockResolvedValue(NOW);
+		planner.countCases.mockResolvedValue(2);
 		planner.plan.mockResolvedValue({ estimatedCostUsd: 0.4 } as ComparisonPlan);
 		comparisons.listByAgent.mockResolvedValue([tried]);
 		schedules.find.mockResolvedValue(null);
@@ -163,6 +164,51 @@ describe('QualityCheckScheduleService', () => {
 			await expect(
 				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
 			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('save within the limits', () => {
+		it('refuses a cap below the estimate of a check, and names the estimate', async () => {
+			planner.plan.mockResolvedValue({ estimatedCostUsd: 12.3 } as ComparisonPlan);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow('$12.30');
+			expect(schedules.upsert).not.toHaveBeenCalled();
+		});
+
+		it('plans the check with fewer repeats when the runs are above the limit', async () => {
+			comparisons.listByAgent.mockResolvedValue([{ ...tried, repeats: 3 }]);
+			// (1 + 1) x 3 x 40 = 240 runs. With 2 repeats it is 160.
+			planner.countCases.mockResolvedValue(40);
+
+			await service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 });
+
+			expect(planner.plan).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				'agent-1',
+				{ models: [TRIED], repeats: 2 },
+				{ resolveGoals: false },
+			);
+		});
+
+		it('refuses a check that cannot fit the run limit, with what to change', async () => {
+			planner.countCases.mockResolvedValue(150);
+
+			await expect(
+				service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 }),
+			).rejects.toThrow('gold cases');
+		});
+
+		it('turns checks off for an agent that has no model yet', async () => {
+			planner.baselineOf.mockRejectedValue(new BadRequestError('The agent has no model.'));
+
+			await service().save(user, 'project-1', 'agent-1', { cadence: 'disabled', spendCapUsd: 5 });
+
+			expect(schedules.upsert).toHaveBeenCalledWith(
+				expect.objectContaining({ cadence: 'disabled', models: [] }),
+			);
 		});
 	});
 

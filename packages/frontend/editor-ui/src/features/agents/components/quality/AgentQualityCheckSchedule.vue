@@ -98,7 +98,8 @@ const status = computed(() => {
 				@update:model-value="setCadence"
 			/>
 		</div>
-		<div v-if="cadence !== 'disabled'" :class="$style.row" data-test-id="agent-quality-check-cap">
+		<!-- Shown while the checks are off too, so the cap is set before the first check. -->
+		<div :class="$style.row" data-test-id="agent-quality-check-cap">
 			<N8nText tag="label" for="agent-quality-check-cap" step="sm" color="text-dark">{{
 				i18n.baseText('agentQuality.check.cap.label')
 			}}</N8nText>

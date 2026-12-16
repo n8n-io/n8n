@@ -213,6 +213,11 @@ export class ModelComparisonPlanner {
 		return { model, credential };
 	}
 
+	/** How many gold cases the agent has. A check uses it to fit the run limit before it plans. */
+	async countCases(agentId: string): Promise<number> {
+		return (await this.goldCaseSource.listForAgent(agentId)).length;
+	}
+
 	private async selectCases(agentId: string, ids: string[] | undefined): Promise<GoldCaseRow[]> {
 		return ids && ids.length > 0
 			? await this.goldCaseSource.load(agentId, ids)

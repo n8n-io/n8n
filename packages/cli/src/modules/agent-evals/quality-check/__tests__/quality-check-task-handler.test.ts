@@ -36,7 +36,7 @@ describe('QualityCheckTaskHandler', () => {
 	const runner = mock<ModelComparisonRunner>();
 	const registrar = mock<QualityCheckJobRegistrar>();
 	const report = mock<DispatchReporter>();
-	const user = mock<User>({ id: 'user-1' });
+	const user = mock<User>({ id: 'user-1', disabled: false });
 
 	const handler = () =>
 		new QualityCheckTaskHandler(
@@ -76,6 +76,7 @@ describe('QualityCheckTaskHandler', () => {
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 		flagGate.isEnabled.mockResolvedValue(true);
 		planner.baselineOf.mockResolvedValue(NOW);
+		planner.countCases.mockResolvedValue(2);
 		planner.usableCandidates.mockImplementation(async (_user, _project, _agent, models) => models);
 		planner.plan.mockResolvedValue({ estimatedCostUsd: 1 } as ComparisonPlan);
 		runner.start.mockResolvedValue({ id: 'cmp-9' });
@@ -225,6 +226,49 @@ describe('QualityCheckTaskHandler', () => {
 			lastOutcome: 'skipped-unavailable',
 			lastError: 'Model comparisons need the MCP guard.',
 		});
+	});
+
+	it('fits the check to the run limit with fewer repeats', async () => {
+		schedules.find.mockResolvedValue(schedule({ repeats: 3 }));
+		// (1 + 2) x 3 x 30 = 270 runs. With 2 repeats it is 180.
+		planner.countCases.mockResolvedValue(30);
+
+		await handler().execute(task, report);
+
+		expect(runner.start).toHaveBeenCalledWith(
+			user,
+			'project-1',
+			'agent-1',
+			{ models: [A, B], repeats: 2 },
+			expect.anything(),
+		);
+	});
+
+	it('skips a check that cannot fit the run limit, with the reason', async () => {
+		planner.countCases.mockResolvedValue(150);
+
+		await handler().execute(task, report);
+
+		expect(outcome()?.lastOutcome).toBe('skipped-unavailable');
+		expect(outcome()?.lastError).toContain('gold cases');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it('skips a check when the user who saved it is disabled', async () => {
+		users.findOne.mockResolvedValue(mock<User>({ id: 'user-1', disabled: true }));
+
+		await handler().execute(task, report);
+
+		expect(outcome()?.lastOutcome).toBe('skipped-no-user');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it('reports a started check as dispatched when its outcome cannot be written', async () => {
+		schedules.recordOutcome.mockRejectedValue(new Error('db busy'));
+
+		// A throw would make the scheduler retry, and the retry could start a second check.
+		expect(await handler().execute(task, report)).toBe('dispatched');
+		expect(runner.start).toHaveBeenCalledTimes(1);
 	});
 
 	it('throws an unexpected error, so the scheduler retries', async () => {

@@ -5,6 +5,7 @@ import { BadRequestError } from '@n8n/errors';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
+import { fitCheck, tooManyRuns } from './fit-check';
 import { QualityCheckJobRegistrar } from './quality-check-job-registrar';
 import { pickTriedModels } from './tried-models';
 import { assertAgentInProject } from '../agent-access';
@@ -17,6 +18,9 @@ import {
 } from '../repositories/quality-check-schedule.repository';
 
 export const NOTHING_TRIED = 'Compare models once before you schedule checks.';
+
+/** The baseline of a schedule that was turned off before the agent had a model. */
+const NO_MODEL = { model: '', credential: '' };
 
 /**
  * The schedule of the quality checks of an agent. A save copies the tried models and runs the checks
@@ -52,10 +56,17 @@ export class QualityCheckScheduleService {
 		if (cadence === 'disabled') {
 			// A disabled schedule keeps what it had, so the user can turn it on again.
 			const existing = await this.schedules.find(agentId);
-			baseline = existing?.baseline ?? (await this.planner.baselineOf(agentId, projectId));
-			tried = existing
-				? { models: existing.models, repeats: existing.repeats }
-				: pickTriedModels(await this.comparisons.listByAgent(agentId), modelKeyOf(baseline));
+			if (existing) {
+				baseline = existing.baseline;
+				tried = { models: existing.models, repeats: existing.repeats };
+			} else {
+				// An agent with no model yet can still turn checks off. It has nothing tried.
+				baseline = await this.planner.baselineOf(agentId, projectId).catch(() => NO_MODEL);
+				tried =
+					baseline === NO_MODEL
+						? { models: [], repeats: 1 }
+						: pickTriedModels(await this.comparisons.listByAgent(agentId), modelKeyOf(baseline));
+			}
 		} else {
 			if (!this.registrar.isEnabled()) {
 				throw new BadRequestError(
@@ -68,13 +79,22 @@ export class QualityCheckScheduleService {
 			baseline = await this.planner.baselineOf(agentId, projectId);
 			tried = pickTriedModels(await this.comparisons.listByAgent(agentId), modelKeyOf(baseline));
 			if (tried.models.length === 0) throw new BadRequestError(NOTHING_TRIED);
+			const cases = await this.planner.countCases(agentId);
+			const fitted = fitCheck(tried.models, tried.repeats, cases);
+			if (!fitted) throw new BadRequestError(tooManyRuns(cases));
 			// The plan checks the guard, the credentials and the examples as a start would.
-			const plan = await this.planner.plan(user, projectId, agentId, tried, {
+			const plan = await this.planner.plan(user, projectId, agentId, fitted, {
 				resolveGoals: false,
 			});
 			if (plan.estimatedCostUsd === null) {
 				throw new BadRequestError(
 					'The cost of a check cannot be estimated: an example has no usage or no price. The spend cap needs an estimate.',
+				);
+			}
+			// A cap below the estimate would skip every check, so the save says it now.
+			if (plan.estimatedCostUsd > spendCapUsd) {
+				throw new BadRequestError(
+					`A check costs about $${plan.estimatedCostUsd.toFixed(2)}, more than the cap of $${spendCapUsd.toFixed(2)}. Raise the cap.`,
 				);
 			}
 		}
