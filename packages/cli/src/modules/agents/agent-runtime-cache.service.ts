@@ -9,7 +9,7 @@ import {
 } from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 import type { Principal } from '@n8n/permissions';
 
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -80,6 +80,19 @@ export interface GetRuntimeParams {
  * one interval instead of whenever the runtime happens to rebuild.
  */
 const TOOL_ACCESS_RECHECK_INTERVAL_MS = Time.minutes.toMilliseconds;
+
+/**
+ * The cache key has no project, so a hit must give the same answer as a
+ * build: the agent is found only in its own project.
+ */
+function assertRuntimeInProject(
+	runtime: Pick<AgentRuntime, 'projectId'>,
+	params: GetRuntimeParams,
+) {
+	if (runtime.projectId !== params.projectId) {
+		throw new NotFoundError(`Agent ${params.agentId} not found`);
+	}
+}
 
 export interface AgentRuntime extends ReconstructedAgentRuntime {
 	agentId: string;
@@ -279,12 +292,17 @@ export class AgentRuntimeCacheService {
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {
+			assertRuntimeInProject(cached, params);
 			const runtime = await this.acquireCachedRuntime(cacheKey, cached, params);
 			if (runtime) return runtime;
 		}
 
 		const initialization = this.runtimeInitializations.get(cacheKey);
-		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
+		if (initialization) {
+			const runtime = await initialization.promise;
+			assertRuntimeInProject(runtime, params);
+			return this.acquireRuntimeLease(runtime);
+		}
 
 		return this.acquireRuntimeLease(
 			await this.initializeRuntime(cacheKey, params, goalBasedFlags).promise,

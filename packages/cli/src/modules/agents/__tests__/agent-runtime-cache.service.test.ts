@@ -825,6 +825,20 @@ describe('AgentRuntimeCacheService', () => {
 		});
 	});
 
+	it('gives no cached runtime to a caller that names another project', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValueOnce(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+		await service.getRuntime({ agentId, projectId });
+
+		// The agent is not in the other project, as on a build.
+		agentRepository.findByIdAndProjectId.mockResolvedValue(null);
+
+		await expect(service.getRuntime({ agentId, projectId: 'other-project' })).rejects.toThrow(
+			`Agent ${agentId} not found`,
+		);
+	});
+
 	it('loads published snapshot data when running a published runtime', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const activeVersion = {

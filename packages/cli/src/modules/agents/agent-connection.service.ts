@@ -369,7 +369,7 @@ export class AgentConnectionService {
 	 */
 	async reachProjectId(accountId: string): Promise<string | undefined> {
 		if (!this.enforced) return undefined;
-		// Not cached: an agent can move to another project.
+		// Not cached: a cache needs to be cleared when the agent is deleted.
 		const agent = (await this.agentRepository.findByIdentityIds([accountId])).get(accountId);
 		return agent?.project?.id;
 	}
