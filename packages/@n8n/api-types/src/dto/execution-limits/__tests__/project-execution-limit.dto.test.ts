@@ -87,17 +87,17 @@ describe('PutProjectExecutionLimitDto', () => {
 });
 
 describe('ProjectExecutionLimitDto', () => {
-	const none = {
-		source: 'none',
-		policyId: null,
-		policyName: null,
-		periodUnit: null,
-		maxExecutions: null,
-	};
+	const none = { source: 'none', policy: null };
 
 	test('accepts the shape of each source', () => {
-		const project = { ...none, source: 'project', periodUnit: 'week', maxExecutions: 5 };
-		const policy = { ...project, source: 'policy', policyId: 'id-1', policyName: 'Standard' };
+		const project = {
+			source: 'project',
+			policy: { id: null, name: null, periodUnit: 'week', maxExecutions: 5 },
+		};
+		const policy = {
+			source: 'policy',
+			policy: { id: 'id-1', name: 'Standard', periodUnit: 'week', maxExecutions: 5 },
+		};
 
 		expect(ProjectExecutionLimitDto.safeParse(none).success).toBe(true);
 		expect(ProjectExecutionLimitDto.safeParse(project).success).toBe(true);
@@ -110,14 +110,8 @@ describe('ProjectExecutionLimitDto', () => {
 });
 
 describe('toProjectExecutionLimit', () => {
-	test('maps null to source none with null fields', () => {
-		expect(toProjectExecutionLimit(null)).toEqual({
-			source: 'none',
-			policyId: null,
-			policyName: null,
-			periodUnit: null,
-			maxExecutions: null,
-		});
+	test('maps null to source none with no policy', () => {
+		expect(toProjectExecutionLimit(null)).toEqual({ source: 'none', policy: null });
 	});
 
 	test('maps a policy with no name to source project with no policy id or name', () => {
@@ -129,10 +123,7 @@ describe('toProjectExecutionLimit', () => {
 			}),
 		).toEqual({
 			source: 'project',
-			policyId: null,
-			policyName: null,
-			periodUnit: 'week',
-			maxExecutions: 20,
+			policy: { id: null, name: null, periodUnit: 'week', maxExecutions: 20 },
 		});
 	});
 
@@ -145,10 +136,7 @@ describe('toProjectExecutionLimit', () => {
 			}),
 		).toEqual({
 			source: 'policy',
-			policyId: 'policy-1',
-			policyName: 'Standard',
-			periodUnit: 'month',
-			maxExecutions: null,
+			policy: { id: 'policy-1', name: 'Standard', periodUnit: 'month', maxExecutions: null },
 		});
 	});
 
@@ -159,7 +147,7 @@ describe('toProjectExecutionLimit', () => {
 				maxExecutions: 1,
 				policy: { id: 'policy-1', name: '' },
 			}),
-		).toMatchObject({ source: 'policy', policyId: 'policy-1', policyName: '' });
+		).toMatchObject({ source: 'policy', policy: { id: 'policy-1', name: '' } });
 	});
 
 	test('produces output that the response DTO accepts', () => {
