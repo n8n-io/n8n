@@ -1512,16 +1512,18 @@ describe('McpServerContentsTab', () => {
 		it('tells the page that the draft changed after a remove and after a save', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
 			api.removeTool.mockResolvedValue(undefined);
+			// A save answers with no pencil. Only the list compares with the published version.
 			api.updateTool.mockImplementation(async (_ctx, _projectId, _serverId, _toolId, body) =>
-				tool({ ...body, unpublishedChange: 'changed' }),
+				tool({ ...body, unpublishedChange: null }),
 			);
 			const { findByTestId, emitted } = await render();
 
 			await userEvent.click(await findByTestId('mcp-tool-chip'));
 			await editModalTitle('get_numbers');
+			api.getMcpServer.mockResolvedValue(server([tool({ unpublishedChange: 'changed' })]));
 			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
 			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(1));
-			expect(screen.getByTestId('mcp-tool-chip-unpublished')).toBeInTheDocument();
+			expect(await screen.findByTestId('mcp-tool-chip-unpublished')).toBeInTheDocument();
 
 			await userEvent.click(screen.getByTestId('mcp-tool-chip'));
 			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
@@ -2658,7 +2660,8 @@ describe('McpServerContentsTab', () => {
 				{ id: 'skill-1', name: 'Brand voice' },
 				{ id: 'skill-3', name: 'Accessibility check' },
 			]);
-			expect(api.getMcpServer).toHaveBeenCalledTimes(1);
+			// The first load, and the read of the pencils after the save. The chip comes from the add.
+			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(2));
 		});
 
 		it('shows an error and keeps the skills when the server refuses a skill', async () => {

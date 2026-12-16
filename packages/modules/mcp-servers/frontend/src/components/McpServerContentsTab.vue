@@ -78,6 +78,7 @@ const settingsStore = useSettingsStore();
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
 const latestDetailFetch = useLatestFetch();
+const latestChangesFetch = useLatestFetch();
 /** Skill dialog detail fetches: only the newest response populates the open dialog. */
 const latestSkillFetch = useLatestFetch();
 /** Monotonic sequence for description PATCHes. */
@@ -431,6 +432,32 @@ function replaceTool(updated: McpServerToolResponse) {
 	server.value.tools = server.value.tools.map((tool) => (tool.id === updated.id ? updated : tool));
 }
 
+/**
+ * Tells the page that the draft changed, and loads the pencil of each chip again. A save answers
+ * with the tool, but only the list compares the draft with the published version.
+ */
+function onDraftSaved() {
+	emit('draft-changed');
+	void refreshUnpublishedChanges();
+}
+
+async function refreshUnpublishedChanges() {
+	const isLatest = latestChangesFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest() || !server.value) return;
+		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
+		server.value.tools = server.value.tools.map((tool) => {
+			const change = changes.get(tool.id);
+			return change === undefined || change === tool.unpublishedChange
+				? tool
+				: { ...tool, unpublishedChange: change };
+		});
+	} catch {
+		// The chips keep their pencils. The next load sets them again.
+	}
+}
+
 async function load() {
 	const isLatest = latestFetch.next();
 	loading.value = true;
@@ -607,12 +634,12 @@ function backToPicker() {
 
 function onNodeToolSaved(updated: McpServerToolResponse) {
 	replaceTool(updated);
-	emit('draft-changed');
+	onDraftSaved();
 }
 
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
-	emit('draft-changed');
+	onDraftSaved();
 }
 
 function onWorkflowCreated(candidate: McpServerToolCandidate) {
@@ -708,7 +735,7 @@ async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolD
 			changes,
 		);
 		replaceTool(updated);
-		emit('draft-changed');
+		onDraftSaved();
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.saveError'));
@@ -723,7 +750,7 @@ async function onRemove(tool: McpServerToolResponse) {
 	try {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
-		emit('draft-changed');
+		onDraftSaved();
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
