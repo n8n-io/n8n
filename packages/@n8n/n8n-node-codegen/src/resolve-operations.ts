@@ -78,22 +78,39 @@ function paginationErrors(
 		.map((name) => `pagination: "${operationId}" has no query parameter "${name}".`);
 }
 
-function showWhenErrors(
-	{ operationId, parameters }: SpecOperation,
-	showWhen: NonNullable<OverridesEntry['showWhen']>,
+// The generator builds these parameters as Return All and Limit, or leaves them out of the node.
+function paginationParametersOf(
+	{ paginated }: SpecOperation,
+	pagination: OverridesEntry['pagination'],
+	options: SpecOptions,
 ): string[] {
+	if (pagination) return [options.skipParameter, options.takeParameter];
+	return paginated ? [options.limitParameter] : [];
+}
+
+function showWhenErrors(
+	operation: SpecOperation,
+	showWhen: NonNullable<OverridesEntry['showWhen']>,
+	paginationParameters: string[],
+): string[] {
+	const { operationId, parameters } = operation;
 	const parameterNamed = (name: string) => parameters.find((parameter) => parameter.name === name);
+	const paginationError = (name: string) =>
+		`showWhen: "${operationId}" names "${name}", which the node uses for pagination.`;
 
 	return Object.entries(showWhen).flatMap(([field, conditions]) => {
 		if (!parameterNamed(field)) {
 			return [`showWhen: "${operationId}" has no field "${field}".`];
 		}
+		if (paginationParameters.includes(field)) return [paginationError(field)];
 		// An empty condition shows the field for every value, which is never the intent.
 		if (Object.keys(conditions).length === 0) {
 			return [`showWhen: "${operationId}" gives "${field}" no condition.`];
 		}
 
 		return Object.entries(conditions).flatMap(([condition, values]) => {
+			if (paginationParameters.includes(condition)) return [paginationError(condition)];
+
 			const conditionField = parameterNamed(condition);
 			// The condition must name a field outside Options, because a field in Options is not set until the user adds it.
 			if (!conditionField?.required) {
@@ -131,7 +148,13 @@ function entryErrors(
 				...(exclude?.trim() === '' ? [`exclude: "${operationId}" has no reason.`] : []),
 				...(flatten === undefined ? [] : flattenErrors(row.operation, flatten)),
 				...(pagination === undefined ? [] : paginationErrors(row.operation, options)),
-				...(showWhen === undefined ? [] : showWhenErrors(row.operation, showWhen)),
+				...(showWhen === undefined
+					? []
+					: showWhenErrors(
+							row.operation,
+							showWhen,
+							paginationParametersOf(row.operation, pagination, options),
+						)),
 			];
 		},
 	);

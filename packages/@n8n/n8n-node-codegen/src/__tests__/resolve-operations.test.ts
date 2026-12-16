@@ -343,6 +343,39 @@ describe('resolveOperations', () => {
 		]);
 	});
 
+	it('should report a showWhen entry that names a pagination parameter', () => {
+		const body = (name: string, required = true) => ({
+			name,
+			location: 'body' as const,
+			required,
+			deprecated: false,
+			schema: { type: 'string' },
+		});
+		const query = (name: string) => ({ ...body(name), location: 'query' as const });
+		const { errors } = resolveOperations(
+			spec(
+				operation('getWorkflows', {
+					paginated: true,
+					parameters: [body('scope'), body('userId', false), query('limit')],
+				}),
+				operation('listFolders', {
+					parameters: [body('scope'), query('skip'), query('take')],
+				}),
+			),
+			{
+				getWorkflows: { default: true, showWhen: { userId: { limit: ['10'] } } },
+				listFolders: { pagination: 'offset', showWhen: { take: { scope: ['user'] } } },
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([
+			'showWhen: "getWorkflows" names "limit", which the node uses for pagination.',
+			'showWhen: "listFolders" names "take", which the node uses for pagination.',
+		]);
+	});
+
 	it('should report two operations in the node with the same summary in one tag', () => {
 		const { errors } = resolveOperations(
 			spec(

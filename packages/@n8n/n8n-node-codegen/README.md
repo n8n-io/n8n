@@ -213,6 +213,9 @@ export const overrides = {
   them all.
 - Each value must be a value of the named field. A field needs at least one
   condition.
+- `showWhen` cannot use a pagination parameter (`limit`, or `skip` and `take`
+  with `pagination: 'offset'`). The node builds Return All and Limit from these
+  parameters.
 
 ## Limits
 
