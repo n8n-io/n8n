@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nButton } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -34,6 +34,10 @@ const props = defineProps<{
 	/** The answers given before, so the question opens on what the user chose. */
 	answers: Partial<Record<QuestionId, QuestionAnswer>>;
 	canGoBack?: boolean;
+	/** The question the user answers now. Only it takes the focus and the number keys. */
+	active?: boolean;
+	/** The answer cannot change, for example while the test runs. */
+	locked?: boolean;
 }>();
 
 const emit = defineEmits<{ answer: [answer: QuestionAnswer]; back: [] }>();
@@ -56,7 +60,11 @@ const previousSchedule = computed(() => {
 	return answer?.id === 'schedule' ? answer : undefined;
 });
 
-const weekdaysOnly = ref(previousSchedule.value?.weekdaysOnly ?? false);
+// The cadence comes first and has no default. The times show when the user has chosen it.
+const weekdaysOnly = ref<boolean | undefined>(previousSchedule.value?.weekdaysOnly);
+const showsOptions = computed(
+	() => props.questionId !== 'schedule' || weekdaysOnly.value !== undefined,
+);
 
 const questionTitleKeys: Record<QuestionId, BaseTextKey> = {
 	schedule: 'experiments.forceFirstWorkflow.schedule.title',
@@ -103,18 +111,25 @@ const choices = computed<Choice[]>(() => {
 				testId: `first-workflow-time-${hour}-${minute}`,
 				label: formatTime(hour, minute),
 				selected: current?.id === 'schedule' && current.hour === hour && current.minute === minute,
-				answer: { id: 'schedule', hour, minute, weekdaysOnly: weekdaysOnly.value },
+				answer: { id: 'schedule', hour, minute, weekdaysOnly: weekdaysOnly.value ?? false },
 			}));
 		}
 	}
 });
 
 function commit(answer: QuestionAnswer) {
-	if (chosen.value) return;
+	if (chosen.value || props.locked) return;
 
 	chosen.value = answer;
 	const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-	advanceTimer = setTimeout(() => emit('answer', answer), reduceMotion ? 0 : ADVANCE_DELAY_MS);
+	// The question stays in the chat after the answer, so it lets the user change it again later.
+	advanceTimer = setTimeout(
+		() => {
+			emit('answer', answer);
+			chosen.value = undefined;
+		},
+		reduceMotion ? 0 : ADVANCE_DELAY_MS,
+	);
 }
 
 /**
@@ -130,12 +145,15 @@ function chooseRepeat(isWeekdaysOnly: boolean) {
 }
 
 useNumberKeyChoice(group, (position) => {
+	if (!props.active) return;
 	const choice = choices.value[position];
 	if (choice) commit(choice.answer);
 });
 
 // The heading takes the focus, so a screen reader announces the new question.
-onMounted(() => heading.value?.focus({ preventScroll: true }));
+onMounted(() => {
+	if (props.active) heading.value?.focus({ preventScroll: true });
+});
 onBeforeUnmount(() => clearTimeout(advanceTimer));
 </script>
 
@@ -167,6 +185,7 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 		</div>
 
 		<div
+			v-if="showsOptions"
 			ref="group"
 			:class="[$style.options, questionId === 'schedule' && $style.compact]"
 			role="group"
@@ -180,23 +199,23 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 				:aria-pressed="choice.selected"
 				:aria-keyshortcuts="String(position + 1)"
 				:data-test-id="choice.testId"
+				:disabled="locked"
 				@click="commit(choice.answer)"
 			>
-				<kbd :class="$style.key" aria-hidden="true">{{ position + 1 }}</kbd>
 				<FirstWorkflowFormatPreview v-if="choice.format" :format="choice.format" />
 				<span v-else-if="choice.nodeTypeName" :class="$style.iconTile" aria-hidden="true">
-					<NodeIcon :node-type="nodeTypesStore.getNodeType(choice.nodeTypeName)" :size="24" />
+					<NodeIcon :node-type="nodeTypesStore.getNodeType(choice.nodeTypeName)" :size="18" />
 				</span>
 				<span :class="$style.optionText">
 					<span :class="$style.optionLabel">
 						<span>{{ choice.label }}</span>
-						<span v-if="choice.badge" :class="$style.badge">
+						<N8nBadge v-if="choice.badge" variant="subtle" size="xxsmall">
 							{{ i18n.baseText('experiments.forceFirstWorkflow.badge.popular') }}
-						</span>
+						</N8nBadge>
 					</span>
-					<N8nText v-if="choice.description" size="small" color="text-light">
+					<span v-if="choice.description" :class="$style.description">
 						{{ choice.description }}
-					</N8nText>
+					</span>
 				</span>
 			</button>
 		</div>
@@ -214,23 +233,22 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 </template>
 
 <style lang="scss" module>
+// Space above each question separates the steps. The question has no panel or line of its own.
 .card {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	padding: var(--spacing--sm);
-	color: var(--color--text);
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--light);
+	padding-top: var(--spacing--md);
+	color: var(--text-color--subtle);
 }
 
+// The question reads like a chat message, a little heavier.
 .title {
 	margin: 0;
-	font-size: var(--font-size--lg);
-	font-weight: var(--font-weight--bold);
-	line-height: var(--line-height--md);
+	font-size: var(--font-size--sm);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--lg);
+	color: var(--text-color);
 }
 
 // The heading takes the focus to announce the question. It needs no ring for that.
@@ -238,59 +256,39 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	outline: none;
 }
 
-.options,
-.repeat {
+.options {
 	display: grid;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--4xs);
 }
 
 .repeat {
-	grid-auto-flow: column;
-	grid-auto-columns: max-content;
+	display: flex;
+	gap: var(--spacing--4xs);
 }
 
+// One style for every choice: a border shows that it is clickable.
+.option,
 .pill {
-	padding: var(--spacing--3xs) var(--spacing--xs);
-	font-size: var(--font-size--xs);
-	color: var(--color--text--shade-1);
-	cursor: pointer;
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius--full);
-
-	@media (hover: hover) {
-		&:hover {
-			background: var(--background--hover);
-		}
-	}
-}
-
-.pillSelected,
-.pillSelected:hover {
-	background: var(--background--active);
-	border-color: var(--border-color--stronger);
-}
-
-.option {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--xs);
 	min-width: 0;
-	min-height: var(--height--lg);
-	padding: var(--spacing--3xs) var(--spacing--xs);
+	padding: var(--spacing--2xs) var(--spacing--xs);
 	font: inherit;
 	font-size: var(--font-size--sm);
-	line-height: var(--line-height--lg);
-	color: var(--color--text);
+	line-height: var(--line-height--md);
+	color: var(--text-color--subtle);
 	text-align: start;
 	cursor: pointer;
 	background: var(--background--surface);
 	border: var(--border);
-	border-radius: var(--radius--xs);
+	border-radius: var(--radius);
+	transition:
+		border-color var(--duration--snappy) var(--easing--ease-out),
+		opacity var(--duration--snappy) var(--easing--ease-out);
 
 	@media (hover: hover) {
 		&:hover {
-			background: var(--background--hover);
 			border-color: var(--border-color--strong);
 		}
 	}
@@ -299,25 +297,30 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 		outline: var(--focus--border-width) solid var(--focus--outline-color);
 		border-color: var(--focus--border-color);
 	}
+
+	&:disabled {
+		cursor: default;
+	}
 }
 
+.pill {
+	padding: var(--spacing--4xs) var(--spacing--xs);
+	font-size: var(--font-size--xs);
+}
+
+// The chosen answer gets a dark border, so it reads as the answer and not as hover.
 .optionSelected,
-.optionSelected:hover {
-	background: var(--background--active);
-	border-color: var(--border-color--stronger);
+.optionSelected:hover,
+.pillSelected,
+.pillSelected:hover {
+	border-color: var(--color--primary);
 }
 
-.key {
-	display: inline-grid;
-	flex: none;
-	place-items: center;
-	min-width: var(--height--2xs);
-	height: var(--height--2xs);
-	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
-	color: var(--text-color--subtle);
-	border: var(--border);
-	border-radius: var(--radius--3xs);
+// After an answer, the other choices step back. They come back on hover or keyboard focus. The
+// repeat choice has a default, so it steps back only after the time is chosen too.
+.options:has(.optionSelected) > .option:not(.optionSelected, :hover, :focus-visible),
+.card:has(.optionSelected) .repeat > .pill:not(.pillSelected, :hover, :focus-visible) {
+	opacity: 0.6;
 }
 
 .iconTile {
@@ -325,10 +328,10 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	width: 44px;
-	height: 44px;
-	background: var(--color--background--light-1);
-	border-radius: var(--radius);
+	width: var(--height--md);
+	height: var(--height--md);
+	background: var(--background--subtle);
+	border-radius: var(--radius--xs);
 }
 
 .optionText {
@@ -342,44 +345,41 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	font-weight: var(--font-weight--medium);
 }
 
-.badge {
-	flex-shrink: 0;
-	padding: 0 var(--spacing--2xs);
-	font-size: var(--font-size--3xs);
-	font-weight: var(--font-weight--bold);
-	color: var(--color--danger);
-	background: var(--color--danger--tint-4);
-	border-radius: var(--radius);
+.description {
+	font-size: var(--font-size--2xs);
+	line-height: var(--line-height--md);
+	color: var(--text-color--subtle);
 }
 
-// The times are short, so they sit in a row and wrap, and do not fill the width of the card.
+// The times are short, so they sit in a row and wrap. They come in under the cadence when it is chosen.
 .compact {
 	display: flex;
 	flex-wrap: wrap;
 
-	.option {
-		min-height: auto;
-		padding: var(--spacing--3xs) var(--spacing--xs);
-		font-size: var(--font-size--xs);
-		border-radius: var(--radius--full);
+	@media (prefers-reduced-motion: no-preference) {
+		animation: rise var(--duration--base) var(--easing--ease-out) both;
 	}
-}
 
-.back {
-	align-self: flex-start;
+	.option {
+		padding: var(--spacing--4xs) var(--spacing--xs);
+		font-size: var(--font-size--xs);
+		font-variant-numeric: tabular-nums;
+	}
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.options {
-		animation: appear var(--duration--snappy) var(--easing--ease-out);
+	.card {
+		animation: rise var(--duration--base) var(--easing--ease-out) both;
 	}
 }
 
-@keyframes appear {
+@keyframes rise {
 	from {
-		opacity: 0.6;
+		opacity: 0;
+		transform: translateY(var(--spacing--2xs));
 	}
 }
 </style>

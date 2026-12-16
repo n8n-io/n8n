@@ -13,8 +13,11 @@ const i18n = useI18n();
 	<header :class="$style.bar" data-test-id="first-workflow-top-bar">
 		<N8nLogo size="small" :collapsed="false" release-channel="stable" />
 
+		<!-- Hidden, not removed, so the bar keeps its height and the page does not move after Publish. -->
 		<N8nButton
-			v-if="showSkip"
+			:class="{ [$style.hidden]: !showSkip }"
+			:aria-hidden="!showSkip"
+			:tabindex="showSkip ? undefined : -1"
 			variant="ghost"
 			:label="i18n.baseText('experiments.forceFirstWorkflow.skip')"
 			data-test-id="first-workflow-skip"
@@ -31,5 +34,9 @@ const i18n = useI18n();
 	justify-content: space-between;
 	gap: var(--spacing--sm);
 	padding: var(--spacing--sm) var(--spacing--lg);
+}
+
+.hidden {
+	visibility: hidden;
 }
 </style>

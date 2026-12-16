@@ -20,7 +20,18 @@ defineProps<{
 	width: 100%;
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
+
+	@media (prefers-reduced-motion: no-preference) {
+		animation: rise var(--duration--base) var(--easing--ease-out) both;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(var(--spacing--4xs));
+	}
 }
 
 .user {
@@ -30,7 +41,7 @@ defineProps<{
 .bubble {
 	max-width: 80%;
 	padding: var(--spacing--2xs) var(--spacing--xs);
-	background: var(--color--background--light-1);
+	background: var(--background--subtle);
 	border-radius: var(--radius--lg);
 }
 </style>

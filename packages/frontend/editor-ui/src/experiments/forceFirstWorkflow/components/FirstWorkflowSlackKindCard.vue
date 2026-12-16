@@ -48,15 +48,12 @@ const i18n = useI18n();
 </template>
 
 <style lang="scss" module>
+// Like the questions, space above the block separates it from the step before.
 .card {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	padding: var(--spacing--sm);
-	background: var(--color--background--light-3);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--light);
+	padding-top: var(--spacing--md);
 }
 
 .row {
@@ -64,14 +61,24 @@ const i18n = useI18n();
 	flex-direction: column;
 	gap: var(--spacing--5xs);
 	padding: var(--spacing--xs) var(--spacing--sm);
-	background: var(--color--background--light-1);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	background: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius);
-	text-align: left;
-	cursor: pointer;
+	transition: border-color var(--duration--snappy) var(--easing--ease-out);
 
-	&:hover {
-		border-color: var(--color--primary);
+	// Same states as the options of the questions.
+	@media (hover: hover) {
+		&:hover {
+			border-color: var(--border-color--strong);
+		}
+	}
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+		border-color: var(--focus--border-color);
 	}
 }
 
