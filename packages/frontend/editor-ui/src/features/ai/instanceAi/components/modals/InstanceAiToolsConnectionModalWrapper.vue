@@ -364,6 +364,7 @@ provide(
 				await connectServer(
 					{
 						slug: server.slug,
+						title: server.title,
 						credentialType: authType,
 						credentialTypes,
 					},
@@ -496,7 +497,12 @@ async function handleConnect(item: ToolConnectionItem) {
 	const server = findServerForItem(item);
 	const credentialType = item.credentials?.[0]?.authType;
 	if (server && credentialType) {
-		showConnectedServer(await connectServer({ slug: server.slug, credentialType }, discoverDraft));
+		showConnectedServer(
+			await connectServer(
+				{ slug: server.slug, title: server.title, credentialType },
+				discoverDraft,
+			),
+		);
 	}
 }
 

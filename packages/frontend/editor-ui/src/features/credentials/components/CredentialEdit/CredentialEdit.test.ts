@@ -1607,6 +1607,42 @@ describe('CredentialEdit', () => {
 			await retry(() => expect(queryByTestId('oauth-connect-success-banner')).not.toBeVisible());
 		});
 
+		test('keeps the suggested name of a new credential after switching auth method', async () => {
+			const { credentialsStore, pinia } = setupStores();
+			credentialsStore.getDedupedCredentialName.mockResolvedValue('Dual Auth MCP (Jan D)');
+			mockedStore(useUIStore).modalsById = {
+				[CREDENTIAL_EDIT_MODAL_KEY]: {
+					open: true,
+					showAuthSelector: true,
+					suggestedName: 'Dual Auth MCP (Jan D)',
+				},
+			};
+			mockedStore(useProjectsStore).personalProject = {
+				id: 'personal-project',
+				type: 'personal',
+				scopes: ['credential:create', 'credential:read'],
+			} as Project;
+
+			const { getByTestId } = renderComponent({
+				props: {
+					activeId: 'serviceAccountApi',
+					modalName: CREDENTIAL_EDIT_MODAL_KEY,
+					mode: 'new',
+				},
+				pinia,
+			});
+
+			await retry(() =>
+				expect(getByTestId('credential-name')).toHaveTextContent('Dual Auth MCP (Jan D)'),
+			);
+
+			await userEvent.click(getByTestId('select-managed-oauth-auth'));
+
+			await retry(() => expect(getByTestId('credential-mode-selector-stub')).toBeInTheDocument());
+			expect(credentialsStore.getNewCredentialName).not.toHaveBeenCalled();
+			expect(getByTestId('credential-name')).toHaveTextContent('Dual Auth MCP (Jan D)');
+		});
+
 		describe('from a custom OAuth app to the managed app', () => {
 			// The NDV opens the modal with a node; the Credentials list opens it without one.
 			const setupCustomOAuthCredential = ({ withNode }: { withNode: boolean }) => {

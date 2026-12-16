@@ -171,6 +171,7 @@ describe('useAgentMcpDiscovery', () => {
 
 		expect(createAndAuthorize).toHaveBeenCalledWith('githubMcpOAuth2Api', undefined, {
 			projectId: 'project-1',
+			suggestedName: 'GitHub MCP',
 		});
 		expect(onCredentialCreated).toHaveBeenCalledWith({
 			authType: 'githubMcpOAuth2Api',
@@ -212,7 +213,7 @@ describe('useAgentMcpDiscovery', () => {
 			true,
 			false,
 			'project-1',
-			undefined,
+			'GitHub MCP',
 			'github',
 			expect.objectContaining({
 				id: 'github',

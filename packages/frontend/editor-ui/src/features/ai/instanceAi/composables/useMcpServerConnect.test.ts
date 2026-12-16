@@ -3,6 +3,8 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { effectScope } from 'vue';
 import { flushPromises } from '@vue/test-utils';
+import type { IUser } from '@n8n/rest-api-client/api/users';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { mockedStore } from '@/__tests__/utils';
 import { useUIStore } from '@/app/stores/ui.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
@@ -61,7 +63,7 @@ const makeConnection = (overrides: Partial<InstanceAiMcpConnection> = {}) =>
 		...overrides,
 	}) as InstanceAiMcpConnection;
 
-const linear = { slug: 'linear', credentialType: 'linearMcpOAuth2Api' };
+const linear = { slug: 'linear', title: 'Linear', credentialType: 'linearMcpOAuth2Api' };
 
 describe('useMcpServerConnect', () => {
 	let mcpStore: ReturnType<typeof mockedStore<typeof useInstanceAiMcpStore>>;
@@ -88,6 +90,12 @@ describe('useMcpServerConnect', () => {
 		mcpStore.connect.mockResolvedValue(makeConnection({ id: 'conn-new' }));
 		mcpStore.updateConnection.mockResolvedValue(makeConnection({ id: 'conn-1' }));
 		mockCanQuickConnect.mockReturnValue(false);
+
+		const usersStore = useUsersStore();
+		usersStore.usersById = {
+			'user-1': { id: 'user-1', firstName: 'Jan', lastName: 'Doe' } as IUser,
+		};
+		usersStore.currentUserId = 'user-1';
 	});
 
 	afterEach(async () => {
@@ -310,6 +318,7 @@ describe('useMcpServerConnect', () => {
 			await expect(useMcpServerConnect().connectServer(linear)).resolves.toBe('conn-new');
 
 			expect(mockCreateAndAuthorize).toHaveBeenCalledWith('linearMcpOAuth2Api', undefined, {
+				suggestedName: 'Linear MCP (Jan D)',
 				onAuthorizationStarted: expect.any(Function),
 			});
 			expect(uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY].open).toBe(false);
@@ -494,6 +503,7 @@ describe('useMcpServerConnect', () => {
 			expect(uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY]).toMatchObject({
 				open: true,
 				activeId: 'linearMcpOAuth2Api',
+				suggestedName: 'Linear MCP (Jan D)',
 			});
 		});
 
@@ -501,6 +511,7 @@ describe('useMcpServerConnect', () => {
 			mockCanQuickConnect.mockReturnValue(true);
 			const connecting = useMcpServerConnect().connectServer({
 				slug: 'git-hub',
+				title: 'GitHub',
 				credentialType: 'githubOAuth2Api',
 				credentialTypes: ['githubOAuth2Api', 'githubApi'],
 			});
@@ -510,6 +521,7 @@ describe('useMcpServerConnect', () => {
 				open: true,
 				activeId: 'githubOAuth2Api',
 				showAuthSelector: true,
+				suggestedName: 'GitHub MCP (Jan D)',
 				contextNode: {
 					name: 'git-hub',
 					type: '@n8n/mcp-registry.gitHub',
@@ -734,6 +746,7 @@ describe('useMcpServerConnect', () => {
 			const connectingLinear = connectServer(linear);
 			const connectingNotion = connectServer({
 				slug: 'notion',
+				title: 'Notion',
 				credentialType: 'notionMcpOAuth2Api',
 			});
 			await flushPromises();
