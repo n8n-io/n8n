@@ -570,11 +570,14 @@ describe('AgentGuardrailsSection', () => {
 			approvalContext,
 		});
 
-		expect(hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
+		expect(
+			hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
 		).toEqual([]);
-		expect(hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext'),
+		expect(
+			hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext'),
 		).toBeUndefined();
-		expect(shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
+		expect(
+			shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
 		).toEqual([review]);
 		expect(shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext')).toStrictEqual(
 			approvalContext,
