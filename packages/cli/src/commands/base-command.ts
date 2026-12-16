@@ -423,8 +423,12 @@ export abstract class BaseCommand<F = never> {
 	async initBinaryDataService() {
 		const binaryDataConfig = Container.get(BinaryDataConfig);
 		const binaryDataService = Container.get(BinaryDataService);
+		const licenseState = Container.get(LicenseState);
+		const isAzureConfigured = Container.get(AzureBlobConfig).containerName !== '';
 		const isS3WriteMode = binaryDataConfig.mode === 's3';
 		let isAzureWriteMode = binaryDataConfig.mode === 'azure';
+		const cloudAzureFallbackMode =
+			this.globalConfig.executions.mode === 'queue' ? 'database' : 'filesystem';
 
 		const { DatabaseManager } = await import('@/binary-data/database.manager.js');
 		binaryDataService.setManager('database', Container.get(DatabaseManager));
@@ -440,15 +444,15 @@ export abstract class BaseCommand<F = never> {
 		}
 
 		if (isAzureWriteMode) {
-			const isLicensed = Container.get(LicenseState).isBinaryDataAzureLicensed();
-			if (!isLicensed) {
-				// Same default as BinaryDataConfig when the mode is unset
-				const fallbackMode =
-					this.globalConfig.executions.mode === 'queue' ? 'database' : 'filesystem';
-				this.onUnlicensedAzureStorage('binary data', 'N8N_DEFAULT_BINARY_DATA_MODE', fallbackMode);
-				binaryDataConfig.mode = fallbackMode;
+			if (!licenseState.isBinaryDataAzureLicensed()) {
+				this.onUnlicensedAzureStorage(
+					'binary data',
+					'N8N_DEFAULT_BINARY_DATA_MODE',
+					cloudAzureFallbackMode,
+				);
+				binaryDataConfig.mode = cloudAzureFallbackMode;
 				isAzureWriteMode = false;
-			} else if (Container.get(AzureBlobConfig).containerName === '') {
+			} else if (!isAzureConfigured) {
 				this.logger.error(
 					'Azure Blob binary data storage requires `N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME` to be set.',
 				);
@@ -459,14 +463,11 @@ export abstract class BaseCommand<F = never> {
 		const storageConfig = Container.get(StorageConfig);
 		const executionDataMode = storageConfig.mode;
 		const isS3Configured = Container.get(ObjectStoreConfig).bucket.name !== '';
-		const isAzureConfigured = Container.get(AzureBlobConfig).containerName !== '';
 		const isExecutionDataS3Mode = executionDataMode === 's3';
 		let isExecutionDataAzureMode = executionDataMode === 'azure';
-		const isExecutionDataS3Licensed = Container.get(LicenseState).isExecutionDataS3Licensed();
-		const isExecutionDataAzureLicensed = Container.get(LicenseState).isExecutionDataAzureLicensed();
 
 		if (isExecutionDataS3Mode) {
-			if (!isExecutionDataS3Licensed) {
+			if (!licenseState.isExecutionDataS3Licensed()) {
 				this.logger.error(
 					'S3 execution data storage requires a valid license. Either set `N8N_EXECUTION_DATA_STORAGE_MODE` to something else, or upgrade to a license that supports this feature.',
 				);
@@ -481,13 +482,13 @@ export abstract class BaseCommand<F = never> {
 		}
 
 		if (isExecutionDataAzureMode) {
-			if (!isExecutionDataAzureLicensed) {
+			if (!licenseState.isExecutionDataAzureLicensed()) {
 				this.onUnlicensedAzureStorage(
 					'execution data',
 					'N8N_EXECUTION_DATA_STORAGE_MODE',
-					'database',
+					cloudAzureFallbackMode,
 				);
-				storageConfig.mode = 'database';
+				storageConfig.mode = cloudAzureFallbackMode;
 				isExecutionDataAzureMode = false;
 			} else if (!isAzureConfigured) {
 				this.logger.error(
