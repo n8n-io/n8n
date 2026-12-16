@@ -243,7 +243,7 @@ async function fetchIndex(url: string, fetchedAt: string, abortSignal?: AbortSig
 		maxBytes: REGISTRY_MAX_BYTES,
 		abortSignal,
 	});
-	return parseN8nDocsRegistry(response.text, fetchedAt);
+	return { ...parseN8nDocsRegistry(response.text, fetchedAt), truncated: response.truncated };
 }
 
 async function fetchRegistry(abortSignal?: AbortSignal): Promise<LoadedN8nDocsRegistry> {
@@ -252,7 +252,8 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<LoadedN8nDocsRe
 	const byUrl = new Map(root.byUrl);
 	const seen = new Set([N8N_DOCS_REGISTRY_URL]);
 	let pending = root.indexUrls;
-	let complete = true;
+	// An index cut off at the size limit is missing the pages past the cut.
+	let complete = !root.truncated;
 	const deadline = AbortSignal.timeout(SUB_INDEXES_TIMEOUT_MS);
 	const subIndexSignal = abortSignal ? AbortSignal.any([deadline, abortSignal]) : deadline;
 	// Load the sub-indexes one level at a time. A sub-index that fails leaves out its pages and the indexes under it.
@@ -271,6 +272,7 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<LoadedN8nDocsRe
 				complete = false;
 				continue;
 			}
+			if (result.value.truncated) complete = false;
 			for (const entry of result.value.entries) {
 				if (!byUrl.has(entry.url)) byUrl.set(entry.url, entry);
 			}

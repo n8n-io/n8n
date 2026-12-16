@@ -216,8 +216,45 @@ describe('n8n-docs tool', () => {
 
 			// The failed refresh is not repeated on the next call.
 			const fetchesAfterRefresh = fetchMock.mock.calls.length;
-			await executeTool<N8nDocsToolResult>(tool, { action: 'search', query: 'kafka' });
+			const cached = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'kafka',
+			});
 			expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterRefresh);
+			expect(cached.hint).toContain('failed to load');
+		});
+
+		it('reads an index once when sub-indexes link back to each other', async () => {
+			const fetchMock = stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: `${NODES_INDEX}- [Root](${N8N_DOCS_REGISTRY_URL})\n- [Nodes](${NODES_INDEX_URL})\n`,
+				[APP_NODES_INDEX_URL]: `${APP_NODES_INDEX}- [Nodes](${NODES_INDEX_URL})\n`,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+
+			expect(fetchMock).toHaveBeenCalledTimes(3);
+			expect(result.hint).toBeUndefined();
+		});
+
+		it('says the index is incomplete when a sub-index is cut off at the size limit', async () => {
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: `- [Built-in nodes](https://docs.n8n.io/integrations/builtin.md)\n${' '.repeat(1_000_000)}`,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'built-in nodes',
+			});
+
+			expect(result.matches?.[0].title).toBe('Built-in nodes');
+			expect(result.hint).toContain('failed to load');
 		});
 
 		it('loads the index again soon after a nested index failed on the first load', async () => {
@@ -349,6 +386,27 @@ describe('n8n-docs tool', () => {
 		);
 
 		const [top] = rankN8nDocsEntries(registry.entries, { intent: 'node-help', nodeType: 'slack' });
+
+		expect(top.reason).not.toContain('node page match');
+	});
+
+	it.each([
+		['a credential type', { credentialType: 'slackOAuth2Api' }],
+		[
+			'a documentation URL',
+			{ documentationUrl: 'https://docs.n8n.io/integrations/builtin/credentials/slack/' },
+		],
+		['the credential setup intent', { intent: 'credential-setup' as const }],
+	])('gives no node page bonus when the lookup comes with %s', (_name, extra) => {
+		const registry = parseN8nDocsRegistry(
+			'- [Slack](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.slack.md)',
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, {
+			nodeType: 'n8n-nodes-base.slack',
+			...extra,
+		});
 
 		expect(top.reason).not.toContain('node page match');
 	});
