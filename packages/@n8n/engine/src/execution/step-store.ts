@@ -435,6 +435,11 @@ export interface StepStore {
 	 *
 	 * Writes nothing once the execution has ended (serialized with the write
 	 * that ends it), because nothing resumes a wait in an ended execution.
+	 *
+	 * Retries and the re-runs of the stale-step repair share the `attempt`
+	 * counter on purpose for now. So retries use up the repair's budget
+	 * (`DEFAULT_MAX_STEP_ATTEMPTS`), and a repair re-run uses up a run of the
+	 * retry policy. A separate retry counter is a planned follow-up.
 	 */
 	scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean>;
 
