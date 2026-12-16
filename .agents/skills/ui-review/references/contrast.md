@@ -35,6 +35,6 @@ Supported formats: hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`. The scr
 | Pattern | Fix |
 | --- | --- |
 | `text` pair fails with `--text-color--subtler` or `--text-color--subtle` | Use `--text-color` |
-| Pair passes in light theme but fails in dark theme | Change the dark value in `light-dark()` |
+| Pair passes in light theme but fails in dark theme | Change the token value in `@mixin theme-dark` (`_tokens.scss`) or the dark overrides in `_primitives.scss`. Use `light-dark()` only for colors set in component code |
 | `solid` pair fails for an icon that is the only cue for a state | Use a stronger token, or add a text label |
 | Text on a brand or colored fill fails | Use the paired on-fill text token for that fill |
