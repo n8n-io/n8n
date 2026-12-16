@@ -10761,6 +10761,38 @@ describe('createCredentialAdapter', () => {
 				},
 			]);
 		});
+
+		it('marks a json field whose values n8n hides', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpCustomAuth',
+							properties: [
+								{
+									name: 'json',
+									displayName: 'JSON',
+									type: 'json',
+									typeOptions: { redactJsonLeaves: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpCustomAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpCustomAuth')).toEqual([
+				{
+					name: 'json',
+					displayName: 'JSON',
+					type: 'json',
+					required: false,
+					description: undefined,
+					redactJsonLeaves: true,
+				},
+			]);
+		});
 	});
 
 	describe('getCredentialFillState', () => {

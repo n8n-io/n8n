@@ -977,6 +977,7 @@ export interface CredentialFieldInfo {
 	required: boolean;
 	description?: string;
 	password?: boolean;
+	redactJsonLeaves?: boolean;
 }
 
 export interface McpRegistryServerSummary {

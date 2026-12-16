@@ -391,6 +391,13 @@ export async function createCloudBrowserTools({
 		if (!resolveData || !hasLeaf(resolveData)) {
 			return { stop: errorResult(NO_SECRET_FIELDS_MESSAGE) };
 		}
+		// A secret in a field that n8n does not hide would show as plain text.
+		const notSecret = Object.keys(resolveData).find(
+			(field) => !listed.secretFields.includes(field),
+		);
+		if (notSecret) {
+			return { stop: errorResult(notSecretFieldMessage(notSecret, type, listed.secretFields)) };
+		}
 		// The toolkit would refuse the call after the user approved it.
 		const notCaptured = firstNotCapturedLeaf(resolveData, captured);
 		if (notCaptured) return { stop: errorResult(notCapturedMessage(notCaptured)) };
@@ -814,6 +821,10 @@ function credentialCardDescription(name: string, type: string, sourceHostnames: 
 
 function secretInDataMessage(field: string): string {
 	return `data.${field} is a secret field, so it cannot have a value that you wrote. Capture its value with browser_capture_secret, and put the captured field in resolveData.${field}.`;
+}
+
+function notSecretFieldMessage(field: string, type: string, secretFields: string[]): string {
+	return `resolveData.${field} is not a secret field of ${type}. A captured field can go only into a secret field: ${secretFields.join(', ')}. Put values that are not secret in data.`;
 }
 
 function notListedMessage(allowed: CloudBrowserAllowedCredentials | undefined): string {

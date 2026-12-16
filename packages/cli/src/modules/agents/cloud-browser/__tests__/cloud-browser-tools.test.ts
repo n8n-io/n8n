@@ -141,7 +141,10 @@ describe('createCloudBrowserTools', () => {
 		credentialPolicy = 'require_approval';
 		allowedCredentials = {
 			projectId: 'team-project-1',
-			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+			credentials: [
+				{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] },
+				{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] },
+			],
 		};
 		credentials.create.mockResolvedValue({ credentialId: 'cred-1' });
 		windows = ['page-1'];
@@ -462,6 +465,14 @@ describe('createCloudBrowserTools', () => {
 			data: { url: 'https://api.openai.com/v1' },
 			resolveData: { apiKey: 'apiKey' },
 		};
+		/** A credential that keeps its secrets in a json field that n8n hides. */
+		const customAuthInput = {
+			credentialsKey: 'openai',
+			type: 'httpCustomAuth',
+			name: 'Custom',
+			data: {},
+			resolveData: { json: { headers: { Authorization: 'apiKey' } } },
+		};
 		const buffer = {
 			capture: vi.fn(),
 			getFields: vi.fn(() => new Map([['apiKey', 'sk-secret']])),
@@ -592,7 +603,7 @@ describe('createCloudBrowserTools', () => {
 
 			expect(output).toEqual(
 				failedWith(
-					'This task can create only these credentials: "OpenAI" (openAiApi). Use the type and name exactly as listed.',
+					'This task can create only these credentials: "OpenAI" (openAiApi), "Custom" (httpCustomAuth). Use the type and name exactly as listed.',
 				),
 			);
 			expect(suspend).not.toHaveBeenCalled();
@@ -635,21 +646,31 @@ describe('createCloudBrowserTools', () => {
 
 		it.each([
 			{
-				resolveData: { headers: { values: [{ name: 'Authorization', value: 'apiKey' }] } },
-				reference: 'resolveData.headers.values is a list',
+				input: customAuthInput,
+				resolveData: {
+					json: { headers: { values: [{ name: 'Authorization', value: 'apiKey' }] } },
+				},
+				reference: 'resolveData.json.headers.values is a list',
 			},
 			{
-				resolveData: { auth: { name: 'Authorization', value: 'apiKey' } },
-				reference: 'resolveData.auth.name is a string',
+				input: customAuthInput,
+				resolveData: { json: { headers: { Authorization: 'Bearer' } } },
+				reference: 'resolveData.json.headers.Authorization is a string',
 			},
-			{ resolveData: { apiKey: 'sk-typed-by-model' }, reference: 'resolveData.apiKey is a string' },
-			{ resolveData: { apiKey: 5 }, reference: 'resolveData.apiKey is a number' },
+			{
+				input: createInput,
+				resolveData: { apiKey: 'sk-typed-by-model' },
+				reference: 'resolveData.apiKey is a string',
+			},
+			{
+				input: createInput,
+				resolveData: { apiKey: 5 },
+				reference: 'resolveData.apiKey is a number',
+			},
 		])(
 			'does not ask when $reference, which is not a captured field',
-			async ({ resolveData, reference }) => {
-				expect(
-					await callTool('browser_create_credential', { ...createInput, resolveData }),
-				).toEqual(
+			async ({ input, resolveData, reference }) => {
+				expect(await callTool('browser_create_credential', { ...input, resolveData })).toEqual(
 					failedWith(
 						`${reference}, which is not a captured field. Each value in resolveData must be a field that you captured with browser_capture_secret. Put values that are not secret in data.`,
 					),
@@ -684,12 +705,40 @@ describe('createCloudBrowserTools', () => {
 
 		it('asks about a secret in a nested field that names a captured field', async () => {
 			await callTool('browser_create_credential', {
-				...createInput,
-				resolveData: { placeholderValues: { apiKey: 'apiKey' } },
+				...customAuthInput,
+				resolveData: { json: { headers: { Authorization: 'apiKey' } } },
 			});
 
 			expect(suspend).toHaveBeenCalledOnce();
 		});
+
+		it.each([
+			{
+				input: createInput,
+				resolveData: { url: 'apiKey' },
+				field: 'url',
+				type: 'openAiApi',
+				allowed: 'apiKey',
+			},
+			{
+				input: customAuthInput,
+				resolveData: { headers: { Authorization: 'apiKey' } },
+				field: 'headers',
+				type: 'httpCustomAuth',
+				allowed: 'json',
+			},
+		])(
+			'does not ask when a captured field goes into resolveData.$field, which n8n does not hide',
+			async ({ input, resolveData, field, type, allowed }) => {
+				expect(await callTool('browser_create_credential', { ...input, resolveData })).toEqual(
+					failedWith(
+						`resolveData.${field} is not a secret field of ${type}. A captured field can go only into a secret field: ${allowed}. Put values that are not secret in data.`,
+					),
+				);
+				expect(suspend).not.toHaveBeenCalled();
+				expect(credentials.create).not.toHaveBeenCalled();
+			},
+		);
 
 		it('refuses without asking when the admin blocks credential creation', async () => {
 			credentialPolicy = 'blocked';

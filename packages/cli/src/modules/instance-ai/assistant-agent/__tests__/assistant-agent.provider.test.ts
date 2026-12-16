@@ -945,6 +945,31 @@ describe('AssistantAgentProvider', () => {
 				});
 			});
 
+			it('marks a json field whose values n8n hides as a secret field', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const { cloudBrowser } = await setupCloudBrowser(turn);
+
+				await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'httpCustomAuth', name: 'Custom' }] },
+					runOptions(async () => [
+						{
+							name: 'json',
+							displayName: 'JSON',
+							type: 'json',
+							required: true,
+							redactJsonLeaves: true,
+						},
+					]),
+				);
+
+				const job = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+				expect(job.context).toContain('  - json (JSON, json, required, secret)');
+				expect(job.cloudBrowserAllowedCredentials).toEqual({
+					projectId: 'project-1',
+					credentials: [{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] }],
+				});
+			});
+
 			it('lets a job without credentials create none', async () => {
 				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
 				const { cloudBrowser } = await setupCloudBrowser(turn);
@@ -977,6 +1002,20 @@ describe('AssistantAgentProvider', () => {
 					]),
 					message:
 						'The browser cannot create a credential of type "openAiApi", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
+				},
+				{
+					reason: 'the credential type has no secret field',
+					createCredential: 'require_approval' as const,
+					options: runOptions(async () => [
+						{
+							name: 'organizationId',
+							displayName: 'Organization ID',
+							type: 'string',
+							required: false,
+						},
+					]),
+					message:
+						'The browser cannot create a credential of type "openAiApi", because it has no secret field. Use a type with a secret field, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
 				},
 				{
 					reason: 'the credential type does not exist',

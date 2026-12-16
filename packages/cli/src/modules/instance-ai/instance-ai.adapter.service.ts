@@ -3711,6 +3711,7 @@ export class InstanceAiAdapterService {
 							required: prop.required ?? false,
 							description: prop.description,
 							...(prop.typeOptions?.password === true && { password: true }),
+							...(prop.typeOptions?.redactJsonLeaves === true && { redactJsonLeaves: true }),
 						}),
 					);
 				} catch {

@@ -212,6 +212,7 @@ type CredentialFields = Array<{
 	required?: boolean;
 	description?: string;
 	password?: boolean;
+	redactJsonLeaves?: boolean;
 }>;
 
 /**
@@ -1272,7 +1273,16 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					message: `The browser cannot create a credential of type "${type}", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
 				};
 			}
-			const secretFields = fields.filter((field) => field.password).map((field) => field.name);
+			// A captured secret can go only into a field that n8n hides.
+			const isSecret = (field: CredentialFields[number]) =>
+				field.password === true || field.redactJsonLeaves === true;
+			const secretFields = fields.filter(isSecret).map((field) => field.name);
+			if (secretFields.length === 0) {
+				return {
+					status: 'rejected',
+					message: `The browser cannot create a credential of type "${type}", because it has no secret field. Use a type with a secret field, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
+				};
+			}
 			allowedCredentials.push({ type, name, secretFields });
 			credentialLines.push(`- Name: ${JSON.stringify(name)}, type: ${type}`, '  Fields:');
 			// A notice field shows text in the form and holds no value.
@@ -1281,7 +1291,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					field.displayName,
 					field.type,
 					...(field.required ? ['required'] : []),
-					...(field.password ? ['secret'] : []),
+					...(isSecret(field) ? ['secret'] : []),
 				];
 				const description = field.description?.replace(/\s+/g, ' ').trim();
 				credentialLines.push(
