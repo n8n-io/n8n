@@ -46,6 +46,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	pendingWakeupIds?: ReadonlySet<string>;
 }>();
 
 const i18n = useI18n();
@@ -95,6 +96,9 @@ const isPendingWakeupTool = computed(() => {
 	if (!output || typeof output !== 'object') return false;
 	const record = output as Record<string, unknown>;
 	if (record.status !== 'scheduled' || typeof record.wakeAt !== 'string') return false;
+	if (typeof record.timerId !== 'string' || !props.pendingWakeupIds?.has(record.timerId)) {
+		return false;
+	}
 	const wakeMs = Date.parse(record.wakeAt);
 	return !Number.isNaN(wakeMs) && wakeMs > now.value.getTime();
 });

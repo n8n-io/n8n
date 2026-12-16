@@ -107,6 +107,7 @@ const projectId = computed(() => props.projectId);
 
 const executions = ref<AgentExecution[]>([]);
 const memory = ref<AgentThreadMemoryDto>();
+const pendingWakeupIds = ref<ReadonlySet<string>>(new Set());
 const firedWakeups = ref<AgentWakeupTimerDto[]>([]);
 const loading = ref(true);
 const selectedIndex = ref<number | null>(null);
@@ -413,6 +414,7 @@ function loadThreadDetail() {
 	pendingApprovalRunIds.value = new Set();
 	executions.value = [];
 	memory.value = undefined;
+	pendingWakeupIds.value = new Set();
 	firedWakeups.value = [];
 	selectedFilters.value = new Set();
 	searchQuery.value = '';
@@ -447,6 +449,7 @@ async function fetchThreadDetail(initial: boolean) {
 		const selectedKey = !initial && selectedItem.value ? timelineItemKey(selectedItem.value) : null;
 		executions.value = result.executions;
 		memory.value = result.memory;
+		pendingWakeupIds.value = new Set((result.pendingWakeups ?? []).map((timer) => timer.id));
 		firedWakeups.value = result.firedWakeups ?? [];
 		if (
 			pendingApprovalIdentity.value === identity &&
@@ -591,6 +594,7 @@ useKeybindings({
 				:notice-index="budgetStop?.index"
 				:respond-to-approval="respondToBackgroundApproval"
 				:pending-approval-run-ids="pendingApprovalRunIds"
+				:pending-wakeup-ids="pendingWakeupIds"
 				:memory="memory"
 				:on-memory-deleted="refreshThreadDetail"
 				:approval-item="openApprovalItem"
