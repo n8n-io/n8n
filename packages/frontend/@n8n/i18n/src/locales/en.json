@@ -2017,7 +2017,7 @@
 	"engineV2Compatibility.fix.temporary": "Use Engine v1 for this workflow for now.",
 	"engineV2Compatibility.fix.removeNode": "Remove this node, or use Engine v1 for now.",
 	"engineV2Compatibility.fix.aiAgentVersion": "Replace this node with a new AI Agent node, or use Engine v1 for now.",
-	"engineV2Compatibility.fix.aiToolErrorSetting": "Set On Error to Stop Workflow in the node settings.",
+	"engineV2Compatibility.fix.subNodeSetting": "Remove this node and add it again, or use Engine v1 for now.",
 	"engineV2Compatibility.fix.subNodeInvalid": "Remove the connection between this sub-node and its parent node.",
 	"engineV2Compatibility.fix.redactionPolicy": "If you need data redaction, use Engine v1 for now.",
 	"engineV2Compatibility.fix.endUserCredentials": "Remove the end-user credential resolver in the workflow settings.",
