@@ -8,7 +8,12 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
+export {
+	isLiveExecutionStatus,
+	isRetryWaitDeclaration,
+	STEP_KINDS,
+	stepKeyId,
+} from './execution.types';
 export type {
 	ActionDeclaration,
 	ActionOutcome,
@@ -22,6 +27,7 @@ export type {
 	ExecutionMode,
 	ExecutionStatus,
 	ExecutorWaitDeclaration,
+	RetryWaitDeclaration,
 	ErrorSourceLink,
 	ParentLink,
 	StepError,
