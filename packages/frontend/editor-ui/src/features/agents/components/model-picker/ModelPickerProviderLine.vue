@@ -23,16 +23,16 @@ defineProps<{ line: ProviderPreviewLine }>();
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 /*
  * A long list of names ends in an ellipsis and keeps the row one height.
  * The words around the names are the quietest text of the row: between the light
  * text and the disabled text, which alone would be too faint to read.
  */
 .line {
-	overflow: hidden;
+	@include utils.utils-ellipsis;
 	color: color-mix(in oklab, var(--text-color--subtler) 70%, var(--text-color--disabled));
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 /* The light text of the picker, a little heavier: below the provider's name, above the rest. */

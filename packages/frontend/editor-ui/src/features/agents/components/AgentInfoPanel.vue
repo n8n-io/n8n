@@ -71,8 +71,16 @@ const i18n = useI18n();
 const instructionsEditorId = useId();
 const usersStore = useUsersStore();
 const { showError } = useToast();
-const { getModelInfo, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
-	useModelCatalog();
+const {
+	getModelInfo,
+	ensureLoaded,
+	getModelsForPicker,
+	getCatalogForPicker,
+	getDefaultModelForPicker,
+	getVerifiedModels,
+	loadVerifiedModels,
+	isLoading,
+} = useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
@@ -295,6 +303,7 @@ const picker = reactive(
 		credentials: pickerCredentials,
 		models: pickerModels,
 		modelCredentials: { credentialsByProvider, getCredentialsForProvider, supportsManagedCredits },
+		catalog: { getCatalogForPicker, getVerifiedModels, loadVerifiedModels },
 		// Not onSelectCredential: it only stages an Ollama credential.
 		useCredential: (provider, credentialId) => {
 			// A staged Ollama credential would override the new one in the picker.
@@ -373,6 +382,7 @@ defineExpose({ focusInstructions, focusModel });
 						:gateway-balance="picker.gatewayBalance"
 						:default-model-key="defaultModelKey"
 						:can-create-credential="picker.canCreateCredential"
+						:providers-loading="picker.providersLoading"
 						:project-id="projectId"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"

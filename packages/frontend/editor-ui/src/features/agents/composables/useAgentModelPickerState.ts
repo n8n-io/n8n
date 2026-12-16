@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { sleep } from '@n8n/utils/sleep';
 
 import { AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT } from '@/app/constants/durations';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -14,20 +15,21 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import {
 	toPickerModels,
 	type ModelPickerProvider,
-} from '../components/model-picker/modelPicker.utils';
+} from '@/features/agents/components/model-picker/modelPicker.utils';
 import {
 	AGENT_MODEL_PROVIDERS,
 	type AgentCredentialsByProvider,
 	type AgentModelOption,
 	type AgentModelProvider,
 	type AgentModelsByProvider,
-} from '../model-providers';
-import { sanitizeModelId } from '../utils/model-string';
+} from '@/features/agents/model-providers';
+import { sanitizeModelId } from '@/features/agents/utils/model-string';
 import type { useAgentModelCredentials } from './useAgentModelCredentials';
 import { useAgentModelPickerFlag } from './useAgentModelPickerFlag';
-import { useModelCatalog } from './useModelCatalog';
+import type { useModelCatalog } from './useModelCatalog';
 
 type ModelCredentials = ReturnType<typeof useAgentModelCredentials>;
+type ModelCatalog = ReturnType<typeof useModelCatalog>;
 
 /**
  * The state that only the new model picker reads: its rows, its providers and their
@@ -47,6 +49,8 @@ export function useAgentModelPickerState(options: {
 		ModelCredentials,
 		'credentialsByProvider' | 'getCredentialsForProvider' | 'supportsManagedCredits'
 	>;
+	/** The host's catalog: only its instance loads the project. */
+	catalog: Pick<ModelCatalog, 'getCatalogForPicker' | 'getVerifiedModels' | 'loadVerifiedModels'>;
 	/** Makes a new credential the one that its provider uses. */
 	useCredential: (provider: AgentModelProvider, credentialId: string) => void;
 }) {
@@ -58,7 +62,7 @@ export function useAgentModelPickerState(options: {
 	const settingsStore = useSettingsStore();
 	const projectsStore = useProjectsStore();
 	const isModelPickerEnabled = useAgentModelPickerFlag();
-	const { getCatalogForPicker, getVerifiedModels, loadVerifiedModels } = useModelCatalog();
+	const { getCatalogForPicker, getVerifiedModels, loadVerifiedModels } = options.catalog;
 
 	// The old selector loads these when it mounts. The new picker needs them for
 	// the Gateway credits option and its balance.
@@ -143,6 +147,15 @@ export function useAgentModelPickerState(options: {
 		return !(bound && credentialsStore.getUsableCredentialById(bound));
 	});
 
+	/** A failed Gateway config fetch does not count, so the picker cannot wait forever. */
+	const providersLoading = computed(
+		() =>
+			modelCredentials.credentialsByProvider.value === null ||
+			(settingsStore.isAiGatewayEnabled &&
+				aiGatewayStore.config === null &&
+				aiGatewayStore.fetchError === null),
+	);
+
 	const canCreateCredential = computed(() => {
 		const project = [
 			projectsStore.currentProject,
@@ -167,7 +180,7 @@ export function useAgentModelPickerState(options: {
 		// After it, the list updates when the provider answers.
 		await Promise.race([
 			loadVerifiedModels(provider, credentialId),
-			new Promise<void>((resolve) => setTimeout(resolve, AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT)),
+			sleep(AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT),
 		]);
 	}
 
@@ -179,6 +192,7 @@ export function useAgentModelPickerState(options: {
 		isModelUnavailable,
 		gatewayBalance,
 		isCredentialMissing,
+		providersLoading,
 		canCreateCredential,
 		onCredentialCreated,
 	};

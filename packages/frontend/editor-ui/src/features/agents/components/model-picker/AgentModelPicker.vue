@@ -122,6 +122,8 @@ const props = withDefaults(
 			credentialId: string,
 		) => Promise<void> | void;
 		isLoading?: boolean;
+		/** The credentials or the Gateway config still load, so `providers` can still grow. */
+		providersLoading?: boolean;
 		disabled?: boolean;
 	}>(),
 	{
@@ -305,7 +307,12 @@ function openPicker() {
 	if (props.disabled) return;
 	// With nothing connected, the provider list is the first page. It shows what each
 	// provider offers, so an empty page before it would add nothing.
-	if (props.providers.length === 0 && props.canCreateCredential && !props.isLoading) {
+	if (
+		props.providers.length === 0 &&
+		props.canCreateCredential &&
+		!props.isLoading &&
+		!props.providersLoading
+	) {
 		startCredential(undefined, 'list', true);
 		return;
 	}
@@ -800,7 +807,7 @@ defineExpose({ open: openPicker });
 						button-icon="plus"
 						:class="$style.emptyState"
 						data-testid="agent-model-picker-empty"
-						@click:button="startCredential(undefined, 'list', true)"
+						@click:button="startCredential(undefined, 'list', props.providers.length === 0)"
 					/>
 				</div>
 
@@ -890,7 +897,7 @@ $form-fade-clearance: var(--spacing--xl);
 	background: none;
 	color: inherit;
 	font: inherit;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 
 	/* Stretches the click area over the whole row. */
@@ -945,7 +952,7 @@ $form-fade-clearance: var(--spacing--xl);
 .credentialTrigger {
 	color: inherit;
 	font: inherit;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 
 	&:focus-visible {

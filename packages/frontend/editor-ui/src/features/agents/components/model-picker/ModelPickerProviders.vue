@@ -264,9 +264,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 	min-width: 0;
 
 	> * {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		@include utils.utils-ellipsis;
 	}
 }
 </style>

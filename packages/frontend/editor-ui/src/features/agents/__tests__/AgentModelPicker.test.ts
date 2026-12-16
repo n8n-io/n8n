@@ -594,6 +594,33 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByTestId('credential-form')).toHaveTextContent('anthropic');
 	});
 
+	it('should open on the model list while the providers still load', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: { models: [], selected: null, canCreateCredential: true, providersLoading: true },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		expect(within(dialog).queryByTestId('agent-model-picker-provider-search')).toBeNull();
+		expect(within(dialog).getByTestId('agent-model-picker-empty')).toBeInTheDocument();
+	});
+
+	it('should keep Back on the provider list that the empty state opens', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: { models: [], selected: null, providers, canCreateCredential: true },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(
+			within(within(dialog).getByTestId('agent-model-picker-empty')).getByRole('button'),
+		);
+		expect(within(dialog).getByTestId('agent-model-picker-provider-search')).toBeInTheDocument();
+		expect(within(dialog).getByTestId('agent-modal-back')).toBeInTheDocument();
+	});
+
 	it('should not show the create button in the empty state without permission', async () => {
 		const user = userEvent.setup();
 		renderComponent({ props: { models: [], selected: null } });

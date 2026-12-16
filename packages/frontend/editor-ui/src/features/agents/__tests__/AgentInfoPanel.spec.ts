@@ -162,52 +162,67 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => ({ isAiGatewayEnabled: true }),
 }));
 
-vi.mock('../composables/useModelCatalog', () => ({
-	useModelCatalog: () => ({
-		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
-		ensureLoaded: ensureLoadedMock,
-		getCatalogForPicker: () => ({
-			openai: {
-				models: [
-					{
-						provider: 'openai',
-						model: 'gpt-5-mini',
-						name: 'GPT-5 mini',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
+// As in the real catalog, only the instance that loaded a project reads its models.
+vi.mock('../composables/useModelCatalog', () => {
+	return {
+		useModelCatalog: () => {
+			const instance = { loaded: false };
+			return {
+				getModelInfo: (provider: string, model: string) =>
+					modelCatalog.value[provider]?.models[model],
+				ensureLoaded: (...args: unknown[]) => {
+					instance.loaded = true;
+					return ensureLoadedMock(...args);
+				},
+				getCatalogForPicker: () =>
+					!instance.loaded
+						? {}
+						: {
+								openai: {
+									models: [
+										{
+											provider: 'openai',
+											model: 'gpt-5-mini',
+											name: 'GPT-5 mini',
+											description: null,
+											createdAt: null,
+											metadata: { functionCalling: true, available: true },
+										},
+									],
+								},
+							},
+				getModelsForPicker: () => ({
+					anthropic: {
+						models: [
+							{
+								provider: 'anthropic',
+								model: 'claude-sonnet-5-5',
+								name: 'Claude Sonnet 5.5',
+								description: null,
+								createdAt: null,
+								metadata: { functionCalling: true, available: true },
+							},
+							{
+								provider: 'anthropic',
+								model: 'claude-3-haiku',
+								name: 'Claude 3 Haiku',
+								description: null,
+								createdAt: null,
+								metadata: { functionCalling: true, available: true },
+							},
+						],
 					},
-				],
-			},
-		}),
-		getModelsForPicker: () => ({
-			anthropic: {
-				models: [
-					{
-						provider: 'anthropic',
-						model: 'claude-sonnet-5-5',
-						name: 'Claude Sonnet 5.5',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
-					},
-					{
-						provider: 'anthropic',
-						model: 'claude-3-haiku',
-						name: 'Claude 3 Haiku',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
-					},
-				],
-			},
-		}),
-		getDefaultModelForPicker: getDefaultModelForPickerMock,
-		getVerifiedModels: getVerifiedModelsMock,
-		loadVerifiedModels: loadVerifiedModelsMock,
-		isLoading: ref(false),
-	}),
-}));
+				}),
+				getDefaultModelForPicker: getDefaultModelForPickerMock,
+				getVerifiedModels: (...args: unknown[]) =>
+					instance.loaded ? getVerifiedModelsMock(...args) : undefined,
+				loadVerifiedModels: async (...args: unknown[]) =>
+					instance.loaded ? await loadVerifiedModelsMock(...args) : undefined,
+				isLoading: ref(false),
+			};
+		},
+	};
+});
 
 vi.mock('../components/AgentModelSelector.vue', () => ({
 	default: {
