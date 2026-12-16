@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 111-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "08274237bfedf7f207221dd95d02d8b5a63d0eac",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
