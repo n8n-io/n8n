@@ -80,14 +80,22 @@ describe('computeScope', () => {
 		expect(result.kind).toBe('skip');
 	});
 
-	it('bails to full on vitest.config change', () => {
+	it.each([
+		'vitest.config.ts',
+		'vitest.config.base.ts',
+		'vitest.config.integration.ts',
+		'vitest.config.integration.testcontainers.ts',
+		'vitest.config.migration.ts',
+		'vitest.config.migration.testcontainers.ts',
+		'vitest.workspace-externals.ts',
+	])('runs the full CLI suite when %s changes', (file) => {
 		const rootDir = makePackageDir('packages/cli');
 		const result = computeScope({
 			packageDir: 'packages/cli',
 			rootDir,
-			changedFiles: ['packages/cli/vitest.config.ts'],
+			changedFiles: [`packages/cli/${file}`],
 		});
-		expect(result.kind).toBe('full');
+		expect(result).toMatchObject({ kind: 'full', trigger: `packages/cli/${file}` });
 	});
 
 	it('bails to full on vite.config change (vitest reads vite.config)', () => {
@@ -145,6 +153,12 @@ describe('computeScope', () => {
 		it.each([
 			['pnpm-lock.yaml', 'pnpm-lock.yaml'],
 			['root package.json', 'package.json'],
+			['workspace manifest', 'pnpm-workspace.yaml'],
+			['Turbo config', 'turbo.json'],
+			['root TypeScript config', 'tsconfig.json'],
+			['shared TypeScript config', 'tsconfig.configs.json'],
+			['Vitest workspace', 'vitest.workspace.ts'],
+			['dependency patch', 'patches/example.patch'],
 			['@n8n/db entity', 'packages/@n8n/db/src/entities/user.entity.ts'],
 			['workflow source', 'packages/workflow/src/Workflow.ts'],
 			['core source', 'packages/core/src/x.ts'],
