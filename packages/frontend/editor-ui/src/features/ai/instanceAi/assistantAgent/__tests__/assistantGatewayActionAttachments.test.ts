@@ -5,7 +5,7 @@ import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsO
 import {
 	stagedGatewayActions,
 	toGatewayActionComposerAttachment,
-} from '../assistantGatewayActionAttachments';
+} from '@/features/ai/instanceAi/assistantAgent/assistantGatewayActionAttachments';
 
 const readWebPage: GatewayActionChip = {
 	slug: 'n8n-connect-read-web-page',
