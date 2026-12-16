@@ -2387,7 +2387,7 @@ describe('StepReadyHandler lifecycle events', () => {
 	});
 
 	it('leaves step:failed to the orchestrator when the executor throws', async () => {
-		// The orchestrator announces the failure when it ends the execution.
+		// The orchestrator announces the failure when it handles the settled step.
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
 		const queue = makeQueue();
 		const handler = makeHandler(
