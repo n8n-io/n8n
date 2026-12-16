@@ -13,14 +13,11 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
-// The default stays when the order of the variants in the spec changes. An expression would show
-// and send the ID fields of every scope, so the scope must be a fixed value.
 const aiPreferenceWriteScope: Partial<INodeProperties> = {
 	default: 'user',
 	noDataExpression: true,
 };
 
-// The API accepts the Project ID filter only with no scope or with the project scope.
 const aiPreferenceScopeFilter: Partial<INodeProperties> = { default: 'project' };
 
 interface Overrides {

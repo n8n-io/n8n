@@ -12,6 +12,19 @@ import { AiPreferenceRequestDto } from './ai-preference-request.dto';
 
 const { content } = AiPreferenceRequestDto.schema.shape;
 
+function stripNullIds(body: unknown): unknown {
+	if (!isRecord(body)) {
+		return body;
+	}
+
+	const nullableKeyIds = ['userId', 'projectId'];
+
+	const filteredEntries = Object.entries(body).filter(
+		([key, value]) => !(nullableKeyIds.includes(key) && value === null),
+	);
+	return Object.fromEntries(filteredEntries);
+}
+
 const userAiPreferenceFields = {
 	scope: z.literal('user').openapi({
 		description:
@@ -56,20 +69,8 @@ const instanceAiPreferenceBody = z
 	.strict()
 	.openapi('InstanceAiPreference', { description: 'A preference for all users of the instance.' });
 
-const NULLABLE_ID_KEYS = new Set(['userId', 'projectId']);
-
-// A read returns `null` for the ID that the scope does not use, so a body copied from a read must stay valid.
-function withoutNullIds(body: unknown): unknown {
-	if (!isRecord(body)) return body;
-
-	const keptEntries = Object.entries(body).filter(
-		([key, value]) => !(NULLABLE_ID_KEYS.has(key) && value === null),
-	);
-	return Object.fromEntries(keptEntries);
-}
-
 const createAiPreferencePublicSchema = z.preprocess(
-	withoutNullIds,
+	stripNullIds,
 	z.discriminatedUnion('scope', [
 		createUserAiPreferenceBody,
 		projectAiPreferenceBody,
@@ -78,7 +79,7 @@ const createAiPreferencePublicSchema = z.preprocess(
 );
 
 const updateAiPreferencePublicSchema = z.preprocess(
-	withoutNullIds,
+	stripNullIds,
 	z.discriminatedUnion('scope', [
 		updateUserAiPreferenceBody,
 		projectAiPreferenceBody,

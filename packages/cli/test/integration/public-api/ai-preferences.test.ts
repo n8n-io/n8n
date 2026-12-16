@@ -2,6 +2,7 @@ import {
 	AI_PREFERENCE_CONTENT_MAX_LENGTH,
 	AI_PREFERENCE_MAX_PER_SCOPE,
 	type AiPreferenceSource,
+	type CreateAiPreferencePublicDto,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import {
@@ -443,7 +444,7 @@ describe('Public API /ai-preferences', () => {
 		});
 
 		test('accepts null for an ID that the scope does not use', async () => {
-			const bodies = [
+			const bodies: CreateAiPreferencePublicDto[] = [
 				{ content: 'null ids for me', scope: 'user', userId: null, projectId: null },
 				{
 					content: 'null user for the project',
@@ -466,7 +467,7 @@ describe('Public API /ai-preferences', () => {
 		});
 
 		test('refuses an ID that the scope does not use', async () => {
-			const bodies = [
+			const bodies: CreateAiPreferencePublicDto[] = [
 				{ content: 'stray project', scope: 'user', projectId: editorProject.id },
 				{ content: 'stray user', scope: 'instance', userId: member.id },
 				{ content: 'stray user', scope: 'project', projectId: editorProject.id, userId: member.id },
