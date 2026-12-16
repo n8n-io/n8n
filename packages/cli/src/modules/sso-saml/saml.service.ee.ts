@@ -71,6 +71,13 @@ export class SamlService {
 		| { metadata: string; instance: IdentityProviderInstance }
 		| undefined;
 
+	/**
+	 * Set when the start-up step could not bring the trusted sources in line with the SAML
+	 * settings. Then a source can hold out-of-date settings or none, so until the next start a
+	 * login that the source decides reads the settings as before.
+	 */
+	private trustedSourceOutOfLine = false;
+
 	// eslint-disable-next-line @typescript-eslint/consistent-type-imports
 	private samlify: typeof import('samlify') | undefined;
 
@@ -237,6 +244,7 @@ export class SamlService {
 	}
 
 	async init(): Promise<void> {
+		this.trustedSourceOutOfLine = false;
 		try {
 			// load preferences first but do not apply so as to not load samlify unnecessarily
 			await this.loadFromDbAndApplySamlPreferences(false);
@@ -267,11 +275,17 @@ export class SamlService {
 		// Settings that an older version saved, or that this start wrote from environment
 		// variables, have no trusted source yet. Awaited: the step makes no network call, so the
 		// source is in line before this instance takes a login. It logs its own failures.
-		await this.trustedSourceSync.syncOnStartup({
+		const outcome = await this.trustedSourceSync.syncOnStartup({
 			settings: this.samlPreferences,
 			entityIdOf: async (metadata) =>
 				(await this.createIdentityProviderFromMetadata(metadata)).entityMeta.getEntityID(),
 		});
+		if (outcome.status === 'failed') {
+			this.trustedSourceOutOfLine = true;
+			this.logger.warn(
+				'Until the next start, a SAML login that the trusted source decides reads the SAML settings, as before',
+			);
+		}
 	}
 
 	async loadSamlify() {
@@ -399,9 +413,11 @@ export class SamlService {
 	 * The settings of the trusted source that holds the SAML login, for a login that the source
 	 * decides. Read from the database on each call, so a save on another instance applies at
 	 * once. The licence and the authentication method are not in the source, so this instance
-	 * must allow the login too. Throws when one of them does not allow it.
+	 * must allow the login too. Throws when one of them does not allow it. Gives `undefined` when
+	 * the start could not bring the source in line with the SAML settings: then the login reads
+	 * the settings as before.
 	 */
-	async getTrustedSourceLoginSettings(): Promise<SamlPreferences> {
+	async getTrustedSourceLoginSettings(): Promise<SamlPreferences | undefined> {
 		const refuse = (cause: string) => {
 			this.logger.warn(`SAML login response refused: ${cause}`);
 			return new SamlLoginDisabledError();
@@ -410,6 +426,12 @@ export class SamlService {
 		if (!isSamlLicensedAndEnabled()) throw refuse('SAML login is off on this instance');
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
 			throw refuse('the inbound-auth-core module is not active');
+		}
+		if (this.trustedSourceOutOfLine) {
+			this.logger.debug(
+				'The SAML login reads the SAML settings: the start could not store them as a trusted source',
+			);
+			return undefined;
 		}
 		const source = await Container.get(TrustedSourceDbStore).findSsoLoginSource('saml');
 		const settings = source ? toSamlSettings(source.config) : undefined;
@@ -421,7 +443,9 @@ export class SamlService {
 	/**
 	 * A login that the trusted source decides: the response is checked against the identity
 	 * provider metadata of the source, and the source gives the attribute mapping. Throws
-	 * `SamlLoginDisabledError` before it reads the response when no source allows the login.
+	 * `SamlLoginDisabledError` before it reads the response when no source allows the login. After
+	 * a start that could not store the SAML settings as a trusted source, the login reads the
+	 * settings as before.
 	 */
 	async handleSamlLoginThroughTrustedSource(req: express.Request, binding: SamlLoginBinding) {
 		const sourceSettings = await this.getTrustedSourceLoginSettings();
