@@ -18,6 +18,7 @@ import { useFoldersStore } from '@/features/core/folders/folders.store';
 import type { PathItem } from '@n8n/design-system';
 import ActionsDropdownMenu from '@/app/components/MainHeader/ActionsDropdownMenu.vue';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
+import WorkflowExecutionsMenu from '@/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import {
@@ -44,6 +45,7 @@ const props = defineProps<{
 	currentFolder?: FolderShortInfo;
 	isArchived: IWorkflowDb['isArchived'];
 	description?: IWorkflowDb['description'];
+	showExecutionsMenu?: boolean;
 }>();
 
 const $style = useCssModule();
@@ -75,6 +77,9 @@ const isNewWorkflow = computed(() => {
 
 const workflowPermissions = computed(
 	() => getResourcePermissions(workflowDocumentStore?.value?.scopes).workflow,
+);
+const executionPermissions = computed(
+	() => getResourcePermissions(workflowDocumentStore?.value?.scopes).execution,
 );
 
 const readOnly = computed(
@@ -392,6 +397,12 @@ onBeforeUnmount(() => {
 		</span>
 
 		<ConnectionTracker class="actions">
+			<WorkflowExecutionsMenu
+				v-if="showExecutionsMenu && !isNewWorkflow"
+				:workflow-id="id"
+				:workflow-permissions="workflowPermissions"
+				:execution-permissions="executionPermissions"
+			/>
 			<WorkflowHeaderDraftPublishActions
 				:id="id"
 				:is-archived="isArchived"
