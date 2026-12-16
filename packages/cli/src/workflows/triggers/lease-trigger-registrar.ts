@@ -55,6 +55,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
+		if (nodeIds.length === 0) return;
 		await this.txRunner.run(
 			{},
 			async (ctx) => await this.repository.deleteRegistrations(workflowId, nodeIds, ctx),
@@ -63,7 +64,6 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		const keys = [...new Set(nodeIds)].map((nodeId) =>
 			workflowTriggerLeaseKey({ workflowId, nodeId }),
 		);
-		if (keys.length === 0) return;
 		try {
 			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 		} catch (error) {
