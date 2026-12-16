@@ -2307,7 +2307,7 @@ onBeforeUnmount(() => {
 						content-position="above"
 					>
 						<template #prefix>
-							<N8nIcon icon="clock" size="small" :class="$style.jobSpinner" aria-hidden="true" />
+							<N8nSpinner type="dots" size="small" :class="$style.jobSpinner" aria-hidden="true" />
 						</template>
 						<template #header-trailing>
 							<span
@@ -2321,7 +2321,7 @@ onBeforeUnmount(() => {
 							<ul :class="$style.backgroundJobList">
 								<li v-for="wakeup in wakeupRows" :key="wakeup.id">
 									<span :class="$style.jobStatus" aria-hidden="true">
-										<N8nIcon icon="clock" size="small" />
+										<N8nSpinner type="dots" size="small" :class="$style.jobSpinner" />
 									</span>
 									<span :class="$style.jobLabel">{{ wakeup.reason }}</span>
 									<N8nText

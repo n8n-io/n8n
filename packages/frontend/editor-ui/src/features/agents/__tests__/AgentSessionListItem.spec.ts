@@ -65,6 +65,10 @@ describe('AgentSessionListItem', () => {
 						props: ['icon', 'color'],
 						template: '<i :data-icon="icon" :data-color="color" />',
 					},
+					N8nSpinner: {
+						props: ['size'],
+						template: '<span data-spinner="true" />',
+					},
 					N8nBadge: {
 						template: '<span><slot /></span>',
 					},
@@ -75,12 +79,11 @@ describe('AgentSessionListItem', () => {
 			},
 		});
 
-	it('renders the awaiting clock icon and inline "Waking up in" label for a future wakeup without a pill', () => {
+	it('renders the running spinner and inline "Waking up in" label for a future wakeup without a pill', () => {
 		const futureWakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 		const wrapper = mountItem({ nextWakeAt: futureWakeAt });
 
-		const clockIcon = wrapper.find('i[data-icon="clock"][data-color="secondary"]');
-		expect(clockIcon.exists()).toBe(true);
+		expect(wrapper.find('[data-spinner="true"]').exists()).toBe(true);
 		const wakeLabel = wrapper.get('[data-test-id="agent-session-wake-label"]');
 		expect(wakeLabel.text()).toContain('Waking up in 30m');
 		expect(wrapper.find('[data-test-id="agent-session-wake-pill"]').exists()).toBe(false);

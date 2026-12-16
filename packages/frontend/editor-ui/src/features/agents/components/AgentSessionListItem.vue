@@ -63,9 +63,8 @@ function formatTokenTooltip(thread: AgentExecutionThread): string {
 	return `${getTotalTokens(thread).toLocaleString()}t • $${thread.totalCost.toFixed(4)}`;
 }
 
-function getStatusIcon(thread: AgentExecutionThread): IconName {
-	if (thread.status === 'awaiting' && thread.nextWakeAt) return 'clock';
-	switch (thread.status) {
+function getStatusIcon(status: AgentSessionStatus): IconName {
+	switch (status) {
 		case 'succeeded':
 			return 'circle-check';
 		case 'error':
@@ -244,7 +243,10 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						<path d="M12 0 V10" />
 					</svg>
 					<N8nSpinner
-						v-if="row.thread.status === 'running'"
+						v-if="
+							row.thread.status === 'running' ||
+							(row.thread.status === 'awaiting' && row.thread.nextWakeAt)
+						"
 						:aria-label="statusLabel(row.thread.status)"
 						size="medium"
 						data-testid="agent-session-status-indicator"
@@ -256,7 +258,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						placement="top"
 					>
 						<N8nIcon
-							:icon="getStatusIcon(row.thread)"
+							:icon="getStatusIcon(row.thread.status)"
 							:color="getStatusIconColor(row.thread.status)"
 							:aria-label="statusLabel(row.thread.status)"
 							size="medium"
