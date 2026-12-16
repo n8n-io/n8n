@@ -3,7 +3,7 @@
 		"producedBy": "@n8n/ai-gym@0.13.0",
 		"platform": "darwin-arm64",
 		"node": "v26.12.0",
-		"recordedAt": "2026-12-16T19:28:06.722Z",
+		"recordedAt": "2026-12-16T19:39:51.117Z",
 		"masking": "Masked as <masked>: Slack timestamps, UUIDs, ISO times, tokens, and the keys next_cursor, cursor, created, updated, last_set, date_create, gitBranchName and requestId. Spreadsheet IDs become <doc-id>. A case can mask more paths (new Slack channel IDs). MCP tool lists are keyed by tool name, and JSON in an MCP text result is compared field by field (#json)."
 	},
 	"services": ["gmail"],
@@ -249,8 +249,8 @@
 					"status": "200",
 					"contentType": "\"application/json; charset=UTF-8\"",
 					"body.resultSizeEstimate": "4",
-					"body.messages[0].id": "\"c435336c15ac0ed54e3a15f04a836569\"",
-					"body.messages[0].threadId": "\"c435336c15ac0ed54e3a15f04a836569\"",
+					"body.messages[0].id": "<masked>",
+					"body.messages[0].threadId": "<masked>",
 					"body.nextPageToken": "\"p1\""
 				}
 			},
@@ -262,8 +262,8 @@
 					"status": "200",
 					"contentType": "\"application/json; charset=UTF-8\"",
 					"body.resultSizeEstimate": "4",
-					"body.messages[0].id": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
-					"body.messages[0].threadId": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.messages[0].id": "<masked>",
+					"body.messages[0].threadId": "<masked>",
 					"body.nextPageToken": "\"p2\""
 				}
 			},
@@ -275,10 +275,10 @@
 					"status": "200",
 					"contentType": "\"application/json; charset=UTF-8\"",
 					"body.resultSizeEstimate": "4",
-					"body.messages[0].id": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
-					"body.messages[0].threadId": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
-					"body.messages[1].id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
-					"body.messages[1].threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.messages[0].id": "<masked>",
+					"body.messages[0].threadId": "<masked>",
+					"body.messages[1].id": "<masked>",
+					"body.messages[1].threadId": "<masked>",
 					"body.nextPageToken": "\"p2\""
 				}
 			},

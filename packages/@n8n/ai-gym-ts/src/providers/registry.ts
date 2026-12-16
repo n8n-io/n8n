@@ -9,8 +9,9 @@ import { slackProvider } from './slack';
  * services on the first use, so this list costs only the declarations.
  */
 export const BUILT_IN_PROVIDERS: readonly ProviderDefinition[] = [
-	gmailProvider,
+	// Before Gmail: a handler with no selected services gives a shared Google host to Sheets.
 	googleSheetsProvider,
+	gmailProvider,
 	linearProvider,
 	slackProvider,
 ];

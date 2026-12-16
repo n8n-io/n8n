@@ -9,6 +9,7 @@ const NODE_HEADERS =
 	'metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Subject';
 /** The receive time of a message comes from the clock of each Gym. */
 const TIMES = [/internalDate$/];
+const ORDER = [/^body\.messages\[\d+\]\.(id|threadId)$/];
 
 const text = (memo: Memo, key: string) => (typeof memo[key] === 'string' ? memo[key] : 'none');
 /** A MIME message from lines that each hold one or more `\n`-separated lines. */
@@ -106,9 +107,10 @@ export const GMAIL_CASES: ConformanceCase[] = [
 	post('send an email without From and Date', '/messages/send', MAIL.bare, { m4: 'id' }),
 	post('send without raw', '/messages/send', {}),
 	post('send invalid JSON', '/messages/send', '{"raw":'),
-	get('messages (page size 1)', '/messages?maxResults=1'),
-	get('messages (second page)', '/messages?maxResults=1&pageToken=p1'),
-	get('messages in INBOX', '/messages?labelIds=INBOX&maxResults=10'),
+	// Newest first: the order of the IDs depends on the clock of each Gym. The unit tests check it.
+	get('messages (page size 1)', '/messages?maxResults=1', ORDER),
+	get('messages (second page)', '/messages?maxResults=1&pageToken=p1', ORDER),
+	get('messages in INBOX', '/messages?labelIds=INBOX&maxResults=10', ORDER),
 	get('messages (bad maxResults)', '/messages?maxResults=abc'),
 	get('get (metadata, node headers)', `/messages/{m1}?format=metadata&${NODE_HEADERS}`, TIMES),
 	get('get (raw)', '/messages/{m1}?format=raw', TIMES),

@@ -14,6 +14,8 @@ const RAW_REQUIRED =
 
 const messageOf = (context: ServiceContext, id: string) =>
 	context.store.get(KIND.message, id) as Message | undefined;
+const threadOf = (context: ServiceContext, id: string) =>
+	context.store.get(KIND.thread, id) as Thread | undefined;
 
 /** Newest first, then by ID, as the reference Gym ranks a mailbox. */
 const ranked = (context: ServiceContext) =>
@@ -27,7 +29,10 @@ export function profile(context: ServiceContext): ServiceReply {
 	return reply(200, { ...body, historyId: String(history) }, 'person.read');
 }
 
-/** `POST messages/send`. A message to the mailbox itself arrives in its inbox too. */
+/**
+ * `POST messages/send`. A message to the mailbox itself arrives in its inbox too. A `threadId` of
+ * a thread of the mailbox (a reply of the node) adds the message to that thread.
+ */
 export function send(context: ServiceContext, request: ParsedRequest): ServiceReply {
 	const field = request.fields?.raw;
 	const message = typeof field === 'string' && !request.invalidJson ? mime.fromRaw(field) : '';
@@ -43,17 +48,26 @@ export function send(context: ServiceContext, request: ParsedRequest): ServiceRe
 	const id = world.messageId(mailbox.email, mailbox.seq);
 	const history = mailbox.history + 1;
 	const [snippet, raw, ms] = [mime.snippetOf(complete), mime.toRaw(complete), context.now()];
-	const record: Message = { id, threadId: id, ms, labels, snippet, raw };
+	const asked = request.fields?.threadId;
+	const known = typeof asked === 'string' ? threadOf(context, asked) : undefined;
+	const threadId = known?.id ?? id;
+	const thread: Thread = { id: threadId, history, messages: [...(known?.messages ?? []), id] };
+	const record: Message = { id, threadId, ms, labels, snippet, raw };
 	const { seq, messages, threads } = mailbox;
-	const next = { ...mailbox, history, seq: seq + 1, messages: messages + 1, threads: threads + 1 };
-	const thread: Thread = { id, history, messages: [id] };
+	const next = {
+		...mailbox,
+		history,
+		seq: seq + 1,
+		messages: messages + 1,
+		threads: threads + (known ? 0 : 1),
+	};
 	world.putAll(context, [
 		[KIND.message, id, record],
-		[KIND.thread, id, thread],
+		[KIND.thread, threadId, thread],
 		[KIND.mailbox, mailbox.email, next],
 	]);
 	context.recordChange('email.sent', { type: 'email', id });
-	return reply(200, { id, threadId: id, labelIds: labels }, 'email.sent');
+	return reply(200, { id, threadId, labelIds: labels }, 'email.sent');
 }
 
 /** `GET messages`: pages of `p<offset>` tokens, and the `labelIds` filter. */
@@ -200,7 +214,7 @@ export function createLabel(context: ServiceContext, request: ParsedRequest): Se
 /** A thread with its messages, oldest first. Each message has the history ID of the thread. */
 export function getThread(context: ServiceContext, request: ParsedRequest, id: string) {
 	if (!VALID_ID.test(id)) return invalidArgument('Invalid id value');
-	const thread = context.store.get(KIND.thread, id) as Thread | undefined;
+	const thread = threadOf(context, id);
 	if (!thread) return notFound();
 	const messages = thread.messages
 		.map((messageId) => messageOf(context, messageId))

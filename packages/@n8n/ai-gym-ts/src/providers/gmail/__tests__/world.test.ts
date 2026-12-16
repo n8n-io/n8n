@@ -52,6 +52,13 @@ describe('Gmail MIME', () => {
 		expect(part.body).toBe('Hi');
 	});
 
+	it('joins adjacent encoded words without the space between them', () => {
+		const head = 'Subject: =?UTF-8?Q?Caf=C3?=\r\n =?UTF-8?Q?=A9_menu?= =?UTF-8?B?IQ==?= ok';
+		expect(readPart(`${head}\r\n\r\n`).headers).toEqual([
+			{ name: 'Subject', value: 'Café menu! ok' },
+		]);
+	});
+
 	it('makes the snippet from the text, or from the HTML without tags, escaped once', () => {
 		expect(snippetOf('Subject: x\r\n\r\n  Hello\r\n\r\n  "you"  ')).toBe('Hello &quot;you&quot;');
 		const html = 'Content-Type: text/html\r\n\r\n<style>p{}</style><p>A &amp; B</p><div>C</div>';

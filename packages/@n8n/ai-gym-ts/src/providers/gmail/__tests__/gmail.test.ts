@@ -307,6 +307,40 @@ describe('Gmail', () => {
 		expect((await api('GET', `${API}/threads/xyz`))?.statusCode).toBe(400);
 	});
 
+	it('adds a reply with the threadId of a thread to that thread', async () => {
+		const first = await sendMail(toMe('Question'));
+		const answer = await api('POST', `${API}/messages/send`, {
+			raw: toBob('Re: Question'),
+			threadId: first.threadId,
+		});
+		expect(bodyOf(answer).threadId).toBe(first.threadId);
+		const thread = bodyOf(await api('GET', `${API}/threads/${first.threadId}?format=minimal`));
+		expect(thread.historyId).toBe('1002');
+		expect(thread.messages?.map((message) => message.id)).toEqual([first.id, bodyOf(answer).id]);
+		const other = await api('POST', `${API}/messages/send`, { raw: toBob('X'), threadId: 'abc' });
+		expect(bodyOf(other).threadId).toBe(bodyOf(other).id);
+		expect(bodyOf(await api('GET', `${API}/profile`))).toMatchObject({
+			messagesTotal: 3,
+			threadsTotal: 2,
+		});
+	});
+
+	it('leaves a shared Google host to Sheets for a handler with no selected services', async () => {
+		const all = await createAiGym();
+		try {
+			const shared = await all.createTenant({ id: 'shared' });
+			const { token } = await shared.mintCredential('google-sheets');
+			const reply = await shared.requestHandler()({
+				method: 'GET',
+				url: 'https://www.googleapis.com/drive/v3/files',
+				headers: { authorization: `Bearer ${token}` },
+			});
+			expect(reply?.statusCode).toBe(200);
+		} finally {
+			all.close();
+		}
+	});
+
 	it('refuses a send without a message, and a message over the limit of the gym', async () => {
 		expect(bodyOf(await api('POST', `${API}/messages/send`, {})).error?.errors[0].reason).toBe(
 			'invalidArgument',

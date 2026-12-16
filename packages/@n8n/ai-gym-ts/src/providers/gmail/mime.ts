@@ -31,13 +31,15 @@ function split(message: string): { head: string; body: string } {
 	};
 }
 
-/** `=?charset?B|Q?text?=` words. */
+/** `=?charset?B|Q?text?=` words. The space between two words goes, as RFC 2047 says. */
 function decodeWords(value: string): string {
-	return value.replace(/=\?[^?]+\?([BbQq])\?([^?]*)\?=/g, (_, encoding: string, text: string) =>
-		encoding.toUpperCase() === 'B'
-			? Buffer.from(text, 'base64').toString('latin1')
-			: hexDecode(text.replace(/_/g, ' ')),
-	);
+	return value
+		.replace(/(\?=)\s+(?==\?)/g, '$1')
+		.replace(/=\?[^?]+\?([BbQq])\?([^?]*)\?=/g, (_, encoding: string, text: string) =>
+			encoding.toUpperCase() === 'B'
+				? Buffer.from(text, 'base64').toString('latin1')
+				: hexDecode(text.replace(/_/g, ' ')),
+		);
 }
 
 export function parseHeaders(head: string): Header[] {
