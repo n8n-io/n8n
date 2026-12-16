@@ -9,6 +9,7 @@
 | connections | json |  | false |  |  |  |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | description | text |  | true |  |  |  |
+| isMcpVersion | boolean | false | false |  |  | True for a version saved over MCP and not named by a person since. Pruning ignores the name of such a version |
 | name | varchar(128) |  | true |  |  |  |
 | nodeGroups | json | '[]'::json | false |  |  |  |
 | nodes | json |  | false |  |  |  |
@@ -27,6 +28,7 @@
 | workflow_history_autosaved_not_null | n | NOT NULL autosaved |
 | workflow_history_connections_not_null | n | NOT NULL connections |
 | workflow_history_createdAt_not_null | n | NOT NULL "createdAt" |
+| workflow_history_isMcpVersion_not_null | n | NOT NULL "isMcpVersion" |
 | workflow_history_nodeGroups_not_null | n | NOT NULL "nodeGroups" |
 | workflow_history_nodes_not_null | n | NOT NULL nodes |
 | workflow_history_settings_not_null | n | NOT NULL settings |
@@ -60,6 +62,7 @@ erDiagram
   json connections
   timestamp_3__with_time_zone createdAt
   text description
+  boolean isMcpVersion
   varchar_128_ name
   json nodeGroups
   json nodes

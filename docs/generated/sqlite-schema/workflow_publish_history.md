@@ -82,6 +82,7 @@ erDiagram
   TEXT connections
   datetime_3_ createdAt
   TEXT description
+  BOOLEAN isMcpVersion
   varchar_128_ name
   TEXT nodeGroups
   TEXT nodes

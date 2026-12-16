@@ -10,9 +10,12 @@ import {
 	WorkflowReviewRequestRepository,
 	WorkflowReviewRequestWorkflowRepository,
 } from '@n8n/db';
+import type { IWorkflowDb, WorkflowHistory } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { RULES, type INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
+
+import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 
 describe('WorkflowHistoryRepository', () => {
 	const testNode1 = {
@@ -737,6 +740,55 @@ describe('WorkflowHistoryRepository', () => {
 					...batches.slice(0, -1).map(({ ids }) => ids.at(-1)),
 				]);
 			});
+		});
+	});
+
+	describe('MCP versions', () => {
+		const MCP_AUTHOR = 'Alice (via MCP)';
+
+		const mcpVersion = async (
+			workflow: IWorkflowDb,
+			versionId: string,
+			createdAt: Date,
+			overrides: Partial<WorkflowHistory> = {},
+		) =>
+			await createWorkflowHistory({ ...workflow, versionId }, undefined, undefined, {
+				authors: MCP_AUTHOR,
+				isMcpVersion: true,
+				name: 'Saved over MCP',
+				createdAt,
+				...overrides,
+			});
+
+		it('should save a version with updatedAt equal to createdAt', async () => {
+			const workflow = await createWorkflow({ nodes: [testNode1] });
+
+			await Container.get(WorkflowHistoryService).saveVersion(
+				'Alice',
+				workflow,
+				workflow.id,
+				false,
+				'n8n-mcp',
+			);
+
+			const saved = await Container.get(WorkflowHistoryRepository).findOneByOrFail({
+				versionId: workflow.versionId,
+			});
+			expect(saved.updatedAt).toEqual(saved.createdAt);
+		});
+
+		it('should clear the MCP flag when a review names the version', async () => {
+			const workflow = await createWorkflow({ nodes: [testNode1] });
+			await mcpVersion(workflow, workflow.versionId, secondsAgo(1));
+			const repository = Container.get(WorkflowHistoryRepository);
+
+			await repository.updateVersionMetadata(
+				{ workflowId: workflow.id, versionId: workflow.versionId, name: 'Release candidate' },
+				{},
+			);
+
+			const named = await repository.findOneByOrFail({ versionId: workflow.versionId });
+			expect(named.isMcpVersion).toBe(false);
 		});
 	});
 

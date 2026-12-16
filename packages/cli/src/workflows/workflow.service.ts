@@ -1654,11 +1654,11 @@ export class WorkflowService {
 			const updateFields: UpdateWorkflowHistoryVersionDto = {};
 			if (options.name !== undefined) updateFields.name = options.name;
 			if (options.description !== undefined) updateFields.description = options.description;
-			await this.workflowHistoryService.updateVersion(
-				workflowId,
-				versionIdToActivate,
-				updateFields,
-			);
+			const namedByAgent = source === 'n8n-mcp' || source === 'n8n-ai';
+			await this.workflowHistoryService.updateVersion(workflowId, versionIdToActivate, {
+				...updateFields,
+				...(namedByAgent ? {} : { isMcpVersion: false }),
+			});
 		}
 
 		// Fetch workflow again with workflowPublishHistory after activation to include the new entry

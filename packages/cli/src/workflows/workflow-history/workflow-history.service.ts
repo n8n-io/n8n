@@ -281,6 +281,7 @@ export class WorkflowHistoryService {
 			workflowId,
 			autosaved,
 			settings: pickVersionedSettings(workflow.settings),
+			isMcpVersion: source === 'n8n-mcp',
 			...(versionMetadata?.name ? { name: versionMetadata.name } : {}),
 			...(versionMetadata?.description ? { description: versionMetadata.description } : {}),
 		};
@@ -312,9 +313,14 @@ export class WorkflowHistoryService {
 			throw new WorkflowHistoryVersionNotFoundError('');
 		}
 
-		await this.updateVersion(workflowId, versionId, updateData);
+		const namesVersion = updateData.name !== undefined || updateData.description !== undefined;
+		await this.updateVersion(
+			workflowId,
+			versionId,
+			namesVersion ? { ...updateData, isMcpVersion: false } : updateData,
+		);
 
-		if (updateData.name !== undefined || updateData.description !== undefined) {
+		if (namesVersion) {
 			this.eventService.emit('workflow-version-updated', {
 				user: toUserLike(user),
 				workflowId: workflow.id,
