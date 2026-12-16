@@ -162,11 +162,14 @@ function save() {
 					<N8nText size="small" bold>
 						{{ i18n.baseText('agents.builder.budget.alert.review.label') }}
 					</N8nText>
+					<!-- Email-only is a valid alert destination, so the builder can
+					clear a picked review without turning the alert off. -->
 					<N8nSelect
 						v-if="approvalOptions.length > 0"
 						:model-value="alertConfigurationId"
 						size="small"
 						:disabled="disabled"
+						clearable
 						:placeholder="i18n.baseText('agents.builder.budget.alert.review.placeholder')"
 						data-testid="agent-budget-alert-configuration"
 						@update:model-value="alertConfigurationId = $event ?? ''"

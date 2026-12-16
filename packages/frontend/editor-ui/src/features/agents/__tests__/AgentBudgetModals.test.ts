@@ -138,7 +138,12 @@ describe('AgentBudgetMonthlyModal', () => {
 
 	const N8nSelectStub = defineComponent({
 		name: 'N8nSelect',
-		props: { modelValue: { type: String, default: '' }, disabled: Boolean, placeholder: String },
+		props: {
+			modelValue: { type: String, default: '' },
+			disabled: Boolean,
+			placeholder: String,
+			clearable: Boolean,
+		},
 		emits: ['update:modelValue'],
 		template: '<select data-testid="agent-budget-alert-configuration" />',
 	});
@@ -215,6 +220,26 @@ describe('AgentBudgetMonthlyModal', () => {
 			],
 		});
 		expect(wrapper.getComponent(N8nSelectStub).props('modelValue')).toBe('rev-1');
+	});
+
+	it('drops the review ref when the select is cleared but keeps the alert on', async () => {
+		const withReview = config();
+		withReview.config!.guardrails!.budget!.alertThresholdPercent = 80;
+		withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+		const wrapper = mountWithReview({
+			config: withReview,
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-1' },
+			],
+		});
+		// Email-only is a valid destination, so the select is clearable.
+		expect(wrapper.getComponent(N8nSelectStub).props('clearable')).toBe(true);
+		wrapper.getComponent(N8nSelectStub).vm.$emit('update:modelValue', null);
+		await wrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
+
+		const saved = wrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
+		expect(saved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
+		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
 	});
 });
 
