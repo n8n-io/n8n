@@ -2592,6 +2592,23 @@ describe('createNodeAdapter', () => {
 			expect(action.codex.alias).toEqual(['MCP']);
 		});
 
+		it('keeps an action without aliases or tags searchable by title only in the variant', async () => {
+			const { service, mockUser, nodeService } = createNodeAdapterServiceForTests([
+				{
+					...gatedNodes[1],
+					name: '@n8n/mcp-registry.n8nConnectReadWebPage',
+					displayName: 'Read web page',
+					gatewayActionTags: [],
+				},
+			]);
+			const variant = service.createContext(mockUser, { gatewayActionsEnabled: true }).nodeService;
+
+			expect(await variant.listSearchable()).toMatchObject([
+				{ codex: { alias: ['Read web page'] } },
+			]);
+			expect(await nodeService.listSearchable()).toEqual([]);
+		});
+
 		it('keeps project restrictions out of the shared node catalog', async () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
 			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
