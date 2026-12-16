@@ -1343,10 +1343,21 @@ describe('StepSettledHandler lifecycle events', () => {
 
 		await handler.handle(event);
 
-		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith({
+		expect(lifecycleEventPublisher.publish).toHaveBeenNthCalledWith(1, {
+			type: 'step:failed',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+			nodeId: 'a',
+			nodeName: 'A',
+			iteration: 0,
+			at: expect.any(String) as string,
+			error: { name: 'NodeOperationError', message: 'it broke', stack: 'at trace' },
+		});
+		expect(lifecycleEventPublisher.publish).toHaveBeenNthCalledWith(2, {
 			type: 'execution:failed',
 			...finished,
 		});
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledTimes(2);
 		expect(responseSender.send).toHaveBeenCalledExactlyOnceWith({
 			type: 'ended',
 			executionId: 'exec-1',

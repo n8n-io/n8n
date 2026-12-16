@@ -31,7 +31,7 @@ import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
-import { refreshLiveStatusAndAnnounceWait } from './step-events';
+import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
@@ -136,6 +136,13 @@ export class StepSettledHandler {
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
 		if (finished) {
+			// Here, and not in the step worker, behind the compare-and-set: a settled
+			// event that is delivered again announces nothing twice.
+			this.lifecycleEventPublisherFactory.create(execution).publish({
+				type: 'step:failed',
+				...stepEventFields(step, node),
+				error: step.error ?? { name: 'Error', message: `Step ${step.id} failed` },
+			});
 			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: 'execution:failed',
 				executionId: execution.id,

@@ -1643,8 +1643,9 @@ describe('StepReadyHandler sub-executions', () => {
 			'step-a',
 			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
 		);
-		expect(publisher.publish).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'step:failed', stepId: 'step-a' }),
+		// The orchestrator announces the failure.
+		expect(publisher.publish).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed' }),
 		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1800,8 +1801,9 @@ describe('StepReadyHandler sub-executions', () => {
 			1,
 			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
 		);
-		expect(publisher.publish).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'step:failed', stepId: 'step-a' }),
+		// The orchestrator announces the failure.
+		expect(publisher.publish).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed' }),
 		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -2384,23 +2386,63 @@ describe('StepReadyHandler lifecycle events', () => {
 		expect(types).toEqual(announced ? ['step:started', 'step:completed'] : ['step:completed']);
 	});
 
-	it('announces step:failed when the executor throws', async () => {
+	it('leaves step:failed to the orchestrator when the executor throws', async () => {
+		// The orchestrator announces the failure when it ends the execution.
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const queue = makeQueue();
 		const handler = makeHandler(
 			makeExecutionStore(),
 			makeStepStore(),
-			makeQueue(),
+			queue,
 			{ v1StepExecutor: { execute: vi.fn().mockRejectedValue(new Error('boom')) } },
 			lifecycleEventPublisher,
 		);
 
 		await handler.handle(event);
 
-		expect(lifecycleEventPublisher.publish).toHaveBeenNthCalledWith(2, {
-			type: 'step:failed',
-			...stepFields,
-			error: { name: 'Error', message: 'boom', stack: expect.stringContaining('boom') as string },
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: 'step:started' }),
+		);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
 		});
+	});
+
+	it('announces the failure of a spawned step itself, as a spawned step does not end the execution', async () => {
+		const publisher = makeLifecycleEventPublisher();
+		const stepStore = makeStepStore(
+			{
+				id: 'step-s',
+				nodeId: 'b',
+				iteration: 0,
+				kind: 'spawned',
+				declaringStepId: 'step-a',
+				round: 0,
+				position: 0,
+			},
+			{
+				loadAction: vi.fn().mockResolvedValue({
+					nodeId: 'b',
+					inputs: { kind: 'raw', value: [[{ json: {} }]] },
+					metadata: null,
+				}),
+			},
+		);
+		const handler = makeHandler(
+			makeExecutionStore(),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: { execute: vi.fn().mockRejectedValue(new Error('boom')) } },
+			publisher,
+		);
+
+		await handler.handle({ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' });
+
+		expect(publisher.publish).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed', stepId: 'step-s' }),
+		);
 	});
 
 	it('announces the outcome before the settled event', async () => {
