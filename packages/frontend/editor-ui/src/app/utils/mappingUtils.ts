@@ -93,6 +93,11 @@ export function propertyNameFromExpression(expression: string, forceBracketAcces
 	return propPath;
 }
 
+export function getMultipleDataPathPrefix(value: NodeParameterValueType): string {
+	if (typeof value === 'string' && (value.trim() === '=' || value.trim() === '')) return '';
+	return `${value}, `;
+}
+
 export function getMappedResult(
 	parameter: INodeProperties,
 	newParamValue: string,
@@ -106,11 +111,7 @@ export function getMappedResult(
 	if (parameter.requiresDataPath) {
 		if (parameter.requiresDataPath === 'multiple') {
 			const propertyName = propertyNameFromExpression(newParamValue, true);
-			if (typeof prevValue === 'string' && (prevValue.trim() === '=' || prevValue.trim() === '')) {
-				return propertyName;
-			}
-
-			return `${prevValue}, ${propertyName}`;
+			return getMultipleDataPathPrefix(prevValue) + propertyName;
 		}
 
 		return propertyNameFromExpression(newParamValue);

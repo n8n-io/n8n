@@ -8,6 +8,10 @@ export class InteractionsPage extends BasePage {
 		super(page);
 	}
 
+	getMappingPreview() {
+		return this.page.locator('[data-drag-preview="mapping"] > *');
+	}
+
 	async precisionDragToTarget(
 		sourceLocator: Locator,
 		targetLocator: Locator,

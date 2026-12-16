@@ -11,7 +11,7 @@ import ParameterOverrideSelectableList from './ParameterInputOverrides/Parameter
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
-import { getMappedResult } from '@/app/utils/mappingUtils';
+import { getMappedResult, getMultipleDataPathPrefix } from '@/app/utils/mappingUtils';
 import {
 	hasExpressionMapping,
 	hasOnlyListMode,
@@ -331,60 +331,64 @@ function onDrop(newParamValue: string) {
 	}, 200);
 }
 
-const DEFAULT_STICKY_OFFSET: XYPosition = [3, 3];
-// Browsers resolve `line-height: normal` to about 1.2 times the font size
-const DEFAULT_LINE_HEIGHT = 1.2;
+const PREVIEW_INSET = 3;
 
-function measureTextWidth(text: string, style: CSSStyleDeclaration): number | null {
-	const context = document.createElement('canvas').getContext('2d');
-	if (!context) return null;
-
-	context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-	return context.measureText(text).width;
+// Use browser layout so the marker follows soft wraps as well as explicit line breaks.
+function measurePrefix(field: HTMLInputElement | HTMLTextAreaElement, prefix: string): XYPosition {
+	const style = window.getComputedStyle(field);
+	const mirror = document.createElement('div');
+	Object.assign(mirror.style, {
+		position: 'fixed',
+		visibility: 'hidden',
+		overflow: 'hidden',
+		height: '0',
+		boxSizing: 'border-box',
+		width: `${field.clientWidth}px`,
+		padding: style.padding,
+		fontFamily: style.fontFamily,
+		fontSize: style.fontSize,
+		fontWeight: style.fontWeight,
+		letterSpacing: style.letterSpacing,
+		lineHeight: style.lineHeight,
+		whiteSpace: field instanceof HTMLTextAreaElement ? style.whiteSpace : 'pre',
+		overflowWrap: style.overflowWrap,
+	});
+	const marker = document.createElement('span');
+	marker.style.display = 'inline-block';
+	marker.style.verticalAlign = 'top';
+	mirror.append(prefix, marker);
+	document.body.append(mirror);
+	const position: XYPosition = [marker.offsetLeft, marker.offsetTop];
+	mirror.remove();
+	return position;
 }
 
-// A drop on a fixed field that takes multiple field names appends the new name
-// (see getMappedResult), so the drag preview snaps after the existing text.
-// A value with line breaks renders as a textarea, where the new name lands after the last line.
 function getStickyOffset(target: HTMLElement): XYPosition {
-	const value = props.value;
-	if (
-		props.parameter.requiresDataPath !== 'multiple' ||
-		typeof value !== 'string' ||
-		value.trim() === '' ||
-		value.trim() === '='
-	) {
-		return DEFAULT_STICKY_OFFSET;
+	if (props.parameter.requiresDataPath !== 'multiple' || typeof props.value !== 'string') {
+		return [PREVIEW_INSET, PREVIEW_INSET];
 	}
 
 	const field = target.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
-	if (!field) return DEFAULT_STICKY_OFFSET;
+	if (!field) return [PREVIEW_INSET, PREVIEW_INSET];
 
-	const style = window.getComputedStyle(field);
-	const lines = `${value}, `.split('\n');
-	const textWidth = measureTextWidth(lines[lines.length - 1], style);
-	if (textWidth === null) return DEFAULT_STICKY_OFFSET;
+	const targetRect = target.getBoundingClientRect();
+	const rect = field.getBoundingClientRect();
+	const left = rect.left - targetRect.left;
+	const top = rect.top - targetRect.top;
+	const prefix = getMultipleDataPathPrefix(props.value);
+	if (!prefix) return [left + PREVIEW_INSET, top + PREVIEW_INSET];
 
-	const { width: targetWidth, height: targetHeight } = target.getBoundingClientRect();
-	const previewWidth = ndvStore.value.draggable.dimensions?.width ?? 0;
-	const previewHeight = ndvStore.value.draggable.dimensions?.height ?? 0;
-
-	const textStartX =
-		(parseFloat(style.paddingLeft) || 0) + (parseFloat(style.borderLeftWidth) || 0);
-	const maxOffsetX = targetWidth - previewWidth - DEFAULT_STICKY_OFFSET[0];
-	const offsetX = Math.min(textStartX + textWidth - field.scrollLeft, maxOffsetX);
-
-	let offsetY = DEFAULT_STICKY_OFFSET[1];
-	if (lines.length > 1) {
-		const lineHeight =
-			parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 0) * DEFAULT_LINE_HEIGHT;
-		const textStartY =
-			(parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0);
-		const maxOffsetY = targetHeight - previewHeight - DEFAULT_STICKY_OFFSET[1];
-		offsetY = Math.min(textStartY + (lines.length - 1) * lineHeight - field.scrollTop, maxOffsetY);
-	}
-
-	return [Math.max(DEFAULT_STICKY_OFFSET[0], offsetX), Math.max(DEFAULT_STICKY_OFFSET[1], offsetY)];
+	// A table header can be much wider than its preview pill.
+	const preview = document
+		.querySelector('[data-drag-preview="mapping"] > *')
+		?.getBoundingClientRect();
+	const [x, y] = measurePrefix(field, prefix);
+	const maxX = rect.width - (preview?.width ?? 0) - PREVIEW_INSET;
+	const maxY = rect.height - (preview?.height ?? 0) - PREVIEW_INSET;
+	return [
+		left + Math.max(PREVIEW_INSET, Math.min(x + field.clientLeft - field.scrollLeft, maxX)),
+		top + Math.max(PREVIEW_INSET, Math.min(y + field.clientTop - field.scrollTop, maxY)),
+	];
 }
 
 const showOverrideButton = computed(

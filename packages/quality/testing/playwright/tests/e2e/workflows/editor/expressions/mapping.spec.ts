@@ -1,3 +1,5 @@
+import { nanoid } from 'nanoid';
+
 import { test, expect } from '../../../../../fixtures/base';
 
 test.describe(
@@ -144,6 +146,90 @@ test.describe(
 
 			await n8n.ndv.selectInputNode('Set');
 		});
+
+		for (const { description, fields, minRowsAbove } of [
+			{ description: 'existing fields', fields: 'firstName, email', minRowsAbove: 0 },
+			// The first line wraps, so the last field is at least two rows down.
+			{
+				description: 'soft-wrapped fields',
+				fields: `${'longName, '.repeat(12)}\nemail`,
+				minRowsAbove: 2,
+			},
+		]) {
+			test(`previews a wide table header after ${description} before appending it`, async ({
+				n8n,
+			}) => {
+				const workflow = await n8n.api.workflows.createWorkflow({
+					name: `Aggregate mapping ${nanoid()}`,
+					nodes: [
+						{
+							id: nanoid(),
+							name: 'Start',
+							type: 'n8n-nodes-base.manualTrigger',
+							typeVersion: 1,
+							position: [240, 300],
+							parameters: {},
+						},
+						{
+							id: nanoid(),
+							name: 'Aggregate',
+							type: 'n8n-nodes-base.aggregate',
+							typeVersion: 1,
+							position: [480, 300],
+							parameters: {
+								aggregate: 'aggregateAllItemData',
+								include: 'specifiedFields',
+								fieldsToInclude: fields,
+							},
+						},
+					],
+					connections: { Start: { main: [[{ node: 'Aggregate', type: 'main', index: 0 }]] } },
+					// A single column fills the input pane, but the preview only contains its name.
+					pinData: { Start: [{ json: { department: 'Support' } }] },
+				});
+				await n8n.start.fromExistingWorkflow(workflow.id);
+				await n8n.canvas.openNode('Aggregate');
+				await n8n.ndv.inputPanel.switchDisplayMode('table');
+
+				const header = n8n.ndv.inputPanel.getTableHeader(0);
+				const field = n8n.ndv.getParameterInputTextbox('fieldsToInclude');
+				await expect(header).toHaveText('department');
+				await expect(field).toHaveValue(fields);
+				const { expectedX, top, lineHeight } = await field.evaluate(
+					async (input: HTMLInputElement | HTMLTextAreaElement) => {
+						await document.fonts.ready;
+						const style = getComputedStyle(input);
+						const context = document.createElement('canvas').getContext('2d')!;
+						context.font = style.font;
+						const rect = input.getBoundingClientRect();
+						const lastLine = input.value.split('\n').at(-1);
+						return {
+							expectedX:
+								rect.left +
+								parseFloat(style.paddingLeft) +
+								context.measureText(`${lastLine}, `).width,
+							top: rect.top,
+							lineHeight: parseFloat(style.lineHeight) || 0,
+						};
+					},
+				);
+
+				await header.hover();
+				await n8n.page.mouse.down();
+				await field.hover();
+				const preview = n8n.interactions.getMappingPreview();
+				await expect(preview).toHaveText('department');
+				await expect
+					.poll(async () => Math.abs((await preview.boundingBox())!.x - expectedX))
+					.toBeLessThan(2);
+				expect((await preview.boundingBox())!.y).toBeGreaterThanOrEqual(
+					top + lineHeight * minRowsAbove,
+				);
+				await n8n.page.mouse.up();
+				await expect(field).toHaveValue(`${fields}, department`);
+			});
+		}
+
 		test('maps expressions from table header', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('Test_workflow-actions_paste-data.json');
 			await n8n.canvas.openNode('Set');

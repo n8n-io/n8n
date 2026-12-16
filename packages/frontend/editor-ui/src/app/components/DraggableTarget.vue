@@ -37,15 +37,20 @@ const droppable = computed(
 );
 const activeDrop = computed(() => droppable.value && hovering.value);
 
-watch(activeDrop, (active) => {
-	if (active) {
-		const stickyPosition = getStickyPosition();
-		ndvStore.value.setDraggableTarget({ id: id.value, stickyPosition });
-	} else if (ndvStore.value.draggable.activeTarget?.id === id.value) {
-		// Only clear active target if it is this one
-		ndvStore.value.setDraggableTarget(null);
-	}
-});
+watch(
+	activeDrop,
+	(active) => {
+		if (active) {
+			const stickyPosition = getStickyPosition();
+			ndvStore.value.setDraggableTarget({ id: id.value, stickyPosition });
+		} else if (ndvStore.value.draggable.activeTarget?.id === id.value) {
+			// Only clear active target if it is this one
+			ndvStore.value.setDraggableTarget(null);
+		}
+	},
+	// The first mouse move can start the drag and enter the target in the same frame.
+	{ flush: 'post' },
+);
 
 function onMouseEnter() {
 	hovering.value = true;
