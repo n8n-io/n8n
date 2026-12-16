@@ -432,9 +432,11 @@ describe('Start - AuthRolesService initialization', () => {
 			};
 			// @ts-expect-error - Accessing protected property for testing
 			start.flags = {};
+			// @ts-expect-error - Accessing protected method for testing
 			start.initSystemTasks = vi.fn().mockResolvedValue(undefined);
 			// @ts-expect-error - Accessing private method for testing
 			start.getEditorUrl = vi.fn().mockReturnValue('http://localhost:5678');
+			// @ts-expect-error - Accessing protected method for testing
 			start.log = vi.fn();
 		});
 
