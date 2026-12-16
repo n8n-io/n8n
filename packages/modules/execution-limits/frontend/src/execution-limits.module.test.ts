@@ -1,5 +1,9 @@
 import { setActivePinia } from 'pinia';
 
+// The real store pulls in all of `@n8n/api-types`, which takes seconds to transform.
+const useSettingsStore = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore }));
+
 describe('ExecutionLimitsModule', () => {
 	it('registers the guarded policies and instance policy routes without active Pinia', async () => {
 		setActivePinia(undefined);
@@ -37,6 +41,6 @@ describe('ExecutionLimitsModule', () => {
 		}
 		expect(ExecutionLimitsModule).not.toHaveProperty('settingsPages');
 		expect(ExecutionLimitsModule).not.toHaveProperty('placeholderPage');
-		// The first import of the module is slow in CI when the build cache misses.
-	}, 30_000);
+		expect(useSettingsStore).not.toHaveBeenCalled();
+	});
 });
