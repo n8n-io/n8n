@@ -2,6 +2,7 @@ import { type ModelConfig, type ResolvedCredential, mapCredentialForProvider } f
 import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
 import { limitAiResponseBody } from '@n8n/ai-utilities';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
+import type { ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import { AI_GATEWAY_MANAGED_TAG, isAzureFoundryAnthropicModel } from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
@@ -19,8 +20,13 @@ export async function resolveCredentialAwareModelConfig(
 	credentialProvider: AgentCredentialProvider,
 	options?: { responsesApiEnabled?: boolean },
 ): Promise<ModelConfig> {
+	const usageCredential: ModelUsageCredential =
+		credential === AI_GATEWAY_MANAGED_TAG ? { managedBy: 'aiGateway' } : { id: credential };
 	const apply = (modelConfig: ModelConfig) =>
-		applyAzureResponsesApiStyle(modelConfig, options?.responsesApiEnabled);
+		withModelUsageCredential(
+			applyAzureResponsesApiStyle(modelConfig, options?.responsesApiEnabled),
+			usageCredential,
+		);
 	const { provider, model: modelName } = splitModelId(model);
 	if (provider === CHAT_MODEL_NODE_PROVIDER) {
 		if (!credentialProvider.resolveChatModelNode) {
@@ -59,14 +65,17 @@ export async function resolveCredentialAwareModelConfig(
 	const mapped = mapCredentialForProvider(provider, raw);
 	if (provider === 'ollama') {
 		const allowedDomains = resolveAllowedDomains(raw);
-		return {
-			id: model,
-			...mapped,
-			wrapFetch: (baseFetch) => {
-				const fetch = createAuthFetch({ baseFetch, initialHeaders: {}, allowedDomains });
-				return async (input, init) => limitAiResponseBody(await fetch(input, init));
+		return withModelUsageCredential(
+			{
+				id: model,
+				...mapped,
+				wrapFetch: (baseFetch) => {
+					const fetch = createAuthFetch({ baseFetch, initialHeaders: {}, allowedDomains });
+					return async (input, init) => limitAiResponseBody(await fetch(input, init));
+				},
 			},
-		};
+			usageCredential,
+		);
 	}
 	if (provider === 'google-vertex') {
 		const { getCachedCatalog } = await import('@n8n/agents/catalog');
@@ -86,6 +95,20 @@ export async function resolveCredentialAwareModelConfig(
 		});
 	}
 	return apply({ id: model, ...mapped });
+}
+
+/**
+ * Names the credential that pays for the model's calls, for model usage records. Set last, so a
+ * field in the stored credential data can never override it.
+ */
+function withModelUsageCredential(
+	modelConfig: ModelConfig,
+	modelUsageCredential: ModelUsageCredential,
+): ModelConfig {
+	if (typeof modelConfig !== 'object' || modelConfig === null || 'doGenerate' in modelConfig) {
+		return modelConfig;
+	}
+	return { ...modelConfig, modelUsageCredential };
 }
 
 /**

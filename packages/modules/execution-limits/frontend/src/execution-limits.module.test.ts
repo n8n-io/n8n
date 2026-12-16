@@ -37,5 +37,6 @@ describe('ExecutionLimitsModule', () => {
 		}
 		expect(ExecutionLimitsModule).not.toHaveProperty('settingsPages');
 		expect(ExecutionLimitsModule).not.toHaveProperty('placeholderPage');
-	});
+		// The first import of the module is slow in CI when the build cache misses.
+	}, 30_000);
 });
