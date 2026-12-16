@@ -119,10 +119,10 @@ describe('checkEngineV2Eligibility', () => {
 	it.each<{ case: string; nodes: INode[]; connections: IConnections; settings: IWorkflowSettings }>(
 		[
 			{
-				case: 'an error workflow',
+				case: 'a credential resolver',
 				nodes: [manualTrigger],
 				connections: {},
-				settings: { errorWorkflow: 'wf-123' },
+				settings: { credentialResolverId: 'resolver-1' },
 			},
 			{
 				case: 'a trigger that takes credentials from the request',

@@ -1,4 +1,4 @@
-import { ModuleRegistry } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { AppsHostingService } from '@n8n/backend-module-apps/hosting';
 import { GlobalConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
@@ -38,9 +38,7 @@ mockApp.use.mockReturnValue(mockApp);
 
 vi.mock('express', async () => ({ __esModule: true, default: () => mockApp }));
 
-class TestServer extends AbstractServer {
-	async configure() {}
-}
+class TestServer extends AbstractServer {}
 
 describe('AbstractServer', () => {
 	const moduleRegistry = mock<ModuleRegistry>({ eligibleModules: [] });
@@ -48,6 +46,8 @@ describe('AbstractServer', () => {
 	let healthHandler: (req: express.Request, res: express.Response) => void;
 	let readinessHandler: (req: express.Request, res: express.Response) => void;
 	let dbConnection: DbConnection;
+	let globalConfig: GlobalConfig;
+	const logger = mock<Logger>();
 
 	beforeEach(() => {
 		vi.restoreAllMocks();
@@ -68,7 +68,9 @@ describe('AbstractServer', () => {
 		).connectionState = { connected: true, migrated: true };
 		Container.set(DbConnection, dbConnection);
 
-		const globalConfig = mock<GlobalConfig>({
+		Container.set(Logger, logger);
+
+		globalConfig = mock<GlobalConfig>({
 			path: '/',
 			protocol: 'http',
 			port: 5678,
@@ -81,13 +83,16 @@ describe('AbstractServer', () => {
 				form: 'form',
 				formTest: 'form-test',
 				formWaiting: 'form-waiting',
+				formDataFileSizeMax: 200,
 				webhook: 'webhook',
 				webhookTest: 'webhook-test',
 				webhookWaiting: 'webhook-waiting',
 				mcp: 'mcp',
 				mcpTest: 'mcp-test',
+				agentWebhook: 'agent-webhook',
 				health: '/healthz',
 			},
+			publicApi: { path: 'api' },
 		});
 		Container.set(GlobalConfig, globalConfig);
 		Container.set(ExternalHooks, mock<ExternalHooks>());
@@ -230,6 +235,43 @@ describe('AbstractServer', () => {
 		});
 	});
 
+	describe('endpoint path conflicts', () => {
+		it('does not warn with the default endpoint paths', () => {
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('warns and keeps starting when the webhook path overlaps the public API path', () => {
+			globalConfig.endpoints.webhook = 'api';
+			globalConfig.endpoints.webhookTest = 'api/test';
+
+			expect(() => new TestServer()).not.toThrow();
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+					'  - N8N_PUBLIC_API_ENDPOINT="api" overlaps N8N_ENDPOINT_WEBHOOK="api"\n' +
+					'  - N8N_ENDPOINT_WEBHOOK="api" overlaps N8N_ENDPOINT_WEBHOOK_TEST="api/test"\n' +
+					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
+			);
+		});
+
+		it('does not warn when no webhook-style path hides a root-level controller route', () => {
+			testServer['warnAboutHiddenRootPaths'](['/mcp-server/http']);
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('warns when a webhook-style path hides a root-level controller route', () => {
+			globalConfig.endpoints.mcp = 'mcp-server';
+
+			testServer['warnAboutHiddenRootPaths'](['/mcp-server/http']);
+
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+					'  - N8N_ENDPOINT_MCP="mcp-server" overlaps the n8n path "/mcp-server/http"\n' +
+					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
+			);
+		});
+	});
+
 	describe('webhook route registration', () => {
 		it('should register the waiting-forms route with the form sandbox family', async () => {
 			const waitingForms = mock<WaitingForms>();
@@ -239,6 +281,10 @@ describe('AbstractServer', () => {
 			await testServer.start();
 
 			expect(createWebhookHandlerFor).toHaveBeenCalledWith(waitingForms, undefined, 'form');
+		});
+
+		it('should expose formDataFileSizeMax on app.locals for form templates', () => {
+			expect(mockApp.locals.maxFormDataSize).toBe(200);
 		});
 	});
 

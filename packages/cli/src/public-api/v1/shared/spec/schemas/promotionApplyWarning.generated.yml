@@ -1,0 +1,7 @@
+oneOf:
+  - $ref: promotionVariableShadowedWarning.generated.yml
+discriminator:
+  propertyName: code
+  mapping:
+    variable-shadowed: promotionVariableShadowedWarning.generated.yml
+type: object

@@ -21,6 +21,7 @@ import type { PushConfig } from '@/push/push.config';
 import type { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import type { AiUsageService } from '@/services/ai-usage.service';
 import { FrontendService, type PublicFrontendSettings } from '@/services/frontend.service';
+import type { LocalesService } from '@/services/locales/locales.service';
 import type { UrlService } from '@n8n/backend-services';
 import type { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
 import type { UserManagementMailer } from '@/user-management/email';
@@ -40,7 +41,6 @@ describe('FrontendService', () => {
 		diagnostics: { enabled: false },
 		templates: { enabled: false, host: '' },
 		nodes: {},
-		tags: { disabled: false },
 		collaboration: { crdt: 'off' },
 		logging: { level: 'info' },
 		expressionEngine: { frontendEngine: 'legacy' },
@@ -57,7 +57,7 @@ describe('FrontendService', () => {
 			enabled: true,
 		},
 		personalization: { enabled: false },
-		defaultLocale: 'en',
+		localization: { defaultLocale: 'en' },
 		auth: { cookie: { secure: false } },
 		generic: { releaseChannel: 'stable', timezone: 'UTC' },
 		publicApi: { path: 'api', swaggerUiDisabled: false },
@@ -122,8 +122,8 @@ describe('FrontendService', () => {
 	});
 
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default'],
+		mode: 'filesystem',
+		availableModes: ['filesystem'],
 	});
 
 	const credentialTypes = mock<CredentialTypes>({
@@ -156,7 +156,6 @@ describe('FrontendService', () => {
 		getTeamProjectLimit: vi.fn().mockReturnValue(0),
 		isBinaryDataS3Licensed: vi.fn().mockReturnValue(false),
 		isAiAssistantEnabled: vi.fn().mockReturnValue(false),
-		isAskAiEnabled: vi.fn().mockReturnValue(false),
 		isAiCreditsEnabled: vi.fn().mockReturnValue(false),
 		getAiCredits: vi.fn().mockReturnValue(0),
 		isFoldersEnabled: vi.fn().mockReturnValue(false),
@@ -203,6 +202,7 @@ describe('FrontendService', () => {
 
 	const aiUsageService = mock<AiUsageService>({
 		isParameterValueSharingAllowed: vi.fn().mockResolvedValue(true),
+		isModelTrainingManagedByEnv: false,
 	});
 
 	const workflowRepository = mock<WorkflowRepository>({
@@ -214,6 +214,14 @@ describe('FrontendService', () => {
 	const aiPreferenceSettingsService = mock<AiPreferenceSettingsService>({
 		isSwitchOn: true,
 		isManagedByEnv: false,
+	});
+
+	const localesService = mock<LocalesService>({
+		getDefaultLocale: () => 'de',
+		getAvailableLocales: () => [
+			{ code: 'en' },
+			{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+		],
 	});
 
 	const createMockService = () => {
@@ -256,6 +264,7 @@ describe('FrontendService', () => {
 					workflowReviewPolicyService,
 					inboxService,
 					aiPreferenceSettingsService,
+					localesService,
 				),
 				license,
 			};
@@ -272,6 +281,7 @@ describe('FrontendService', () => {
 		globalConfig.endpoints.frontendHealthCheckTimeoutMs = 5000;
 		globalConfig.aiAssistant.baseUrl = '';
 		globalConfig.aiGateway.enabled = false;
+		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 		licenseState.isAiGatewayLicensed.mockReturnValue(false);
 		licenseState.isAiGatewayCloudUbbLicensed.mockReturnValue(false);
 	});
@@ -301,6 +311,15 @@ describe('FrontendService', () => {
 	});
 
 	describe('getSettings', () => {
+		it('refreshes the execution limits license on each request', async () => {
+			const { service } = createMockService();
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
+			expect((await service.getSettings()).enterprise.executionLimits).toBe(true);
+
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+			expect((await service.getSettings()).enterprise.executionLimits).toBe(false);
+		});
+
 		it('refreshes Inbox availability from registered sources on each request', async () => {
 			moduleRegistry.isActive.mockReturnValue(true);
 			inboxService.getSettings
@@ -626,6 +645,17 @@ describe('FrontendService', () => {
 			expect(settings.evaluationConcurrencyLimit).toBe(4);
 		});
 
+		it('surfaces the license plan group', async () => {
+			(license.getValue as Mock).mockImplementation((feature: string) =>
+				feature === 'planGroup' ? 'trial' : undefined,
+			);
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.license.planGroup).toBe('trial');
+		});
+
 		it('surfaces the forceAgentWorthTesting operator override', async () => {
 			globalConfig.evaluation = {
 				...globalConfig.evaluation,
@@ -706,7 +736,11 @@ describe('FrontendService', () => {
 		it('should return public settings', async () => {
 			const expectedPublicSettings: PublicFrontendSettings = {
 				settingsMode: 'public',
-				defaultLocale: 'en',
+				defaultLocale: 'de',
+				availableLocales: [
+					{ code: 'en' },
+					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+				],
 				userManagement: {
 					smtpSetup: false,
 					showSetupOnFirstLoad: true,
@@ -738,7 +772,11 @@ describe('FrontendService', () => {
 		it('should return public settings with mfa', async () => {
 			const expectedPublicSettings = {
 				settingsMode: 'public',
-				defaultLocale: 'en',
+				defaultLocale: 'de',
+				availableLocales: [
+					{ code: 'en' },
+					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+				],
 				userManagement: {
 					smtpSetup: false,
 					showSetupOnFirstLoad: true,
@@ -924,6 +962,49 @@ describe('FrontendService', () => {
 		});
 	});
 
+	describe('serviceAccounts setting', () => {
+		it('should be off when the flag is not set', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(false);
+		});
+
+		it('should be on when the flag is true', async () => {
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(true);
+		});
+
+		// The UI reads this boolean, so it must use the same strict check as the API.
+		it.each(['1', 'TRUE', 'yes', 'false', ''])(
+			'should be off when the flag is %j',
+			async (value) => {
+				process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = value;
+
+				const { service } = createMockService();
+				const settings = await service.getSettings();
+
+				expect(settings.serviceAccounts.enabled).toBe(false);
+			},
+		);
+
+		it('should refresh the value when getSettings is called', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+			const { service } = createMockService();
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(false);
+
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(true);
+		});
+	});
+
 	describe('expressionEngine setting', () => {
 		afterEach(() => {
 			globalConfig.expressionEngine.frontendEngine = 'legacy';
@@ -1008,6 +1089,39 @@ describe('FrontendService', () => {
 			const settings = await service.getSettings();
 
 			expect(settings.ai.allowSendingParameterValues).toBe(false);
+		});
+	});
+
+	describe('ai.allowModelTraining setting', () => {
+		it('should use the value from AiUsageService', async () => {
+			const { service } = createMockService();
+			aiUsageService.isModelTrainingAllowed.mockResolvedValueOnce(false);
+
+			const settings = await service.getSettings();
+
+			expect(settings.ai.allowModelTraining).toBe(false);
+		});
+
+		it.each([true, false])(
+			'should report whether an env var sets the value (%s)',
+			async (isModelTrainingManagedByEnv) => {
+				const { service } = createMockService();
+				Object.assign(aiUsageService, { isModelTrainingManagedByEnv });
+
+				const settings = await service.getSettings();
+
+				expect(settings.ai.allowModelTrainingManagedByEnv).toBe(isModelTrainingManagedByEnv);
+				Object.assign(aiUsageService, { isModelTrainingManagedByEnv: false });
+			},
+		);
+
+		it('should report opted out when the stored value cannot be read', async () => {
+			const { service } = createMockService();
+			aiUsageService.isModelTrainingAllowed.mockRejectedValueOnce(new Error('DB error'));
+
+			const settings = await service.getSettings();
+
+			expect(settings.ai.allowModelTraining).toBe(false);
 		});
 	});
 

@@ -26,6 +26,29 @@ export type DiffableWorkflow<N extends DiffableNode = DiffableNode> = {
 	nodeGroups?: IWorkflowGroup[];
 };
 
+/** Persisted node settings that change how a node runs. */
+export const NODE_EXECUTION_SETTING_PROPERTIES = [
+	'onError',
+	'continueOnFail',
+	'retryOnFail',
+	'maxTries',
+	'waitBetweenTries',
+	'alwaysOutputData',
+	'executeOnce',
+] as const satisfies ReadonlyArray<keyof INode>;
+
+/**
+ * Persisted node settings: the node fields other than its identity, parameters,
+ * credentials, disabled state and position. `compareNodes` compares them, and the
+ * AI builder uses them to report a build that drops a node setting.
+ */
+export const NODE_SETTING_PROPERTIES = [
+	'webhookId',
+	'notes',
+	'notesInFlow',
+	...NODE_EXECUTION_SETTING_PROPERTIES,
+] as const satisfies ReadonlyArray<keyof INode>;
+
 export const enum NodeDiffStatus {
 	Eq = 'equal',
 	Modified = 'modified',
@@ -51,19 +74,10 @@ export function compareNodes<T extends DiffableNode>(
 		'name',
 		'type',
 		'typeVersion',
-		'webhookId',
 		'credentials',
 		'parameters',
 		'disabled',
-		'notes',
-		'notesInFlow',
-		'onError',
-		'continueOnFail',
-		'retryOnFail',
-		'maxTries',
-		'waitBetweenTries',
-		'alwaysOutputData',
-		'executeOnce',
+		...NODE_SETTING_PROPERTIES,
 	];
 
 	const baseNode = pick(base, propsToCompare);

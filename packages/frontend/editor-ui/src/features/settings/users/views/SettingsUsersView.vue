@@ -8,7 +8,7 @@ import {
 	USERS_LIST_SORT_OPTIONS,
 } from '@n8n/api-types';
 import type { UserAction } from '@n8n/design-system';
-import type { TableOptions } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME, EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { DELETE_USER_MODAL_KEY, INVITE_USER_MODAL_KEY } from '../users.constants';
@@ -34,7 +34,6 @@ import {
 	N8nAlert,
 	N8nEmptyState,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nLink,
@@ -456,7 +455,7 @@ const onSearch = (value: string) => {
 
 <template>
 	<div :class="$style.container">
-		<N8nHeading tag="h1" size="2xlarge" class="mb-xl">
+		<N8nText tag="h1" step="2xl" class="mb-xl">
 			{{ i18n.baseText('settings.users') }}
 			<N8nText v-if="!showUMSetupWarning" :class="$style.userCount" color="text-light">{{
 				i18n.baseText('settings.users.count', {
@@ -466,7 +465,7 @@ const onSearch = (value: string) => {
 					adjustToNumber: usersStore.usersList.state.count,
 				})
 			}}</N8nText>
-		</N8nHeading>
+		</N8nText>
 		<div v-if="!usersStore.usersLimitNotReached" :class="$style.setupInfoContainer">
 			<N8nEmptyState
 				:heading="
@@ -521,21 +520,20 @@ const onSearch = (value: string) => {
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nTooltip :disabled="!isSSOEnabled">
+			<N8nTooltip as-child :disabled="!isSSOEnabled">
 				<template #content>
 					<span> {{ i18n.baseText('settings.users.invite.tooltip') }} </span>
 				</template>
-				<div>
-					<N8nButton
-						:disabled="
-							isSSOEnabled || !usersStore.usersLimitNotReached || isInstanceRoleProvisioningEnabled
-						"
-						:label="i18n.baseText('settings.users.invite')"
-						size="large"
-						data-test-id="settings-users-invite-button"
-						@click="onInvite"
-					/>
-				</div>
+				<N8nButton
+					:disabled="
+						isSSOEnabled || !usersStore.usersLimitNotReached || isInstanceRoleProvisioningEnabled
+					"
+					:label="i18n.baseText('settings.users.invite')"
+					:focusable-when-disabled="isSSOEnabled"
+					size="large"
+					data-test-id="settings-users-invite-button"
+					@click="onInvite"
+				/>
 			</N8nTooltip>
 		</div>
 		<!-- If there's more than 1 user it means the account quota was more than 1 in the past. So we need to allow instance owner to be able to delete users and transfer workflows.

@@ -33,8 +33,8 @@ import WorkflowReviewsSection from './WorkflowReviewsSection.vue';
 import ApiKeyRateLimitsSection from './rateLimits/ApiKeyRateLimitsSection.vue';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useExecutionLimitsAccess } from '@n8n/frontend-module-execution-limits';
 import { usePolicyAdminAccess } from '@n8n/frontend-module-type-availability-policies';
-import { useTypePoliciesSettingsFlag } from './composables/useTypePoliciesSettingsFlag';
 
 const router = useRouter();
 const rootStore = useRootStore();
@@ -46,10 +46,15 @@ const pageRedirectionHelper = usePageRedirectionHelper();
 const posthogStore = usePostHog();
 const { canManagePolicies: canManageTypePolicies, entryRouteName: typePoliciesRouteName } =
 	usePolicyAdminAccess();
-const { isEnabled: isTypePoliciesSettingsEnabled } = useTypePoliciesSettingsFlag();
+const { canReadExecutionLimits, entryRouteName: executionLimitsRouteName } =
+	useExecutionLimitsAccess();
 
 function openTypePolicies() {
 	void router.push({ name: typePoliciesRouteName.value });
+}
+
+function openExecutionLimits() {
+	void router.push({ name: executionLimitsRouteName });
 }
 
 const isRateLimitSettingsEnabled = computed(() =>
@@ -93,6 +98,8 @@ function goToUpgrade() {
 
 const { state, isReady, error } = useAsyncState(async () => {
 	const settings = await securitySettingsApi.getSecuritySettings(rootStore.restApiContext);
+	// The route guard of the projects page reads the policy from the settings store.
+	if (settings.workflowReviews) settingsStore.setWorkflowReviewsPolicy(settings.workflowReviews);
 	return {
 		personalSpacePublishing: settings.personalSpacePublishing,
 		personalSpaceSharing: settings.personalSpaceSharing,
@@ -404,7 +411,7 @@ const sharingCountText = computed(() => {
 		</N8nSettingsSection>
 
 		<N8nSettingsSection
-			v-if="canManageTypePolicies && isTypePoliciesSettingsEnabled"
+			v-if="canManageTypePolicies"
 			:title="i18n.baseText('settings.security.nodeAndCredentialPolicies.section')"
 			data-test-id="security-type-policies-section"
 		>
@@ -434,7 +441,6 @@ const sharingCountText = computed(() => {
 		<N8nSettingsSection
 			v-if="state?.workflowReviews"
 			:title="i18n.baseText('settings.security.workflowReviews.title')"
-			:description="i18n.baseText('settings.security.workflowReviews.description')"
 			data-test-id="security-workflow-reviews-section"
 		>
 			<WorkflowReviewsSection
@@ -442,6 +448,38 @@ const sharingCountText = computed(() => {
 				:initial-always-required="state.workflowReviews.alwaysRequired === true"
 				:managed-by-env="isManagedByEnv"
 			/>
+		</N8nSettingsSection>
+
+		<N8nSettingsSection
+			v-if="canReadExecutionLimits"
+			:title="i18n.baseText('settings.security.executionLimits.section')"
+			data-test-id="security-execution-limits-section"
+		>
+			<N8nSettingsRowGroup>
+				<N8nSettingsRow
+					clickable
+					:title="i18n.baseText('settings.security.executionLimits.title')"
+					data-test-id="security-execution-limits-row"
+					data-attr="security-execution-limits-row"
+					@click="openExecutionLimits"
+				>
+					<template #info>
+						<N8nText bold>
+							{{ i18n.baseText('settings.security.executionLimits.title') }}
+							<N8nPreviewBadge
+								class="ml-4xs"
+								data-test-id="security-execution-limits-preview-badge"
+							/>
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.security.executionLimits.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
+					</template>
+				</N8nSettingsRow>
+			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 
 		<ApiKeyRateLimitsSection v-if="isRateLimitSettingsEnabled" />

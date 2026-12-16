@@ -43,8 +43,8 @@ describe('NASA > Workflows', () => {
 					{ id: '2000719', name: '719 Albert' },
 				],
 			});
-		api
-			.get('/DONKI/CME')
+		nock('https://ccmc.gsfc.nasa.gov')
+			.get('/DONKI-API/get/CME')
 			.query({ startDate: '2024-01-01', endDate: '2024-01-31', api_key: 'fake-api-key' })
 			.reply(200, [{ activityID: '2024-01-03T14:48:00-CME-001' }]);
 	});

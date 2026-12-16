@@ -5,7 +5,14 @@
  * iteration.
  */
 
-import type { StepDetail, StepError, StepStatus, WorkflowGraph } from '@n8n/engine';
+import type {
+	StepDetail,
+	StepError,
+	StepSlots,
+	StepProgressDetail,
+	StepStatus,
+	WorkflowGraph,
+} from '@n8n/engine';
 import type {
 	INodeExecutionData,
 	ExecutionError,
@@ -14,6 +21,7 @@ import type {
 	IRunData,
 	ISourceData,
 	ITaskData,
+	ITaskMetadata,
 } from 'n8n-workflow';
 import { createRunExecutionData } from 'n8n-workflow';
 
@@ -59,13 +67,31 @@ interface StepRun {
 	taskData: ITaskData;
 }
 
+/** An execution this one is linked to, as v1 names it on a task. */
+export interface LinkedExecution {
+	executionId: string;
+	workflowId: string;
+}
+
+/**
+ * The executions this one is linked to. v1 notes the parent on the task of the
+ * sub-execution's trigger, and each sub-execution on the task of the step that started it,
+ * which is where the editor offers the links.
+ */
+export interface ExecutionLinks {
+	parent?: LinkedExecution;
+	subExecutions?: Array<LinkedExecution & { stepId: string }>;
+}
+
 /** @param pinData The pin data the run used. The canvas marks those nodes as pinned, not as executed. */
 export function toV1RunExecutionData(
 	graph: WorkflowGraph,
 	steps: StepDetail[],
 	pinData?: IPinData,
+	links: ExecutionLinks = {},
 ) {
 	const runs = toStepRuns(graph, steps);
+	noteLinks(graph, runs, links);
 
 	// By settle time, not by creation order: parallel branches settle
 	// independently, so the row created last is not the step that ran last.
@@ -75,7 +101,7 @@ export function toV1RunExecutionData(
 
 	return createRunExecutionData({
 		resultData: {
-			runData: toRunData(runs),
+			runData: toRunData(runs, (run) => run.nodeName),
 			pinData,
 			error: failed?.taskData.error,
 			lastNodeExecuted: (failed ?? bySettleTime.at(-1))?.nodeName,
@@ -86,6 +112,77 @@ export function toV1RunExecutionData(
 		// A v2 execution has no resume token. The factory otherwise mints one.
 		resumeToken: '',
 	});
+}
+
+/** What `toV1RunsByNodeId` reads of the progress of an execution. */
+export interface ExecutionProgressRead {
+	/** Every step of the execution, oldest first. */
+	steps: StepProgressDetail[];
+	subExecutions: Array<LinkedExecution & { stepId: string }>;
+}
+
+/**
+ * The runs of an execution, keyed by node id instead of node name, from the
+ * progress of its steps. Read path only.
+ *
+ * It reports the same runs, in the same order, as `toV1RunExecutionData`, so a
+ * reader can compare the two. A run has no data, no error and no input
+ * lineage: `source` is empty. So it needs no graph and no workflow.
+ */
+export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
+	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
+	for (const step of steps) {
+		const executionStatus = TASK_STATUS_V1.get(step.status);
+		if (executionStatus === undefined) continue;
+
+		runs.push({
+			step,
+			taskData: {
+				...toTaskTiming(step),
+				executionIndex: runs.length,
+				source: [],
+				executionStatus,
+			},
+		});
+	}
+	noteSubExecutions(runs, subExecutions);
+
+	return toRunData(runs, (run) => run.step.nodeId);
+}
+
+/** Writes each link onto the task v1 keeps it on. A link to a step that is not reported is dropped. */
+function noteLinks(
+	graph: WorkflowGraph,
+	runs: StepRun[],
+	{ parent, subExecutions = [] }: ExecutionLinks,
+) {
+	const note = (run: StepRun, metadata: ITaskMetadata) => {
+		run.taskData.metadata = { ...run.taskData.metadata, ...metadata };
+	};
+
+	if (parent) {
+		const triggerIds = new Set(graph.nodes.filter((n) => n.type === 'trigger').map((n) => n.id));
+		const triggerRun = runs.find((run) => triggerIds.has(run.step.nodeId));
+		if (triggerRun) note(triggerRun, { parentExecution: parent });
+	}
+
+	noteSubExecutions(runs, subExecutions);
+}
+
+/** Writes each sub-execution onto the task of the step that started it. */
+function noteSubExecutions(
+	runs: Array<Pick<StepRun, 'taskData'> & { step: { id: string } }>,
+	subExecutions: NonNullable<ExecutionLinks['subExecutions']>,
+) {
+	for (const { stepId, ...subExecution } of subExecutions) {
+		const run = runs.find(({ step }) => step.id === stepId);
+		if (!run) continue;
+		run.taskData.metadata = {
+			...run.taskData.metadata,
+			subExecution,
+			subExecutionsCount: (run.taskData.metadata?.subExecutionsCount ?? 0) + 1,
+		};
+	}
 }
 
 /** When the step reached its current status. `createdAt` is when it was planned. */
@@ -134,7 +231,17 @@ function toLineage(graph: WorkflowGraph, steps: StepDetail[]): SourceLineage {
 		}
 	}
 
-	return toSourceLineage(graph, lastIterationByNodeId);
+	const completedOutputs = new Map<string, Map<number, StepSlots>>();
+	for (const step of steps) {
+		if (step.status !== 'completed' || step.outputs === null) continue;
+		const byIteration = completedOutputs.get(step.nodeId) ?? new Map<number, StepSlots>();
+		byIteration.set(step.iteration, step.outputs);
+		completedOutputs.set(step.nodeId, byIteration);
+	}
+
+	return toSourceLineage(graph, lastIterationByNodeId, (nodeId, iteration) =>
+		completedOutputs.get(nodeId)?.get(iteration),
+	);
 }
 
 function toTaskData(
@@ -144,12 +251,8 @@ function toTaskData(
 	source: Array<ISourceData | null>,
 	namesById: Map<string, string>,
 ): ITaskData {
-	// TODO(CAT-4234): report real run timing. Row timestamps include queue time.
-	const startTime = Date.parse(step.createdAt);
-
 	return {
-		startTime,
-		executionTime: Math.max(0, Date.parse(step.updatedAt) - startTime),
+		...toTaskTiming(step),
 		executionIndex,
 		source,
 		executionStatus,
@@ -161,22 +264,44 @@ function toTaskData(
 	};
 }
 
+function toTaskTiming(step: Pick<StepDetail, 'createdAt' | 'updatedAt'>) {
+	// TODO(CAT-4234): report real run timing. Row timestamps include queue time.
+	const startTime = Date.parse(step.createdAt);
+
+	return { startTime, executionTime: Math.max(0, Date.parse(step.updatedAt) - startTime) };
+}
+
 function toMainOutputs(step: StepDetail, namesById: Map<string, string>): INodeExecutionData[][] {
 	return linkOutputSources(fromStepInputs(step.outputs ?? []), step.outputSources, namesById);
 }
 
-function toRunData(runs: StepRun[]): IRunData {
-	const runData: IRunData = {};
+/** @param keyOf The key of a run in the result: v1 uses the node name. */
+function toRunData<Run extends { step: { iteration: number }; taskData: ITaskData }>(
+	runs: Run[],
+	keyOf: (run: Run) => string,
+): IRunData {
+	// The editor rejects `__proto__` as a node name, but an import or an API
+	// call can set it, and a node id is any string. A Map holds any key.
+	// `fromEntries` then makes each key an own property, and the result keeps
+	// the methods of a plain object, such as `hasOwnProperty`, that readers of
+	// run data call.
+	const tasksByKey = new Map<string, ITaskData[]>();
 
-	for (const { step, nodeName, taskData } of runs) {
-		const tasks = (runData[nodeName] ??= []);
+	for (const run of runs) {
+		const { step, taskData } = run;
+		const key = keyOf(run);
+		let tasks = tasksByKey.get(key);
+		if (tasks === undefined) {
+			tasks = [];
+			tasksByKey.set(key, tasks);
+		}
 		while (tasks.length < step.iteration) {
 			tasks.push(emptyRun(tasks.length));
 		}
 		tasks[step.iteration] = taskData;
 	}
 
-	return runData;
+	return Object.fromEntries(tasksByKey);
 }
 
 /** `stack` is not restored: `ExecutionBaseError.toJSON` drops it anyway. */

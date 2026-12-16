@@ -3,14 +3,8 @@ import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDebounceFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
-import {
-	N8nActionDropdown,
-	N8nButton,
-	N8nInput,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';

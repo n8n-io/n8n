@@ -20,6 +20,7 @@
  */
 
 import { $, echo, fs, chalk, os } from 'zx';
+import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 
@@ -28,6 +29,8 @@ process.env.FORCE_COLOR = '1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.basename(__dirname) === 'scripts' ? path.join(__dirname, '..') : __dirname;
+
+useGitBashPaths();
 
 const BAKE_FILE = path.join(rootDir, 'docker/docker-bake.hcl');
 
@@ -210,8 +213,9 @@ async function buildWithPodman(platform) {
 			dockerfile: 'docker/images/n8n/Dockerfile',
 			tag: `${imageBaseName}:${imageTag}`,
 			args: [
-				['BUILDER_IMAGE', builderImage],
+				['BUILDER_IMAGE', await bakeVariable('N8N_BUILDER_IMAGE')],
 				['RUNTIME_IMAGE', await bakeVariable('RUNTIME_IMAGE')],
+				['ENABLE_POINTER_COMPRESSION', 'false'],
 			],
 		},
 		{
@@ -314,6 +318,25 @@ async function main() {
 	}
 
 	const buildDurationMs = Date.now() - startTime;
+	// CI prepares these once on the image builder and caches them with the archives.
+	if (
+		!usePodman &&
+		!tarballDir &&
+		!process.env.CI &&
+		imageNames.includes('n8nio/n8n:local') &&
+		process.env.N8N_TEST_DISABLE_TEMPLATE_DB !== '1' &&
+		!process.env.TEST_IMAGE_POSTGRES &&
+		!process.env.TEST_IMAGE_N8N &&
+		!process.env.N8N_DOCKER_IMAGE
+	) {
+		try {
+			await $({ verbose: true })`pnpm --filter n8n-containers stack:prepare`;
+		} catch {
+			echo(
+				chalk.yellow('Could not prepare stack templates. Stacks will run migrations on startup.'),
+			);
+		}
+	}
 
 	const images = [];
 	for (const imageName of imageNames) {

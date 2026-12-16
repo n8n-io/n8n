@@ -28,6 +28,7 @@ type Status = AgentChannelRuntimeStatus | 'disconnected' | 'unknown';
 
 interface AgentIntegrationStatusState {
 	statuses: Ref<Record<string, Status>>;
+	n8nChatPublishedEnabled: Ref<boolean>;
 	connectedCredentials: Ref<Record<string, string>>;
 	integrationSettings: Ref<Record<string, AgentIntegrationSettings | undefined>>;
 	integrationApproval: Ref<Record<string, AgentApproval | undefined>>;
@@ -65,6 +66,7 @@ function getOrCreate(projectId: string, agentId: string): AgentIntegrationStatus
 	if (!state) {
 		state = {
 			statuses: ref({}),
+			n8nChatPublishedEnabled: ref(false),
 			connectedCredentials: ref({}),
 			integrationSettings: ref({}),
 			integrationApproval: ref({}),
@@ -174,16 +176,23 @@ export function useAgentIntegrationStatus(projectId: string, agentId: string) {
 	const rootStore = useRootStore();
 	const state = getOrCreate(projectId, agentId);
 
-	async function fetchStatus(integrationTypes: string[]): Promise<void> {
+	async function fetchStatus(
+		integrationTypes: string[],
+		options: { force?: boolean } = {},
+	): Promise<void> {
 		// Dedupe concurrent fetches — mounting both consumers at once shouldn't
 		// fire two requests.
 		if (state.fetchInFlight) {
+			// A forced read follows a change the running request may predate (a publish):
+			// read again once it lands, instead of handing back the stale answer.
 			await state.fetchInFlight;
+			if (options.force) await fetchStatus(integrationTypes);
 			return;
 		}
 		state.fetchInFlight = (async () => {
 			try {
 				const result = await getIntegrationStatus(rootStore.restApiContext, projectId, agentId);
+				state.n8nChatPublishedEnabled.value = result.n8nChat?.publishedEnabled ?? false;
 				// The report keeps n8n Chat while only the published version has it.
 				// The builder edits the draft, so a draft without it is unavailable.
 				const integrations = (result.integrations ?? []).filter(
@@ -310,6 +319,7 @@ export function useAgentIntegrationStatus(projectId: string, agentId: string) {
 
 	return {
 		statuses: state.statuses,
+		n8nChatPublishedEnabled: state.n8nChatPublishedEnabled,
 		connectedCredentials: state.connectedCredentials,
 		integrationSettings: state.integrationSettings,
 		integrationApproval: state.integrationApproval,

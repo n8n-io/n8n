@@ -18,7 +18,10 @@ import type { TestCaseCredential } from '../types';
 
 interface CredentialTemplate {
 	defaultName: string;
-	envVar?: string;
+	/** Env vars holding a real token, in preference order. Unset or empty: placeholder. */
+	envVars?: readonly string[];
+	/** Real token only for a credential the own-model resolver added (`realModelKey`). */
+	realKeyOnlyForModels?: true;
 	buildData: (token: string) => Record<string, unknown>;
 }
 
@@ -28,32 +31,37 @@ const PLACEHOLDER_TOKEN = 'eval-placeholder';
 const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	slackApi: {
 		defaultName: '[eval] Slack',
-		envVar: 'EVAL_SLACK_ACCESS_TOKEN',
+		envVars: ['EVAL_SLACK_ACCESS_TOKEN'],
 		buildData: (token) => ({ accessToken: token }),
 	},
 	notionApi: {
 		defaultName: '[eval] Notion',
-		envVar: 'EVAL_NOTION_API_KEY',
+		envVars: ['EVAL_NOTION_API_KEY'],
 		buildData: (key) => ({ apiKey: key }),
 	},
 	githubApi: {
 		defaultName: '[eval] GitHub',
-		envVar: 'EVAL_GITHUB_ACCESS_TOKEN',
+		envVars: ['EVAL_GITHUB_ACCESS_TOKEN'],
 		buildData: (token) => ({ accessToken: token }),
 	},
 	gmailOAuth2: {
 		defaultName: '[eval] Gmail',
-		envVar: 'EVAL_GMAIL_ACCESS_TOKEN',
+		envVars: ['EVAL_GMAIL_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleDriveOAuth2Api: {
 		defaultName: '[eval] Google Drive',
-		envVar: 'EVAL_GOOGLE_DRIVE_ACCESS_TOKEN',
+		envVars: ['EVAL_GOOGLE_DRIVE_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleSheetsOAuth2Api: {
 		defaultName: '[eval] Google Sheets',
-		envVar: 'EVAL_GOOGLE_SHEETS_ACCESS_TOKEN',
+		envVars: ['EVAL_GOOGLE_SHEETS_ACCESS_TOKEN'],
+		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
+	},
+	googleBigQueryOAuth2Api: {
+		defaultName: '[eval] Google BigQuery',
+		envVars: ['EVAL_GOOGLE_BIGQUERY_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleCalendarOAuth2Api: {
@@ -82,17 +90,17 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	// placeholder tokens are fine — agent eval runs mock the MCP wire.
 	linearMcpOAuth2Api: {
 		defaultName: '[eval] Linear MCP',
-		envVar: 'EVAL_LINEAR_MCP_ACCESS_TOKEN',
+		envVars: ['EVAL_LINEAR_MCP_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	notionMcpOAuth2Api: {
 		defaultName: '[eval] Notion MCP',
-		envVar: 'EVAL_NOTION_MCP_ACCESS_TOKEN',
+		envVars: ['EVAL_NOTION_MCP_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	microsoftTeamsOAuth2Api: {
 		defaultName: '[eval] Teams',
-		envVar: 'EVAL_TEAMS_ACCESS_TOKEN',
+		envVars: ['EVAL_TEAMS_ACCESS_TOKEN'],
 		buildData: (token) => ({
 			scope: 'openid',
 			oauthTokenData: { access_token: token },
@@ -104,7 +112,7 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	},
 	googlePalmApi: {
 		defaultName: '[eval] Google Gemini',
-		envVar: 'EVAL_GEMINI_API_KEY',
+		envVars: ['EVAL_GEMINI_API_KEY'],
 		buildData: (key) => ({
 			host: 'https://generativelanguage.googleapis.com',
 			apiKey: key,
@@ -124,7 +132,7 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	},
 	openAiApi: {
 		defaultName: '[eval] OpenAI',
-		envVar: 'EVAL_OPENAI_API_KEY',
+		envVars: ['EVAL_OPENAI_API_KEY'],
 		buildData: (key) => ({ apiKey: key }),
 	},
 	stripeApi: {
@@ -190,7 +198,17 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	},
 	anthropicApi: {
 		defaultName: '[eval] Anthropic',
+		// The CI dispatcher sends EVAL_ANTHROPIC_API_KEY as ANTHROPIC_API_KEY; a local
+		// .env.eval only has the server's key.
+		envVars: ['ANTHROPIC_API_KEY', 'N8N_AI_ANTHROPIC_KEY'],
+		realKeyOnlyForModels: true,
 		buildData: (key) => ({ apiKey: key, url: 'https://api.anthropic.com' }),
+	},
+	openRouterApi: {
+		defaultName: '[eval] OpenRouter',
+		envVars: ['EVAL_OPENROUTER_API_KEY'],
+		realKeyOnlyForModels: true,
+		buildData: (key) => ({ apiKey: key, url: 'https://openrouter.ai/api/v1' }),
 	},
 	groqApi: {
 		defaultName: '[eval] Groq',
@@ -204,6 +222,18 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 			url: 'https://blog.example.com',
 		}),
 	},
+	postgres: {
+		defaultName: '[eval] Postgres',
+		// A reserved top-level domain, so a run by the agent fails at the DNS lookup.
+		buildData: (password) => ({
+			host: 'eval-postgres.invalid',
+			database: 'eval',
+			user: 'eval-user',
+			password,
+			port: 5432,
+			ssl: 'disable',
+		}),
+	},
 };
 
 // ---------------------------------------------------------------------------
@@ -215,11 +245,47 @@ export const SUPPORTED_CREDENTIAL_TYPES: ReadonlySet<string> = new Set(
 	Object.keys(CREDENTIAL_TEMPLATES),
 );
 
+/** The first non-empty env var a template names, if any. */
+function realToken(template: CredentialTemplate | undefined): string | undefined {
+	for (const name of template?.envVars ?? []) {
+		const value = process.env[name];
+		if (value) return value;
+	}
+	return undefined;
+}
+
+/** True when a credential of this type would be created with a real token, not
+ *  the placeholder. The model resolver counts only these providers as available. */
+export function hasRealCredentialKey(credentialType: string): boolean {
+	return realToken(CREDENTIAL_TEMPLATES[credentialType]) !== undefined;
+}
+
+/** True when a declared credential will be created with a real token. A blank
+ *  one is created as `{}`, so it never holds a key. */
+export function credentialGetsRealKey(credential: TestCaseCredential): boolean {
+	if (credential.blank) return false;
+	const template = CREDENTIAL_TEMPLATES[credential.type];
+	if (template?.realKeyOnlyForModels && !credential.realModelKey) return false;
+	return realToken(template) !== undefined;
+}
+
+function tokenFor(template: CredentialTemplate, realModelKey: boolean | undefined): string {
+	if (template.realKeyOnlyForModels && !realModelKey) return PLACEHOLDER_TOKEN;
+	return realToken(template) ?? PLACEHOLDER_TOKEN;
+}
+
 export interface CreatedCredential {
 	id: string;
 	name: string;
 	type: string;
+	/** The credential is a real account on a simulated service: its connection test and lookups work. */
+	simulated?: boolean;
 }
+
+/** The data of a credential type on the user's simulated account; `undefined` when the type has none. */
+export type SimulatedCredentialData = (
+	credentialType: string,
+) => Promise<Record<string, unknown> | undefined>;
 
 /**
  * Create a single credential of the given type. Throws on an unknown type and
@@ -244,6 +310,9 @@ export async function createOneCredential(
 		blank?: boolean;
 		/** The build's project. Absent: the caller's personal project. */
 		projectId?: string;
+		/** A resolver-added model credential (`TestCaseCredential.realModelKey`). */
+		realModelKey?: boolean;
+		simulatedData?: SimulatedCredentialData;
 	},
 ): Promise<CreatedCredential> {
 	if (credentialType === 'httpTemplatedCustomAuth') {
@@ -262,8 +331,12 @@ export async function createOneCredential(
 	usedNames.set(base, count);
 	const resolvedName = count > 1 ? `${base} #${count}` : base;
 
-	const envToken = template.envVar ? process.env[template.envVar] : undefined;
-	const token = envToken ?? PLACEHOLDER_TOKEN;
+	const token = tokenFor(template, options?.realModelKey);
+	// A real model key and a blank credential stay as the case declares them.
+	const simulated =
+		options?.blank || options?.realModelKey
+			? undefined
+			: await options?.simulatedData?.(credentialType);
 	options?.logger?.verbose(
 		`  Creating credential ${resolvedName} (${credentialType})${options.blank ? ' [blank]' : ''}`,
 	);
@@ -271,11 +344,16 @@ export async function createOneCredential(
 	const { id } = await client.createCredential(
 		resolvedName,
 		credentialType,
-		options?.blank ? {} : template.buildData(token),
+		options?.blank ? {} : (simulated ?? template.buildData(token)),
 		options?.description,
 		options?.projectId,
 	);
-	return { id, name: resolvedName, type: credentialType };
+	return {
+		id,
+		name: resolvedName,
+		type: credentialType,
+		...(simulated ? { simulated: true } : {}),
+	};
 }
 
 /**
@@ -370,6 +448,7 @@ export async function createDeclaredCredentials(
 		nameCounts?: Map<string, number>;
 		/** The build's project. Absent: the caller's personal project. */
 		projectId?: string;
+		simulatedData?: SimulatedCredentialData;
 	},
 ): Promise<CreatedCredential[]> {
 	const logger = options?.logger;
@@ -381,7 +460,10 @@ export async function createDeclaredCredentials(
 			logger,
 			...(decl.description !== undefined ? { description: decl.description } : {}),
 			...(decl.blank ? { blank: true } : {}),
+			...(decl.realModelKey ? { realModelKey: true } : {}),
 			...(options?.projectId !== undefined ? { projectId: options.projectId } : {}),
+			// A credential the case declares broken keeps a token that no service accepts.
+			...(decl.valid === false ? {} : { simulatedData: options?.simulatedData }),
 		});
 		options?.onCreated?.(cred.id);
 		created.push(cred);

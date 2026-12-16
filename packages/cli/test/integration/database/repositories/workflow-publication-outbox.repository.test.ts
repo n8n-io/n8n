@@ -112,6 +112,22 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		expect(await retryStateRepository.findOneBy({ workflowId: workflow.id })).toBeNull();
 	});
 
+	it('finds no due retry while the in-flight records fill the limit', async () => {
+		for (const workflow of [await createActiveWorkflow(), await createActiveWorkflow()]) {
+			await retryStateRepository.scheduleRetry(workflow.id, workflow.versionId);
+		}
+		await retryStateRepository
+			.createQueryBuilder()
+			.update()
+			.set({ updatedAt: new Date('2000-01-01T00:00:00.000Z') })
+			.execute();
+		for (const workflow of [await createActiveWorkflow(), await createActiveWorkflow()]) {
+			await repository.enqueue(workflow.id, workflow.versionId, 'publish');
+		}
+
+		expect(await repository.findRetryDueWorkflowIds(2)).toEqual([]);
+	});
+
 	it('supersedes an existing pending record when re-enqueued for the same workflow', async () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');
 		await repository.enqueue('wf-1', 'v-2', 'publish');
@@ -325,6 +341,23 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		const record = await repository.findOneBy({ id: claimed.id });
 		expect(record?.status).toBe('failed');
 		expect(record?.errorMessage).toBe('boom');
+	});
+
+	describe('hasLaterPublishRequest', () => {
+		it('is true only when a publish or unpublish was requested after the record', async () => {
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			const record = await repository.claimNextPendingRecord();
+			assert(record);
+
+			expect(await repository.hasLaterPublishRequest(record)).toBe(false);
+
+			await repository.enqueue('wf-2', 'v-1', 'publish');
+			await repository.enqueue('wf-1', 'v-1', 'reconcile');
+			expect(await repository.hasLaterPublishRequest(record)).toBe(false);
+
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			expect(await repository.hasLaterPublishRequest(record)).toBe(true);
+		});
 	});
 
 	it('throws when transitioning a record that is not in progress', async () => {

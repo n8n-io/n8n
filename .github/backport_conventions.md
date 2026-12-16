@@ -13,6 +13,14 @@ Backport bugs with urgent or high priority and regression fixes.
 | `Backport to Beta`   | `release-candidate/<major>.<minor>.x` of the version that has the `beta` tag   |
 | `Backport to Stable` | `release-candidate/<major>.<minor>.x` of the version that has the `stable` tag |
 | `Backport to v1`     | `1.x`                                                                          |
+| `Backport to v2`     | `2.x`                                                                          |
+
+Use `Backport to v2` for approved maintenance fixes. Create v2 patches on demand
+with **Release: Create Patch Release PR**, track `v2`. The `v2` pointer tracks the
+latest v2 patch. A v2 patch does not move the global `stable` or `beta` pointers.
+Before the first v2 patch, branch `2.x` from the last v2 beta and seed the `v2`
+pointer at that release. Copy the maintenance release tooling to `2.x` before
+dispatching the patch workflow. Wait until global `stable` and `beta` point to v3.
 
 You can add more than one label. The workflow creates one backport PR for each label.
 
@@ -25,6 +33,17 @@ You can add more than one label. The workflow creates one backport PR for each l
 5. The next patch release of the release line includes the merged backport.
 
 To run a backport again, start the `Util: Backport pull request changes` workflow manually with the number of the original PR.
+
+## Migrations
+
+You can backport a fix that adds a migration. Obey these rules:
+
+- Merge the migration to `master` first. Backport it from there.
+- Keep the file name, the class name and the content identical to `master`. TypeORM records a migration by its name. An instance that runs the patch release does not run the migration again when it upgrades. A changed copy makes its database different from the databases of other instances.
+- Keep the migration small. Do not rebuild a large table.
+- On upgrade, the `master` migrations that are older than the backported migration run after it. Make sure that the backported migration does not depend on them, and that they do not fail when it ran first.
+
+The `migration-backport` code-health rule (CI "Static Analysis") checks the first two rules on PRs into release branches.
 
 ## Minor releases
 

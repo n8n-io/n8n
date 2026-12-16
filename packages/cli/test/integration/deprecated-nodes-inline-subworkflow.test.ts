@@ -27,8 +27,12 @@ describe('inline sub-workflow with a deprecated node', () => {
 			'n8n-nodes-base.manualTrigger',
 			'n8n-nodes-base.executeWorkflow',
 			'n8n-nodes-base.executeWorkflowTrigger',
-			'n8n-nodes-base.function',
 		]);
+		const deprecatedNode = utils.createDeprecatedNodeType('n8n-nodes-base.function');
+		deprecatedNode.description.inputs = [NodeConnectionTypes.Main];
+		deprecatedNode.description.outputs = [NodeConnectionTypes.Main];
+		deprecatedNode.execute = async () => [[{ json: { ran: 'function' } }]];
+		nodeTypes['n8n-nodes-base.function'] = { type: deprecatedNode, sourcePath: '' };
 
 		await utils.initNodeTypes(nodeTypes);
 		await utils.initBinaryDataService();
@@ -114,11 +118,11 @@ describe('inline sub-workflow with a deprecated node', () => {
 			owner,
 		);
 
-		const result = await workflowExecutionService.executeManually(
-			parent,
-			{ triggerToStartFrom: { name: 'Trigger' } },
-			owner,
-		);
+		const result = await workflowExecutionService.executeManually({
+			workflowData: parent,
+			payload: { triggerToStartFrom: { name: 'Trigger' } },
+			user: owner,
+		});
 		if (!('executionId' in result)) {
 			throw new Error(`Expected an executionId, got ${JSON.stringify(result)}`);
 		}

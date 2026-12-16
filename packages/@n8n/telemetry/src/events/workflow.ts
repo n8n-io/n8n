@@ -1,8 +1,36 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { assistantRuntimeSchema, publicApiClientSchema } from '../schemas';
+import { assistantRuntimeSchema, publicApiFields } from '../schemas';
 import { setupItemProperties, setupTelemetryProperties } from '../setup-properties';
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+const unpublishedWorkflowsReminderVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 160_unpublished_workflows_reminder feature flag');
+const unpublishedWorkflowsReminderTreatmentVariant = z
+	.enum(['variant'])
+	.describe('Treatment variant of the 160_unpublished_workflows_reminder feature flag');
+const unpublishedWorkflowsReminderStatus = z
+	.enum(['ready', 'needsTest', 'manualOnly', 'failed'])
+	.describe(
+		"From the last test run (the last full run, else the last run of single steps): 'ready' = real trigger and a full run of the current version passed without pinned data; 'needsTest' = real trigger and a run passed, but it needs one more full test; 'manualOnly' = manual trigger only and the run passed; 'failed' = the run failed",
+	);
+const unpublishedWorkflowsReminderSurface = z
+	.enum(['workflows_list', 'assistant_home', 'assistant_thread', 'canvas', 'other'])
+	.describe('The page where the user landed when the reminder was evaluated');
+const unpublishedWorkflowsReminderTreatmentProperties = {
+	variant: unpublishedWorkflowsReminderTreatmentVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/160_unpublished_workflows_reminder': unpublishedWorkflowsReminderTreatmentVariant,
+};
+// EOF Experiment cleanup
+
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+const triggerPickerScheduleFirstVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 167_trigger_picker_schedule_first feature flag');
+// EOF Experiment cleanup
 
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_GROUPED_NODES: {
@@ -48,6 +76,16 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 					'instance_ai',
 				])
 				.optional(),
+		}),
+	},
+	USER_OPENED_WORKFLOW_EXECUTIONS_MENU: {
+		name: 'User opened workflow executions menu',
+		description: 'The user opened the executions menu in the workflow header.',
+		properties: z.object({
+			workflow_id: z.string(),
+			execution_count: z
+				.number()
+				.describe('Number of executions loaded in the menu when the user opened it'),
 		}),
 	},
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -102,17 +140,33 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		name: 'User activated workflow',
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		description:
-			'A workflow version became active. The empty-group count is calculated from that published version, not from the current draft.',
+			'A workflow version became active. The empty-group count is calculated from that published version, not from the current draft. The engine properties are sent only when the engine v2 module is active.',
 		properties: z.object({
 			user_id: z.string(),
 			workflow_id: z.string(),
-			public_api: z.boolean(),
-			public_api_client: publicApiClientSchema.optional(),
+			...publicApiFields.shape,
 			source: z.enum(['ui', 'api', 'n8n-mcp', 'n8n-ai', 'import', 'review-approval', 'cli']),
 			private_credentials_count: z.number(),
 			private_credential_types: z.array(z.string()),
 			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 			empty_group_count: z.number().optional(),
+			engine_type: z.enum(['v1', 'v2']).optional().describe('The engine of the published version'),
+			previous_engine_type: z
+				.enum(['v1', 'v2'])
+				.optional()
+				.describe('The engine of the version that was live before. Absent on a first publish'),
+			engine_v2_incompatibilities: z
+				.array(
+					z.object({
+						code: z.string(),
+						kind: z.enum(['temporary', 'permanent', 'invalid']),
+						severity: z.enum(['blocking', 'warning']),
+					}),
+				)
+				.optional()
+				.describe(
+					'Sent only when the engine changes from v2 to v1. The engine v2 compatibility findings for the published version, one entry for each finding. Empty when the check finds nothing',
+				),
 		}),
 	},
 	USER_REQUESTED_WORKFLOW_TEST: {
@@ -168,6 +222,27 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
 		}),
 	},
+	INSTANCE_IMPORTED_WORKFLOW: {
+		name: 'Instance imported workflow',
+		description:
+			'A source control pull or a CLI import wrote one workflow. Fires once for each imported workflow, and not for workflows that a policy blocked. These imports do not fire `User saved workflow`.',
+		properties: z.object({
+			user_id: z.string(),
+			workflow_id: z.string(),
+			source: z.enum(['source-control', 'cli']),
+			time_saved_mode: z
+				.enum(['fixed', 'dynamic'])
+				.describe('How time saved is counted. Workflows without a mode count as fixed'),
+			time_saved_per_execution: z
+				.number()
+				.optional()
+				.describe('Fixed minutes saved for each execution. Absent when not set'),
+			time_saved_node_count: z.number().describe('Enabled Track Time Saved nodes'),
+			time_saved_node_modes: z
+				.object({ once: z.number(), per_item: z.number() })
+				.describe('Enabled Track Time Saved nodes, by calculation mode'),
+		}),
+	},
 	NODE_IDS_HEALED: {
 		name: 'Workflow node ids healed',
 		description:
@@ -184,6 +259,145 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			superseded: z
 				.boolean()
 				.describe('Whether the corrected version lost the publish race and was discarded'),
+		}),
+	},
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_EXPOSED: {
+		name: 'Unpublished workflows reminder exposed',
+		description:
+			'Fires once per user, in every variant including control, when the unpublished workflows reminder is evaluated in a later session than the signup session (the first activity after 30 idle minutes, or a new browser) and finds at least one unpublished workflow with a finished test run by the user or the Assistant. `statuses` holds the rows that the modal shows, or would show in control, so the arms compare by status.',
+		properties: z.object({
+			variant: unpublishedWorkflowsReminderVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/160_unpublished_workflows_reminder': unpublishedWorkflowsReminderVariant,
+			surface: unpublishedWorkflowsReminderSurface,
+			eligible_count: z
+				.number()
+				.describe(
+					'Eligible workflows: never published, at least 2 nodes, a real trigger, and a finished test run by the user or the Assistant. The server returns only the 5 most recently tested, so the count is capped at 5',
+				),
+			statuses: z
+				.array(unpublishedWorkflowsReminderStatus)
+				.describe(
+					'Status of each row that the modal shows (treatment) or would show (control), in row order: ready, needsTest, manualOnly, then failed last. At most 3',
+				),
+			trigger: z
+				.enum(['idle_return', 'new_browser', 'test_mode'])
+				.describe(
+					"What started the later session: 'idle_return' = first click or key press, or app load, after 30 idle minutes in this browser; 'new_browser' = a browser without stored activity, at least 30 minutes after signup and with no workflow saved in the last 30 minutes; 'test_mode' = local test override",
+				),
+			idle_minutes: z
+				.number()
+				.nullable()
+				.describe('Minutes since the last activity in this browser. Null for a new browser'),
+			user_activated: z
+				.boolean()
+				.describe(
+					'The user had a successful production run of a workflow before exposure (user setting `userActivated`). Lets the analysis keep only users who were not activated at exposure',
+				),
+		}),
+	},
+	USER_VIEWED_UNPUBLISHED_WORKFLOWS_REMINDER_MODAL: {
+		name: 'User viewed unpublished workflows reminder',
+		description:
+			'The unpublished workflows reminder opened with up to 3 unpublished workflows. It opens at most once every 3 days in a later session, while the trial runs. The first opening follows the exposure.',
+		properties: z.object({
+			...unpublishedWorkflowsReminderTreatmentProperties,
+			surface: unpublishedWorkflowsReminderSurface,
+			workflow_count: z.number(),
+			statuses: z
+				.array(unpublishedWorkflowsReminderStatus)
+				.describe('Status of each row, in row order'),
+		}),
+	},
+	USER_CLOSED_UNPUBLISHED_WORKFLOWS_REMINDER_MODAL: {
+		name: 'User closed unpublished workflows reminder',
+		description:
+			'The user closed the unpublished workflows reminder without picking a workflow (close button, Escape, or a click outside).',
+		properties: z.object({
+			...unpublishedWorkflowsReminderTreatmentProperties,
+			workflow_count: z.number(),
+		}),
+	},
+	USER_CLICKED_UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW: {
+		name: 'User clicked workflow in unpublished workflows reminder',
+		description:
+			'The user clicked a workflow in the unpublished workflows reminder, in the modal or on the workflow card in the workflows list.',
+		properties: z.object({
+			...unpublishedWorkflowsReminderTreatmentProperties,
+			workflow_id: z.string(),
+			status: unpublishedWorkflowsReminderStatus,
+			source: z
+				.enum(['modal', 'workflows_list'])
+				.describe("'modal' = a modal row; 'workflows_list' = the button on the workflow card"),
+			position: z.number().describe('1-based position of the workflow in the modal'),
+			destination: z
+				.enum(['assistant', 'editor', 'publish'])
+				.describe(
+					"'publish' = the canvas with the publish modal (ready workflows); 'editor' when n8n Assistant is not available on the instance",
+				),
+			resumed: z
+				.boolean()
+				.describe('true when it reopened the Assistant thread that an earlier click started'),
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
+		name: 'Trigger picker schedule first exposed',
+		description:
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first, On app event second and Trigger manually third. Fires once per page load.',
+		properties: z.object({
+			variant: triggerPickerScheduleFirstVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/167_trigger_picker_schedule_first': triggerPickerScheduleFirstVariant,
+		}),
+	},
+	// EOF Experiment cleanup
+	USER_CHANGED_NODE_VERSION: {
+		name: 'User changed node version',
+		description:
+			'The user confirmed a version change in the node version picker and the editor applied it to the node. Fires once per applied change, before the follow-up save. Does not fire for undo or redo.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z.number().describe('Node type version before the change'),
+			to_version: z.number().describe('Node type version after the change'),
+			set_aside_count: z
+				.number()
+				.describe('Non-blank parameter values that did not carry over to the new version'),
+			changed_default_count: z
+				.number()
+				.describe('Parameters whose default differs in the new version'),
+			removed_connection_count: z
+				.number()
+				.describe('Connections removed because the new version has no matching port'),
+			credential_dropped: z
+				.boolean()
+				.describe(
+					"Whether a credential on the node is unused by the new version with the node's current authentication, at apply time",
+				),
+		}),
+	},
+	USER_UNDID_NODE_VERSION_CHANGE: {
+		name: 'User undid node version change',
+		description:
+			'The user clicked Undo in the version change banner and the node went back to its previous version. Does not fire for Ctrl+Z (which reports `User hit undo`) or when the revert is skipped. The banner Undo also reports `User hit undo`. Fires once per banner Undo, including after a redo, so it is not bounded by `User changed node version`.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z
+				.number()
+				.describe('Version the node went back to; same orientation as the change being undone'),
+			to_version: z.number().describe('Version the node was on before the undo'),
 		}),
 	},
 });

@@ -22,6 +22,7 @@ import type {
 	ExecutionSummary,
 	IWorkflowExecutionDataProcess,
 	IExecutionContext,
+	WorkflowExecutionCaller,
 	WorkflowExecutionSource,
 	ExecutionStorageLocation,
 } from 'n8n-workflow';
@@ -29,6 +30,7 @@ import type PCancelable from 'p-cancelable';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
 import type { ExternalHooks } from '@/external-hooks';
+import type { LicenseRenewalHealth } from '@/license';
 
 export interface ICredentialsTypeData {
 	[key: string]: CredentialLoadingDetails;
@@ -211,7 +213,8 @@ export interface IWorkflowErrorData {
 		url?: string;
 		retryOf?: string;
 		error: ExecutionError;
-		lastNodeExecuted: string;
+		/** Absent when the failed run has no failed node. */
+		lastNodeExecuted?: string;
 		mode: WorkflowExecuteMode;
 		executionContext?: IExecutionContext;
 	};
@@ -250,6 +253,15 @@ export interface IExecutionTrackProperties extends ITelemetryTrackProperties {
 	mock_data_sources?: string;
 	/** Number of credentials the run uses only through the acting user's own access. */
 	personal_credentials_count?: number;
+	/** Mode that started the run, for example `webhook`. Absent when the run has no run data. */
+	execution_mode?: WorkflowExecuteMode;
+	/** Recorded trigger type. Absent when the execution starts without a trigger or has no record. */
+	trigger_node_type?: string;
+	/**
+	 * The agent, parent workflow, public API call or Instance AI that started the run. Absent when
+	 * none did.
+	 */
+	execution_caller?: WorkflowExecutionCaller;
 }
 
 // ----------------------------------
@@ -271,7 +283,7 @@ export interface ILicenseReadResponse {
 	license: {
 		planId: string;
 		planName: string;
-	};
+	} & LicenseRenewalHealth;
 }
 
 export interface ILicensePostResponse extends ILicenseReadResponse {

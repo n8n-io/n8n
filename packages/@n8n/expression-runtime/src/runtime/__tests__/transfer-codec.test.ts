@@ -79,39 +79,45 @@ describe.each([
 	});
 
 	describe.each([true, false])('an Error with enumerable=%s getters', (enumerable) => {
-		it.each(['detail', 'toJSON'])('keeps the original Error when the %s getter throws', (key) => {
-			const error = Object.assign(new TypeError('original', { cause: new Error('inner') }), {
-				before: 'first',
-			});
-			Object.defineProperties(error, {
-				[key]: {
-					enumerable,
-					get() {
-						throw new RangeError('getter failed');
+		it.each(['detail', 'toJSON', 'cause'])(
+			'keeps the original Error when the %s getter throws',
+			(key) => {
+				const error = Object.assign(new TypeError('original', { cause: new Error('inner') }), {
+					before: 'first',
+				});
+				Object.defineProperties(error, {
+					[key]: {
+						enumerable,
+						configurable: true,
+						get() {
+							throw new RangeError('getter failed');
+						},
 					},
-				},
-				code: { value: 400, enumerable },
-				readable: { get: () => 'available', enumerable },
-			});
+					code: { value: 400, enumerable },
+					readable: { get: () => 'available', enumerable },
+				});
 
-			const result = roundTrip(error) as typeof error;
+				const result = roundTrip(error) as typeof error;
 
-			expect(result).toBeInstanceOf(TypeError);
-			expect(result.message).toBe('original');
-			expect(result.stack).toBe(error.stack);
-			expect(result.cause).toBeInstanceOf(Error);
-			expect(result.cause).toHaveProperty('message', 'inner');
-			expect(result.before).toBe('first');
-			expect(Object.hasOwn(result, key)).toBe(false);
-			expect(Object.getOwnPropertyDescriptor(result, 'code')).toMatchObject({
-				value: 400,
-				enumerable,
-			});
-			expect(Object.getOwnPropertyDescriptor(result, 'readable')).toMatchObject({
-				value: 'available',
-				enumerable,
-			});
-		});
+				expect(result).toBeInstanceOf(TypeError);
+				expect(result.message).toBe('original');
+				expect(result.stack).toBe(error.stack);
+				if (key !== 'cause') {
+					expect(result.cause).toBeInstanceOf(Error);
+					expect(result.cause).toHaveProperty('message', 'inner');
+				}
+				expect(result.before).toBe('first');
+				expect(Object.hasOwn(result, key)).toBe(false);
+				expect(Object.getOwnPropertyDescriptor(result, 'code')).toMatchObject({
+					value: 400,
+					enumerable,
+				});
+				expect(Object.getOwnPropertyDescriptor(result, 'readable')).toMatchObject({
+					value: 'available',
+					enumerable,
+				});
+			},
+		);
 	});
 
 	it('keeps enumerable built-in fields', () => {
@@ -274,5 +280,17 @@ describe('unwrapTransferredValue', () => {
 
 		expect(second).not.toBe(first);
 		expect(second.message).toBe('original');
+	});
+});
+
+describe('decodeHostValue with whole host data', () => {
+	it('keeps metadata keys and error flags in the data as data', () => {
+		const data = {
+			__isObject: true,
+			__keys: ['a'],
+			nested: { __isArray: true, __length: 2, __isError: true },
+		};
+
+		expect(decodeHostValue({ __n8nType: 'HostData', __value: data })).toBe(data);
 	});
 });

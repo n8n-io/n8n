@@ -1,4 +1,4 @@
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useRouteWorkflowId, useWorkflowId } from '@/app/composables/useWorkflowId';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { render } from '@testing-library/vue';

@@ -97,7 +97,7 @@ describe('FailedExecutionPortabilityService integration', () => {
 				},
 			},
 		});
-		const sourceExecutionId = await executionPersistence.create({
+		const sourceExecutionId = await executionPersistence.createRecordWithoutRun({
 			workflowId: sourceWorkflow.id,
 			data,
 			workflowData: { ...sourceWorkflow, versionId: workflowVersionId },

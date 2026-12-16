@@ -1,0 +1,141 @@
+import {
+	GoldCaseStateDto,
+	StartModelComparisonDto,
+	type GoldCaseRecord,
+	type GoldCaseState,
+	type ModelComparisonEstimate,
+	type ModelComparisonReport,
+	type ModelComparisonSummary,
+} from '@n8n/api-types';
+import type { AuthenticatedRequest } from '@n8n/db';
+import { Body, Delete, Get, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
+import type { Response } from 'express';
+
+import { ModelComparisonFlagGate } from './model-comparison-flag-gate';
+import { GoldCaseService } from './gold-case/gold-case.service';
+import { ModelComparisonPlanner } from './model-comparison/comparison-planner.service';
+import { ModelComparisonService } from './model-comparison/model-comparison.service';
+import { ModelComparisonRunner } from './model-comparison/model-comparison-runner.service';
+
+type AgentParam = { projectId: string; agentId: string };
+type ThreadParam = AgentParam & { threadId: string };
+type ComparisonParam = AgentParam & { comparisonId: string };
+
+/**
+ * REST surface for gold cases and model comparisons. Nested under the agent so `@ProjectScope`
+ * rejects before the handler runs. It follows the rules of `AgentEvalsController`: every handler
+ * checks the `165_agents_model_comparison` flag, and the scopes are `agent:read` for reads, `agent:execute` for
+ * starting a comparison, and `agent:update` for the other writes.
+ */
+@RestController('/projects/:projectId/agents/v2')
+export class AgentModelComparisonController {
+	constructor(
+		private readonly goldCases: GoldCaseService,
+		private readonly flagGate: ModelComparisonFlagGate,
+		private readonly comparisons: ModelComparisonService,
+		private readonly runner: ModelComparisonRunner,
+		private readonly planner: ModelComparisonPlanner,
+	) {}
+
+	// ---- gold cases ----
+
+	@Put('/:agentId/threads/:threadId/gold-case')
+	@ProjectScope('agent:update')
+	async setGoldCaseState(
+		req: AuthenticatedRequest<ThreadParam>,
+		_res: unknown,
+		@Body payload: GoldCaseStateDto,
+	): Promise<{ state: GoldCaseState | 'empty' }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, threadId } = req.params;
+		return await this.goldCases.setState(req.user, projectId, agentId, threadId, payload.state);
+	}
+
+	@Get('/:agentId/gold-cases')
+	@ProjectScope('agent:read')
+	async listGoldCases(req: AuthenticatedRequest<AgentParam>): Promise<GoldCaseRecord[]> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		return await this.goldCases.list(req.user, projectId, agentId);
+	}
+
+	// ---- model comparisons ----
+
+	// A rough size of a comparison. It finds no goals, so it costs no model call.
+	@Post('/:agentId/model-comparisons/estimate')
+	@ProjectScope('agent:read')
+	async estimateModelComparison(
+		req: AuthenticatedRequest<AgentParam>,
+		_res: unknown,
+		@Body payload: StartModelComparisonDto,
+	): Promise<ModelComparisonEstimate> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		const plan = await this.planner.plan(req.user, projectId, agentId, payload, {
+			resolveGoals: false,
+		});
+		return {
+			cases: plan.cases.length,
+			runs: plan.totalRuns,
+			estimatedCostUsd: plan.estimatedCostUsd,
+			skipped: plan.skipped,
+		};
+	}
+
+	// Starting spends model credits of the user, so it needs `agent:execute` like starting an eval run.
+	@Post('/:agentId/model-comparisons')
+	@ProjectScope('agent:execute')
+	async startModelComparison(
+		req: AuthenticatedRequest<AgentParam>,
+		res: Response,
+		@Body payload: StartModelComparisonDto,
+	): Promise<{ id: string }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		const started = await this.runner.start(req.user, projectId, agentId, payload);
+		res.status(202);
+		return started;
+	}
+
+	@Get('/:agentId/model-comparisons')
+	@ProjectScope('agent:read')
+	async listModelComparisons(
+		req: AuthenticatedRequest<AgentParam>,
+	): Promise<ModelComparisonSummary[]> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		return await this.comparisons.list(projectId, agentId);
+	}
+
+	@Get('/:agentId/model-comparisons/:comparisonId')
+	@ProjectScope('agent:read')
+	async getModelComparison(
+		req: AuthenticatedRequest<ComparisonParam>,
+	): Promise<ModelComparisonReport> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, comparisonId } = req.params;
+		return await this.comparisons.get(req.user, projectId, agentId, comparisonId);
+	}
+
+	// Acts on a comparison that someone else may have started, so it is not `agent:execute`.
+	@Post('/:agentId/model-comparisons/:comparisonId/cancel')
+	@ProjectScope('agent:update')
+	async cancelModelComparison(
+		req: AuthenticatedRequest<ComparisonParam>,
+	): Promise<{ cancelled: boolean }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, comparisonId } = req.params;
+		return { cancelled: await this.comparisons.cancel(projectId, agentId, comparisonId) };
+	}
+
+	@Delete('/:agentId/model-comparisons/:comparisonId')
+	@ProjectScope('agent:update')
+	async deleteModelComparison(
+		req: AuthenticatedRequest<ComparisonParam>,
+	): Promise<{ success: true }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, comparisonId } = req.params;
+		await this.comparisons.remove(projectId, agentId, comparisonId);
+		return { success: true };
+	}
+}

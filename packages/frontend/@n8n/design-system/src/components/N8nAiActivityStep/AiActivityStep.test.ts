@@ -28,6 +28,16 @@ describe('N8nAiActivityStep', () => {
 		expect(getByText('Search nodes')).toBeInTheDocument();
 	});
 
+	it('should show the meta text outside the label', () => {
+		const { getByTestId, getByText } = render(AiActivityStep, {
+			props: { label: 'Planning the reply', meta: '1m 12s', loading: true },
+			global,
+		});
+
+		expect(getByTestId('ai-activity-step-meta')).toHaveTextContent('· 1m 12s');
+		expect(getByText('Planning the reply')).not.toHaveTextContent('1m 12s');
+	});
+
 	it('should show loading affordance when loading', () => {
 		const { getByText } = render(AiActivityStep, {
 			props: { label: 'Search nodes', loading: true },
@@ -119,6 +129,30 @@ describe('N8nAiActivityStep', () => {
 		});
 
 		expect(container.querySelector('.n8n-icon')?.getAttribute('icon')).toBe('lock');
+	});
+
+	it('should use a custom errorIconColor when provided', () => {
+		const { container } = render(AiActivityStep, {
+			props: {
+				label: 'Search nodes',
+				error: 'Something went wrong',
+				errorIconColor: '--node--icon--color--blue',
+			},
+			global,
+		});
+
+		expect(container.querySelector('.n8n-icon')?.getAttribute('color')).toBe(
+			'--node--icon--color--blue',
+		);
+	});
+
+	it('should default the error icon color to danger', () => {
+		const { container } = render(AiActivityStep, {
+			props: { label: 'Search nodes', error: 'Something went wrong' },
+			global,
+		});
+
+		expect(container.querySelector('.n8n-icon')?.getAttribute('color')).toBe('danger');
 	});
 
 	it('should render errorCallout slot content instead of the default error text', () => {

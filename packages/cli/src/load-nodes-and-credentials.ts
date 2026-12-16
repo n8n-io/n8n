@@ -46,8 +46,42 @@ import path from 'path';
 import picocolors from 'picocolors';
 
 import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME, CLI_DIR, inE2ETests } from '@/constants';
+import {
+	CredentialTypeConflictError,
+	formatCredentialTypeConflicts,
+} from '@/errors/response-errors/credential-type-conflict.error';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
 import { createAiTools, createHitlTools } from '@/tool-generation';
+
+/**
+ * Credential type conflicts that do not block a package, keyed by credential type.
+ * The package's definition replaces the definition of the built-in package.
+ *
+ * `braveSearchApi`: core added it for Instance AI after the verified Brave Search
+ * package already used the name. Both definitions have the same `apiKey` field,
+ * and Instance AI and Agents only read that field. This is a temporary fix: the
+ * correct fix is to rename the core credential and migrate its saved credentials.
+ * Remove this entry when that is done (RLY-690).
+ */
+const ALLOWED_CREDENTIAL_TYPE_OVERRIDES: Readonly<
+	Record<string, { packageName: string; replaces: string }>
+> = {
+	braveSearchApi: {
+		packageName: '@brave/n8n-nodes-brave-search',
+		replaces: '@n8n/n8n-nodes-langchain',
+	},
+};
+
+function isAllowedCredentialTypeOverride(
+	credentialType: string,
+	packageName: string,
+	ownerPackageName: string,
+) {
+	const override = Object.hasOwn(ALLOWED_CREDENTIAL_TYPE_OVERRIDES, credentialType)
+		? ALLOWED_CREDENTIAL_TYPE_OVERRIDES[credentialType]
+		: undefined;
+	return override?.packageName === packageName && override.replaces === ownerPackageName;
+}
 
 @Service()
 export class LoadNodesAndCredentials {
@@ -126,6 +160,7 @@ export class LoadNodesAndCredentials {
 			}
 			try {
 				await loader.loadAll();
+				this.assertNoCredentialTypeConflicts(loader, false);
 				this.loaders[loader.packageName] = loader;
 			} catch (error) {
 				this.logger.error(`Failed to load package "${loader.packageName}"`, {
@@ -269,7 +304,8 @@ export class LoadNodesAndCredentials {
 		};
 
 		const pathPrefix = `/icons/${packageName}/`;
-		const urlFilePath = url.substring(pathPrefix.length);
+		const urlPath = url.split(/[?#]/, 1)[0];
+		const urlFilePath = urlPath.substring(pathPrefix.length);
 		if (isCustom && !isWindowsFilePath(urlFilePath)) {
 			const relativeFilePath = resolvePath(urlFilePath);
 			if (isContainedWithin(loader.directory, relativeFilePath)) {
@@ -375,13 +411,23 @@ export class LoadNodesAndCredentials {
 		}
 	}
 
-	async loadPackage(packageName: string) {
+	/**
+	 * @param options.rejectCredentialTypeConflicts Throw on a credential type conflict
+	 * instead of logging it. Only for a version that a user asks to install: a package
+	 * that is already installed must keep loading, so existing workflows keep running.
+	 */
+	async loadPackage(
+		packageName: string,
+		options: { rejectCredentialTypeConflicts?: boolean } = {},
+	) {
 		const finalNodeUnpackedPath = path.join(
 			this.instanceSettings.nodesDownloadDir,
 			'node_modules',
 			packageName,
 		);
-		return await this.runDirectoryLoader(PackageDirectoryLoader, finalNodeUnpackedPath);
+		return await this.runDirectoryLoader(PackageDirectoryLoader, finalNodeUnpackedPath, {
+			credentialTypeConflicts: options.rejectCredentialTypeConflicts ? 'reject' : 'warn',
+		});
 	}
 
 	async unloadPackage(packageName: string) {
@@ -597,6 +643,7 @@ export class LoadNodesAndCredentials {
 	private async runDirectoryLoader<T extends DirectoryLoader>(
 		constructor: Class<T, ConstructorParameters<typeof DirectoryLoader>>,
 		dir: string,
+		options: { credentialTypeConflicts?: 'reject' | 'warn' } = {},
 	) {
 		const loader = new constructor(dir, this.excludeNodes, this.includeNodes);
 		if (loader instanceof PackageDirectoryLoader && loader.packageName in this.loaders) {
@@ -607,8 +654,52 @@ export class LoadNodesAndCredentials {
 			);
 		}
 		await loader.loadAll();
+		if (options.credentialTypeConflicts) {
+			this.assertNoCredentialTypeConflicts(loader, options.credentialTypeConflicts === 'reject');
+		}
 		this.loaders[loader.packageName] = loader;
 		return loader;
+	}
+
+	/**
+	 * Credential types live in one flat namespace (unlike node types, which are
+	 * prefixed with the package name). A second definition replaces the first, so
+	 * reject the package that comes later, or log a warning when it must keep loading.
+	 * @param {boolean} [throwOnConflict=true] Whether to throw an error if a conflict is detected
+	 */
+	private assertNoCredentialTypeConflicts(loader: NodeLoader, throwOnConflict = true) {
+		const conflicts: Record<string, string> = {};
+
+		for (const credentialType of Object.keys(loader.known.credentials)) {
+			const owners = Object.values(this.loaders).filter(
+				(other) =>
+					other.packageName !== loader.packageName &&
+					Object.hasOwn(other.known.credentials, credentialType),
+			);
+			if (owners.length === 0) continue;
+
+			// Every owner must allow the override. Any other owner still blocks the package.
+			const blockingOwner = owners.find(
+				(owner) =>
+					!isAllowedCredentialTypeOverride(credentialType, loader.packageName, owner.packageName),
+			);
+			if (blockingOwner) {
+				conflicts[credentialType] = blockingOwner.packageName;
+				continue;
+			}
+
+			this.logger.debug(
+				`Package "${loader.packageName}" replaces the credential type "${credentialType}" of "${owners[0].packageName}" (allowed override)`,
+			);
+		}
+
+		if (Object.keys(conflicts).length === 0) return;
+
+		if (throwOnConflict) throw new CredentialTypeConflictError(loader.packageName, conflicts);
+
+		this.logger.warn(
+			`Package "${loader.packageName}" declares credential types that already exist: ${formatCredentialTypeConflicts(conflicts)}. The definitions from "${loader.packageName}" replace the existing ones. Ask the package author to rename them.`,
+		);
 	}
 
 	async postProcessLoaders() {
@@ -662,10 +753,7 @@ export class LoadNodesAndCredentials {
 				known.credentials[type] = {
 					className,
 					sourcePath: loader.resolveSourcePath(sourcePath),
-					supportedNodes:
-						loader instanceof PackageDirectoryLoader
-							? supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`)
-							: undefined,
+					supportedNodes: supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`),
 					extends: extendsArr,
 				};
 			}

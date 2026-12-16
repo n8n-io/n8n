@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { N8nBadge, N8nButton, N8nText } from '@n8n/design-system';
 import {
 	ContactAdminModal,
@@ -28,6 +30,7 @@ const props = defineProps<{
 const expanded = defineModel<boolean>('expanded', { default: false });
 
 const i18n = useI18n();
+const telemetry = useTelemetry();
 const nodeTypesStore = useNodeTypesStore();
 const credentialsStore = useCredentialsStore();
 const { copy: contactCopy } = useRestrictionContact(() => props.restriction);
@@ -53,6 +56,10 @@ const contactTypeName = computed(() =>
 );
 
 function onReplaceNode() {
+	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CLICKED_REPLACE_RESTRICTED_NODE, {
+		scope: props.restriction.scope ?? null,
+		source: 'setup_panel',
+	});
 	nodeViewEventBus.emit('replaceNode', props.node.id);
 }
 </script>
@@ -109,6 +116,7 @@ function onReplaceNode() {
 				</N8nButton>
 			</div>
 			<ContactAdminModal
+				telemetry-source="setup_panel"
 				v-model:open="isContactAdminOpen"
 				:kind="contactKind"
 				:type-name="contactTypeName"

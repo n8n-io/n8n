@@ -1,5 +1,6 @@
 import type { LogLevel, WorkflowSettings } from 'n8n-workflow';
 
+import type { AgentSandboxEgressPolicy } from './agents/agent-json-config.schema';
 import type {
 	ChatHubLLMProvider,
 	ChatHubSemanticSearchSettings,
@@ -75,6 +76,7 @@ export interface IEnterpriseSettings {
 	};
 	customRoles: boolean;
 	personalSpacePolicy: boolean;
+	executionLimits: boolean;
 	dataRedaction: boolean;
 	otelCustomSpanAttributes: boolean;
 	workflowReviews: boolean;
@@ -120,7 +122,7 @@ export interface FrontendSettings {
 	authCookie: {
 		secure: boolean;
 	};
-	binaryDataMode: 'default' | 'filesystem' | 's3' | 'azure' | 'database';
+	binaryDataMode: 'filesystem' | 's3' | 'azure' | 'database';
 	releaseChannel: 'stable' | 'beta' | 'nightly' | 'dev' | 'rc';
 	n8nMetadata?: {
 		userId?: string;
@@ -151,6 +153,19 @@ export interface FrontendSettings {
 	};
 	personalizationSurveyEnabled: boolean;
 	defaultLocale: string;
+	/** The languages that the instance offers. English is always the first entry. */
+	availableLocales: Array<{
+		code: string;
+		/**
+		 * URL of the UI translations, relative to the n8n base URL. Absent for English, which is
+		 * built in, and for a language whose folder has no usable `ui.json`. Such a language shows
+		 * English text.
+		 *
+		 * @see `Server.serveLocaleCatalogs` in `packages/cli/src/server.ts`, which serves the file
+		 * that this URL points to.
+		 */
+		uiCatalogUrl?: string;
+	}>;
 	userManagement: IUserManagementSettings;
 	sso: {
 		managedByEnv: boolean;
@@ -179,7 +194,6 @@ export interface FrontendSettings {
 			enabled: boolean;
 		};
 	};
-	workflowTagsDisabled: boolean;
 	workflowsAutosaveDisabled: boolean;
 	workflowsGroupsWithTriggersEnabled: boolean;
 	workflowsGroupsWithManyBoundariesEnabled: boolean;
@@ -203,13 +217,6 @@ export interface FrontendSettings {
 		setup: boolean;
 		cloudUbbEnabled: boolean;
 	};
-	/**
-	 * @deprecated Gates the AI Transform node's code generation. No longer gates
-	 * the Code node's "Ask AI" tab, which is hidden. Removed in v3.
-	 */
-	askAi: {
-		enabled: boolean;
-	};
 	aiBuilder: {
 		enabled: boolean;
 		setup: boolean;
@@ -225,6 +232,8 @@ export interface FrontendSettings {
 	hideUsagePage: boolean;
 	license: {
 		planName?: string;
+		/** License plan group, such as `trial` or `free`. */
+		planGroup?: string;
 		consumerId: string;
 		environment: 'development' | 'production' | 'staging';
 	};
@@ -241,6 +250,12 @@ export interface FrontendSettings {
 		enabled: boolean;
 	};
 	workerPools: {
+		enabled: boolean;
+	};
+	/**
+	 * The service accounts feature (`N8N_ENV_FEAT_SERVICE_ACCOUNTS`).
+	 */
+	serviceAccounts: {
 		enabled: boolean;
 	};
 	collaboration: {
@@ -265,6 +280,10 @@ export interface FrontendSettings {
 	};
 	ai: {
 		allowSendingParameterValues: boolean;
+		/** Whether n8n may train models on this instance's Assistant traces. */
+		allowModelTraining: boolean;
+		/** Whether an env var sets `allowModelTraining`, so admins can't change it. */
+		allowModelTrainingManagedByEnv: boolean;
 	};
 	aiPreferences: {
 		enabled: boolean;
@@ -359,6 +378,15 @@ export type FrontendModuleSettings = {
 		serverUrl?: string;
 		/** Whether newly created workflows are auto-exposed to MCP. */
 		autoExposeNewWorkflows: boolean;
+		preferencesEnabled: boolean;
+	};
+
+	/**
+	 * Client settings for the custom MCP servers module.
+	 */
+	'mcp-servers'?: {
+		/** Whether an instance admin allows custom MCP servers on this instance. */
+		enabled: boolean;
 	};
 
 	skills?: {
@@ -412,6 +440,10 @@ export type FrontendModuleSettings = {
 		enabled: boolean;
 		mcpConnectionsAvailable: boolean;
 		browserUseEnabled: boolean;
+		/** Whether the admin turned on the cloud browser. It also needs the rollout flag and the gateway. */
+		cloudBrowserEnabled?: boolean;
+		/** Whether the admin lets users save cloud browser logins on at least some sites. */
+		cloudBrowserSavedLoginsEnabled?: boolean;
 		proxyEnabled: boolean;
 		cloudManaged: boolean;
 		/** Whether model, sandbox, and the explicit web-search decision are configured. */
@@ -443,8 +475,6 @@ export type FrontendModuleSettings = {
 		forProjects: boolean;
 		/** Whether role-based access control for external secrets is enabled. */
 		roleBasedAccess: boolean;
-		/** Whether system roles (admin, editor) have external secrets scopes. */
-		systemRolesEnabled: boolean;
 	};
 
 	/**
@@ -455,6 +485,16 @@ export type FrontendModuleSettings = {
 		enabled: boolean;
 	};
 
+	/**
+	 * Client settings for the apps module.
+	 *
+	 * - `appUrl`: The fixed parts of an app URL around its namespace, for example
+	 *   `https://` and `--foo.apps.example.com`.
+	 */
+	apps?: {
+		enabled: boolean;
+		appUrl: { prefix: string; suffix: string };
+	};
 	/**
 	 * Client settings for the agents module.
 	 */
@@ -472,8 +512,22 @@ export type FrontendModuleSettings = {
 		 * `N8N_AGENTS_AI_SANDBOX_ENABLED` opt-in.
 		 */
 		knowledgeBaseEnabled: boolean;
+		/** Whether Agent sandboxes are enabled on this instance. */
+		sandboxEnabled?: boolean;
+		/** Instance-level outbound internet policy for Agent sandboxes (`N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY`). */
+		sandboxEgressPolicy?: AgentSandboxEgressPolicy;
 		/** Whether the AI Assistant proxy is available to the agents module. */
 		proxyEnabled: boolean;
+		/**
+		 * Whether agents act as their own service account (`N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED`).
+		 * The editor hides the agent identity UI when this is off.
+		 */
+		serviceAccountsEnabled?: boolean;
+		/**
+		 * Whether users can share agent traces with the n8n team
+		 * (`N8N_AGENTS_ALLOW_REPORTING_TRACES` and the AI Assistant proxy).
+		 */
+		traceCollectionAllowed?: boolean;
 	};
 
 	/**
@@ -499,6 +553,19 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+		/**
+		 * Whether the sandbox is on and has a connection, so agents can search
+		 * knowledge files and collections.
+		 */
+		sandboxConfigured?: boolean;
+	};
+
+	/**
+	 * Client settings for the promotions module.
+	 */
+	promotions?: {
+		/** Whether the project environments feature is available on the instance. */
+		projectEnvironmentsAvailable: boolean;
 	};
 };
 

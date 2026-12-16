@@ -1,0 +1,38 @@
+type: object
+properties:
+  id:
+    type: string
+    format: uuid
+    description: The ID of the policy.
+  name:
+    type: string
+    minLength: 1
+    maxLength: 128
+    description: The name of the policy. Each policy has a different name.
+    example: Standard team
+  periodUnit:
+    type: string
+    enum:
+      - day
+      - week
+      - month
+    description: The period over which each project counts its executions.
+    example: month
+  maxExecutions:
+    type: integer
+    nullable: true
+    minimum: 1
+    maximum: 2147483647
+    description: Maximum executions for each project of the policy per period, or null for no limit. The projects do not share this number.
+    example: 10000
+  projectCount:
+    type: integer
+    minimum: 0
+    description: The number of projects that have this policy.
+    example: 3
+required:
+  - id
+  - name
+  - periodUnit
+  - maxExecutions
+  - projectCount

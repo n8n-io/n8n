@@ -48,6 +48,14 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 	}),
 }));
 
+const executionLimitsAccess = vi.hoisted(() => ({ canRead: false }));
+vi.mock('@n8n/frontend-module-execution-limits', () => ({
+	useExecutionLimitsAccess: () => ({
+		canReadExecutionLimits: ref(executionLimitsAccess.canRead),
+		entryRouteName: 'ExecutionLimitsView',
+	}),
+}));
+
 const routerPush = vi.fn();
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
@@ -107,15 +115,49 @@ describe('SecuritySettings', () => {
 		checkEnvFeatureFlag.mockReturnValue(false);
 		usersStore.updateEnforceMfa = vi.fn().mockResolvedValue(undefined);
 		policyAccess.canManage = false;
+		executionLimitsAccess.canRead = false;
+	});
+
+	describe('workflow limits', () => {
+		it('shows a Preview badge and opens the page when the user can read execution limits', async () => {
+			executionLimitsAccess.canRead = true;
+			const { getByRole, getByTestId } = renderView();
+
+			const row = getByRole('button', { name: 'Workflow limits' });
+			expect(row).toHaveTextContent('Configure');
+			expect(getByTestId('security-execution-limits-section')).toHaveTextContent('Limits');
+			expect(within(row).getByTestId('security-execution-limits-preview-badge')).toHaveTextContent(
+				'Preview',
+			);
+			await userEvent.click(row);
+
+			expect(routerPush).toHaveBeenCalledWith({ name: 'ExecutionLimitsView' });
+		});
+
+		it('hides the workflow limits section when the user cannot read execution limits', () => {
+			const { queryByTestId } = renderView();
+
+			expect(queryByTestId('security-execution-limits-section')).not.toBeInTheDocument();
+		});
+
+		it('renders the Limits section after the review sections', async () => {
+			executionLimitsAccess.canRead = true;
+			getSecuritySettings.mockResolvedValue({
+				...defaultSettings,
+				workflowReviews: { enabled: false },
+			});
+			const { findByTestId, getByTestId } = renderView();
+
+			const reviewsSection = await findByTestId('security-workflow-reviews-section');
+			const limitsSection = getByTestId('security-execution-limits-section');
+
+			expect(reviewsSection.compareDocumentPosition(limitsSection)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
 	});
 
 	describe('node and credential policies', () => {
-		beforeEach(() => {
-			checkEnvFeatureFlag.mockImplementation(
-				(flag: string) => flag === 'NODE_AND_CREDENTIAL_POLICIES_SETTINGS',
-			);
-		});
-
 		it('shows the row with a Preview badge to a user who can manage the policies', async () => {
 			policyAccess.canManage = true;
 			const { findByTestId, getByTestId } = renderView();
@@ -138,16 +180,6 @@ describe('SecuritySettings', () => {
 		});
 
 		it('hides the row from a user who cannot manage the policies', async () => {
-			const { queryByTestId } = renderView();
-
-			await waitFor(() => expect(getSecuritySettings).toHaveBeenCalled());
-
-			expect(queryByTestId('security-type-policies-section')).not.toBeInTheDocument();
-		});
-
-		it('hides the row while the settings flag is off', async () => {
-			policyAccess.canManage = true;
-			checkEnvFeatureFlag.mockReturnValue(false);
 			const { queryByTestId } = renderView();
 
 			await waitFor(() => expect(getSecuritySettings).toHaveBeenCalled());
@@ -228,7 +260,7 @@ describe('SecuritySettings', () => {
 		expect(
 			getByText('Require two-factor authentication for users who sign in with email and password.'),
 		).toBeInTheDocument();
-		expect(getByText('Manage reviews before publishing workflows.')).toBeInTheDocument();
+		expect(queryByText('Manage reviews before publishing workflows.')).not.toBeInTheDocument();
 		expect(
 			getByText(
 				'Allow users to request approval before publishing. An open review blocks publishing.',
@@ -653,15 +685,13 @@ describe('SecuritySettings', () => {
 	});
 
 	describe('Data redaction section', () => {
-		it('should render toggle and summary', async () => {
+		it('should render toggle and docs link', async () => {
 			const { getByTestId } = renderView();
 
 			await waitFor(() => {
 				expect(getByTestId('enable-redaction-enforcement')).toBeInTheDocument();
 			});
 
-			expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent('Affected scope');
-			expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent('No executions');
 			expect(getByTestId('redaction-enforcement-docs-link').closest('a')).toHaveAttribute(
 				'href',
 				'https://docs.n8n.io/workflows/executions/execution-data-redaction/#instance-level-enforcement',
@@ -690,7 +720,7 @@ describe('SecuritySettings', () => {
 				expect(getByTestId('redaction-enforcement-scope-row')).toBeInTheDocument();
 			});
 
-			expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent(
+			expect(getByTestId('redaction-enforcement-scope-select')).toHaveTextContent(
 				'Production executions',
 			);
 		});
@@ -840,8 +870,19 @@ describe('SecuritySettings', () => {
 			expect(getByTestId('redaction-enforcement-scope-select')).toHaveAttribute('data-disabled');
 			// One badge on the toggle row, one on the scope row.
 			expect(getAllByText('Upgrade').length).toBeGreaterThanOrEqual(2);
-			// Summary reflects stored floor='off' while the disabled dropdown previews 'production'.
-			expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent('No executions');
+		});
+
+		it('should not render a scope summary that repeats the scope dropdown', async () => {
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DataRedaction] = false;
+
+			const { getByTestId, queryByText } = renderView();
+
+			await waitFor(() => {
+				expect(getByTestId('redaction-enforcement-scope-select')).toBeInTheDocument();
+			});
+
+			expect(queryByText('Affected scope')).not.toBeInTheDocument();
+			expect(queryByText('No executions')).not.toBeInTheDocument();
 		});
 
 		it('should not call updateSecuritySettings when clicking disabled scope dropdown', async () => {
@@ -876,7 +917,7 @@ describe('SecuritySettings', () => {
 			});
 
 			expect(getByTestId('redaction-enforcement-scope-select')).toHaveAttribute('data-disabled');
-			expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent(
+			expect(getByTestId('redaction-enforcement-scope-select')).toHaveTextContent(
 				'Production executions',
 			);
 		});
@@ -895,7 +936,7 @@ describe('SecuritySettings', () => {
 			});
 
 			expect(getByTestId('redaction-enforcement-scope-select')).toHaveAttribute('data-disabled');
-			expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent(
+			expect(getByTestId('redaction-enforcement-scope-select')).toHaveTextContent(
 				'Manual and production executions',
 			);
 		});
@@ -915,7 +956,7 @@ describe('SecuritySettings', () => {
 			expect(getByTestId('enable-redaction-enforcement')).toHaveAttribute('data-disabled');
 		});
 
-		it('should render correct affected-scope summary for floor=all', async () => {
+		it('should preselect the stored floor in the scope dropdown for floor=all', async () => {
 			getSecuritySettings.mockResolvedValue({
 				...defaultSettings,
 				redactionEnforcement: { floor: 'all' },
@@ -924,7 +965,7 @@ describe('SecuritySettings', () => {
 			const { getByTestId } = renderView();
 
 			await waitFor(() => {
-				expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent(
+				expect(getByTestId('redaction-enforcement-scope-select')).toHaveTextContent(
 					'Manual and production executions',
 				);
 			});
@@ -958,8 +999,6 @@ describe('SecuritySettings', () => {
 				expect(getByTestId('redaction-enforcement-scope-select')).toHaveAttribute('data-disabled');
 				// One badge on the toggle row, one on the scope row.
 				expect(getAllByText('Upgrade').length).toBeGreaterThanOrEqual(2);
-				// Defaults to floor 'off' when state never resolves.
-				expect(getByTestId('redaction-enforcement-summary')).toHaveTextContent('No executions');
 			});
 
 			it('should not show an error toast when the endpoint 403s', async () => {
@@ -1019,7 +1058,7 @@ describe('SecuritySettings', () => {
 				expect(getByTestId('security-workflow-reviews-toggle')).toBeInTheDocument();
 			});
 
-			expect(getByTestId('settings-enable-row-preview-badge')).toHaveTextContent('Preview');
+			expect(getByTestId('security-workflow-reviews-preview-badge')).toHaveTextContent('Preview');
 		});
 
 		it('should persist workflow reviews toggle changes', async () => {
@@ -1062,7 +1101,7 @@ describe('SecuritySettings', () => {
 			expect(settingsStore.getSettings).not.toHaveBeenCalled();
 		});
 
-		it('hides Require approval while workflow reviews are off', async () => {
+		it('hides Require approval and the projects link while workflow reviews are off', async () => {
 			const { findByTestId, queryByTestId } = renderView();
 
 			await findByTestId('security-workflow-reviews-toggle');
@@ -1070,6 +1109,35 @@ describe('SecuritySettings', () => {
 			expect(
 				queryByTestId('security-workflow-reviews-require-approval-select'),
 			).not.toBeInTheDocument();
+			expect(queryByTestId('security-workflow-reviews-projects-row')).not.toBeInTheDocument();
+		});
+
+		it('links the Reviews card to the projects page', async () => {
+			getSecuritySettings.mockResolvedValue({
+				...defaultSettings,
+				workflowReviews: { enabled: true },
+			});
+			const { findByTestId } = renderView();
+
+			const row = await findByTestId('security-workflow-reviews-projects-row');
+			expect(row).toHaveTextContent('View all');
+			await userEvent.click(row);
+
+			expect(routerPush).toHaveBeenCalledWith({ name: 'SecurityWorkflowReviewInstanceSettings' });
+		});
+
+		it('keeps the stored workflow review policy current after loading the page', async () => {
+			getSecuritySettings.mockResolvedValue({
+				...defaultSettings,
+				workflowReviews: { enabled: true },
+			});
+			settingsStore.settings.workflowReviews = { enabled: false };
+			const { findByTestId } = renderView();
+
+			await findByTestId('security-workflow-reviews-projects-row');
+
+			// The route guard of the projects page reads the policy from the settings store.
+			expect(settingsStore.settings.workflowReviews).toEqual({ enabled: true });
 		});
 
 		it('shows Require approval and saves Always required', async () => {
@@ -1084,6 +1152,7 @@ describe('SecuritySettings', () => {
 			const { findByTestId, findByRole } = renderView();
 			const select = await findByTestId('security-workflow-reviews-require-approval-select');
 			expect(select).toHaveTextContent('Set per project or workflow');
+			expect(select.querySelector('[data-icon="lock-unlocked"]')).not.toBeNull();
 
 			await userEvent.click(select);
 			await userEvent.click(await findByRole('option', { name: 'Always required' }));
@@ -1096,6 +1165,9 @@ describe('SecuritySettings', () => {
 					enabled: true,
 					alwaysRequired: true,
 				});
+				expect(showToast).toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'success', title: 'Approval setting updated' }),
+				);
 			});
 		});
 
@@ -1128,11 +1200,11 @@ describe('SecuritySettings', () => {
 			);
 		});
 
-		it('should disable workflow reviews toggle when managed by env', async () => {
+		it('should disable workflow reviews controls when managed by env', async () => {
 			getSecuritySettings.mockResolvedValue({
 				...defaultSettings,
 				managedByEnv: true,
-				workflowReviews: { enabled: true },
+				workflowReviews: { enabled: true, alwaysRequired: true },
 			});
 
 			const { getByTestId } = renderView();
@@ -1142,6 +1214,9 @@ describe('SecuritySettings', () => {
 			});
 
 			expect(getByTestId('security-workflow-reviews-toggle')).toHaveAttribute('data-disabled');
+			expect(getByTestId('security-workflow-reviews-require-approval-select')).toHaveAttribute(
+				'data-disabled',
+			);
 		});
 
 		it('should show alert dialog and proceed when confirming disable workflow reviews', async () => {
@@ -1164,6 +1239,11 @@ describe('SecuritySettings', () => {
 			await waitFor(() => {
 				expect(getByRole('dialog')).toBeInTheDocument();
 			});
+
+			expect(getByRole('dialog')).toHaveTextContent('Disable publish reviews');
+			expect(getByRole('dialog')).toHaveTextContent(
+				'Publish reviews will no longer be available on this instance. Existing project-level review settings will no longer apply.',
+			);
 
 			await userEvent.click(getByRole('button', { name: 'Confirm' }));
 

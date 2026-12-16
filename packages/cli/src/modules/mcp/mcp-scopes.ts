@@ -2,13 +2,24 @@ import type { McpScope } from '@n8n/api-types';
 import { MCP_INSTANCE_SCOPES } from '@n8n/api-types';
 
 import {
+	MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_GET_MIGRATION_FINDINGS_TOOL_NAME,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 	MCP_MIGRATE_WORKFLOW_TOOL_NAME,
+	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_SAVE_USER_PREFERENCE_TOOL_NAME,
 	MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME,
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_USER_PREFERENCE_TOOL_NAME,
 } from './mcp.constants';
 
@@ -61,7 +72,13 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'validate_workflow',
 		'validate_node_config',
 	],
-	'workflow:execute': ['execute_workflow', 'test_workflow', 'prepare_workflow_pin_data'],
+	'workflow:execute': [
+		'execute_workflow',
+		'test_workflow',
+		'prepare_workflow_pin_data',
+		'open_workflow_form',
+		'submit_workflow_form',
+	],
 	'execution:read': ['get_workflow_execution', 'search_workflow_executions'],
 	'agent:read': [
 		'search_agents',
@@ -96,8 +113,32 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'unpublish_agent',
 	],
 	'agent:execute': ['call_agent'],
-	'skill:read': ['search_n8n_skills', 'get_skill'],
-	'skill:write': ['create_skill', 'update_skill', 'delete_skill', 'search_n8n_skills', 'get_skill'],
+	'skill:read': ['search_n8n_skills', 'get_skill', 'list_skill_sources'],
+	'skill:write': [
+		'create_skill',
+		'update_skill',
+		'delete_skill',
+		'search_n8n_skills',
+		'get_skill',
+		'list_skill_sources',
+		'discover_skill_source',
+		'import_skills_from_source',
+	],
+	'mcpServer:read': [MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME, MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME],
+	// Building a server starts by listing/reading servers and candidates, so the read tools ride along.
+	'mcpServer:write': [
+		MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+		MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+		MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+		MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+		MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	],
 	// explore_node_resources queries external services with stored credentials,
 	// so it must sit behind the credential scope rather than a workflow one.
 	'credential:read': ['list_credentials', 'list_n8n_gateway_services', 'explore_node_resources'],
@@ -200,14 +241,14 @@ export const BUILDER_TOOLS: ReadonlySet<string> = new Set([
  */
 export const COMMUNITY_PACKAGE_TOOLS: ReadonlySet<string> = new Set(['install_community_node']);
 
-/** Context tools that also require the instance-ai module. */
+/** Context tools that also require the instance-ai module and the activity log. */
 export const ACTIVITY_LOG_TOOLS: ReadonlySet<string> = new Set([
 	'get_instance_context',
 	'get_instance_activity',
 	'expand_instance_activity',
 ]);
 
-/** Tools that require the shared instance activity gate. */
+/** Instance context tools. MCP registers them while `instanceContextEnabled` is on. */
 export const INSTANCE_CONTEXT_TOOLS: ReadonlySet<string> = new Set([
 	'get_instance_context',
 	'get_instance_activity',
@@ -236,6 +277,27 @@ export const AGENT_TOOLS: ReadonlySet<string> = new Set([
 export const SKILL_TOOLS: ReadonlySet<string> = new Set([
 	...TOOLS_BY_SCOPE['skill:read'],
 	...TOOLS_BY_SCOPE['skill:write'],
+]);
+
+/**
+ * Tools for building custom MCP servers. Require the `mcp-servers` module to be active and the
+ * `155_custom_mcp_servers` instance flag to be enabled.
+ */
+export const CUSTOM_MCP_SERVER_TOOLS: ReadonlySet<string> = new Set([
+	...TOOLS_BY_SCOPE['mcpServer:read'],
+	...TOOLS_BY_SCOPE['mcpServer:write'],
+]);
+
+export const WORKFLOW_FORM_TOOLS: ReadonlySet<string> = new Set([
+	'open_workflow_form',
+	'submit_workflow_form',
+]);
+
+/** Registered only while Skill Sync is on. */
+export const SKILL_SOURCE_TOOLS: ReadonlySet<string> = new Set([
+	'list_skill_sources',
+	'discover_skill_source',
+	'import_skills_from_source',
 ]);
 
 function isMcpScope(scope: string): scope is McpScope {

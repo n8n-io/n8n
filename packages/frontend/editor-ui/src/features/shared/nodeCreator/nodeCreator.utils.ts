@@ -17,11 +17,8 @@ import {
 	AI_CATEGORY_HUMAN_IN_THE_LOOP,
 	AI_CATEGORY_MCP_NODES,
 	AI_CATEGORY_OTHER_TOOLS,
-	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
-	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
 	DISCORD_NODE_TYPE,
@@ -252,11 +249,6 @@ export function searchNodes(
 	items: INodeCreateElement[],
 	additionalFactors = {},
 ) {
-	const askAiEnabled = useSettingsStore().isAskAiEnabled;
-	if (!askAiEnabled) {
-		items = items.filter((item) => item.key !== AI_TRANSFORM_NODE_TYPE);
-	}
-
 	const trimmedFilter = removeTrailingTrigger(searchFilter).toLowerCase();
 
 	// We have a snapshot of this call in sublimeSearch.test.ts to assert practical order for some cases
@@ -307,6 +299,16 @@ export function getNodeItemRestriction(nodeTypeName: string): TypeRestriction | 
 
 export function isNodeItemRestricted(nodeTypeName: string): boolean {
 	return getNodeItemRestriction(nodeTypeName) !== undefined;
+}
+
+/**
+ * A trigger row drops "Trigger" from its name only when it is the app's one row. A restricted
+ * trigger, or one kept apart from its restricted app node, needs the full name to tell them apart.
+ */
+export function keepsFullTriggerName(nodeTypeName: string): boolean {
+	return (
+		isNodeItemRestricted(nodeTypeName) || isNodeItemRestricted(nodeTypeName.replace('Trigger', ''))
+	);
 }
 
 type IsRestricted = (nodeTypeName: string) => boolean;
@@ -538,14 +540,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.displayName = agentsNodeName;
 	}
 
-	const aiSubcategories = element.properties.codex?.subcategories?.[AI_SUBCATEGORY] ?? [];
-	if (
-		aiSubcategories.includes(AI_CATEGORY_MCP_NODES) &&
-		!aiSubcategories.includes(AI_CATEGORY_ROOT_NODES)
-	) {
-		element.properties.isNew = true;
-	}
-
 	if (element.properties.tag) return element;
 
 	if (element.properties.name === MESSAGE_AN_AGENT_NODE_TYPE) {
@@ -557,11 +551,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.tag = {
 			type: 'info',
 			text: i18n.baseText('generic.recommended'),
-		};
-	} else if (BETA_NODES.includes(element.properties.name)) {
-		element.properties.tag = {
-			type: 'info',
-			text: i18n.baseText('generic.betaProper'),
 		};
 	} else if (isAiGatewayEligibleNode(element.properties.name)) {
 		const creditsLabelKey = useAiGatewayStore().creditsLabelKey;

@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { collectDuplicateNames, validateEntrySchemas } from '../registry-checks';
+import {
+	collectDuplicateNames,
+	collectSnakeCaseCollisions,
+	validateEntrySchemas,
+} from '../registry-checks';
 import { TELEMETRY_EVENT } from '../telemetry-events';
 
 const WORKFLOWS_FIXTURE = defineTelemetryEvents({
@@ -165,6 +169,10 @@ describe('TELEMETRY_EVENT', () => {
 		expect(collectDuplicateNames(TELEMETRY_EVENT)).toEqual([]);
 	});
 
+	it('has no BigQuery snake_case table name collisions', () => {
+		expect(collectSnakeCaseCollisions(TELEMETRY_EVENT)).toEqual([]);
+	});
+
 	it('has a documented, JSON-Schema-representable schema on every entry', () => {
 		expect(validateEntrySchemas(TELEMETRY_EVENT)).toEqual([]);
 	});
@@ -214,7 +222,7 @@ describe('TELEMETRY_EVENT', () => {
 			model: null,
 			tool_types: [],
 			has_published_version: false,
-			event_version: '2',
+			event_version: '3',
 		};
 		const changedSettings = [
 			'monthly_budget',
@@ -235,6 +243,37 @@ describe('TELEMETRY_EVENT', () => {
 		expect(
 			schema.safeParse({ ...legacyPayload, changed_settings: ['unknown_setting'] }).success,
 		).toBe(false);
+		expect(
+			schema.safeParse({
+				...legacyPayload,
+				draft_skill_count: 0,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			}).success,
+		).toBe(true);
+	});
+
+	it('validates Agent skill version changed payloads', () => {
+		const event = TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED;
+		const payload = {
+			agent_id: 'agent-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			skill_id: 'skill-1',
+			action: 'pin' as const,
+			origin: 'explicit' as const,
+			surface: 'user' as const,
+			previous_selection: 'unattached' as const,
+			selection: 'pinned' as const,
+			selected_version: 2,
+			latest_version: 3,
+			is_older_than_latest: true,
+		};
+
+		expect(event.properties.safeParse(payload).success).toBe(true);
+		expect(event.properties.safeParse({ ...payload, previous_version: 1 }).success).toBe(true);
+		expect(event.properties.safeParse({ ...payload, user_id: undefined }).success).toBe(false);
+		expect(event.getValidationError({ ...payload, skill_name: 'secret' })).not.toBeNull();
 	});
 
 	it('composes every domain file under src/events/', () => {

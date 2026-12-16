@@ -1,17 +1,29 @@
+import {
+	parseAgentSkillWorkflowMentions,
+	type SkillScanFinding,
+	type SkillTelemetryContext,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { TelemetryProxy } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
+import type { User } from '@n8n/db';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import type { Skill, SkillSource } from '../database/entities/skill.entity';
 import { SkillRepository } from '../database/repositories/skill.repository';
+import { toAgentSkill, type ResolvedSkillRow } from '../utils/skill-content';
+import { WorkflowsInSkillsFlagGate } from './workflows-in-skills-flag-gate';
+import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
 
 /** Package imports report no skill telemetry. */
 export type SkillTelemetrySource = Exclude<SkillSource, 'import'>;
 
-/** `manual` and `upload` come from the skill modal. `ai` is text an assistant wrote. */
-export type SkillTelemetryMethod = 'manual' | 'upload' | 'ai' | 'sync';
+/**
+ * `manual` and `upload` come from the skill modal. `ai` is text an assistant wrote. `api` is text
+ * sent through the public API.
+ */
+export type SkillTelemetryMethod = 'manual' | 'upload' | 'ai' | 'sync' | 'api';
 
 type SkillPlace = { scope: 'project'; project_id: string } | { scope: 'instance' };
 
@@ -31,6 +43,20 @@ type ImportedFromSourceProps = InferTelemetryProps<
 
 /** A Skill Sync reason code, or `unexpected` for a failure with no known reason. */
 export type SkillSourceTelemetryReason = NonNullable<ConnectedSourceProps['reason']>;
+
+/** The codes that a flagged-skill event sends for the findings of one check. */
+export function flaggedCodes(
+	findings: SkillScanFinding[],
+): Pick<FlaggedSkillProps, 'rule_codes' | 'link_reason_codes'> {
+	const flagged = findings.filter(({ severity }) => severity !== 'info');
+	const linkReasons = new Set(
+		flagged.flatMap(({ linkReason }) => (linkReason ? [linkReason] : [])),
+	);
+	return {
+		rule_codes: [...new Set(flagged.map(({ rule }) => rule))],
+		...(linkReasons.size ? { link_reason_codes: [...linkReasons] } : {}),
+	};
+}
 
 type FlaggedSkillProps = InferTelemetryProps<
 	typeof TELEMETRY_EVENT.CONTEXT.SKILL_SOURCE_CHECK_FLAGGED_SKILL
@@ -68,17 +94,39 @@ export class SkillsTelemetry {
 		private readonly telemetry: TelemetryProxy,
 		private readonly skillRepository: SkillRepository,
 		private readonly logger: Logger,
+		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
 	) {}
+
+	async experimentContext(user: User, context?: SkillTelemetryContext) {
+		if (!context) return undefined;
+		try {
+			const variant = await this.recommendedSkillsGate.getTreatment(user);
+			if (variant) {
+				return {
+					...context,
+					variant,
+					'$feature/143_recommended_skills': variant,
+				};
+			}
+		} catch (error) {
+			this.logger.warn('Could not check skills telemetry experiment', {
+				error: ensureError(error).message,
+			});
+		}
+		return undefined;
+	}
 
 	async created(
 		userId: string,
 		refs: SkillTelemetryRef[],
 		source: SkillTelemetrySource,
 		method: SkillTelemetryMethod,
-		origin?: SkillTelemetryOrigin,
+		metadata?: SkillTelemetryOrigin | SkillTelemetryContext,
 	): Promise<void> {
 		await this.safely(async () => {
 			const skills = await this.resolve(refs);
+			const mentionCounts = await this.createdMentionCounts(skills.map(({ id }) => id));
 			for (const skill of skills) {
 				this.telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_CREATED_SKILL, {
 					user_id: userId,
@@ -86,7 +134,8 @@ export class SkillsTelemetry {
 					...placeOf(skill),
 					source,
 					method,
-					...origin,
+					...metadata,
+					...mentionCounts.get(skill.id),
 				});
 			}
 		});
@@ -110,6 +159,7 @@ export class SkillsTelemetry {
 				source,
 				version,
 				scope_changed: scopeChanged,
+				...(await this.updatedMentionCounts(skill.id, version)),
 			});
 		});
 	}
@@ -250,6 +300,49 @@ export class SkillsTelemetry {
 		});
 	}
 
+	private async createdMentionCounts(skillIds: string[]) {
+		return await this.countMentions(async () => {
+			const latest = await this.skillRepository.findLatestSaved(skillIds);
+			return new Map(
+				[...latest].map(([id, row]) => [
+					id,
+					{ workflow_mention_count: mentionedWorkflowIds(row).size },
+				]),
+			);
+		}, new Map<string, { workflow_mention_count: number }>());
+	}
+
+	private async updatedMentionCounts(skillId: string, version: number) {
+		return await this.countMentions(async () => {
+			const [saved, previous] = await Promise.all([
+				this.skillRepository.findVersionByNumber(skillId, version),
+				this.skillRepository.findVersionByNumber(skillId, version - 1),
+			]);
+			if (!saved) return {};
+			const next = mentionedWorkflowIds(saved);
+			const mentionCount = { workflow_mention_count: next.size };
+			if (!previous) return mentionCount;
+			const before = mentionedWorkflowIds(previous);
+			return {
+				...mentionCount,
+				workflow_mentions_added: [...next].filter((id) => !before.has(id)).length,
+				workflow_mentions_removed: [...before].filter((id) => !next.has(id)).length,
+			};
+		}, {});
+	}
+
+	private async countMentions<T>(count: () => Promise<T>, none: T): Promise<T> {
+		try {
+			if (!(await this.workflowsInSkillsFlagGate.isEnabled())) return none;
+			return await count();
+		} catch (error) {
+			this.logger.warn('Could not count skill workflow mentions', {
+				error: ensureError(error).message,
+			});
+			return none;
+		}
+	}
+
 	/** Reads back only the refs that came as a bare id, in one query. */
 	private async resolve(refs: SkillTelemetryRef[]): Promise<SkillTelemetryTarget[]> {
 		const ids = refs.filter((ref) => typeof ref === 'string');
@@ -264,6 +357,12 @@ export class SkillsTelemetry {
 			this.logger.warn('Could not send skills telemetry', { error: ensureError(error).message });
 		}
 	}
+}
+
+function mentionedWorkflowIds(row: ResolvedSkillRow): Set<string> {
+	return new Set(
+		parseAgentSkillWorkflowMentions(toAgentSkill(row)).map(({ workflowId }) => workflowId),
+	);
 }
 
 function placeOf(skill: SkillTelemetryTarget): SkillPlace {

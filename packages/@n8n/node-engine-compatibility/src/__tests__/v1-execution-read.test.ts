@@ -1,8 +1,8 @@
-import type { StepDetail, StepStatus, WorkflowGraph } from '@n8n/engine';
+import type { StepDetail, StepProgressDetail, StepStatus, WorkflowGraph } from '@n8n/engine';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
-import { toV1RunExecutionData } from '../v1-execution-read';
+import { toV1RunExecutionData, toV1RunsByNodeId } from '../v1-execution-read';
 
 // Trigger ──► Set ──► Tail
 const graph: WorkflowGraph = {
@@ -54,6 +54,21 @@ describe('toV1RunExecutionData', () => {
 		expect(data.resultData.runData.Trigger[0].data).toEqual({
 			main: [[{ json: { hello: 'world' } }]],
 		});
+	});
+
+	it('reports the run of a node whatever its name is', () => {
+		const data = toV1RunExecutionData(
+			{ nodes: [{ id: 't', name: '__proto__', type: 'trigger' }], edges: [] },
+			[step()],
+		);
+
+		const { runData } = data.resultData;
+		expect(Object.keys(runData)).toEqual(['__proto__']);
+		expect(Object.hasOwn(runData, '__proto__')).toBe(true);
+		expect(runData['__proto__']).toHaveLength(1);
+		expect(Object.keys(Object.prototype)).toEqual([]);
+		// Readers of run data, such as the expression proxy, call its object methods.
+		expect(Object.getPrototypeOf(runData)).toBe(Object.prototype);
 	});
 
 	it('reports no run data for an execution with no steps', () => {
@@ -256,6 +271,207 @@ describe('toV1RunExecutionData', () => {
 		expect(toV1RunExecutionData(graph, [step()]).resultData.pinData).toBeUndefined();
 	});
 
+	describe('execution links', () => {
+		it('notes the parent execution on the trigger task, as v1 does for a sub-workflow', () => {
+			const data = toV1RunExecutionData(graph, [step()], undefined, {
+				parent: { executionId: 'exec-parent', workflowId: 'wf-parent' },
+			});
+
+			expect(data.resultData.runData.Trigger[0].metadata).toEqual({
+				parentExecution: { executionId: 'exec-parent', workflowId: 'wf-parent' },
+			});
+		});
+
+		it('notes the sub-execution on the step that started it', () => {
+			const data = toV1RunExecutionData(
+				graph,
+				[step(), step({ id: 'step-2', nodeId: 's' })],
+				undefined,
+				{ subExecutions: [{ stepId: 'step-2', executionId: 'exec-sub', workflowId: 'wf-sub' }] },
+			);
+
+			expect(data.resultData.runData.Trigger[0].metadata).toBeUndefined();
+			expect(data.resultData.runData.Set[0].metadata).toEqual({
+				subExecution: { executionId: 'exec-sub', workflowId: 'wf-sub' },
+				subExecutionsCount: 1,
+			});
+		});
+
+		it('ignores a sub-execution whose step is not reported', () => {
+			const data = toV1RunExecutionData(graph, [step()], undefined, {
+				subExecutions: [{ stepId: 'step-9', executionId: 'exec-sub', workflowId: 'wf-sub' }],
+			});
+
+			expect(data.resultData.runData.Trigger[0].metadata).toBeUndefined();
+		});
+	});
+
+	describe('a slot that several edges feed', () => {
+		// Trigger ──► If ─true──► A ─┐
+		//               └false──► B ─┴──► C
+		const converging: WorkflowGraph = {
+			nodes: [
+				{ id: 't', name: 'Trigger', type: 'trigger' },
+				{ id: 'i', name: 'If', type: 'v1-node' },
+				{ id: 'a', name: 'A', type: 'v1-node' },
+				{ id: 'b', name: 'B', type: 'v1-node' },
+				{ id: 'c', name: 'C', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 't', to: 'i', outputIndex: 0, inputIndex: 0 },
+				{ from: 'i', to: 'a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'i', to: 'b', outputIndex: 1, inputIndex: 0 },
+				{ from: 'a', to: 'c', outputIndex: 0, inputIndex: 0 },
+				{ from: 'b', to: 'c', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const at = (id: string, nodeId: string, overrides: Partial<StepDetail> = {}) =>
+			step({ id, nodeId, ...overrides });
+
+		it('names the first live edge as the source when the first edge is dead', () => {
+			const data = toV1RunExecutionData(converging, [
+				at('s-t', 't'),
+				at('s-i', 'i', { outputs: [null, [{ json: { n: 2 } }]] }),
+				at('s-a', 'a', { status: 'skipped', outputs: null }),
+				at('s-b', 'b'),
+				at('s-c', 'c'),
+			]);
+
+			expect(data.resultData.runData.C[0].source).toEqual([
+				{ previousNode: 'B', previousNodeOutput: 0 },
+			]);
+		});
+
+		it('counts an edge dead when its source completed but left that output empty', () => {
+			// Trigger ──► If ─o0──► A ──► C
+			//               └─o1─────────► C
+			const ifToC: WorkflowGraph = {
+				nodes: converging.nodes.filter((node) => node.id !== 'b'),
+				edges: [
+					{ from: 't', to: 'i', outputIndex: 0, inputIndex: 0 },
+					{ from: 'i', to: 'a', outputIndex: 0, inputIndex: 0 },
+					{ from: 'i', to: 'c', outputIndex: 1, inputIndex: 0 },
+					{ from: 'a', to: 'c', outputIndex: 0, inputIndex: 0 },
+				],
+			};
+
+			const data = toV1RunExecutionData(ifToC, [
+				at('s-t', 't'),
+				at('s-i', 'i', { outputs: [[{ json: { n: 1 } }], null] }),
+				at('s-a', 'a'),
+				at('s-c', 'c'),
+			]);
+
+			expect(data.resultData.runData.C[0].source).toEqual([
+				{ previousNode: 'A', previousNodeOutput: 0 },
+			]);
+		});
+
+		it('names the first edge in concatenation order when every edge is live', () => {
+			const data = toV1RunExecutionData(converging, [
+				at('s-t', 't'),
+				at('s-i', 'i', { outputs: [[{ json: { n: 1 } }], [{ json: { n: 2 } }]] }),
+				at('s-a', 'a'),
+				at('s-b', 'b'),
+				at('s-c', 'c'),
+			]);
+
+			expect(data.resultData.runData.C[0].source).toEqual([
+				{ previousNode: 'A', previousNodeOutput: 0 },
+			]);
+		});
+	});
+
+	describe('a slot that several edges feed, around a loop', () => {
+		const pass = (
+			id: string,
+			nodeId: string,
+			iteration: number,
+			overrides: Partial<StepDetail> = {},
+		) => step({ id, nodeId, iteration, ...overrides });
+
+		it("reads the loop's done edge at the loop's last pass", () => {
+			// Trigger ──► Loop ─o1─► Body ─(back)─► Loop
+			//    │          └─o0──────────────────────► Done
+			//    └──► Side ────────────────────────────► Done
+			const afterLoop: WorkflowGraph = {
+				nodes: [
+					{ id: 't', name: 'Trigger', type: 'trigger' },
+					{ id: 'loop', name: 'Loop', type: 'batch', config: { batchSize: 1 } },
+					{ id: 'body', name: 'Body', type: 'v1-node' },
+					{ id: 'side', name: 'Side', type: 'v1-node' },
+					{ id: 'done', name: 'Done', type: 'v1-node' },
+				],
+				edges: [
+					{ from: 't', to: 'loop', outputIndex: 0, inputIndex: 0 },
+					{ from: 'loop', to: 'body', outputIndex: 1, inputIndex: 0 },
+					{ from: 'body', to: 'loop', outputIndex: 0, inputIndex: 0, isBackEdge: true },
+					{ from: 'loop', to: 'done', outputIndex: 0, inputIndex: 0 },
+					{ from: 't', to: 'side', outputIndex: 0, inputIndex: 0 },
+					{ from: 'side', to: 'done', outputIndex: 0, inputIndex: 0 },
+				],
+			};
+
+			const data = toV1RunExecutionData(afterLoop, [
+				pass('s-t', 't', 0),
+				pass('s-l0', 'loop', 0, { outputs: [null, [{ json: {} }]] }),
+				pass('s-b0', 'body', 0),
+				pass('s-l1', 'loop', 1, { outputs: [[{ json: {} }], null] }),
+				pass('s-side', 'side', 0),
+				pass('s-done', 'done', 0),
+			]);
+
+			expect(data.resultData.runData.Done[0].source).toEqual([
+				{ previousNode: 'Loop', previousNodeOutput: 0, previousNodeRun: 1 },
+			]);
+		});
+
+		it('reads each edge inside a loop body at the same pass', () => {
+			// Trigger ──► Loop ─o1─► If ─o0─► A ─┐
+			//                          └─o1─► B ─┴─► Join ─(back)─► Loop
+			const bodyJoin: WorkflowGraph = {
+				nodes: [
+					{ id: 't', name: 'Trigger', type: 'trigger' },
+					{ id: 'loop', name: 'Loop', type: 'batch', config: { batchSize: 1 } },
+					{ id: 'i', name: 'If', type: 'v1-node' },
+					{ id: 'a', name: 'A', type: 'v1-node' },
+					{ id: 'b', name: 'B', type: 'v1-node' },
+					{ id: 'j', name: 'Join', type: 'v1-node' },
+				],
+				edges: [
+					{ from: 't', to: 'loop', outputIndex: 0, inputIndex: 0 },
+					{ from: 'loop', to: 'i', outputIndex: 1, inputIndex: 0 },
+					{ from: 'i', to: 'a', outputIndex: 0, inputIndex: 0 },
+					{ from: 'i', to: 'b', outputIndex: 1, inputIndex: 0 },
+					{ from: 'a', to: 'j', outputIndex: 0, inputIndex: 0 },
+					{ from: 'b', to: 'j', outputIndex: 0, inputIndex: 0 },
+					{ from: 'j', to: 'loop', outputIndex: 0, inputIndex: 0, isBackEdge: true },
+				],
+			};
+			const toB = [null, [{ json: {} }]];
+			const toA = [[{ json: {} }], null];
+			const skipped = { status: 'skipped' as const, outputs: null };
+
+			// B fires on passes 0 and 1, A on pass 2.
+			const data = toV1RunExecutionData(bodyJoin, [
+				pass('s-t', 't', 0),
+				...[0, 1, 2].flatMap((p) => [
+					pass(`s-l${p}`, 'loop', p, { outputs: [null, [{ json: {} }]] }),
+					pass(`s-i${p}`, 'i', p, { outputs: p === 2 ? toA : toB }),
+					pass(`s-a${p}`, 'a', p, p === 2 ? {} : skipped),
+					pass(`s-b${p}`, 'b', p, p === 2 ? skipped : {}),
+					pass(`s-j${p}`, 'j', p),
+				]),
+			]);
+
+			expect(data.resultData.runData.Join.map((run) => run.source)).toEqual([
+				[{ previousNode: 'B', previousNodeOutput: 0 }],
+				[{ previousNode: 'B', previousNodeOutput: 0, previousNodeRun: 1 }],
+				[{ previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 2 }],
+			]);
+		});
+	});
+
 	describe('parallel branches', () => {
 		// Two branches off the trigger. Row creation order says nothing about
 		// which branch settled first.
@@ -414,6 +630,144 @@ describe('toV1RunExecutionData', () => {
 			for (const run of data.resultData.runData.Loop) {
 				expect(run.source).toEqual([{ previousNode: 'Trigger', previousNodeOutput: 0 }]);
 			}
+		});
+	});
+});
+
+describe('toV1RunsByNodeId', () => {
+	const stepProgress = (overrides: Partial<StepProgressDetail> = {}): StepProgressDetail => ({
+		id: 'step-1',
+		nodeId: 't',
+		iteration: 0,
+		status: 'completed',
+		createdAt: '2026-08-25T10:00:00.000Z',
+		updatedAt: '2026-08-25T10:00:00.250Z',
+		...overrides,
+	});
+
+	it('keys the runs by node id, with status and timing and no data', () => {
+		const runData = toV1RunsByNodeId({
+			steps: [
+				stepProgress(),
+				stepProgress({ id: 'step-2', nodeId: 's', status: 'running' }),
+				stepProgress({ id: 'step-3', nodeId: 'w', status: 'waiting' }),
+				stepProgress({ id: 'step-4', nodeId: 'f', status: 'failed' }),
+			],
+			subExecutions: [],
+		});
+
+		expect(runData).toEqual({
+			t: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 0,
+					source: [],
+					executionStatus: 'success',
+				},
+			],
+			s: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 1,
+					source: [],
+					executionStatus: 'running',
+				},
+			],
+			w: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 2,
+					source: [],
+					executionStatus: 'waiting',
+				},
+			],
+			f: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 3,
+					source: [],
+					executionStatus: 'error',
+				},
+			],
+		});
+	});
+
+	it.each<StepStatus>(['queued', 'cancelled', 'skipped'])(
+		'reports no run for a %s step, as the full read does',
+		(status) => {
+			const steps = [stepProgress(), stepProgress({ id: 'step-2', nodeId: 's', status })];
+
+			expect(Object.keys(toV1RunsByNodeId({ steps, subExecutions: [] }))).toEqual(['t']);
+			expect(
+				Object.keys(
+					toV1RunExecutionData(
+						graph,
+						steps.map((s) => step(s)),
+					).resultData.runData,
+				),
+			).toEqual(['Trigger']);
+		},
+	);
+
+	it('puts each pass at its iteration and fills a gap, as the full read does', () => {
+		const steps = [
+			stepProgress(),
+			stepProgress({ id: 'step-2', nodeId: 's', iteration: 2 }),
+			stepProgress({ id: 'step-3', nodeId: 's', iteration: 0, status: 'failed' }),
+		];
+
+		const byNodeId = toV1RunsByNodeId({ steps, subExecutions: [] });
+		const byName = toV1RunExecutionData(
+			graph,
+			steps.map((s) => step({ ...s, outputs: null })),
+		).resultData.runData;
+
+		expect(byNodeId.s.map((task) => task.executionStatus)).toEqual(['error', undefined, 'success']);
+		expect(byName.Set.map((task) => task.executionStatus)).toEqual(['error', undefined, 'success']);
+		expect(byNodeId.s.map((task) => task.executionIndex)).toEqual([2, 1, 1]);
+		expect(byName.Set.map((task) => task.executionIndex)).toEqual([2, 1, 1]);
+	});
+
+	it('fills the passes before the first reported pass of a node with empty runs', () => {
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress({ nodeId: 's', iteration: 1 })],
+			subExecutions: [],
+		});
+
+		expect(runData.s).toEqual([
+			expect.objectContaining({ executionIndex: 0, source: [] }),
+			expect.objectContaining({ executionStatus: 'success' }),
+		]);
+		expect(runData.s[0].executionStatus).toBeUndefined();
+	});
+
+	it('reports the run of a node whatever its id is', () => {
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress({ nodeId: '__proto__' })],
+			subExecutions: [],
+		});
+
+		expect(Object.keys(runData)).toEqual(['__proto__']);
+		expect(Object.hasOwn(runData, '__proto__')).toBe(true);
+		expect(runData['__proto__']).toHaveLength(1);
+		expect(Object.keys(Object.prototype)).toEqual([]);
+		expect(Object.getPrototypeOf(runData)).toBe(Object.prototype);
+	});
+
+	it('notes a sub-execution on the step that started it', () => {
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress(), stepProgress({ id: 'step-2', nodeId: 's', status: 'waiting' })],
+			subExecutions: [{ executionId: 'sub-1', workflowId: 'wf-sub', stepId: 'step-2' }],
+		});
+
+		expect(runData.t[0]).not.toHaveProperty('metadata');
+		expect(runData.s[0].metadata).toEqual({
+			subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' },
+			subExecutionsCount: 1,
 		});
 	});
 });

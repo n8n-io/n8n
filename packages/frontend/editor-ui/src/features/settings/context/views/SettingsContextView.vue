@@ -14,8 +14,11 @@ import {
 } from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useContextStore } from '../context.store';
 import {
 	canManageContextPreferences,
@@ -23,15 +26,20 @@ import {
 	isContextSkillsEnabled,
 } from '../context.utils';
 import { useSkillsStore } from '../skills.store';
+import { skillNavigationQuery } from '@/features/settings/context/skills.telemetry';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
 const contextStore = useContextStore();
 const skillsStore = useSkillsStore();
+const collectionsStore = useCollectionsStore();
 const skillsEnabled = isContextSkillsEnabled();
 const preferencesEnabled = isContextPreferencesEnabled();
 const canManagePreferences = canManageContextPreferences();
+const collectionsAvailability = useCollectionsAvailability();
+const collectionsEnabled = computed(() => collectionsAvailability.value === 'enabled');
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { showError } = useToast();
 
 const preferenceCount = computed(() =>
@@ -48,12 +56,28 @@ const skillCount = computed(() =>
 	}),
 );
 
+const collectionStatus = computed(() =>
+	sandboxConfigured.value
+		? i18n.baseText('settings.context.collections.count', {
+				interpolate: { count: collectionsStore.count },
+				adjustToNumber: collectionsStore.count,
+			})
+		: i18n.baseText('settings.context.collections.sandboxOff.status'),
+);
+
 async function openSkills() {
-	await router.push({ name: VIEWS.SETTINGS_CONTEXT_SKILLS });
+	await router.push({
+		name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+		query: skillNavigationQuery('context_settings'),
+	});
 }
 
 async function openPreferences() {
 	await router.push({ name: VIEWS.SETTINGS_CONTEXT_PREFERENCES });
+}
+
+async function openCollections() {
+	await router.push({ name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS });
 }
 
 /** Each row reports its own failure: it would otherwise show a zero as though it were real. */
@@ -77,6 +101,12 @@ onMounted(async () => {
 			loadCount(
 				async () => await skillsStore.fetchSkillCount(),
 				'settings.context.skills.error.load',
+			),
+		collectionsEnabled.value &&
+			sandboxConfigured.value &&
+			loadCount(
+				async () => await collectionsStore.fetchCollections(),
+				'settings.context.collections.error.load',
 			),
 	]);
 });
@@ -135,6 +165,31 @@ onMounted(async () => {
 				<template #action>
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('settings.context.skills.disabled.status') }}
+					</N8nText>
+				</template>
+			</N8nSettingsRow>
+
+			<N8nSettingsRow
+				v-if="collectionsEnabled"
+				clickable
+				:title="i18n.baseText('settings.context.collections.title')"
+				:description="i18n.baseText('settings.context.collections.subtitle')"
+				data-test-id="settings-context-collections-row"
+				@click="openCollections"
+			>
+				<template #action>
+					<N8nSettingsRowConfigure :value="collectionStatus" />
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				v-else-if="collectionsAvailability === 'agentsOff'"
+				:title="i18n.baseText('settings.context.collections.title')"
+				:description="i18n.baseText('settings.context.collections.agentsOff.description')"
+				data-test-id="settings-context-collections-row"
+			>
+				<template #action>
+					<N8nText size="small" color="text-light">
+						{{ i18n.baseText('settings.context.collections.agentsOff.status') }}
 					</N8nText>
 				</template>
 			</N8nSettingsRow>

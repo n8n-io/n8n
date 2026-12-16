@@ -1,37 +1,39 @@
+import { OperationalError, UnexpectedError } from '@n8n/errors';
+
 import type { LeaseEndReason } from './types';
 
 /** The abort reason of a lease's signal. */
-export class LeaseEndedError extends Error {
+export class LeaseEndedError extends OperationalError {
 	constructor(readonly reason: LeaseEndReason) {
-		super(`The lease ended: ${reason}`);
-		this.name = 'LeaseEndedError';
+		super('The lease ended', { extra: { reason } });
 	}
 }
 
-export class InvalidLeaseKindError extends Error {
-	constructor(name: string) {
-		super(`Invalid lease kind name: ${name}`);
-		this.name = 'InvalidLeaseKindError';
+export class InvalidLeaseKindError extends UnexpectedError {
+	constructor(readonly kind: string) {
+		super('Invalid lease kind name', { extra: { kind } });
 	}
 }
 
-export class InvalidLeaseKindOptionsError extends Error {
-	constructor(name: string, option: string, value: unknown) {
-		super(`Invalid lease kind option ${option} for ${name}: ${String(value)}`);
-		this.name = 'InvalidLeaseKindOptionsError';
+export class InvalidLeaseKindOptionsError extends UnexpectedError {
+	constructor(
+		readonly kind: string,
+		readonly option: string,
+		readonly value: unknown,
+		options?: ErrorOptions,
+	) {
+		super('Invalid lease kind option', { ...options, extra: { kind, option, value } });
 	}
 }
 
-export class DuplicateLeaseKindError extends Error {
-	constructor(name: string) {
-		super(`Lease kind already registered: ${name}`);
-		this.name = 'DuplicateLeaseKindError';
+export class DuplicateLeaseKindError extends UnexpectedError {
+	constructor(readonly kind: string) {
+		super('Lease kind already registered', { extra: { kind } });
 	}
 }
 
-export class UnknownLeaseKindError extends Error {
-	constructor(name: string) {
-		super(`Unknown lease kind: ${name}`);
-		this.name = 'UnknownLeaseKindError';
+export class UnknownLeaseKindError extends UnexpectedError {
+	constructor(readonly kind: string) {
+		super('Unknown lease kind', { extra: { kind } });
 	}
 }

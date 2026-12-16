@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import shared from '../styles/agent-panel.module.scss';
 
@@ -26,7 +26,7 @@ const i18n = useI18n();
 					{{ i18n.baseText('agents.builder.mcp.availableInMCP.hint') }}
 				</N8nText>
 			</div>
-			<N8nSwitch2
+			<N8nSwitch
 				:model-value="availableInMcp"
 				:disabled="disabled"
 				:class="shared.settingControl"

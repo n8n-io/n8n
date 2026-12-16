@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only pattern: @vue/test-utils and @pinia/testing are transitive devDeps */
-import { inject, reactive } from 'vue';
+import { inject, reactive, ref } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { i18nInstance } from '@n8n/i18n';
@@ -18,7 +18,6 @@ import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 import { AGENT_N8N_CHAT_VIEW } from '../../constants';
 import { AGENT_SUB_AGENT_NAMES_KEY } from '../../components/agentChatInjectionKeys';
 import { useAgentN8nChatThreadsStore } from '../n8nChatThreads.store';
-import { consumePendingN8nChatMessage, stashPendingN8nChatMessage } from '../pendingN8nChatMessage';
 import AgentN8nChatView from '../AgentN8nChatView.vue';
 
 const getN8nChatAgentMock = vi.fn();
@@ -67,6 +66,16 @@ vi.mock('vue-router', () => ({
 			},
 		},
 	}),
+}));
+
+const standalone = ref(false);
+vi.mock('../../composables/useStandaloneAgentChat', () => ({
+	useStandaloneAgentChat: () => ({ isStandaloneAgentChat: standalone }),
+}));
+
+const setDocumentTitleMock = vi.fn();
+vi.mock('@/app/composables/useDocumentTitle', () => ({
+	useDocumentTitle: () => ({ set: setDocumentTitleMock }),
 }));
 
 function renderView(
@@ -135,6 +144,43 @@ const agentItem: AgentN8nChatAgentDetails = {
 	subAgents: [],
 };
 
+describe('AgentN8nChatView as the standalone page (n8n Chat variant C)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		historyBack.value = undefined;
+		standalone.value = true;
+		getN8nChatAgentMock.mockResolvedValue(agentItem);
+	});
+	afterEach(() => {
+		standalone.value = false;
+	});
+
+	it('leads with an h1 asking what the agent should do, and titles the tab with the agent', async () => {
+		const wrapper = renderView();
+		await flushPromises();
+
+		const heading = wrapper.get('[data-testid="agent-n8n-chat-empty-state"] h1');
+		expect(heading.text()).toContain('Support Agent');
+		expect(setDocumentTitleMock).toHaveBeenCalledWith('Support Agent');
+		expect(wrapper.find('[data-testid="agent-n8n-chat-open-page"]').exists()).toBe(false);
+	});
+
+	describe('for an agent the chat cannot serve', () => {
+		beforeEach(() => {
+			getN8nChatAgentMock.mockRejectedValue({ httpStatusCode: 404 });
+		});
+
+		it('shows a plain message, not the framed (dashed) empty state', async () => {
+			const wrapper = renderView();
+			await flushPromises();
+
+			const message = wrapper.get('[data-testid="agent-n8n-chat-unavailable"]');
+			expect(message.text()).toContain('This agent is not available');
+			expect(wrapper.find('[data-test-id="empty-state"]').exists()).toBe(false);
+		});
+	});
+});
+
 describe('AgentN8nChatView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -186,14 +232,24 @@ describe('AgentN8nChatView', () => {
 			expect(toggleText(wrapper)).toBe('New conversation');
 		});
 
-		it('uses the first user message, cut to 60 characters, until the thread has a title', async () => {
+		it('uses the first user message, cut like the sidebar, until the thread has a title', async () => {
 			const wrapper = renderView({ agentThreadId: 'thread-9' });
 			await flushPromises();
 			const message = 'Please review this offer letter for the senior engineer role in Berlin';
 			wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('first-user-message', message);
 			await flushPromises();
 
-			expect(toggleText(wrapper)).toBe(`${message.slice(0, 60)}…`);
+			expect(toggleText(wrapper)).toBe(`${message.slice(0, 59).trimEnd()}…`);
+		});
+
+		it('uses the first-message preview of the thread summary until the thread has a title', async () => {
+			const wrapper = renderView({ agentThreadId: 'thread-9' });
+			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
+				{ ...recentThread(null), firstMessage: 'Budget questions for Q3' },
+			];
+			await flushPromises();
+
+			expect(toggleText(wrapper)).toBe('Budget questions for Q3');
 		});
 
 		it('keeps "Chat history" on a new chat', async () => {
@@ -210,7 +266,10 @@ describe('AgentN8nChatView', () => {
 			renderView({ agentThreadId: 'thread-9' });
 			await flushPromises();
 
-			expect(mockedStore(useAgentN8nChatThreadsStore).loadThread).toHaveBeenCalledWith('thread-9');
+			expect(mockedStore(useAgentN8nChatThreadsStore).loadThread).toHaveBeenCalledWith(
+				'thread-9',
+				undefined,
+			);
 		});
 
 		it('does not fetch it when the thread is already in the list', async () => {
@@ -464,78 +523,6 @@ describe('AgentN8nChatView', () => {
 		await wrapper.get('[data-testid="n8n-chat-back"]').trigger('click');
 		expect(pushMock).toHaveBeenCalledWith({ name: INSTANCE_AI_VIEW });
 		expect(backMock).not.toHaveBeenCalled();
-	});
-
-	describe('a pending message handed off from the n8n Assistant picker', () => {
-		it('sends it once the panel loads, with its text and files', async () => {
-			const file = new File(['a'], 'a.txt');
-			stashPendingN8nChatMessage({ agentId: 'agent-1', text: 'hello agent', files: [file] });
-
-			renderView();
-			await flushPromises();
-
-			expect(sendMessageFromOutsideMock).toHaveBeenCalledExactlyOnceWith('hello agent', [file]);
-		});
-
-		it('sends nothing when there is no pending message', async () => {
-			renderView();
-			await flushPromises();
-
-			expect(sendMessageFromOutsideMock).not.toHaveBeenCalled();
-		});
-
-		it('sends nothing when the URL already has a thread id', async () => {
-			stashPendingN8nChatMessage({ agentId: 'agent-1', text: 'hello agent', files: [] });
-
-			renderView({ agentThreadId: 'thread-99' });
-			await flushPromises();
-
-			expect(sendMessageFromOutsideMock).not.toHaveBeenCalled();
-			expect(consumePendingN8nChatMessage('agent-1')).toBeUndefined();
-		});
-
-		it('drops the pending message when the agent cannot load', async () => {
-			getN8nChatAgentMock.mockRejectedValue({ httpStatusCode: 404 });
-			stashPendingN8nChatMessage({ agentId: 'agent-1', text: 'hello agent', files: [] });
-
-			renderView();
-			await flushPromises();
-
-			expect(sendMessageFromOutsideMock).not.toHaveBeenCalled();
-			expect(consumePendingN8nChatMessage('agent-1')).toBeUndefined();
-		});
-
-		it('ignores a pending message stored for a different agent', async () => {
-			stashPendingN8nChatMessage({ agentId: 'agent-2', text: 'hello agent', files: [] });
-
-			renderView({ agentId: 'agent-1' });
-			await flushPromises();
-
-			expect(sendMessageFromOutsideMock).not.toHaveBeenCalled();
-		});
-
-		it('discards a hand-off for an agent abandoned before its panel ever mounts', async () => {
-			// `RouterView` isn't keyed on `agentId`: this same view instance is reused
-			// for agent-2 while agent-1 is still loading, so agent-1's panel never mounts.
-			const agentOneLoad = createDeferredPromise<AgentN8nChatAgentDetails>();
-			const agentTwoLoad = createDeferredPromise<AgentN8nChatAgentDetails>();
-			getN8nChatAgentMock.mockReturnValueOnce(agentOneLoad.promise);
-			getN8nChatAgentMock.mockReturnValueOnce(agentTwoLoad.promise);
-			stashPendingN8nChatMessage({ agentId: 'agent-1', text: 'hello agent one', files: [] });
-
-			const wrapper = renderView({ agentId: 'agent-1' });
-			await flushPromises();
-
-			await wrapper.setProps({ agentId: 'agent-2' });
-			await flushPromises();
-
-			agentTwoLoad.resolve({ ...agentItem, id: 'agent-2', name: 'Other Agent' });
-			await flushPromises();
-			agentOneLoad.resolve(agentItem);
-			await flushPromises();
-
-			expect(sendMessageFromOutsideMock).not.toHaveBeenCalled();
-		});
 	});
 
 	describe('refreshing the n8n Chat threads store', () => {

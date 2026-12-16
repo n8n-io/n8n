@@ -14,8 +14,8 @@ vi.mock('../workflowHistory.store', () => ({
 	}),
 }));
 
-vi.mock('@n8n/design-system', async () => {
-	const actual = await vi.importActual('@n8n/design-system');
+vi.mock('@n8n/design-system/legacy', async () => {
+	const actual = await vi.importActual('@n8n/design-system/legacy');
 	return {
 		...actual,
 		N8nSelect: {

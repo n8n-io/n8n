@@ -1,3 +1,4 @@
+import { AgentApprovalCleanupService } from './approval/agent-approval-cleanup.service';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import {
 	DEFAULT_AGENT_PERSONALISATION,
@@ -23,7 +24,6 @@ import {
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
 import {
 	In,
 	isUniqueConstraintError,
@@ -70,9 +70,11 @@ import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentPolicyService } from './agent-policy.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentTestChatService } from './agent-test-chat.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { Agent, type ProjectAgent } from './entities/agent.entity';
+import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
 import { N8nChatFlagService } from './integrations/platforms/n8n-chat/n8n-chat-flag.service';
 import { composeJsonConfig, decomposeJsonConfig } from './json-config/agent-config-composition';
@@ -97,7 +99,10 @@ import type {
 	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
-import { buildAgentMutationEvent } from './agent-modification-telemetry.service';
+import {
+	buildAgentMutationEvent,
+	type AgentCreationEvent,
+} from './agent-modification-telemetry.service';
 import { FolderService } from '@/services/folder.service';
 
 type CreateAgentOptions =
@@ -110,6 +115,8 @@ type CreateAgentOptions =
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
 			writeSkills?: AgentSkillWriter;
+			/** Context of the request, for the audit event. */
+			ctx?: OperationContext;
 	  };
 
 type DraftAgentCreateOptions = {
@@ -141,6 +148,8 @@ type DraftAgentCreateOptions = {
 	tagIds?: string[];
 	/** User for configuration validation and product save effects. With schema, duplicates safely. */
 	user?: User;
+	/** Context of the request, for the audit event. */
+	ctx?: OperationContext;
 };
 
 export type AgentCreationResult = AgentCreationState & { agent: ProjectAgent };
@@ -188,11 +197,12 @@ export class AgentsService {
 		private readonly setupCompletion: AgentSetupCompletionService,
 		private readonly n8nChatFlag: N8nChatFlagService,
 		private readonly definitionService: AgentDefinitionService,
-		private readonly globalConfig: GlobalConfig,
+		private readonly approvalCleanup: AgentApprovalCleanupService,
 		private readonly tagService: TagService,
 		private readonly folderService: FolderService,
 		private readonly licenseState: LicenseState,
 		private readonly agentServiceAccount: AgentServiceAccountService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/**
@@ -282,10 +292,19 @@ export class AgentsService {
 				...(options.tools ? { tools: options.tools as Agent['tools'] } : {}),
 				versionId: uuid(),
 				availableInMCP: options.availableInMCP ?? false,
+				// Trace collection is opt-in, even on instances that allow reporting.
+				collectTraces: false,
 			}),
 			{ projectId },
 		);
 		const prepared = await this.prepareAgentCreation(agent, schemaConfig, options);
+		if (options.config === undefined) {
+			await this.agentSkillRefs.assertCanReadNewSkillMentions(
+				prepared.skillRefs,
+				options.skills ?? {},
+				options.user ?? options.skillCreator ?? null,
+			);
+		}
 		let savedRefs: AgentSkillRefs;
 		try {
 			savedRefs = await this.insertAgent(agent, prepared.skillRefs, options);
@@ -298,6 +317,7 @@ export class AgentsService {
 			);
 			return await this.getCreationResult(existing, true);
 		}
+		this.agentServiceAccount.reportCreated(agent, options.actor, options.ctx);
 
 		// The mappings were written in the insert transaction; carry them on the
 		// entity so the create response reports the agent's tags.
@@ -409,10 +429,25 @@ export class AgentsService {
 	): Promise<void> {
 		if (!user) return;
 		if (createdBy) {
-			this.saveCompletion.configurationCreated(
-				{ agent, config, projectId: agent.projectId, user, by: createdBy },
-				pushRef,
-			);
+			const creationEvent: AgentCreationEvent = {
+				agent,
+				config,
+				projectId: agent.projectId,
+				user,
+				by: createdBy,
+			};
+			if (initialConfig !== undefined) {
+				creationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+					agentId: agent.id,
+					projectId: agent.projectId,
+					userId: user.id,
+					surface: createdBy,
+					origin: 'explicit',
+					previousSkillRefs: [],
+					nextSkillRefs: skillRefs,
+				});
+			}
+			await this.saveCompletion.configurationCreated(creationEvent, pushRef);
 		} else {
 			this.eventService.emit('agent-saved', { agentId: agent.id });
 		}
@@ -495,6 +530,8 @@ export class AgentsService {
 				integrations,
 				tools: definition.tools,
 				availableInMCP: metadata?.availableInMCP ?? false,
+				// Only the package importer creates from a definition. The new owner opts in.
+				collectTraces: false,
 				versionId: uuid(),
 				activeVersionId: null,
 				setupCompletedAt: null,
@@ -515,6 +552,7 @@ export class AgentsService {
 			await this.definitionService.captureVersion(agent, user, ctx);
 			return savedRefs;
 		});
+		this.agentServiceAccount.reportCreated(agent, options.actor, options.ctx);
 		await Container.get(AgentSaveCompletionService).definitionSaved(
 			buildAgentMutationEvent(
 				agent,
@@ -635,6 +673,10 @@ export class AgentsService {
 		}
 	}
 
+	async existsByIdAndProjectId(agentId: string, projectId: string): Promise<boolean> {
+		return await this.agentRepository.existsByIdAndProjectId(agentId, projectId);
+	}
+
 	/**
 	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
 	 * resolved by ID alone in Public API, where `@ProjectScope` has already
@@ -644,6 +686,19 @@ export class AgentsService {
 		return projectId
 			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
 			: await this.agentRepository.findById(agentId);
+	}
+
+	/** Keep an import's Agent state stable while its Skill dependencies are committed. */
+	async assertImportRevision(
+		id: string,
+		projectId: string,
+		revision: number,
+		ctx: OperationContext,
+	): Promise<void> {
+		const agent = await this.agentRepository.lockForEdit(id, ctx);
+		if (!agent || agent.projectId !== projectId || agent.revision !== revision) {
+			throw new ConflictError('The Agent changed after import planning. Review the import again.');
+		}
 	}
 
 	/**
@@ -661,8 +716,8 @@ export class AgentsService {
 	}
 
 	/**
-	 * Checks a tag write would succeed: tags enabled, the agent in the given
-	 * project, every tag id existing. Returns the tags in request order.
+	 * Checks that the agent is in the given project and every tag id exists.
+	 * Returns the tags in request order.
 	 * Callers that write tags after another write (the config update) validate
 	 * first, so a rejected tag list cannot leave that earlier write committed.
 	 */
@@ -671,7 +726,6 @@ export class AgentsService {
 		projectId: string,
 		tagIds: string[],
 	): Promise<TagEntity[]> {
-		this.assertTagsEnabled();
 		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
 		if (!agent) {
 			throw new NotFoundError(`Agent "${agentId}" not found`);
@@ -700,20 +754,13 @@ export class AgentsService {
 	}
 
 	/**
-	 * Validates requested tags before an agent is created, so a disabled-tags
-	 * instance or a missing tag id cannot leave a half-created agent behind.
+	 * Validates requested tags before an agent is created, so a missing tag id
+	 * cannot leave a half-created agent behind.
 	 * Returns the tag entities for the create response.
 	 */
 	private async resolveCreateTags(tagIds: string[] | undefined): Promise<TagEntity[] | undefined> {
 		if (tagIds === undefined) return undefined;
-		this.assertTagsEnabled();
 		return await this.resolveAgentTags(tagIds);
-	}
-
-	private assertTagsEnabled(): void {
-		if (this.globalConfig.tags.disabled) {
-			throw new BadRequestError('Tags are disabled on this instance');
-		}
 	}
 
 	async findImportCandidates(
@@ -959,7 +1006,9 @@ export class AgentsService {
 	): Promise<AgentListResult> {
 		const projectIds = await this.projectScopeService.getProjectIds(user, ['agent:list']);
 		return await this.addListSkillVersions(
-			await this.agentRepository.findByProjectIdsPaginated(projectIds, options),
+			await this.agentRepository.findByProjectIdsPaginated(projectIds, options, {
+				withProject: true,
+			}),
 		);
 	}
 
@@ -1039,10 +1088,14 @@ export class AgentsService {
 		// (no `projectId` argument) cleans up the same as the project-scoped one.
 		const { projectId: agentProjectId } = agent;
 
+		await this.approvalCleanup.assertCanCleanupAgent(agentId);
+
 		// The work of the account moves before any cleanup that cannot be undone.
 		// If a policy blocks the transfer, the agent stays as it was. The agent
 		// row and the account row go in one transaction.
 		await this.agentServiceAccount.deleteForAgent(agent, actor, agentProjectId, ctx, async () => {
+			await this.approvalCleanup.cleanupAgent(agentId, agentProjectId, agent.approvalWorkflowId);
+
 			await this.deleteKnowledgeFiles(agentProjectId, agentId);
 
 			await this.agentKnowledgeService.destroyKnowledgeSandbox(agentProjectId, agentId);
@@ -1060,6 +1113,8 @@ export class AgentsService {
 		});
 
 		this.runtimeCacheService.clearRuntimes(agentId);
+
+		await this.removeDeletedAgentIntegrations(agent, actor);
 
 		await this.subAgentCleanupService.removeSubAgentFromParents(agentId, agentProjectId);
 
@@ -1100,9 +1155,9 @@ export class AgentsService {
 		};
 		if (!schema) {
 			// New agents start available in n8n Chat while their creator is in the
-			// experiment. Duplicates and seeded configs keep their own channels;
-			// internal creates without a user get none.
-			if (user && (await this.n8nChatFlag.isEnabledFor(user))) {
+			// experiment (variant C suggests it in the builder instead). Duplicates and
+			// seeded configs keep their own channels; internal creates without a user get none.
+			if (user && (await this.n8nChatFlag.isAddedToNewAgentsFor(user))) {
 				defaultConfig.integrations = [{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }];
 			}
 			return decomposeJsonConfig(defaultConfig);
@@ -1190,6 +1245,34 @@ export class AgentsService {
 		}
 	}
 
+	private async removeDeletedAgentIntegrations(agent: ProjectAgent, actor: User): Promise<void> {
+		const registry = Container.get(ChatIntegrationRegistry);
+		for (const integration of agent.integrations ?? []) {
+			try {
+				const warning = await registry.get(integration.type)?.onRemove?.({
+					agentId: agent.id,
+					projectId: agent.projectId,
+					credentialId: integration.credentialId,
+					user: actor,
+					deleteExternalResource: true,
+				});
+				if (warning) {
+					this.logger.warn('Integration cleanup left resources behind on agent delete', {
+						agentId: agent.id,
+						type: integration.type,
+						warning,
+					});
+				}
+			} catch (error) {
+				this.logger.warn('Failed to remove integration on agent delete', {
+					agentId: agent.id,
+					type: integration.type,
+					error: error instanceof Error ? error.message : error,
+				});
+			}
+		}
+	}
+
 	private async stopDeletedAgentTasks(agentId: string): Promise<void> {
 		try {
 			const { AgentTaskService } = await import('./agent-task.service.js');
@@ -1228,8 +1311,6 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		...(description ? { description } : {}),
 		availableInChat,
 		project: { id: agent.projectId, name: agent.project.name },
-		attachments: getProviderAttachmentCapabilities(
-			schema?.model ? splitModelId(schema.model).provider : undefined,
-		),
+		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
 }

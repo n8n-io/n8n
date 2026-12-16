@@ -14,6 +14,7 @@ import type {
 	RelatedAgentRun,
 	RelatedExecution,
 	StartNodeData,
+	WorkflowExecuteMode,
 } from '..';
 import type { FailedBeforeStartMarker } from '../execution-blocked-reason';
 import type { IRunExecutionDataV0 } from './run-execution-data.v0';
@@ -40,6 +41,8 @@ export interface RedactionInfo {
 export interface IRunExecutionDataV1 {
 	version: 1;
 	startData?: {
+		/** Trigger selected for this execution. Null means it starts without a trigger. */
+		triggerNodeType?: string | null;
 		startNodes?: StartNodeData[];
 		destinationNode?: IDestinationNode;
 		originalDestinationNode?: IDestinationNode;
@@ -71,8 +74,12 @@ export interface IRunExecutionDataV1 {
 		waitingExecutionSource: IWaitingForExecutionSource | null;
 	};
 	parentExecution?: RelatedExecution;
+	/** Binary IDs that an authorized caller passed into this execution. */
+	binaryDataAccess?: string[];
 	/** Keep the caller's output policy when a child execution resumes. */
 	subWorkflowOutput?: SubWorkflowOutputPolicy;
+	/** Keep the mode of the top-level execution when a child execution resumes. */
+	rootExecutionMode?: WorkflowExecuteMode;
 	/** Suspended agent tool call to resume once this execution finishes. */
 	parentAgentRun?: RelatedAgentRun;
 	/**

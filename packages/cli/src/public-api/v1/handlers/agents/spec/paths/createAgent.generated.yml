@@ -43,6 +43,7 @@ requestBody:
                       type: string
                   required:
                     - name
+                  additionalProperties: {}
               required:
                 - code
                 - descriptor

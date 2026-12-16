@@ -1,4 +1,4 @@
-import type { PromotionPreview, PromotionResource } from '@n8n/api-types';
+import type { PromotionPreview, PromotionPromoteCheck, PromotionResource } from '@n8n/api-types';
 import { SharedWorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -11,15 +11,19 @@ import { projectHolding } from './branch-placement';
 import { PACKAGE_SUBFOLDER } from './constants';
 import { toInstanceProject, type InstanceProject } from './cross-project-moves';
 import { exportInstancePackage } from './instance-package';
+import { PromoteDependencyCheckService } from './promote-dependency-check.service';
+import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import {
 	blobsByPath,
 	buildPreview,
 	parsePackageManifest,
+	previewEnvironment,
 	previewRevision,
+	previewSource,
+	promoteCheckRevision,
 	scopeManifestToProject,
 } from './promotion-preview';
 import { PromotionReviewGateService } from './promotion-review-gate.service';
-import { checkoutBranchName } from './promotions-git.utils';
 import type { BranchPackage, PromotionOperationInput } from './promotions.types';
 
 /**
@@ -32,6 +36,8 @@ export class PromotePreviewService {
 		private readonly packagesService: N8nPackagesService,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly reviewGate: PromotionReviewGateService,
+		private readonly credentialSelection: PromotionCredentialSelectionService,
+		private readonly dependencyCheck: PromoteDependencyCheckService,
 	) {}
 
 	/** `readBranch` is a callback, so a project with an open review skips the git and export work. */
@@ -50,24 +56,32 @@ export class PromotePreviewService {
 		// when an older review of the environment is still open.
 		const blocker =
 			input.config.direction === 'promote' && input.config.settings.createBranchOnPromotion
-				? await this.reviewGate.findPromoteBlocker(projectId, input.environmentId)
+				? await this.reviewGate.findPromoteBlocker(user, projectId, input.environmentId)
 				: null;
 		if (blocker) {
-			const source = {
-				environmentId: input.environmentId,
-				branchName: checkoutBranchName(input.config),
-			};
+			const source = previewSource(input);
+			const environment = previewEnvironment(input);
+			const { createBranchOnPromotion } = environment;
 			return {
 				commitSha: null,
 				source,
+				environment,
 				resources: [],
 				dependencies: [],
 				blocker,
-				revision: previewRevision({ source, resources: [], blocker }),
+				revision: previewRevision({ source, createBranchOnPromotion, resources: [], blocker }),
 			};
 		}
-		const branch = await readBranch();
-		const instance = await exportInstancePackage(this.packagesService, user, [projectId]);
+		const [branch, selectableCredentialIds] = await Promise.all([
+			readBranch(),
+			this.credentialSelection.findSelectableIds(user, projectId),
+		]);
+		// The project's own credentials are listed even when no workflow uses them, so the user can
+		// select them.
+		const visibleCredentialIds = new Set(selectableCredentialIds);
+		const instance = await exportInstancePackage(this.packagesService, user, [projectId], {
+			credentialIds: selectableCredentialIds,
+		});
 		// Promote compares with the branch manifest to see renames and moves. The manifest can list
 		// other projects while this project has no files on the branch yet, and the move markers
 		// still need it.
@@ -82,20 +96,70 @@ export class PromotePreviewService {
 						? scopeManifestToProject(promoteBase, projectId)
 						: null,
 				blobByPath: blobsByPath(branch.files),
+				ownedCredentials: true,
+				visibleCredentialIds,
 			},
-			desired: { manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
+			desired: {
+				manifest: instance.manifest,
+				blobByPath: blobsByPath(instance.files),
+				ownedCredentials: true,
+				visibleCredentialIds,
+			},
 		});
 		const resources = promoteBase
 			? await this.markCrossProjectMoves(projectId, compared, promoteBase)
 			: compared;
-		const source = { environmentId: branch.environmentId, branchName: branch.branchName };
+		// The lists cover the whole project. A client uses `consumers` to keep the entries of a selection.
+		const { missingDependencies, warnings } = await this.dependencyCheck.check({
+			user,
+			manifest: instance.manifest,
+			projectIds: [projectId],
+			branchManifest: promoteBase,
+		});
+		// The branch read resolves the environment again. Name the one it read.
+		const source = previewSource(branch.input);
+		const environment = previewEnvironment(branch.input);
+		const { createBranchOnPromotion } = environment;
 		return {
 			commitSha: branch.commitSha,
 			source,
+			environment,
 			resources,
 			dependencies,
-			revision: previewRevision({ source, resources }),
+			missingDependencies,
+			warnings,
+			revision: previewRevision({
+				source,
+				createBranchOnPromotion,
+				resources,
+				missingDependencies,
+				warnings,
+			}),
 		};
+	}
+
+	/**
+	 * What an instance Promote of these projects leaves out. It does not read the branch, because
+	 * an instance Promote replaces the whole package.
+	 */
+	async buildInstanceCheck(user: User, projectIds: string[]): Promise<PromotionPromoteCheck> {
+		const { manifest } = await exportInstancePackage(this.packagesService, user, projectIds);
+		return await this.checkExport({ user, manifest, projectIds, branchManifest: null });
+	}
+
+	/**
+	 * What an export of these projects leaves out. Promote runs it on the package that it is about
+	 * to write, so the caller confirms the list of that package and not of an older preview.
+	 */
+	async checkExport(facts: {
+		user: User;
+		manifest: PackageManifest;
+		projectIds: string[];
+		/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
+		branchManifest: PackageManifest | null;
+	}): Promise<PromotionPromoteCheck> {
+		const check = await this.dependencyCheck.check(facts);
+		return { ...check, revision: promoteCheckRevision(check) };
 	}
 
 	/**

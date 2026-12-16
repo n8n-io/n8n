@@ -45,14 +45,15 @@ export interface ComputeScopeOptions {
 	/** `null` = no signal → RUN_FULL (local dev with unset env). */
 	changedFiles: string[] | null;
 	/** This package's name (from its package.json). Needed to check membership
-	 *  in `affectedPackages`. */
+	 *  in `dependencyAffectedPackages`. */
 	packageName?: string;
-	/** Packages affected by the change — the owner of each changed file plus its
-	 *  transitive dependents (from `affectedPackages()`). When this package has
-	 *  no in-package changes but appears here, an upstream workspace dependency
-	 *  changed and we must run the full suite (a scoped `vitest related` run
-	 *  can't see the cross-package change). `null`/undefined = no signal. */
-	affectedPackages?: string[] | null;
+	/** Packages that a change outside the package affects, through a workspace
+	 *  dependency or a turbo extra input (from `dependencyAffectedPackages()`).
+	 *  A package listed here runs its full suite, also when it has its own
+	 *  changes: `vitest related` cannot see a change in another package.
+	 *  `null` = the graph could not be read → a change outside the package
+	 *  runs full. `undefined` = no check. */
+	dependencyAffectedPackages?: string[] | null;
 	/** Packages affected by the changed files in sink packages (`@n8n/db`,
 	 *  `workflow`, `core`, `vitest-config`): those packages and their transitive
 	 *  dependents. `null`/undefined = no signal → a sink change runs full. */
@@ -120,19 +121,20 @@ export function computeScope(options: ComputeScopeOptions): ScopeResult {
 	const pkgPrefix = toPosix(relative(options.rootDir, absolute));
 	const pkgPrefixSlash = `${pkgPrefix}/`;
 
+	if (options.packageName && options.dependencyAffectedPackages?.includes(options.packageName)) {
+		return { kind: 'full', reason: 'Affected by an upstream workspace change' };
+	}
+
 	const inPackage = options.changedFiles.filter(
 		(f) => f === pkgPrefix || f.startsWith(pkgPrefixSlash),
 	);
+	if (
+		options.dependencyAffectedPackages === null &&
+		inPackage.length < options.changedFiles.length
+	) {
+		return { kind: 'full', reason: 'Could not resolve upstream workspace dependencies' };
+	}
 	if (inPackage.length === 0) {
-		// No files changed inside this package, but the dep-graph flags it as
-		// affected → an upstream workspace dependency changed. `vitest related`
-		// on this package's own test files can't see that, so run the full suite.
-		if (options.packageName && options.affectedPackages?.includes(options.packageName)) {
-			return {
-				kind: 'full',
-				reason: 'Affected by an upstream workspace change (no in-package changes)',
-			};
-		}
 		return { kind: 'skip', reason: 'No changed files in package' };
 	}
 

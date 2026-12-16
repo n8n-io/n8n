@@ -7,9 +7,9 @@ import { mockedStore, type MockedStore } from '@/__tests__/utils';
 import {
 	EditorEnabledFeaturesKey,
 	WorkflowDocumentStoreKey,
-	VIEWS,
 	type EditorEnabledFeatures,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { createTestNode } from '@/__tests__/mocks';
 import {
 	createWorkflowDocumentId,
@@ -17,6 +17,8 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import {
 	CanvasNodeDirtiness,
 	CanvasNodeRenderType,
@@ -65,6 +67,11 @@ const renderComponent = createComponentRenderer(CanvasNodeStatusIcons, {
 });
 
 const mockedUseRoute = vi.mocked(useRoute);
+
+// A tooltip also renders a visually hidden copy of its text for screen readers.
+async function expectTooltipLine(text: string) {
+	expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+}
 
 describe('CanvasNodeStatusIcons', () => {
 	let nodeTypesStore: MockedStore<typeof useNodeTypesStore>;
@@ -445,39 +452,281 @@ describe('CanvasNodeStatusIcons', () => {
 
 	describe('restricted node type', () => {
 		beforeEach(() => {
+			restrict({ scope: 'instance' });
+			typeAvailabilityPoliciesStore.policyProject = null;
+		});
+
+		function restrict({
+			scope,
+			optInAvailable = false,
+		}: { scope: 'instance' | 'project'; optInAvailable?: boolean }) {
 			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
 				name: 'n8n-nodes-base.slack',
 				available: false,
-				scope: 'instance',
+				scope,
+				optInAvailable,
 			});
-		});
+		}
 
-		it('should render the lock badge for a restricted node type', () => {
-			const { queryByTestId } = renderComponent({
+		function renderSlackNode({ readOnly = false }: { readOnly?: boolean } = {}) {
+			return renderComponent({
 				global: {
 					provide: {
 						...createCanvasProvide(),
-						...createCanvasNodeProvide({ data: { type: 'n8n-nodes-base.slack' } }),
+						...createCanvasNodeProvide({ readOnly, data: { type: 'n8n-nodes-base.slack' } }),
 					},
 				},
 			});
+		}
+
+		async function hoverLock(options: { readOnly?: boolean } = {}) {
+			const { getByTestId } = renderSlackNode(options);
+			await userEvent.hover(getByTestId('node-restricted').firstElementChild!);
+		}
+
+		it('should render the lock badge for a restricted node type', () => {
+			const { queryByTestId } = renderSlackNode();
 
 			expect(queryByTestId('node-restricted')).toBeInTheDocument();
 		});
 
 		it('should keep the lock badge ahead of the not-installed badge', () => {
 			nodeTypesStore.getIsNodeInstalled = vi.fn().mockReturnValue(false);
-			const { queryByTestId } = renderComponent({
-				global: {
-					provide: {
-						...createCanvasProvide(),
-						...createCanvasNodeProvide({ data: { type: 'n8n-nodes-base.slack' } }),
-					},
-				},
-			});
+			const { queryByTestId } = renderSlackNode();
 
 			expect(queryByTestId('node-restricted')).toBeInTheDocument();
 			expect(queryByTestId('node-not-installed')).not.toBeInTheDocument();
+		});
+
+		it('should name the instance scope and the next step in the tooltip', async () => {
+			await hoverLock();
+
+			await expectTooltipLine('Restricted on this instance');
+			await expectTooltipLine('Contact an instance admin or replace the node to continue.');
+		});
+
+		it.each([
+			{
+				scope: 'project' as const,
+				optInAvailable: false,
+				readOnly: false,
+				title: 'Restricted in this project',
+				nextStep: 'Contact a project admin or replace the node to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: true,
+				readOnly: false,
+				title: 'Restricted on this instance',
+				nextStep:
+					'A project admin can allow it for this project. Contact one or replace the node to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: false,
+				readOnly: true,
+				title: 'Restricted on this instance',
+				nextStep: 'Contact an instance admin to continue.',
+			},
+			{
+				scope: 'project' as const,
+				optInAvailable: false,
+				readOnly: true,
+				title: 'Restricted in this project',
+				nextStep: 'Contact a project admin to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: true,
+				readOnly: true,
+				title: 'Restricted on this instance',
+				nextStep: 'A project admin can allow it for this project. Contact one to continue.',
+			},
+		])(
+			'should name the next step for a node in a team project: %j',
+			async ({ scope, optInAvailable, readOnly, title, nextStep }) => {
+				restrict({ scope, optInAvailable });
+				typeAvailabilityPoliciesStore.policyProject = createTestProject({ id: 'project-1' });
+
+				await hoverLock({ readOnly });
+
+				await expectTooltipLine(title);
+				await expectTooltipLine(nextStep);
+				if (readOnly) {
+					expect(screen.queryByText(/replace the node/)).not.toBeInTheDocument();
+				}
+			},
+		);
+
+		it('should not render the lock badge for an allowed node type', () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: true,
+			});
+			const { queryByTestId } = renderSlackNode();
+
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('node with a restricted credential type', () => {
+		let credentialsStore: MockedStore<typeof useCredentialsStore>;
+
+		beforeEach(() => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockImplementation((name) => ({
+				name,
+				available: true,
+			}));
+			typeAvailabilityPoliciesStore.getCredentialTypeAvailability.mockImplementation((type) =>
+				type === 'slackApi'
+					? { name: 'slackApi', available: false, scope: 'instance' }
+					: { name: type, available: true },
+			);
+			credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.getCredentialTypeByName = vi
+				.fn()
+				.mockImplementation((type: string) =>
+					type === 'slackApi' ? { name: 'slackApi', displayName: 'Slack API' } : undefined,
+				);
+			credentialsStore.getCredentialById = vi.fn().mockReturnValue(undefined);
+			credentialsStore.getUsableCredentialById = vi.fn().mockReturnValue(undefined);
+		});
+
+		function renderSlackNode({
+			credentialType = 'slackApi',
+			disabled = false,
+		}: { credentialType?: string; disabled?: boolean } = {}) {
+			const canvasPinia = getActivePinia();
+			setActivePinia(createTestingPinia({ stubActions: false }));
+			const document = useWorkflowDocumentStore(createWorkflowDocumentId('workflow'));
+			setActivePinia(canvasPinia);
+			vi.spyOn(document, 'getNodeById').mockReturnValue(
+				createTestNode({
+					id: 'node',
+					type: 'n8n-nodes-base.slack',
+					credentials: { [credentialType]: { id: '1', name: 'Slack account' } },
+				}),
+			);
+
+			return renderComponent({
+				global: {
+					provide: {
+						...createCanvasProvide(),
+						...createCanvasNodeProvide({
+							id: 'node',
+							data: { type: 'n8n-nodes-base.slack', disabled },
+						}),
+						[WorkflowDocumentStoreKey]: computed(() => document),
+					},
+				},
+			});
+		}
+
+		it('should render the warning badge when the node uses a restricted credential type', () => {
+			const { queryByTestId } = renderSlackNode();
+
+			expect(queryByTestId('node-credential-type-restricted')).toBeInTheDocument();
+		});
+
+		it('should name the credential type and the scope in the tooltip', async () => {
+			const { getByTestId } = renderSlackNode();
+
+			await userEvent.hover(getByTestId('node-credential-type-restricted').firstElementChild!);
+
+			await expectTooltipLine(
+				"Slack API credentials are restricted on this instance. Workflows can't use them.",
+			);
+		});
+
+		it('should render nothing for an allowed credential type', () => {
+			const { queryByTestId } = renderSlackNode({ credentialType: 'slackOAuth2Api' });
+
+			expect(queryByTestId('node-credential-type-restricted')).not.toBeInTheDocument();
+		});
+
+		it('should judge the selected credential by its own type', () => {
+			credentialsStore.getCredentialById = vi
+				.fn()
+				.mockReturnValue({ id: '1', name: 'Slack account', type: 'slackApi' });
+
+			const { queryByTestId } = renderSlackNode({ credentialType: 'slackOAuth2Api' });
+
+			expect(queryByTestId('node-credential-type-restricted')).toBeInTheDocument();
+		});
+
+		it('should find the selected credential in the usable credentials of the workflow', () => {
+			credentialsStore.getUsableCredentialById = vi
+				.fn()
+				.mockReturnValue({ id: '1', name: 'Slack account', type: 'slackApi' });
+
+			const { queryByTestId } = renderSlackNode({ credentialType: 'slackOAuth2Api' });
+
+			expect(credentialsStore.getCredentialById).not.toHaveBeenCalled();
+			expect(queryByTestId('node-credential-type-restricted')).toBeInTheDocument();
+		});
+
+		it('should show the disabled icon on a disabled node', () => {
+			const { queryByTestId } = renderSlackNode({ disabled: true });
+
+			expect(queryByTestId('node-credential-type-restricted')).not.toBeInTheDocument();
+		});
+
+		it('should render the badge as soon as a restricted credential is selected', async () => {
+			// One pinia with real actions, so the document store updates its nodes as the editor does.
+			const canvasPinia = getActivePinia();
+			const pinia = createTestingPinia({ stubActions: false });
+			setActivePinia(pinia);
+			try {
+				const policies = useTypeAvailabilityPoliciesStore();
+				vi.spyOn(policies, 'getNodeTypeAvailability').mockImplementation((name) => ({
+					name,
+					available: true,
+				}));
+				vi.spyOn(policies, 'getCredentialTypeAvailability').mockImplementation((name) =>
+					name === 'slackApi'
+						? { name, available: false, scope: 'instance' }
+						: { name, available: true },
+				);
+
+				const document = useWorkflowDocumentStore(createWorkflowDocumentId('live'));
+				document.setNodes([
+					createTestNode({ id: 'node', name: 'Slack', type: 'n8n-nodes-base.slack' }),
+				]);
+
+				const { queryByTestId, findByTestId } = renderComponent({
+					pinia,
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ id: 'node', data: { type: 'n8n-nodes-base.slack' } }),
+							[WorkflowDocumentStoreKey]: computed(() => document),
+						},
+					},
+				});
+				expect(queryByTestId('node-credential-type-restricted')).not.toBeInTheDocument();
+
+				document.updateNodeProperties({
+					name: 'Slack',
+					properties: { credentials: { slackApi: { id: '1', name: 'Slack account' } } },
+				});
+
+				expect(await findByTestId('node-credential-type-restricted')).toBeInTheDocument();
+			} finally {
+				setActivePinia(canvasPinia);
+			}
+		});
+
+		it('should keep the node type lock ahead of it', () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: false,
+				scope: 'instance',
+			});
+
+			const { queryByTestId } = renderSlackNode();
+
+			expect(queryByTestId('node-restricted')).toBeInTheDocument();
+			expect(queryByTestId('node-credential-type-restricted')).not.toBeInTheDocument();
 		});
 	});
 

@@ -1,7 +1,7 @@
 import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { Logger } from '@n8n/backend-common';
+import type { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
-import { AuthIdentity, type Person, User, UserRepository } from '@n8n/db';
+import { AuthIdentity, type Person, TransactionRunner, User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
 
 import {
+	type EventService,
 	ProtectedResourceRegistry,
 	type UrlService,
 	UserDeactivationHooks,
@@ -38,7 +39,7 @@ import type { OAuthSigningKeyService } from '../oauth-signing-key.service';
 import { OAuthTokenService } from '../oauth-token.service';
 
 // Share the transaction adapter loaded by the built BaseRepository.
-const { TypeOrmTransactionRunner } = createRequire(__filename)(
+const { entityManagerOf, TypeOrmTransactionRunner } = createRequire(__filename)(
 	'@n8n/db/dist/services/typeorm-transaction',
 ) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
@@ -60,6 +61,7 @@ let dataSource: DataSource;
 let peer: DataSource | undefined;
 let observer: DataSource | undefined;
 let grants: OAuthGrantRepository;
+let peerTxRunner: TransactionRunner;
 let peerGrants: OAuthGrantRepository;
 let gate: OAuthGrantService;
 let tokens: OAuthTokenService;
@@ -86,7 +88,8 @@ beforeAll(async () => {
 			logging: false,
 		}).initialize();
 		observer = await new DataSource(peer.options).initialize();
-		peerGrants = new OAuthGrantRepository(peer, new TypeOrmTransactionRunner(peer, mock<Logger>()));
+		peerTxRunner = new TypeOrmTransactionRunner(peer, mock<Logger>());
+		peerGrants = new OAuthGrantRepository(peer, peerTxRunner);
 	}
 	gate = Container.get(OAuthGrantService);
 	tokens = new OAuthTokenService(
@@ -110,6 +113,7 @@ beforeAll(async () => {
 		registry,
 		urls,
 		gate,
+		mock<EventService>(),
 	);
 	server = new OAuthServerService(
 		mock(),
@@ -168,6 +172,7 @@ async function seedGrant(userId: string) {
 		resource: resourceUrl,
 		scope: [],
 		expiresAt: Date.now() + 60_000,
+		familyId: randomUUID(),
 	});
 	await Container.get(AuthorizationCodeRepository).insertCode(
 		{
@@ -322,7 +327,7 @@ it('clears pre-existing disabled-user grants when the module initializes', async
 it('clears disabled-user grants across batches while keeping active-user grants', async () => {
 	const disabledUsers = await createManyUsers(101, { disabled: true });
 	for (const disabledUser of disabledUsers) await seedGrant(disabledUser.id);
-	const transactions = vi.spyOn(grants, 'runInTransaction');
+	const transactions = vi.spyOn(Container.get(TransactionRunner), 'run');
 
 	await grants.deleteGrantsForDisabledUsers();
 
@@ -359,7 +364,8 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 		const rotating = tokens.validateAndRotateRefreshToken(`refresh-${person.id}`, clientId);
 		await admitted.promise;
 		const updating = createDeferredPromise<number>();
-		const disabling = peerGrants.runInTransaction({}, async (manager, ctx) => {
+		const disabling = peerTxRunner.run({}, async (ctx) => {
+			const manager = entityManagerOf(ctx.trx!);
 			const [{ pid }] = await manager.query<Array<{ pid: number }>>(
 				'SELECT pg_backend_pid() AS pid',
 			);
@@ -383,7 +389,8 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 	async () => {
 		const disabled = createDeferredPromise();
 		const release = createDeferredPromise();
-		const disabling = peerGrants.runInTransaction({}, async (manager, ctx) => {
+		const disabling = peerTxRunner.run({}, async (ctx) => {
+			const manager = entityManagerOf(ctx.trx!);
 			await manager.save(User, { id: person.id, disabled: true });
 			await peerGrants.deleteUserGrants(person.id, ctx);
 			disabled.resolve();
@@ -413,7 +420,8 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 	async () => {
 		const disabled = createDeferredPromise();
 		const release = createDeferredPromise();
-		const disabling = peerGrants.runInTransaction({}, async (manager, ctx) => {
+		const disabling = peerTxRunner.run({}, async (ctx) => {
+			const manager = entityManagerOf(ctx.trx!);
 			await manager.save(User, { id: person.id, disabled: true });
 			await peerGrants.deleteUserGrants(person.id, ctx);
 			disabled.resolve();

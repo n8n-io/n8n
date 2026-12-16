@@ -29,10 +29,10 @@ export class UnknownTriggerError extends UserError {
 	}
 }
 
-export class UnsupportedConnectionTypeError extends UserError {
+export class UnsupportedConnectionTypeError extends UnsupportedWorkflowError {
 	constructor(nodeName: string, connectionType: string) {
 		super(
-			`Node "${nodeName}" has a "${connectionType}" connection, which is not supported yet. Only "main" connections are currently supported.`,
+			`Node "${nodeName}" has a "${connectionType}" connection, which is not supported. A node reached over a "main" connection cannot also be a sub-node.`,
 		);
 	}
 }
@@ -82,7 +82,15 @@ export class VmExpressionEngineRequiredError extends UnexpectedError {
 export class EngineRequestNotSupportedError extends UserError {
 	constructor(nodeType: string) {
 		super(
-			`Node type "${nodeType}" returned an engine request, but sub-node execution is not supported`,
+			`Node type "${nodeType}" returned a result that engine v2 cannot use. Only a node with tools can ask the engine to run other nodes, and each request must be a valid tool call.`,
+		);
+	}
+}
+
+export class UnknownActionTargetError extends UnexpectedError {
+	constructor(nodeName: string, targetName: string) {
+		super(
+			`Node "${nodeName}" asked to run "${targetName}", but "${targetName}" is not a tool of "${nodeName}".`,
 		);
 	}
 }

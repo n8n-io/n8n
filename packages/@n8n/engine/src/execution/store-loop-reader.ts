@@ -18,8 +18,8 @@ export function createStoreLoopReader(
 	loop: WorkflowLoop,
 	terminalIterations: Map<string, number>,
 ): LoopReader {
-	// TODO(CAT-3982): same-slot convergence gets a defined meaning. We should
-	// have rejected this graph at validation time.
+	// A batch node does not concatenate several entries or returns yet.
+	// `validateLoops` rejects them.
 	if (loop.entryEdges.length > 1 || loop.backEdges.length > 1) {
 		throw new UnexpectedError(
 			`batch node ${loop.batchNodeId} has ${loop.entryEdges.length} entry edges and ${loop.backEdges.length} back-edges; validated loops have at most one of each`,
@@ -45,7 +45,7 @@ export function createStoreLoopReader(
 				);
 			}
 
-			const steps = await stepStore.loadStepsByKeys(executionId, [source.key]);
+			const steps = await stepStore.loadGraphStepsByKeys(executionId, [source.key]);
 			const step = steps[stepKeyId(source.key)];
 			if (!step) {
 				throw new UnexpectedError(
@@ -70,7 +70,7 @@ export function createStoreLoopReader(
 				nodeId: backEdge.from,
 				iteration: index,
 			}));
-			const steps = await stepStore.loadStepsByKeys(executionId, keys);
+			const steps = await stepStore.loadGraphStepsByKeys(executionId, keys);
 
 			return keys.map((key): SourcedList => {
 				const step = steps[stepKeyId(key)];
