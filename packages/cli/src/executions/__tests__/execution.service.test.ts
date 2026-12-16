@@ -295,6 +295,8 @@ describe('ExecutionService', () => {
 
 			await expect(retry).rejects.toMatchObject({
 				httpStatusCode: 501,
+				level: 'warning',
+				shouldReport: false,
 				message: "Retrying executions isn't supported for engine v2 yet.",
 			});
 		});

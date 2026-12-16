@@ -53,6 +53,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
+import { EngineV2ExecutionRetryError } from '@/errors/engine-v2-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
 import { QueuedExecutionRetryError } from '@/errors/queued-execution-retry.error';
 import {
@@ -61,7 +62,6 @@ import {
 	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
-	NotImplementedError,
 	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
@@ -308,9 +308,7 @@ export class ExecutionService {
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
-		if (isExecutionIdV2(executionId)) {
-			throw new NotImplementedError("Retrying executions isn't supported for engine v2 yet.");
-		}
+		if (isExecutionIdV2(executionId)) throw new EngineV2ExecutionRetryError();
 
 		const execution = await this.executionPersistence.findWithUnflattenedData(
 			executionId,
