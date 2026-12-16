@@ -472,7 +472,13 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		const testChatId = newTestChat();
 		const key = `user-1:project-1:agent-1:${testChatId}`;
 		const post = await turn(mainA, testChatId, 'Send_Slack');
-		await store.save(key, '{"format":"other","version":9}', await store.revision(key), 60_000);
+		await store.save(
+			key,
+			'{"format":"other","version":9}',
+			await store.revision(key),
+			60_000,
+			await store.generation(key),
+		);
 
 		const read = await turn(mainB, testChatId, 'Read_Slack');
 
@@ -540,8 +546,14 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		const slowStore = new (class extends InMemorySimulationWorldStore {
 			gated = false;
 
-			async save(key: string, data: string, expected: number | undefined, ttlMs: number) {
-				const revision = await super.save(key, data, expected, ttlMs);
+			async save(
+				key: string,
+				data: string,
+				expected: number | undefined,
+				ttlMs: number,
+				generation: number,
+			) {
+				const revision = await super.save(key, data, expected, ttlMs, generation);
 				if (this.gated) {
 					saving();
 					await new Promise<void>((resolve) => (releaseSave = resolve));
@@ -562,6 +574,89 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		await save;
 
 		await expect(next).resolves.toBe(session);
+	});
+
+	describe('when a reset runs during a save', () => {
+		/** A store whose next save waits before it writes, until the test lets it go on. */
+		function storeWithHeldSave() {
+			let release!: () => void;
+			let started!: () => void;
+			const saveStarted = new Promise<void>((resolve) => (started = resolve));
+			const held = new (class extends InMemorySimulationWorldStore {
+				gated = false;
+
+				async save(
+					key: string,
+					data: string,
+					expected: number | undefined,
+					ttlMs: number,
+					generation: number,
+				) {
+					if (this.gated) {
+						this.gated = false;
+						started();
+						await new Promise<void>((resolve) => (release = resolve));
+					}
+					return await super.save(key, data, expected, ttlMs, generation);
+				}
+			})();
+			return { held, saveStarted, release: () => release() };
+		}
+
+		it('does not leave the world of the save behind', async () => {
+			const { held, saveStarted, release } = storeWithHeldSave();
+			const [mainA, mainB] = [startMain('main-a', {}, held), startMain('main-b', {}, held)];
+			const testChatId = newTestChat();
+			// The first save of the chat: nothing is saved yet, so no revision protects it.
+			const session = await startTurn(mainA, testChatId);
+			await callTool(session, 'Send_Slack');
+
+			held.gated = true;
+			const save = session.saveWorld();
+			await saveStarted;
+			await reset(testChatId, [mainA, mainB]);
+			release();
+			await save;
+
+			await expect(held.load(`user-1:project-1:agent-1:${testChatId}`)).resolves.toBeUndefined();
+			const after = await turn(mainB, testChatId, 'Read_Slack');
+			expect(after.session.worldId).not.toBe(session.worldId);
+			expect(messageTexts(after.output)).not.toContain(MESSAGE);
+		});
+
+		it('refuses the save of a main that the reset relay did not reach yet', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const onB = await startTurn(mainB, testChatId);
+			await callTool(onB, 'Send_Slack');
+
+			// The route on main A cleared the store. The relay to main B is still on its way.
+			await reset(testChatId, [mainA]);
+			await onB.saveWorld();
+
+			await expect(store.load(`user-1:project-1:agent-1:${testChatId}`)).resolves.toBeUndefined();
+			const after = await turn(mainA, testChatId, 'Read_Slack');
+			expect(messageTexts(after.output)).not.toContain(MESSAGE);
+		});
+	});
+
+	it('drops its copy at once when another main saved the world first', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const onA = await startTurn(mainA, testChatId);
+		const onB = await turn(mainB, testChatId, 'Send_Slack');
+		logger.warn.mockClear();
+
+		await onA.saveWorld();
+		await onA.saveWorld();
+
+		const conflicts = logger.warn.mock.calls.filter(([message]) =>
+			String(message).includes('Another main saved the test chat world first'),
+		);
+		expect(conflicts).toHaveLength(1);
+		const read = await turn(mainA, testChatId, 'Read_Slack');
+		expect(read.session.worldId).toBe(onB.session.worldId);
+		expect(messageTexts(read.output)).toContain(MESSAGE);
 	});
 
 	it('gives back only its own claim of a held action', async () => {
