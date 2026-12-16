@@ -220,6 +220,81 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		await Promise.all([held, otherHeld]);
 	});
 
+	it('returns without arming when its lease aborts while another node of the workflow is still arming', async () => {
+		const otherNodeId = 'node-2';
+		publish([node(nodeId, 'trigger'), node(otherNodeId, 'trigger')]);
+		repository.findByPositions.mockImplementation(async ([position]) => [
+			{ ...row, nodeId: position.nodeId },
+		]);
+		let finishArming: () => void = () => {};
+		registry.addTriggers.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (finishArming = resolve)),
+		);
+		const otherAbort = new AbortController();
+		const otherLease = {
+			...lease,
+			key: { workflowId, nodeId: otherNodeId },
+			signal: otherAbort.signal,
+			ready: vi.fn().mockResolvedValue(undefined),
+		};
+
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
+		const otherHeld = holder.hold(otherLease);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		otherAbort.abort();
+
+		await expect(otherHeld).resolves.toBeUndefined();
+		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
+		expect(otherLease.ready).not.toHaveBeenCalled();
+
+		finishArming();
+		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
+		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
+		abort.abort();
+		await held;
+	});
+
+	it('keeps a third node of the workflow waiting until the first node is armed when the second aborts', async () => {
+		const secondNodeId = 'node-2';
+		const thirdNodeId = 'node-3';
+		publish([node(nodeId, 'trigger'), node(secondNodeId, 'trigger'), node(thirdNodeId, 'trigger')]);
+		repository.findByPositions.mockImplementation(async ([position]) => [
+			{ ...row, nodeId: position.nodeId },
+		]);
+		let finishArming: () => void = () => {};
+		registry.addTriggers.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (finishArming = resolve)),
+		);
+		const leaseFor = (id: string, controller: AbortController) => ({
+			...lease,
+			key: { workflowId, nodeId: id },
+			signal: controller.signal,
+			ready: vi.fn().mockResolvedValue(undefined),
+		});
+		const secondAbort = new AbortController();
+		const thirdAbort = new AbortController();
+		const thirdLease = leaseFor(thirdNodeId, thirdAbort);
+
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
+		const secondHeld = holder.hold(leaseFor(secondNodeId, secondAbort));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		secondAbort.abort();
+		await secondHeld;
+		const thirdHeld = holder.hold(thirdLease);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
+
+		finishArming();
+		await vi.waitFor(() => expect(thirdLease.ready).toHaveBeenCalled());
+		expect(registry.addTriggers).toHaveBeenCalledTimes(2);
+		abort.abort();
+		thirdAbort.abort();
+		await Promise.all([held, thirdHeld]);
+	});
+
 	it('disarms only its node and returns when the lease signal aborts', async () => {
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
