@@ -1,0 +1,24 @@
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-cloud-browser.test.ts
+  h_23d60aac2fe72e 168,177,180,188,240,294,316,326-328
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-integration-tools.test.ts
+  h_23d60aac2fe72e 542-548,550-564
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-send-feedback.test.ts
+  h_23d60aac2fe72e 129-130,145,151,160,169,178,184
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-subagent-workspace.test.ts
+  h_23d60aac2fe72e 156-159,167,180-187,189
+packages/cli/src/modules/agents/__tests__/agents-service-reconstruct-gating.test.ts
+  h_23d60aac2fe72e 472-475,481,549,581,585-586,588,592,597,600,608,610,640,669-672,676,1409-1410,1428,1434,1559-1560,1679
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1591-1592,1605-1608,1638,1644-1647,1669,1676-1679,1690-1694,1699-1702,1809-1812,1937-1940,1944-1948,1950,1959,2124,2132-2135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e26eb15ad37c5a7352c3b90ae4e27391470d489",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
