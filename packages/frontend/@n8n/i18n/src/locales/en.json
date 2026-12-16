@@ -8085,6 +8085,8 @@
 	"agents.modelPicker.credential.searchProviders": "Search providers…",
 	"agents.modelPicker.credential.noProviders": "No providers found",
 	"agents.modelPicker.credential.noProvidersHint": "Check the spelling, or try the name of the company behind the model.",
+	"agents.modelPicker.credential.removeFailed": "The credential failed its test, and n8n could not delete it. Delete it on the Credentials page.",
+	"agents.modelPicker.credential.typeMissing": "The credential form did not load. Reload the page and try again.",
 	"agents.modelPicker.empty.heading": "Connect a model provider",
 	"agents.modelPicker.empty.description": "Add a credential for a provider and its models appear here.",
 	"agents.modelPicker.feature.image": "Image",

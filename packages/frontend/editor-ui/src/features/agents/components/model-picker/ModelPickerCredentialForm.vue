@@ -28,6 +28,8 @@ const props = defineProps<{
 	provider: AgentModelProvider;
 	/** The project that gets the credential. */
 	projectId?: string;
+	/** The picker is still finishing a credential. Enter in a field must not create another one. */
+	busy?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -52,6 +54,7 @@ const form = useCredentialForm({
 
 const ready = ref(false);
 const errorCallout = useTemplateRef('errorCallout');
+const formElement = useTemplateRef('formElement');
 
 // The form scrolls, so a failed test would show below the fold.
 watch(
@@ -88,7 +91,12 @@ function formData(): ICredentialDataDecryptedObject {
 
 /** Saves and tests the credential. Emits `created` when it works. */
 async function save() {
-	if (form.isSaving.value) return;
+	if (form.isSaving.value || props.busy) return;
+	// Without its type, the form has no fields to check, and would save an empty credential.
+	if (!form.credentialType.value) {
+		form.authError.value = i18n.baseText('agents.modelPicker.credential.typeMissing');
+		return;
+	}
 	form.showValidationWarning.value = true;
 	if (!form.requiredPropertiesFilled.value) return;
 
@@ -115,7 +123,11 @@ async function save() {
 			await form.testCredential({ ...details, id: credential.id });
 			if (!form.testedSuccessfully.value) {
 				// The test result shows in the form. Nothing that fails its test is kept.
-				await credentialsStore.deleteCredential({ id: credential.id });
+				try {
+					await credentialsStore.deleteCredential({ id: credential.id });
+				} catch (error) {
+					toast.showError(error, i18n.baseText('agents.modelPicker.credential.removeFailed'));
+				}
 				return;
 			}
 		}
@@ -138,6 +150,11 @@ onMounted(async () => {
 	} finally {
 		ready.value = true;
 	}
+	// The form loads on first use, after the dialog placed its focus. Move focus into the form.
+	await nextTick();
+	if (!formElement.value?.contains(document.activeElement)) {
+		formElement.value?.querySelector('input')?.focus();
+	}
 });
 
 defineExpose({ save, isSaving: form.isSaving });
@@ -145,6 +162,7 @@ defineExpose({ save, isSaving: form.isSaving });
 
 <template>
 	<form
+		ref="formElement"
 		:class="$style.form"
 		data-testid="agent-model-picker-credential-form"
 		@submit.prevent="save"
@@ -162,6 +180,7 @@ defineExpose({ save, isSaving: form.isSaving });
 			:credential-properties="properties"
 			:credential-data="form.credentialData.value"
 			:documentation-url="documentationUrl"
+			:n8n-project-id="props.projectId ?? form.homeProject.value?.id"
 			:show-validation-warnings="form.showValidationWarning.value"
 			@update="onDataChange"
 		/>

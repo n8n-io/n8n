@@ -999,6 +999,25 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		}
 	});
 
+	it('uses a new Ollama credential over one that the user staged before', async () => {
+		pickerFlag.value = true;
+		credsHolder.value = { anthropic: 'credential-1', ollama: 'ollama-1' };
+		const wrapper = mountModelPanel(config);
+		const picker = wrapper.findComponent({ name: 'AgentModelPicker' });
+
+		// The agent runs Anthropic, so the picker only stages this Ollama credential.
+		picker.vm.$emit('select-credential', 'ollama', 'ollama-2');
+		await picker.props('onCredentialCreated')('ollama', 'ollama-3');
+		picker.vm.$emit('change', { provider: 'ollama', model: 'qwen3:8b' });
+		await wrapper.vm.$nextTick();
+
+		expect(selectCredentialMock).toHaveBeenCalledWith('ollama', 'ollama-3');
+		// The staged credential is gone. The model goes to the credential that the store selects.
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last.model).toBe('ollama/qwen3:8b');
+		expect(last.credential).not.toBe('ollama-2');
+	});
+
 	it('saves a credential that the user creates for an Ollama model of the agent', async () => {
 		pickerFlag.value = true;
 		const wrapper = mountModelPanel({ ...config, model: 'ollama/gemma4:latest' });
