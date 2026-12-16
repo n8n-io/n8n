@@ -522,7 +522,21 @@ export class TypeOrmStepStore implements StepStore {
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {
 		// `wait_till` stays as it was, so the status is the only thing that keeps
 		// the sweep from firing this row again.
-		return await this.transition(id, 'waiting', 'queued', { resumeCause });
+		if (resumeCause.kind !== 'subExecution') {
+			return await this.transition(id, 'waiting', 'queued', { resumeCause });
+		}
+		// Only the wait on this sub-execution ends. A step can wait for something
+		// else by now, for example for its next run after it failed.
+		const result = await this.repo
+			.createQueryBuilder()
+			.update(WorkflowStepExecution)
+			.set({ status: 'queued', resumeCause, staleAfter: this.staleAfterFor('queued') })
+			.where({ id, status: 'waiting' })
+			.andWhere('wait_declaration @> :wait::jsonb', {
+				wait: JSON.stringify({ subExecutionId: resumeCause.executionId }),
+			})
+			.execute();
+		return result.affected === 1;
 	}
 
 	async resumeDueSteps(due: Date, limit: number): Promise<DueStep[]> {
@@ -718,6 +732,10 @@ export class TypeOrmStepStore implements StepStore {
 					// No `resume_cause` from a run before, so the deadline that fires
 					// this wait is the only one on the row.
 					resumeCause: null,
+					// The run before is over. As in v1, a step that waits for its
+					// next run shows neither its outputs nor its error.
+					outputs: null,
+					error: null,
 					staleAfter: this.staleAfterFor('waiting'),
 				})
 				.where({ id, status: 'failed', attempt })

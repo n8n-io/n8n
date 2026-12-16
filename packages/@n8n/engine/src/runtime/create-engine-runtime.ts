@@ -283,6 +283,7 @@ export function createEngineRuntime({
 				stepStore,
 				stepPublisher,
 				orchestrationPublisher,
+				lifecycleEventPublisherFactory,
 			),
 			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationPublisher),
 			'execution-error-workflow-pending': new PendingErrorWorkflowRepair(

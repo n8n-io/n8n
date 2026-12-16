@@ -2185,7 +2185,7 @@ describe('workflow_step_execution table (integration)', () => {
 			return { store, id };
 		}
 
-		it('moves the failed step to a retry wait, adds 1 to its attempt and keeps its error', async () => {
+		it('moves the failed step to a retry wait, adds 1 to its attempt and clears the failed run', async () => {
 			const executionId = await createExecution();
 			const { store, id } = await failedStep(executionId);
 
@@ -2196,7 +2196,8 @@ describe('workflow_step_execution table (integration)', () => {
 				attempt: 2,
 				waitDeclaration: wait,
 				resumeCause: null,
-				error,
+				outputs: null,
+				error: null,
 			});
 			// The sweep fires the wait from `wait_till`.
 			const row = await dataSource.getRepository(WorkflowStepExecution).findOneOrFail({
@@ -2283,6 +2284,22 @@ describe('workflow_step_execution table (integration)', () => {
 			await store.failStep(id, 2, error);
 
 			expect((await store.loadStep(id)).outputs).toBeNull();
+		});
+
+		it('lets no late sub-execution outcome end the retry wait', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await store.scheduleRetry(id, 1, wait);
+
+			const resumed = await store.resumeStep(id, {
+				kind: 'subExecution',
+				executionId: 'orphaned-child',
+				status: 'completed',
+				result: [],
+			});
+
+			expect(resumed).toBe(false);
+			expect((await store.loadStep(id)).status).toBe('waiting');
 		});
 
 		it('clears the error when the next run completes', async () => {
