@@ -12,6 +12,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { computeChatModelValidationWarnings } from './chat-model-validation';
+import { detectCodeNodeSecrets } from './detect-code-node-secrets';
 import { collectNodeVersionChanges, NODE_VERSION_CHANGES_NOTE } from './node-version-changes';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
@@ -1193,11 +1194,11 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			);
 			informational = partitionedWarnings.informational;
 
-			if (partitionedWarnings.blocking.length > 0) {
-				return await handleValidationFailure({
+			const failSourceValidation = async (blocking: ValidationWarning[]) =>
+				await handleValidationFailure({
 					abortSignal: ctx.abortSignal,
 					context,
-					blocking: partitionedWarnings.blocking,
+					blocking,
 					informational,
 					reason: 'workflow_source_validation_failed',
 					guidance:
@@ -1214,6 +1215,9 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					withEscalation,
 					targetEngine,
 				});
+
+			if (partitionedWarnings.blocking.length > 0) {
+				return await failSourceValidation(partitionedWarnings.blocking);
 			}
 
 			const json = compiled.workflow;
@@ -1520,6 +1524,9 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				const buildChanges = savedWorkflowSnapshot
 					? computeChangedNodeNames(json, savedWorkflowSnapshot)
 					: undefined;
+				const inlineCredentials = detectCodeNodeSecrets(json, buildChanges);
+				if (inlineCredentials.length > 0) return await failSourceValidation(inlineCredentials);
+
 				const changedNodeNames = !sameWork
 					? buildChanges
 					: priorScope?.nodeNames && buildChanges
