@@ -198,6 +198,8 @@ describe('WebhookChannelService', () => {
 				'project-1',
 				'cred-1',
 				'httpHeaderAuth',
+				undefined,
+				undefined,
 			);
 			expect(orchestrator.executeForChatPublished).toHaveBeenCalled();
 		});
@@ -256,7 +258,13 @@ describe('WebhookChannelService', () => {
 			await expect(respond({ input: 'Hi' }, bearer('secret-1'))).resolves.toMatchObject({
 				status: 200,
 			});
-			expect(credentials.decryptForProject).toHaveBeenCalledWith('project-1', 'cred-1', 'jwtAuth');
+			expect(credentials.decryptForProject).toHaveBeenCalledWith(
+				'project-1',
+				'cred-1',
+				'jwtAuth',
+				undefined,
+				undefined,
+			);
 			expect(orchestrator.executeForChatPublished).toHaveBeenCalled();
 		});
 

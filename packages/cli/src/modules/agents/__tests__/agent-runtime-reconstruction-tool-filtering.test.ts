@@ -438,12 +438,16 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(runtime.guardrailApproval).toBeUndefined();
 	});
 
-	it('forwards the production n8n Chat marker to workflow tools', async () => {
+	it('forwards the production n8n Chat marker and uses publishedById as actingUserId for workflow tools', async () => {
 		const { service } = makeService({});
 		setupN8nChatToolDependencies();
 		buildFromJsonResolvingTools([]);
+		const runSource = makeAgentEntity([workflowTool]);
+		runSource.agent.activeVersion = {
+			publishedById: 'publisher-1',
+		} as ProjectAgent['activeVersion'];
 		await service.reconstructFromAgentEntity(
-			makeAgentEntity([workflowTool]),
+			runSource,
 			mock<CredentialProvider>(),
 			'production',
 			N8N_CHAT_INTEGRATION_TYPE,
@@ -459,6 +463,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			expect.objectContaining({
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
 				userId,
+				actingUserId: 'publisher-1',
 				publishedN8nChat: true,
 			}),
 		);

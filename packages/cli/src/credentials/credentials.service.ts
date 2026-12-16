@@ -757,7 +757,11 @@ export class CredentialsService {
 	/**
 	 * Credentials in `credentialIds` that this user can use in the project only
 	 * through the personal route. A credential the project or the instance
-	 * carries is not returned. Resolvable credentials are excluded.
+	 * carries is not returned. Resolvable and pending-authorization credentials
+	 * are excluded.
+	 *
+	 * Queries only `credentialIds` instead of loading all credentials for the
+	 * user and project, because execution hot paths call this per request.
 	 */
 	async findPersonalRouteCredentials(
 		userId: string,
@@ -770,13 +774,38 @@ export class CredentialsService {
 			relations: ['role'],
 		});
 		if (!user) return [];
-		const wanted = new Set(credentialIds);
-		const usable = await this.getCredentialsAUserCanUseInAWorkflow(user, {
-			projectId,
-			excludeResolvable: true,
+
+		const [projectRelations, personalProject] = await Promise.all([
+			this.projectService.getProjectRelationsForUser(user),
+			this.projectService.getPersonalProject(user),
+		]);
+		if (
+			!personalProject ||
+			personalProject.id === projectId ||
+			!projectRelations.some((relation) => relation.projectId === projectId)
+		) {
+			return [];
+		}
+
+		const readableIds = await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+			credentialIds,
+			user,
+			['credential:read'],
+		);
+		if (readableIds.size === 0) return [];
+
+		const credentials = await this.credentialsRepository.getManyByIds([...readableIds], {
+			withSharings: true,
 		});
-		return usable
-			.filter((credential) => wanted.has(credential.id) && credential.sharedRoute === 'personal')
+		return credentials
+			.filter(
+				(credential) =>
+					!credential.isResolvable &&
+					!credential.isGlobal &&
+					!credential.pendingAuthorizationExpiresAt &&
+					credential.shared.some((share) => share.projectId === personalProject.id) &&
+					!credential.shared.some((share) => share.projectId === projectId),
+			)
 			.map((credential) => ({
 				id: credential.id,
 				name: credential.name,

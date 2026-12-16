@@ -922,7 +922,7 @@ describe('AgentRuntimeCacheService', () => {
 		);
 	});
 
-	it('uses attributionUserId before publishedById as the personal-route fallback on the credential provider', async () => {
+	it('uses publishedById as the personal-route fallback on published runs, including n8n Chat and Public API', async () => {
 		const { service, agentRepository, reconstructionService, credentialsService } = makeService();
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
 		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
@@ -938,42 +938,31 @@ describe('AgentRuntimeCacheService', () => {
 		);
 		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
 
-		await service.getRuntime({
-			agentId,
-			projectId,
-			usePublishedVersion: true,
-			integrationType: 'n8n_chat',
-			attributionUserId: 'caller-1',
-		});
+		for (const params of [
+			{ integrationType: 'n8n_chat', attributionUserId: 'caller-1' },
+			{ integrationType: 'public_api', attributionUserId: 'caller-2' },
+			{ integrationType: 'slack' },
+		]) {
+			credentialsService.findPersonalRouteCredentials.mockClear();
+			await service.getRuntime({
+				agentId,
+				projectId,
+				usePublishedVersion: true,
+				...params,
+			});
 
-		const provider = reconstructionService.reconstructFromAgentEntity.mock
-			.calls[0][1] as AgentsCredentialProvider;
-		await expect(provider.resolve('cred-personal')).rejects.toThrow('not found or not accessible');
-		expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
-			'caller-1',
-			projectId,
-			['cred-personal'],
-		);
-
-		credentialsService.findPersonalRouteCredentials.mockClear();
-
-		await service.getRuntime({
-			agentId,
-			projectId,
-			usePublishedVersion: true,
-			integrationType: 'slack',
-		});
-
-		const slackProvider = reconstructionService.reconstructFromAgentEntity.mock
-			.calls[1][1] as AgentsCredentialProvider;
-		await expect(slackProvider.resolve('cred-personal')).rejects.toThrow(
-			'not found or not accessible',
-		);
-		expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
-			'publisher-1',
-			projectId,
-			['cred-personal'],
-		);
+			const provider = reconstructionService.reconstructFromAgentEntity.mock.calls.at(
+				-1,
+			)?.[1] as AgentsCredentialProvider;
+			await expect(provider.resolve('cred-personal')).rejects.toThrow(
+				'not found or not accessible',
+			);
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				projectId,
+				['cred-personal'],
+			);
+		}
 	});
 
 	it('rejects missing agents and unpublished runtime requests', async () => {

@@ -253,8 +253,9 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	/** The thread of the turn that delegated this run. Only delegated runs have one. */
 	parentThreadId?: string;
 	/**
-	 * Publisher of a production run. Used when the run has no interactive user
-	 * and no attribution user. Project credentials do not need this id.
+	 * Publisher of a production run. Used as the personal-route fallback for
+	 * production runs, including n8n Chat and Public API calls with an
+	 * attribution user. Project credentials do not need this id.
 	 */
 	publishedById?: string;
 	/**
@@ -1237,7 +1238,7 @@ export class AgentRuntimeReconstructionService {
 			agentId: memoryOwnerAgentId,
 			integrationType,
 			userId: interactiveUserId,
-			actingUserId: interactiveUserId ?? (runType === 'production' ? publishedById : undefined),
+			actingUserId: runType === 'production' ? publishedById : user?.id,
 			previewChat,
 			publishedN8nChat:
 				runType === 'production' &&
