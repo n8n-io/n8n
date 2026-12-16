@@ -1,5 +1,4 @@
 import { Service } from '@n8n/di';
-import type { WorkflowGraph } from '@n8n/engine';
 import { NotImplementedError, UserError } from '@n8n/errors';
 import {
 	cleanRunData,
@@ -21,7 +20,7 @@ import type {
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
-import { isTriggerNodeType, Workflow } from 'n8n-workflow';
+import { isTriggerNodeType, NodeConnectionTypes, Workflow } from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
 
@@ -60,15 +59,33 @@ const withoutNullSlots = (main: Array<INodeExecutionData[] | null>): INodeExecut
 	main.map((slot) => slot ?? []);
 
 /**
+ * v1's `resolvePinData`: a manual or evaluation run uses the pinned data of the
+ * run, else the pinned data of the workflow. Other runs ignore pinned data. An
+ * empty `pinData` of the run wins over the pinned data of the workflow.
+ */
+export function resolvePinData(data: IWorkflowExecutionDataProcess): IPinData | undefined {
+	if (!['manual', 'evaluation'].includes(data.executionMode)) return undefined;
+	return data.pinData ?? data.workflowData.pinData;
+}
+
+/** The pin of the node, read as an own property: a node can have the name `constructor`. */
+const pinOf = (pinData: IPinData, name: string): INodeExecutionData[] | undefined =>
+	Object.hasOwn(pinData, name) ? pinData[name] : undefined;
+
+/**
  * Plans a manual run for engine v2 with v1's partial-execution utilities.
  *
  * v1 answers three questions before a partial run: which node the run is
  * rooted at, which nodes lie between it and the destination, and which of
  * those already have usable outputs. Engine v2 needs the same three answers,
  * as a trimmed graph plus the steps it records as completed at start. The
- * utilities are reused as they are, so the answers match v1's. It also seeds
- * the pinned nodes that the converted graph holds without edges, such as AI
- * tools, which the engine runs only as spawned steps.
+ * utilities are reused as they are, so the answers match v1's.
+ *
+ * It also seeds the pinned AI tools of the nodes that run. The converter puts
+ * these tools into the graph as nodes without edges, and the engine runs them
+ * only as spawned steps. The planner finds them as the converter does: it
+ * follows the sub-node connections of each node that the run reaches from the
+ * root, at any depth.
  */
 @Service()
 export class EngineV2ManualRunPlanner {
@@ -81,7 +98,9 @@ export class EngineV2ManualRunPlanner {
 
 		// The trigger's own pinned data is its payload, so only other nodes count.
 		const triggerName = data.triggerToStartFrom?.name;
-		return Object.keys(data.pinData ?? {}).some((name) => name !== triggerName);
+		if (Object.keys(data.pinData ?? {}).some((name) => name !== triggerName)) return true;
+
+		return hasPinnedTool(data);
 	}
 
 	plan(data: IWorkflowExecutionDataProcess): ManualRunPlan {
@@ -121,6 +140,9 @@ export class EngineV2ManualRunPlanner {
 		for (const loop of loops) {
 			for (const seed of this.loopSeeds(loop, runData, pinData)) seeded.push(seed);
 		}
+		// The converter reads no sub-nodes of the root, so the walk starts below it.
+		const ranNodes = [...candidates].filter((node) => node !== root);
+		for (const seed of toolSeeds(graph, ranNodes, resolvePinData(data) ?? {})) seeded.push(seed);
 
 		return {
 			workflow: {
@@ -134,28 +156,6 @@ export class EngineV2ManualRunPlanner {
 			seeded,
 			runData,
 		};
-	}
-
-	/**
-	 * Seeds each pinned node of the converted graph that has no edges, such as an
-	 * AI tool. The engine runs such a node only as a spawned step, and completes
-	 * every spawned step of it with this pass, as v1 returns the pinned items on
-	 * every call of a pinned tool.
-	 */
-	seedPinnedNodesWithoutEdges(pinData: IPinData | undefined, graph: WorkflowGraph): SeededNode[] {
-		const connected = new Set(graph.edges.flatMap((edge) => [edge.from, edge.to]));
-		const seeded: SeededNode[] = [];
-		for (const node of graph.nodes) {
-			const pinned = pinData && Object.hasOwn(pinData, node.name) ? pinData[node.name] : undefined;
-			if (!pinned || node.type === 'trigger' || connected.has(node.id)) continue;
-			// A spawned step has one input item, so each pinned item without a paired
-			// item pairs with item 0.
-			const items = pinned.map((item) =>
-				item.pairedItem === undefined ? { ...item, pairedItem: { item: 0 } } : item,
-			);
-			seeded.push({ nodeId: node.id, iteration: 0, outputs: [items] });
-		}
-		return seeded;
 	}
 
 	private toWorkflow(data: IWorkflowExecutionDataProcess): Workflow {
@@ -358,6 +358,60 @@ function withPairedItems(items: INodeExecutionData[]): INodeExecutionData[] {
 	return items.map((item, index) =>
 		item.pairedItem === undefined ? { ...item, pairedItem: { item: index } } : item,
 	);
+}
+
+/**
+ * A cheap check for `applies`: an enabled node with resolved pinned data and an
+ * outgoing `ai_tool` connection. `plan` finds the tools that the run reaches.
+ */
+function hasPinnedTool(data: IWorkflowExecutionDataProcess): boolean {
+	const pinData = resolvePinData(data) ?? {};
+	const { nodes, connections } = data.workflowData;
+	return nodes.some(
+		(node) =>
+			node.disabled !== true &&
+			pinOf(pinData, node.name) !== undefined &&
+			Object.hasOwn(connections, node.name) &&
+			(connections[node.name][NodeConnectionTypes.AiTool] ?? []).some((slot) => slot?.length),
+	);
+}
+
+/**
+ * Seeds each pinned AI tool of the given nodes, as the converter's
+ * `SubNodeTrees` finds the tools: it follows the parent connections of every
+ * type except `main`, at any depth, and a source on an `ai_tool` connection is
+ * a tool. The graph holds no disabled nodes, so the walk skips them.
+ *
+ * The engine completes every spawned step of a seeded tool with pass 0, also
+ * inside a loop. This is the same as v1, which returns the pinned items on
+ * every call of a pinned tool.
+ */
+function toolSeeds(graph: DirectedGraph, nodes: INode[], pinData: IPinData): SeededNode[] {
+	const seeded: SeededNode[] = [];
+	const tools = new Set<INode>();
+	const visited = new Set<INode>();
+	const visit = (parent: INode) => {
+		for (const { from: source, type } of graph.getDirectParentConnections(parent)) {
+			if (type === NodeConnectionTypes.Main || source.disabled === true) continue;
+
+			const pinned = pinOf(pinData, source.name);
+			if (type === NodeConnectionTypes.AiTool && pinned && !tools.has(source)) {
+				tools.add(source);
+				// A spawned step has one input item, so each pinned item without a
+				// paired item pairs with item 0.
+				const items = pinned.map((item) =>
+					item.pairedItem === undefined ? { ...item, pairedItem: { item: 0 } } : item,
+				);
+				seeded.push({ nodeId: source.id, iteration: 0, outputs: [items] });
+			}
+			if (!visited.has(source)) {
+				visited.add(source);
+				visit(source);
+			}
+		}
+	};
+	for (const node of nodes) visit(node);
+	return seeded;
 }
 
 /** Each cycle as its node set: a component of more than one node, or a node connected to itself. */
