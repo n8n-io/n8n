@@ -47,7 +47,7 @@ describe('McpConnectedClientRow', () => {
 
 		const visual = getByTestId('settings-row-visual');
 		expect(visual.querySelector('[data-icon="mcp"]')).toBeNull();
-		expect(visual.querySelector('svg')).not.toBeNull();
+		expect(visual.querySelector('img')).toHaveAttribute('src', expect.stringContaining('nod.png'));
 		expect(getByTestId('mcp-client-preview-row')).toHaveTextContent(
 			'Assistant · Connected 2 minutes ago',
 		);
