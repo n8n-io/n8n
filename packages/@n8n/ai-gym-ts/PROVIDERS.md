@@ -68,8 +68,9 @@ export const jiraProvider: ProviderDefinition = {
   when the node builds its URL from a credential field, for example the Jira site.
 - `auth` is the sign-in type of the service: a header with a prefix (bearer or header key),
   `basic` with a user name, or `query` with a parameter name. n8n signs each request in this way,
-  and `context.ownsRequest(slug, request)` reads the token from the same place. See
-  [SIGN-IN-TYPES.md](./SIGN-IN-TYPES.md).
+  and `context.ownsRequest(slug, request)` reads the token from the same place. The Gym checks
+  `auth` when it starts: a missing field stops the Gym with an error that names the service.
+  See [SIGN-IN-TYPES.md](./SIGN-IN-TYPES.md).
 - `sharedHostDefault: true` makes a service answer a host that several services share, whatever
   the node. Use it only when its token is valid for each API on that host.
 - `version`: a Gym keeps the saved records of another version, or of a provider it does not

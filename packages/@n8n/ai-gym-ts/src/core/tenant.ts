@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import {
 	authToken,
+	basicCredentials,
 	bearerToken,
 	isAdminPath,
 	json,
@@ -461,6 +462,9 @@ export class Tenant {
 		if (this.isForeignToken(this.requestToken(service.slug, target))) {
 			return this.logged(service.slug, target, '', false, unknownTenant());
 		}
+		if (this.hasOtherBasicUser(service.slug, target)) {
+			return this.logged(service.slug, target, '', false, json(401, otherBasicUser));
+		}
 		// Refuse a large text body before it is parsed.
 		if ((textBodyBytes(request.body) ?? 0) > this.limits.maxBodyBytes) {
 			return this.logged(service.slug, target, '', false, json(413, requestTooLarge));
@@ -521,6 +525,17 @@ export class Tenant {
 
 	private assertLive() {
 		if (this.destroyed) throw new Error(`tenant ${this.id} was destroyed`);
+	}
+
+	/**
+	 * `true` when the service uses basic auth and the request signs in with another user name.
+	 * The token is then empty, as for a request without a token, so the Gym says why.
+	 */
+	private hasOtherBasicUser(service: string, request: RequestTarget): boolean {
+		const auth = this.services.auth(service);
+		if (auth?.type !== 'basic') return false;
+		const basic = basicCredentials(request);
+		return basic !== undefined && basic.username !== auth.username;
 	}
 
 	private isForeignToken(token: string): boolean {
@@ -715,6 +730,12 @@ const requestTooLarge = {
 	ok: false,
 	error: 'request_too_large',
 	detail: "the request body is larger than the gym's request buffer",
+};
+
+const otherBasicUser = {
+	ok: false,
+	error: 'basic_user_mismatch',
+	detail: 'the basic auth user name is not the one that the service declares',
 };
 
 const capacityExceeded = { ok: false, error: 'gym_capacity_exceeded' };

@@ -119,6 +119,39 @@ export function providerOfService(
 	};
 }
 
+const isFilledText = (value: unknown): value is string =>
+	typeof value === 'string' && value.trim() !== '';
+
+/**
+ * What is wrong with the sign-in type that a service declares, or `undefined` when it is valid.
+ * A provider can come from JavaScript or from JSON, so the check does not trust the type.
+ */
+export function authProblem(auth: unknown): string | undefined {
+	if (typeof auth !== 'object' || auth === null) return 'declares no sign-in type';
+	const type: unknown = Reflect.get(auth, 'type');
+	if (type === 'basic') {
+		const username: unknown = Reflect.get(auth, 'username');
+		if (!isFilledText(username)) return 'declares basic auth without a user name';
+		// Basic auth joins the user name and the token with a colon.
+		if (username.includes(':')) return 'declares a basic user name that contains ":"';
+		return undefined;
+	}
+	if (type === 'query') {
+		return isFilledText(Reflect.get(auth, 'param'))
+			? undefined
+			: 'declares query auth without a parameter name';
+	}
+	if (type !== undefined && type !== 'header') {
+		return `declares the unknown sign-in type ${JSON.stringify(type)}`;
+	}
+	if (!isFilledText(Reflect.get(auth, 'header')))
+		return 'declares header auth without a header name';
+	if (typeof Reflect.get(auth, 'prefix') !== 'string') {
+		return 'declares header auth without a prefix (use "" for no prefix)';
+	}
+	return undefined;
+}
+
 export function manifestOf(provider: ProviderDefinition): ProviderManifest {
 	const { load: _load, ...manifest } = provider;
 	return manifest;

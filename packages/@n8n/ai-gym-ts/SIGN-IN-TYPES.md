@@ -11,7 +11,7 @@ token that the tenant minted. The provider declares where the token goes in
 | --- | --- | --- |
 | Bearer | `{ header: 'authorization', prefix: 'Bearer ' }` | `Authorization: Bearer <token>` |
 | Header key | `{ header: 'x-api-key', prefix: '' }`, or another header and prefix | `X-Api-Key: <token>` |
-| Basic | `{ type: 'basic', username }` | `Authorization: Basic <base64 of username:token>`. No auth for a user name with a colon (RFC 7617). |
+| Basic | `{ type: 'basic', username }` | `Authorization: Basic <base64 of username:token>`. The Gym does not start with a user name that has a colon (RFC 7617). A request with another user name gets 401 `basic_user_mismatch`. |
 | Query | `{ type: 'query', param }` | `?<param>=<token>`. The other parameters stay. |
 | URL fields | `urlFields` of the credential type, for example `{ domain: 'https://gym.atlassian.net' }` | The node builds its URL from these values, in place of the placeholders. |
 

@@ -1,3 +1,4 @@
+import type { ProviderDefinition } from '../core/provider';
 import { Gym, type Tenant } from '../index';
 import { hostOf, signInProvider } from './fixture/sign-in';
 
@@ -69,6 +70,16 @@ describe('sign-in types', () => {
 		);
 	});
 
+	it('says why it refuses basic auth with another user name', async () => {
+		const { token } = await tenant.mintCredential('basic');
+		const handler = tenant.requestHandler({ services: ['basic'] });
+		const response = await handler({
+			url: `https://${hostOf('basic')}/check`,
+			headers: { Authorization: basic('other@example.com', token) },
+		});
+		expect(response).toMatchObject({ statusCode: 401, body: { error: 'basic_user_mismatch' } });
+	});
+
 	it('accepts a token in the declared query parameter', async () => {
 		const { token } = await tenant.mintCredential('query');
 		expect(await send(tenant, 'query', { query: `?api_key=${token}` })).toBe(200);
@@ -92,6 +103,31 @@ describe('sign-in types', () => {
 		expect(provider.n8n.credentialTypes.signInSiteApi).toEqual({
 			service: 'basic',
 			urlFields: { domain: `https://${hostOf('basic')}` },
+		});
+	});
+
+	describe('a malformed sign-in type', () => {
+		/** The sign-in provider, with the sign-in type of its `bearer` service replaced by `auth`. */
+		const withAuth = (auth: unknown): ProviderDefinition =>
+			({
+				...signInProvider,
+				services: signInProvider.services.map((service) =>
+					service.slug === 'bearer' ? { ...service, auth } : service,
+				),
+			}) as ProviderDefinition;
+
+		it.each([
+			[undefined, 'declares no sign-in type'],
+			[{ prefix: 'Bearer ' }, 'declares header auth without a header name'],
+			[{ header: 'authorization' }, 'declares header auth without a prefix'],
+			[{ type: 'basic', username: '' }, 'declares basic auth without a user name'],
+			[{ type: 'basic', username: 'a:b' }, 'declares a basic user name that contains ":"'],
+			[{ type: 'query' }, 'declares query auth without a parameter name'],
+			[{ type: 'cookie' }, 'declares the unknown sign-in type "cookie"'],
+		])('stops the Gym when it loads %j', async (auth, message) => {
+			await expect(Gym.create({ providers: [withAuth(auth)] })).rejects.toThrow(
+				`The service bearer of the provider sign-in ${message}`,
+			);
 		});
 	});
 });

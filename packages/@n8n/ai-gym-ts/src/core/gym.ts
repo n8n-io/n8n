@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
+	authProblem,
 	manifestOf,
 	type ProviderDefinition,
 	type ProviderService,
@@ -83,6 +84,13 @@ export class ServiceRegistry implements TenantServices {
 			for (const declared of provider.services) {
 				if (this.bySlug.has(declared.slug)) {
 					throw new Error(`The Gym has two services with the slug ${declared.slug}.`);
+				}
+				// Check the sign-in type here, so a bad declaration stops the Gym before a request.
+				const problem = authProblem(declared.auth);
+				if (problem !== undefined) {
+					throw new Error(
+						`The service ${declared.slug} of the provider ${provider.id} ${problem}.`,
+					);
 				}
 				this.bySlug.set(declared.slug, { provider, declared });
 				for (const pattern of declared.hosts) {
