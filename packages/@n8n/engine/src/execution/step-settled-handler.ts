@@ -130,13 +130,11 @@ export class StepSettledHandler {
 	}
 
 	/**
-	 * Announces a step failure. Here, where the settled event of every step
-	 * arrives, and not in the step worker. Also when another failure ended the
-	 * execution first, so a second failed branch shows its error. The push relay
-	 * drops a second outcome for one step, so a settled event that is delivered
-	 * again is harmless. Lifecycle events are a freshness signal: when the end
-	 * of the execution has already closed the push session, the relay drops this
-	 * event, and the read path still shows the failure.
+	 * Announces a step failure.
+	 *
+	 * NOTE: in certain cases when two terminal branches finish concurrently, we
+	 * may get a race in event publishing that results in events being dropped.
+	 * We tolerate that for now, and plan to fix it in the event relay.
 	 */
 	private announceFailure(execution: ExecutionRecord, step: StepRecord, node: GraphNode): void {
 		this.lifecycleEventPublisherFactory.create(execution).publish({
