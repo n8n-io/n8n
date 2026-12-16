@@ -1,3 +1,4 @@
+import { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import type { AcceptInvitationRequestDto } from '@n8n/api-types';
 import { InviteUsersRequestDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -28,6 +29,7 @@ describe('InvitationController', () => {
 	const personRepository: PersonRepository = mockInstance(PersonRepository);
 	const postHog: PostHogClient = mockInstance(PostHogClient);
 	const eventService: EventService = mockInstance(EventService);
+	const analyticsUserIdService = mockInstance(AnalyticsUserIdService);
 
 	function defaultInvitationController() {
 		return new InvitationController(
@@ -40,6 +42,7 @@ describe('InvitationController', () => {
 			personRepository,
 			postHog,
 			eventService,
+			analyticsUserIdService,
 		);
 	}
 

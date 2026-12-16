@@ -33,6 +33,7 @@ import { AuthError, BadRequestError, ForbiddenError, InternalServerError } from 
 import { License } from '@/license';
 import { MfaService } from '@/mfa/mfa.service';
 import { AuthlessRequest } from '@/requests';
+import { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import { UserService } from '@/services/user.service';
 import {
 	getCurrentAuthenticationMethod,
@@ -54,6 +55,7 @@ export class AuthController {
 		private readonly personRepository: PersonRepository,
 		private readonly eventService: EventService,
 		private readonly authHandlerRegistry: AuthHandlerRegistry,
+		private readonly analyticsUserIdService: AnalyticsUserIdService,
 		private readonly postHog?: PostHogClient,
 	) {}
 
@@ -111,6 +113,9 @@ export class AuthController {
 			posthog: this.postHog,
 			withScopes: true,
 			mfaAuthenticated: person.mfaEnabled,
+			analyticsUserId: await this.analyticsUserIdService.resolve(person, {
+				isCurrentUserCall: true,
+			}),
 		});
 	}
 
@@ -205,6 +210,9 @@ export class AuthController {
 			posthog: this.postHog,
 			withScopes: true,
 			mfaAuthenticated: req.authInfo?.usedMfa,
+			analyticsUserId: isPerson(user)
+				? await this.analyticsUserIdService.resolve(user, { isCurrentUserCall: true })
+				: null,
 		});
 	}
 

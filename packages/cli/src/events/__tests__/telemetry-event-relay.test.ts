@@ -1,3 +1,5 @@
+import type { PersonRepository } from '@n8n/db';
+import type { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import type { LicenseState } from '@n8n/backend-common';
 import { EventService, type PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
@@ -192,6 +194,8 @@ describe('TelemetryEventRelay', () => {
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 	const postHogClient = mock<PostHogClient>();
 	const ownershipService = mock<OwnershipService>();
+	const analyticsUserIdService = mock<AnalyticsUserIdService>();
+	const personRepository = mock<PersonRepository>();
 	const eventService = new EventService();
 
 	let telemetryEventRelay: TelemetryEventRelay;
@@ -215,6 +219,8 @@ describe('TelemetryEventRelay', () => {
 			loadNodesAndCredentials,
 			postHogClient,
 			ownershipService,
+			analyticsUserIdService,
+			personRepository,
 		);
 
 		await telemetryEventRelay.init();
@@ -254,6 +260,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				analyticsUserIdService,
+				personRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -285,6 +293,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				analyticsUserIdService,
+				personRepository,
 			);
 			await telemetryEventRelay.init();
 			const user = {
@@ -343,6 +353,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				analyticsUserIdService,
+				personRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -4093,6 +4105,8 @@ describe('TelemetryEventRelay', () => {
 					loadNodesAndCredentials,
 					postHogClient,
 					ownershipService,
+					analyticsUserIdService,
+					personRepository,
 				).init();
 			});
 
@@ -6804,6 +6818,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				analyticsUserIdService,
+				personRepository,
 			).init();
 		});
 

@@ -175,6 +175,8 @@ export class UserService {
 			posthog?: PostHogClient;
 			withScopes?: boolean;
 			mfaAuthenticated?: boolean;
+			/** Current-user responses only. The caller resolves it before the build. */
+			analyticsUserId?: string | null;
 		},
 	) {
 		let publicUser: PublicUser = {
@@ -182,6 +184,10 @@ export class UserService {
 			role: user.role?.slug,
 			isOwner: user.role.slug === 'global:owner',
 		};
+
+		if (options?.analyticsUserId !== undefined) {
+			publicUser.analyticsUserId = options.analyticsUserId;
+		}
 
 		if (options?.posthog) {
 			publicUser = await this.addFeatureFlags(publicUser, options.posthog);
@@ -210,8 +216,16 @@ export class UserService {
 	/** The fields of the account without its secrets. */
 	private publicFields(user: User): Omit<PublicUser, 'role' | 'isOwner'> {
 		if (isPerson(user)) {
-			const { password, updatedAt, authIdentities, mfaRecoveryCodes, mfaSecret, role, ...rest } =
-				user;
+			const {
+				password,
+				updatedAt,
+				authIdentities,
+				mfaRecoveryCodes,
+				mfaSecret,
+				role,
+				analyticsUserId,
+				...rest
+			} = user;
 			return { ...rest, signInType: authIdentities?.[0]?.providerType ?? 'email' };
 		}
 

@@ -37,7 +37,7 @@ const evaluated = (flags: FeatureFlags) => ({
 	getFlagPayload: () => undefined,
 });
 
-describe('PostHogClient with a newProject project', () => {
+describe('PostHogClient project modes', () => {
 	const instanceId = 'instance-1';
 	const instanceSettings = mockInstance(InstanceSettings, { instanceId });
 	const globalConfig = mock<GlobalConfig>({ logging: { level: 'debug' } });
@@ -69,17 +69,69 @@ describe('PostHogClient with a newProject project', () => {
 			apiHost: 'old-host',
 			newApiKey: 'new-key',
 			newApiHost: 'new-host',
-			flagSource: 'legacy',
+			projectMode: 'dual',
 			legacyFlagKeys: '',
 		};
 	});
 
-	it('creates no newProject client when no newProject key is set', async () => {
+	it('creates no new project client when no new key is set', async () => {
 		globalConfig.diagnostics.posthogConfig.newApiKey = '';
 
 		await build();
 
 		expect(projects.map((p) => p.apiKey)).toEqual(['old-key']);
+	});
+
+	it('creates no new project client in the legacy mode', async () => {
+		globalConfig.diagnostics.posthogConfig.projectMode = 'legacy';
+
+		await build();
+
+		expect(projects.map((p) => p.apiKey)).toEqual(['old-key']);
+	});
+
+	describe('legacy mode', () => {
+		it('sends events only to the legacy project, as before', async () => {
+			globalConfig.diagnostics.posthogConfig.projectMode = 'legacy';
+			const { client, legacyProject } = await build();
+
+			client.track({
+				userId: `${instanceId}#user-1`,
+				event: 'Workflow saved',
+				properties: { user_id: 'user-1', instance_id: instanceId },
+			});
+
+			expect(legacyProject.capture).toHaveBeenCalledTimes(1);
+			expect(identity.distinctIdForUser).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('new mode', () => {
+		beforeEach(() => {
+			globalConfig.diagnostics.posthogConfig.projectMode = 'new';
+		});
+
+		it('sends events only to the new project', async () => {
+			const { client, legacyProject, newProject } = await build();
+
+			client.track({
+				userId: `${instanceId}#user-1`,
+				event: 'Workflow saved',
+				properties: { user_id: 'user-1', instance_id: instanceId },
+			});
+			await vi.waitFor(() => expect(newProject.capture).toHaveBeenCalled());
+
+			expect(legacyProject.capture).not.toHaveBeenCalled();
+		});
+
+		it('sends no legacy group or identify call', async () => {
+			const { client, legacyProject } = await build();
+
+			client.groupIdentify({ instanceId, distinctId: `${instanceId}#owner`, properties: {} });
+			client.identify({ distinctId: `${instanceId}#owner`, properties: {} });
+
+			expect(legacyProject.capture).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('events', () => {
@@ -107,7 +159,17 @@ describe('PostHogClient with a newProject project', () => {
 			});
 		});
 
-		it('sends nothing to the newProject project when the user has no id', async () => {
+		it('sends an event with no user to no project', async () => {
+			const { client, legacyProject, newProject } = await build();
+
+			client.track({ userId: instanceId, event: 'Instance started', properties: {} });
+
+			expect(legacyProject.capture).not.toHaveBeenCalled();
+			expect(newProject.capture).not.toHaveBeenCalled();
+			expect(identity.distinctIdForUser).not.toHaveBeenCalled();
+		});
+
+		it('sends nothing to the new project when the user has no id', async () => {
 			identity.distinctIdForUser.mockResolvedValue(null);
 			const { client, legacyProject, newProject } = await build();
 
@@ -122,7 +184,7 @@ describe('PostHogClient with a newProject project', () => {
 			expect(newProject.capture).not.toHaveBeenCalled();
 		});
 
-		it('keeps the legacyProject project working when the id lookup fails', async () => {
+		it('keeps the legacy project working when the id lookup fails', async () => {
 			identity.distinctIdForUser.mockRejectedValue(new Error('database down'));
 			const { client, legacyProject, newProject } = await build();
 
@@ -139,29 +201,50 @@ describe('PostHogClient with a newProject project', () => {
 			expect(newProject.capture).not.toHaveBeenCalled();
 		});
 
-		it('writes only three group keys to the newProject project, as the system id', async () => {
+		it('sends the legacy group call only to the legacy project', async () => {
 			const { client, legacyProject, newProject } = await build();
 
 			client.groupIdentify({
 				instanceId,
 				distinctId: `${instanceId}#owner`,
-				properties: { version_cli: '2.0.0', n8n_deployment_type: 'cloud', license_plan: 'pro' },
+				properties: { version_cli: '2.0.0' },
 			});
 
 			expect(legacyProject.capture).toHaveBeenCalledWith(
 				expect.objectContaining({ distinctId: `${instanceId}#owner` }),
 			);
-			expect(newProject.capture).toHaveBeenCalledWith(
-				expect.objectContaining({
-					distinctId: 'n8n-system',
-					event: '$groupidentify',
-					properties: {
-						$group_type: 'instance',
-						$group_key: instanceId,
-						$group_set: { version_cli: '2.0.0', n8n_deployment_type: 'cloud' },
+			expect(newProject.capture).not.toHaveBeenCalled();
+		});
+
+		it('writes only the allowed group keys to the new project, as the owner', async () => {
+			const { client, newProject } = await build();
+
+			client.groupIdentifyNewProject({
+				analyticsUserId: 'owner-analytics-id',
+				properties: {
+					version_cli: '2.0.0',
+					n8n_deployment_type: 'cloud',
+					instance_created_at: '2026-01-01T00:00:00.000Z',
+					license_plan_name: 'Community',
+					n8n_host: 'secret.example.com',
+				},
+			});
+
+			expect(newProject.capture).toHaveBeenCalledWith({
+				distinctId: 'owner-analytics-id',
+				event: '$groupidentify',
+				properties: {
+					$group_type: 'instance',
+					$group_key: instanceId,
+					$group_set: {
+						version_cli: '2.0.0',
+						n8n_deployment_type: 'cloud',
+						instance_created_at: '2026-01-01T00:00:00.000Z',
+						license_plan_name: 'Community',
 					},
-				}),
-			);
+				},
+				groups: { instance: instanceId },
+			});
 		});
 
 		it('shuts both projects down', async () => {
@@ -189,7 +272,7 @@ describe('PostHogClient with a newProject project', () => {
 			expect(newProject.evaluateFlags).not.toHaveBeenCalled();
 		});
 
-		it('ignores the legacy list while the legacy project is the source', async () => {
+		it('ignores the legacy list in the dual mode', async () => {
 			globalConfig.diagnostics.posthogConfig.legacyFlagKeys = 'exp_a';
 			const { client, legacyProject, newProject } = await build();
 			legacyProject.evaluateFlags.mockResolvedValue(evaluated({ exp_a: 'control' }));
@@ -205,7 +288,7 @@ describe('PostHogClient with a newProject project', () => {
 
 		describe('when the new project is the source', () => {
 			beforeEach(() => {
-				globalConfig.diagnostics.posthogConfig.flagSource = 'new';
+				globalConfig.diagnostics.posthogConfig.projectMode = 'new';
 			});
 
 			it('reads from the new project, on the new id and group', async () => {
@@ -215,7 +298,11 @@ describe('PostHogClient with a newProject project', () => {
 				const { featureFlags } = await client.getFeatureFlagsAndPayloads(user);
 
 				expect(featureFlags.exp_a).toBe('test');
-				expect(legacyProject.evaluateFlags).not.toHaveBeenCalled();
+				// Only the instance flags of the editor stay on the legacy project.
+				expect(legacyProject.evaluateFlags).not.toHaveBeenCalledWith(
+					`${instanceId}#user-1`,
+					expect.anything(),
+				);
 				expect(newProject.evaluateFlags).toHaveBeenCalledWith(
 					'new-id',
 					expect.objectContaining({ groups: { instance: instanceId } }),
@@ -273,25 +360,12 @@ describe('PostHogClient with a newProject project', () => {
 				expect(featureFlags.exp_a).toBeUndefined();
 			});
 
-			it('evaluates instance flags in the new project as the system id', async () => {
-				const { client, newProject } = await build();
-				newProject.evaluateFlags.mockResolvedValue(evaluated({ inst_flag: true }));
-
-				await client.getFeatureFlagForInstance('inst_flag');
-
-				expect(newProject.evaluateFlags).toHaveBeenCalledWith('n8n-system', {
-					flagKeys: ['inst_flag'],
-					groups: { instance: instanceId },
-				});
-			});
-
-			it('keeps an instance flag on the legacy list in the legacy project', async () => {
-				globalConfig.diagnostics.posthogConfig.legacyFlagKeys = 'inst_flag';
+			it('keeps instance flags in the legacy project', async () => {
 				const { client, legacyProject, newProject } = await build();
-				newProject.evaluateFlags.mockResolvedValue(evaluated({ inst_flag: false }));
 				legacyProject.evaluateFlags.mockResolvedValue(evaluated({ inst_flag: true }));
 
 				await expect(client.getFeatureFlagForInstance('inst_flag')).resolves.toBe(true);
+				expect(newProject.evaluateFlags).not.toHaveBeenCalled();
 				expect(legacyProject.evaluateFlags).toHaveBeenCalledWith(`company_${instanceId}`, {
 					flagKeys: ['inst_flag'],
 					groups: { company: instanceId },

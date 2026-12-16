@@ -153,6 +153,8 @@ export interface PublicUser {
 	lastActiveAt?: Date | null;
 	mfaAuthenticated?: boolean;
 	isManagedByEnv?: boolean;
+	/** Set only on current-user responses (login, owner setup, invite accept). */
+	analyticsUserId?: string | null;
 }
 
 export type UserSettings = Pick<User, 'id' | 'settings'>;

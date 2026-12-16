@@ -33,14 +33,12 @@ const POSTHOG_GROUP_TYPE_INSTANCE = 'company';
 /** PostHog group type for instances in the new project. */
 const POSTHOG_GROUP_TYPE_INSTANCE_NEW = 'instance';
 
-/** The distinct id of calls that no user causes, in the new project. */
-const SYSTEM_DISTINCT_ID = 'n8n-system';
-
 /** The only instance group properties that the new project receives. */
 const NEW_PROJECT_GROUP_PROPERTY_KEYS = [
 	'n8n_deployment_type',
 	'version_cli',
 	'instance_created_at',
+	'license_plan_name',
 ];
 
 /** The new project never receives an email. */
@@ -75,9 +73,9 @@ type FlagSource = 'legacy' | 'new';
 
 const EMPTY_FLAG_DATA: FeatureFlagData = { featureFlags: {}, featureFlagPayloads: {} };
 
-/** Supplies the user ids of the new PostHog project. */
+/** Supplies the analytics user ids that the new PostHog project uses as distinct ids. */
 export interface NewProjectIdentityProvider {
-	/** Returns the distinct id of an n8n user, or `null` when the user has none. */
+	/** Returns the analytics user id of an n8n user, or `null` when the user has none. */
 	distinctIdForUser(userId: string): Promise<string | null>;
 }
 
@@ -104,11 +102,12 @@ export class PostHogClient {
 		}
 
 		const { PostHog } = await import('posthog-node');
+		// In the `new` mode the legacy client only evaluates flags, so it sends no events.
 		this.postHog = new PostHog(posthogConfig.apiKey, {
 			host: posthogConfig.apiHost,
 		});
 
-		if (posthogConfig.newApiKey) {
+		if (posthogConfig.projectMode !== 'legacy' && posthogConfig.newApiKey) {
 			this.newProject = new PostHog(posthogConfig.newApiKey, {
 				host: posthogConfig.newApiHost || posthogConfig.apiHost,
 			});
@@ -117,6 +116,11 @@ export class PostHogClient {
 
 	setNewProjectIdentity(provider: NewProjectIdentityProvider): void {
 		this.newProjectIdentity = provider;
+	}
+
+	/** The legacy project receives events in the `legacy` and `dual` modes. */
+	private get sendsToLegacy(): boolean {
+		return this.globalConfig.diagnostics.posthogConfig.projectMode !== 'new';
 	}
 
 	setupExpressSessionContext(app: Application): void {
@@ -145,21 +149,25 @@ export class PostHogClient {
 
 		const instanceId = payload?.properties?.instance_id;
 
-		this.postHog?.capture({
-			event: payload.event,
-			distinctId: payload.userId,
-			properties: payload.properties,
-			...(typeof instanceId === 'string' && {
-				groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId },
-			}),
-		});
+		if (this.sendsToLegacy) {
+			this.postHog?.capture({
+				event: payload.event,
+				distinctId: payload.userId,
+				properties: payload.properties,
+				...(typeof instanceId === 'string' && {
+					groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId },
+				}),
+			});
+		}
 
 		this.mirrorTrack(payload.event, payload.properties);
 	}
 
 	/**
-	 * Sends the same event to the new project under the new id scheme. The send
-	 * never blocks the caller and never throws.
+	 * Sends the same event to the new project, with the analytics user id as the
+	 * distinct id. An event with no user, or with a user that has no analytics
+	 * user id, goes to no project. The send never blocks the caller and never
+	 * throws.
 	 */
 	private mirrorTrack(event: string, properties: ITelemetryTrackProperties): void {
 		const { newProject, newProjectIdentity } = this;
@@ -193,7 +201,7 @@ export class PostHogClient {
 		properties: Record<string, string | number> | undefined;
 	}): void {
 		// PostHog refuses a `$groupidentify` that has no real person behind it
-		if (!instanceId || !distinctId) return;
+		if (!instanceId || !distinctId || !this.sendsToLegacy) return;
 
 		this.postHog?.capture({
 			distinctId,
@@ -207,21 +215,57 @@ export class PostHogClient {
 				[POSTHOG_GROUP_TYPE_INSTANCE]: instanceId,
 			},
 		});
+	}
 
-		// The new project holds three keys, and the system id writes them.
-		this.newProject?.capture({
-			distinctId: SYSTEM_DISTINCT_ID,
+	/**
+	 * Sets the instance group properties in the new project. The analytics user
+	 * id of the owner writes them, so the group has a real person behind it. The
+	 * new project receives only the keys in `NEW_PROJECT_GROUP_PROPERTY_KEYS`.
+	 */
+	groupIdentifyNewProject({
+		analyticsUserId,
+		properties,
+	}: {
+		analyticsUserId: string;
+		properties: Record<string, string | number | undefined>;
+	}): void {
+		const { instanceId } = this.instanceSettings;
+		if (!this.newProject || !instanceId || !analyticsUserId) return;
+
+		const groupSet = Object.fromEntries(
+			Object.entries(properties).filter(
+				([key, value]) => NEW_PROJECT_GROUP_PROPERTY_KEYS.includes(key) && value !== undefined,
+			),
+		);
+
+		this.newProject.capture({
+			distinctId: analyticsUserId,
 			event: '$groupidentify',
 			properties: {
 				$group_type: POSTHOG_GROUP_TYPE_INSTANCE_NEW,
 				$group_key: instanceId,
-				$group_set: Object.fromEntries(
-					Object.entries(properties ?? {}).filter(([key]) =>
-						NEW_PROJECT_GROUP_PROPERTY_KEYS.includes(key),
-					),
-				),
+				$group_set: groupSet,
 			},
 			groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId },
+		});
+	}
+
+	/** Sends an event to the new project only, for example `analytics_id_replaced`. */
+	captureForAnalyticsUser({
+		analyticsUserId,
+		event,
+		properties,
+	}: {
+		analyticsUserId: string;
+		event: string;
+		properties: Record<string, unknown>;
+	}): void {
+		const { instanceId } = this.instanceSettings;
+		this.newProject?.capture({
+			distinctId: analyticsUserId,
+			event,
+			properties,
+			...(instanceId && { groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId } }),
 		});
 	}
 
@@ -229,7 +273,7 @@ export class PostHogClient {
 		distinctId,
 		properties,
 	}: { distinctId: string; properties: Record<string | number, unknown> | undefined }): void {
-		if (!distinctId) return;
+		if (!distinctId || !this.sendsToLegacy) return;
 
 		this.postHog?.identify({
 			distinctId,
@@ -250,10 +294,7 @@ export class PostHogClient {
 		let data = EMPTY_FLAG_DATA;
 
 		try {
-			data = await this.evaluateFromSources(
-				flagNames,
-				async (source, flagKeys) => await this.evaluateInstanceFlags(source, flagKeys ?? flagNames),
-			);
+			data = await this.evaluateInstanceFlags(flagNames);
 		} catch {
 			// Apply local overrides when PostHog is not available.
 		}
@@ -261,20 +302,12 @@ export class PostHogClient {
 		return this.applyEnvOverrides(data).featureFlags;
 	}
 
-	private async evaluateInstanceFlags(
-		source: FlagSource,
-		flagKeys: string[],
-	): Promise<FeatureFlagData> {
+	/**
+	 * Instance flags have no person behind them. Spike: they stay on the legacy
+	 * project in every mode, so the new project never sees a synthetic distinct id.
+	 */
+	private async evaluateInstanceFlags(flagKeys: string[]): Promise<FeatureFlagData> {
 		const { instanceId } = this.instanceSettings;
-
-		if (source === 'new') {
-			return await this.fetchFlagsFromPostHog({
-				client: this.newProject,
-				cacheKey: ['new', 'instance', instanceId, ...flagKeys].join('#'),
-				distinctId: SYSTEM_DISTINCT_ID,
-				options: { flagKeys, groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId } },
-			});
-		}
 
 		return await this.fetchFlagsFromPostHog({
 			client: this.postHog,
@@ -285,8 +318,9 @@ export class PostHogClient {
 	}
 
 	/**
-	 * Reads flags from the project that the config names. When the new project
-	 * decides, the flags on the legacy list still come from the legacy project.
+	 * Reads user flags from the project that the mode names: the new project in
+	 * the `new` mode, else the legacy project. When the new project decides, the
+	 * flags on the legacy list still come from the legacy project.
 	 * An experiment that started there keeps its users in their variants. If the
 	 * legacy read fails, the flag keeps the value of the new project, which
 	 * usually has no copy of it, so the flag is off.
@@ -295,8 +329,8 @@ export class PostHogClient {
 		requestedKeys: string[] | undefined,
 		evaluate: (source: FlagSource, flagKeys?: string[]) => Promise<FeatureFlagData>,
 	): Promise<FeatureFlagData> {
-		const { flagSource } = this.globalConfig.diagnostics.posthogConfig;
-		if (!this.newProject || flagSource === 'legacy') {
+		const { projectMode } = this.globalConfig.diagnostics.posthogConfig;
+		if (!this.newProject || projectMode !== 'new') {
 			return await evaluate('legacy', requestedKeys);
 		}
 

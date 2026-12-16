@@ -2,9 +2,9 @@ import { z } from 'zod';
 
 import { Config, Env, Nested } from '../decorators';
 
-const flagSourceSchema = z.enum(['legacy', 'new']);
+const projectModeSchema = z.enum(['legacy', 'dual', 'new']);
 
-export type PostHogFlagSource = z.infer<typeof flagSourceSchema>;
+export type PostHogProjectMode = z.infer<typeof projectModeSchema>;
 
 @Config
 class PostHogConfig {
@@ -17,10 +17,19 @@ class PostHogConfig {
 	apiHost: string = 'https://ph.n8n.io';
 
 	/**
-	 * API key of a new PostHog project. When set, n8n also sends product
-	 * analytics events to that project. When unset, n8n sends events to one
-	 * project only.
+	 * Which PostHog projects receive product analytics. One of:
+	 * - `legacy`: only the legacy project, as before.
+	 * - `dual`: both projects. The legacy project decides feature flags.
+	 * - `new`: only the new project. The new project decides feature flags,
+	 *   except the flags in `N8N_DIAGNOSTICS_POSTHOG_LEGACY_FLAG_KEYS`.
+	 *
+	 * The new project gets the analytics user id as the distinct id and the
+	 * instance as a group. It needs `N8N_DIAGNOSTICS_POSTHOG_NEW_API_KEY`.
 	 */
+	@Env('N8N_DIAGNOSTICS_POSTHOG_PROJECT_MODE', projectModeSchema)
+	projectMode: PostHogProjectMode = 'legacy';
+
+	/** API key of the new PostHog project. */
 	@Env('N8N_DIAGNOSTICS_POSTHOG_NEW_API_KEY')
 	newApiKey: string = '';
 
@@ -33,16 +42,9 @@ class PostHogConfig {
 	newApiHost: string = '';
 
 	/**
-	 * Which PostHog project decides feature flag values. One of `legacy`, `new`.
-	 * This setting has no effect when you don't set a new project.
-	 */
-	@Env('N8N_DIAGNOSTICS_POSTHOG_FLAG_SOURCE', flagSourceSchema)
-	flagSource: PostHogFlagSource = 'legacy';
-
-	/**
 	 * Comma-separated list of feature flag keys that the legacy project keeps
-	 * deciding, for example `flag_a,flag_b`. This list applies only when the flag
-	 * source is `new`.
+	 * deciding, for example `flag_a,flag_b`. This list applies only in the `new`
+	 * project mode.
 	 */
 	@Env('N8N_DIAGNOSTICS_POSTHOG_LEGACY_FLAG_KEYS')
 	legacyFlagKeys: string = '';

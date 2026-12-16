@@ -649,7 +649,7 @@ describe('GlobalConfig', () => {
 				apiHost: 'https://ph.n8n.io',
 				newApiKey: '',
 				newApiHost: '',
-				flagSource: 'legacy',
+				projectMode: 'legacy',
 				legacyFlagKeys: '',
 			},
 		},

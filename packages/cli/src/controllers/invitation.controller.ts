@@ -10,6 +10,7 @@ import { AuthService } from '@/auth/auth.service';
 import { BadRequestError } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
 import { AuthlessRequest } from '@/requests';
+import { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import { UserService } from '@/services/user.service';
 import { isSsoCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
@@ -25,6 +26,7 @@ export class InvitationController {
 		private readonly personRepository: PersonRepository,
 		private readonly postHog: PostHogClient,
 		private readonly eventService: EventService,
+		private readonly analyticsUserIdService: AnalyticsUserIdService,
 	) {}
 
 	/**
@@ -108,6 +110,9 @@ export class InvitationController {
 		return await this.userService.toPublic(updatedPerson, {
 			posthog: this.postHog,
 			withScopes: true,
+			analyticsUserId: await this.analyticsUserIdService.resolve(updatedPerson, {
+				isCurrentUserCall: true,
+			}),
 		});
 	}
 

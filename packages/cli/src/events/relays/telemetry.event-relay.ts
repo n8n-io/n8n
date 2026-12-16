@@ -6,6 +6,7 @@ import {
 	CredentialsRepository,
 	DbConnection,
 	In,
+	PersonRepository,
 	ProjectRelationRepository,
 	SharedWorkflowRepository,
 	WorkflowRepository,
@@ -61,6 +62,7 @@ import type {
 } from '@/modules/type-availability-policies/policy-rule.types';
 import { NodeTypes } from '@/node-types';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
+import { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
 import { detectDbVendor, detectRedisVendor } from '@/utils/detect-managed-services';
@@ -248,6 +250,8 @@ export class TelemetryEventRelay extends EventRelay {
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		private readonly postHogClient: PostHogClient,
 		private readonly ownershipService: OwnershipService,
+		private readonly analyticsUserIdService: AnalyticsUserIdService,
+		private readonly personRepository: PersonRepository,
 	) {
 		super(eventService);
 	}
@@ -2334,13 +2338,15 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 
 		const instanceGroupFacts = await this.getInstanceGroupFacts();
+		const instanceOwnerId = await this.getInstanceOwnerId();
 
 		// Inject instance info on telemetry instance group. PostHog refuses a group
 		// update with no real person behind it, so it gets the owner once setup is done.
 		this.telemetry.groupIdentify({
 			traits: instanceGroupFacts,
-			postHog: { userId: await this.getInstanceOwnerId(), traits: instanceGroupFacts },
+			postHog: { userId: instanceOwnerId, traits: instanceGroupFacts },
 		});
+		await this.groupIdentifyInNewProject(instanceOwnerId);
 
 		this.telemetry.identify(info);
 		this.telemetry.track(TELEMETRY_EVENT.INSTANCE.INSTANCE_STARTED, {
@@ -2428,6 +2434,31 @@ export class TelemetryEventRelay extends EventRelay {
 			return await this.getInstanceOwnerId();
 		} catch {
 			return undefined;
+		}
+	}
+
+	/**
+	 * Writes the instance group of the new PostHog project, as the analytics user
+	 * id of the owner. The new project gets only these few facts.
+	 */
+	private async groupIdentifyInNewProject(ownerId: string | undefined) {
+		if (!ownerId) return;
+		try {
+			const analyticsUserId = await this.analyticsUserIdService.distinctIdForUser(ownerId);
+			if (!analyticsUserId) return;
+
+			const instanceCreatedAt = await this.personRepository.findOldestCreatedAt();
+			this.postHogClient.groupIdentifyNewProject({
+				analyticsUserId,
+				properties: {
+					n8n_deployment_type: this.globalConfig.deployment.type,
+					version_cli: N8N_VERSION,
+					instance_created_at: instanceCreatedAt?.toISOString(),
+					license_plan_name: this.license.getPlanName(),
+				},
+			});
+		} catch {
+			// Telemetry must never break startup or owner setup.
 		}
 	}
 
@@ -2547,10 +2578,12 @@ export class TelemetryEventRelay extends EventRelay {
 	private async instanceOwnerSetup({ userId }: RelayEventMap['instance-owner-setup']) {
 		// Attach owner to instance group on telemetry. PostHog also gets the instance
 		// facts now: the startup update skipped them while no owner existed.
+		const instanceGroupFacts = await this.getInstanceGroupFacts();
 		this.telemetry.groupIdentify({
 			userId,
-			postHog: { userId, traits: await this.getInstanceGroupFacts() },
+			postHog: { userId, traits: instanceGroupFacts },
 		});
+		await this.groupIdentifyInNewProject(userId);
 
 		this.telemetry.track('Owner finished instance setup', { user_id: userId });
 	}

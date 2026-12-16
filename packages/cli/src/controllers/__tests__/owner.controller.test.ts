@@ -1,3 +1,4 @@
+import type { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import type { DismissBannerRequestDto } from '@n8n/api-types';
 import type { PostHogClient } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
@@ -22,6 +23,7 @@ describe('OwnerController', () => {
 		userService,
 		postHogClient,
 		ownershipService,
+		mock<AnalyticsUserIdService>(),
 	);
 
 	describe('setupOwner', () => {

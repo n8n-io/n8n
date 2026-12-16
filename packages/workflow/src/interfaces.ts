@@ -4746,6 +4746,11 @@ export interface IUserSettings {
 		impressions: number;
 		lastShownAt?: number;
 	};
+	/** When the cloud dashboard last decided the analytics user id, and where the stored id came from. */
+	analyticsUserIdCheck?: {
+		checkedAt: number;
+		source: 'minted' | 'dashboard';
+	};
 }
 
 export interface IProcessedDataConfig {

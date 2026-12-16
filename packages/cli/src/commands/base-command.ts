@@ -50,7 +50,7 @@ import { CommunityPackagesConfig } from '@/modules/community-packages/community-
 import { NodeTypes } from '@/node-types';
 import { POLICY_MODULES } from '@/policy/policy-modules';
 import { instanceSystemTasks } from '@/scheduling/system-tasks/instance-system-tasks';
-import { AnalyticsDistinctIdResolver } from '@/services/analytics-distinct-id.service';
+import { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 
 export abstract class BaseCommand<F = never> {
@@ -208,7 +208,7 @@ export abstract class BaseCommand<F = never> {
 
 		const postHogClient = Container.get(PostHogClient);
 		await postHogClient.init();
-		postHogClient.setNewProjectIdentity(Container.get(AnalyticsDistinctIdResolver));
+		postHogClient.setNewProjectIdentity(Container.get(AnalyticsUserIdService));
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();

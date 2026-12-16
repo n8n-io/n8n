@@ -4,6 +4,7 @@ import { PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissi
 import type { DeepPartial, EntityManager, Repository } from '@n8n/typeorm';
 import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
+import type { IUserSettings } from 'n8n-workflow';
 
 import { BaseRepository } from './base-repository';
 import {
@@ -243,12 +244,12 @@ export class PersonRepository {
 		return await this.table.find({ where: { id: In(ids) }, order: { id: 'ASC' } });
 	}
 
-	async findAnalyticsDistinctId(personId: string): Promise<string | null> {
+	async findAnalyticsUserId(personId: string): Promise<string | null> {
 		const person = await this.table.findOne({
 			where: { id: personId },
-			select: ['id', 'analyticsDistinctId'],
+			select: ['id', 'analyticsUserId'],
 		});
-		return person?.analyticsDistinctId ?? null;
+		return person?.analyticsUserId ?? null;
 	}
 
 	/**
@@ -256,32 +257,55 @@ export class PersonRepository {
 	 * The database accepts one write. A concurrent process reads that value
 	 * instead of its own.
 	 */
-	async setAnalyticsDistinctIdIfUnset(
+	async setAnalyticsUserIdIfUnset(
 		personId: string,
-		distinctId: string,
+		analyticsUserId: string,
 	): Promise<string | null> {
-		await this.table.update(
-			{ id: personId, analyticsDistinctId: IsNull() },
-			{ analyticsDistinctId: distinctId },
-		);
-		return await this.findAnalyticsDistinctId(personId);
+		await this.table.update({ id: personId, analyticsUserId: IsNull() }, { analyticsUserId });
+		return await this.findAnalyticsUserId(personId);
 	}
 
 	/**
 	 * Replaces the stored id with the one that the dashboard decides. Returns
 	 * `'taken'` when another person holds the id.
 	 */
-	async replaceAnalyticsDistinctId(
+	async replaceAnalyticsUserId(
 		personId: string,
-		distinctId: string,
+		analyticsUserId: string,
 	): Promise<'replaced' | 'taken'> {
 		try {
-			await this.table.update({ id: personId }, { analyticsDistinctId: distinctId });
+			await this.table.update({ id: personId }, { analyticsUserId });
 			return 'replaced';
 		} catch (error) {
 			if (isUniqueConstraintError(error)) return 'taken';
 			throw error;
 		}
+	}
+
+	/** Records when the dashboard last decided the analytics user id, in the user settings. */
+	async recordAnalyticsUserIdCheck(
+		personId: string,
+		check: NonNullable<IUserSettings['analyticsUserIdCheck']>,
+	): Promise<void> {
+		const person = await this.table.findOne({
+			where: { id: personId },
+			select: ['id', 'settings'],
+		});
+		if (!person) return;
+		await this.table.update(
+			{ id: personId },
+			{ settings: { ...person.settings, analyticsUserIdCheck: check } },
+		);
+	}
+
+	/** The creation time of the oldest person, which approximates the creation time of the instance. */
+	async findOldestCreatedAt(): Promise<Date | null> {
+		const [oldest] = await this.table.find({
+			select: ['id', 'createdAt'],
+			order: { createdAt: 'ASC' },
+			take: 1,
+		});
+		return oldest?.createdAt ?? null;
 	}
 
 	/**

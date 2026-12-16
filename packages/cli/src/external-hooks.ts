@@ -82,9 +82,10 @@ type ExternalHooksMap = {
 	'agent.preExecute': [agentId: string];
 
 	/**
-	 * Cloud only. The hook sets `distinctId` to the dashboard id of the member,
-	 * or to `null` when the email is not a member. It leaves `distinctId`
-	 * undefined when it has no answer.
+	 * Cloud only. The hook sets `distinctId` to the analytics user id that the
+	 * dashboard holds for the member (a lowercase UUIDv7), or to `null` when the
+	 * email is not a member of the organization of the instance. It leaves
+	 * `distinctId` undefined when it has no answer. It never throws.
 	 */
 	'analytics.resolveDistinctId': [context: { email: string; distinctId?: string | null }];
 

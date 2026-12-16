@@ -44,7 +44,7 @@ describe('PostHog', () => {
 			apiHost,
 			newApiKey: '',
 			newApiHost: '',
-			flagSource: 'legacy',
+			projectMode: 'legacy',
 			legacyFlagKeys: '',
 		};
 		setN8nVersion('1.2.3');

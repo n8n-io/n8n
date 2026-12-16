@@ -1,3 +1,4 @@
+import { AnalyticsUserIdService } from '@/services/analytics-user-id.service';
 import type { LoginRequestDto } from '@n8n/api-types';
 import { ResolveSignupTokenQueryDto, SSO_LOGIN_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -43,6 +44,7 @@ describe('AuthController', () => {
 	mockInstance(License);
 	const ldapService = mockInstance(LdapService);
 	const authHandlerRegistry = mockInstance(AuthHandlerRegistry);
+	const analyticsUserIdService = mockInstance(AnalyticsUserIdService);
 	const emailAuthHandler = mock<EmailAuthHandler>();
 	const controller = Container.get(AuthController);
 	const userService = vi.mocked(Container.get(UserService));
@@ -256,6 +258,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -295,6 +298,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 			const payload = new ResolveSignupTokenQueryDto({ token: 'valid-jwt-token' });
@@ -325,6 +329,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -363,6 +368,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -403,6 +409,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -455,6 +462,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -507,6 +515,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -567,6 +576,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -627,6 +637,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -662,6 +673,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -696,6 +708,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 
@@ -727,6 +740,7 @@ describe('AuthController', () => {
 				personRepository,
 				eventService,
 				authHandlerRegistry,
+				analyticsUserIdService,
 				postHog,
 			);
 			vi.mocked(userService.getInvitationIdsFromPayload).mockResolvedValue({
