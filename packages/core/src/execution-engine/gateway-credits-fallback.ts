@@ -92,6 +92,21 @@ export function isCredentialFailure(error: unknown): boolean {
 }
 
 /**
+ * The error of the first output item, for a node that continues on fail and returns
+ * the error as an item. Returns undefined when the first item has no error. A text
+ * error becomes `{ message }`, so that `isCredentialFailure` can read it.
+ */
+export function getErrorItem(result: unknown): unknown {
+	if (!isRecord(result) || !Array.isArray(result.data)) return undefined;
+	const [firstOutput] = result.data;
+	const firstItem: unknown = Array.isArray(firstOutput) ? firstOutput[0] : undefined;
+	const json = isRecord(firstItem) && isRecord(firstItem.json) ? firstItem.json : undefined;
+	const error = json?.error;
+	if (error === undefined || error === null || error === false) return undefined;
+	return typeof error === 'string' ? { message: error } : error;
+}
+
+/**
  * The candidates to switch after a failure. When the error names one of the
  * candidates (sub-node errors carry the sub-node), only that one is switched, so
  * that working credentials keep running on the user's own key. When the error names

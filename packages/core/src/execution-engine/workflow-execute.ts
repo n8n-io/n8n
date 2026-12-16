@@ -81,6 +81,7 @@ import { establishExecutionContext } from './execution-context';
 import type { ExecutionLifecycleHooks } from './execution-lifecycle-hooks';
 import {
 	buildGatewayCreditsFallbackHint,
+	getErrorItem,
 	getGatewayCreditsFallbackCandidates,
 	isGatewayCreditsFallbackHint,
 	isCredentialFailure,
@@ -1938,9 +1939,10 @@ export class WorkflowExecute {
 	/**
 	 * Runs the node. When the node, or a sub-node of it, has the Gateway credits backup
 	 * turned on for its credential and the run fails with a credential error, it runs
-	 * the node once more with Gateway credits. A node that switched keeps Gateway
-	 * credits for the rest of the execution. When the backup run fails too, the
-	 * original error is thrown.
+	 * the node once more with Gateway credits. A node that continues on fail returns the
+	 * error as an item instead, so an error item starts the backup too. A node that
+	 * switched keeps Gateway credits for the rest of the execution. When the backup run
+	 * fails too, the result of the first run stays: its error, or its error items.
 	 */
 	private async runNodeWithGatewayCreditsFallback(
 		workflow: Workflow,
@@ -1967,26 +1969,19 @@ export class WorkflowExecute {
 		const switchedBefore = candidates.filter((node) =>
 			this.gatewayCreditsFallbackNodes.has(node.name),
 		);
-		const restoreSwitchedBefore = switchToGatewayCredits(workflow, switchedBefore);
-		try {
-			const result = await run();
-			// A node that switched in an earlier run (for example before an Agent called its
-			// tools) also used Gateway credits in this run, so this run also gets the hint.
-			if (switchedBefore.length > 0) {
-				this.markGatewayCreditsUsed(executionData, taskStartedData, switchedBefore);
-			}
-			return result;
-		} catch (error) {
+
+		/** Runs the backup for the error. Returns undefined when the backup does not apply or fails. */
+		const runBackup = async (error: unknown) => {
 			// "Retry on fail" calls this again for each try. Run the backup only once.
 			const remaining = candidates.filter(
 				(node) =>
 					!this.gatewayCreditsFallbackNodes.has(node.name) &&
 					!this.gatewayCreditsFallbackTried.has(node.name),
 			);
-			if (this.isCancelled || remaining.length === 0 || !isCredentialFailure(error)) throw error;
+			if (this.isCancelled || remaining.length === 0 || !isCredentialFailure(error)) return;
 
 			const toSwitch = selectFailedCandidates(error, remaining);
-			if (toSwitch.length === 0) throw error;
+			if (toSwitch.length === 0) return;
 			Logger.debug('Credential failed, running the node again with Gateway credits', {
 				node: executionData.node.name,
 				switchedNodes: toSwitch.map((node) => node.name),
@@ -1997,6 +1992,12 @@ export class WorkflowExecute {
 			const restore = switchToGatewayCredits(workflow, toSwitch);
 			try {
 				const result = await run();
+				if (getErrorItem(result) !== undefined) {
+					Logger.debug('The Gateway credits backup run returned an error item too', {
+						node: executionData.node.name,
+					});
+					return;
+				}
 				for (const node of toSwitch) this.gatewayCreditsFallbackNodes.add(node.name);
 				this.markGatewayCreditsUsed(executionData, taskStartedData, [
 					...switchedBefore,
@@ -2008,10 +2009,35 @@ export class WorkflowExecute {
 					node: executionData.node.name,
 					error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
 				});
-				throw error;
+				return;
 			} finally {
 				restore();
 			}
+		};
+
+		const restoreSwitchedBefore = switchToGatewayCredits(workflow, switchedBefore);
+		try {
+			let result: IRunNodeResponse | EngineRequest;
+			try {
+				result = await run();
+			} catch (error) {
+				const backupResult = await runBackup(error);
+				if (backupResult) return backupResult;
+				throw error;
+			}
+
+			const errorItem = getErrorItem(result);
+			if (errorItem !== undefined) {
+				const backupResult = await runBackup(errorItem);
+				if (backupResult) return backupResult;
+			}
+
+			// A node that switched in an earlier run (for example before an Agent called its
+			// tools) also used Gateway credits in this run, so this run also gets the hint.
+			if (switchedBefore.length > 0) {
+				this.markGatewayCreditsUsed(executionData, taskStartedData, switchedBefore);
+			}
+			return result;
 		} finally {
 			restoreSwitchedBefore();
 		}

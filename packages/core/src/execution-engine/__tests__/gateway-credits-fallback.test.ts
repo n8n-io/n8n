@@ -301,6 +301,56 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 		);
 	});
 
+	describe('when the node continues on fail and returns the error as an item', () => {
+		const errorItem = (message: string) =>
+			({ data: [[{ json: { error: message } }]] }) satisfies IRunNodeResponse;
+
+		test('runs the node again on Gateway credits after a credential error', async () => {
+			const { workflow, workflowExecute, seenCredentials, runNode } = setup(ownCredential());
+			runNode
+				.mockImplementationOnce(async ({ nodes }) => {
+					seenCredentials.push(nodes.node.credentials);
+					return errorItem('401 Incorrect API key provided');
+				})
+				.mockImplementationOnce(async ({ nodes }) => {
+					seenCredentials.push(nodes.node.credentials);
+					return { data: [[{ json: { ok: true } }]] } satisfies IRunNodeResponse;
+				});
+
+			const result = await workflowExecute.processRunExecutionData(workflow);
+
+			expect(seenCredentials).toEqual([ownCredential(), { openAiApi: gatewayCredential }]);
+			const [taskData] = result.data.resultData.runData.node;
+			expect(taskData.data?.main).toEqual([[expect.objectContaining({ json: { ok: true } })]]);
+			expect(taskData.metadata?.gatewayCreditsFallback).toEqual({ nodes: ['node'] });
+		});
+
+		test('keeps the first error item when the backup run returns an error item too', async () => {
+			const { workflow, workflowExecute, runNode } = setup(ownCredential());
+			runNode
+				.mockResolvedValueOnce(errorItem('401 Incorrect API key provided'))
+				.mockResolvedValueOnce(errorItem('Gateway credits are not enabled on this instance.'));
+
+			const result = await workflowExecute.processRunExecutionData(workflow);
+
+			expect(runNode).toHaveBeenCalledTimes(2);
+			const [taskData] = result.data.resultData.runData.node;
+			expect(taskData.data?.main).toEqual([
+				[expect.objectContaining({ json: { error: '401 Incorrect API key provided' } })],
+			]);
+			expect(taskData.metadata?.gatewayCreditsFallback).toBeUndefined();
+		});
+
+		test('does not run again for an error item that is not a credential error', async () => {
+			const { workflow, workflowExecute, runNode } = setup(ownCredential());
+			runNode.mockResolvedValueOnce(errorItem('The prompt is too long'));
+
+			await workflowExecute.processRunExecutionData(workflow);
+
+			expect(runNode).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	test('runs the backup only once when the node retries on fail', async () => {
 		const { node, workflow, workflowExecute, runNode } = setup(ownCredential());
 		Object.assign(node, { retryOnFail: true, maxTries: 3, waitBetweenTries: 0 });
