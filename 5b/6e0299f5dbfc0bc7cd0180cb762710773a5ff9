@@ -1,0 +1,44 @@
+packages/@n8n/backend-services/src/pubsub/pubsub.types.ts
+  h_23d60aac2fe72e 106,175
+packages/@n8n/constants/src/scheduler.ts
+  h_23d60aac2fe72e 174-175
+packages/@n8n/decorators/src/pubsub/pubsub.event-map.ts
+  h_23d60aac2fe72e 456-465
+packages/cli/src/modules/agents/__tests__/agent-publish.service.test.ts
+  h_23d60aac2fe72e 37,130,163,171,235
+packages/cli/src/modules/agents/__tests__/agent-wakeups.controller.test.ts
+  h_23d60aac2fe72e 8,11,13,21-22,27,43,61-67,74,88-89,115,122-158,175-215,221
+packages/cli/src/modules/agents/agent-change-publisher.service.ts
+  h_23d60aac2fe72e 15
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  h_23d60aac2fe72e 108-113,758-762,949-955
+packages/cli/src/modules/agents/agent-wakeups.controller.ts
+  h_23d60aac2fe72e 23,33-34,46,56,67-68,91-94,98,101-115,146,168,179-235
+packages/cli/src/modules/agents/agents.service.ts
+  h_23d60aac2fe72e 1106-1107,1284,1286
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 39-40,54-60,110-111,113-125,129,145,148,150-151,153,321,335,353,356-386
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 94-102,305,443,487-488,584,593-594
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 11-17,19,24,27,56,72-73,110-119,122-123,131,144,173,176-180,203,259,263-270,296-297,299-307,309-319,328-330,350,359-365,385-390,397-398,408-424,461-463,465,467-470,473-482,485-490,493-496,504-509,518,537-538,544,548-554,572-586,589,592,598-600,603,605-607,613-630,637,663,691-708,711-724,726,837
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  h_23d60aac2fe72e 87-92,431-435,449-453
+packages/cli/src/scheduling/__tests__/agent-session-scheduled-job-owner.test.ts
+  h_23d60aac2fe72e 23-31
+packages/cli/src/scheduling/agent-session-scheduled-job-owner.ts
+  h_23d60aac2fe72e 9-11,19-53,56-61,64
+packages/cli/src/scheduling/scheduled-job-owner-registry.ts
+  h_23d60aac2fe72e 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5b6e0299f5dbfc0bc7cd0180cb762710773a5ff9",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
