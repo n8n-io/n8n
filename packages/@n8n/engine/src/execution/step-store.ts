@@ -5,6 +5,7 @@ import type {
 	StepKey,
 	StepKeyId,
 	ResumeCause,
+	RetryWaitDeclaration,
 	StepSlots,
 	StepStatus,
 	WaitDeclaration,
@@ -16,7 +17,7 @@ import type {
  *
  * Creation statuses only: a row becomes `running`, `waiting`, `failed`, or
  * `cancelled` solely through `claimStep`, `suspendStep`, `recordRound`,
- * `failStep`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
+ * `failStep`, `scheduleRetry`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
  * checks and locking those transitions enforce.
  *
  * A step created `completed` (the trigger) must carry its slot list, even
@@ -422,6 +423,18 @@ export interface StepStore {
 	 * the start was attempted, so no worker owns it.
 	 */
 	failWaitingStep(id: string, error: StepError): Promise<boolean>;
+
+	/**
+	 * Give a failed step another run: `failed -> waiting` with a retry wait,
+	 * whose deadline runs the node again, and `attempt` plus 1. A
+	 * compare-and-set on `failed` and on the attempt of the failed run, so two
+	 * handlers of one failure give the step one more run, not two. The step
+	 * keeps its error until a later run completes or waits.
+	 *
+	 * Writes nothing once the execution has ended (serialized with the write
+	 * that ends it), because nothing resumes a wait in an ended execution.
+	 */
+	scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean>;
 
 	/**
 	 * Settle a claimed step that will not run, because its execution ended
