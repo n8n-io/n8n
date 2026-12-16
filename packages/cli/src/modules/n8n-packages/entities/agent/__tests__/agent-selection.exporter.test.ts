@@ -8,7 +8,7 @@ import type { ManifestEntry } from '../../../spec/manifest.schema';
 import { serializedAgentSchema } from '../../../spec/serialized/agent.schema';
 import type { ExportRequirements } from '../../requirements.types';
 import type { AgentSelectionExportResult, PreparedAgentExport } from '../agent-export.types';
-import { AgentSelectionExporter } from '../agent-selection.exporter';
+import { AgentSelectionExporter, withoutSkillPins } from '../agent-selection.exporter';
 import { AgentExporter } from '../agent.exporter';
 
 type SkillRefs = NonNullable<NonNullable<PreparedAgentExport['content']['config']>['skills']>;
@@ -83,5 +83,28 @@ describe('AgentSelectionExporter.write', () => {
 			UnexpectedError,
 		);
 		expect(agentExporter.write).not.toHaveBeenCalled();
+	});
+});
+
+describe('withoutSkillPins', () => {
+	it('turns every pin into a follower and leaves the prepared Agent unchanged', () => {
+		const prepared = preparedAgent([
+			{ type: 'skill', id: 'pinned_skill', versionId: localVersionId },
+			{ type: 'skill', id: 'following_skill' },
+		]);
+
+		const [agent] = withoutSkillPins(selectionOf([prepared])).agents;
+
+		expect(agent.content.config?.skills).toEqual([
+			{ type: 'skill', id: 'pinned_skill' },
+			{ type: 'skill', id: 'following_skill' },
+		]);
+		expect(prepared.content.config?.skills?.[0]).toHaveProperty('versionId', localVersionId);
+	});
+
+	it('returns an Agent without pins as it is', () => {
+		const prepared = preparedAgent([{ type: 'skill', id: 'following_skill' }]);
+
+		expect(withoutSkillPins(selectionOf([prepared])).agents[0]).toBe(prepared);
 	});
 });

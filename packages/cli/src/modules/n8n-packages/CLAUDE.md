@@ -138,3 +138,6 @@ saved content; direct selections and followers include current content. Without 
 the format 1 and 2 shape at their current version, so older destinations can import the package.
 Export identities use `originVersionId ?? id`. Synced Skills use saved content without source access.
 Workflow mentions in Skill snapshots keep their source IDs.
+Pins travel only with `N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`).
+Without it, the export drops them, as before: each Agent follows the latest version, and Skills keep
+the format 1 and 2 shape. Until the flag goes away, the public docs describe the export without it.

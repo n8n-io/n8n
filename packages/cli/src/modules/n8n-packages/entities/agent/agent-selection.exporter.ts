@@ -60,6 +60,21 @@ function withSnapshotPins<T extends PreparedAgentExport>(
 	return { ...snapshot, content: { ...snapshot.content, config: { ...config, skills } } };
 }
 
+/** Drops every Skill pin, so each exported Agent follows the latest Skill version. */
+export function withoutSkillPins(
+	selection: AgentSelectionExportResult,
+): AgentSelectionExportResult {
+	return {
+		...selection,
+		agents: selection.agents.map((snapshot) => {
+			const config = snapshot.content.config;
+			if (!config?.skills?.some((ref) => ref.versionId)) return snapshot;
+			const skills = config.skills.map(({ type, id }) => ({ type, id }));
+			return { ...snapshot, content: { ...snapshot.content, config: { ...config, skills } } };
+		}),
+	};
+}
+
 @Service()
 export class AgentSelectionExporter {
 	constructor(
