@@ -8,12 +8,15 @@ update n8n, to find the translations to add or update.
 
 You need Node.js 24 or later and Git.
 
-1. Get the n8n source code at a version that contains this script, for example the new version:
+1. Get the latest n8n source code:
 
    ```bash
-   git clone --depth 1 --branch n8n@<new version> https://github.com/n8n-io/n8n.git
+   git clone --depth 1 https://github.com/n8n-io/n8n.git
    cd n8n
    ```
+
+   The script downloads the catalogs of the two versions. The version of this checkout does not
+   change the result. Older releases do not contain this script.
 
 2. Run the script with the two versions to compare. Give the earlier version first:
 
@@ -74,7 +77,8 @@ the changes in this part, run that script on each version, then compare the two 
 Both versions must be n8n 3.7.0 or later. Earlier versions do not have the
 `extract-canvas-only-keys` script. For an earlier version, compare the full catalogs.
 
-1. Get the source code of the two versions in two folders:
+1. Get the source code of the two versions in two folders. Run these commands in the folder that
+   contains the `n8n` folder from [Run the script](#run-the-script):
 
    ```bash
    git clone --depth 1 --branch n8n@<old version> https://github.com/n8n-io/n8n.git n8n-old
@@ -97,10 +101,11 @@ Both versions must be n8n 3.7.0 or later. Earlier versions do not have the
      packages/frontend/@n8n/i18n/src/locales/en.json > ../ui.en.new.json
    ```
 
-4. Compare the two lists. Run this step in `n8n-new`, because the new version must contain this
-   script:
+4. Compare the two lists. Run this step in the `n8n` folder, because `n8n-old` and `n8n-new` can
+   be releases that do not contain this script:
 
    ```bash
+   cd ../n8n
    node scripts/i18n/compare-translation-catalogs/compare-translation-catalogs.mjs \
      ../ui.en.old.json ../ui.en.new.json > ../changes.json
    ```
