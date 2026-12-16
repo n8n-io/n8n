@@ -98,6 +98,7 @@ interface WorkspacePackage {
 	name: string;
 	dir: string;
 	workspaceDeps: string[];
+	runtimeDeps: string[];
 }
 
 /** Optional `janitor` block in a workspace package.json. */
@@ -144,6 +145,7 @@ function loadWorkspacePackages(rootDir: string): WorkspacePackage[] {
 		name: pkg.name as string,
 		dir,
 		workspaceDeps: collectWorkspaceDeps(pkg, known),
+		runtimeDeps: Object.keys(pkg.dependencies ?? {}),
 	}));
 }
 
@@ -215,11 +217,7 @@ function loadTurboExtraInputs(rootDir: string, packages: WorkspacePackage[]): Tu
 }
 
 /** Packages that own a changed file, directly or through a turbo extra input. */
-function changedPackages(
-	rootDir: string,
-	packages: WorkspacePackage[],
-	changedFiles: string[],
-): { owners: Set<string>; extraInputConsumers: Set<string> } {
+function changedPackages(rootDir: string, packages: WorkspacePackage[], changedFiles: string[]) {
 	const owners = new Set<string>();
 	for (const file of changedFiles) {
 		const owner = packages.find((p) => file === p.dir || file.startsWith(`${p.dir}/`));
@@ -232,7 +230,26 @@ function changedPackages(
 			extraInputConsumers.add(packageName);
 		}
 	}
-	return { owners, extraInputConsumers };
+	const dependents = mapDependents(packages);
+	const mcpApps = packages.find((pkg) => pkg.name === '@n8n/mcp-apps');
+	if (
+		mcpApps &&
+		!owners.has(mcpApps.name) &&
+		!extraInputConsumers.has(mcpApps.name) &&
+		!mcpApps.runtimeDeps.includes('@n8n/design-system') &&
+		!changedFiles.some((file) => file === LOCKFILE || file.endsWith('/package.json'))
+	) {
+		const reached = withDependents([...owners, ...extraInputConsumers], dependents);
+		const inputs = mcpApps.workspaceDeps.filter((dep) => reached.has(dep));
+		if (inputs.length === 1 && inputs[0] === '@n8n/design-system') {
+			const consumers = dependents.get(mcpApps.name) ?? [];
+			dependents.set(
+				mcpApps.name,
+				consumers.filter((name) => name !== 'n8n'),
+			);
+		}
+	}
+	return { owners, extraInputConsumers, dependents };
 }
 
 function mapDependents(packages: WorkspacePackage[]): Map<string, string[]> {
@@ -274,8 +291,12 @@ export function affectedPackages(options: AnalyzeOptions): string[] {
 	);
 	if (globalTrigger) return allNames;
 
-	const { owners, extraInputConsumers } = changedPackages(rootDir, packages, options.changedFiles);
-	const affected = withDependents([...owners, ...extraInputConsumers], mapDependents(packages));
+	const { owners, extraInputConsumers, dependents } = changedPackages(
+		rootDir,
+		packages,
+		options.changedFiles,
+	);
+	const affected = withDependents([...owners, ...extraInputConsumers], dependents);
 	// The lockfile impact already follows workspace links, so its packages need
 	// no dependents walk: a devDependency change does not reach a dependent.
 	if (lockfileImpact && options.changedFiles.includes(LOCKFILE)) {
@@ -295,8 +316,11 @@ export function dependencyAffectedPackages(options: {
 }): string[] {
 	const rootDir = options.rootDir ?? findWorkspaceRoot(process.cwd());
 	const packages = loadWorkspacePackages(rootDir);
-	const dependents = mapDependents(packages);
-	const { owners, extraInputConsumers } = changedPackages(rootDir, packages, options.changedFiles);
+	const { owners, extraInputConsumers, dependents } = changedPackages(
+		rootDir,
+		packages,
+		options.changedFiles,
+	);
 	const seeds = [...owners].flatMap((name) => dependents.get(name) ?? []);
 	return [...withDependents([...seeds, ...extraInputConsumers], dependents)].sort();
 }
