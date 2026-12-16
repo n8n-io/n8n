@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.test.ts
+  h_f8b427917eda26 50-54,62-63,1484-1512
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageActions.vue
+  h_f8b427917eda26 2,21-22,28-29
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  h_f8b427917eda26 770-774,1103,1373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f6aaf7e25fc9fe1d22b8c2b2acff2fc97def805",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

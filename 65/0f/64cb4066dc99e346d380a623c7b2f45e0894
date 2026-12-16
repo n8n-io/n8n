@@ -1,0 +1,23 @@
+.agents/skills/ui-review/scripts/contrast.test.mjs
+  s_b86a70b9de508a::t_3570d092fb51bb 67-102
+.agents/skills/ui-review/scripts/contrast.mjs
+  s_b86a70b9de508a::t_9b865dfd7307cd 9-11,19,133-149,151,159-160,223
+.agents/skills/ui-review/references/contrast.md
+  s_b86a70b9de508a::t_dd06ee88c9e380 18-19,23,26,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "650f64cb4066dc99e346d380a623c7b2f45e0894",
+  "prompts": {},
+  "sessions": {
+    "s_b86a70b9de508a": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27e5c-f0c6-74c4-96a4-44ff46df2575",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
