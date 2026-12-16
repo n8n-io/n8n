@@ -428,7 +428,12 @@ describe('HeldActionCommitService', () => {
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
 			{ name: 'gmail_send_email', description: 'Gmail', handler: realGmail },
 		]);
-		const service = new HeldActionCommitService(mock<Logger>(), simulationSessions, runtimeCache);
+		const service = new HeldActionCommitService(
+			mock<Logger>(),
+			simulationSessions,
+			runtimeCache,
+			mock<TelemetryProxy>(),
+		);
 		const request = { agentId: 'agent-1', projectId: 'project-1', user, testChatId: 'chat-1' };
 
 		const first = await service.commitHeldActions({ ...request, actionIds: ['tc-2'] });

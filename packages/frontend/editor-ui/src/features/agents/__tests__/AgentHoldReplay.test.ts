@@ -398,6 +398,10 @@ describe('AgentHeldActionsTray', () => {
 
 		await fireEvent.click(runOne);
 		expect(emitted('run-actions')).toEqual([[[sampleActions[1]]]]);
+		expect(trackClickedRunHeldActionsMock).toHaveBeenCalledExactlyOnceWith({
+			agentId: 'agent-1',
+			actionCount: 1,
+		});
 	});
 
 	it('keeps the other actions on hold after one ran', async () => {
@@ -436,6 +440,11 @@ describe('AgentHeldActionsTray', () => {
 		expect(emitted('run-actions')).toEqual([
 			[[sampleActions[0], { ...sampleActions[0], actionId: 'call-3' }]],
 		]);
+		// The event counts only the actions that this click runs.
+		expect(trackClickedRunHeldActionsMock).toHaveBeenCalledExactlyOnceWith({
+			agentId: 'agent-1',
+			actionCount: 2,
+		});
 	});
 
 	it.each<[string, AgentTestRunCommitResult[], string, string]>([
