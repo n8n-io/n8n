@@ -22,6 +22,8 @@ export interface ChatInputImage {
 export interface N8nChatInputTokenOptions {
 	/** Reports a token query while the user types after `@`. Off while the host cannot take a pick. */
 	trigger?: boolean;
+	/** Keep pasted resource links as text in chats without a mention picker. */
+	imagesOnly?: boolean;
 	/** Image previews in attachment order, available immediately after paste. */
 	images?: () => ChatInputImage[];
 	/** The icon of a token, from its target. */
@@ -43,6 +45,7 @@ const TOKEN_PLACEHOLDER = '\uFFFC';
 const TRIGGER_CHARACTERS = new Set(['@', '＠']);
 
 export interface ChatTokenNodeOptions {
+	imagesOnly?: boolean;
 	icon?: (href: string) => IconName | undefined;
 }
 
@@ -69,6 +72,7 @@ export const ChatTokenNode = Node.create<ChatTokenNodeOptions>({
 	},
 
 	parseHTML() {
+		if (this.options.imagesOnly) return [];
 		return [
 			{
 				tag: 'span[data-chat-token]',
@@ -102,29 +106,34 @@ export const ChatTokenNode = Node.create<ChatTokenNodeOptions>({
 	},
 });
 
-function inlineContent(line: string, images: ChatInputImage[] = []): JSONContent[] {
-	return splitChatTokens(line, images.length).flatMap((segment): JSONContent[] => {
-		if (segment.type === 'image') {
-			return [
-				{
-					type: CHAT_TOKEN_NODE,
-					attrs: { ...images[segment.imageNumber - 1], imageNumber: segment.imageNumber },
-				},
-			];
-		}
-		if (segment.type === 'token') {
-			return [{ type: CHAT_TOKEN_NODE, attrs: { label: segment.label, href: segment.href } }];
-		}
-		return segment.text ? [{ type: 'text', text: segment.text }] : [];
-	});
+type TokenContentOptions = Pick<N8nChatInputTokenOptions, 'images' | 'imagesOnly'>;
+
+function inlineContent(line: string, options?: TokenContentOptions): JSONContent[] {
+	const images = options?.images?.() ?? [];
+	return splitChatTokens(line, images.length, options?.imagesOnly).flatMap(
+		(segment): JSONContent[] => {
+			if (segment.type === 'image') {
+				return [
+					{
+						type: CHAT_TOKEN_NODE,
+						attrs: { ...images[segment.imageNumber - 1], imageNumber: segment.imageNumber },
+					},
+				];
+			}
+			if (segment.type === 'token') {
+				return [{ type: CHAT_TOKEN_NODE, attrs: { label: segment.label, href: segment.href } }];
+			}
+			return segment.text ? [{ type: 'text', text: segment.text }] : [];
+		},
+	);
 }
 
 /** The editor document for message text: one paragraph per line, tokens inline. */
-export function textToDoc(text: string, images?: ChatInputImage[]): JSONContent {
+export function textToDoc(text: string, options?: TokenContentOptions): JSONContent {
 	return {
 		type: 'doc',
 		content: text.split('\n').map((line) => {
-			const content = inlineContent(line, images);
+			const content = inlineContent(line, options);
 			return content.length > 0 ? { type: 'paragraph', content } : { type: 'paragraph' };
 		}),
 	};
@@ -153,10 +162,10 @@ export function docToText(doc: ProseMirrorNode): string {
 }
 
 /** Pasted text as a slice, with tokens in it turned back into token nodes. */
-export function textToSlice(schema: Schema, text: string, images?: ChatInputImage[]): Slice {
+export function textToSlice(schema: Schema, text: string, options?: TokenContentOptions): Slice {
 	const lines = text.replace(/\r\n?/g, '\n').split('\n');
 	const inlineNodes = (line: string) =>
-		inlineContent(line, images).map((content) => schema.nodeFromJSON(content));
+		inlineContent(line, options).map((content) => schema.nodeFromJSON(content));
 	if (lines.length === 1) return new Slice(Fragment.from(inlineNodes(lines[0])), 0, 0);
 	const paragraphs = lines.map((line) => schema.nodes.paragraph.create(null, inlineNodes(line)));
 	return new Slice(Fragment.from(paragraphs), 1, 1);

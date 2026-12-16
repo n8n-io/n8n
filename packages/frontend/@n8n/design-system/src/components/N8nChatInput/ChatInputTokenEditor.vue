@@ -32,6 +32,7 @@ export interface ChatInputTokenEditorProps {
 	trigger?: boolean;
 	icon?: (href: string) => IconName | undefined;
 	images?: () => ChatInputImage[];
+	imagesOnly?: boolean;
 	blockCanvasShortcuts?: boolean;
 	inputTestId?: string;
 	minRows?: number;
@@ -48,6 +49,7 @@ const props = withDefaults(defineProps<ChatInputTokenEditorProps>(), {
 	trigger: false,
 	icon: undefined,
 	images: undefined,
+	imagesOnly: false,
 	blockCanvasShortcuts: true,
 	inputTestId: undefined,
 	minRows: 1,
@@ -98,7 +100,7 @@ function updateTrigger(state: EditorState, transaction?: Transaction): void {
 }
 
 const editor = useEditor({
-	content: textToDoc(props.modelValue, props.images?.()),
+	content: textToDoc(props.modelValue, props),
 	editable: !props.disabled,
 	extensions: [
 		// Plain text only: paragraphs for lines, no marks or other blocks.
@@ -123,7 +125,10 @@ const editor = useEditor({
 			underline: false,
 		}),
 		Placeholder.configure({ placeholder: () => props.placeholder }),
-		ChatTokenNode.configure({ icon: (href: string) => props.icon?.(href) }),
+		ChatTokenNode.configure({
+			imagesOnly: props.imagesOnly,
+			icon: (href: string) => props.icon?.(href),
+		}),
 		createSubmitKeymap(
 			() => emit('submit'),
 			() => props.singleLine,
@@ -162,9 +167,7 @@ const editor = useEditor({
 				text = text.slice(0, Math.max(0, props.maxLength - kept));
 				if (!text) return true;
 			}
-			view.dispatch(
-				view.state.tr.replaceSelection(textToSlice(view.state.schema, text, props.images?.())),
-			);
+			view.dispatch(view.state.tr.replaceSelection(textToSlice(view.state.schema, text, props)));
 			return true;
 		},
 		// Stops typed text before the browser changes the page. The limit plugin checks every other change.
@@ -196,7 +199,7 @@ watch(
 		const instance = editor.value;
 		if (!instance || value === currentText) return;
 		currentText = value;
-		instance.commands.setContent(textToDoc(value, props.images?.()), { emitUpdate: false });
+		instance.commands.setContent(textToDoc(value, props), { emitUpdate: false });
 		instance.commands.setTextSelection(instance.state.doc.content.size);
 	},
 );
@@ -338,9 +341,7 @@ function insertText(text: string): void {
 	const instance = editor.value;
 	if (!instance) return;
 	const { state, view } = instance;
-	view.dispatch(
-		state.tr.replaceSelection(textToSlice(state.schema, text, props.images?.())).scrollIntoView(),
-	);
+	view.dispatch(state.tr.replaceSelection(textToSlice(state.schema, text, props)).scrollIntoView());
 	instance.commands.focus();
 }
 

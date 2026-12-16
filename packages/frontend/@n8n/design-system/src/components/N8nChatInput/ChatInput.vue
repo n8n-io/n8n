@@ -415,6 +415,7 @@ defineExpose({
 					:trigger="tokens.trigger"
 					:icon="tokens.icon"
 					:images="tokens.images"
+					:images-only="tokens.imagesOnly"
 					:block-canvas-shortcuts="blockCanvasShortcuts"
 					:input-test-id="inputTestId"
 					:min-rows="effectiveLayout() === 'single-line' ? 1 : autosizeRows.minRows"

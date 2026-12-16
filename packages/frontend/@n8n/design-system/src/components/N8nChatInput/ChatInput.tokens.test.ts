@@ -100,6 +100,19 @@ describe('N8nChatInput with tokens', () => {
 		wrapper.unmount();
 	});
 
+	it('keeps resource links editable in an image-only chat, including after paste', async () => {
+		const wrapper = await mountTokenInput(`${WORKFLOW} [Image 1] `, false, {
+			tokens: { imagesOnly: true, images: () => [{ label: 'Image 1', thumbnail: 'blob:first' }] },
+		});
+		const editor = wrapper.vm.getEditorElement()!;
+		await fireEvent.paste(editor, { clipboardData: { files: [], getData: () => WORKFLOW } });
+		expect(editor.textContent).toBe(`${WORKFLOW} Image 1 ${WORKFLOW}`);
+		expect(wrapper.findAll('[data-test-id="chat-token"]')).toHaveLength(1);
+		expect(wrapper.get('img').attributes('src')).toBe('blob:first');
+		expect(lastModelValue(wrapper)).toBe(`${WORKFLOW} [Image 1] ${WORKFLOW}`);
+		wrapper.unmount();
+	});
+
 	it('shows the tokens of the value as chips', async () => {
 		const wrapper = await mountTokenInput(`Fix ${WORKFLOW} now`);
 		await waitFor(() => expect(wrapper.find('[data-test-id="chat-token"]').exists()).toBe(true));
