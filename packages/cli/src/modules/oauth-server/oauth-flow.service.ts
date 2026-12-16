@@ -30,7 +30,7 @@ import type { N8nOAuth2FlowResult, N8nOAuth2RefreshResult } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { createHash, randomBytes } from 'node:crypto';
 import pkceChallenge from 'pkce-challenge';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { SYSTEM_TRUSTED_SOURCE_ID } from '@/modules/inbound-auth-core/constants';
 

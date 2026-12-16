@@ -16,6 +16,7 @@ import MetricSummaryStrip from '../components/RunDetail/MetricSummaryStrip.vue';
 import RunStatusPill from '../components/RunDetail/RunStatusPill.vue';
 import TestCaseCard from '../components/RunDetail/TestCaseCard.vue';
 import { useWorkflowEvaluationState } from '../composables/useWorkflowEvaluationState';
+import EvaluationRunCreditsNote from '@/experiments/gatewayCreditsTopUpNudges/components/EvaluationRunCreditsNote.vue';
 
 const router = useRouter();
 const toast = useToast();
@@ -73,6 +74,14 @@ const orderedTestCases = computed(() =>
 		[(record) => record.runIndex ?? Number.MAX_SAFE_INTEGER, (record) => record.runAt ?? ''],
 		['asc', 'asc'],
 	),
+);
+
+const isRunFinished = computed(
+	() => !!run.value && run.value.status !== 'new' && run.value.status !== 'running',
+);
+
+const testCaseExecutionIds = computed(() =>
+	testCases.value.map(({ executionId }) => executionId).filter((id): id is string => !!id),
 );
 
 const metricSources = computed(() => evaluationState.metricSourceByKey.value);
@@ -211,6 +220,11 @@ onBeforeUnmount(() => evaluationStore.cleanupPolling());
 				</h1>
 				<RunStatusPill v-if="run" :status="run.status" />
 			</div>
+			<EvaluationRunCreditsNote
+				:workflow-id="workflowId"
+				:execution-ids="testCaseExecutionIds"
+				:is-finished="isRunFinished"
+			/>
 		</div>
 
 		<MetricSummaryStrip

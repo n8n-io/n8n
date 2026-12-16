@@ -10,7 +10,7 @@ import {
 } from '../../channel-hitl';
 import { requireCredentialField } from '../../credential-fields';
 import { ConflictError, OperationalError, TooManyRequestsError, UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { jsonParse } from 'n8n-workflow';
 
 const resultSchema = z.object({

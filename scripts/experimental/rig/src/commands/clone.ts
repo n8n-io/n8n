@@ -1,7 +1,7 @@
 import { cpSync } from 'node:fs';
 import { defineCommand } from 'citty';
 
-import { loadTopology, parseTopology } from '../config/env-yaml';
+import { loadTopology, MAX_SLOT, parseTopology } from '../config/env-yaml';
 import { readEnvFile, setEnvValue } from '../env/secret-store';
 import { envPaths, selectEnvName } from '../environment';
 import { parseSlot } from '../topology/slots';
@@ -18,7 +18,7 @@ export const cloneCommand = defineCommand({
 		target: { type: 'positional', required: true, description: 'New environment name' },
 		slot: {
 			type: 'string',
-			description: 'Port slot of the copy: auto (default, the lowest free slot) or 0 to 9',
+			description: `Port slot of the copy: auto (default, the lowest free slot) or 0 to ${MAX_SLOT}`,
 		},
 	},
 	run({ args }) {

@@ -1,7 +1,7 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Monkey-patch zod to support aliases
-declare module 'zod' {
+declare module 'zod/v3' {
 	interface ZodType {
 		alias<T extends ZodType>(this: T, aliasName: string): T;
 	}
