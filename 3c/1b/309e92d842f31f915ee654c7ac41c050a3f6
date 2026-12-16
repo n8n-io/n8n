@@ -1,0 +1,24 @@
+.github/WORKFLOWS.md
+  s_f444a0988b8ce5::t_57d361eae61da8 643-646
+.github/scripts/visual/compare-visual.test.mjs
+  s_f444a0988b8ce5::t_57d361eae61da8 235-241
+  s_f444a0988b8ce5::t_4409bb3ede8591 232-234,242
+.github/scripts/visual/compare-visual.mjs
+  s_f444a0988b8ce5::t_57d361eae61da8 335-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c1b309e92d842f31f915ee654c7ac41c050a3f6",
+  "prompts": {},
+  "sessions": {
+    "s_f444a0988b8ce5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "15f67130-28e7-476e-a424-77f026a70081",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
