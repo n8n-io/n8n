@@ -191,7 +191,7 @@ export const properties: INodeProperties[] = [
 			send: {
 				type: "body",
 				property: "userId",
-				value: "={{ $value || undefined }}"
+				value: "={{ $value === \"\" || $value === null ? undefined : $value }}"
 			}
 		},
 		displayOptions: {

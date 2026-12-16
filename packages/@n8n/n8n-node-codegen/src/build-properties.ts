@@ -29,6 +29,8 @@ const DATE_TIME_WITH_OFFSET = '={{ $value ? DateTime.fromISO($value).toISO() : u
 
 const DATE_TIME_HINT = 'Uses the workflow timezone';
 
+const WITHOUT_EMPTY_VALUE = '={{ $value === "" || $value === null ? undefined : $value }}';
+
 const LIMIT_DESCRIPTION = 'Max number of results to return';
 
 const OFFSET_PAGE_SIZE = 100;
@@ -131,9 +133,10 @@ function routingOf(
 }
 
 // An optional field outside Options always has a value, so an empty one must not reach the API.
+// Only an empty value is dropped: `false` and `0` are values that the API must get.
 function withoutEmptyValue(routing: INodeProperties['routing']): INodeProperties['routing'] {
 	if (!routing?.send || routing.send.value !== undefined) return routing;
-	return { ...routing, send: { ...routing.send, value: '={{ $value || undefined }}' } };
+	return { ...routing, send: { ...routing.send, value: WITHOUT_EMPTY_VALUE } };
 }
 
 const pathLocator = ({ operation, fields }: OperationRow) =>

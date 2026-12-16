@@ -138,7 +138,7 @@ describe('buildProperties', () => {
 		]);
 	});
 
-	it('should keep a showWhen field optional with required false, and send no empty value', () => {
+	it('should keep a showWhen field optional with required false, and send no empty string or null', () => {
 		const properties = build({
 			...row(
 				'createTag',
@@ -160,7 +160,13 @@ describe('buildProperties', () => {
 			displayOptions: {
 				show: { resource: ['workflow'], operation: ['createTag'], scope: ['user'] },
 			},
-			routing: { send: { type: 'body', property: 'userId', value: '={{ $value || undefined }}' } },
+			routing: {
+				send: {
+					type: 'body',
+					property: 'userId',
+					value: '={{ $value === "" || $value === null ? undefined : $value }}',
+				},
+			},
 		});
 	});
 
