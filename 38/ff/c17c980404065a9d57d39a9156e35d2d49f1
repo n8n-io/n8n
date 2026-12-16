@@ -1,0 +1,46 @@
+.github/workflows/test-engine-parity-reusable.yml
+  h_8fb27e0cdf6d1e 29,51
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 35,60
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 35,63-71
+packages/quality/testing/engine-parity/src/grammar/catalog/aggregate.ts
+  h_8fb27e0cdf6d1e 1-45
+packages/quality/testing/engine-parity/src/grammar/catalog/filter.ts
+  h_8fb27e0cdf6d1e 1-27
+packages/quality/testing/engine-parity/src/grammar/catalog/index.ts
+  h_8fb27e0cdf6d1e 1-2,4-5,8,10,21-22,24-25,27-31
+packages/quality/testing/engine-parity/src/grammar/catalog/limit.ts
+  h_8fb27e0cdf6d1e 1-18
+packages/quality/testing/engine-parity/src/grammar/catalog/merge.ts
+  h_8fb27e0cdf6d1e 22-55
+packages/quality/testing/engine-parity/src/grammar/catalog/sort.ts
+  h_8fb27e0cdf6d1e 1-26
+packages/quality/testing/engine-parity/src/grammar/catalog/switch.ts
+  h_8fb27e0cdf6d1e 1-62
+packages/quality/testing/engine-parity/src/grammar/catalog/types.ts
+  h_8fb27e0cdf6d1e 8,12,19
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 1,21-22,105-118,145-146
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 27-32,37-43,45-48,73
+packages/quality/testing/engine-parity/src/grammar/ir.ts
+  h_8fb27e0cdf6d1e 4
+packages/quality/testing/engine-parity/src/grammar/resolve.ts
+  h_8fb27e0cdf6d1e 27-32
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 28-45,57-62
+packages/quality/testing/engine-parity/src/runners/node-registry.ts
+  h_8fb27e0cdf6d1e 3,9-12,23,26-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38ffc17c980404065a9d57d39a9156e35d2d49f1",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

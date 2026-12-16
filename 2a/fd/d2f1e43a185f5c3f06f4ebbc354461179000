@@ -1,0 +1,40 @@
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 21-24
+packages/quality/testing/engine-parity/src/__tests__/setup-env.ts
+  h_8fb27e0cdf6d1e 1-5
+packages/quality/testing/engine-parity/src/__tests__/setup-expression-engine.ts
+  h_8fb27e0cdf6d1e 1-6
+packages/quality/testing/engine-parity/src/fixtures/hand-written.ts
+  h_8fb27e0cdf6d1e 1-119
+packages/quality/testing/engine-parity/src/oracle/normalize.ts
+  h_8fb27e0cdf6d1e 1-103
+packages/quality/testing/engine-parity/src/runners/additional-data.ts
+  h_8fb27e0cdf6d1e 1-28
+packages/quality/testing/engine-parity/src/runners/expression-engine.ts
+  h_8fb27e0cdf6d1e 1-19
+packages/quality/testing/engine-parity/src/runners/node-registry.ts
+  h_8fb27e0cdf6d1e 1-41
+packages/quality/testing/engine-parity/src/runners/runner.ts
+  h_8fb27e0cdf6d1e 1-49
+packages/quality/testing/engine-parity/src/runners/user-folder.ts
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 1-28
+packages/quality/testing/engine-parity/src/runners/v1-runner.ts
+  h_8fb27e0cdf6d1e 1-86
+packages/quality/testing/engine-parity/vitest.config.ts
+  h_8fb27e0cdf6d1e 3-11
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 9788-9793,9797-9799
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2afdd2f1e43a185f5c3f06f4ebbc354461179000",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

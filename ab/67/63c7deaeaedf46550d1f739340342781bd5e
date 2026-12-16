@@ -1,0 +1,16 @@
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 51-68
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 11-15,18-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab6763c7deaeaedf46550d1f739340342781bd5e",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
