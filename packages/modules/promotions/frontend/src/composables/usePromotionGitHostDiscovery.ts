@@ -36,8 +36,8 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		const repositoryId = context.repositoryId;
 		if (
 			requestGeneration !== generation ||
-			(context.kind === 'branch' && !repositoryId) ||
-			search.value.length > MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH
+			(context.kind === 'branch' &&
+				(!repositoryId || search.value.length > MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH))
 		)
 			return;
 		loading.value = true;
@@ -90,7 +90,7 @@ export function usePromotionGitHostDiscovery(context: DiscoveryContext) {
 		if (query === search.value) return;
 		search.value = query;
 		error.value = undefined;
-		if (query.length > MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH) {
+		if (context.kind === 'branch' && query.length > MAX_PROMOTION_DISCOVERY_SEARCH_LENGTH) {
 			generation++;
 			loading.value = false;
 			validationError.value = i18n.baseText('settings.promotions.discovery.searchTooLong', {

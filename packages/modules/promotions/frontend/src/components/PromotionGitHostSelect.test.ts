@@ -1,4 +1,8 @@
-import type { PromotionRepository, PromotionRepositoryListPublicDto } from '@n8n/api-types';
+import type {
+	PromotionBranchListPublicDto,
+	PromotionRepository,
+	PromotionRepositoryListPublicDto,
+} from '@n8n/api-types';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
@@ -313,9 +317,20 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		return dropdown;
 	}
 
-	it('blocks branch searches over 255 characters inline without sending a request and keeps the query', async () => {
+	it('blocks branch searches over 255 characters inline, keeps the query, and resumes searching once shortened', async () => {
 		const user = setupSearchUser();
-		const longQuery = 'a'.repeat(256);
+		const validQuery = 'a'.repeat(255);
+		const longQuery = `${validQuery}b`;
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({
+				data: [{ name: validQuery, isDefault: false }],
+				nextCursor: null,
+			});
+
 		renderBranchSelect();
 		await flushPromises();
 		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
@@ -339,6 +354,25 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 			'Search must be 255 characters or fewer.',
 		);
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(within(dropdown).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+		await user.keyboard('{Backspace}');
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
+		expect(api.fetchPromotionBranches).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'gitlab-1',
+			'team/workflows',
+			{ search: validQuery, limit: 25 },
+		);
+		expect(
+			within(dropdown).queryByText('Search must be 255 characters or fewer.'),
+		).not.toBeInTheDocument();
+		expect(input).not.toHaveAttribute('aria-invalid');
+		expect(input).not.toHaveAttribute('aria-describedby');
+		expect(within(dropdown).getByRole('option', { name: validQuery })).toBeInTheDocument();
 	});
 
 	it('shows branch search request errors inline inside the dropdown with retry', async () => {
@@ -439,54 +473,6 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		expect(screen.queryByText(/Results for/)).not.toBeInTheDocument();
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-	});
-
-	it('clears the 255-character validation error without offering Retry and resumes searching once shortened', async () => {
-		const user = setupSearchUser();
-		const validQuery = 'a'.repeat(255);
-		const longQuery = `${validQuery}b`;
-		api.fetchPromotionBranches
-			.mockResolvedValueOnce({
-				data: [{ name: 'main', isDefault: true }],
-				nextCursor: null,
-			})
-			.mockResolvedValueOnce({
-				data: [{ name: validQuery, isDefault: false }],
-				nextCursor: null,
-			});
-
-		renderBranchSelect();
-		await flushPromises();
-
-		const input = screen.getByRole('combobox');
-		await user.click(input);
-		await user.clear(input);
-		await user.paste(longQuery);
-		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
-		await flushPromises();
-
-		const dropdown = getDropdown(input);
-		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
-		expect(within(dropdown).getByText('Search must be 255 characters or fewer.')).toBeVisible();
-		expect(within(dropdown).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-
-		await user.keyboard('{Backspace}');
-		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
-		await flushPromises();
-
-		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
-		expect(api.fetchPromotionBranches).toHaveBeenLastCalledWith(
-			expect.anything(),
-			'gitlab-1',
-			'team/workflows',
-			{ search: validQuery, limit: 25 },
-		);
-		expect(
-			within(dropdown).queryByText('Search must be 255 characters or fewer.'),
-		).not.toBeInTheDocument();
-		expect(input).not.toHaveAttribute('aria-invalid');
-		expect(input).not.toHaveAttribute('aria-describedby');
-		expect(within(dropdown).getByRole('option', { name: validQuery })).toBeInTheDocument();
 	});
 
 	it('opens the branch dropdown to show an inline error and retry when the initial load fails', async () => {
@@ -594,30 +580,124 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
 	});
 
-	it('describes repository search length errors via aria-describedby without role="alert"', async () => {
+	it('resets a pending branch search when the dropdown closes so reopening shows unfiltered options', async () => {
 		const user = setupSearchUser();
-		const { container } = renderSelect();
+		let resolvePendingSearch!: (page: PromotionBranchListPublicDto) => void;
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [
+					{ name: 'main', isDefault: true },
+					{ name: 'release', isDefault: false },
+				],
+				nextCursor: null,
+			})
+			.mockReturnValueOnce(
+				new Promise<PromotionBranchListPublicDto>((resolve) => {
+					resolvePendingSearch = resolve;
+				}),
+			);
+
+		const { container } = renderBranchSelect();
 		container.insertAdjacentHTML('beforeend', '<button type="button">Outside</button>');
 		await flushPromises();
 
 		const input = screen.getByRole('combobox');
 		await user.click(input);
-		await user.paste('a'.repeat(256));
-		await flushPromises();
-
-		expect(input).toHaveAttribute('aria-invalid', 'true');
-		expect(input).toHaveAttribute('aria-describedby', 'repository-validation-error');
-		expect(document.getElementById('repository-validation-error')).toHaveTextContent(
-			'Search must be 255 characters or fewer.',
-		);
-		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		await user.clear(input);
+		await user.type(input, 'dev');
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
 
 		await user.click(screen.getByRole('button', { name: 'Outside' }));
 		await flushPromises();
 
+		resolvePendingSearch({
+			data: [{ name: 'dev-only', isDefault: false }],
+			nextCursor: null,
+		});
+		await flushPromises();
+
+		await user.click(input);
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(within(dropdown).queryByRole('option', { name: 'dev-only' })).not.toBeInTheDocument();
+		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
+		expect(within(dropdown).getByRole('option', { name: 'release' })).toBeInTheDocument();
+		expect(screen.queryByText(/Results for/)).not.toBeInTheDocument();
+	});
+
+	it('keeps existing repository error and Retry behavior for searches over 255 characters', async () => {
+		const user = setupSearchUser();
+		const longQuery = 'a'.repeat(256);
+		api.fetchPromotionRepositories
+			.mockResolvedValueOnce({ data: [repository], nextCursor: null })
+			.mockRejectedValueOnce(new Error('Search exceeds limit.'))
+			.mockResolvedValueOnce({ data: [otherRepository], nextCursor: null });
+
+		renderSelect();
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.paste(longQuery);
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		expect(api.fetchPromotionRepositories).toHaveBeenCalledTimes(2);
+		expect(api.fetchPromotionRepositories).toHaveBeenLastCalledWith(expect.anything(), 'gitlab-1', {
+			search: longQuery,
+			limit: 25,
+		});
 		expect(input).not.toHaveAttribute('aria-invalid');
 		expect(input).not.toHaveAttribute('aria-describedby');
-		expect(screen.queryByText('Search must be 255 characters or fewer.')).not.toBeInTheDocument();
+		expect(screen.getByRole('alert')).toHaveTextContent('Search exceeds limit.');
+
+		await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
+		await flushPromises();
+
+		expect(api.fetchPromotionRepositories).toHaveBeenCalledTimes(3);
+		expect(api.fetchPromotionRepositories).toHaveBeenLastCalledWith(expect.anything(), 'gitlab-1', {
+			search: longQuery,
+			limit: 25,
+		});
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('returns focus to the branch input when inline Retry starts without stealing focus after a slow response', async () => {
+		let resolveRetry!: (page: PromotionBranchListPublicDto) => void;
+		api.fetchPromotionBranches.mockRejectedValueOnce(new Error('GitLab 503')).mockReturnValueOnce(
+			new Promise<PromotionBranchListPublicDto>((resolve) => {
+				resolveRetry = resolve;
+			}),
+		);
+
+		const { container } = renderBranchSelect('');
+		container.insertAdjacentHTML('beforeend', '<button type="button">After picker</button>');
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await userEvent.tab();
+		const dropdown = getDropdown(input);
+		const retryButton = within(dropdown).getByRole('button', { name: 'Retry' });
+
+		await userEvent.keyboard('{ArrowDown}');
+		expect(retryButton).toHaveFocus();
+
+		await userEvent.keyboard('{Enter}');
+		expect(input).toHaveFocus();
+
+		const afterPicker = screen.getByRole('button', { name: 'After picker' });
+		await userEvent.click(afterPicker);
+		expect(afterPicker).toHaveFocus();
+
+		resolveRetry({
+			data: [{ name: 'main', isDefault: true }],
+			nextCursor: null,
+		});
+		await flushPromises();
+
+		expect(afterPicker).toHaveFocus();
 	});
 
 	it('lets keyboard users reach and activate the inline Retry button with arrow keys and Escape', async () => {

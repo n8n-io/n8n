@@ -3,7 +3,7 @@ import type { PromotionRepository } from '@n8n/api-types';
 import { N8nButton, N8nNotice, N8nSpinner } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { computed, nextTick, ref, useCssModule, watch } from 'vue';
+import { computed, ref, useCssModule, watch } from 'vue';
 
 import { usePromotionGitHostDiscovery } from '../composables/usePromotionGitHostDiscovery';
 
@@ -94,10 +94,7 @@ const visibleOptions = computed(() => {
 const refreshing = computed(() => loading.value && options.value.length > 0);
 const hideRepositoryEmptyPopper = computed(
 	() =>
-		!isBranch.value &&
-		Boolean(activeError.value) &&
-		!loading.value &&
-		visibleOptions.value.length === 0,
+		!isBranch.value && Boolean(error.value) && !loading.value && visibleOptions.value.length === 0,
 );
 const showCustomEmpty = computed(
 	() => (loading.value && !refreshing.value) || isBranch.value || hideRepositoryEmptyPopper.value,
@@ -146,11 +143,13 @@ function onInput(event: Event) {
 
 function onVisibleChange(visible: boolean) {
 	if (visible || error.value) return;
-	// Element Plus resets the input text on close without firing an input event. Clear zero-result
-	// and validation-error search state so reopening does not show stale messages with no options.
+	// Element Plus resets the input text on close without firing an input event. Clear pending,
+	// zero-result, and validation-error search state so reopening does not show stale messages
+	// or filtered results.
 	if (
-		validationError.value ||
-		(isBranch.value && !loading.value && Boolean(search.value) && options.value.length === 0)
+		isBranch.value &&
+		(validationError.value ||
+			(Boolean(search.value) && (loading.value || options.value.length === 0)))
 	) {
 		resetSearch();
 	}
@@ -174,10 +173,9 @@ function onPickerClick(event: MouseEvent) {
 	}
 }
 
-async function onInlineRetry() {
-	await retry();
-	await nextTick();
+function onInlineRetry() {
 	selectRef.value?.focusOnInput();
+	void retry();
 }
 
 function onPickerKeyDown(event: KeyboardEvent) {
@@ -197,7 +195,7 @@ function onPickerKeyDown(event: KeyboardEvent) {
 	} else if (event.key === 'Enter') {
 		event.preventDefault();
 		event.stopPropagation();
-		void onInlineRetry();
+		onInlineRetry();
 	}
 }
 
@@ -312,10 +310,7 @@ function onInlineRetryKeyDown(event: KeyboardEvent) {
 				{{ emptyMessage }}
 			</span>
 		</span>
-		<p v-if="!isBranch && validationError" :id="validationErrorId" :class="$style.fieldError">
-			{{ validationError }}
-		</p>
-		<N8nNotice v-else-if="!isBranch && error" theme="danger" role="alert">
+		<N8nNotice v-if="!isBranch && error" theme="danger" role="alert">
 			{{ error }}
 			<N8nButton
 				type="button"
@@ -374,13 +369,6 @@ function onInlineRetryKeyDown(event: KeyboardEvent) {
 .inlineEmpty {
 	padding: var(--spacing--xs) var(--spacing--sm);
 	color: var(--text-color--subtler);
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--md);
-}
-
-.fieldError {
-	margin: 0;
-	color: var(--text-color--danger);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
 }
