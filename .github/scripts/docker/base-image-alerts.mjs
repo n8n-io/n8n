@@ -6,7 +6,7 @@
  * An alert tells the Security team that the refresh needs a person: a
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
- * manual run skipped the 24-hour gate, a refresh PR has failed checks, the
+ * manual run skipped the 72-hour gate, a refresh PR has failed checks, the
  * daily, the review, the Node or the rebuild PR stays open for 48 hours, a
  * chain stops for 48 hours after master published its images, or a newer Node
  * version waits for 3 days (48 hours for a security release) because a Node
@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { NODE_PINS, readPin } from './base-image-candidates.mjs';
+import { NODE_PINS, UPSTREAM_GATE_HOURS, readPin } from './base-image-candidates.mjs';
 import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
 	CHAIN,
@@ -188,7 +188,7 @@ export function planAlerts(
 
 		if (result.status === 'ready' && result.gateSkipped && manual) {
 			alerts.push(
-				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the 24-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
+				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the ${UPSTREAM_GATE_HOURS}-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
 			);
 		}
 

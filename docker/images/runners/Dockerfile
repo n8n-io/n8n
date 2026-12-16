@@ -51,7 +51,7 @@ RUN rm -f node_modules/.modules.yaml && \
 # ==============================================================================
 FROM ${PYTHON_IMAGE} AS python-runner-builder
 ARG TARGETPLATFORM
-ARG UV_VERSION=0.8.14
+ARG UV_VERSION
 
 RUN set -e; \
   case "$TARGETPLATFORM" in \
@@ -129,7 +129,6 @@ COPY --from=node-alpine /usr/local/bin/node /usr/local/bin/node
 # libc6-compat is required by task-runner-launcher
 # uv installs extra Python packages, so the runtime does not need pip.
 RUN apk add --no-cache ca-certificates tini libstdc++ libatomic libc6-compat && \
-    apk upgrade --no-cache && \
     python -m pip uninstall --yes pip && \
     apk del apk-tools
 

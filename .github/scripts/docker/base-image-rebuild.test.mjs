@@ -175,13 +175,13 @@ describe('planTarget: find a rebuild', () => {
 		assert.match(result.note, /no fix yet/);
 	});
 
-	it('rebuilds for a package that the base upgrades even if the OS pin has the finding', async () => {
+	it('waits for the Alpine pin when a rebuild cannot update zlib', async () => {
 		const zlib = finding('CVE-4', 'zlib');
 		const { deps } = fakes({ scans: { [pinnedBase]: [zlib] }, available: new Set(['zlib']) });
 		const results = [upstream('no-upstream-fix', [zlib])];
 		const result = await plan(deps, { results });
-		assert.equal(result.dispatch, true);
-		assert.deepEqual(result.entry.keys, ['CVE-4 zlib']);
+		assert.equal(result.dispatch, undefined);
+		assert.equal(result.entry, undefined);
 	});
 
 	it('does not rebuild when each finding comes from the upstream image', async () => {
@@ -192,7 +192,7 @@ describe('planTarget: find a rebuild', () => {
 	});
 
 	it('leaves the base to a refresh PR of the OS pin', async () => {
-		for (const status of ['ready', 'in-24h-gate']) {
+		for (const status of ['ready', 'in-72h-gate']) {
 			const { deps, calls } = fakes();
 			const result = await plan(deps, { results: [upstream(status)] });
 			assert.equal(result.dispatch, undefined);
@@ -201,14 +201,16 @@ describe('planTarget: find a rebuild', () => {
 	});
 
 	it('leaves both bases to a pending Node refresh even when the OS pins are current', async () => {
-		const { deps } = fakes();
-		const results = [
-			upstream(),
-			{ source: 'BUILDER_IMAGE', status: 'ready', nodePatch: { to: '26.16.0' } },
-		];
-		const result = await plan(deps, { results });
-		assert.equal(result.dispatch, undefined);
-		assert.match(result.note, /Node/);
+		for (const status of ['ready', 'in-72h-gate']) {
+			const { deps } = fakes();
+			const results = [
+				upstream(),
+				{ source: 'BUILDER_IMAGE', status, nodePatch: { to: '26.16.0' } },
+			];
+			const result = await plan(deps, { results });
+			assert.equal(result.dispatch, undefined);
+			assert.match(result.note, /Node/);
+		}
 	});
 
 	it('waits for the Node chain even when the OS pin did not change', async () => {
@@ -337,7 +339,8 @@ describe('planTarget: follow a rebuild', () => {
 		const first = await plan(deps, { entry: pending() });
 		assert.match(first.entry.built.ref, new RegExp(`^n8nio/base:[0-9.]+-${sha}@${digest('b')}$`));
 		assert.equal(first.change, undefined);
-		const later = await plan(deps, { entry: first.entry, at: now + DAY });
+		const at = Date.parse(first.entry.built.publishedAt) + DAY;
+		const later = await plan(deps, { entry: first.entry, at });
 		assert.equal(later.change.source, 'RUNTIME_IMAGE');
 		assert.equal(later.change.pinned, pin.ref);
 		assert.equal(later.change.newest, first.entry.built.ref);

@@ -59,7 +59,7 @@ describe('autoMergeOf', () => {
 		const decision = autoMergeOf([pin({ gateSkipped: true }), pin({ gateSkipped: true }), pin()]);
 		assert.deepEqual(decision, {
 			ready: false,
-			reasons: ['a manual run skipped the 24-hour gate'],
+			reasons: ['a manual run skipped the 72-hour gate'],
 		});
 	});
 
@@ -97,7 +97,7 @@ describe('selectGroup', () => {
 	const results = [
 		ready('DEBIAN_PYTHON_IMAGE', true, []),
 		ready('DISTROLESS_BASE_IMAGE', false, []),
-		{ source: 'ALPINE_IMAGE', status: 'in-24h-gate', platforms: [] },
+		{ source: 'ALPINE_IMAGE', status: 'in-72h-gate', platforms: [] },
 	];
 
 	it('puts the ready candidates with auto-merge in the daily group', () => {
@@ -207,10 +207,10 @@ describe('renderBody', () => {
 			/\*\*Ready for auto-merge: no\.\*\* A person must review this PR before the merge\. Reasons: a pin adds packages to the image\./,
 		);
 		assert.match(body, /New packages: `tzdata-legacy`\./);
-		assert.doesNotMatch(body, /less than 24 hours old/);
+		assert.doesNotMatch(body, /less than 72 hours old/);
 	});
 
-	it('explains a digest that skipped the 24-hour gate', () => {
+	it('explains a digest that skipped the 72-hour gate', () => {
 		const result = {
 			...ready('ALPINE_IMAGE', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
 			gateSkipped: true,
@@ -218,7 +218,7 @@ describe('renderBody', () => {
 		const body = renderBody([result], { group: 'review', runUrl });
 		assert.match(
 			body,
-			/A manual run skipped the 24-hour gate: this digest is less than 24 hours old\./,
+			/A manual run skipped the 72-hour gate: this digest is less than 72 hours old\./,
 		);
 		assert.doesNotMatch(body, /New packages/);
 	});
@@ -230,7 +230,7 @@ describe('renderBody', () => {
 			]),
 			notPinned: {
 				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
-				status: 'in-24h-gate',
+				status: 'in-72h-gate',
 				publishedAt: '2026-12-01T20:00:00.000Z',
 				error: null,
 			},
@@ -238,7 +238,7 @@ describe('renderBody', () => {
 		const body = renderBody([result], { group: 'daily', runUrl });
 		assert.match(
 			body,
-			/The newest digest `sha256:cccccccccccc…` is less than 24 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate\./,
+			/The newest digest `sha256:cccccccccccc…` is less than 72 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the publisher check and the 72-hour gate\./,
 		);
 		assert.doesNotMatch(body, /A manual run skipped/);
 	});
@@ -272,9 +272,9 @@ describe('renderBody', () => {
 		assert.match(body, /Published: unknown\./);
 		assert.match(
 			body,
-			/A manual run skipped the 24-hour gate: the publish time of this digest is unknown\./,
+			/A manual run skipped the 72-hour gate: the publish time of this digest is unknown\./,
 		);
-		assert.doesNotMatch(body, /less than 24 hours old/);
+		assert.doesNotMatch(body, /less than 72 hours old/);
 	});
 
 	it('names a minor update in the Node PR', () => {

@@ -75,7 +75,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 # ==============================================================================
 FROM ${PYTHON_IMAGE} AS python-runner-builder
 ARG TARGETPLATFORM
-ARG UV_VERSION=0.8.14
+ARG UV_VERSION
 
 RUN set -e; \
   apt-get update && apt-get install -y --no-install-recommends wget ca-certificates && \

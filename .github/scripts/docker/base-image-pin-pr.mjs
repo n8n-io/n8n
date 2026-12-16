@@ -21,7 +21,12 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { SEVERITIES, notPinnedReason, reviewReasons } from './base-image-candidates.mjs';
+import {
+	SEVERITIES,
+	UPSTREAM_GATE_HOURS,
+	notPinnedReason,
+	reviewReasons,
+} from './base-image-candidates.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -50,8 +55,8 @@ export function titleOf(group, results) {
  * script that opens a PR writes it to the PR body and to `auto-merge` in
  * $GITHUB_OUTPUT. No step merges on this decision yet.
  */
-export function autoMergeOf(pins) {
-	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
+export function autoMergeOf(pins, gateHours = UPSTREAM_GATE_HOURS) {
+	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin, gateHours)))];
 	return { ready: pins.length > 0 && reasons.length === 0, reasons };
 }
 
@@ -150,14 +155,15 @@ export function renderBody(results, { group, runUrl }) {
 			`Publisher: ${result.publisher.publisher}, verified. Published: ${result.publisher.publishedAt ?? 'unknown'}.`,
 			'',
 		);
-		if (result.gateSkipped)
-			lines.push(
-				`A manual run skipped the 24-hour gate: ${result.publisher.publishedAt ? 'this digest is less than 24 hours old' : 'the publish time of this digest is unknown'}.`,
-				'',
-			);
+		if (result.gateSkipped) {
+			const reason = result.publisher.publishedAt
+				? `this digest is less than ${UPSTREAM_GATE_HOURS} hours old`
+				: 'the publish time of this digest is unknown';
+			lines.push(`A manual run skipped the ${UPSTREAM_GATE_HOURS}-hour gate: ${reason}.`, '');
+		}
 		if (result.notPinned)
 			lines.push(
-				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate.`,
+				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the ${UPSTREAM_GATE_HOURS}-hour gate.`,
 				'',
 			);
 		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];

@@ -76,7 +76,7 @@ describe('planAlerts', () => {
 		const pinned = result('DISTROLESS_BASE_IMAGE', 'ready', {
 			notPinned: {
 				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
-				status: 'in-24h-gate',
+				status: 'in-72h-gate',
 				publishedAt: '2026-12-01T20:00:00.000Z',
 				error: null,
 			},
@@ -126,7 +126,7 @@ describe('planAlerts', () => {
 	it('starts the count again when the publish time comes back', () => {
 		const missing = result('DISTROLESS_BASE_IMAGE', 'no-publish-time');
 		const first = planAlerts([missing], {}, { now });
-		const back = planAlerts([result('DISTROLESS_BASE_IMAGE', 'in-24h-gate')], first.state, {
+		const back = planAlerts([result('DISTROLESS_BASE_IMAGE', 'in-72h-gate')], first.state, {
 			now: now + DAY,
 		});
 		const again = planAlerts([missing], back.state, { now: now + 2 * DAY });
@@ -136,7 +136,7 @@ describe('planAlerts', () => {
 	it('alerts on a manual run that skipped the gate, with the actor', () => {
 		const skipped = result('ALPINE_IMAGE', 'ready', { gateSkipped: true, autoMerge: false });
 		const { alerts } = planAlerts([skipped], {}, { now, manual: true, actor: 'octocat' });
-		assert.match(alerts[0], /manual run by @octocat skipped the 24-hour gate/);
+		assert.match(alerts[0], /manual run by @octocat skipped the 72-hour gate/);
 		assert.match(alerts[0], /The pin is in the review PR\./);
 		assert.deepEqual(planAlerts([skipped], {}, { now }).alerts, []);
 		const node = { ...skipped, group: 'node' };

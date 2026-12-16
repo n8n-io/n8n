@@ -208,6 +208,7 @@ function pythonVersion(image) {
 async function buildWithPodman(platform) {
 	const builderImage = await bakeVariable('BUILDER_IMAGE');
 	const alpineImage = ['ALPINE_IMAGE', await bakeVariable('ALPINE_IMAGE')];
+	const uvVersion = ['UV_VERSION', await bakeVariable('UV_VERSION')];
 	const podmanTargets = [
 		{
 			dockerfile: 'docker/images/n8n/Dockerfile',
@@ -225,6 +226,7 @@ async function buildWithPodman(platform) {
 				['NODE_IMAGE', builderImage],
 				['PYTHON_IMAGE', await bakeVariable('PYTHON_IMAGE')],
 				alpineImage,
+				uvVersion,
 			],
 		},
 	];
@@ -238,6 +240,7 @@ async function buildWithPodman(platform) {
 				['PYTHON_IMAGE', debianPythonImage],
 				['PYTHON_VERSION', pythonVersion(debianPythonImage)],
 				alpineImage,
+				uvVersion,
 				['DISTROLESS_BASE_IMAGE', await bakeVariable('DISTROLESS_BASE_IMAGE')],
 			],
 		});

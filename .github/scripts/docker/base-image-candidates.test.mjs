@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-	GATE_MS,
 	SOURCES,
 	applyGate,
 	classifyNoFix,
@@ -464,12 +463,12 @@ describe('holdNodePatch', () => {
 		const other = { source: 'PYTHON_IMAGE', status: 'ready' };
 		const [debian, builder, python] = holdNodePatch([
 			member('DEBIAN_BUILDER_IMAGE', 'ready'),
-			member('BUILDER_IMAGE', 'in-24h-gate'),
+			member('BUILDER_IMAGE', 'in-72h-gate'),
 			other,
 		]);
-		assert.equal(debian.status, 'in-24h-gate');
+		assert.equal(debian.status, 'in-72h-gate');
 		assert.deepEqual(debian.heldBy, ['BUILDER_IMAGE']);
-		assert.equal(builder.status, 'in-24h-gate');
+		assert.equal(builder.status, 'in-72h-gate');
 		assert.equal(builder.heldBy, undefined);
 		assert.equal(python, other);
 	});
@@ -488,7 +487,7 @@ describe('reviewReasons', () => {
 				platforms: platforms(['curl']),
 				gateSkipped: true,
 			}),
-			['a pin adds packages to the image', 'a manual run skipped the 24-hour gate'],
+			['a pin adds packages to the image', 'a manual run skipped the 72-hour gate'],
 		);
 	});
 
@@ -512,18 +511,18 @@ describe('applyGate', () => {
 	const hoursAgo = (hours) => new Date(now - hours * 60 * 60 * 1000).toISOString();
 
 	it('keeps a digest with a failed publisher check out', () => {
-		const result = applyGate(candidate(), publisher(hoursAgo(48), false), { now, skipGate: true });
+		const result = applyGate(candidate(), publisher(hoursAgo(96), false), { now, skipGate: true });
 		assert.equal(result.status, 'unverified');
 	});
 
-	it('keeps a digest younger than 24 hours in the gate', () => {
-		const result = applyGate(candidate(), publisher(hoursAgo(23)), { now, skipGate: false });
-		assert.equal(result.status, 'in-24h-gate');
+	it('holds an upstream digest until it is 72 hours old', () => {
+		const published = publisher('2026-11-16T12:00:00.001Z');
+		const result = applyGate(candidate(), published, { now, skipGate: false });
+		assert.equal(result.status, 'in-72h-gate');
 	});
 
-	it('releases a digest at exactly 24 hours', () => {
-		const publishedAt = new Date(now - GATE_MS).toISOString();
-		const result = applyGate(candidate(), publisher(publishedAt), { now, skipGate: false });
+	it('releases a digest at exactly 72 hours', () => {
+		const result = applyGate(candidate(), publisher(hoursAgo(72)), { now, skipGate: false });
 		assert.equal(result.status, 'ready');
 		assert.equal(result.autoMerge, true);
 	});
@@ -534,7 +533,7 @@ describe('applyGate', () => {
 	});
 
 	it('skips the gate on a manual run, without auto-merge', () => {
-		const young = applyGate(candidate(), publisher(hoursAgo(1)), { now, skipGate: true });
+		const young = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: true });
 		const unknown = applyGate(candidate(), publisher(null), { now, skipGate: true });
 		for (const result of [young, unknown]) {
 			assert.equal(result.status, 'ready');
@@ -543,22 +542,22 @@ describe('applyGate', () => {
 		}
 	});
 
-	it('keeps auto-merge on a manual run for a digest older than 24 hours', () => {
-		const result = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: true });
+	it('keeps auto-merge on a manual run for a digest older than 72 hours', () => {
+		const result = applyGate(candidate(), publisher(hoursAgo(96)), { now, skipGate: true });
 		assert.equal(result.autoMerge, true);
 		assert.equal(result.gateSkipped, false);
 	});
 
 	it('puts a ready digest in the daily or the review group', () => {
-		const daily = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: false });
-		const review = applyGate(candidate(), publisher(hoursAgo(1)), { now, skipGate: true });
+		const daily = applyGate(candidate(), publisher(hoursAgo(96)), { now, skipGate: false });
+		const review = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: true });
 		assert.equal(daily.group, 'daily');
 		assert.equal(review.group, 'review');
 	});
 
-	it('puts a Node patch in the node group with auto-merge after 24 hours', () => {
+	it('puts a Node patch in the node group with auto-merge after 72 hours', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
-		const result = applyGate(patch, publisher(hoursAgo(48)), { now, skipGate: false });
+		const result = applyGate(patch, publisher(hoursAgo(96)), { now, skipGate: false });
 		assert.equal(result.status, 'ready');
 		assert.equal(result.autoMerge, true);
 		assert.equal(result.group, 'node');
@@ -567,13 +566,13 @@ describe('applyGate', () => {
 
 	it('keeps a Node patch in the node group without auto-merge when it skipped the gate', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
-		const result = applyGate(patch, publisher(hoursAgo(1)), { now, skipGate: true });
+		const result = applyGate(patch, publisher(hoursAgo(48)), { now, skipGate: true });
 		assert.equal(result.autoMerge, false);
 		assert.equal(result.group, 'node');
 	});
 
 	it('turns auto-merge off for a digest that adds a package', () => {
-		const result = applyGate(candidate(['curl']), publisher(hoursAgo(48)), {
+		const result = applyGate(candidate(['curl']), publisher(hoursAgo(96)), {
 			now,
 			skipGate: false,
 		});
@@ -631,12 +630,12 @@ describe('pickFallback', () => {
 		publisher: { publisher: 'distroless', verified, publishedAt },
 	});
 
-	it('takes the newest earlier digest that passed the 24-hour gate', () => {
+	it('takes the newest earlier digest that passed the 72-hour gate', () => {
 		const fallback = pickFallback(
 			[
-				checked('a', '2026-11-29T14:28:33.000Z'),
-				checked('b', '2026-11-30T21:03:47.000Z'),
-				checked('c', '2026-12-01T20:00:00.000Z'),
+				checked('a', '2026-11-28T14:28:33.000Z'),
+				checked('b', '2026-11-29T02:00:00.000Z'),
+				checked('c', '2026-11-29T02:00:00.001Z'),
 			],
 			now,
 		);
@@ -646,8 +645,8 @@ describe('pickFallback', () => {
 	it('skips a digest with a failed publisher check or no publish time', () => {
 		const fallback = pickFallback(
 			[
-				checked('a', '2026-11-29T14:28:33.000Z'),
-				checked('b', '2026-11-30T21:03:47.000Z', false),
+				checked('a', '2026-11-28T14:28:33.000Z'),
+				checked('b', '2026-11-29T02:00:00.000Z', false),
 				checked('c', null),
 			],
 			now,
@@ -672,7 +671,7 @@ describe('withNotPinned', () => {
 	it('keeps the newest digest that is in the gate on the result', () => {
 		const result = withNotPinned(earlier, {
 			source: 'DISTROLESS_BASE_IMAGE',
-			status: 'in-24h-gate',
+			status: 'in-72h-gate',
 			newest: `${tag}@${digest('c')}`,
 			publisher: { verified: true, publishedAt: '2026-12-01T20:00:00.000Z' },
 		});
@@ -680,7 +679,7 @@ describe('withNotPinned', () => {
 		assert.equal(result.newest, `${tag}@${digest('b')}`);
 		assert.deepEqual(result.notPinned, {
 			newest: `${tag}@${digest('c')}`,
-			status: 'in-24h-gate',
+			status: 'in-72h-gate',
 			publishedAt: '2026-12-01T20:00:00.000Z',
 			error: null,
 		});
@@ -702,8 +701,8 @@ describe('withNotPinned', () => {
 describe('notPinnedReason', () => {
 	it('names why the run did not pin the newest digest', () => {
 		assert.equal(
-			notPinnedReason({ status: 'in-24h-gate', publishedAt: '2026-12-01T20:00:00.000Z' }),
-			'is less than 24 hours old (published 2026-12-01T20:00:00.000Z)',
+			notPinnedReason({ status: 'in-72h-gate', publishedAt: '2026-12-01T20:00:00.000Z' }),
+			'is less than 72 hours old (published 2026-12-01T20:00:00.000Z)',
 		);
 		assert.equal(
 			notPinnedReason({ status: 'unverified', error: 'no signatures found' }),
@@ -717,7 +716,7 @@ describe('notPinnedReason', () => {
 	});
 
 	it('covers each status that gets a fallback', () => {
-		assert.deepEqual(FALLBACK_STATUSES, ['in-24h-gate', 'unverified', 'no-publish-time']);
+		assert.deepEqual(FALLBACK_STATUSES, ['in-72h-gate', 'unverified', 'no-publish-time']);
 	});
 });
 
@@ -738,7 +737,7 @@ describe('renderSummary', () => {
 		const ready = applyGate(
 			result,
 			{ publisher: 'docker-official', verified: true, publishedAt: '2026-11-17T00:00:00.000Z' },
-			{ now: Date.parse('2026-11-19T00:00:00Z'), skipGate: false },
+			{ now: Date.parse('2026-11-20T00:00:00Z'), skipGate: false },
 		);
 		const summary = renderSummary([ready, evaluateSource(pin, digest('a'), [])]);
 		assert.match(
@@ -792,7 +791,7 @@ describe('renderSummary', () => {
 		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
 		const results = [
 			{ source: 'DEBIAN_BUILDER_IMAGE', status: 'ready', platforms: [], nodePatch },
-			{ source: 'BUILDER_IMAGE', status: 'in-24h-gate', platforms: [], nodePatch },
+			{ source: 'BUILDER_IMAGE', status: 'in-72h-gate', platforms: [], nodePatch },
 		];
 		const summary = renderSummary(results, {
 			...nodePatch,
@@ -801,7 +800,7 @@ describe('renderSummary', () => {
 		assert.match(summary, /### Node update/);
 		assert.match(
 			summary,
-			/- Node `26\.13\.0` → `26\.13\.1` \(patch update, security release\): `DEBIAN_BUILDER_IMAGE` ready, `BUILDER_IMAGE` in-24h-gate\./,
+			/- Node `26\.13\.0` → `26\.13\.1` \(patch update, security release\): `DEBIAN_BUILDER_IMAGE` ready, `BUILDER_IMAGE` in-72h-gate\./,
 		);
 		assert.match(summary, /- Node `26\.13\.2` waits for: `node:26\.13\.2-trixie-slim`\./);
 		assert.doesNotMatch(summary, /Needs a person/);

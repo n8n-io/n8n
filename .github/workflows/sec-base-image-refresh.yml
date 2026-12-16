@@ -28,6 +28,7 @@ env:
   # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
   # to send a fix to the release branches. The PRs merge only on master today.
   PR_LABELS: ''
+  TRIVY_VERSION: v0.77.0
 
 concurrency:
   group: sec-base-image-refresh
@@ -65,7 +66,7 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Install cosign
@@ -92,7 +93,7 @@ jobs:
             fi
           done
 
-      # A manual run skips the 24-hour gate. A digest that it lets through gets no auto-merge.
+      # A manual run skips the 72-hour gate for upstream digests. These exceptions require review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
@@ -297,7 +298,7 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates
@@ -364,7 +365,7 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates

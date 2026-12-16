@@ -3,7 +3,7 @@
  *
  * Distroless signs its images with cosign. The Rekor entry of the signature
  * gives the publication time. Rekor signs that time, so the registry cannot
- * change it. A digest signed before its push would pass the 24-hour gate early.
+ * change it. A digest signed before its push would pass the age check early.
  * We accept this: the signature follows the push by seconds.
  * Docker Official Images have no signature. For them, the SLSA provenance
  * must name the docker-library builder and the source of the image, and

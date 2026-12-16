@@ -37,7 +37,13 @@ import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
 import { renderAlerts } from './base-image-alerts.mjs';
-import { GATE_MS, PLATFORMS, compareScans, readPin, scan } from './base-image-candidates.mjs';
+import {
+	PLATFORMS,
+	UPSTREAM_GATE_STATUS,
+	compareScans,
+	readPin,
+	scan,
+} from './base-image-candidates.mjs';
 import {
 	CHAIN,
 	bakeFileAt,
@@ -61,6 +67,8 @@ const BUILD_WORKFLOW = 'build-base-image.yml';
 export const REBUILD_BRANCH = 'base-image-refresh/rebuild';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REBUILD_GATE_HOURS = 24;
+const REBUILD_GATE_MS = REBUILD_GATE_HOURS * 60 * 60 * 1000;
 export const RETRY_MS = 7 * DAY_MS;
 
 /** The bases that n8n builds, with their pin, their OS source and its package manager. */
@@ -98,19 +106,10 @@ done`,
 
 // Match the targeted upgrades in docker/images/n8n-base. These packages can
 // get a fix in a rebuild even when the OS image digest does not change.
-const UPGRADES = {
-	ALPINE_IMAGE: new Set([
-		'busybox',
-		'busybox-binsh',
-		'ssl_client',
-		'libcrypto3',
-		'libssl3',
-		'zlib',
-	]),
-	DEBIAN_IMAGE: new Set(['libc6', 'libc-bin', 'login.defs', 'passwd']),
-};
+const DEBIAN_UPGRADES = new Set(['libc6', 'libc-bin', 'login.defs', 'passwd']);
 
-export const upgradesAtBuild = (source, pkg) => UPGRADES[source]?.has(pkg) ?? false;
+export const upgradesAtBuild = (source, pkg) =>
+	source === 'DEBIAN_IMAGE' && DEBIAN_UPGRADES.has(pkg);
 
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
@@ -238,8 +237,9 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 			entry = undefined;
 			return done('a person closed the rebuild PR');
 		}
-		const gated = now - Date.parse(entry.built.publishedAt) < GATE_MS;
-		if (gated && !skipGate) return done('the rebuilt base is in the 24-hour gate');
+		const gated = now - Date.parse(entry.built.publishedAt) < REBUILD_GATE_MS;
+		if (gated && !skipGate)
+			return done(`the rebuilt base is in the ${REBUILD_GATE_HOURS}-hour gate`);
 		return done('the rebuild PR pins the rebuilt base', {
 			change: {
 				source: spec.pin,
@@ -254,7 +254,7 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 	}
 
 	// The Node PR and an OS refresh both publish a new base. Let the chain PR pin it.
-	const pending = ({ status }) => status === 'ready' || status === 'in-24h-gate';
+	const pending = ({ status }) => status === 'ready' || status === UPSTREAM_GATE_STATUS;
 	const source = results.find((result) => result.source === spec.source);
 	if (!source) throw new Error(`The candidates have no ${spec.source}`);
 	if (results.some((result) => result.nodePatch && pending(result))) {
@@ -312,7 +312,7 @@ export function renderBody(changes, { runUrl }) {
 	const lines = [
 		'This PR pins `n8nio/base` images that master built again to get patched packages. The rebuilt images have fewer fixable OS findings.',
 		'',
-		renderAutoMerge(autoMergeOf(changes)),
+		renderAutoMerge(autoMergeOf(changes, REBUILD_GATE_HOURS)),
 		'',
 	];
 	for (const change of changes) {
@@ -326,7 +326,7 @@ export function renderBody(changes, { runUrl }) {
 		);
 		if (change.gateSkipped)
 			lines.push(
-				'A manual run skipped the 24-hour gate: this image is less than 24 hours old.',
+				`A manual run skipped the ${REBUILD_GATE_HOURS}-hour gate: this image is less than ${REBUILD_GATE_HOURS} hours old.`,
 				'',
 			);
 		lines.push(
@@ -504,7 +504,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes, REBUILD_GATE_HOURS))}`,
 		);
 	}
 }

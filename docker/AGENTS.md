@@ -99,6 +99,11 @@ For a Node 24 update, change `NODE_24_VERSION`. After
 master publishes `n8nio/base` and `n8nio/node-patched:*-dev`, pin
 `RUNTIME_IMAGE` and `BUILDER_IMAGE` in the `1.x` Dockerfile.
 
+Keep the Alpine, Node and Python images on the same Alpine release line.
+Pin `alpine:<major>.<minor>` by digest so the refresh can find patch releases.
+Automatic updates require a verified publisher and a digest at least 72 hours old.
+This hold applies to upstream images, not to packages from live OS repositories.
+
 Update Python and distroless pins in one PR. The refresh checks both platforms
 for Docker Official Image provenance. If a publisher does not provide it,
 the refresh holds the update for review.

@@ -8,7 +8,7 @@
 variable "NODE_VERSION" { default = "26.15.0" }
 
 variable "BUILDER_IMAGE" {
-  default = "node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392"
+  default = "node:26.15.0-alpine3.25@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
   default = "node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818"
@@ -36,21 +36,24 @@ variable "PC_BUILDER_IMAGE" {
 
 # Input of n8nio/node-patched for the 1.x image.
 # build-node-pc-image.yml publishes node-patched on master.
-variable "NODE_24_VERSION" { default = "24.22.3" }
+variable "NODE_24_VERSION" { default = "24.24.0" }
+
+# The three runner targets use the same uv release.
+variable "UV_VERSION" { default = "0.13.15" }
 
 # Other base images. The runners take their Python version from the image tag.
 variable "ALPINE_IMAGE" {
-  default = "alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
+  default = "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 }
 variable "DEBIAN_IMAGE" {
   default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 }
 variable "PYTHON_IMAGE" {
-  default = "python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8"
+  default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
 }
 # Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
-  default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
+  default = "python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
 }
 variable "DISTROLESS_BASE_IMAGE" {
   default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
@@ -152,6 +155,7 @@ target "runners" {
   dockerfile = "docker/images/runners/Dockerfile"
   tags       = tags(RUNNERS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}")
   args = {
+    UV_VERSION   = UV_VERSION
     NODE_IMAGE   = BUILDER_IMAGE
     PYTHON_IMAGE = PYTHON_IMAGE
     ALPINE_IMAGE = ALPINE_IMAGE
@@ -163,6 +167,7 @@ target "runners-debian" {
   dockerfile = "docker/images/runners/Dockerfile.debian"
   tags       = tags(RUNNERS_DEBIAN_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
   args = {
+    UV_VERSION     = UV_VERSION
     BUILDER_IMAGE  = DEBIAN_BUILDER_IMAGE
     PYTHON_IMAGE   = DEBIAN_PYTHON_IMAGE
     PYTHON_VERSION = python_version(DEBIAN_PYTHON_IMAGE)
@@ -177,6 +182,7 @@ target "runners-distroless" {
   dockerfile = "docker/images/runners/Dockerfile.distroless"
   tags       = tags(RUNNERS_DISTROLESS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-distroless")
   args = {
+    UV_VERSION            = UV_VERSION
     NODE_IMAGE            = DEBIAN_BUILDER_IMAGE
     PYTHON_IMAGE          = DEBIAN_PYTHON_IMAGE
     PYTHON_VERSION        = python_version(DEBIAN_PYTHON_IMAGE)

@@ -54,7 +54,7 @@ RUN rm -f node_modules/.modules.yaml && \
 # ==============================================================================
 FROM ${PYTHON_IMAGE} AS python-runner-builder
 ARG TARGETPLATFORM
-ARG UV_VERSION=0.8.14
+ARG UV_VERSION
 
 # The slim image has no downloader.
 RUN apt-get update && \

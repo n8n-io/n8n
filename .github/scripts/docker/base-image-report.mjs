@@ -28,7 +28,14 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
-import { PLATFORMS, SEVERITIES, distroOf, readPin, scan } from './base-image-candidates.mjs';
+import {
+	PLATFORMS,
+	SEVERITIES,
+	UPSTREAM_GATE_STATUS,
+	distroOf,
+	readPin,
+	scan,
+} from './base-image-candidates.mjs';
 import { bakeFileAt, baseDistro, commitOf, resolveDigest } from './base-image-chain-pr.mjs';
 import { upgradesAtBuild } from './base-image-rebuild.mjs';
 
@@ -93,7 +100,7 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * The status of the fix of one finding, in the order that a fix moves:
  * - `fix-merged`: the nightly image of the line no longer has it. The fix ships with the next release.
  * - `pr-open`: a refresh PR pins a digest that removes it.
- * - `in-24h-gate`: a digest removes it, and waits for the 24-hour gate.
+ * - `in-72h-gate`: a digest removes it, and waits for the 72-hour gate.
  * - `publisher-check-failed`, `no-publish-time`: a digest removes it, but the refresh holds it back and sends an alert.
  * - `version-update`: a newer patch of the pinned tag removes it. A person updates the version.
  * - `no-upstream-fix`: the newest digest of the pinned tag still has it.
@@ -113,7 +120,7 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl }) {
 			const branch = branchOf(result);
 			return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
 		}
-		if (['in-24h-gate', 'unverified', 'no-publish-time'].includes(result.status)) {
+		if ([UPSTREAM_GATE_STATUS, 'unverified', 'no-publish-time'].includes(result.status)) {
 			const status = result.status === 'unverified' ? 'publisher-check-failed' : result.status;
 			return { status };
 		}
