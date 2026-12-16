@@ -559,7 +559,7 @@ jobs:
         workflow-scripts,
         validate-sbom,
       ]
-    if: always() && needs.pr-policy.result != 'skipped'
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-slim
     steps:
       - name: Validate required checks
@@ -568,6 +568,39 @@ jobs:
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check merge group results
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          SKIP_E2E: ${{ needs.e2e-matrix.outputs.skip_tests }}
+          CHECKS: |-
+            pr-policy ${{ needs.pr-policy.result }}
+            install-and-build ${{ needs.install-and-build.result }}
+            format-check ${{ needs.format-check.result }}
+            unit-test ${{ needs.unit-test.result }} ${{ needs.install-and-build.outputs.unit }}
+            typecheck ${{ needs.typecheck.result }} ${{ needs.install-and-build.outputs.ci }}
+            lint ${{ needs.lint.result }} ${{ needs.install-and-build.outputs.ci }}
+            check-packaging ${{ needs.check-packaging.result }} ${{ needs.install-and-build.outputs.packaging }}
+            e2e-matrix ${{ needs.e2e-matrix.result }} ${{ needs.install-and-build.outputs.e2e }}
+            e2e ${{ needs.e2e.result }} ${{ needs.install-and-build.outputs.e2e }}
+            e2e-engine ${{ needs.e2e-engine.result }} ${{ needs.install-and-build.outputs.engine_e2e }}
+            dev-server-smoke ${{ needs.dev-server-smoke.result }} ${{ needs.install-and-build.outputs.dev_server_smoke }}
+            frontend-declarations ${{ needs.frontend-declarations.result }} ${{ needs.install-and-build.outputs.frontend_declarations }}
+            db-tests ${{ needs.db-tests.result }} ${{ needs.install-and-build.outputs.db }}
+            security-checks ${{ needs.security-checks.result }} ${{ needs.install-and-build.outputs.workflows }}
+            workflow-scripts ${{ needs.workflow-scripts.result }} ${{ needs.install-and-build.outputs.workflow_scripts }}
+            validate-sbom ${{ needs.validate-sbom.result }} ${{ needs.install-and-build.outputs.sbom }}
+        run: |
+          while read -r job result selected; do
+            if [[ "$job" == e2e && "$result" == skipped && "$selected" == true && "$SKIP_E2E" == true ]]; then
+              continue
+            fi
+            if [[ "$result" == success || ( "$result" == skipped && "$selected" == false ) ]]; then
+              continue
+            fi
+            echo "::error::Required merge group check $job did not succeed: $result"
+            exit 1
+          done <<< "$CHECKS"
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'

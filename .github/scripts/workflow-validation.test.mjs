@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import {
 	evaluateFilter,
@@ -295,6 +296,137 @@ if (args.includes('graphql')) {
 	}
 });
 
+describe('merge group required checks', () => {
+	const policy = parsePolicyConfig(
+		readFileSync(new URL('../ci-filters/pull-requests.yml', import.meta.url), 'utf8'),
+	);
+	const filtersFor = (files) => {
+		const { results } = evaluatePolicy(policy, files, {
+			eventName: 'merge_group',
+			repository: 'n8n-io/n8n',
+		});
+		return Object.fromEntries(
+			Object.entries(results).map(([key, value]) => [key.replaceAll('-', '_'), String(value)]),
+		);
+	};
+
+	for (const [file, job, required] of [
+		[
+			'ci-pr-quality.yml',
+			'required-pr-quality-checks',
+			['pr-policy', 'changes', 'check-static-analysis', 'check-knip'],
+		],
+		['ci-pull-requests.yml', 'required-checks', ['pr-policy', 'install-and-build', 'format-check']],
+	]) {
+		const workflow = workflowFile(file);
+		const gate = workflow.jobs[job];
+		const step = stepNamed(workflow, job, 'Check merge group results');
+		const runsGate = (eventName, policyResult) =>
+			evaluateStepCondition(
+				gate.if
+					.replaceAll('github.event_name', 'env.EVENT')
+					.replaceAll('needs.pr-policy.result', 'env.POLICY'),
+				{ env: { EVENT: eventName, POLICY: policyResult } },
+			);
+		const checkSkips = (outputs, overrides = {}, skipE2e = '') => {
+			const results = Object.fromEntries(
+				gate.needs.map((id) => [
+					id,
+					overrides[id] ?? (required.includes(id) ? 'success' : 'skipped'),
+				]),
+			);
+			const checks = step.env.CHECKS.replaceAll(
+				/\$\{\{ needs\.([\w-]+)\.result \}\}/g,
+				(_, id) => results[id] ?? '',
+			).replaceAll(
+				/\$\{\{ needs\.install-and-build\.outputs\.(\w+) \}\}/g,
+				(_, key) => outputs[key] ?? '',
+			);
+			return spawnSync(step.shell, ['-e', '-c', step.run], {
+				env: { CHECKS: checks, SKIP_E2E: skipE2e },
+				encoding: 'utf8',
+			});
+		};
+
+		it(`${job} runs even if the merge group skips the policy job`, () => {
+			assert.match(gate.if, /always\(\)/);
+			assert.equal(runsGate('merge_group', 'skipped'), true);
+			assert.equal(runsGate('pull_request', 'success'), true);
+			assert.equal(runsGate('pull_request', 'skipped'), false);
+			assert.equal(runsGate('issue_comment', 'skipped'), false);
+			assert.equal(step.if, "github.event_name == 'merge_group'");
+		});
+
+		it(`${job} allows PR-only and unrelated checks to skip, but not mandatory checks`, () => {
+			const docs = filtersFor(['README.md']);
+			assert.equal(checkSkips(docs).status, 0);
+			for (const id of required) {
+				const result = checkSkips(docs, { [id]: 'skipped' });
+				assert.equal(result.status, 1, id);
+				assert.match(result.stdout, new RegExp(id));
+			}
+		});
+
+		it(`${job} still rejects failed and cancelled dependencies`, () => {
+			const validate = stepNamed(workflow, job, 'Validate required checks');
+			assert.equal(validate.with['job-results'], '${{ toJSON(needs) }}');
+			const action = fileURLToPath(import.meta.resolve('@n8n/github-actions/ci-filter'));
+			for (const result of ['failure', 'cancelled']) {
+				const run = spawnSync(process.execPath, [action], {
+					env: {
+						INPUT_MODE: validate.with.mode,
+						INPUT_JOB_RESULTS: JSON.stringify({ 'pr-policy': { result } }),
+					},
+					encoding: 'utf8',
+				});
+				assert.equal(run.status, 1);
+				assert.match(run.stderr, /pr-policy/);
+			}
+		});
+
+		if (job !== 'required-checks') continue;
+
+		it('allows a selected E2E job to skip only when the matrix explicitly requests it', () => {
+			assert.equal(step.env.SKIP_E2E, '${{ needs.e2e-matrix.outputs.skip_tests }}');
+			const outputs = { ...filtersFor(['README.md']), e2e: 'true' };
+			const matrix = { 'e2e-matrix': 'success' };
+			assert.equal(checkSkips(outputs, matrix, 'true').status, 0);
+			assert.equal(checkSkips(outputs, matrix).status, 1);
+			assert.equal(checkSkips(outputs, matrix, 'false').status, 1);
+			assert.equal(checkSkips(outputs, {}, 'true').status, 1);
+			assert.equal(checkSkips(outputs, { ...matrix, e2e: 'failure' }, 'true').status, 1);
+		});
+
+		for (const [path, selected] of [
+			['packages/cli/src/index.ts', ['unit-test', 'typecheck', 'lint']],
+			[
+				'.github/workflows/ci-pull-requests.yml',
+				['check-packaging', 'security-checks', 'workflow-scripts', 'validate-sbom'],
+			],
+			[
+				'.github/workflows/test-frontend-declarations-reusable.yml',
+				['frontend-declarations', 'security-checks', 'workflow-scripts'],
+			],
+			['packages/@n8n/db/src/index.ts', ['unit-test', 'typecheck', 'lint', 'db-tests']],
+		]) {
+			it(`requires the checks selected for ${path}`, () => {
+				const outputs = filtersFor([path]);
+				const passed = Object.fromEntries(selected.map((id) => [id, 'success']));
+				assert.equal(checkSkips(outputs, passed).status, 0);
+				for (const id of selected) {
+					assert.equal(checkSkips(outputs, { ...passed, [id]: 'skipped' }).status, 1, id);
+				}
+			});
+		}
+
+		it('does not treat a missing filter output as permission to skip', () => {
+			const outputs = filtersFor(['README.md']);
+			delete outputs.unit;
+			assert.equal(checkSkips(outputs).status, 1);
+		});
+	}
+});
+
 describe('automated release PR CI bypass', () => {
 	const releasePrConjunction = [
 		"github.event.pull_request.user.login == 'n8n-assistant[bot]'",
@@ -333,7 +465,6 @@ describe('automated release PR CI bypass', () => {
 		assert.equal(ci.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(ci.jobs['install-and-build']);
 		assertUsesPrPolicy(ci.jobs['format-check']);
-		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
 		assertNeedsPrPolicy(ci.jobs['required-checks']);
 		assert.equal(
 			stepNamed(ci, 'required-checks', 'Validate required checks').if,
@@ -350,10 +481,6 @@ describe('automated release PR CI bypass', () => {
 		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(
-			quality.jobs['required-pr-quality-checks'].if,
-			"always() && needs.pr-policy.result != 'skipped'",
-		);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
@@ -398,7 +525,6 @@ describe('draft and upper-stack draft PR CI gating', () => {
 		}
 		assert.match(ci.jobs['install-and-build'].if, /needs\.pr-policy\.result == 'success'/);
 		assert.match(ci.jobs['format-check'].if, /needs\.pr-policy\.result == 'success'/);
-		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
 	});
 
 	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
@@ -508,7 +634,11 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
 			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
 			for (const [, sha] of matches) {
-				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+				assert.equal(
+					sha,
+					depSha,
+					`${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`,
+				);
 			}
 		}
 	});
