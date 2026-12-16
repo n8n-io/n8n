@@ -1,0 +1,91 @@
+import { createServer, type Server } from 'node:http';
+import { connect, type AddressInfo, type Socket } from 'node:net';
+
+import { createEnvProxyFetch } from '../env-proxy-fetch';
+
+const PROXY_ENV_VARS = [
+	'HTTP_PROXY',
+	'http_proxy',
+	'HTTPS_PROXY',
+	'https_proxy',
+	'NO_PROXY',
+	'no_proxy',
+	'ALL_PROXY',
+	'all_proxy',
+];
+
+async function listen(server: Server): Promise<string> {
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+describe('createEnvProxyFetch', () => {
+	let proxy: Server;
+	let target: Server;
+	let proxyUrl: string;
+	let targetUrl: string;
+	let tunnelTargets: string[];
+	const tunnelSockets = new Set<Socket>();
+
+	beforeEach(async () => {
+		for (const name of PROXY_ENV_VARS) vi.stubEnv(name, undefined);
+		tunnelTargets = [];
+		// A forward proxy that records each CONNECT target and relays the tunnel to it.
+		proxy = createServer();
+		proxy.on('connect', (req, clientSocket: Socket, head: Buffer) => {
+			tunnelTargets.push(req.url ?? '');
+			const [host, port] = (req.url ?? '').split(':');
+			const upstream = connect(Number(port), host, () => {
+				clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+				upstream.write(head);
+				upstream.pipe(clientSocket);
+				clientSocket.pipe(upstream);
+			});
+			upstream.on('error', () => clientSocket.destroy());
+			clientSocket.on('error', () => upstream.destroy());
+			tunnelSockets.add(clientSocket).add(upstream);
+		});
+		target = createServer((_req, res) => res.end('from-target'));
+		proxyUrl = await listen(proxy);
+		targetUrl = await listen(target);
+	});
+
+	afterEach(async () => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+		for (const socket of tunnelSockets) socket.destroy();
+		tunnelSockets.clear();
+		for (const server of [proxy, target]) {
+			server.closeAllConnections();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
+
+	it('sends the request through HTTP_PROXY when it is set', async () => {
+		vi.stubEnv('HTTP_PROXY', proxyUrl);
+
+		const response = await createEnvProxyFetch()(`${targetUrl}/api.json`);
+
+		expect(await response.text()).toBe('from-target');
+		expect(tunnelTargets).toEqual([new URL(targetUrl).host]);
+	});
+
+	it('sends the request directly when NO_PROXY matches the host', async () => {
+		vi.stubEnv('HTTP_PROXY', proxyUrl);
+		vi.stubEnv('NO_PROXY', '127.0.0.1');
+
+		const response = await createEnvProxyFetch()(`${targetUrl}/api.json`);
+
+		expect(await response.text()).toBe('from-target');
+		expect(tunnelTargets).toEqual([]);
+	});
+
+	it('uses the global fetch without a dispatcher when no proxy is set', async () => {
+		const globalFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+		const init = { method: 'GET' };
+
+		await createEnvProxyFetch()('https://models.dev/api.json', init);
+
+		expect(globalFetch).toHaveBeenCalledWith('https://models.dev/api.json', init);
+	});
+});
