@@ -630,7 +630,16 @@ export class Server extends AbstractServer {
 
 					res.setHeader('Cache-Control', 'no-cache, must-revalidate');
 					// The file name has the code of the instance, and not the text of the request.
-					res.sendFile(`types/${name}.${locale.code}.json`, { root: staticCacheDir });
+					const translatedFile = `types/${name}.${locale.code}.json`;
+					// The copy does not exist after a failed write. The English file keeps the editor
+					// usable.
+					const hasCopy = await fsAccess(resolve(staticCacheDir, translatedFile)).then(
+						() => true,
+						() => false,
+					);
+					res.sendFile(hasCopy ? translatedFile : `types/${name}.json`, {
+						root: staticCacheDir,
+					});
 				},
 			);
 		});

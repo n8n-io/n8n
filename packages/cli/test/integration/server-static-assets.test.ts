@@ -160,7 +160,10 @@ describe('Server static assets', () => {
 		mockInstance(MfaService);
 		Container.set(
 			LocalesService,
-			mock<LocalesService>({ getAvailableLocales: () => [{ code: 'en' }, { code: 'pt-BR' }] }),
+			mock<LocalesService>({
+				// The language "es" has no copies of the type files, as after a failed write
+				getAvailableLocales: () => [{ code: 'en' }, { code: 'pt-BR' }, { code: 'es' }],
+			}),
 		);
 		const externalHooks = mockInstance(ExternalHooks);
 
@@ -303,6 +306,23 @@ describe('Server static assets', () => {
 				expect(body).toContain(content);
 				expect(headers['cache-control']).toBe('no-cache, must-revalidate');
 			});
+
+			test.each([
+				['/types/nodes.es.json', 'a-node'],
+				['/types/credentials.es.json', 'a-cred'],
+			])(
+				'serves the English file for %s, because the copy does not exist',
+				async (requestPath, content) => {
+					const { statusCode, headers, body } = await get(requestPath, ports[mount], {
+						cookie: authCookie,
+					});
+
+					expect(statusCode).toBe(200);
+					expect(body).toContain(content);
+					expect(body).not.toContain(`${content}-pt`);
+					expect(headers['cache-control']).toBe('no-cache, must-revalidate');
+				},
+			);
 
 			test.each(['/types/nodes.fr.json', '/types/nodes.en.json', '/types/nodes.pt-br.json'])(
 				'answers %s with 404, because the instance does not offer the language',

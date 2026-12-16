@@ -53,6 +53,7 @@ describe('TranslatedTypeFilesService', () => {
 	let logger: ReturnType<typeof mock<Logger>>;
 	let localesService: LocalesService;
 	let service: TranslatedTypeFilesService;
+	let recognizesNode: (type: string) => boolean;
 
 	const writeLocaleFile = (relativePath: string, content: unknown) => {
 		const file = path.join(localesDir, relativePath);
@@ -80,6 +81,9 @@ describe('TranslatedTypeFilesService', () => {
 		mkdirSync(localesDir);
 		mkdirSync(typesDir, { recursive: true });
 
+		// A tool variant is not a node of a package
+		recognizesNode = (type) => type !== 'n8n-nodes-base.gmailTool';
+
 		logger = mock<Logger>();
 		const instanceSettings = mock<InstanceSettings>({ staticCacheDir });
 		const nodeTranslationsService = new NodeTranslationsService(logger);
@@ -94,10 +98,7 @@ describe('TranslatedTypeFilesService', () => {
 			instanceSettings,
 			localesService,
 			nodeTranslationsService,
-			mock<LoadNodesAndCredentials>({
-				// A tool variant is not a node of a package
-				recognizesNode: (type: string) => type !== 'n8n-nodes-base.gmailTool',
-			}),
+			mock<LoadNodesAndCredentials>({ recognizesNode: (type: string) => recognizesNode(type) }),
 		);
 	});
 
@@ -167,6 +168,25 @@ describe('TranslatedTypeFilesService', () => {
 			`Skipped the translation file "${path.join(nodesDir, '@n8n/n8n-nodes-langchain.agent.json')}", because it is not a JSON object. Its text shows in English.`,
 			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.gmail.json')}", because n8n could not read it. Its text shows in English.`,
 			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.slack.json')}", because it is outside the locales folder. Its text shows in English.`,
+		]);
+	});
+
+	it('removes the copies of a language whose write fails, and writes the other languages', async () => {
+		writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', { header: { displayName: 'Correo' } });
+		mkdirSync(path.join(localesDir, 'de'));
+		await localesService.loadFromDir(localesDir);
+		// The languages are written in the order "de", "es". The first node of "es" fails.
+		let calls = 0;
+		recognizesNode = () => {
+			if (++calls === TYPES.nodes.length + 1) throw new Error('no translation');
+			return true;
+		};
+
+		await service.write(TYPES);
+
+		expect(readdirSync(typesDir).sort()).toEqual(['credentials.de.json', 'nodes.de.json']);
+		expect(messages('warn')).toEqual([
+			'Could not write the translated node descriptions of the locale "es". Its node and credential text shows in English.',
 		]);
 	});
 

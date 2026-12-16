@@ -106,6 +106,8 @@ language, it copies each description, replaces each string that has a translatio
 `types/nodes.<code>.json` and `types/credentials.<code>.json`. A string without a translation stays
 English in the copy. The backend does this work again after each change of the installed nodes.
 The backend never changes a parameter name or an option value, because workflows store them.
+If the write of a copy fails, the backend removes the copies of that language and logs a warning.
+The server then serves the English files for the language, so the editor stays usable.
 
 ```mermaid
 flowchart LR

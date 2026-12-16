@@ -61,9 +61,10 @@ export class TranslatedTypeFilesService {
 				);
 			} catch (error) {
 				this.logger.warn(
-					`Could not write the translated node descriptions of the locale "${code}".`,
+					`Could not write the translated node descriptions of the locale "${code}". Its node and credential text shows in English.`,
 					{ error },
 				);
+				await this.removeFiles(code);
 				continue;
 			}
 
@@ -81,6 +82,21 @@ export class TranslatedTypeFilesService {
 
 	private filePath(name: (typeof TRANSLATED_TYPE_FILE_NAMES)[number], code: string): string {
 		return path.join(this.typesDir, `${name}.${code}.json`);
+	}
+
+	/**
+	 * Removes the copies of a language after a failed write, because a copy can be incomplete.
+	 * The server then serves the English files for the language.
+	 */
+	private async removeFiles(code: string): Promise<void> {
+		for (const name of TRANSLATED_TYPE_FILE_NAMES) {
+			const file = this.filePath(name, code);
+			try {
+				await rm(file, { force: true });
+			} catch (error) {
+				this.logger.warn(`Could not remove the incomplete file "${file}".`, { error });
+			}
+		}
 	}
 
 	/** Removes the copies of a language that is not available any more. */
