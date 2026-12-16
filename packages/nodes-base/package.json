@@ -688,6 +688,7 @@
       "dist/nodes/Mautic/MauticTrigger.node.js",
       "dist/nodes/Medium/Medium.node.js",
       "dist/nodes/Merge/Merge.node.js",
+      "dist/nodes/McpEvent/SendMcpEvent.node.js",
       "dist/nodes/MessageAnAgent/MessageAnAgent.node.js",
       "dist/nodes/AgentChannelApproval/AgentChannelApproval.node.js",
       "dist/nodes/AgentDecision/AgentDecisionTrigger.node.js",

@@ -22,6 +22,7 @@ export class McpServersModule implements ModuleInterface {
 		const { OAuthClientUsagePort } = await import('./ports/oauth-client-usage.port.js');
 		const { RefreshTokenPort } = await import('./ports/refresh-token.port.js');
 		const { SkillPort } = await import('./ports/skill.port.js');
+		const { EventTriggerPort } = await import('./ports/event-trigger.port.js');
 		const adapters = Container.get(McpServerAdapters).resolve();
 		Container.set(WorkflowToolPort, adapters.workflows);
 		Container.set(AgentToolPort, adapters.agents);
@@ -31,6 +32,7 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(OAuthClientUsagePort, adapters.clientUsage);
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
 		Container.set(SkillPort, adapters.skills);
+		Container.set(EventTriggerPort, adapters.eventTriggers);
 		await import('./controllers/mcp-servers.controller.js');
 		await import('./controllers/mcp-servers-list.controller.js');
 		const { McpServersSettingsController } = await import(
@@ -40,6 +42,9 @@ export class McpServersModule implements ModuleInterface {
 		await import('./controllers/mcp-server-share.controller.js');
 		await import('./controllers/mcp-server-access.controller.js');
 		await import('./controllers/mcp-server-tool-calls.controller.js');
+		await import('./controllers/mcp-server-events.controller.js');
+		// The import registers the execution lifecycle hook that sends the built-in events.
+		await import('./services/mcp-server-builtin-events.service.js');
 		await import('./controllers/mcp-server-runtime.controller.js');
 		const { McpServersSettingsService } = await import(
 			'./services/mcp-servers-settings.service.js'
@@ -122,6 +127,10 @@ export class McpServersModule implements ModuleInterface {
 			'./database/entities/mcp-server-connection.entity.js'
 		);
 		const { McpServerBlock } = await import('./database/entities/mcp-server-block.entity.js');
+		const { McpServerEventType } = await import(
+			'./database/entities/mcp-server-event-type.entity.js'
+		);
+		const { McpServerEvent } = await import('./database/entities/mcp-server-event.entity.js');
 		return [
 			McpServer,
 			McpServerReservedSlug,
@@ -129,6 +138,19 @@ export class McpServersModule implements ModuleInterface {
 			McpServerToolCall,
 			McpServerConnection,
 			McpServerBlock,
+			McpServerEventType,
+			McpServerEvent,
 		];
+	}
+
+	/**
+	 * What nodes get from this module through `additionalData['mcp-servers']`: the provider
+	 * that the "Send MCP Event" node sends events with.
+	 */
+	async context() {
+		const { McpServerEventsProvider } = await import(
+			'./services/mcp-server-events-provider.service.js'
+		);
+		return { mcpEventsProvider: Container.get(McpServerEventsProvider) };
 	}
 }

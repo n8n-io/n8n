@@ -10,6 +10,7 @@ import { Service } from '@n8n/di';
 
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { McpServerEventsService } from './mcp-server-events.service';
 import { McpServerToolsService } from './mcp-server-tools.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
@@ -25,6 +26,7 @@ export class McpServerShareService {
 		private readonly tools: McpServerToolsService,
 		private readonly users: UserRepository,
 		private readonly events: EventService,
+		private readonly serverEvents: McpServerEventsService,
 	) {}
 
 	/** `null` for an unknown server, and for every server when the flag is off. */
@@ -75,6 +77,7 @@ export class McpServerShareService {
 			tools: tools
 				.filter((tool) => tool.kind !== 'skill' && tool.brokenReason === null)
 				.map(({ toolName, description }) => ({ toolName, description })),
+			events: await this.serverEvents.listForShare(server),
 		};
 	}
 

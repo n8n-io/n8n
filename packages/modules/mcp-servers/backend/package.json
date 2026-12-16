@@ -55,6 +55,7 @@
     "@n8n/permissions": "workspace:*",
     "@n8n/typeorm": "workspace:*",
     "@n8n/utils": "workspace:*",
+    "n8n-workflow": "workspace:*",
     "uuid": "catalog:"
   },
   "devDependencies": {

@@ -2,11 +2,17 @@ import type {
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
+	CreateMcpServerEventDto,
 	DraftMcpServerAgentToolDto,
 	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
+	McpServerEventOccurrencesResponse,
+	McpServerEventPayload,
+	McpServerEventSubscriptionResponse,
+	McpServerEventTestResponse,
+	McpServerEventTypeResponse,
 	McpServerListItem,
 	McpServerResponse,
 	McpServerShare,
@@ -28,6 +34,7 @@ import type {
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
 	UpdateMcpServerDto,
+	UpdateMcpServerEventDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
@@ -438,5 +445,113 @@ export async function listMcpServerToolCalls(
 		'GET',
 		`${serverPath(projectId, serverId)}/tool-calls`,
 		query,
+	);
+}
+
+/** The event types of a server. AI clients subscribe to an event type by its name. */
+export async function listMcpServerEvents(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerEventTypeResponse[]> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/events`);
+}
+
+/** `source` decides which fields of the body count. */
+export async function addMcpServerEvent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: CreateMcpServerEventDto,
+): Promise<McpServerEventTypeResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/events`,
+		body,
+	);
+}
+
+/** The name of an event type does not change. */
+export async function updateMcpServerEvent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	eventId: string,
+	body: UpdateMcpServerEventDto,
+): Promise<McpServerEventTypeResponse> {
+	return await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${serverPath(projectId, serverId)}/events/${eventId}`,
+		body,
+	);
+}
+
+export async function removeMcpServerEvent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	eventId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${serverPath(projectId, serverId)}/events/${eventId}`,
+	);
+}
+
+/** Sends one occurrence of the event type to its subscribers. Without `data`, the payload is empty. */
+export async function sendTestMcpServerEvent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	eventId: string,
+	data?: McpServerEventPayload,
+): Promise<McpServerEventTestResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/events/${eventId}/test`,
+		data === undefined ? {} : { data },
+	);
+}
+
+export interface ListMcpServerEventOccurrencesParams {
+	/** Only the occurrences of the event type with this name. */
+	name?: string;
+	limit?: number;
+	offset?: number;
+}
+
+/** The event log of a server, newest first. */
+export async function listMcpServerEventOccurrences(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	params: ListMcpServerEventOccurrencesParams = {},
+): Promise<McpServerEventOccurrencesResponse> {
+	const query: Record<string, string | number> = {};
+	if (params.name) query.name = params.name;
+	if (params.limit !== undefined) query.limit = params.limit;
+	if (params.offset !== undefined) query.offset = params.offset;
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/event-occurrences`,
+		query,
+	);
+}
+
+/** The subscriptions that n8n sees now: an open stream or a recent poll. */
+export async function listMcpServerEventSubscriptions(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerEventSubscriptionResponse[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/event-subscriptions`,
 	);
 }

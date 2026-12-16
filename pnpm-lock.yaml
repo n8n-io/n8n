@@ -9418,6 +9418,9 @@ importers:
       '@n8n/utils':
         specifier: workspace:*
         version: link:../../../@n8n/utils
+      n8n-workflow:
+        specifier: workspace:*
+        version: link:../../../workflow
       uuid:
         specifier: 'catalog:'
         version: 11.1.1

@@ -27,6 +27,7 @@ import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
 import McpServerConnectModal from '../components/McpServerConnectModal.vue';
 import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
+import McpServerEventsTab from '../components/McpServerEventsTab.vue';
 import McpServerHeader, { type McpServerMenuAction } from '../components/McpServerHeader.vue';
 import McpServerLogsTab from '../components/McpServerLogsTab.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
@@ -37,10 +38,12 @@ import {
 	checkMcpServerSlug,
 	deleteMcpServer,
 	getMcpServer,
+	listMcpServerEvents,
 	updateMcpServer,
 } from '../mcp-servers.api';
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_EVENTS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
@@ -98,7 +101,9 @@ const canUseAssistant = computed(
 const server = ref<McpServerResponse | null>(null);
 /** The share page omits broken tools, so Share waits for at least one working tool. */
 const shareableToolCount = ref<number | null>(null);
-const canShare = computed(() => (shareableToolCount.value ?? 0) > 0);
+/** A client can subscribe to an event type, so a server with only event types has a use too. */
+const eventCount = ref<number | null>(null);
+const canShare = computed(() => (shareableToolCount.value ?? 0) > 0 || (eventCount.value ?? 0) > 0);
 const shareDisabledReasonId = useId();
 const loading = ref(true);
 const notFound = ref(false);
@@ -140,12 +145,14 @@ const tabs = computed(() => [
 						interpolate: { count: String(connections.rowCount.value) },
 					}),
 	},
+	{ value: MCP_SERVER_EVENTS_VIEW, label: i18n.baseText('mcpServers.server.tabs.events') },
 	{ value: MCP_SERVER_LOGS_VIEW, label: i18n.baseText('mcpServers.server.tabs.logs') },
 ]);
 
 const selectedTab = computed(() => {
 	if (props.artifactMode) return localTab.value;
 	if (route.name === MCP_SERVER_CONNECTIONS_VIEW) return MCP_SERVER_CONNECTIONS_VIEW;
+	if (route.name === MCP_SERVER_EVENTS_VIEW) return MCP_SERVER_EVENTS_VIEW;
 	if (route.name === MCP_SERVER_LOGS_VIEW) return MCP_SERVER_LOGS_VIEW;
 	return MCP_SERVER_VIEW;
 });
@@ -198,6 +205,7 @@ async function load({ silent = false } = {}) {
 	if (server.value?.id !== serverId.value) {
 		server.value = null;
 		shareableToolCount.value = null;
+		eventCount.value = null;
 		renameOpen.value = false;
 		renameSlugConflict.value = null;
 		deleteOpen.value = false;
@@ -206,10 +214,17 @@ async function load({ silent = false } = {}) {
 	if (!silent) loading.value = true;
 	notFound.value = false;
 	try {
-		const response = await getMcpServer(rootStore.restApiContext, projectId.value, serverId.value);
+		// The server detail has no event types. A failed read of them keeps the count as it is.
+		const [response, events] = await Promise.all([
+			getMcpServer(rootStore.restApiContext, projectId.value, serverId.value),
+			listMcpServerEvents(rootStore.restApiContext, projectId.value, serverId.value).catch(
+				() => null,
+			),
+		]);
 		if (!isLatest()) return;
 		server.value = response;
 		shareableToolCount.value = response.tools.filter((tool) => tool.brokenReason === null).length;
+		if (events) eventCount.value = events.length;
 	} catch (error) {
 		if (!isLatest()) return;
 		const missing = error instanceof ResponseError && error.httpStatusCode === 404;
@@ -529,6 +544,7 @@ defineExpose({ refresh });
 						@build-with-assistant="onBuildWithAssistant"
 						@server-updated="applyResponse"
 						@tools-changed="shareableToolCount = $event"
+						@events-changed="eventCount = $event"
 					/>
 					<McpServerConnectionsTab
 						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"
@@ -539,6 +555,11 @@ defineExpose({ refresh });
 						:can-share="canShare"
 						@changed="connections.load"
 						@connect="connectOpen = true"
+					/>
+					<McpServerEventsTab
+						v-else-if="selectedTab === MCP_SERVER_EVENTS_VIEW"
+						:key="serverId"
+						:server="server"
 					/>
 					<McpServerLogsTab v-else :server="server" />
 				</div>

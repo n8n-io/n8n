@@ -1,4 +1,6 @@
 import {
+	MCP_EVENTS_EXTENSION_ID,
+	MCP_SERVER_BUILTIN_EVENTS,
 	MCP_SERVER_SKILL_TOOL_NAMES,
 	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolCallStatus,
@@ -54,6 +56,7 @@ import {
 } from '../utils/mcp-server-skill-tools';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
+import { McpServerEventsRuntime, type EventAccess } from './mcp-server-events-runtime.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
 
@@ -160,6 +163,13 @@ export interface RuntimeSignals {
 	onUnknownTool?: () => void;
 	/** The server sent a JSON-RPC error response. The SDK sends it in a 200 response. */
 	onRpcErrorCode?: (code: number) => void;
+	/** Checks the token and the access of the caller again, for an event stream that stays open. */
+	recheckAccess?: () => Promise<EventAccess>;
+}
+
+function toolRunEventHint(executionId: string): string {
+	const { name } = MCP_SERVER_BUILTIN_EVENTS.tool_run_finished;
+	return ` To get the result when the run finishes, subscribe to the event "${name}" of this server with the filter executionId "${executionId}".`;
 }
 
 /** The byte size of the text that goes back to the client. The text is already serialized. */
@@ -302,6 +312,7 @@ export class McpServerRuntimeService {
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
+		private readonly eventsRuntime: McpServerEventsRuntime,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -369,15 +380,18 @@ export class McpServerRuntimeService {
 		);
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const hasEvents = (await this.eventsRuntime.listTypes(server)).length > 0;
+		const extensions = {
+			...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
+			...(hasEvents && { [MCP_EVENTS_EXTENSION_ID]: {} }),
+		};
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
 				capabilities: {
 					tools: { listChanged: false },
-					...(skillIds.length > 0 && {
-						resources: {},
-						extensions: { [SKILLS_EXTENSION_ID]: {} },
-					}),
+					...(skillIds.length > 0 && { resources: {} }),
+					...(Object.keys(extensions).length > 0 && { extensions }),
 				},
 				...(server.description && { instructions: server.description }),
 			},
@@ -434,6 +448,16 @@ export class McpServerRuntimeService {
 			return outcome.result;
 		});
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
+		if (hasEvents) {
+			this.eventsRuntime.register(sdk, mcp, server, {
+				userId: caller.userId,
+				clientName: async () => {
+					const name = await this.clientName(caller);
+					return name === 'unknown' ? UNKNOWN_CLIENT_NAME : name;
+				},
+				recheckAccess: signals.recheckAccess,
+			});
+		}
 		return mcp;
 	}
 
@@ -896,8 +920,13 @@ export class McpServerRuntimeService {
 				};
 			}
 			default: {
-				const message = RUN_STATUS_MESSAGES[run.status];
 				const isUnfinished = run.status === 'running' || run.status === 'waiting';
+				// With the built-in event, the client can get the result of the run later.
+				const hint =
+					isUnfinished && (await this.eventsRuntime.hasBuiltin(server, 'tool_run_finished'))
+						? toolRunEventHint(run.executionId)
+						: '';
+				const message = `${RUN_STATUS_MESSAGES[run.status]}${hint}`;
 				return {
 					// A running or waiting execution can still succeed: "View execution" shows the end.
 					status: isUnfinished ? 'unfinished' : 'error',
@@ -905,7 +934,8 @@ export class McpServerRuntimeService {
 					...workflowTrigger,
 					errorMessage: message,
 					errorReason: isUnfinished ? 'still_running' : 'run_error',
-					result: errorResult(message),
+					// With the event, an unfinished run is a result that comes later, not a failed call.
+					result: hint ? { content: [{ type: 'text', text: message }] } : errorResult(message),
 				};
 			}
 		}

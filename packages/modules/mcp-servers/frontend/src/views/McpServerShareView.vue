@@ -200,6 +200,25 @@ function onPublicClick(payload: {
 						<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
 					</div>
 				</section>
+
+				<section
+					v-if="share.canConnect && share.events?.length"
+					:class="$style.section"
+					data-test-id="mcp-share-events"
+				>
+					<div :class="$style.sectionHeading">
+						<N8nText tag="h2" step="md" bold>
+							{{ i18n.baseText('mcpServers.share.events.title') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('mcpServers.share.events.description') }}
+						</N8nText>
+					</div>
+					<div v-for="event in share.events" :key="event.name" :class="$style.tool">
+						<N8nText size="small" :class="$style.toolName">{{ event.name }}</N8nText>
+						<N8nText size="small" color="text-light">{{ event.description }}</N8nText>
+					</div>
+				</section>
 			</div>
 		</N8nCard>
 	</div>
@@ -267,6 +286,12 @@ function onPublicClick(payload: {
 .header {
 	align-items: center;
 	text-align: center;
+}
+
+.sectionHeading {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
 }
 
 .pair {

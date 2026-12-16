@@ -133,6 +133,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [mcp_server](mcp_server.md) | 9 |  | table |
 | [mcp_server_block](mcp_server_block.md) | 4 |  | table |
 | [mcp_server_connection](mcp_server_connection.md) | 6 |  | table |
+| [mcp_server_event](mcp_server_event.md) | 12 |  | table |
+| [mcp_server_event_type](mcp_server_event_type.md) | 13 |  | table |
 | [mcp_server_reserved_slug](mcp_server_reserved_slug.md) | 3 |  | table |
 | [mcp_server_tool](mcp_server_tool.md) | 11 |  | table |
 | [mcp_server_tool_call](mcp_server_tool_call.md) | 14 |  | table |
@@ -422,6 +424,9 @@ erDiagram
 "mcp_server_connection" |o--|| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_event" }o--o| "mcp_server_event_type" : "FOREIGN KEY (eventTypeId) REFERENCES mcp_server_event_type (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_event" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_event_type" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_reserved_slug" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_tool" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_tool_call" }o--o| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -1896,6 +1901,35 @@ erDiagram
   varchar oauthClientId PK
   varchar serverId PK
   varchar userId PK
+}
+"mcp_server_event" {
+  datetime_3_ createdAt
+  TEXT data
+  INTEGER deliveryCount
+  varchar_255_ eventId
+  varchar eventTypeId FK
+  varchar_36_ executionId
+  INTEGER id
+  varchar_64_ name
+  TEXT recipientUserIds
+  varchar serverId FK
+  varchar_16_ source
+  varchar_36_ workflowId
+}
+"mcp_server_event_type" {
+  varchar_32_ builtinKind
+  datetime_3_ createdAt
+  TEXT description
+  TEXT filters
+  varchar id PK
+  varchar_64_ name
+  TEXT payloadExample
+  varchar serverId FK
+  varchar_16_ source
+  varchar_128_ triggerNodeName
+  varchar_255_ triggerNodeType
+  datetime_3_ updatedAt
+  varchar_36_ workflowId
 }
 "mcp_server_reserved_slug" {
   datetime_3_ reservedAt

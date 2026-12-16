@@ -134,6 +134,25 @@ describe('McpServerShareView', () => {
 			expect(api.getMcpServerPublicShare).not.toHaveBeenCalled();
 			expect(screen.getByText('Pipeline numbers for the sales team.')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-share-tools')).toHaveTextContent('get_pipeline_summary');
+			expect(screen.queryByTestId('mcp-share-events')).not.toBeInTheDocument();
+		});
+
+		it('lists the events of the server after the tools', async () => {
+			api.getMcpServerShare.mockResolvedValue({
+				...detailShare,
+				events: [{ name: 'deal.won', description: 'A deal reaches the stage "Won".' }],
+			});
+
+			await renderPage();
+
+			const events = screen.getByTestId('mcp-share-events');
+			expect(events).toHaveTextContent('Events');
+			expect(events).toHaveTextContent('deal.won');
+			expect(events).toHaveTextContent('A deal reaches the stage "Won".');
+			expect(
+				screen.getByTestId('mcp-share-tools').compareDocumentPosition(events) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
 		});
 
 		it('shows the public page with no tools when the person cannot connect', async () => {
