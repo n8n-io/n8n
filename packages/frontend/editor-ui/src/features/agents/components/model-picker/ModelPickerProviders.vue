@@ -143,6 +143,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 	<N8nDropdownMenu
 		:items="items"
 		placement="bottom-end"
+		width="18rem"
 		:extra-popper-class="$style.menu"
 		@select="onSelect"
 	>

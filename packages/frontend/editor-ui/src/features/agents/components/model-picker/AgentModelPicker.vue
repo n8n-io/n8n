@@ -490,6 +490,8 @@ async function finishCredential(credential: ICredentialsResponse) {
 	} finally {
 		finishingCredential.value = false;
 	}
+	// The user closed or reopened the dialog during the wait. That choice stands.
+	if (credentialFlow.value !== flow) return;
 	credentialFlow.value = null;
 	if (flow.returnStep) step.value = flow.returnStep;
 	else open.value = false;
@@ -634,7 +636,7 @@ defineExpose({ open: openPicker });
 			:title="dialogTitle"
 			:show-back="canGoBack"
 			:show-footer="step === 'credential' && Boolean(credentialProvider)"
-			:busy="credentialBusy"
+			:busy="credentialForm?.isSaving ?? false"
 			data-testid="agent-model-picker-modal"
 			@update:open="open = $event"
 			@back="goBack"

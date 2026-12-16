@@ -588,6 +588,44 @@ describe('AgentModelPicker', () => {
 		);
 	});
 
+	it('should close while the models of a new credential load', async () => {
+		const user = userEvent.setup();
+		let finishCreated = () => {};
+		const onCredentialCreated = vi.fn(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishCreated = resolve;
+				}),
+		);
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'Gateway credits',
+				providers,
+				canCreateCredential: true,
+				onCredentialCreated,
+			},
+		});
+
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
+		await user.click(await screen.findByRole('menuitem', { name: /Create credential/ }));
+		const dialog = await screen.findByRole('dialog');
+		await within(dialog).findByTestId('credential-form');
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
+		expect(onCredentialCreated).toHaveBeenCalledOnce();
+
+		await user.click(within(dialog).getByRole('button', { name: /close/i }));
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		// The wait ends after the user opened the picker again. It stays open.
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		await screen.findByRole('dialog');
+		finishCreated();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(screen.getByRole('dialog')).toBeVisible();
+	});
+
 	it('should create a credential for the provider of the selected model from the trigger', async () => {
 		const user = userEvent.setup();
 		const onCredentialCreated = vi.fn();
