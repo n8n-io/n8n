@@ -673,6 +673,10 @@ export class AgentsService {
 		}
 	}
 
+	async existsByIdAndProjectId(agentId: string, projectId: string): Promise<boolean> {
+		return await this.agentRepository.existsByIdAndProjectId(agentId, projectId);
+	}
+
 	/**
 	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
 	 * resolved by ID alone in Public API, where `@ProjectScope` has already
@@ -682,6 +686,19 @@ export class AgentsService {
 		return projectId
 			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
 			: await this.agentRepository.findById(agentId);
+	}
+
+	/** Keep an import's Agent state stable while its Skill dependencies are committed. */
+	async assertImportRevision(
+		id: string,
+		projectId: string,
+		revision: number,
+		ctx: OperationContext,
+	): Promise<void> {
+		const agent = await this.agentRepository.lockForEdit(id, ctx);
+		if (!agent || agent.projectId !== projectId || agent.revision !== revision) {
+			throw new ConflictError('The Agent changed after import planning. Review the import again.');
+		}
 	}
 
 	/**

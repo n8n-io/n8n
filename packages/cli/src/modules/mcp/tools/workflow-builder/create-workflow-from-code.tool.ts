@@ -31,6 +31,7 @@ import {
 } from './credentials-auto-assign';
 import { validateDataTableReferencesForWorkflow } from './data-table-validation';
 import { getErrorCode } from './error-code.utils';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import { validateScheduleTriggerIntervals } from './schedule-trigger-validation';
 import { sanitizeSkillsUsed, SKILLS_USED_PARAM_DESCRIPTION } from './skills-used';
 import { topLevelItemsWarning } from './top-level-items-warning';
@@ -62,6 +63,7 @@ import {
 const MAX_WORKFLOW_DESCRIPTION_LENGTH = 255;
 
 export type CreateWorkflowFromCodeToolOptions = {
+	readCredential?: ReadCredential;
 	/**
 	 * Reports which of the workflow's node types are verified community nodes
 	 * that are not installed here, so creation can warn that the workflow will
@@ -563,8 +565,10 @@ export const createCreateWorkflowFromCodeTool = (
 				options.installToolAvailable,
 			);
 
+			const checkCredentials = createHttpCredentialCheck(options.readCredential);
 			const warnings = [
 				...result.warnings,
+				...(await checkCredentials(savedWorkflow.nodes)),
 				...(ceilingWarning ? [ceilingWarning] : []),
 				...uninstalledWarnings,
 			];

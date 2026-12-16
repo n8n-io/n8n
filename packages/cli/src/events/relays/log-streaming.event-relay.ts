@@ -279,6 +279,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'trusted-source-created': (event) => this.trustedSourceCreated(event),
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
+			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
 			'scim-settings-updated': (event) => this.scimSettingsUpdated(event),
 			'scim-deprovisioning-policy-updated': (event) => this.scimDeprovisioningPolicyUpdated(event),
 			'scim-request-rejected': (event) => this.scimRequestRejected(event),
@@ -290,6 +291,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'promotion-environment-deleted': (event) => this.promotionEnvironmentDeleted(event),
 			'promotion-environment-project-linked': (event) =>
 				this.promotionEnvironmentProjectLinked(event),
+			'promotion-environment-project-unlinked': (event) =>
+				this.promotionEnvironmentProjectUnlinked(event),
 			'mcp-oauth-completed': (event) => this.mcpOauthCompleted(event),
 			'mcp-tool-called': (event) => this.mcpToolCalled(event),
 			'mcp-access-updated': (event) => this.mcpAccessUpdated(event),
@@ -2255,6 +2258,28 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
+	/**
+	 * The audit names of the trusted source API, so one rule sees every change to a source. The
+	 * actor of a save is in the `n8n.audit.sso.settings.updated` event of the same save. The SSO
+	 * startup steps can run while the modules start, before this relay listens, so the audit log can
+	 * miss a change at startup. Telemetry and the n8n log record it.
+	 */
+	private ssoTrustedSourceChanged(
+		event: RelayEventMap['sso-trusted-source-changed'] /* exception: no `UserLike` to redact */,
+	) {
+		const { change, sourceId, issuer, protocol, origin } = event;
+		const eventNames = {
+			created: 'n8n.audit.trusted-source.created',
+			updated: 'n8n.audit.trusted-source.updated',
+			'login-removed': 'n8n.audit.trusted-source.updated',
+			deleted: 'n8n.audit.trusted-source.deleted',
+		} as const;
+		void this.eventBus.sendAuditEvent({
+			eventName: eventNames[change],
+			payload: { sourceId, issuer, origin, protocol, ssoLoginChange: change },
+		});
+	}
+
 	// #endregion
 
 	// #region SCIM
@@ -2494,6 +2519,28 @@ export class LogStreamingEventRelay extends EventRelay {
 				projectId,
 				...(instanceEnvironmentId !== undefined && { instanceEnvironmentId }),
 				...(commitSha !== undefined && { commitSha }),
+				...(loginId !== undefined && { loginId }),
+			},
+		});
+	}
+
+	@Redactable()
+	private promotionEnvironmentProjectUnlinked({
+		user,
+		environmentId,
+		environmentName,
+		direction,
+		projectId,
+		loginId,
+	}: RelayEventMap['promotion-environment-project-unlinked']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.promotions.environment.project-unlinked',
+			payload: {
+				...user,
+				environmentId,
+				environmentName,
+				direction,
+				projectId,
 				...(loginId !== undefined && { loginId }),
 			},
 		});

@@ -44,7 +44,7 @@ import { ProjectService } from '@/services/project.service.ee';
 import {
 	ProjectScopeService,
 	RoleService,
-	RestrictedNodeTypesProviderProxy,
+	ExecutionBlockedWorkflowsProviderProxy,
 	type WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -146,7 +146,7 @@ beforeAll(async () => {
 		Container.get(WorkflowPublicationStatusService), // workflowPublicationStatusService
 		Container.get(NodeGroupRulesFlagGate), // nodeGroupRulesFlagGate
 		Container.get(ErrorWorkflowValidationService), // errorWorkflowValidationService
-		Container.get(RestrictedNodeTypesProviderProxy), // restrictedNodeTypesProvider
+		Container.get(ExecutionBlockedWorkflowsProviderProxy), // executionBlockedWorkflowsProvider
 		mock(),
 		Container.get(ProjectScopeService), // projectScopeService
 		mock(),

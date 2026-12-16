@@ -1,6 +1,6 @@
 import { UUID_V7_PATTERN } from '@n8n/constants';
 import { Router, type Router as RouterType } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	createCancelExecutionHandler,

@@ -3,7 +3,7 @@ import { testDb, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import { AgentMessageQueueConsumer } from '@/modules/agents/agent-message-queue-consumer.service';
@@ -93,6 +93,7 @@ describe('System agent background job', () => {
 				},
 			},
 		],
+		visibility: 'user',
 		authorizeUser: async () => true,
 		authorize: async () => true,
 		async prepareTurn(turn: SystemAgentTurn) {
@@ -193,7 +194,11 @@ describe('System agent background job', () => {
 		expect(probe.outcomes[1].status).toBe('completed');
 
 		// The result is marked as delivered, so no later wake repeats it.
-		const [job] = await Container.get(AgentBackgroundJobRepository).findByParentThread(thread.id);
+		const [job] = await Container.get(AgentBackgroundJobRepository).findByParentThread(
+			thread.id,
+			undefined,
+			{},
+		);
 		expect(job).toMatchObject({ status: 'completed', parentAgentId: AGENT_ID });
 		expect(job.notifiedAt).not.toBeNull();
 

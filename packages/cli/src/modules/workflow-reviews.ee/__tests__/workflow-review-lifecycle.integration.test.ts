@@ -645,8 +645,9 @@ describe('auto-close on source-control pull', () => {
 			Container.get(WorkflowFinderService),
 			mock(), // deprecatedNodesValidationService
 			mock(), // workflowIndexService
-			mock(), // moduleRegistry
+			mock(), // projectMutationHooks
 			mock(), // projectService
+			mock(), // ownershipService
 		);
 	});
 

@@ -1,6 +1,6 @@
 import type { BaseTextKey, useI18n } from '@n8n/i18n';
 import { SUB_AGENT_TASK_DIFFICULTIES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { SUB_AGENT_DIFFICULTY_I18N_KEY, resolveSubAgentIdForDisplay } from './delegate-tool';
 

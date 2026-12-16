@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { startSseServer, type TestServer } from './mcp-server-helpers';
 import { Agent, McpClient, Tool } from '../../index';

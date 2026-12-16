@@ -753,11 +753,14 @@ it('shows Retry when a search fails and Load more when search has more than 20 r
 		await flushPromises();
 		const rootMenu = getMenus()[0];
 		const input = wrapper.get('[role="menu"] input');
+		const itemsContainer = rootMenu.querySelector('[data-menu-items]')?.parentElement;
+		expect(itemsContainer?.nextElementSibling).toHaveTextContent('Create new workflow');
 
 		await input.setValue('Approval');
 		await vi.waitFor(() => {
 			expect(rootMenu.textContent).toContain('Could not load destinations');
 		});
+		expect(itemsContainer?.nextElementSibling).toBeNull();
 		const retry = getMenuItems(rootMenu).find((item) => item.textContent?.trim() === 'Try again');
 		expect(retry).toBeTruthy();
 		retry!.click();

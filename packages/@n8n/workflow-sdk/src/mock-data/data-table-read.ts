@@ -1,5 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Mirrors the Data Table node's `get` parameters; absent keys mean the node defaults.
 const ROWS_LIMIT_DEFAULT = 50;

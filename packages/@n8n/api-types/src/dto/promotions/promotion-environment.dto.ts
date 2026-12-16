@@ -1,13 +1,14 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { promotionGitResultSchema } from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionDirectionSchema = z.enum(['apply', 'promote']);
@@ -107,8 +108,8 @@ export type CreatePromotionEnvironmentDto = z.infer<typeof createPromotionEnviro
 export const CreatePromotionEnvironmentDto = class {
 	static schema = createPromotionEnvironmentSchema;
 
-	static safeParse(data: unknown) {
-		return createPromotionEnvironmentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createPromotionEnvironmentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): CreatePromotionEnvironmentDto {
@@ -156,8 +157,8 @@ export class UpdatePromotionEnvironmentDto implements UpdatePromotionEnvironment
 		Object.assign(this, updatePromotionEnvironmentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionEnvironmentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionEnvironmentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -200,8 +201,8 @@ const promotionEnvironmentFields = {
 		description:
 			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
 	}),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 };
 
 /**
@@ -256,6 +257,9 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
 
+export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
+	'promotions-project-has-open-reviews' as const;
+
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
 	projectIds: z.array(n8nIdSchema),
 }) {}
@@ -266,4 +270,10 @@ export class PromotionMissingProjectListPublicDto extends Z.class({
 	/** `null` when the branch has no package yet. */
 	git: promotionGitResultSchema.nullable(),
 	data: z.array(promotionMissingProjectSchema),
+}) {}
+
+export class PromotionApplyPackageProjectListPublicDto extends Z.class({
+	environmentId: n8nIdSchema,
+	git: promotionGitResultSchema.nullable(),
+	data: z.array(promotionMissingProjectSchema.extend({ missing: z.boolean() })),
 }) {}

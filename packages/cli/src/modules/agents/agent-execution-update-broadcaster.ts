@@ -8,6 +8,7 @@ import { Publisher, PushProxy } from '@n8n/backend-services';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import { AgentPushRecipientsService } from './agent-push-recipients.service';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
+import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import { threadBelongsTo } from './utils/agent-thread-access';
 
 type AgentExecutionUpdate = PushPayload<'agentExecutionUpdated'>;
@@ -21,6 +22,7 @@ export class AgentExecutionUpdateBroadcaster {
 		private readonly publisher: Publisher,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly threadRepository: AgentExecutionThreadRepository,
+		private readonly systemAgents: SystemAgentRegistry,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -106,6 +108,7 @@ export class AgentExecutionUpdateBroadcaster {
 		data,
 		userIds,
 	}: PubSubCommandMap['relay-agent-thread-title-update']): void {
+		if (this.systemAgents.get(data.agentId)?.visibility === 'internal') return;
 		this.push.sendToUsers({ type: 'agentThreadTitleUpdated', data }, userIds);
 	}
 
@@ -132,10 +135,12 @@ export class AgentExecutionUpdateBroadcaster {
 
 	@OnPubSubEvent('relay-agent-message-queue-update', { instanceType: 'main' })
 	handleQueueRelay({ data, userIds }: PubSubCommandMap['relay-agent-message-queue-update']): void {
+		if (this.systemAgents.get(data.agentId)?.visibility === 'internal') return;
 		this.push.sendToUsers({ type: 'agentMessageQueueUpdated', data }, userIds);
 	}
 
 	private async getRecipients(thread: AgentExecutionThread): Promise<string[]> {
+		if (this.systemAgents.get(thread.agentId)?.visibility === 'internal') return [];
 		// A private thread's owner needs only the scope to use it: a chat-only member has no agent:read.
 		const scope = thread.accessScope === 'user' ? 'agent:execute' : 'agent:read';
 		const userIds = await this.recipients.getProjectUsersWithScope(thread.projectId, scope);
@@ -147,11 +152,13 @@ export class AgentExecutionUpdateBroadcaster {
 		data,
 		userIds,
 	}: PubSubCommandMap['relay-agent-background-tasks-update']): void {
+		if (this.systemAgents.get(data.agentId)?.visibility === 'internal') return;
 		this.push.sendToUsers({ type: 'agentBackgroundTasksUpdated', data }, userIds);
 	}
 
 	@OnPubSubEvent('relay-agent-execution-update', { instanceType: 'main' })
 	handleRelay({ data, userIds }: PubSubCommandMap['relay-agent-execution-update']): void {
+		if (this.systemAgents.get(data.agentId)?.visibility === 'internal') return;
 		this.push.sendToUsers({ type: 'agentExecutionUpdated', data }, userIds);
 	}
 }

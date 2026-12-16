@@ -8,11 +8,6 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import type { AgentJsonConfig, AgentResource } from '../types';
-import type {
-	SetupTask,
-	SetupTaskId,
-} from '../components/AgentSetupTasks/agentSetupTasks.registry';
-import AgentSetupTasks from '../components/AgentSetupTasks/AgentSetupTasks.vue';
 import AgentTestButton from '../components/AgentTestButton.vue';
 
 const track = vi.fn();
@@ -61,7 +56,9 @@ vi.mock('vue-router', async (importOriginal) => {
 	return { ...actual, useRoute: () => ({ params: {} }) };
 });
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItemGroup,
 	N8nActionDropdown: {
 		template: '<div data-testid="stub-action-dropdown"><slot name="activator" /></div>',
 		props: ['items', 'placement'],
@@ -173,7 +170,7 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 }));
 
 const collectionsEnabled = vi.hoisted(() => ({ value: false }));
-vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
 	const { computed } = await import('vue');
 	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
 });
@@ -292,7 +289,6 @@ async function mountColumn(
 		agentUnsaved: boolean;
 		ensureAgentPersisted: () => Promise<void>;
 		humanReviewEnabled: boolean;
-		tasks: Array<SetupTask<SetupTaskId>>;
 		traceCollectionAllowed: boolean;
 	}> = {},
 ) {
@@ -341,7 +337,6 @@ async function mountColumn(
 			connectedTriggers: [],
 			canEditAgent: overrides.canEditAgent ?? true,
 			isPreviewOpen: overrides.isPreviewOpen,
-			tasks: overrides.tasks,
 			executionsDescription: '',
 		},
 		global: {
@@ -356,7 +351,6 @@ async function mountColumn(
 					props: ['showModel', 'showInstructions'],
 					emits: ['update:config'],
 				},
-				AgentSetupTasks: true,
 				AgentAdvancedPanel: true,
 				AgentTraceCollectionPanel: {
 					name: 'AgentTraceCollectionPanel',
@@ -544,31 +538,6 @@ describe('AgentBuilderEditorColumn', () => {
 			variantC.value = false;
 			expect(triggersIssues(await mountColumn({ localConfig: emptyConfig }))).toEqual([]);
 		});
-	});
-
-	it('places setup tasks beside Test Agent and forwards task actions', async () => {
-		const task: SetupTask<SetupTaskId> = {
-			id: 'add-tool',
-			titleKey: 'agents.builder.setupTasks.addTool',
-			required: false,
-			state: 'todo',
-			visible: true,
-			action: { labelKey: 'agents.builder.setupTasks.addTool', target: { kind: 'tool' } },
-		};
-		const wrapper = await mountColumn({ tasks: [task] });
-		const actions = wrapper.get('[data-testid="agent-identity-actions"]');
-		const setupTasks = actions.getComponent(AgentSetupTasks);
-		expect(setupTasks.props('agentId')).toBe('agent-1');
-		expect(setupTasks.props('tasks')).toEqual([task]);
-		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
-
-		setupTasks.vm.$emit('action', task);
-		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
-
-		await wrapper.setProps({ tasks: undefined });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
-		await wrapper.setProps({ tasks: [] });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
 	});
 
 	it.each([
@@ -975,6 +944,14 @@ describe('AgentBuilderEditorColumn', () => {
 			expect(wrapper.emitted('open-preview')).toEqual(isRunnable ? [['icon']] : undefined);
 		},
 	);
+
+	it('keeps the test button beside the avatar and omits it from Triggers when trigger redesign is enabled', async () => {
+		triggerRedesignEnabled.value = true;
+		const wrapper = await mountColumn({ agent: { isRunnable: true } as AgentResource });
+
+		expect(wrapper.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-triggers-preview-chat-button"]').exists()).toBe(false);
+	});
 
 	it('renders the episodic memory row on the Agent tab', async function rendersMemoryOnAgentTab() {
 		const wrapper = await mountColumn();

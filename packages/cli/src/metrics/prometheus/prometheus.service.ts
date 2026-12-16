@@ -29,6 +29,7 @@ import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
 import { PrometheusRouteMetricsService } from './route-metrics.service';
 import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
+import { PrometheusSsoLoginMetricsService } from './sso-login-metrics.service';
 import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
 import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
 import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
@@ -80,6 +81,7 @@ export class PrometheusMetricsService {
 		executionLimits: PrometheusExecutionLimitsMetricsService,
 		lease: PrometheusLeaseMetricsService,
 		license: PrometheusLicenseMetricsService,
+		ssoLogin: PrometheusSsoLoginMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
@@ -116,6 +118,7 @@ export class PrometheusMetricsService {
 			executionLimits,
 			lease,
 			license,
+			ssoLogin,
 		];
 	}
 

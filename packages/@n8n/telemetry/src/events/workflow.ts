@@ -26,6 +26,12 @@ const unpublishedWorkflowsReminderTreatmentProperties = {
 };
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+const triggerPickerScheduleFirstVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 167_trigger_picker_schedule_first feature flag');
+// EOF Experiment cleanup
+
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_GROUPED_NODES: {
 		name: 'User grouped nodes',
@@ -70,6 +76,16 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 					'instance_ai',
 				])
 				.optional(),
+		}),
+	},
+	USER_OPENED_WORKFLOW_EXECUTIONS_MENU: {
+		name: 'User opened workflow executions menu',
+		description: 'The user opened the executions menu in the workflow header.',
+		properties: z.object({
+			workflow_id: z.string(),
+			execution_count: z
+				.number()
+				.describe('Number of executions loaded in the menu when the user opened it'),
 		}),
 	},
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -326,4 +342,62 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		}),
 	},
 	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
+		name: 'Trigger picker schedule first exposed',
+		description:
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first, On app event second and Trigger manually third. Fires once per page load.',
+		properties: z.object({
+			variant: triggerPickerScheduleFirstVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/167_trigger_picker_schedule_first': triggerPickerScheduleFirstVariant,
+		}),
+	},
+	// EOF Experiment cleanup
+	USER_CHANGED_NODE_VERSION: {
+		name: 'User changed node version',
+		description:
+			'The user confirmed a version change in the node version picker and the editor applied it to the node. Fires once per applied change, before the follow-up save. Does not fire for undo or redo.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z.number().describe('Node type version before the change'),
+			to_version: z.number().describe('Node type version after the change'),
+			set_aside_count: z
+				.number()
+				.describe('Non-blank parameter values that did not carry over to the new version'),
+			changed_default_count: z
+				.number()
+				.describe('Parameters whose default differs in the new version'),
+			removed_connection_count: z
+				.number()
+				.describe('Connections removed because the new version has no matching port'),
+			credential_dropped: z
+				.boolean()
+				.describe(
+					"Whether a credential on the node is unused by the new version with the node's current authentication, at apply time",
+				),
+		}),
+	},
+	USER_UNDID_NODE_VERSION_CHANGE: {
+		name: 'User undid node version change',
+		description:
+			'The user clicked Undo in the version change banner and the node went back to its previous version. Does not fire for Ctrl+Z (which reports `User hit undo`) or when the revert is skipped. The banner Undo also reports `User hit undo`. Fires once per banner Undo, including after a redo, so it is not bounded by `User changed node version`.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z
+				.number()
+				.describe('Version the node went back to; same orientation as the change being undone'),
+			to_version: z.number().describe('Version the node was on before the undo'),
+		}),
+	},
 });

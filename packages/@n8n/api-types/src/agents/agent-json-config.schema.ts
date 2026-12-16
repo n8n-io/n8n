@@ -1,3 +1,5 @@
+import '../openapi-extend';
+
 import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 
@@ -126,26 +128,26 @@ export const AgentPersonalisationGradientSchema = z
 	.object({
 		from: HexColorSchema,
 		to: HexColorSchema,
-		angle: z.number().int().min(0).max(359).default(DEFAULT_AGENT_PERSONALISATION.gradient.angle),
+		angle: z.number().int().min(0).max(359).prefault(DEFAULT_AGENT_PERSONALISATION.gradient.angle),
 		fromStop: z
 			.number()
 			.int()
 			.min(0)
 			.max(45)
-			.default(DEFAULT_AGENT_PERSONALISATION.gradient.fromStop),
+			.prefault(DEFAULT_AGENT_PERSONALISATION.gradient.fromStop),
 		toStop: z
 			.number()
 			.int()
 			.min(55)
 			.max(100)
-			.default(DEFAULT_AGENT_PERSONALISATION.gradient.toStop),
+			.prefault(DEFAULT_AGENT_PERSONALISATION.gradient.toStop),
 	})
 	.strict();
 
 export const AgentPersonalisationConfigSchema = z
 	.object({
 		icon: z.string().trim().min(1).max(64),
-		gradient: AgentPersonalisationGradientSchema.default(() => ({
+		gradient: AgentPersonalisationGradientSchema.prefault(() => ({
 			...DEFAULT_AGENT_PERSONALISATION.gradient,
 		})),
 	})
@@ -207,7 +209,7 @@ export const DraftAgentModelSchema = z.union([z.literal(''), AgentModelSchema]);
 export const NodeConfigSchema = z.object({
 	nodeType: z.string().min(1),
 	nodeTypeVersion: z.number(),
-	nodeParameters: z.record(z.string(), z.unknown()).optional().default({}),
+	nodeParameters: z.record(z.string(), z.unknown()).prefault({}),
 	credentials: z.record(z.string(), NodeToolCredentialSchema).optional(),
 });
 
@@ -218,7 +220,7 @@ export const NodeConfigSchema = z.object({
  */
 const AgentJsonSkillConfigSchema = z.object({
 	type: z.literal('skill'),
-	versionId: z.string().uuid().optional(),
+	versionId: z.guid().optional(),
 	id: z
 		.string()
 		.min(1)
@@ -268,12 +270,12 @@ export const McpServerConfigSchema = z
 		url: z.string().describe('MCP server endpoint URL. Empty string means setup is incomplete'),
 		transport: z
 			.enum(['sse', 'streamableHttp'])
-			.default('streamableHttp')
+			.prefault('streamableHttp')
 			.describe('Transport protocol'),
 		// todo: make McpOAuth2CredentialTypeSchema an object?
 		authentication: z
 			.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
-			.default('none')
+			.prefault('none')
 			.describe(
 				'Auth method. Named variants or an OAuth2 credential type returned by the registry',
 			),

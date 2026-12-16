@@ -33,6 +33,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { JSONSchema7 } from 'json-schema';
 import { OperationalError, UserError } from '@n8n/errors';
 import { createRunExecutionData, jsonParse } from 'n8n-workflow';
+import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { ExecuteAgentWorkflowContext, IRunExecutionData } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -365,7 +366,7 @@ describe('workflow approval continuation', () => {
 		);
 		expect(result.waiting).toBeUndefined();
 		expect(result.structuredOutput).toEqual({ approvedWorkDone: true });
-		expect(backgroundJobs.consumeApprovalJob).toHaveBeenCalledWith('decision-execution');
+		expect(backgroundJobs.consumeApprovalJob).toHaveBeenCalledWith('decision-execution', {});
 	});
 });
 
@@ -2290,5 +2291,57 @@ describe('AgentWorkflowExecutionService', () => {
 				}
 			},
 		);
+	});
+});
+
+describe('model usage call scope of a workflow run', () => {
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('runs the agent in a scope with the workflow, execution, node and agent', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const runtime = makeRuntime();
+		// A workflow context adds the input data tool, which needs these.
+		Object.assign(runtime.agent, { tool: vi.fn(), declaredTools: [] });
+		let callContext: ModelCallContext | undefined;
+		runtime.agent.stream.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return {
+				runId: 'runtime-run-1',
+				stream: makeReadableStream([{ type: 'finish', finishReason: 'stop' }]),
+			};
+		});
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+		executionService.finalizeExecution.mockResolvedValue('agent-execution-1');
+
+		await service.executeForWorkflow(
+			agentId,
+			'hello',
+			'execution-1',
+			'thread-1',
+			projectId,
+			userId,
+			undefined,
+			undefined,
+			{
+				workflowId: 'workflow-1',
+				callingNodeName: 'Message an Agent',
+				inputData: [],
+				nodes: [],
+				runExecutionData: createRunExecutionData({ resultData: { runData: {} } }),
+			},
+		);
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			agentId,
+			threadId: 'thread-1',
+			projectId,
+			workflowId: 'workflow-1',
+			executionId: 'execution-1',
+			nodeName: 'Message an Agent',
+		});
 	});
 });

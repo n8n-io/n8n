@@ -226,9 +226,9 @@ export async function requestResponse<T = unknown>(
  * @param method HTTP method
  * @param endpoint relative path to the API endpoint
  * @param data request data
- * @returns data and total count
+ * @returns data and total count, and the other fields of the response that `Extra` names
  */
-export async function getFullApiResponse<T>(
+export async function getFullApiResponse<T, Extra extends object = Record<never, never>>(
 	context: IRestApiContext,
 	method: Method,
 	endpoint: string,
@@ -242,7 +242,7 @@ export async function getFullApiResponse<T>(
 		data,
 	});
 
-	return response as { count: number; data: T };
+	return response as { count: number; data: T } & Extra;
 }
 
 export async function makeRestApiRequest<T>(

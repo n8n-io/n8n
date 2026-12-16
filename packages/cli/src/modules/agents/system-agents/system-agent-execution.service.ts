@@ -233,6 +233,10 @@ export class SystemAgentExecutionService {
 		}
 	}
 
+	isUserFacing(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'user';
+	}
+
 	/** Throws NotFoundError when no provider is registered for the id. */
 	assertRegistered(agentId: string): void {
 		this.getProvider(agentId);
@@ -1094,7 +1098,7 @@ export class SystemAgentExecutionService {
 	}
 
 	/**
-	 * Answers the approval that a background job of the thread waits for. The job runs on
+	 * Answers the approval or the user action that a background job of the thread waits for. The job runs on
 	 * as the parent turn started it.
 	 */
 	async resumeBackgroundJob({

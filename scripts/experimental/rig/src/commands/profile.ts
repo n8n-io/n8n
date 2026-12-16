@@ -77,7 +77,7 @@ const onCommand = defineCommand({
 		names.forEach(requireProfileFile);
 		// Turning a profile on again moves it to the end, so it wins.
 		const profiles = [...env.topology.profiles.filter((p) => !names.includes(p)), ...names];
-		saveTopology(env.paths.envYaml, { ...env.topology, profiles });
+		saveTopology(env.paths.envYaml, { ...env.definition, profiles });
 		ui.success(`Profiles of ${env.name}: ${profiles.join(', ')}`);
 		await offerRestart(env, ['shared'], args.restart);
 	},
@@ -97,7 +97,7 @@ const offCommand = defineCommand({
 			if (!env.topology.profiles.includes(name)) ui.warn(`${name} is not on.`);
 		}
 		const profiles = env.topology.profiles.filter((p) => !names.includes(p));
-		saveTopology(env.paths.envYaml, { ...env.topology, profiles });
+		saveTopology(env.paths.envYaml, { ...env.definition, profiles });
 		ui.success(`Profiles of ${env.name}: ${profiles.join(', ') || pc.dim('none')}`);
 		await offerRestart(env, ['shared'], args.restart);
 	},

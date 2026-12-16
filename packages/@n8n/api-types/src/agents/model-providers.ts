@@ -72,6 +72,8 @@ export interface AgentCatalogModel {
 	toolCall: boolean;
 	cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 	limits?: { context?: number; output?: number };
+	/** Input and output types, such as `text`, `image`, `video` or `audio`. Missing means unknown. */
+	modalities?: { input?: string[]; output?: string[] };
 	/** Pickers list models with a priority first, highest first. Reported by the models API. */
 	priority?: number;
 }
@@ -109,3 +111,14 @@ export interface AgentProviderModelsResponse {
 	unavailableReason?: AgentModelsUnavailableReason;
 	models: AgentCatalogModel[];
 }
+
+/**
+ * An installed chat model node that an agent runs with a `community/<model>` model id.
+ * The credential type of the agent selects the node.
+ * Response item of `GET /agents/v2/catalog/chat-model-nodes`.
+ */
+export type AgentChatModelNode = {
+	nodeType: string;
+	displayName: string;
+	credentialTypes: string[];
+};
