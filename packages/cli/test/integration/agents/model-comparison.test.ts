@@ -9,6 +9,11 @@ import { randomUUID } from 'node:crypto';
 
 import { GoldCaseConversationRunner } from '@/modules/agent-evals/gold-case/gold-case-conversation.service';
 import { GoldCaseService } from '@/modules/agent-evals/gold-case/gold-case.service';
+import { SPEND_CAP_USED_UP } from '@/modules/agent-evals/model-comparison/constants';
+import { ModelComparisonFlagGate } from '@/modules/agent-evals/model-comparison-flag-gate';
+import { QualityCheckScheduleService } from '@/modules/agent-evals/quality-check/quality-check-schedule.service';
+import { QualityCheckTaskHandler } from '@/modules/agent-evals/quality-check/quality-check-task-handler';
+import { QualityCheckScheduleRepository } from '@/modules/agent-evals/repositories/quality-check-schedule.repository';
 import { ModelComparisonService } from '@/modules/agent-evals/model-comparison/model-comparison.service';
 import { ModelComparisonRunner } from '@/modules/agent-evals/model-comparison/model-comparison-runner.service';
 import { ModelComparisonRecordingRepository } from '@/modules/agent-evals/repositories/model-comparison-recording.repository';
@@ -16,6 +21,9 @@ import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories
 import { ModelComparisonRepository } from '@/modules/agent-evals/repositories/model-comparison.repository';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
 import { createAgent } from '../shared/db/agents';
 import { saveCredential } from '../shared/db/credentials';
@@ -307,4 +315,91 @@ describe('model comparison on the real agent runtime', () => {
 			await Container.get(ModelComparisonRepository).find(agent.id, comparison.id),
 		).not.toBeNull();
 	}, 180_000);
+
+	describe('scheduled quality checks', () => {
+		async function publish(agentId: string) {
+			const versionId = randomUUID();
+			const agent = await Container.get(AgentRepository).findOneByOrFail({ id: agentId });
+			await Container.get(AgentHistoryRepository).saveVersion(
+				{ versionId, agentId, schema: agent.schema, tools: {}, publishedBy: 'test' },
+				{},
+			);
+			await Container.get(AgentRepository).update({ id: agentId }, { activeVersionId: versionId });
+		}
+
+		const report = {
+			dispatched: () => 'dispatched' as never,
+			notDispatched: () => 'not-dispatched' as never,
+		} as never;
+
+		beforeEach(() => {
+			vi.spyOn(Container.get(ModelComparisonFlagGate), 'isEnabled').mockResolvedValue(true);
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it('runs a check of the tried models, then a capped check replaces it', async () => {
+			const { owner, project, agent, credential, goldCase } = await createAgentWithGoldCase();
+			await publish(agent.id);
+			// The scripted model has no price. The cap needs an estimate, so the original session gets a
+			// cost. The replays still have no price, so the cap counts them at this cost.
+			await Container.get(AgentExecutionRepository).update(
+				{ threadId: goldCase.threadId },
+				{ cost: 0.001 },
+			);
+			const tried = { model: 'openai/gpt-4o', credential: credential.id };
+			const manual = await Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+				models: [tried],
+				repeats: 1,
+			});
+			await waitForEnd(agent.id, manual.id);
+
+			const saved = await Container.get(QualityCheckScheduleService).save(
+				owner,
+				project.id,
+				agent.id,
+				{ cadence: 'weekly', spendCapUsd: 50 },
+			);
+			expect(saved.models).toEqual([tried]);
+			expect(saved.nextRunAt).not.toBeNull();
+
+			const decision = await Container.get(QualityCheckTaskHandler).execute(
+				{ id: 1, jobId: 1, payload: { agentId: agent.id } } as never,
+				report,
+			);
+			expect(decision).toBe('dispatched');
+			const schedule = await Container.get(QualityCheckScheduleRepository).find(agent.id);
+			expect(schedule?.lastOutcome).toBe('started');
+			const firstCheck = schedule!.lastComparisonId!;
+			await waitForEnd(agent.id, firstCheck);
+			const first = await Container.get(ModelComparisonRepository).find(agent.id, firstCheck);
+			expect(first).toMatchObject({ trigger: 'schedule', spendCapUsd: 50, status: 'completed' });
+
+			// A cap below the cost of one run stops the check after its first run.
+			const capped = await Container.get(ModelComparisonRunner).start(
+				owner,
+				project.id,
+				agent.id,
+				{ models: [tried], repeats: 1 },
+				{ trigger: 'schedule', spendCapUsd: 0.000_001 },
+			);
+			await waitForEnd(agent.id, capped.id);
+			await vi.waitFor(
+				async () =>
+					expect(
+						await Container.get(ModelComparisonRepository).find(agent.id, firstCheck),
+					).toBeNull(),
+				{ timeout: 30_000, interval: 250 },
+			);
+
+			const cappedRow = await Container.get(ModelComparisonRepository).find(agent.id, capped.id);
+			expect(cappedRow).toMatchObject({ status: 'completed', error: SPEND_CAP_USED_UP });
+			// The manual comparison stays.
+			expect(
+				await Container.get(ModelComparisonRepository).find(agent.id, manual.id),
+			).not.toBeNull();
+		}, 180_000);
+	});
 });
