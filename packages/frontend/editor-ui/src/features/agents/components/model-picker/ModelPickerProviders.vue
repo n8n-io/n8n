@@ -18,18 +18,16 @@ import { computed } from 'vue';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
-import {
-	AGENT_MODEL_PROVIDER_DEFINITIONS,
-	getProviderCredentialTypes,
-	type AgentModelProvider,
-} from '@/features/agents/model-providers';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 
-import type { ModelPickerProvider } from './modelPicker.utils';
+import type {
+	ModelPickerIcon,
+	ModelPickerProvider,
+	ModelPickerProviderId,
+} from './modelPicker.utils';
 
 interface ItemData {
-	/** Shows the icon of this credential type. */
-	credentialType?: string;
+	icon?: ModelPickerIcon;
 	description?: string;
 	balance?: AiGatewayBalancePillValue;
 }
@@ -45,10 +43,10 @@ const props = defineProps<{
 }>();
 
 /** The providers whose models the picker hides. */
-const hiddenProviders = defineModel<AgentModelProvider[]>({ required: true });
+const hiddenProviders = defineModel<ModelPickerProviderId[]>({ required: true });
 
 const emit = defineEmits<{
-	selectCredential: [provider: AgentModelProvider, credentialId: string];
+	selectCredential: [provider: ModelPickerProviderId, credentialId: string];
 	createCredential: [];
 }>();
 
@@ -58,7 +56,7 @@ const PROVIDER_PREFIX = 'provider:';
 const SEPARATOR = '::';
 const CREATE_ID = 'create';
 
-function toggleProvider(provider: AgentModelProvider) {
+function toggleProvider(provider: ModelPickerProviderId) {
 	hiddenProviders.value = hiddenProviders.value.includes(provider)
 		? hiddenProviders.value.filter((candidate) => candidate !== provider)
 		: [...hiddenProviders.value, provider];
@@ -69,18 +67,17 @@ const visibleCount = computed(
 );
 
 const providerItems = computed<Item[]>(() =>
-	props.providers.map(({ provider, credentials, selectedId }) => {
-		const credentialType = getProviderCredentialTypes(provider)[0];
+	props.providers.map(({ provider, name, icon, credentials, selectedId }) => {
 		return {
 			id: `${PROVIDER_PREFIX}${provider}`,
-			label: AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName,
+			label: name,
 			checkbox: true,
 			checked: !hiddenProviders.value.includes(provider),
 			// A click on the label shows or hides the provider. Hover opens its credentials.
 			selectable: true,
 			keepOpen: true,
 			data: {
-				credentialType,
+				icon,
 				description: credentials.find((credential) => credential.id === selectedId)?.name,
 			},
 			children: credentials.map<Item>((credential) => ({
@@ -89,7 +86,7 @@ const providerItems = computed<Item[]>(() =>
 				checked: credential.id === selectedId,
 				keepOpen: true,
 				data: {
-					credentialType: credential.id === AI_GATEWAY_MANAGED_TAG ? undefined : credentialType,
+					icon: credential.id === AI_GATEWAY_MANAGED_TAG ? undefined : icon,
 					balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
 				},
 			})),
@@ -170,8 +167,9 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 					/>
 				</span>
 				<ModelSelectorTriggerIcon
-					v-if="item.data?.credentialType"
-					:credential-type-name="item.data.credentialType"
+					v-if="item.data?.icon"
+					:credential-type-name="item.data.icon.credentialType ?? null"
+					:node-type-name="item.data.icon.nodeType"
 				/>
 				<N8nIcon
 					v-else-if="!item.checkbox"

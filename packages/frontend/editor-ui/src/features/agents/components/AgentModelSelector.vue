@@ -40,6 +40,7 @@ import {
 	AGENT_MODEL_PROVIDER_DEFINITIONS,
 	AGENT_MODEL_PROVIDERS,
 	getProviderCredentialTypes,
+	INSTALLED_PROVIDER_PREFIX,
 	isAgentModelProvider,
 	type AgentCredentialsByProvider,
 	type AgentModelOption,
@@ -55,8 +56,6 @@ const MAX_MODEL_NAME_CHARS = 45;
 const MAX_SEARCH_RESULTS_PER_PROVIDER = 10;
 const FREE_OPENAI_CREDITS_PROVIDER = 'openai';
 const FREE_OPENAI_CREDITS_MODEL = 'gpt-5-mini';
-/** Menu ids of an installed chat model node start with this prefix and the node type. */
-const INSTALLED_GROUP_PREFIX = 'installed:';
 
 interface EmptyModelsMessage {
 	label: BaseTextKey;
@@ -574,7 +573,7 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 }
 
 function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
-	const groupId = `${INSTALLED_GROUP_PREFIX}${group.nodeType}`;
+	const groupId = `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}`;
 	const credentialType = group.credentialTypes[0];
 	const isSelectedGroup = selectedInstalledModel?.nodeType === group.nodeType;
 	const restriction = getCredentialTypesRestriction(group.credentialTypes);
@@ -895,8 +894,8 @@ async function onSelect(id: string) {
 	if (disabled) return;
 
 	const parsed = parseMenuItemId(id);
-	if (parsed?.provider.startsWith(INSTALLED_GROUP_PREFIX)) {
-		onSelectInstalled(parsed.provider.slice(INSTALLED_GROUP_PREFIX.length), parsed);
+	if (parsed?.provider.startsWith(INSTALLED_PROVIDER_PREFIX)) {
+		onSelectInstalled(parsed.provider.slice(INSTALLED_PROVIDER_PREFIX.length), parsed);
 		return;
 	}
 	if (!parsed || !isAgentModelProvider(parsed.provider)) return;

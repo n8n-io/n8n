@@ -7,10 +7,13 @@ import { createComponentRenderer } from '@/__tests__/render';
 import AgentModelPicker from '@/features/agents/components/model-picker/AgentModelPicker.vue';
 import ModelPickerList from '@/features/agents/components/model-picker/ModelPickerList.vue';
 import {
+	builtInProviderDisplay,
 	filterModels,
 	getPresets,
+	toInstalledPickerModels,
 	toPickerModels,
 	type ModelPickerModel,
+	type ModelPickerProvider,
 } from '@/features/agents/components/model-picker/modelPicker.utils';
 import type { AgentModelOption, AgentModelsByProvider } from '@/features/agents/model-providers';
 import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
@@ -39,6 +42,8 @@ function model(overrides: Partial<ModelPickerModel> & { id: string }): ModelPick
 	return {
 		key: `${provider}/${overrides.id}`,
 		provider,
+		providerName: provider,
+		icon: {},
 		name: overrides.id,
 		cost: { input: 1, output: 1 },
 		contextTokens: 100_000,
@@ -94,6 +99,35 @@ describe('modelPicker.utils', () => {
 				},
 			} satisfies AgentModelsByProvider);
 			expect(rows.map((row) => row.snapshot)).toEqual([false, true]);
+		});
+	});
+
+	describe('toInstalledPickerModels', () => {
+		it('should make one row for each model of an installed node', () => {
+			const rows = toInstalledPickerModels([
+				{
+					nodeType: 'CUSTOM.gatewayChatModel',
+					displayName: 'Gateway Chat Model',
+					credentialTypes: ['gatewayApi'],
+					credentialId: 'gateway-cred',
+					credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+					models: [{ id: 'Llama 3 70B', name: 'Llama 3 70B' }],
+					isLoading: false,
+					unavailable: false,
+				},
+			]);
+
+			expect(rows).toEqual([
+				{
+					key: 'installed:CUSTOM.gatewayChatModel/Llama 3 70B',
+					provider: 'installed:CUSTOM.gatewayChatModel',
+					providerName: 'Gateway Chat Model',
+					icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
+					id: 'Llama 3 70B',
+					name: 'Llama 3 70B',
+					snapshot: false,
+				},
+			]);
 		});
 	});
 
@@ -282,9 +316,10 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).queryByTestId('agent-model-picker-show-all')).toBeNull();
 	});
 
-	const providers = [
+	const providers: ModelPickerProvider[] = [
 		{
-			provider: 'openai' as const,
+			provider: 'openai',
+			...builtInProviderDisplay('openai'),
 			selectedId: AI_GATEWAY_MANAGED_TAG,
 			credentials: [
 				{ id: AI_GATEWAY_MANAGED_TAG, name: 'Gateway credits' },
@@ -292,7 +327,8 @@ describe('AgentModelPicker', () => {
 			],
 		},
 		{
-			provider: 'anthropic' as const,
+			provider: 'anthropic',
+			...builtInProviderDisplay('anthropic'),
 			selectedId: 'anthropic-1',
 			credentials: [{ id: 'anthropic-1', name: 'Anthropic account' }],
 		},
@@ -583,6 +619,33 @@ describe('AgentModelPicker', () => {
 		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
 		await screen.findByRole('menuitem', { name: /^OpenAI/ });
 		expect(screen.queryByRole('menuitem', { name: /Create credential/ })).toBeNull();
+	});
+
+	it('should not offer to create a credential for an installed node', async () => {
+		const user = userEvent.setup();
+		const installed: ModelPickerProvider = {
+			provider: 'installed:CUSTOM.gatewayChatModel',
+			name: 'Gateway Chat Model',
+			icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
+			selectedId: 'gateway-cred',
+			credentials: [{ id: 'gateway-cred', name: 'Gateway account' }],
+		};
+		renderComponent({
+			props: {
+				models,
+				selected: { provider: installed.provider, model: 'mistral-small-4', name: 'Mistral' },
+				credentialName: 'Gateway account',
+				providers: [...providers, installed],
+				canCreateCredential: true,
+			},
+		});
+
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
+		await screen.findByRole('menuitem', { name: /Gateway account/ });
+		expect(
+			screen.queryByRole('menuitem', { name: /Create credential/ }),
+			'the credential form knows only the built-in providers',
+		).toBeNull();
 	});
 
 	it('should not show the create button in the empty state without permission', async () => {

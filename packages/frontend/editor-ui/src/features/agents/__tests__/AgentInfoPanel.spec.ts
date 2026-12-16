@@ -202,23 +202,37 @@ vi.mock('../composables/useModelCatalog', () => ({
 }));
 
 // The mock factory below reads these, so they must exist before the mocked module loads.
-const { gatewayGroup, selectInstalledCredentialMock } = vi.hoisted(() => ({
-	gatewayGroup: {
-		nodeType: 'CUSTOM.gatewayChatModel',
-		displayName: 'Gateway Chat Model',
-		credentialTypes: ['gatewayApi'],
-		credentialId: 'gateway-cred',
-		credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
-		models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
-		isLoading: false,
-		unavailable: false,
-	},
-	selectInstalledCredentialMock: vi.fn<(nodeType: string, credentialId: string) => void>(),
+const { gatewayGroup, installedGroups, restrictedCredentialTypes, selectInstalledCredentialMock } =
+	vi.hoisted(() => {
+		const group = {
+			nodeType: 'CUSTOM.gatewayChatModel',
+			displayName: 'Gateway Chat Model',
+			credentialTypes: ['gatewayApi'],
+			credentialId: 'gateway-cred',
+			credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+			models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
+			isLoading: false,
+			unavailable: false,
+		};
+		return {
+			gatewayGroup: group,
+			installedGroups: { value: [group] },
+			restrictedCredentialTypes: new Set<string>(),
+			selectInstalledCredentialMock: vi.fn<(nodeType: string, credentialId: string) => void>(),
+		};
+	});
+
+vi.mock('@n8n/frontend-module-type-availability-policies', () => ({
+	useTypeAvailability: () => ({
+		nodeTypeRestriction: () => null,
+		credentialTypeRestriction: (name: string) =>
+			restrictedCredentialTypes.has(name) ? { name, available: false, scope: 'project' } : null,
+	}),
 }));
 
 vi.mock('@/features/agents/composables/useInstalledChatModels', () => ({
 	useInstalledChatModels: () => ({
-		groups: ref([gatewayGroup]),
+		groups: ref(installedGroups.value),
 		selectCredential: selectInstalledCredentialMock,
 		groupOfCredential: (id: string) => (id.startsWith('gateway') ? gatewayGroup : undefined),
 	}),
@@ -341,6 +355,8 @@ function selectorProps(wrapper: ReturnType<typeof mountPanel>) {
 describe('AgentInfoPanel', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		installedGroups.value = [gatewayGroup];
+		restrictedCredentialTypes.clear();
 		modelCatalog.value = makeCatalog();
 		credsHolder.value = { anthropic: 'credential-1' };
 		defaultModelHolder.value = null;
@@ -978,6 +994,8 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		credsHolder.value = { anthropic: 'credential-1' };
 		defaultModelHolder.value = null;
 		pickerFlag.value = false;
+		installedGroups.value = [];
+		restrictedCredentialTypes.clear();
 	});
 
 	it('shows the current selector while the flag is off', () => {
@@ -1036,6 +1054,8 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		expect(picker.props('providers')).toEqual([
 			{
 				provider: 'openai',
+				name: 'OpenAI',
+				icon: { credentialType: 'openAiApi' },
 				selectedId: AI_GATEWAY_MANAGED_TAG,
 				credentials: [
 					{ id: AI_GATEWAY_MANAGED_TAG, name: 'aiGateway.credentialMode.n8nConnect.title' },
@@ -1043,6 +1063,8 @@ describe('AgentInfoPanel with the model picker flag', () => {
 			},
 			{
 				provider: 'anthropic',
+				name: 'Anthropic',
+				icon: { credentialType: 'anthropicApi' },
 				selectedId: 'credential-1',
 				credentials: [
 					{ id: 'credential-1', name: 'Credential credential-1' },
@@ -1275,5 +1297,98 @@ describe('AgentInfoPanel with the model picker flag', () => {
 
 		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('ollama', 'ollama-2');
 		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'ollama-2' });
+	});
+
+	describe('installed chat model nodes', () => {
+		const installedProvider = 'installed:CUSTOM.gatewayChatModel';
+		const lockedGroup = {
+			...gatewayGroup,
+			nodeType: 'CUSTOM.lockedChatModel',
+			displayName: 'Locked Chat Model',
+			credentialTypes: ['lockedApi'],
+			credentialId: 'locked-cred',
+			credentials: [{ id: 'locked-cred', name: 'Locked' }],
+		};
+
+		beforeEach(() => {
+			pickerFlag.value = true;
+			installedGroups.value = [gatewayGroup, lockedGroup];
+			restrictedCredentialTypes.add('lockedApi');
+		});
+
+		it('lists the models and credentials of an installed node, and leaves out a restricted node', () => {
+			const picker = mountModelPanel(config).findComponent({ name: 'AgentModelPicker' });
+
+			expect(picker.props('models').map((row: { key: string }) => row.key)).toEqual([
+				'anthropic/claude-sonnet-5-5',
+				'anthropic/claude-3-haiku',
+				`${installedProvider}/mistral-small-4`,
+			]);
+			expect(picker.props('providers').at(-1)).toEqual({
+				provider: installedProvider,
+				name: 'Gateway Chat Model',
+				icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
+				credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+				selectedId: 'gateway-cred',
+			});
+		});
+
+		it('saves a model of an installed node with the credential of that node', async () => {
+			const wrapper = mountModelPanel(config);
+
+			wrapper
+				.findComponent({ name: 'AgentModelPicker' })
+				.vm.$emit('change', { provider: installedProvider, model: 'mistral-small-4' });
+			await wrapper.vm.$nextTick();
+
+			expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toMatchObject({
+				model: 'community/mistral-small-4',
+				credential: 'gateway-cred',
+			});
+		});
+
+		it('selects a credential of an installed node without saving it', async () => {
+			const wrapper = mountModelPanel(config);
+
+			wrapper
+				.findComponent({ name: 'AgentModelPicker' })
+				.vm.$emit('selectCredential', installedProvider, 'gateway-cred-2');
+			await wrapper.vm.$nextTick();
+
+			expect(selectInstalledCredentialMock).toHaveBeenCalledExactlyOnceWith(
+				'CUSTOM.gatewayChatModel',
+				'gateway-cred-2',
+			);
+			expect(
+				wrapper.emitted('update:config'),
+				'a credential of a node is saved only with a model',
+			).toBeUndefined();
+		});
+
+		it('shows a saved community model as the selected model of its node', () => {
+			const picker = mountModelPanel({
+				...config,
+				model: 'community/mistral-small-4',
+				credential: 'gateway-cred',
+			}).findComponent({ name: 'AgentModelPicker' });
+
+			expect(picker.props('selected')).toEqual({
+				provider: installedProvider,
+				model: 'mistral-small-4',
+				name: 'Mistral Small 4',
+			});
+			expect(picker.props('credentialName')).toBe('Credential gateway-cred');
+			expect(picker.props('credentialMissing')).toBe(false);
+		});
+
+		it('marks the credential as missing when the node of a saved community model is unknown', () => {
+			const picker = mountModelPanel({
+				...config,
+				model: 'community/mistral-small-4',
+				credential: 'unknown-cred',
+			}).findComponent({ name: 'AgentModelPicker' });
+
+			expect(picker.props('credentialMissing')).toBe(true);
+		});
 	});
 });

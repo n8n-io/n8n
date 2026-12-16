@@ -5,16 +5,59 @@ import maxBy from 'lodash/maxBy';
 import minBy from 'lodash/minBy';
 
 import {
+	AGENT_MODEL_PROVIDER_DEFINITIONS,
 	AGENT_MODEL_PROVIDERS,
+	getProviderCredentialTypes,
+	INSTALLED_PROVIDER_PREFIX,
 	type AgentModelProvider,
 	type AgentModelsByProvider,
+	type InstalledChatModelGroup,
 } from '@/features/agents/model-providers';
+
+/** A built-in provider, or an installed chat model node as `installed:<node type>`. */
+export type ModelPickerProviderId =
+	| AgentModelProvider
+	| `${typeof INSTALLED_PROVIDER_PREFIX}${string}`;
+
+/** The icon of a provider: the node icon of an installed node, else the credential icon. */
+export type ModelPickerIcon = { credentialType?: string; nodeType?: string };
+
+/** The name and the icon of a built-in provider. */
+export function builtInProviderDisplay(provider: AgentModelProvider): {
+	name: string;
+	icon: ModelPickerIcon;
+} {
+	return {
+		name: AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName,
+		icon: { credentialType: getProviderCredentialTypes(provider)[0] },
+	};
+}
+
+/** The name and the icon of an installed chat model node. */
+export function installedProviderDisplay(group: InstalledChatModelGroup): {
+	name: string;
+	icon: ModelPickerIcon;
+} {
+	return {
+		name: group.displayName,
+		icon: { credentialType: group.credentialTypes[0], nodeType: group.nodeType },
+	};
+}
+
+/** The model of the agent, as the picker shows it. */
+export type ModelPickerSelection = {
+	provider: ModelPickerProviderId;
+	model: string;
+	name?: string;
+};
 
 /** One row of the picker: one model on one provider. The same model on two providers is two rows. */
 export interface ModelPickerModel {
 	/** `provider/model`. Unique across providers. */
 	key: string;
-	provider: AgentModelProvider;
+	provider: ModelPickerProviderId;
+	providerName: string;
+	icon: ModelPickerIcon;
 	id: string;
 	name: string;
 	releaseDate?: string;
@@ -38,7 +81,9 @@ export interface ModelPickerCredential {
 
 /** A provider that the user can call, and the credentials that can pay for it. */
 export interface ModelPickerProvider {
-	provider: AgentModelProvider;
+	provider: ModelPickerProviderId;
+	name: string;
+	icon: ModelPickerIcon;
 	credentials: ModelPickerCredential[];
 	/** The credential whose models the picker lists. */
 	selectedId: string | null;
@@ -117,6 +162,8 @@ export function toPickerModels(modelsByProvider: AgentModelsByProvider): ModelPi
 			return {
 				key: `${provider}/${option.model}`,
 				provider,
+				providerName: builtInProviderDisplay(provider).name,
+				icon: builtInProviderDisplay(provider).icon,
 				id: option.model,
 				name: option.name,
 				releaseDate: details?.releaseDate,
@@ -130,6 +177,27 @@ export function toPickerModels(modelsByProvider: AgentModelsByProvider): ModelPi
 			};
 		}),
 	).filter(isAgentModel);
+}
+
+/** The rows for the models of installed chat model nodes. Their lists have no prices or limits. */
+export function toInstalledPickerModels(
+	groups: readonly InstalledChatModelGroup[],
+): ModelPickerModel[] {
+	return groups.flatMap((group) => {
+		const provider: ModelPickerProviderId = `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}`;
+		const { name: providerName, icon } = installedProviderDisplay(group);
+		return group.models.map(
+			(model): ModelPickerModel => ({
+				key: `${provider}/${model.id}`,
+				provider,
+				providerName,
+				icon,
+				id: model.id,
+				name: model.name,
+				snapshot: false,
+			}),
+		);
+	});
 }
 
 function totalCost(model: ModelPickerModel): number | undefined {
@@ -197,7 +265,10 @@ export function filterModels(
 	const query = search.trim().toLowerCase();
 	return models.filter(
 		(model) =>
-			(!query || `${model.name} ${model.id} ${model.provider}`.toLowerCase().includes(query)) &&
+			(!query ||
+				`${model.name} ${model.id} ${model.provider} ${model.providerName}`
+					.toLowerCase()
+					.includes(query)) &&
 			features.every((feature) => MODEL_PICKER_FEATURES[feature].has(model)) &&
 			(model.cost?.input ?? Infinity) <= MAX_INPUT_COST[cost] &&
 			(cost !== 'free' || (model.cost?.output ?? Infinity) === 0),

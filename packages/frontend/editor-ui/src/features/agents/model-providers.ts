@@ -94,6 +94,16 @@ export type InstalledChatModelGroup = AgentChatModelNode & {
 	unavailable: boolean;
 };
 
+/** Menu and picker ids of an installed chat model node start with this prefix and the node type. */
+export const INSTALLED_PROVIDER_PREFIX = 'installed:';
+
+/** The node type of an installed provider id, or `undefined` for a built-in provider. */
+export function installedNodeTypeOf(provider: string): string | undefined {
+	return provider.startsWith(INSTALLED_PROVIDER_PREFIX)
+		? provider.slice(INSTALLED_PROVIDER_PREFIX.length)
+		: undefined;
+}
+
 export type InstalledChatModelSelection = {
 	/** `null` when the saved credential is gone, so its type cannot select the node. */
 	nodeType: string | null;

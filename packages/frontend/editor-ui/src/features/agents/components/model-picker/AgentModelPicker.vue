@@ -35,12 +35,11 @@ import {
 	AGENT_MODEL_PROVIDERS,
 	getProviderCredentialTypes,
 	isAgentModelProvider,
-	type AgentModelOption,
 	type AgentModelProvider,
-	type AgentModelSelection,
 } from '@/features/agents/model-providers';
 
 import {
+	builtInProviderDisplay,
 	byReleaseDate,
 	filterModels,
 	getPresets,
@@ -51,6 +50,8 @@ import {
 	type ModelPickerModel,
 	type ModelPickerPresetId,
 	type ModelPickerProvider,
+	type ModelPickerProviderId,
+	type ModelPickerSelection,
 } from './modelPicker.utils';
 import ModelPickerList from './ModelPickerList.vue';
 import ModelPickerProviders from './ModelPickerProviders.vue';
@@ -80,7 +81,7 @@ const props = withDefaults(
 		/** The models that the selected credentials can call. */
 		models: ModelPickerModel[];
 		/** The agent's model. It can be missing from `models`, for example when its credential is gone. */
-		selected: AgentModelOption | null;
+		selected: ModelPickerSelection | null;
 		/** Name of the credential that pays for the selected model. */
 		credentialName?: string;
 		/** The agent has no usable credential for the selected model. */
@@ -124,8 +125,8 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-	change: [selection: AgentModelSelection];
-	selectCredential: [provider: AgentModelProvider, credentialId: string];
+	change: [selection: Pick<ModelPickerSelection, 'provider' | 'model'>];
+	selectCredential: [provider: ModelPickerProviderId, credentialId: string];
 }>();
 
 const i18n = useI18n();
@@ -139,7 +140,7 @@ const step = ref<'select' | 'list' | 'credential'>('select');
 const filters = reactive<ModelPickerFilters>({ search: '', features: [], cost: 'any' });
 // ponytail: the hidden providers live in the picker, so a reload shows them all again.
 // Persist them per user if people ask for it.
-const hiddenProviders = ref<AgentModelProvider[]>([]);
+const hiddenProviders = ref<ModelPickerProviderId[]>([]);
 
 /** The models of the providers that the user did not hide. */
 const visibleModels = computed(() =>
@@ -194,13 +195,24 @@ const maxima = computed(() => ({
 	output: Math.max(0, ...visibleModels.value.map((model) => model.cost?.output ?? 0)),
 }));
 
-const triggerIconCredentialType = computed(() =>
-	props.selected ? getProviderCredentialTypes(props.selected.provider)[0] : null,
-);
-
 /** The credentials that can pay for the selected model. */
 const selectedProvider = computed(() =>
 	props.providers.find((candidate) => candidate.provider === props.selected?.provider),
+);
+
+const triggerIcon = computed(() => {
+	const provider = props.selected?.provider;
+	if (!provider) return null;
+	if (isAgentModelProvider(provider)) return builtInProviderDisplay(provider).icon;
+	return selectedProvider.value?.icon ?? selectedModel.value?.icon ?? null;
+});
+
+/** Only a built-in provider has the form that creates its credential. */
+const canCreateSelectedCredential = computed(
+	() =>
+		props.canCreateCredential &&
+		props.selected !== null &&
+		isAgentModelProvider(props.selected.provider),
 );
 
 const modelWarning = computed(() =>
@@ -226,7 +238,7 @@ const credentialItems = computed<
 			balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
 		},
 	})),
-	...(props.canCreateCredential
+	...(canCreateSelectedCredential.value
 		? [
 				{
 					id: CREATE_CREDENTIAL_ID,
@@ -249,8 +261,8 @@ const credentialLabel = computed(() =>
 function selectCredential(credentialId: string) {
 	const provider = props.selected?.provider;
 	if (!provider) return;
-	if (credentialId === CREATE_CREDENTIAL_ID) startCredential(provider, null);
-	else emit('selectCredential', provider, credentialId);
+	if (credentialId !== CREATE_CREDENTIAL_ID) emit('selectCredential', provider, credentialId);
+	else if (isAgentModelProvider(provider)) startCredential(provider, null);
 }
 
 // The name comes from the catalog and the icon from the credential types. Each loads on its own,
@@ -439,7 +451,10 @@ defineExpose({ open: openPicker });
 					data-testid="agent-model-picker-trigger-loading"
 				/>
 				<template v-else>
-					<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
+					<ModelSelectorTriggerIcon
+						:credential-type-name="triggerIcon?.credentialType ?? null"
+						:node-type-name="triggerIcon?.nodeType"
+					/>
 					<N8nText size="small" bold :class="$style.selectedName">
 						{{
 							selectedModel?.name ??

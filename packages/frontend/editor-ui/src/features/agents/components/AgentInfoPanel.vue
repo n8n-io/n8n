@@ -30,8 +30,11 @@ import {
 } from '../model-providers';
 import {
 	CHAT_MODEL_NODE_PROVIDER,
+	INSTALLED_PROVIDER_PREFIX,
+	installedNodeTypeOf,
 	type InstalledChatModelSelection,
 } from '@/features/agents/model-providers';
+import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import { useInstalledChatModels } from '@/features/agents/composables/useInstalledChatModels';
 import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
@@ -41,7 +44,15 @@ import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
 import AgentModelPicker from './model-picker/AgentModelPicker.vue';
-import { toPickerModels, type ModelPickerProvider } from './model-picker/modelPicker.utils';
+import {
+	builtInProviderDisplay,
+	installedProviderDisplay,
+	toInstalledPickerModels,
+	toPickerModels,
+	type ModelPickerProvider,
+	type ModelPickerProviderId,
+	type ModelPickerSelection,
+} from '@/features/agents/components/model-picker/modelPicker.utils';
 import { useAgentModelPickerFlag } from '@/features/agents/composables/useAgentModelPickerFlag';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -235,7 +246,54 @@ function settingsForModelChange(
 	return { ...webSearchChanges, ...promptCachingChanges, ...reasoningChanges };
 }
 
-const pickerRows = computed(() => toPickerModels(pickerModels.value));
+const { credentialTypeRestriction } = useTypeAvailability(projectId);
+
+/** The new picker leaves out a node when the project restricts every credential type of it. */
+const installedPickerGroups = computed(() =>
+	installedChatModels.groups.value.filter(
+		({ credentialTypes }) => !credentialTypes.every((type) => credentialTypeRestriction(type)),
+	),
+);
+
+const pickerRows = computed(() => [
+	...toPickerModels(pickerModels.value),
+	...toInstalledPickerModels(installedPickerGroups.value),
+]);
+
+/** The model of the agent in the new picker. A model of an installed node uses the node's id. */
+const pickerSelected = computed<ModelPickerSelection | null>(() => {
+	const installed = selectedInstalledModel.value;
+	if (!installed) return selectedAgent.value;
+	const group = installedChatModels.groups.value.find(
+		({ nodeType }) => nodeType === installed.nodeType,
+	);
+	return {
+		// Without its credential the node is unknown. The id then matches no row.
+		provider: `${INSTALLED_PROVIDER_PREFIX}${installed.nodeType ?? ''}`,
+		model: installed.model,
+		name: group?.models.find(({ id }) => id === installed.model)?.name ?? installed.model,
+	};
+});
+
+function onPickerChange(selection: Pick<ModelPickerSelection, 'provider' | 'model'>) {
+	const nodeType = installedNodeTypeOf(selection.provider);
+	if (nodeType === undefined) {
+		if (isAgentModelProvider(selection.provider)) {
+			onModelChange({ provider: selection.provider, model: selection.model });
+		}
+		return;
+	}
+	const credentialId = installedChatModels.groups.value.find(
+		(group) => group.nodeType === nodeType,
+	)?.credentialId;
+	if (credentialId) onInstalledModelChange({ nodeType, model: selection.model, credentialId });
+}
+
+function onPickerSelectCredential(provider: ModelPickerProviderId, credentialId: string) {
+	const nodeType = installedNodeTypeOf(provider);
+	if (nodeType !== undefined) onSelectInstalledCredential(nodeType, credentialId);
+	else if (isAgentModelProvider(provider)) onSelectCredential(provider, credentialId);
+}
 
 /** Personal credentials win. With none, the managed fallback is OpenAI only. */
 function defaultProviderFor(
@@ -261,6 +319,9 @@ const gatewayCreditsName = computed(() =>
 );
 
 const selectedCredentialName = computed(() => {
+	if (selectedInstalledModel.value) {
+		return credentialsStore.getCredentialById(selectedInstalledModel.value.credentialId)?.name;
+	}
 	const provider = selectedAgent.value?.provider;
 	const credentialId = provider ? pickerCredentials.value?.[provider] : undefined;
 	if (!credentialId) return undefined;
@@ -270,8 +331,8 @@ const selectedCredentialName = computed(() => {
 });
 
 /** Each provider with a way to pay for it: Gateway credits first, then the credentials. */
-const pickerProviders = computed<ModelPickerProvider[]>(() =>
-	AGENT_MODEL_PROVIDERS.flatMap((provider) => {
+const pickerProviders = computed<ModelPickerProvider[]>(() => [
+	...AGENT_MODEL_PROVIDERS.flatMap((provider) => {
 		const selectedId = pickerCredentials.value?.[provider] ?? null;
 		const credentials = [
 			...(supportsManagedCredits(provider) || selectedId === AI_GATEWAY_MANAGED_TAG
@@ -279,9 +340,21 @@ const pickerProviders = computed<ModelPickerProvider[]>(() =>
 				: []),
 			...getCredentialsForProvider(provider).map(({ id, name }) => ({ id, name })),
 		];
-		return credentials.length > 0 ? [{ provider, credentials, selectedId }] : [];
+		return credentials.length > 0
+			? [{ provider, ...builtInProviderDisplay(provider), credentials, selectedId }]
+			: [];
 	}),
-);
+	...installedPickerGroups.value
+		.filter((group) => group.credentials.length > 0)
+		.map(
+			(group): ModelPickerProvider => ({
+				provider: `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}`,
+				...installedProviderDisplay(group),
+				credentials: group.credentials,
+				selectedId: group.credentialId,
+			}),
+		),
+]);
 
 /**
  * The credential cannot run the agent's model: the list that its provider confirmed
@@ -305,6 +378,8 @@ const gatewayBalance = computed(() => getAiGatewayBalancePill(aiGatewayStore.bal
  * An unbound Gateway credits default does not count.
  */
 const isCredentialMissing = computed(() => {
+	// The type of the credential selects the node, so an unknown node means a missing credential.
+	if (selectedInstalledModel.value) return selectedInstalledModel.value.nodeType === null;
 	const selected = selectedAgent.value;
 	if (!selected || credentialsByProvider.value === null) return false;
 	const bound = props.config?.credential;
@@ -507,7 +582,7 @@ defineExpose({ focusInstructions, focusModel });
 						ref="modelPicker"
 						:disabled="props.disabled"
 						:models="pickerRows"
-						:selected="selectedAgent"
+						:selected="pickerSelected"
 						:credential-name="selectedCredentialName"
 						:credential-missing="isCredentialMissing"
 						:model-unavailable="isModelUnavailable"
@@ -518,8 +593,8 @@ defineExpose({ focusInstructions, focusModel });
 						:project-id="projectId"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
-						@change="onModelChange"
-						@select-credential="onSelectCredential"
+						@change="onPickerChange"
+						@select-credential="onPickerSelectCredential"
 						@credential-created="onCredentialCreated"
 					/>
 					<AgentModelSelector
