@@ -190,14 +190,25 @@ const ENTRA_ID_ORIGIN = 'https://login.microsoftonline.com';
 const ENTRA_ID_TENANT = '{tenantid}';
 
 /**
+ * Whether openid-client discovery applies its Entra ID rule to the source: the SSO discovery
+ * endpoint is an issuer on the Entra ID origin. The issuer can be on another host: the v1 endpoint
+ * `https://login.microsoftonline.com/common` names the issuer `https://sts.windows.net/{tenantid}/`.
+ * openid-client reads an endpoint with a well-known path as the document, with no Entra ID rule.
+ */
+function hasEntraIdDiscovery(source: TrustedSource): boolean {
+	const endpoint = source.config['sso-login']?.oidc?.discoveryEndpoint;
+	const url = endpoint === undefined ? null : URL.parse(endpoint);
+	return url?.origin === ENTRA_ID_ORIGIN && !url.href.includes('/.well-known/');
+}
+
+/**
  * The issuer that `iss` must match. The discovery document of a multi-tenant Entra ID app names
  * the issuer with `{tenantid}`, and the token names its tenant in `tid`. openid-client discovery
  * does the same. `undefined` when such a token has no usable `tid`.
  */
-function expectedIssuer(issuer: string, tid: unknown): string | undefined {
-	if (!issuer.includes(ENTRA_ID_TENANT) || URL.parse(issuer)?.origin !== ENTRA_ID_ORIGIN) {
-		return issuer;
-	}
+function expectedIssuer(source: TrustedSource, tid: unknown): string | undefined {
+	const { issuer } = source;
+	if (!issuer.includes(ENTRA_ID_TENANT) || !hasEntraIdDiscovery(source)) return issuer;
 	if (typeof tid !== 'string' || tid === '') return undefined;
 	// A function, so a `$` pattern in `tid` is not a replacement pattern.
 	return issuer.replace(ENTRA_ID_TENANT, () => tid);
@@ -206,11 +217,11 @@ function expectedIssuer(issuer: string, tid: unknown): string | undefined {
 /** The first rule that the claims break. The signature, `exp` and `nbf` are already checked. */
 function claimsProblem(
 	claims: Record<string, unknown>,
-	issuer: string,
+	source: TrustedSource,
 	{ clockSkewSeconds }: Oauth2Authentication,
 	{ clientId, nonce }: OidcIdTokenInput,
 ): string | undefined {
-	const expected = expectedIssuer(issuer, claims.tid);
+	const expected = expectedIssuer(source, claims.tid);
 	if (expected === undefined) {
 		return 'tid must be a non-empty string for a multi-tenant Entra ID issuer';
 	}
@@ -337,7 +348,7 @@ export class OidcIdTokenVerifier {
 		if (!verified.ok) return verified;
 
 		const { claims } = verified;
-		const problem = claimsProblem(claims, source.issuer, authentication, input);
+		const problem = claimsProblem(claims, source, authentication, input);
 		return problem ? invalid(problem) : { ok: true, claims };
 	}
 }

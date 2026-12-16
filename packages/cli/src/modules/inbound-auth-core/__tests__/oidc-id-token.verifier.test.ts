@@ -113,12 +113,15 @@ const jwksMetadata = (keys: Jwk[]): TrustedSourceMetadata => ({
 type SourceOverrides = Partial<Omit<TrustedSource, 'config'>> & {
 	authentication?: Record<string, unknown>;
 	keys?: Jwk[];
+	/** The discovery endpoint of the SSO settings. */
+	discoveryEndpoint?: string;
 };
 
 /** The source that the OIDC settings save writes, with a JWKS of `RSA_JWK`, `EC_JWK` and `ED25519_JWK`. */
 function source({
 	authentication = {},
 	keys = [RSA_JWK, EC_JWK, ED25519_JWK],
+	discoveryEndpoint = `${ISSUER}/.well-known/openid-configuration`,
 	...rest
 }: SourceOverrides = {}): TrustedSource {
 	return {
@@ -141,7 +144,7 @@ function source({
 				'sso-login': {
 					oidc: {
 						enabled: true,
-						discoveryEndpoint: `${ISSUER}/.well-known/openid-configuration`,
+						discoveryEndpoint,
 						clientId: CLIENT_ID,
 						clientSecret: CLIENT_SECRET,
 					},
@@ -616,19 +619,37 @@ describe('OidcIdTokenVerifier', () => {
 	});
 
 	describe('multi-tenant Entra ID issuer', () => {
+		const ENTRA_ENDPOINT = 'https://login.microsoftonline.com/common/v2.0';
 		const ENTRA_ISSUER = 'https://login.microsoftonline.com/{tenantid}/v2.0';
 		const TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
 		const tenantIssuer = (tid: string) => `https://login.microsoftonline.com/${tid}/v2.0`;
-		const entraSource = () => source({ issuer: ENTRA_ISSUER });
+		const entraSource = () => source({ issuer: ENTRA_ISSUER, discoveryEndpoint: ENTRA_ENDPOINT });
 		const entraToken = (claims: Record<string, unknown> = {}) =>
 			idToken({ claims: { iss: tenantIssuer(TENANT_ID), tid: TENANT_ID, ...claims } });
 
-		it('accepts a token when iss is the source issuer with the tid of the token', async () => {
-			expect(await verify(entraToken(), { source: entraSource() })).toMatchObject({
-				ok: true,
-				claims: { iss: tenantIssuer(TENANT_ID), tid: TENANT_ID },
-			});
-		});
+		it.each([
+			[
+				'v2.0',
+				ENTRA_ENDPOINT,
+				ENTRA_ISSUER,
+				'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0',
+			],
+			[
+				'v1',
+				'https://login.microsoftonline.com/common',
+				'https://sts.windows.net/{tenantid}/',
+				'https://sts.windows.net/9188040d-6c67-4c5b-b112-36a304b66dad/',
+			],
+		])(
+			'accepts a token of the %s endpoint when iss is the source issuer with the tid of the token',
+			async (_name, discoveryEndpoint, issuer, iss) => {
+				const token = idToken({ claims: { iss, tid: TENANT_ID } });
+
+				expect(
+					await verify(token, { source: source({ issuer, discoveryEndpoint }) }),
+				).toMatchObject({ ok: true, claims: { iss, tid: TENANT_ID } });
+			},
+		);
 
 		const noTid = invalid('tid must be a non-empty string for a multi-tenant Entra ID issuer');
 
@@ -651,25 +672,32 @@ describe('OidcIdTokenVerifier', () => {
 			expect(await verify(entraToken(claims), { source: entraSource() })).toEqual(expected);
 		});
 
+		// openid-client applies the Entra ID rule by the discovery endpoint, not by the issuer.
 		it.each([
-			['another host', 'https://idp.example/{tenantid}/v2.0'],
+			['on another host', 'https://idp.example/common/v2.0'],
 			[
-				'a host that starts with the Entra ID host',
-				'https://login.microsoftonline.com.idp.example/{tenantid}/v2.0',
+				'on a host that starts with the Entra ID host',
+				'https://login.microsoftonline.com.idp.example/common/v2.0',
 			],
-		])('needs an exact iss for an issuer with {tenantid} on %s', async (_name, issuer) => {
-			const src = source({ issuer });
-			const withTenant = idToken({
-				claims: { iss: issuer.replace('{tenantid}', TENANT_ID), tid: TENANT_ID },
-			});
+			[
+				'a well-known URL, which openid-client reads with no Entra ID rule',
+				'https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration',
+			],
+		])(
+			'needs an exact iss for an issuer with {tenantid} when the discovery endpoint is %s',
+			async (_name, discoveryEndpoint) => {
+				const src = source({ issuer: ENTRA_ISSUER, discoveryEndpoint });
 
-			expect(await verify(withTenant, { source: src })).toEqual(
-				invalid('iss is not the source issuer'),
-			);
-			expect(
-				await verify(idToken({ claims: { iss: issuer, tid: TENANT_ID } }), { source: src }),
-			).toMatchObject({ ok: true });
-		});
+				expect(await verify(entraToken(), { source: src })).toEqual(
+					invalid('iss is not the source issuer'),
+				);
+				expect(
+					await verify(idToken({ claims: { iss: ENTRA_ISSUER, tid: TENANT_ID } }), {
+						source: src,
+					}),
+				).toMatchObject({ ok: true });
+			},
+		);
 
 		it('needs an exact iss for a single-tenant Entra ID issuer', async () => {
 			const src = source({ issuer: tenantIssuer(TENANT_ID) });

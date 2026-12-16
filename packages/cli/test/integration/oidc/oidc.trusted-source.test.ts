@@ -516,58 +516,77 @@ describe('OIDC settings as a trusted source', () => {
 			expect(hasAuthCookie(response)).toBe(true);
 		});
 
-		it('logs a user of a multi-tenant Microsoft Entra ID in with the tenant of the tid claim', async () => {
-			discoveryMock.mockResolvedValueOnce(
-				new realClient.Configuration({ issuer: ENTRA_ISSUER }, 'sso-client'),
-			);
-			// As live discovery, openid-client knows Entra ID only from an issuer-style endpoint.
-			await oidcService.updateConfig(
-				settings({ discoveryEndpoint: 'https://login.microsoftonline.com/common/v2.0' }),
-			);
-			const tokenEndpoint = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
-			await discoverSource({
+		it.each([
+			{
+				version: 'v2.0',
+				discoveryEndpoint: 'https://login.microsoftonline.com/common/v2.0',
 				issuer: ENTRA_ISSUER,
-				authorization_endpoint: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-				token_endpoint: tokenEndpoint,
-				jwks_uri: 'https://login.microsoftonline.com/common/discovery/v2.0/keys',
-			});
-			authorizationCodeGrantMock.mockImplementation(realClient.authorizationCodeGrant);
-			const start = await testServer.authlessAgent.get('/sso/oidc/login').expect(302);
-			const authorizeUrl = new URL(start.headers.location);
-			const claims = {
 				iss: `https://login.microsoftonline.com/${TENANT_ID}/v2.0`,
-				tid: TENANT_ID,
-				aud: 'sso-client',
-				sub: 'entra-user-1',
-				nonce: authorizeUrl.searchParams.get('nonce'),
-				email,
-				email_verified: true,
-			};
-			const idToken = sign(claims, privateKey, { algorithm: 'RS256', keyid: 'k1', expiresIn: 300 });
-			networkFetch.mockResolvedValue(
-				new Response(
-					JSON.stringify({ access_token: 'a', token_type: 'bearer', id_token: idToken }),
-					{
-						headers: { 'content-type': 'application/json' },
-					},
-				),
-			);
+				endpoints: 'https://login.microsoftonline.com/common/oauth2/v2.0',
+			},
+			{
+				// The issuer is on another host than the discovery endpoint.
+				version: 'v1',
+				discoveryEndpoint: 'https://login.microsoftonline.com/common',
+				issuer: 'https://sts.windows.net/{tenantid}/',
+				iss: `https://sts.windows.net/${TENANT_ID}/`,
+				endpoints: 'https://login.microsoftonline.com/common/oauth2',
+			},
+		])(
+			'logs a user of a multi-tenant Microsoft Entra ID $version endpoint in with the tenant of the tid claim',
+			async ({ discoveryEndpoint, issuer, iss, endpoints }) => {
+				discoveryMock.mockResolvedValueOnce(new realClient.Configuration({ issuer }, 'sso-client'));
+				// As live discovery, openid-client knows Entra ID only from an issuer-style endpoint.
+				await oidcService.updateConfig(settings({ discoveryEndpoint }));
+				const tokenEndpoint = `${endpoints}/token`;
+				await discoverSource({
+					issuer,
+					authorization_endpoint: `${endpoints}/authorize`,
+					token_endpoint: tokenEndpoint,
+					jwks_uri: 'https://login.microsoftonline.com/common/discovery/keys',
+				});
+				authorizationCodeGrantMock.mockImplementation(realClient.authorizationCodeGrant);
+				const start = await testServer.authlessAgent.get('/sso/oidc/login').expect(302);
+				const authorizeUrl = new URL(start.headers.location);
+				const claims = {
+					iss,
+					tid: TENANT_ID,
+					aud: 'sso-client',
+					sub: 'entra-user-1',
+					nonce: authorizeUrl.searchParams.get('nonce'),
+					email,
+					email_verified: true,
+				};
+				const idToken = sign(claims, privateKey, {
+					algorithm: 'RS256',
+					keyid: 'k1',
+					expiresIn: 300,
+				});
+				networkFetch.mockResolvedValue(
+					new Response(
+						JSON.stringify({ access_token: 'a', token_type: 'bearer', id_token: idToken }),
+						{
+							headers: { 'content-type': 'application/json' },
+						},
+					),
+				);
 
-			const response = await testServer.authlessAgent
-				.get(`/sso/oidc/callback?code=auth-code&state=${authorizeUrl.searchParams.get('state')}`)
-				.set(
-					'Cookie',
-					setCookies(start)
-						.map((cookie) => cookie.split(';')[0])
-						.join('; '),
-				)
-				.expect(302);
+				const response = await testServer.authlessAgent
+					.get(`/sso/oidc/callback?code=auth-code&state=${authorizeUrl.searchParams.get('state')}`)
+					.set(
+						'Cookie',
+						setCookies(start)
+							.map((cookie) => cookie.split(';')[0])
+							.join('; '),
+					)
+					.expect(302);
 
-			expect(response.headers.location).toBe('/');
-			expect(hasAuthCookie(response)).toBe(true);
-			expect(networkFetch).toHaveBeenCalledTimes(1);
-			expect(networkFetch).toHaveBeenCalledWith(tokenEndpoint, expect.anything());
-		});
+				expect(response.headers.location).toBe('/');
+				expect(hasAuthCookie(response)).toBe(true);
+				expect(networkFetch).toHaveBeenCalledTimes(1);
+				expect(networkFetch).toHaveBeenCalledWith(tokenEndpoint, expect.anything());
+			},
+		);
 
 		it('logs the user in with the stored documents after a failed discovery run', async () => {
 			const cookies = await startLogin();
