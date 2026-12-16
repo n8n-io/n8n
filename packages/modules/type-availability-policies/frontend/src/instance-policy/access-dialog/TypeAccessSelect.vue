@@ -60,66 +60,69 @@ function onChange(value: string | number | undefined) {
 </script>
 
 <template>
-	<!-- Remount when the value arrives. A select that mounted empty keeps a refused pick. -->
-	<N8nSelect2
-		:key="modelValue === undefined ? 'empty' : 'loaded'"
-		:model-value="modelValue"
-		:items="items"
-		:disabled="disabled || modelValue === undefined"
-		:aria-label="
-			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
-		"
-		size="small"
-		menu-width="content"
-		item-overflow="wrap"
-		:class="[$style.select, { [$style.disabled]: disabled }]"
-		data-test-id="type-access-select"
-		@update:model-value="onChange"
-	>
-		<template #default>
-			{{ selectedLabel }}
-		</template>
-		<template #item-leading="{ item, ui }">
-			<N8nSpinner
-				v-if="loading && item.value === modelValue"
-				type="dots"
-				size="small"
-				data-test-id="type-access-select-loading"
-			/>
-			<N8nIcon
-				v-else-if="iconOf(item.value)"
-				:class="ui.class"
-				:icon="iconOf(item.value)?.icon ?? 'check'"
-				:color="iconOf(item.value)?.color"
-				size="small"
-				:data-test-id="item.value === modelValue ? 'type-access-select-icon' : undefined"
-			/>
-		</template>
-		<template #item-label="{ item }">
-			<span :class="$style.text">
-				{{ item.label }}
-				<N8nText v-if="descriptionOf(item.value)" size="small" color="text-light">
-					{{ descriptionOf(item.value) }}
-				</N8nText>
-			</span>
-		</template>
-	</N8nSelect2>
+	<!-- N8nSelect2 applies class to the trigger, and its root is full width. This wrapper is the flex item. -->
+	<div :class="$style.select">
+		<!-- Remount when the value arrives. A select that mounted empty keeps a refused pick. -->
+		<N8nSelect2
+			:key="modelValue === undefined ? 'empty' : 'loaded'"
+			:model-value="modelValue"
+			:items="items"
+			:disabled="disabled || modelValue === undefined"
+			:aria-label="
+				i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
+			"
+			size="small"
+			menu-width="content"
+			item-overflow="wrap"
+			:class="[$style.trigger, { [$style.disabled]: disabled }]"
+			data-test-id="type-access-select"
+			@update:model-value="onChange"
+		>
+			<template #default>
+				{{ selectedLabel }}
+			</template>
+			<template #item-leading="{ item, ui }">
+				<N8nSpinner
+					v-if="loading && item.value === modelValue"
+					type="dots"
+					size="small"
+					data-test-id="type-access-select-loading"
+				/>
+				<N8nIcon
+					v-else-if="iconOf(item.value)"
+					:class="ui.class"
+					:icon="iconOf(item.value)?.icon ?? 'check'"
+					:color="iconOf(item.value)?.color"
+					size="small"
+					:data-test-id="item.value === modelValue ? 'type-access-select-icon' : undefined"
+				/>
+			</template>
+			<template #item-label="{ item }">
+				<span :class="$style.text">
+					{{ item.label }}
+					<N8nText v-if="descriptionOf(item.value)" size="small" color="text-light">
+						{{ descriptionOf(item.value) }}
+					</N8nText>
+				</span>
+			</template>
+		</N8nSelect2>
+	</div>
 </template>
 
 <style lang="scss" module>
 .select {
 	width: 9.5rem;
 	flex-shrink: 0;
+}
 
-	// A disabled trigger is dimmed. A row that is still loading keeps the enabled look.
-	&:not(.disabled)[data-disabled] {
-		opacity: 1;
-	}
+// A disabled trigger is dimmed. A row that is still loading keeps the enabled look.
+.trigger:not(.disabled)[data-disabled] {
+	opacity: 1;
 }
 
 // A locked access uses a filled disabled field. An access that is still loading stays on the
 // default disabled treatment, so the row does not flash grey before the value arrives.
-.select.disabled {
+.trigger.disabled {
 	background-color: var(--background--disabled);
 	color: var(--text-color--disabled);
 	-webkit-text-fill-color: var(--text-color--disabled);
