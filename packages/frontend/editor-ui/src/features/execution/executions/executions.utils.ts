@@ -40,6 +40,7 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
+import type { NotificationOptions } from '@n8n/composables/useToast';
 import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
@@ -259,13 +260,7 @@ export function getSelfHealingBadgeLabel(outcome: SelfHealingResultOutcome): str
 export function executionRetryMessage({
 	status: executionStatus,
 	data,
-}: Pick<IExecutionResponse, 'status' | 'data'>):
-	| {
-			title: string;
-			message?: string;
-			type: 'error' | 'info' | 'success';
-	  }
-	| undefined {
+}: Pick<IExecutionResponse, 'status' | 'data'>): Partial<NotificationOptions> | undefined {
 	if (executionStatus === 'success') {
 		return {
 			title: i18n.baseText('executionsList.showMessage.retrySuccess.title'),

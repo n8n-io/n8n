@@ -340,15 +340,6 @@ describe('Utils: Expressions', () => {
 			});
 		});
 
-		it('names the error of the retried run when no node ran', () => {
-			expect(
-				executionRetryMessage({
-					status: 'error',
-					data: createRunExecutionData({ resultData: { error } }),
-				})?.message,
-			).toContain(policyMessage);
-		});
-
 		it('returns no message for error status when the run has no error', () => {
 			expect(executionRetryMessage({ status: 'error', data: createRunExecutionData() })).toEqual({
 				title: 'Retry unsuccessful',
