@@ -44,10 +44,17 @@ export function isValidTypeNumber(value: number) {
 }
 
 /** Keep the historical per-run limit for both Insights writers. */
-export const MAX_RUNTIME_MS = 2 ** 31 - 1;
+export function clampRuntimeMs(runtimeMs: number) {
+	return Math.min(Math.max(runtimeMs, 0), 2 ** 31 - 1);
+}
 
 /** Keep metadata and hourly values below the bind limit of both databases. */
-export const FOLD_ROWS_PER_STATEMENT = 1000;
+export function* foldBatches<T>(rows: readonly T[]) {
+	const batchSize = 1000;
+	for (let start = 0; start < rows.length; start += batchSize) {
+		yield rows.slice(start, start + batchSize);
+	}
+}
 
 export type HourlyDelta = {
 	metaId: number;

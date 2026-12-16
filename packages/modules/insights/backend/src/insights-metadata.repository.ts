@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 
 import { InsightsMetadata } from './insights-metadata.entity';
-import { FOLD_ROWS_PER_STATEMENT } from './insights-shared';
+import { foldBatches } from './insights-shared';
 
 type WorkflowOwner = Pick<
 	InsightsMetadata,
@@ -32,9 +32,9 @@ export class InsightsMetadataRepository {
 	): Promise<Map<string, number>> {
 		const manager = this.table.managerFor(ctx);
 		const metaIds = new Map<string, number>();
-		for (let start = 0; start < workflowIds.length; start += FOLD_ROWS_PER_STATEMENT) {
-			const ids = workflowIds.slice(start, start + FOLD_ROWS_PER_STATEMENT);
-			const query = manager
+		for (const ids of foldBatches(workflowIds)) {
+			// Do not block workflow saves or deletes. The next fold picks up a rename or move.
+			const owners = await manager
 				.createQueryBuilder(SharedWorkflow, 'sw')
 				.innerJoin('sw.workflow', 'workflow')
 				.innerJoin('sw.project', 'project')
@@ -52,11 +52,8 @@ export class InsightsMetadataRepository {
 				.where('sw.workflowId IN (:...ids)', { ids })
 				.andWhere('sw.role = :role', { role: 'workflow:owner' })
 				.orderBy('sw.workflowId')
-				.addOrderBy('sw.projectId');
+				.getRawMany<WorkflowOwner & { metaId: number | null }>();
 
-			// Unlocked on purpose: a lock would block workflow saves and deletes during a fold.
-			// The next fold corrects a concurrent rename or move.
-			const owners = await query.getRawMany<WorkflowOwner & { metaId: number | null }>();
 			const changed: InsightsMetadata[] = [];
 			for (const [i, { metaId, ...owner }] of owners.entries()) {
 				// A workflow with more than one owner cannot be attributed to a single project.

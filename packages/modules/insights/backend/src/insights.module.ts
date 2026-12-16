@@ -4,6 +4,7 @@ import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
 import type { InsightsService } from './insights.service';
+
 @BackendModule({ name: 'insights', instanceTypes: ['main', 'webhook'] })
 export class InsightsModule implements ModuleInterface {
 	private useLedger?: boolean;

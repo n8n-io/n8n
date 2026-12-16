@@ -12,15 +12,16 @@ import { UnexpectedError } from '@n8n/errors';
 
 import { InsightsByPeriodRepository } from './insights-by-period.repository';
 import { InsightsMetadataRepository } from './insights-metadata.repository';
-import { type HourlyDelta, MAX_RUNTIME_MS, TypeToNumber, type TypeUnit } from './insights-shared';
+import { clampRuntimeMs, type HourlyDelta, TypeToNumber, type TypeUnit } from './insights-shared';
 
 type ProductionRun = ExecutionLedgerRow & LedgerFact;
 
 function addRun(deltas: Map<string, HourlyDelta>, run: ProductionRun, metaId: number) {
 	const periodStart = new Date(run.occurredAt);
 	periodStart.setUTCMinutes(0, 0, 0);
+	const hour = periodStart.getTime();
 	const add = (type: TypeUnit, value: number) => {
-		const key = `${metaId}:${periodStart.getTime()}:${type}`;
+		const key = `${metaId}:${hour}:${type}`;
 		const delta = deltas.get(key);
 		if (delta) delta.value += BigInt(value);
 		else deltas.set(key, { metaId, periodStart, type, value: BigInt(value) });
@@ -28,10 +29,7 @@ function addRun(deltas: Map<string, HourlyDelta>, run: ProductionRun, metaId: nu
 
 	add(run.outcome === 'success' ? 'success' : 'failure', 1);
 	if (isBillableExecution(run)) add('billable', 1);
-	add(
-		'runtime_ms',
-		run.outcome === 'blocked' ? 0 : Math.min(Math.max(run.runtimeMs, 0), MAX_RUNTIME_MS),
-	);
+	add('runtime_ms', run.outcome === 'blocked' ? 0 : clampRuntimeMs(run.runtimeMs));
 	if (savesTime(run)) add('time_saved_min', run.timeSavedMin);
 }
 

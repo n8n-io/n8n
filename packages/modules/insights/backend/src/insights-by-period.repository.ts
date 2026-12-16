@@ -9,6 +9,7 @@ import {
 	sql,
 	SharedWorkflowRepository,
 	toDialectQuery,
+	toSqliteDbTime,
 	TransactionRunner,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -27,7 +28,7 @@ import {
 import { InsightsByPeriod } from './insights-by-period.entity';
 import { InsightsRaw } from './insights-raw.entity';
 import type { HourlyDelta, PeriodUnit, TypeUnitNumber, ByTimeInsightType } from './insights-shared';
-import { FOLD_ROWS_PER_STATEMENT, PeriodUnitToNumber, TypeToNumber } from './insights-shared';
+import { foldBatches, PeriodUnitToNumber, TypeToNumber } from './insights-shared';
 
 const dbType = Container.get(GlobalConfig).database.type;
 const displayTypeName = {
@@ -152,29 +153,28 @@ export class InsightsByPeriodRepository {
 	/** Each key occurs once. Add to prior batches and any rows from raw compaction. */
 	async addHourlyDeltas(deltas: readonly HourlyDelta[], ctx: OperationContext): Promise<void> {
 		const manager = this.table.managerFor(ctx);
-		const table = manager.connection.driver.escape(this.table.metadata.tableName);
 		const isPostgres = dbType === 'postgresdb';
-		const key = '"metaId", "type", "periodUnit", "periodStart"';
-		for (let start = 0; start < deltas.length; start += FOLD_ROWS_PER_STATEMENT) {
-			const batch = deltas.slice(start, start + FOLD_ROWS_PER_STATEMENT);
+		for (const batch of foldBatches(deltas)) {
 			const params: Array<string | number | Date> = [];
 			const values = batch.map(({ metaId, type, periodStart, value }) => {
-				// SQLite compares timestamps as text. Match raw compaction, including milliseconds.
-				const hour = isPostgres
-					? periodStart
-					: periodStart.toISOString().replace('T', ' ').replace('Z', '');
+				const hour = isPostgres ? periodStart : toSqliteDbTime(periodStart);
 				const first = params.length + 1;
 				params.push(metaId, TypeToNumber[type], hour, value.toString());
 				return `($${first}, $${first + 1}, ${PeriodUnitToNumber.hour}, $${first + 2}, $${first + 3})`;
 			});
-			const query = toDialectQuery(
-				isPostgres,
-				`INSERT INTO ${table} (${key}, "value") VALUES ${values.join(', ')}
-				ON CONFLICT (${key}) DO UPDATE SET "value" = ${table}."value" + EXCLUDED."value"`,
-				params,
-			);
+			const upsert = this.getPeriodUpsertSql(`VALUES ${values.join(', ')}`, manager);
+			const query = toDialectQuery(isPostgres, upsert, params);
 			await manager.query(query.sql, query.params);
 		}
+	}
+
+	private getPeriodUpsertSql(source: string, manager: EntityManager) {
+		const table = this.escapeField(this.table.metadata.tableName, manager);
+		const key = '"metaId", "type", "periodUnit", "periodStart"';
+		return sql`
+			INSERT INTO ${table} (${key}, "value")
+			${source}
+			ON CONFLICT (${key}) DO UPDATE SET "value" = ${table}."value" + EXCLUDED."value"`;
 	}
 
 	private escapeField(fieldName: string, manager: EntityManager) {
@@ -437,7 +437,6 @@ export class InsightsByPeriodRepository {
 		if (this.isRunningCompaction) {
 			return 0;
 		}
-		const targetTableName = manager.connection.getMetadata(InsightsByPeriod).tableName;
 		this.isRunningCompaction = true;
 
 		try {
@@ -451,30 +450,8 @@ export class InsightsByPeriodRepository {
 				SELECT COUNT(*) ${this.escapeField('rowsInBatch', manager)} FROM rows_to_compact;
 			`;
 
-			const targetColumnNamesStr = ['metaId', 'type', 'periodUnit', 'periodStart']
-				.map((param) => this.escapeField(param, manager))
-				.join(', ');
-			const targetColumnNamesWithValue = `${targetColumnNamesStr}, value`;
-
-			// Function to get the aggregation query
-			const aggregationQuery = this.getAggregationQuery(periodUnitToCompactInto, manager);
-
-			// Insert or update aggregated data
-			const insertQueryBase = sql`
-				INSERT INTO ${targetTableName}
-					(${targetColumnNamesWithValue})
-				${aggregationQuery.getSql()}
-			`;
-
-			// Database-specific duplicate key logic
-			const deduplicateQuery = sql`
-				ON CONFLICT(${targetColumnNamesStr})
-				DO UPDATE SET value = ${targetTableName}.value + excluded.value`;
-
-			const upsertEvents = sql`
-				${insertQueryBase}
-				${deduplicateQuery}
-			`;
+			const aggregation = this.getAggregationQuery(periodUnitToCompactInto, manager);
+			const upsertEvents = this.getPeriodUpsertSql(aggregation.getSql(), manager);
 
 			// Postgres can scan the primary index once for the batch instead of once per locked row.
 			const deleteBatch =

@@ -31,10 +31,19 @@ import {
 } from '../insights-by-period.repository';
 import { InsightsConfig } from '../insights.config';
 import { InsightsRaw } from '../insights-raw.entity';
-import { PeriodUnitToNumber, TypeToNumber } from '../insights-shared';
+import { TypeToNumber } from '../insights-shared';
 import { createMember } from './test-users';
 
 const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
+
+function createPeriodRepository(dataSource: DataSource) {
+	return new InsightsByPeriodRepository(
+		dataSource,
+		Container.get(TransactionRunner),
+		Container.get(SharedWorkflowRepository),
+		new DbLockService(dataSource, Container.get(DatabaseConfig)),
+	);
+}
 
 /** Hold the source locks until the second connection issues its write. */
 function pauseFirstTransactionAfterRead(manager: EntityManager) {
@@ -461,25 +470,16 @@ describe('InsightsByPeriodRepository', () => {
 				}
 				const otherInstance = new DataSource(Container.get(DbConnectionOptions).getOptions());
 				await otherInstance.initialize();
-				const runners = [
-					Container.get(InsightsByPeriodRepository),
-					new InsightsByPeriodRepository(
-						otherInstance,
-						Container.get(TransactionRunner),
-						Container.get(SharedWorkflowRepository),
-						new DbLockService(otherInstance, Container.get(DatabaseConfig)),
-					),
-				];
-				const compact = async (repository: InsightsByPeriodRepository) =>
-					await repository.compactRawDataIntoHour(500, {});
+				const local = Container.get(InsightsByPeriodRepository);
+				const other = createPeriodRepository(otherInstance);
 				const pause = pauseFirstTransactionAfterRead(dataSource.manager);
 
 				// ACT
 				let compacted: number[];
 				try {
-					const first = compact(runners[0]);
+					const first = local.compactRawDataIntoHour(500, {});
 					await pause.reached;
-					const second = compact(runners[1]);
+					const second = other.compactRawDataIntoHour(500, {});
 					await Promise.race([second, sleep(250)]);
 					pause.resume();
 					compacted = await Promise.all([first, second]);
@@ -502,7 +502,7 @@ describe('InsightsByPeriodRepository', () => {
 		const hour = DateTime.utc(2000, 1, 1, 7);
 		let writer: DataSource;
 		let workflow: WorkflowEntity;
-		let metaId: number;
+		let bucket: InsightsByPeriod;
 
 		beforeAll(async () => {
 			writer = new DataSource(Container.get(DbConnectionOptions).getOptions());
@@ -516,25 +516,13 @@ describe('InsightsByPeriodRepository', () => {
 		beforeEach(async () => {
 			await testDb.truncate(['InsightsByPeriod', 'InsightsMetadata', 'WorkflowEntity', 'Project']);
 			workflow = await createWorkflow({}, await createTeamProject());
-			const bucket = await createCompactedInsightsEvent(workflow, {
+			bucket = await createCompactedInsightsEvent(workflow, {
 				type: 'success',
 				value: 10,
 				periodUnit: 'hour',
 				periodStart: hour,
 			});
-			metaId = bucket.metaId;
 		});
-
-		async function addToHour(manager: EntityManager) {
-			const table = writer.driver.escape(writer.getMetadata(InsightsByPeriod).tableName);
-			await manager.query(
-				`INSERT INTO ${table} AS bucket ("metaId", type, "periodUnit", "periodStart", value)
-				 VALUES ($1, $2, $3, $4, 3)
-				 ON CONFLICT ("metaId", type, "periodUnit", "periodStart")
-				 DO UPDATE SET value = bucket.value + excluded.value`,
-				[metaId, TypeToNumber.success, PeriodUnitToNumber.hour, hour.toJSDate()],
-			);
-		}
 
 		async function compact() {
 			return await Container.get(InsightsByPeriodRepository).compactPeriodDataIntoPeriod(
@@ -601,7 +589,10 @@ describe('InsightsByPeriodRepository', () => {
 						throw new Error('Compaction finished before it claimed the hourly batch');
 					}),
 				]);
-				write = addToHour(writer.manager);
+				write = createPeriodRepository(writer).addHourlyDeltas(
+					[{ metaId: bucket.metaId, type: 'success', periodStart: hour.toJSDate(), value: 3n }],
+					{},
+				);
 				await waitForLockOrCompletion(holder, write);
 			} finally {
 				pause.resume();
@@ -611,7 +602,6 @@ describe('InsightsByPeriodRepository', () => {
 
 			const buckets = dataSource.getRepository(InsightsByPeriod);
 			const rows = await buckets.find({ order: { periodStart: 'ASC' } });
-			expect(rows.reduce((sum, row) => sum + row.value, 0)).toBe(13);
 			expect(rows).toMatchObject([
 				{ periodUnit: 'day', value: 10 },
 				{ periodUnit: 'hour', value: 3, periodStart: hour.toJSDate() },
@@ -630,7 +620,7 @@ describe('InsightsByPeriodRepository', () => {
 
 			let compaction!: Promise<number>;
 			await writer.transaction(async (holder) => {
-				await addToHour(holder);
+				await holder.increment(InsightsByPeriod, { id: bucket.id }, 'value', 3);
 				compaction = compact();
 				await waitForLockOrCompletion(holder, compaction);
 			});
