@@ -1,16 +1,18 @@
 import saveAs from 'file-saver';
 import type {
 	ContextMenuGroup,
-	ContextMenuLeaf,
+	ContextMenuItem,
 	ContextMenuNode,
+	ContextMenuSubmenu,
 	DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
+import type { WorkflowDataUpdate } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
-import type { IWorkflowDb, IWorkflowToShare } from '@/Interface';
+import type { IWorkflowToShare } from '@/Interface';
 import { useDependencies } from '@/app/composables/useDependencies';
 import { useDependencyMenu } from '@/app/composables/useDependencyMenu';
 import { EnterpriseEditionFeature, WORKFLOW_MENU_ACTIONS } from '@/app/constants';
@@ -47,7 +49,9 @@ export interface WorkflowMenuItemsOptions {
 	isCanvasActive?: boolean;
 }
 
-function toContextMenuLeaf(item: WorkflowMenuItem): ContextMenuLeaf<WorkflowMenuItemId> {
+function toContextMenuLeaf(
+	item: WorkflowMenuItem,
+): ContextMenuItem<WorkflowMenuItemId> | ContextMenuSubmenu<WorkflowMenuItemId> {
 	if (item.children?.length) {
 		return {
 			type: 'submenu',
@@ -348,19 +352,24 @@ export function useWorkflowMenuItems() {
 	}
 
 	async function exportWorkflowJson(
-		workflowData: Omit<IWorkflowToShare, 'tags'> & {
-			tags?: IWorkflowDb['tags'];
-		},
+		workflowData: WorkflowDataUpdate,
 		fallbackName?: string,
 	): Promise<void> {
-		const { tags, ...data } = workflowData;
 		const exportData: IWorkflowToShare = {
-			...data,
+			id: workflowData.id,
+			name: workflowData.name,
+			nodes: workflowData.nodes,
+			pinData: workflowData.pinData,
+			connections: workflowData.connections,
+			active: workflowData.active,
+			settings: workflowData.settings,
+			versionId: workflowData.versionId,
+			nodeGroups: workflowData.nodeGroups,
 			meta: {
-				...data.meta,
+				...workflowData.meta,
 				instanceId: rootStore.instanceId,
 			},
-			tags: (tags ?? []).flatMap((tag) => {
+			tags: (workflowData.tags ?? []).flatMap((tag) => {
 				if (typeof tag === 'string') {
 					const stored = tagsStore.tagsById[tag];
 					if (!stored) return [];

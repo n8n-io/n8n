@@ -163,7 +163,7 @@ export function useAgentMenuItems() {
 
 	function buildAgentContextMenuNodes(
 		options: AgentMenuItemsOptions,
-	): Array<ContextMenuGroup<AgentMenuAction>> {
+	): Array<ContextMenuGroup<AgentMenuAction | `agent-${string}`>> {
 		return buildAgentMenuGroups(options).map((group) => ({
 			type: 'group',
 			id: `agent-${group.id}`,

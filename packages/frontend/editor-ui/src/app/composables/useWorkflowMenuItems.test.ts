@@ -2,13 +2,15 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import type { ContextMenuGroup, ContextMenuItem, ContextMenuSubmenu } from '@n8n/design-system';
 import type { ResolvedDependenciesResult } from '@n8n/api-types';
+import { createMockEnterpriseSettings } from '@/__tests__/mocks';
 import {
 	useWorkflowMenuItems,
 	type WorkflowMenuItemId,
 } from '@/app/composables/useWorkflowMenuItems';
-import { EnterpriseEditionFeature, WORKFLOW_MENU_ACTIONS } from '@/app/constants';
+import { WORKFLOW_MENU_ACTIONS } from '@/app/constants';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -16,6 +18,9 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 const mockDependencies = vi.hoisted(() => ({
 	byId: new Map<string, ResolvedDependenciesResult>(),
 }));
+
+const saveAs = vi.hoisted(() => vi.fn<(blob: Blob, name: string) => void>());
+vi.mock('file-saver', () => ({ default: saveAs }));
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ resolve: vi.fn((r: unknown) => ({ href: String(r) })) }),
@@ -63,9 +68,9 @@ describe('useWorkflowMenuItems', () => {
 		const pinia = createTestingPinia({ stubActions: false });
 		setActivePinia(pinia);
 		const settingsStore = useSettingsStore();
-		vi.spyOn(settingsStore, 'isEnterpriseFeatureEnabled', 'get').mockReturnValue({
-			[EnterpriseEditionFeature.Sharing]: true,
-		} as typeof settingsStore.isEnterpriseFeatureEnabled);
+		vi.spyOn(settingsStore, 'isEnterpriseFeatureEnabled', 'get').mockReturnValue(
+			createMockEnterpriseSettings({ sharing: true }),
+		);
 		const projectsStore = useProjectsStore();
 		vi.spyOn(projectsStore, 'isTeamProjectFeatureEnabled', 'get').mockReturnValue(true);
 		const collaborationStore = useCollaborationStore();
@@ -76,6 +81,38 @@ describe('useWorkflowMenuItems', () => {
 
 	afterEach(() => {
 		vi.restoreAllMocks();
+	});
+
+	it('exports a fetched workflow without its API-only fields', async () => {
+		useRootStore().setInstanceId('instance-1');
+		const workflow = {
+			id: 'wf-1',
+			name: 'Support',
+			nodes: [],
+			connections: {},
+			tags: [{ id: 'tag-1', name: 'Ops' }],
+			scopes: ['workflow:read'],
+			checksum: 'checksum',
+		};
+
+		await useWorkflowMenuItems().exportWorkflowJson(workflow);
+
+		const [blob, name] = saveAs.mock.lastCall!;
+		expect(name).toBe('Support.json');
+		const text = await new Promise<string>((resolve, reject) => {
+			const reader = new FileReader();
+			reader.onload = () => resolve(reader.result as string);
+			reader.onerror = () => reject(new Error('Could not read the exported workflow'));
+			reader.readAsText(blob);
+		});
+		expect(JSON.parse(text)).toEqual({
+			id: 'wf-1',
+			name: 'Support',
+			nodes: [],
+			connections: {},
+			tags: [{ id: 'tag-1', name: 'Ops' }],
+			meta: { instanceId: 'instance-1' },
+		});
 	});
 
 	it('orders workflow groups consistently with destructive archive at the bottom', () => {
@@ -232,7 +269,15 @@ describe('useWorkflowMenuItems', () => {
 	it('reflects favorite state and hides lifecycle actions when delete permission is absent or read-only', () => {
 		setActivePinia(createPinia());
 		const favoritesStore = useFavoritesStore();
-		favoritesStore.favorites = [{ resourceId: 'wf-1', resourceType: 'workflow' }];
+		favoritesStore.favorites = [
+			{
+				id: 1,
+				userId: 'user-1',
+				resourceId: 'wf-1',
+				resourceType: 'workflow',
+				resourceName: 'Support',
+			},
+		];
 		const sourceControlStore = useSourceControlStore();
 		sourceControlStore.preferences.branchReadOnly = true;
 
