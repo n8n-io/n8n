@@ -1616,7 +1616,7 @@ describe('CredentialEdit', () => {
 					showAuthSelector: true,
 					suggestedName: 'Dual Auth MCP (Jan D)',
 				},
-			};
+			} as never;
 			mockedStore(useProjectsStore).personalProject = {
 				id: 'personal-project',
 				type: 'personal',
