@@ -402,6 +402,8 @@ export class WorkflowService {
 		let executionBlockedCounts: WorkflowExecutionBlockCounts | undefined;
 
 		// Use the new subquery-based repository methods
+		// The folder branch does not count each "Won't execute" cause. The workflows list does not
+		// request folders when this filter is on, so the callout never needs these counts here.
 		if (includeFolders) {
 			// `null` means global access, so the folder half stays unrestricted.
 			const folderProjectIds = await this.projectScopeService.getProjectIds(user, ['folder:list']);

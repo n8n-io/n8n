@@ -125,15 +125,12 @@ const contactKind = computed(() => (policyKinds.value.includes('node') ? 'node' 
 	padding: 0;
 	border: none;
 	background: none;
-	color: var(--link--color--secondary);
+	// The same color as the callout text, so the link does not stand out from the warning.
+	color: inherit;
 	font: inherit;
 	font-weight: var(--font-weight--medium);
 	text-decoration-line: underline;
 	cursor: pointer;
-
-	&:hover {
-		color: var(--link--color--secondary--hover);
-	}
 
 	&:focus-visible {
 		outline: var(--focus--border-width) solid var(--focus--outline-color);

@@ -2,6 +2,7 @@ import {
 	createActiveWorkflow,
 	createTeamProject,
 	createWorkflow,
+	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
@@ -15,7 +16,7 @@ import { RestrictedWorkflowRepository } from '@/modules/type-availability-polici
 
 import { createCredentials } from '../shared/db/credentials';
 import { createFolder } from '../shared/db/folders';
-import { createOwner } from '../shared/db/users';
+import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
@@ -409,6 +410,41 @@ describe('GET /workflows with several causes', () => {
 		await createWorkflowUsingCredentials(['deleted-credential-id'], owner);
 
 		expect(await countEachCause({ executionBlockedBy: ['missingCredential'] })).toEqual({
+			missingCredential: 1,
+		});
+	});
+});
+
+describe('GET /workflows with the filter, for a member', () => {
+	test('lists and counts only the workflows that the member can see', async () => {
+		const member = await createMember();
+		const memberProject = await createTeamProject('Member project', owner);
+		const otherProject = await createTeamProject('Other project', owner);
+		await linkUserToProject(member, memberProject, 'project:editor');
+		const restrictedNode = await createWorkflow({ nodes: [node(SLACK)] }, memberProject);
+		const missingCredential = await createWorkflowUsingCredentials(
+			['deleted-credential-id'],
+			memberProject,
+		);
+		await createWorkflow({ nodes: [node(SLACK)] }, otherProject);
+		await createWorkflowUsingCredentials(['deleted-credential-id'], otherProject);
+
+		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
+
+		const response = await testServer
+			.authAgentFor(member)
+			.get('/workflows')
+			.query({
+				filter: JSON.stringify({ executionBlockedBy: ['restrictedNode', 'missingCredential'] }),
+			})
+			.expect(200);
+
+		expect(response.body.data.map(({ id }: { id: string }) => id).sort()).toEqual(
+			[restrictedNode.id, missingCredential.id].sort(),
+		);
+		expect(response.body.count).toBe(2);
+		expect(response.body.executionBlockedCounts).toEqual({
+			restrictedNode: 1,
 			missingCredential: 1,
 		});
 	});
