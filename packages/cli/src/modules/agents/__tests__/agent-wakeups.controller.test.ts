@@ -340,6 +340,38 @@ describe('AgentWakeupsController', () => {
 		).rejects.toThrow(NotFoundError);
 	});
 
+	it('rejects updating an integration thread timer whose principal does not match the caller', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: 'agent-1',
+			projectId: 'project-1',
+		} as ProjectAgent);
+		wakeupTimerService.findByIdForAgent.mockResolvedValue(
+			makeTimer({
+				threadId: 'slack-thread-1',
+				resourceId: 'slack:C123',
+				principalHash: 'slack-principal-hash',
+			}),
+		);
+		threadRepository.findOneBy.mockResolvedValue({
+			id: 'slack-thread-1',
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			accessScope: 'project',
+			ownerId: null,
+		} as AgentExecutionThread);
+
+		await expect(
+			controller.updateWakeup(
+				makeReq('project-1', 'user-1'),
+				mock<Response>(),
+				'agent-1',
+				'timer-1',
+				{ reason: 'Rewrite prompt' },
+			),
+		).rejects.toThrow(NotFoundError);
+		expect(wakeupTimerService.updateWakeup).not.toHaveBeenCalled();
+	});
+
 	it('throws NotFoundError when cancelling a missing timer', async () => {
 		agentRepository.findByIdAndProjectId.mockResolvedValue({
 			id: 'agent-1',
