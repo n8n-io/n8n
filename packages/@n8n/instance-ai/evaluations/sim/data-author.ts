@@ -77,6 +77,7 @@ You have a scratch copy of the services. Use it before you answer:
    comes back empty, a default value in place of yours, or a literal placeholder is a mistake in your data: correct
    it and load again.
 4. submit your answer. It is loaded into a fresh copy: when that fails you get the errors, and you submit again.
+   The first answer that loads is final. Submit the whole answer, never a part of it as a test.
 
 Dates. The data is kept and used on later days. Never write a calendar date that is only right today. For a date
 that the case gives relative to now ("due in 2 days", "received yesterday"), write {{date:+2d}} or {{date:-1d}}
