@@ -69,7 +69,7 @@ type VerifyBuiltWorkflowOutput = {
 	liveStateNote?: string;
 	claim?: VerificationClaim;
 	data?: Record<string, unknown>;
-	remediation?: { category: string; shouldEdit: boolean; reason?: string };
+	remediation?: { category: string; shouldEdit: boolean; reason?: string; guidance: string };
 	guidance?: string;
 };
 
@@ -743,12 +743,42 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 		);
 	});
 
+	const passedRun = {
+		executionId: 'exec-1',
+		status: 'success',
+		data: { 'Manual Trigger': [{ ok: true }] },
+	} satisfies ExecutionRunResult;
 	it.each([
-		{ setupRoutedAt: undefined, asksForSetup: true },
-		{ setupRoutedAt: '2026-12-16T08:00:00.000Z', asksForSetup: false },
+		{ name: 'a passed run', run: passedRun, setupRoutedAt: undefined, asksForSetup: true },
+		{
+			name: 'a passed run after the setup route',
+			run: passedRun,
+			setupRoutedAt: '2026-12-16T08:00:00.000Z',
+			asksForSetup: false,
+		},
+		{
+			name: 'a run that timed out',
+			run: {
+				executionId: 'exec-1',
+				status: 'error',
+				error: 'Request timed out',
+			} satisfies ExecutionRunResult,
+			setupRoutedAt: undefined,
+			asksForSetup: true,
+		},
+		{
+			name: 'a run that needs a code fix',
+			run: {
+				executionId: 'exec-1',
+				status: 'error',
+				error: 'Code node failed: Cannot read properties of undefined',
+			} satisfies ExecutionRunResult,
+			setupRoutedAt: undefined,
+			asksForSetup: false,
+		},
 	])(
-		'asks for setup before the reply only while setup is not routed (routed at $setupRoutedAt)',
-		async ({ setupRoutedAt, asksForSetup }) => {
+		'asks for open setup before the reply only when no route or code fix is due ($name)',
+		async ({ run, setupRoutedAt, asksForSetup }) => {
 			const { ctx } = makeContext(
 				makeBuildOutcome({
 					setupRequirement: {
@@ -757,7 +787,7 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 						guidance: 'Route the workflow through setup.',
 					},
 				}),
-				{ executionId: 'exec-1', status: 'success', data: { 'Manual Trigger': [{ ok: true }] } },
+				run,
 			);
 			vi.mocked(ctx.workflowTaskService!.getWorkflowLoopState).mockResolvedValue({
 				workItemId: 'wi-1',
@@ -773,8 +803,8 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 
 			const result = await runTool(ctx, { workItemId: 'wi-1', workflowId: 'wf-1' });
 
-			expect(result.success).toBe(true);
-			expect(result.guidance?.includes('`setup_workflow`') ?? false).toBe(asksForSetup);
+			expect(result.guidance?.includes('Setup is still open') ?? false).toBe(asksForSetup);
+			if (result.remediation) expect(result.guidance).toContain(result.remediation.guidance);
 		},
 	);
 

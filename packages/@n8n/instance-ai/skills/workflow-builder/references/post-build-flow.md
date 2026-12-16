@@ -97,9 +97,9 @@ credentials, simulated node output, fixture overrides, or temporary pin data.
 ## Setup follow-up
 
 When the current message contains `<workflow-setup-required>`, call
-`setup_workflow` with the payload `workflowId`. Your earlier reply already
-covered the build and the test, so reply only about the setup state, in one or
-two sentences, and do not repeat that reply. If the result has
+`setup_workflow` with the payload `workflowId`. If your earlier reply already
+covered the build and the test, reply only about the setup state, in one or two
+sentences, and do not repeat that reply. If the result has
 `announced: true`, end the turn after that reply. Then continue with step 6
 above.
 
