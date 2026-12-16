@@ -58,8 +58,8 @@ export class KnowledgeCollectionsSettingsService {
 		}
 	}
 
-	/** Saves the switch and refreshes the editor settings on every main process. */
-	async setEnabled(enabled: boolean): Promise<void> {
+	/** Saves the switch and refreshes the editor settings on every main process. Returns the saved value. */
+	async setEnabled(enabled: boolean): Promise<boolean> {
 		if (this.isManagedByEnv) {
 			throw new ForbiddenError('Collections are managed by environment variables');
 		}
@@ -76,6 +76,7 @@ export class KnowledgeCollectionsSettingsService {
 				error: ensureError(error).message,
 			});
 		}
+		return enabled;
 	}
 
 	@OnPubSubEvent('reload-knowledge-collections-settings', { instanceType: 'main' })

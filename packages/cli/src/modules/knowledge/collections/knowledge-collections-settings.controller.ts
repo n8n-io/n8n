@@ -16,7 +16,7 @@ export class KnowledgeCollectionsSettingsController {
 		_res: Response,
 		@Body settings: KnowledgeCollectionsSettingsDto,
 	): Promise<KnowledgeCollectionsSettingsDto> {
-		await this.collectionsSettings.setEnabled(settings.enabled);
-		return { enabled: settings.enabled };
+		const enabled = await this.collectionsSettings.setEnabled(settings.enabled);
+		return { enabled };
 	}
 }
