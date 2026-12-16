@@ -29,7 +29,6 @@ import { UserRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import {
-	SELF_HEALING_PROFILE_VERSION,
 	MAX_STEPS,
 	resolvePromptProfile,
 	setTracePromptVersion,
@@ -129,10 +128,7 @@ import { EvalThreadCredentialAllowlistService } from './eval/thread-credential-a
 import { DurableEventLog } from './event-bus/durable-event-log';
 import { InProcessEventBus } from './event-bus/in-process-event-bus';
 import { InterruptedRunSweeper } from './event-bus/interrupted-run-sweeper';
-import {
-	InstanceAiCreditService,
-	SELF_HEALING_BILLING_USER_ID,
-} from './instance-ai-credit.service';
+import { InstanceAiCreditService } from './instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from './instance-ai-error-reporter.service';
 import { InstanceAiMemoryService } from './instance-ai-memory.service';
 import { InstanceAiModelService } from './instance-ai-model.service';
@@ -164,12 +160,6 @@ import { InstanceAiObservationRepository } from './repositories/instance-ai-obse
 import { InstanceAiPendingConfirmationRepository } from './repositories/instance-ai-pending-confirmation.repository';
 import { InstanceAiThreadGrantRepository } from './repositories/instance-ai-thread-grant.repository';
 import { InstanceAiSandboxService } from './sandbox';
-import {
-	SelfHealingAgentService,
-	type SelfHealingRunInput,
-	type SelfHealingRunLifecycle,
-	type SelfHealingRunResult,
-} from './self-healing/self-healing-agent.service';
 import { TypeORMAgentCheckpointStore } from './storage/typeorm-agent-checkpoint-store';
 import { TypeORMAgentMemory } from './storage/typeorm-agent-memory';
 import {
@@ -384,8 +374,6 @@ export class InstanceAiService {
 
 	private readonly runState = new RunStateRegistry<User>((user) => user.id);
 
-	private readonly finalizingSelfHealingRuns = new Set<string>();
-
 	private readonly backgroundTasks: BackgroundTaskManager;
 
 	private readonly memoryTaskRegistry = new MemoryTaskRegistry();
@@ -503,7 +491,6 @@ export class InstanceAiService {
 		private readonly publisher: Publisher,
 		private readonly instanceAiErrorReporter: InstanceAiErrorReporterService,
 		private readonly threadTabsService: InstanceAiThreadTabsService,
-		private readonly selfHealingAgent: SelfHealingAgentService,
 		private readonly turnEnvironment: AssistantTurnEnvironmentFactory,
 		private readonly turnInput: AssistantTurnInputBuilder,
 		private readonly agentFactory: AssistantAgentFactory,
@@ -811,14 +798,6 @@ export class InstanceAiService {
 		return args.turnHadAttachments && args.producedNoOutput;
 	}
 
-	/**
-	 * Refuse a new run when the balance is already exhausted. A failed balance
-	 * read must not wall the user: the proxy still enforces the quota.
-	 */
-	private async assertAssistantCreditsAvailable(user: User): Promise<void> {
-		await this.turnEnvironment.assertAssistantCreditsAvailable(user);
-	}
-
 	private async reclassifyMaskedStreamFailure(
 		error: unknown,
 		user: User,
@@ -1102,82 +1081,6 @@ export class InstanceAiService {
 		}
 	}
 
-	/** Run one internal investigation under the normal host lifecycle. */
-	async startSelfHealingRun(
-		input: SelfHealingRunInput,
-		lifecycle: SelfHealingRunLifecycle,
-	): Promise<SelfHealingRunResult> {
-		this.selfHealingAgent.assertEnabled();
-		this.assertRunAdmissible(input.user);
-		const { threadId } = lifecycle;
-		this.liveness.clearThreadState(threadId);
-		const { runId, abortController, messageGroupId } = this.runState.startRun({
-			threadId,
-			runId: lifecycle.runId,
-			user: input.user,
-		});
-
-		const execution = this.selfHealingAgent
-			.execute(input, {
-				threadId,
-				runId,
-				messageGroupId,
-				signal: abortController.signal,
-				sandbox: this.sandboxService,
-				tracing: this.tracing,
-				createProxyRunConfig: async () =>
-					await this.createProxyRunConfig({ id: SELF_HEALING_BILLING_USER_ID }),
-				assertCreditsAvailable: async () => await this.assertAssistantCreditsAvailable(input.user),
-				onActivity: () => this.runState.touchActiveRun(threadId),
-				onFinalizing: () => {
-					this.finalizingSelfHealingRuns.add(runId);
-				},
-				onComplete: lifecycle.onComplete,
-				getAbortReason: () => {
-					if (this.liveness.consumeRunTimeout(runId).timedOut)
-						return INSTANCE_AI_RUN_TIMEOUT_REASON;
-					if (quotaExhaustedFromSignal(abortController.signal)) return 'quota_exhausted';
-
-					return getAbortReason(abortController.signal);
-				},
-				onFinish: (result, modelId, stream) => {
-					const status = result.status === 'suspended' ? 'errored' : result.status;
-
-					// Shutdown already published the final cancellation event.
-					if (abortController.signal.reason !== 'service_shutdown') {
-						this.publishRunFinish(
-							threadId,
-							runId,
-							status,
-							result.reason ?? result.finishReason,
-							undefined,
-							input.user.id,
-							{
-								modelId,
-								promptVersion: SELF_HEALING_PROFILE_VERSION,
-							},
-						);
-					}
-
-					this.emitRunMetrics(threadId, status, {
-						modelId,
-						workSummary: stream?.workSummary,
-						usage: stream?.usage,
-					});
-				},
-			})
-			.finally(() => {
-				this.finalizingSelfHealingRuns.delete(runId);
-				this.runState.clearActiveRun(threadId);
-				this.liveness.clearThreadState(threadId);
-			});
-
-		// The investigation caller awaits this promise and reports failures.
-		this.trackInFlightExecution(execution);
-
-		return await execution;
-	}
-
 	startRun(
 		user: User,
 		threadId: string,
@@ -1281,9 +1184,6 @@ export class InstanceAiService {
 			}
 		}
 		for (const threadId of threadIds) {
-			const runId = this.runState.getActiveRunId(threadId);
-			if (runId && this.finalizingSelfHealingRuns.has(runId)) continue;
-
 			try {
 				this.cancelRun(threadId, 'quota_exhausted');
 			} catch (error) {
@@ -1882,20 +1782,14 @@ export class InstanceAiService {
 	 */
 	private trackInFlightExecution(
 		promise: Promise<unknown>,
-		failureContext?: { threadId: string; runId: string },
+		failureContext: { threadId: string; runId: string },
 	): void {
 		const clear = () => {
 			this.inFlightExecutions.delete(tracked);
 		};
 		const tracked = promise.then(clear, (error: unknown) => {
 			try {
-				// Awaited callers report their own failures. Detached runs need this boundary.
-				if (failureContext) {
-					this.logger.error('Unexpected Instance AI execution failure', {
-						...failureContext,
-						error,
-					});
-				}
+				this.logger.error('Unexpected Instance AI execution failure', { ...failureContext, error });
 			} finally {
 				clear();
 			}

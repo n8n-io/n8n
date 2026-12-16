@@ -300,6 +300,22 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 });
 
 describe('agent-sse-stream — stream completion', () => {
+	it('forwards model check lifecycle events', async () => {
+		const events = await collectEvents([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+
+		expect(events).toEqual([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+	});
+
 	it('forwards the reasoning lifecycle with block ids and deltas', async () => {
 		const events = await collectEvents([
 			{ type: 'reasoning-start', id: 'reasoning-1' },

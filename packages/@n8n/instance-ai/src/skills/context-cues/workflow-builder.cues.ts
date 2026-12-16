@@ -204,7 +204,7 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 		{
 			id: 'keep-node-ids-and-layout',
 			phase: 'editing',
-			text: 'When editing a saved workflow, keep every `config.id` exactly as `get_workflow_as_code` wrote it, omit `id` on new nodes, and never add `position`.',
+			text: 'When editing a saved workflow, keep every `config.id` and every node `version` exactly as `get_workflow_as_code` wrote it, omit `id` on new nodes, and never add `position`. Change a node version only when the user asks to change it.',
 			appliesWhen: 'Editing, fixing or extending an existing saved workflow from its code.',
 		},
 		{

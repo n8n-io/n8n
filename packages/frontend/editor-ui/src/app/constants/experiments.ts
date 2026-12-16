@@ -3,7 +3,6 @@ import {
 	CUSTOM_MCP_SERVERS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	RECOMMENDED_SKILLS_FLAG,
@@ -152,16 +151,9 @@ export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
-export const INSTANCE_AI_CONCISE_STYLE_EXPERIMENT = createExperiment(
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-);
-
 export const INSTANCE_AI_SETUP_PANEL_EXPERIMENT = createExperiment(INSTANCE_AI_SETUP_PANEL_FLAG);
 
 export const WORKFLOWS_IN_SKILLS_EXPERIMENT = createExperiment(WORKFLOWS_IN_SKILLS_FLAG);
-
-/** Boolean flag. New threads of the user run on the Assistant agent, if the instance runs it. */
-export const INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT = createExperiment('141_assistant_agent');
 
 /** Boolean flag. Shows the model training opt-out until the announcement goes out. */
 export const MODEL_TRAINING_OPT_OUT_EXPERIMENT = createExperiment('149_model_training_opt_out');
@@ -235,7 +227,9 @@ export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_in
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
 
-export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
+/** Boolean flag. Shows the new model picker in the agent builder. */
+export const AGENT_MODEL_PICKER_EXPERIMENT = createExperiment('172_agent_model_picker');
+
 export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
 	'162_agent_builder_full_width_ai_panel',
 );
@@ -304,9 +298,16 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+/**
+ * With the flag on, the editor loads node types only through the local SQLite data worker
+ * (`@/app/workers`). For local development only. Turn it on with one of these, then reload:
+ * - Backend: start n8n with `N8N_FEATURE_FLAG_OVERRIDES='{"163_frontend_data_worker":true}'`.
+ * - Browser console: `window.featureFlags.override('163_frontend_data_worker', true)`.
+ */
+export const FRONTEND_DATA_WORKER_EXPERIMENT = createExperiment('163_frontend_data_worker');
+
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
-	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
@@ -316,7 +317,6 @@ export const EXPERIMENTS_TO_TRACK = [
 	// EOF Experiment cleanup
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT.name,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name,
-	INSTANCE_AI_CONCISE_STYLE_EXPERIMENT.name,
 	EXTRA_TEMPLATE_LINKS_EXPERIMENT.name,
 	TEMPLATE_ONBOARDING_EXPERIMENT.name,
 	BATCH_11AUG_EXPERIMENT.name,
@@ -355,7 +355,6 @@ export const EXPERIMENTS_TO_TRACK = [
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
-	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
 	INSTANCE_AI_CLOUD_BROWSER_EXPERIMENT.name,
 	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT.name,
 	AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.name,
@@ -363,7 +362,9 @@ export const EXPERIMENTS_TO_TRACK = [
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
+	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
 	// EOF Experiment cleanup
+	FRONTEND_DATA_WORKER_EXPERIMENT.name,
 ];
