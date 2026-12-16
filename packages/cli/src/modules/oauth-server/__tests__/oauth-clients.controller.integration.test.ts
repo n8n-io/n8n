@@ -114,7 +114,13 @@ describe('GET /rest/mcp/oauth-clients', () => {
 		});
 
 		await Container.get(AccessTokenRepository).insertToken(
-			{ token: 'used-client-token', userId: owner.id, clientId: client.id, resource: MCP_RESOURCE },
+			{
+				token: 'used-client-token',
+				userId: owner.id,
+				clientId: client.id,
+				resource: MCP_RESOURCE,
+				expiresAt: Date.now() + 60 * 60_000,
+			},
 			{},
 		);
 		await userConsentRepository.recordLastUsed({

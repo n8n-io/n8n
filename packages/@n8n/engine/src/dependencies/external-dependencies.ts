@@ -1,5 +1,7 @@
 import type {
+	ActionsDeclaration,
 	CallerContext,
+	Continuation,
 	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
@@ -9,6 +11,7 @@ import type {
 	ExecutorWaitDeclaration,
 	WorkflowDocument,
 } from '../execution';
+import type { JsonValue } from '../common';
 import type { GraphNode, WorkflowGraph } from '../graph';
 import type { LifecycleEventCallback } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
@@ -57,6 +60,16 @@ export interface StepExecutionContext {
  */
 export type StepInputSources = ItemSource[][];
 
+/**
+ * Appends entries to the journal of the step that runs. The engine labels each
+ * entry with the step, the attempt and the round. Each call is one insert,
+ * separate from the write of the step result, so the entries stay whatever
+ * status the step ends in. A failed insert rejects the promise. The executor
+ * must await each call before its run ends. The engine does not wait for a
+ * pending call.
+ */
+export type StepJournalAppender = (payloads: JsonValue[]) => Promise<void>;
+
 /** A single step handed to an executor. */
 export interface StepExecutionRequest {
 	/** The graph node to run; `node.config` is the step-type-specific payload. */
@@ -76,6 +89,10 @@ export interface StepExecutionRequest {
 	 * answers the node's sub-execution call from it instead of asking for a sub-execution again.
 	 */
 	resume?: SubExecutionResumeCause;
+	/** Set when the step continues after a round of actions. */
+	continuation?: Continuation;
+	/** The executor can call it at any time during the run. */
+	appendToJournal: StepJournalAppender;
 }
 
 /**
@@ -108,9 +125,9 @@ export type SubExecutionMode =
 	  };
 
 /**
- * What running a step produced: its output slots, a wait, or a sub-execution.
- * Exclusive — a step that waits has no outputs yet, and the outputs a deadline
- * or a detached sub-execution would emit ride inside the declaration.
+ * What running a step produced: its output slots, a wait, a sub-execution, or
+ * actions. Exclusive — a step that waits has no outputs yet, and the outputs a
+ * deadline or a detached sub-execution would emit ride inside the declaration.
  *
  * The `?: never` members give every branch the same keys, so `result.wait`
  * reads on the union and narrows it — without them a caller could only test
@@ -122,16 +139,25 @@ export type StepExecutionResult =
 			outputs: StepSlots;
 			wait?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			wait: ExecutorWaitDeclaration;
 			outputs?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			subExecution: SubExecutionDeclaration;
 			outputs?: never;
 			wait?: never;
+			actions?: never;
+	  }
+	| {
+			actions: ActionsDeclaration;
+			outputs?: never;
+			wait?: never;
+			subExecution?: never;
 	  };
 
 /**

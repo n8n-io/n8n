@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue';
+<script setup lang="ts" generic="T extends KnowledgeFileListItem">
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import {
 	N8nActionDropdown,
 	N8nButton,
@@ -7,15 +7,12 @@ import {
 	N8nTableBase,
 	N8nEmptyState,
 	N8nBadge,
+	N8nTooltip,
 } from '@n8n/design-system';
 import type { ActionDropdownItem, IconName } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { ElSkeletonItem } from 'element-plus';
-import {
-	ALLOWED_AGENT_FILE_EXTENSIONS,
-	type AgentFileDto,
-	type KnowledgeFileContentDto,
-} from '@n8n/api-types';
+import { ALLOWED_AGENT_FILE_EXTENSIONS, type KnowledgeFileContentDto } from '@n8n/api-types';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
@@ -23,23 +20,34 @@ import {
 	formatKnowledgeFileSize,
 	getKnowledgeFileKind,
 	type KnowledgeFileKind,
+	type KnowledgeFileListItem,
 	type KnowledgeFileSummary,
 } from '@/features/agents/utils/knowledgeFile';
 import AgentKnowledgeFileModal from './AgentKnowledgeFileModal.vue';
 
 const props = withDefaults(
 	defineProps<{
-		agentId: string;
-		files: AgentFileDto[];
+		/** Needed for the upload telemetry of an agent. */
+		agentId?: string;
+		files: T[];
 		/** The host loads the text, as it deletes the file. */
 		loadFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
+		source?: 'agent' | 'collection';
 		disabled?: boolean;
+		/** Hides the upload and delete controls. Rows still open the file viewer. */
+		readOnly?: boolean;
+		/** Disables the upload and shows this reason in a tooltip. */
+		uploadDisabledReason?: string;
 		loading?: boolean;
 		uploading?: boolean;
 		deletingFileId?: string | null;
 	}>(),
 	{
+		agentId: undefined,
+		source: 'agent',
 		disabled: false,
+		readOnly: false,
+		uploadDisabledReason: undefined,
 		loading: false,
 		uploading: false,
 		deletingFileId: null,
@@ -48,7 +56,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'upload-files': [files: File[]];
-	'delete-file': [file: AgentFileDto];
+	'delete-file': [file: T];
 }>();
 
 type FileAction = 'delete';
@@ -56,20 +64,43 @@ type FileAction = 'delete';
 const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
-const viewedFile = ref<AgentFileDto | null>(null);
+const viewedFile = shallowRef<T | null>(null);
 const viewerOpen = ref(false);
+const canChange = computed(() => !props.disabled && !props.readOnly);
 const isMutating = computed(() => props.uploading || props.deletingFileId !== null);
-const isUploadDisabled = computed(() => props.disabled || props.loading || isMutating.value);
+const isDeletingViewedFile = computed(
+	() => viewedFile.value !== null && props.deletingFileId === viewedFile.value.id,
+);
+// Make sure the viewer follows the row menu: no new delete while an upload or a delete runs.
+const viewerCanDelete = computed(
+	() => canChange.value && (!isMutating.value || isDeletingViewedFile.value),
+);
+
+const isUploadDisabled = computed(
+	() => props.disabled || props.loading || isMutating.value || !!props.uploadDisabledReason,
+);
+
 const uploadButtonLabel = computed(() =>
 	i18n.baseText('agents.builder.files.addFile' as BaseTextKey),
 );
 
 const acceptAttr = ALLOWED_AGENT_FILE_EXTENSIONS.join(',');
 
-const emptyStateHeader = computed(() => i18n.baseText('agents.builder.files.empty' as BaseTextKey));
-const emptyStateDescription = computed(() =>
-	i18n.baseText('agents.builder.files.emptyDescription' as BaseTextKey),
+const emptyStateHeader = computed(() =>
+	props.source === 'collection'
+		? i18n.baseText('settings.context.collections.files.empty')
+		: i18n.baseText('agents.builder.files.empty' as BaseTextKey),
 );
+
+const emptyStateDescription = computed(() => {
+	if (props.readOnly) {
+		return undefined;
+	}
+
+	return props.source === 'collection'
+		? i18n.baseText('settings.context.collections.files.emptyDescription')
+		: i18n.baseText('agents.builder.files.emptyDescription' as BaseTextKey);
+});
 
 const FILE_ICONS: Record<KnowledgeFileKind, IconName> = {
 	csv: 'file-code',
@@ -87,11 +118,11 @@ const FILE_TYPE_KEYS: Record<KnowledgeFileKind, BaseTextKey> = {
 	other: 'agents.builder.files.type.file',
 };
 
-function getFileIcon(file: AgentFileDto) {
+function getFileIcon(file: T) {
 	return FILE_ICONS[getKnowledgeFileKind(file)];
 }
 
-function getFileType(file: AgentFileDto) {
+function getFileType(file: T) {
 	return i18n.baseText(FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
 }
 
@@ -104,23 +135,21 @@ function formatDate(fullDate: string) {
 	return `${date} ${time}`;
 }
 
-function rowActions(): Array<ActionDropdownItem<FileAction>> {
-	return [
-		{
-			id: 'delete',
-			label: i18n.baseText('agents.builder.files.delete'),
-			icon: 'trash-2',
-			disabled: props.disabled || props.loading || isMutating.value,
-		},
-	];
-}
+const rowActions = computed<Array<ActionDropdownItem<FileAction>>>(() => [
+	{
+		id: 'delete',
+		label: i18n.baseText('agents.builder.files.delete'),
+		icon: 'trash-2',
+		disabled: props.disabled || props.loading || isMutating.value,
+	},
+]);
 
-function onAction(actionId: FileAction, file: AgentFileDto) {
+function onAction(actionId: FileAction, file: T) {
 	if (actionId !== 'delete') return;
 	emit('delete-file', file);
 }
 
-function openFile(file: AgentFileDto) {
+function openFile(file: T) {
 	viewedFile.value = file;
 	viewerOpen.value = true;
 }
@@ -129,7 +158,7 @@ function onViewerDelete() {
 	if (viewedFile.value) emit('delete-file', viewedFile.value);
 }
 
-// The parent deletes after its confirmation, so the viewer closes when the file leaves the list.
+// The parent deletes the file, so the viewer closes when the file leaves the list.
 watch(
 	() => props.files,
 	(files) => {
@@ -139,8 +168,15 @@ watch(
 );
 
 function openFilePicker() {
-	if (isUploadDisabled.value) return;
-	agentTelemetry.trackClickedKnowledgeUpload({ agentId: props.agentId });
+	if (isUploadDisabled.value) {
+		return;
+	}
+
+	// Collections pass no agentId, so they send no "clicked upload" event.
+	if (props.agentId !== undefined) {
+		agentTelemetry.trackClickedKnowledgeUpload({ agentId: props.agentId });
+	}
+
 	fileInput.value?.click();
 }
 
@@ -163,10 +199,27 @@ function onFilesSelected(event: Event) {
 			:class="$style.emptyState"
 			:heading="emptyStateHeader"
 			:description="emptyStateDescription"
-			:button-text="uploadButtonLabel"
-			:button-disabled="isUploadDisabled"
-			@click:button="openFilePicker"
-		/>
+		>
+			<!-- The panel owns this button: the EmptyState button cannot take focus when it is disabled. -->
+			<template v-if="!props.readOnly" #additionalContent>
+				<N8nTooltip
+					as-child
+					:content="props.uploadDisabledReason"
+					:disabled="!props.uploadDisabledReason"
+					:show-after="0"
+					placement="top"
+				>
+					<N8nButton
+						:disabled="isUploadDisabled"
+						:focusable-when-disabled="!!props.uploadDisabledReason"
+						data-testid="agent-files-empty-upload"
+						@click="openFilePicker"
+					>
+						{{ uploadButtonLabel }}
+					</N8nButton>
+				</N8nTooltip>
+			</template>
+		</N8nEmptyState>
 		<div v-else :class="$style.tableContainer">
 			<N8nTableBase :max-displayed-rows="10">
 				<tbody>
@@ -192,7 +245,11 @@ function onFilesSelected(event: Event) {
 								</button>
 							</span>
 						</td>
-						<td :class="$style.originCell" data-testid="agent-file-origin">
+						<td
+							v-if="props.source === 'agent'"
+							:class="$style.originCell"
+							data-testid="agent-file-origin"
+						>
 							<N8nBadge leading-icon="user" data-testid="agent-file-origin-pill">
 								{{ i18n.baseText('agents.builder.files.origin.user') }}
 							</N8nBadge>
@@ -206,9 +263,9 @@ function onFilesSelected(event: Event) {
 						<td :class="$style.sizeCell" data-testid="agent-file-size">
 							{{ formatFileSize(file.fileSizeBytes) }}
 						</td>
-						<td :class="$style.actionCell" @click.stop>
+						<td v-if="!props.readOnly" :class="$style.actionCell" @click.stop>
 							<N8nActionDropdown
-								:items="rowActions()"
+								:items="rowActions"
 								:disabled="props.disabled || props.loading || isMutating"
 								activator-icon="ellipsis"
 								data-testid="agent-files-actions"
@@ -229,6 +286,7 @@ function onFilesSelected(event: Event) {
 		</div>
 		<div :class="$style.toolbar">
 			<input
+				v-if="!props.readOnly"
 				ref="fileInput"
 				type="file"
 				:accept="acceptAttr"
@@ -238,25 +296,34 @@ function onFilesSelected(event: Event) {
 				@change="onFilesSelected"
 			/>
 
-			<N8nButton
-				v-if="!props.loading && props.files.length > 0"
-				variant="ghost"
-				icon="plus"
-				:disabled="isUploadDisabled"
-				:aria-label="uploadButtonLabel"
-				data-testid="agent-files-upload"
-				@click="openFilePicker"
+			<N8nTooltip
+				v-if="!props.readOnly && !props.loading && props.files.length > 0"
+				as-child
+				:content="props.uploadDisabledReason"
+				:disabled="!props.uploadDisabledReason"
+				:show-after="0"
+				placement="top"
 			>
-				{{ uploadButtonLabel }}
-			</N8nButton>
+				<N8nButton
+					variant="ghost"
+					icon="plus"
+					:disabled="isUploadDisabled"
+					:focusable-when-disabled="!!props.uploadDisabledReason"
+					:aria-label="uploadButtonLabel"
+					data-testid="agent-files-upload"
+					@click="openFilePicker"
+				>
+					{{ uploadButtonLabel }}
+				</N8nButton>
+			</N8nTooltip>
 		</div>
 		<AgentKnowledgeFileModal
 			v-model:open="viewerOpen"
 			:file="viewedFile"
 			:load-content="props.loadFileContent"
-			source="agent"
-			:can-delete="!props.disabled"
-			:deleting="viewedFile !== null && props.deletingFileId === viewedFile.id"
+			:source="props.source"
+			:can-delete="viewerCanDelete"
+			:deleting="isDeletingViewedFile"
 			@delete="onViewerDelete"
 		/>
 	</div>

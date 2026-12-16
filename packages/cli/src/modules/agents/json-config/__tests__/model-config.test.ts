@@ -7,13 +7,46 @@ import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { resolveCredentialAwareModelConfig } from '../model-config';
-import type { AiGatewayModelCredentialResolver } from '../../agent-credential-provider.contracts';
+import type {
+	AiGatewayModelCredentialResolver,
+	ChatModelNodeResolver,
+} from '../../agent-credential-provider.contracts';
 import { AzureFoundryDeploymentsService } from '../../azure-foundry-deployments.service';
 
 const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
 vi.mock('@n8n/agents/catalog', () => ({ getCachedCatalog }));
 
 describe('resolveCredentialAwareModelConfig', () => {
+	describe('a model from a chat model node', () => {
+		it('builds a community model from the node that reads the credential', async () => {
+			const credentialProvider = mock<CredentialProvider & ChatModelNodeResolver>();
+			const built = createModel('openai/gpt-4o-mini');
+			credentialProvider.resolveChatModelNode.mockResolvedValue(built);
+
+			const config = await resolveCredentialAwareModelConfig(
+				'community/mistral-small-4',
+				'cred-1',
+				credentialProvider,
+			);
+
+			expect(config).toBe(built);
+			expect(credentialProvider.resolveChatModelNode).toHaveBeenCalledWith(
+				'community/mistral-small-4',
+				'cred-1',
+			);
+			expect(credentialProvider.resolve).not.toHaveBeenCalled();
+		});
+
+		it('refuses a community model when the provider cannot build it', async () => {
+			await expect(
+				resolveCredentialAwareModelConfig('community/mistral-small-4', 'cred-1', {
+					resolve: vi.fn(),
+					list: vi.fn(),
+				} satisfies CredentialProvider),
+			).rejects.toThrow('This agent cannot run a model from a chat model node here.');
+		});
+	});
+
 	it.each([
 		{ mode: 'none', allowedDomains: '', calls: 0 },
 		{ mode: 'domains', allowedDomains: ' ', calls: 0 },
@@ -127,6 +160,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 				clientEmail: 'agent@example.iam.gserviceaccount.com',
 				privateKey: 'private-key',
 				...(sdk !== undefined && { sdk }),
+				modelUsageCredential: { id: 'vertex' },
 			});
 			expect(getCachedCatalog).toHaveBeenCalledWith({ fetch: expect.any(Function) });
 		},
@@ -164,6 +198,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 			expect(result).toEqual({
 				id: 'vercel/anthropic/claude-sonnet-5.5',
 				apiKey: 'gateway-key',
+				modelUsageCredential: { id: 'cred-vercel' },
 			});
 		},
 	);
@@ -186,6 +221,39 @@ describe('resolveCredentialAwareModelConfig', () => {
 			id: 'openai/gpt-5',
 			apiKey: 'real-key',
 			baseURL: 'https://api.openai.com',
+			modelUsageCredential: { id: 'cred-123' },
+		});
+	});
+
+	describe('model usage credential', () => {
+		it('names the credential of an Ollama model, which skips the shared path', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({ baseUrl: 'http://localhost:11434' });
+
+			const result = await resolveCredentialAwareModelConfig(
+				'ollama/llama3',
+				'cred-ollama',
+				credentialProvider,
+			);
+
+			expect(result).toMatchObject({ modelUsageCredential: { id: 'cred-ollama' } });
+		});
+
+		it('keeps its own value when the stored credential data carries the field', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			// A provider without a field mapper passes the stored credential data through.
+			credentialProvider.resolve.mockResolvedValue({
+				apiKey: 'key',
+				modelUsageCredential: { managedBy: 'aiGateway' },
+			} as ResolvedCredential);
+
+			const result = await resolveCredentialAwareModelConfig(
+				'unmapped/model',
+				'cred-1',
+				credentialProvider,
+			);
+
+			expect(result).toMatchObject({ modelUsageCredential: { id: 'cred-1' } });
 		});
 	});
 
@@ -343,6 +411,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 			// The gateway serves OpenAI's Responses API; without this the model
 			// factory infers /chat/completions from the baseURL.
 			apiStyle: 'responses',
+			modelUsageCredential: { managedBy: 'aiGateway' },
 		});
 	});
 

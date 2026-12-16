@@ -1,8 +1,12 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { registerToastNotifier } from '@/app/init/toastNotifier';
+import { setNotify, useToast } from '@n8n/composables/useToast';
 import { createTestingPinia } from '@pinia/testing';
+import { screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { useRouter, useRoute } from 'vue-router';
+import type { NavigationFailure } from 'vue-router';
 import SigninView from './SigninView.vue';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -11,6 +15,7 @@ import { useNotificationsStore } from '@n8n/stores/notifications.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { SSO_LOGIN_REQUIRED_ERROR_CODE } from '@n8n/api-types';
+import { MFA_AUTHENTICATION_REQUIRED_ERROR_CODE } from '@/app/constants';
 
 vi.mock('vue-router', () => {
 	const push = vi.fn();
@@ -42,9 +47,32 @@ const showMessage = vi.fn();
 const showError = vi.fn();
 const clearAllStickyNotifications = vi.fn();
 
-vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showMessage, showError, clearAllStickyNotifications }),
-}));
+vi.mock('@n8n/composables/useToast', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/composables/useToast')>();
+	return {
+		...actual,
+		useToast: () => {
+			const toast = actual.useToast();
+			return {
+				...toast,
+				showMessage: (...args: Parameters<typeof toast.showMessage>) => {
+					showMessage(...args);
+					return toast.showMessage(...args);
+				},
+				showError: (...args: Parameters<typeof toast.showError>) => {
+					showError(...args);
+					return toast.showError(...args);
+				},
+				clearAllStickyNotifications: () => {
+					clearAllStickyNotifications();
+					return toast.clearAllStickyNotifications();
+				},
+			};
+		},
+	};
+});
+
+setNotify(() => undefined);
 
 const renderComponent = createComponentRenderer(SigninView);
 
@@ -198,6 +226,109 @@ describe('SigninView', () => {
 		unmount();
 
 		expect(notificationsStore.setNotificationsSuppressed).toHaveBeenCalledWith(false);
+	});
+
+	describe('when the account uses MFA', () => {
+		const mfaRequiredError = Object.assign(new Error('MFA required'), {
+			errorCode: MFA_AUTHENTICATION_REQUIRED_ERROR_CODE,
+		});
+
+		const openMfaForm = async () => {
+			settingsStore.isCloudDeployment = false;
+			settingsStore.activeModules = [];
+
+			const rendered = renderComponent();
+			const emailInput = rendered.container.querySelector('input[type="email"]');
+			const passwordInput = rendered.container.querySelector('input[type="password"]');
+			if (!emailInput || !passwordInput) {
+				throw new Error('Inputs not found');
+			}
+
+			await userEvent.type(emailInput, 'test@n8n.io');
+			await userEvent.type(passwordInput, 'password');
+			await userEvent.click(rendered.getByRole('button', { name: 'Sign in' }));
+			await rendered.findByTestId('mfa-login-form');
+
+			return {
+				...rendered,
+				codeInput: rendered.getByRole('textbox', { name: 'Two-factor code' }),
+				continueButton: rendered.getByRole('button', { name: 'Continue' }),
+			};
+		};
+
+		it('should keep the MFA form busy while the code is verified, and free it when the code is rejected', async () => {
+			let rejectCode!: (reason: Error) => void;
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockImplementationOnce(
+				async () =>
+					await new Promise<void>((_, reject) => {
+						rejectCode = reject;
+					}),
+			);
+
+			const { codeInput, continueButton, getByText } = await openMfaForm();
+
+			expect(codeInput).toBeEnabled();
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+
+			await userEvent.type(codeInput, '123456');
+
+			expect(usersStore.loginWithCreds).toHaveBeenLastCalledWith(
+				expect.objectContaining({ mfaCode: '123456' }),
+			);
+			expect(codeInput).toBeDisabled();
+			expect(continueButton).toHaveAttribute('aria-busy', 'true');
+
+			rejectCode(new Error('Invalid two-factor code.'));
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+			expect(getByText('This code is invalid, try again or')).toBeVisible();
+		});
+
+		it('should keep the MFA form busy after a valid code until the next page opens', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+
+			const { codeInput, continueButton } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(router.push).toHaveBeenCalledWith('/home/workflows'));
+			expect(codeInput).toBeDisabled();
+			expect(continueButton).toHaveAttribute('aria-busy', 'true');
+		});
+
+		it('should free the MFA form when the next page does not open', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+			vi.mocked(router.push).mockResolvedValueOnce(
+				Object.assign(new Error('Navigation aborted'), { type: 4 }) as NavigationFailure,
+			);
+
+			const { codeInput, continueButton } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(router.push).toHaveBeenCalledWith('/home/workflows');
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+		});
+
+		it('should free the MFA form without a sign-in error when the next page does not load', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+			vi.mocked(router.push).mockRejectedValueOnce(
+				new Error('Failed to fetch dynamically imported module'),
+			);
+
+			const { codeInput, continueButton, queryByText } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+			expect(queryByText('This code is invalid, try again or')).not.toBeInTheDocument();
+			expect(telemetry.track).toHaveBeenCalledWith('User attempted to login', {
+				result: 'mfa_success',
+			});
+			expect(telemetry.track).not.toHaveBeenCalledWith('User attempted to login', {
+				result: 'mfa_token_rejected',
+			});
+		});
 	});
 
 	describe('when redirect query parameter is set', () => {
@@ -417,6 +548,186 @@ describe('SigninView', () => {
 
 			expect(queryByTestId('sso-required-callout')).not.toBeInTheDocument();
 			expect(showError).toHaveBeenCalledWith(expect.any(Error), 'Problem logging in');
+		});
+	});
+
+	describe('error notifications on repeated sign-in failures', () => {
+		const fillCredentials = async (container: Element) => {
+			const emailInput = container.querySelector('input[type="email"]');
+			const passwordInput = container.querySelector('input[type="password"]');
+
+			if (!emailInput || !passwordInput) {
+				throw new Error('Inputs not found');
+			}
+
+			await userEvent.type(emailInput, 'test@n8n.io');
+			await userEvent.type(passwordInput, 'wrong-password');
+		};
+
+		beforeEach(() => {
+			settingsStore.isCloudDeployment = false;
+			settingsStore.activeModules = [];
+
+			const appEl = document.createElement('div');
+			appEl.id = 'n8n-app';
+			document.body.appendChild(appEl);
+
+			registerToastNotifier();
+		});
+
+		afterEach(() => {
+			useToast().clearAllStickyNotifications();
+			document.getElementById('n8n-app')?.remove();
+			setNotify(() => undefined);
+		});
+
+		it('should display an error notification when sign-in fails once', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(
+				new Error('Wrong username or password. Do you have caps lock on?'),
+			);
+
+			const { getByRole, container } = renderComponent();
+			await fillCredentials(container);
+			await userEvent.click(getByRole('button', { name: 'Sign in' }));
+
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('Problem logging in');
+				expect(alerts[0]).toHaveTextContent(
+					'Wrong username or password. Do you have caps lock on?',
+				);
+			});
+		});
+
+		it('should clear earlier error notifications instead of stacking them on repeated failed sign-in attempts', async () => {
+			usersStore.loginWithCreds
+				.mockRejectedValueOnce(new Error('Wrong username or password. Do you have caps lock on?'))
+				.mockRejectedValueOnce(new Error('Wrong username or password. Do you have caps lock on?'))
+				.mockRejectedValueOnce(new Error('Request failed with status code 429'));
+
+			const { getByRole, container } = renderComponent();
+			await fillCredentials(container);
+			const submitButton = getByRole('button', { name: 'Sign in' });
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(1);
+			});
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(2);
+			});
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(3);
+			});
+
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('Problem logging in');
+				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+			});
+		});
+
+		it('should clear earlier error notifications on repeated failed SSO sign-in attempts', async () => {
+			ssoStore.showSsoLoginButton = true;
+			ssoStore.getSsoLoginUrl
+				.mockRejectedValueOnce(new Error('SAML is not configured'))
+				.mockRejectedValueOnce(new Error('Request failed with status code 429'));
+
+			const { getByRole } = renderComponent();
+			const ssoButton = getByRole('button', { name: 'Continue with SSO' });
+
+			await userEvent.click(ssoButton);
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('SAML is not configured');
+			});
+
+			await userEvent.click(ssoButton);
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('Problem logging in');
+				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+			});
+		});
+
+		it('should clear an earlier error notification when a subsequent attempt moves to MFA', async () => {
+			usersStore.loginWithCreds
+				.mockRejectedValueOnce(new Error('Wrong username or password. Do you have caps lock on?'))
+				.mockRejectedValueOnce(
+					Object.assign(new Error('MFA required'), {
+						errorCode: MFA_AUTHENTICATION_REQUIRED_ERROR_CODE,
+					}),
+				);
+
+			const { getByRole, getByTestId, container } = renderComponent();
+			await fillCredentials(container);
+			const submitButton = getByRole('button', { name: 'Sign in' });
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(screen.getAllByRole('alert')).toHaveLength(1);
+			});
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(getByTestId('mfa-login-form')).toBeInTheDocument();
+				expect(screen.queryAllByRole('alert')).toHaveLength(0);
+			});
+		});
+
+		it('should keep only the latest error notification when overlapping sign-in attempts fail', async () => {
+			let rejectFirst!: (reason: Error) => void;
+			let rejectSecond!: (reason: Error) => void;
+
+			usersStore.loginWithCreds
+				.mockImplementationOnce(
+					async () =>
+						await new Promise<void>((_, reject) => {
+							rejectFirst = reject;
+						}),
+				)
+				.mockImplementationOnce(
+					async () =>
+						await new Promise<void>((_, reject) => {
+							rejectSecond = reject;
+						}),
+				);
+
+			const { container } = renderComponent();
+			await fillCredentials(container);
+			const passwordInput = container.querySelector('input[type="password"]');
+			if (!passwordInput) {
+				throw new Error('Password input not found');
+			}
+
+			await userEvent.type(passwordInput, '{Enter}{Enter}');
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(2);
+			});
+
+			rejectFirst(new Error('Wrong username or password. Do you have caps lock on?'));
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent(
+					'Wrong username or password. Do you have caps lock on?',
+				);
+			});
+
+			rejectSecond(new Error('Request failed with status code 429'));
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+			});
 		});
 	});
 });

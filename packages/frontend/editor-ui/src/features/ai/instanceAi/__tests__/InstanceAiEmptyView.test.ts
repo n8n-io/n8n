@@ -6,7 +6,8 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry'; // Experiment cleanup (124_workflow_previews_above_assistant)
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -21,8 +22,16 @@ import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT } from '@/app/constants/experiments';
-import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../constants';
+import {
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
+	// EOF Experiment cleanup
+} from '@/app/constants/experiments';
+import {
+	INSTANCE_AI_THREAD_VIEW,
+	INSTANCE_AI_THREADS_VIEW,
+	INSTANCE_AI_VIEW,
+} from '@/features/ai/instanceAi/constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
@@ -34,7 +43,7 @@ import * as availability from '@/features/ai/instanceAi/composables/useInstanceA
 import { claimOnboardingBuild } from '@/features/ai/instanceAi/onboardingBuild';
 
 vi.mock('@/features/ai/instanceAi/onboardingBuild', () => ({ claimOnboardingBuild: vi.fn() }));
-const buildRoute = { hash: '', name: INSTANCE_AI_VIEW as string };
+const buildRoute = reactive({ hash: '', name: INSTANCE_AI_VIEW as string });
 // EOF Experiment cleanup
 
 const PERSONAL_PROJECT_ID = 'personal-project-id';
@@ -287,7 +296,10 @@ vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
 vi.mock('@/features/agents/n8nChatPage/components/N8nChatAgentSection.vue', () => ({
 	default: {
 		name: 'N8nChatAgentSectionStub',
-		template: '<div data-test-id="n8n-chat-agent-section-stub" />',
+		emits: ['empty'],
+		// The button stands in for the section finishing its load with no agents (or failing).
+		template:
+			'<div data-test-id="n8n-chat-agent-section-stub"><button data-test-id="n8n-chat-agent-section-stub-empty" @click="$emit(\'empty\')" /></div>',
 	},
 }));
 
@@ -309,6 +321,9 @@ vi.mock('vue-router', async (importOriginal) => ({
 		},
 		get hash() {
 			return buildRoute.hash;
+		},
+		get fullPath() {
+			return `/assistant${buildRoute.hash}`;
 		},
 		// EOF Experiment cleanup
 	}),
@@ -573,9 +588,6 @@ function enableAssistantAgentThreads() {
 	useSettingsStore().moduleSettings = {
 		'instance-ai': { ...defaultModuleSettings, assistantAgentEnabled: true },
 	};
-	vi.mocked(usePostHog().isFeatureEnabled).mockImplementation(
-		(flag) => flag === INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
-	);
 }
 
 describe('InstanceAiEmptyView', () => {
@@ -684,6 +696,143 @@ describe('InstanceAiEmptyView', () => {
 
 		afterEach(() => vi.mocked(availability.useInstanceAiReady).mockRestore());
 
+		it('keeps the composer hidden until the draft is ready to edit', async () => {
+			const claim = createDeferredPromise<CloudClaim>();
+			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+			const view = renderDraft();
+			expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+			const input = view.getByRole('textbox', { hidden: true });
+			expect(input).not.toBeVisible();
+			await userEvent.keyboard('x');
+
+			claim.resolve(draftClaim);
+			await flushPromises();
+			expect(view.queryByRole('status')).not.toBeInTheDocument();
+			expect(input).toBeVisible();
+			expect(input).toHaveValue(prompt);
+			expect(input).toHaveFocus();
+		});
+
+		it('lets the owner send their own message when the project loads after the timeout', async () => {
+			vi.useFakeTimers();
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const project = deferPersonalProject();
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(view.getByRole('textbox')).toBeVisible();
+			expect(view.getByRole('button', { name: 'Retry' })).toBeVisible();
+			await user.type(view.getByRole('textbox'), 'My own task');
+
+			project.resolve({ id: PERSONAL_PROJECT_ID } as Project);
+			await flushPromises();
+			expect(claimOnboardingBuild).not.toHaveBeenCalled();
+			await user.click(view.getByTestId('instance-ai-send-button'));
+			await flushPromises();
+			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith('My own task', expect.anything());
+		});
+
+		it('shares the five-second limit across project and claim, then retries as a draft', async () => {
+			vi.useFakeTimers();
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const project = deferPersonalProject();
+			const claim = createDeferredPromise<CloudClaim>();
+			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(4000);
+			project.resolve({ id: PERSONAL_PROJECT_ID } as Project);
+			await vi.advanceTimersByTimeAsync(999);
+			expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+			await vi.advanceTimersByTimeAsync(1);
+			expect(view.getByRole('textbox')).toHaveValue('');
+
+			await user.click(view.getByRole('button', { name: 'Retry' }));
+			await flushPromises();
+			expect(vi.mocked(claimOnboardingBuild).mock.calls).toEqual([
+				[restContext, id, true],
+				[restContext, id, false],
+			]);
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+			claim.resolve(buildClaim);
+			await flushPromises();
+			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'edit' }]);
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+		});
+
+		it.each(['', 'My new task'])(
+			'ignores a late build after the timeout when the composer contains "%s"',
+			async (text) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const claim = createDeferredPromise<CloudClaim>();
+				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(5000);
+				if (text) {
+					await user.type(view.getByRole('textbox'), text);
+				} else {
+					const notice = within(view.getByTestId('onboarding-prompt-notice'));
+					await user.click(notice.getByRole('button', { name: 'Dismiss' }));
+				}
+				expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+				claim.resolve(buildClaim);
+				await flushPromises();
+				expect(view.getByRole('textbox')).toHaveValue(text);
+				expect(eventPayloads(loadedEvent)).toEqual([]);
+				expect(thread.sendMessage).not.toHaveBeenCalled();
+			},
+		);
+
+		it('restores the draft if thread creation times out before the send', async () => {
+			vi.useFakeTimers();
+			const creation = createDeferredPromise<undefined>();
+			store.syncThread.mockReturnValueOnce(creation.promise);
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			expect(view.getByTestId('instance-ai-send-button')).toBeEnabled();
+
+			creation.resolve(undefined);
+			await flushPromises();
+			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+		});
+
+		it('offers chat history instead of retry while a send is pending and counts a late acceptance', async () => {
+			vi.useFakeTimers();
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const admission = createDeferredPromise<boolean>();
+			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			const view = renderDraft();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(view.getByRole('textbox')).toHaveValue('');
+			expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+			expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+			await user.type(view.getByRole('textbox'), 'A different task');
+			expect(view.getByTestId('instance-ai-send-button')).toBeEnabled();
+			expect(eventPayloads(acceptedEvent)).toEqual([]);
+
+			admission.resolve(true);
+			await flushPromises();
+			expect(eventPayloads(acceptedEvent)).toEqual([
+				{
+					...treatment,
+					onboarding_action: 'build',
+					submission_mode: 'auto',
+					prompt_change: 'unchanged',
+				},
+			]);
+			expect(replaceMock).not.toHaveBeenCalled();
+			expect(view.getByRole('textbox')).toHaveValue('A different task');
+			await user.click(view.getByRole('button', { name: 'Open chat history' }));
+			expect(replaceMock).toHaveBeenCalledWith({ name: INSTANCE_AI_THREADS_VIEW });
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+		});
+
 		it('reopens the same unsent draft on reload', async () => {
 			const first = renderDraft();
 			await flushPromises();
@@ -706,6 +855,8 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 			const first = renderDraft();
 			await flushPromises();
+			expect(first.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+			expect(first.getByRole('textbox', { hidden: true })).not.toBeVisible();
 			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
 			expect(eventPayloads(acceptedEvent)).toEqual([]);
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -851,27 +1002,76 @@ describe('InstanceAiEmptyView', () => {
 			},
 		);
 
-		it('restores the build for manual retry after a refused send and confirmed thread deletion', async () => {
-			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-			vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
-			const view = renderDraft();
-			await flushPromises();
-			expect(thread.sendMessage).toHaveBeenCalledOnce();
-			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
-			expect(view.getByRole('textbox')).toHaveValue(prompt);
-			expect(replaceMock).not.toHaveBeenCalled();
-			expect(eventPayloads(acceptedEvent)).toEqual([]);
-			await fireEvent.click(view.getByTestId('instance-ai-send-button'));
-			await flushPromises();
-			expect(eventPayloads(acceptedEvent)).toEqual([
-				{
-					...treatment,
-					onboarding_action: 'build',
-					submission_mode: 'manual',
-					prompt_change: 'unchanged',
-				},
-			]);
-		});
+		it.each(['before', 'after'])(
+			'restores the draft when the server refuses the send %s the timeout and deletion succeeds',
+			async (timing) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const admission = createDeferredPromise<boolean>();
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(timing === 'after' ? 5000 : 100);
+				if (timing === 'after') {
+					expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+				}
+
+				admission.resolve(false);
+				await flushPromises();
+				expect(view.getByRole('textbox')).toHaveValue(prompt);
+				expect(view.queryByRole('button', { name: 'Open chat history' })).not.toBeInTheDocument();
+				expect(thread.sendMessage).toHaveBeenCalledOnce();
+				expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
+				expect(replaceMock).not.toHaveBeenCalled();
+				expect(eventPayloads(acceptedEvent)).toEqual([]);
+
+				await user.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				expect(thread.sendMessage).toHaveBeenCalledTimes(2);
+				expect(eventPayloads(acceptedEvent)).toEqual([
+					{
+						...treatment,
+						onboarding_action: 'build',
+						submission_mode: 'manual',
+						prompt_change: 'unchanged',
+					},
+				]);
+			},
+		);
+
+		it.each(['typing', 'sending and clearing another draft', 'changing projects'])(
+			'keeps the composer intact when deletion finishes after %s',
+			async (action) => {
+				vi.useFakeTimers();
+				const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+				const deletion = createDeferredPromise<boolean>();
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				vi.mocked(thread.sendMessage).mockResolvedValue(false);
+				store.deleteThread.mockReturnValueOnce(deletion.promise);
+				const view = renderDraft();
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+
+				const input = view.getByRole('textbox');
+				if (action === 'changing projects') {
+					routeQuery.projectId = 'team-project';
+					await flushPromises();
+				} else {
+					await user.type(input, 'My new task');
+					if (action === 'sending and clearing another draft') {
+						await user.click(view.getByTestId('instance-ai-send-button'));
+						await flushPromises();
+						expect(thread.sendMessage).toHaveBeenLastCalledWith('My new task', expect.anything());
+						await user.clear(input);
+					}
+				}
+
+				deletion.resolve(true);
+				await flushPromises();
+				expect(input).toHaveValue(action === 'typing' ? 'My new task' : '');
+				expect(view.queryByRole('button', { name: 'Open chat history' })).not.toBeInTheDocument();
+			},
+		);
 
 		it.each(['send threw', 'thread deletion failed'])(
 			'directs the owner to chat history when the send is uncertain (%s)',
@@ -1078,8 +1278,15 @@ describe('InstanceAiEmptyView', () => {
 			});
 
 			it('hands the build to the Assistant agent once without a click', async () => {
+				const navigation = createDeferredPromise<void>();
+				router.beforeEach(() => navigation.promise);
 				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-				renderDraft();
+				const view = renderDraft();
+				await flushPromises();
+				expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+				expect(view.getByTestId('chat-input-composer')).not.toBeVisible();
+
+				navigation.resolve();
 				await flushPromises();
 				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
 				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toMatchObject({
@@ -1092,6 +1299,29 @@ describe('InstanceAiEmptyView', () => {
 				router.back();
 				await flushPromises();
 				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
+			});
+
+			it('restores an unconsumed build as a draft when agent navigation times out', async () => {
+				vi.useFakeTimers();
+				const navigation = createDeferredPromise<void>();
+				router.beforeEach((to) =>
+					to.name === INSTANCE_AI_THREAD_VIEW ? navigation.promise : undefined,
+				);
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				const view = renderDraft();
+				await flushPromises();
+				expect(pushMock).toHaveBeenCalledOnce();
+
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.getByText(prompt)).toBeVisible();
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+
+				navigation.resolve();
+				await flushPromises();
+				expect(router.currentRoute.value.fullPath).toBe(`/assistant#onboardingBuild=${id}`);
+				expect(view.getByText(prompt)).toBeVisible();
+				expect(pushMock).toHaveBeenCalledOnce();
+				expect(thread.sendMessage).not.toHaveBeenCalled();
 			});
 
 			it('keeps the owner’s first message when a build arrives during navigation', async () => {
@@ -1218,12 +1448,12 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it.each([draftClaim, buildClaim])(
-			'keeps text typed while the Cloud $intent is loading',
+			'preserves a draft restored while the Cloud $intent is loading',
 			async (result) => {
 				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
-				const input = view.getByRole('textbox');
+				const input = view.getByRole('textbox', { hidden: true });
 				await fireEvent.update(input, 'My own draft');
 				claim.resolve(result);
 				await flushPromises();
@@ -1237,6 +1467,7 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockRejectedValueOnce(new Error('offline'));
 			const first = renderDraft();
 			await flushPromises();
+			expect(first.queryByRole('status')).not.toBeInTheDocument();
 			expect(first.getByRole('textbox')).toHaveValue('');
 			expect(showMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
 			first.unmount();
@@ -1263,6 +1494,7 @@ describe('InstanceAiEmptyView', () => {
 		it.each(['route', 'owner'])(
 			'discards the response if the %s changes during the claim',
 			async (changed) => {
+				vi.useFakeTimers();
 				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
@@ -1270,9 +1502,15 @@ describe('InstanceAiEmptyView', () => {
 				expect(claimOnboardingBuild).toHaveBeenCalledOnce();
 				if (changed === 'route') buildRoute.name = INSTANCE_AI_THREAD_VIEW;
 				else mockedStore(useUsersStore).currentUserId = 'another-owner';
+				await nextTick();
+				expect(view.getByRole('textbox')).toBeVisible();
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
 				claim.resolve(buildClaim);
 				await flushPromises();
 				expect(view.getByRole('textbox')).toHaveValue('');
+				expect(view.getByRole('textbox')).not.toHaveFocus();
 				expect(replaceMock).not.toHaveBeenCalled();
 				expect(thread.sendMessage).not.toHaveBeenCalled();
 			},
@@ -1304,8 +1542,9 @@ describe('InstanceAiEmptyView', () => {
 				if (context === 'self-hosted') appSettingsStoreMock.isCloudDeployment = false;
 				if (context === 'member') mockedStore(useUsersStore).isInstanceOwner = false;
 				if (context === 'arbitrary-prompt') buildRoute.hash = '#onboardingBuild=Build%20this';
-				renderView();
+				const view = renderView();
 				await flushPromises();
+				expect(view.getByTestId('instance-ai-input-stub')).toBeVisible();
 				expect(claimOnboardingBuild).not.toHaveBeenCalled();
 				expect(store.syncThread).not.toHaveBeenCalled();
 			},
@@ -1339,9 +1578,6 @@ describe('InstanceAiEmptyView', () => {
 		routeQuery.pendingAppId = appId;
 		routeQuery.projectId = 'project-1';
 		routeQuery.source = 'app_builder_page';
-		useSettingsStore().moduleSettings = {
-			'instance-ai': { ...defaultModuleSettings, assistantAgentEnabled: true },
-		};
 		store.syncThread.mockResolvedValue(undefined);
 		store.updateThreadMetadata.mockResolvedValue(undefined);
 
@@ -1452,6 +1688,33 @@ describe('InstanceAiEmptyView', () => {
 			'workflowPreviewsLayout',
 		);
 		expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
+			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
+		);
+	});
+
+	it('shows the n8n Chat variant A agent picker without suggestions while it has agents or is loading', () => {
+		agentsN8nChatVariant.value = 'variant-a';
+
+		const { getByTestId } = renderView();
+
+		expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('unset');
+	});
+
+	it('swaps the n8n Chat variant A agent picker for the normal suggestions when it has no agents or fails to load', async () => {
+		agentsN8nChatVariant.value = 'variant-a';
+
+		const { getByTestId, queryByTestId } = renderView();
+		await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+		expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('set');
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v3-workflow-preview',
+		);
 		expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
 			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
 		);
@@ -1654,7 +1917,10 @@ describe('InstanceAiEmptyView', () => {
 				'$feature/142_aia_inspiration_from_taxonomy_v3': 'variant',
 			},
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledWith(true);
+		expect(usePostHog().setExperimentEligible).toHaveBeenCalledWith(
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+			true,
+		);
 	});
 
 	it('treats an unmapped taxonomy role as control and does not expose the treatment', () => {
@@ -1675,7 +1941,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it('excludes an IT respondent from the taxonomy suggestions and from exposure', () => {
@@ -1696,7 +1962,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it('waits for taxonomy metadata before falling back to the control catalog', async () => {
@@ -1943,7 +2209,10 @@ describe('InstanceAiEmptyView', () => {
 				'$feature/142_aia_inspiration_from_taxonomy_v3': 'control',
 			},
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledWith(true);
+		expect(usePostHog().setExperimentEligible).toHaveBeenCalledWith(
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+			true,
+		);
 	});
 
 	it('does not track inspiration from taxonomy exposure for a control user without a mapped role', () => {
@@ -1960,7 +2229,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -2029,8 +2298,8 @@ describe('InstanceAiEmptyView', () => {
 	describe('Assistant agent threads', () => {
 		beforeEach(enableAssistantAgentThreads);
 
-		it('starts a current Assistant thread for a user outside the rollout', async () => {
-			vi.mocked(usePostHog().isFeatureEnabled).mockReturnValue(false);
+		it('starts a legacy thread when the Assistant agent is disabled', async () => {
+			useSettingsStore().moduleSettings = { 'instance-ai': { ...defaultModuleSettings } };
 			const { getByTestId } = renderView();
 
 			expect(getByTestId('instance-ai-input-accepted-mime-types')).toHaveTextContent('unset');
@@ -2506,7 +2775,7 @@ describe('InstanceAiEmptyView', () => {
 			);
 		});
 
-		it('forces the default layout, even with the proactive starter experiment on', () => {
+		it('forces the default layout, even with the proactive starter experiment on', async () => {
 			agentsN8nChatVariant.value = 'variant-a';
 			proactiveAgentEnabled.value = true;
 
@@ -2515,6 +2784,131 @@ describe('InstanceAiEmptyView', () => {
 			expect(queryByTestId('instance-ai-proactive-starter')).not.toBeInTheDocument();
 			expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
 			expect(getByTestId('instance-ai-empty-state')).toBeInTheDocument();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(queryByTestId('instance-ai-proactive-starter')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-empty-state')).toBeInTheDocument();
+		});
+
+		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+		it('gives the slot to the taxonomy rows once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.inspirationFromTaxonomyVariant.value = 'variant';
+			experimentMocks.inspirationFromTaxonomyTreatmentEnabled.value = true;
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: { what_team_are_you_on: 'Sales' },
+			};
+
+			const { getByTestId, queryByTestId } = renderView();
+
+			expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				expect.anything(),
+			);
+			// The experiment exposure must wait too: the user has not seen the suggestions yet.
+			expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(usePostHog().setExperimentEligible).toHaveBeenCalledExactlyOnceWith(
+				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+				true,
+			);
+			expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('6');
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v7-taxonomy',
+			);
+			expect(getByTestId('instance-ai-input-suggestions-component-name')).toHaveTextContent(
+				'TaxonomyPromptSuggestions',
+			);
+			expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
+				'experiments.instanceAiPersonalizedPromptSuggestions.input.placeholder',
+			);
+			const exposureCalls = telemetryTrack.mock.calls.filter(
+				([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+			);
+			expect(exposureCalls).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+					{ variant: 'variant', '$feature/142_aia_inspiration_from_taxonomy_v3': 'variant' },
+				],
+			]);
+		});
+
+		it('records taxonomy control exposure once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.inspirationFromTaxonomyVariant.value = 'control';
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: { what_team_are_you_on: 'Sales' },
+			};
+
+			const { getByTestId } = renderView();
+
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				expect.anything(),
+			);
+			expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(usePostHog().setExperimentEligible).toHaveBeenCalledExactlyOnceWith(
+				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+				true,
+			);
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v3-workflow-preview',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				{ variant: 'control', '$feature/142_aia_inspiration_from_taxonomy_v3': 'control' },
+			);
+		});
+		// EOF Experiment cleanup
+
+		it('gives the slot to the personalized suggestions once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.personalizedPromptVariant.value = 'variant-cards';
+			experimentMocks.personalizedPromptFormat.value = 'cards';
+			experimentMocks.personalizedPromptTreatmentEnabled.value = true;
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: {
+					what_team_are_you_on: 'Sales',
+					what_do_you_automate_sales: 'Lead nurturing',
+				},
+			};
+
+			const { getByTestId } = renderView();
+
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				'Instance AI personalized prompt suggestions exposed',
+				expect.anything(),
+			);
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v4-personalized',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				'Instance AI personalized prompt suggestions exposed',
+				{
+					variant: 'variant-cards',
+					'$feature/093_instance_ai_personalized_prompt_suggestions': 'variant-cards',
+				},
+			);
 		});
 
 		it('does not render the agent section without a variant, leaving the default suggestions in place', () => {

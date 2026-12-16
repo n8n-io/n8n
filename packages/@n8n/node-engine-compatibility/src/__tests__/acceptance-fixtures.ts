@@ -26,7 +26,9 @@ const registry = new Map<string, INodeType | IVersionedNodeType>([
 	['n8n-nodes-base.splitOut', new SplitOut()],
 ]);
 
-export const realNodeTypes: INodeTypes = {
+export const toNodeTypes = (
+	registry: ReadonlyMap<string, INodeType | IVersionedNodeType>,
+): INodeTypes => ({
 	getByName: (type) => {
 		const found = registry.get(type);
 		if (!found) throw new UnrecognizedNodeTypeError('e2e', type);
@@ -38,7 +40,9 @@ export const realNodeTypes: INodeTypes = {
 		return NodeHelpers.getVersionedNodeType(found, version);
 	},
 	getKnownTypes: (): IDataObject => ({}),
-};
+});
+
+export const realNodeTypes = toNodeTypes(registry);
 
 export const converter = new V1WorkflowConverter();
 
@@ -315,10 +319,10 @@ export const selfLoopWorkflow = (...args: Parameters<typeof selfLoopV1Workflow>)
 export const setWorkflow = (...args: Parameters<typeof setV1Workflow>) =>
 	converter.convert(setV1Workflow(...args));
 
-/** Engine v2 with the real nodes. Start it with a migrated Postgres database. */
-export const acceptanceRuntime = () =>
+/** Engine v2. Start it with a migrated Postgres database. */
+export const acceptanceRuntime = (nodeTypes = realNodeTypes) =>
 	new EngineTestRuntime({
-		nodeTypes: realNodeTypes,
+		nodeTypes,
 		additionalDataFactory: testAdditionalDataFactory,
 	});
 

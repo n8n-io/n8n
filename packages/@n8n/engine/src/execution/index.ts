@@ -10,7 +10,12 @@ export type {
 } from './start-execution.service';
 export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
+	ActionDeclaration,
+	ActionOutcome,
+	ActionsDeclaration,
 	CallerContext,
+	Continuation,
+	ContinuationRound,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
@@ -52,6 +57,8 @@ export type {
 	ExecutionView,
 	ExecutionWithStepsView,
 	ExecutionListFilter,
+	ExecutionProgressView,
+	StepProgressView,
 	StepView,
 } from './execution-view-store';
 export { StepNotFoundError } from './step-store';
@@ -59,7 +66,12 @@ export { announceStepFailed } from './step-events';
 export { validateStepContext } from './validate-step-context';
 export type {
 	DueStep,
+	NewSpawnedSteps,
 	NewStepRecord,
+	RoundProgress,
+	RoundRecord,
+	NumberedRoundRecord,
+	SpawnedStepOutcome,
 	StaleQueuedStep,
 	StaleRunningStep,
 	StaleSettledStep,
@@ -76,6 +88,7 @@ export { ExecutionStartHandler } from './execution-start-handler';
 export { ExecutionQueryService } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
+export { RoundRecordedHandler } from './round-recorded-handler';
 export { StepReadyHandler } from './step-ready-handler';
 export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';
 export { StepWorker } from './step-worker';

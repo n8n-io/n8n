@@ -5,6 +5,9 @@ import {
 	AI_CATEGORY_AGENTS,
 	AI_CATEGORY_CHAINS,
 	MESSAGE_AN_AGENT_NODE_TYPE,
+	DEFAULT_SUBCATEGORY,
+	OTHER_TRIGGER_NODES_SUBCATEGORY,
+	SCHEDULE_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
@@ -20,6 +23,8 @@ import {
 import { mockNodeTypeDescription } from '@/__tests__/mocks';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import type { SimplifiedNodeType } from '@/Interface';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+import { getNodeIconSize } from '@/app/utils/nodeIcon';
 
 const getNodeType = vi.fn();
 const isNodeTypeModuleDisabled = vi.fn();
@@ -259,6 +264,70 @@ describe('viewsData', () => {
 
 			expect(groupItem?.key).toBe(ADD_EMPTY_GROUP_NODE_CREATOR_ITEM);
 			expect(groupItem?.type).toBe('command');
+		});
+
+		// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+		const setTreatment = (value: boolean) => {
+			// @ts-expect-error Getters are writable in the testing pinia
+			useTriggerPickerScheduleFirstStore().isTreatment = value;
+		};
+
+		it('does not count the exposure when the view is built', () => {
+			setTreatment(true);
+
+			TriggerView();
+
+			expect(useTriggerPickerScheduleFirstStore().trackExposed).not.toHaveBeenCalled();
+		});
+
+		it('keeps the manual trigger first outside the treatment', () => {
+			setTreatment(false);
+
+			const result = TriggerView();
+
+			expect(result.items[0]?.key).toBe(MANUAL_TRIGGER_NODE_TYPE);
+		});
+
+		it('puts the schedule first, app triggers second and the manual trigger third in the treatment', () => {
+			setTreatment(false);
+			const control = TriggerView().items;
+			setTreatment(true);
+
+			const result = TriggerView();
+			const keys = result.items.map((item) => item.key);
+			const firstKeys = [SCHEDULE_TRIGGER_NODE_TYPE, DEFAULT_SUBCATEGORY, MANUAL_TRIGGER_NODE_TYPE];
+
+			expect(keys.slice(0, 3)).toEqual(firstKeys);
+			// The other triggers keep the order of the control
+			expect(keys.slice(3)).toEqual(
+				control.map((item) => item.key).filter((key) => !firstKeys.includes(key)),
+			);
+			expect(keys.slice(-2)).toEqual([
+				OTHER_TRIGGER_NODES_SUBCATEGORY,
+				ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
+			]);
+			// Only the order changes: no badge or new copy
+			expect(result.items).toEqual(expect.arrayContaining(control));
+			expect(result.items).toHaveLength(control.length);
+		});
+		// EOF Experiment cleanup
+		it('shows the trigger nodes at the node list icon size', () => {
+			const iconSizes = TriggerView().items.flatMap((item) =>
+				item.type === 'node' && typeof item.properties.icon === 'string'
+					? [[item.key, getNodeIconSize('nodeList', item.properties.icon)]]
+					: [],
+			);
+
+			expect(iconSizes).toEqual([
+				['n8n-nodes-base.manualTrigger', 24],
+				['n8n-nodes-base.scheduleTrigger', 24],
+				['n8n-nodes-base.webhook', 24],
+				['n8n-nodes-base.formTrigger', 24],
+				['n8n-nodes-base.executeWorkflowTrigger', 24],
+				['@n8n/n8n-nodes-langchain.chatTrigger', 24],
+				// No node icon exists for the evaluation trigger yet. The node list keeps its name in line.
+				['n8n-nodes-base.evaluationTrigger', 20],
+			]);
 		});
 	});
 });

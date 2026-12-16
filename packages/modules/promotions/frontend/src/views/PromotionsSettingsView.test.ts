@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	fetchMissingPromotionProjects: vi.fn<typeof PromotionsApi.fetchMissingPromotionProjects>(),
+	fetchPromoteCheck: vi.fn<typeof PromotionsApi.fetchPromoteCheck>(),
 }));
 
 vi.mock('../promotionsSettings.api', () => api);
@@ -48,14 +49,8 @@ const environmentsSettings = {
 	useVersionSwitch: () => ({ busy: ref(false), canSwitchBack: computed(() => true), switchTo }),
 };
 
-const mockConfirm = vi.fn();
 const showMessage = vi.fn();
 const showError = vi.fn();
-
-vi.mock('@n8n/design-system/legacy', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system/legacy')),
-	useMessage: () => ({ confirm: mockConfirm }),
-}));
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
@@ -157,8 +152,10 @@ describe('PromotionsSettingsView', () => {
 		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
 
 		const reviews = screen.getByTestId('promotion-reviews-section');
+		expect(
+			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
+		).toBeVisible();
 		expect(within(reviews).getByRole('combobox', { name: 'Require approval' })).toBeVisible();
-		expect(within(reviews).getByRole('combobox', { name: 'Who can approve' })).toBeVisible();
 	});
 
 	it('shows the Preview and limited enterprise readiness tags next to the title on enterprise', () => {
@@ -204,34 +201,30 @@ describe('PromotionsSettingsView', () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
-		const removal = Promise.withResolvers<undefined>();
-		api.deletePromotionEnvironment.mockReturnValueOnce(removal.promise);
-		mockConfirm.mockResolvedValue('confirm');
 		renderView();
 
 		const card = await screen.findByTestId('promotion-environment-card-apply');
 		const addProjects = await within(card).findByRole('button', { name: 'Add 1 missing project' });
 		expect(addProjects).toBeEnabled();
-		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		const reload = Promise.withResolvers<PromotionEnvironment[]>();
+		api.fetchPromotionEnvironments.mockReturnValue(reload.promise);
 		await userEvent.click(
 			within(within(card).getByTestId('promotion-environment-menu')).getByRole('button'),
 		);
 		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+		expect(dialog).not.toHaveTextContent('promotion reviews');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
 		await waitFor(() => expect(addProjects).toBeDisabled());
-		removal.resolve(undefined);
+		reload.resolve([]);
 
 		expect(await screen.findByTestId('promotion-environment-add-apply')).toBeInTheDocument();
-		// A plain Git environment has no promotion reviews to close.
-		expect(mockConfirm).toHaveBeenCalledWith(
-			expect.not.stringContaining('promotion reviews'),
-			expect.anything(),
-			expect.anything(),
-		);
 		expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
 			expect.anything(),
 			'environment-apply',
 		);
 		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-ssh');
+		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
 		expect(api.deletePromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
 			api.deleteProviderIfUnused.mock.invocationCallOrder[0],
 		);
@@ -260,7 +253,6 @@ describe('PromotionsSettingsView', () => {
 			} as PromotionEnvironment;
 			api.fetchPromotionEnvironments.mockResolvedValue([gitlabEnvironment]);
 			api.fetchPromotionEnvironment.mockResolvedValue(gitlabEnvironment);
-			mockConfirm.mockResolvedValue('cancel');
 			renderView();
 
 			const card = await screen.findByTestId(`promotion-environment-card-${direction}`);
@@ -269,13 +261,60 @@ describe('PromotionsSettingsView', () => {
 			);
 			await userEvent.click(await screen.findByTestId('action-remove'));
 
-			await waitFor(() => expect(mockConfirm).toHaveBeenCalled());
-			const [shown] = mockConfirm.mock.calls[0];
-			expect(shown).toContain(message);
-			if (direction === 'apply') expect(shown).not.toContain('promotion reviews');
+			const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+			expect(dialog).toHaveTextContent(message);
+			if (direction === 'apply') expect(dialog).not.toHaveTextContent('promotion reviews');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 			expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
 		},
 	);
+
+	it.each(['Cancel', 'Escape'])(
+		'returns focus to the menu button of the card when the removal is closed with %s',
+		async (close) => {
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+			api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+			renderView();
+
+			const card = await screen.findByTestId('promotion-environment-card-apply');
+			const menuButton = within(within(card).getByTestId('promotion-environment-menu')).getByRole(
+				'button',
+			);
+			await userEvent.click(menuButton);
+			await userEvent.click(await screen.findByTestId('action-remove'));
+			const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+			if (close === 'Cancel') {
+				await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			} else {
+				await userEvent.keyboard('{Escape}');
+			}
+
+			await waitFor(() => expect(menuButton).toHaveFocus());
+			expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
+		},
+	);
+
+	it('focuses the add button when the failed removal is closed and the environment is gone', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+		api.deletePromotionEnvironment.mockRejectedValue(new Error('Server error'));
+		renderView();
+
+		const card = await screen.findByTestId('promotion-environment-card-apply');
+		await userEvent.click(
+			within(within(card).getByTestId('promotion-environment-menu')).getByRole('button'),
+		);
+		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+		expect(await within(dialog).findByText('Server error')).toBeInTheDocument();
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+		await waitFor(() =>
+			expect(screen.getByTestId('promotion-environment-add-apply')).toHaveFocus(),
+		);
+	});
 
 	// The shell asks for confirmation and saves the version.
 	it('switches the instance back to Environments v1', async () => {
@@ -413,6 +452,38 @@ describe('PromotionsSettingsView', () => {
 		expect(screen.getByTestId('promote-instance-button')).toBeEnabled();
 		expect(screen.queryByText(/connected|out of date/i)).not.toBeInTheDocument();
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(1);
+	});
+
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
+	it('opens the instance promote dialog with the destination environment in its body', async () => {
+		mockedStore(useUsersStore).currentUser = mock<IUser>({
+			globalScopes: ['promotions:promote'],
+		});
+		const promoteEnvironment = {
+			...applyEnvironment,
+			id: 'environment-promote',
+			name: 'Staging',
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
+		} as PromotionEnvironment;
+		api.fetchPromotionEnvironments.mockResolvedValue([promoteEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(promoteEnvironment);
+		api.fetchPromoteCheck.mockResolvedValue({
+			missingDependencies: [],
+			warnings: [],
+			revision: 'a'.repeat(64),
+		});
+		getPromotionSettings.mockResolvedValue({ requireApproval: 'whenConfigured' });
+		renderView();
+
+		await userEvent.click(await screen.findByTestId('promote-instance-button'));
+
+		const dialog = await screen.findByTestId('promote-instance-dialog');
+		await waitFor(() => {
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			expect(body).toHaveTextContent('This promotes all projects on this instance to Staging.');
+			expect(body).not.toHaveTextContent('release');
+		});
 	});
 
 	it('allows a toggle only after the current protection state loads', async () => {

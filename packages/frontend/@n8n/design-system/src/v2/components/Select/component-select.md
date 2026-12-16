@@ -10,7 +10,6 @@ Reka typeahead matches the prefix of `textValue` (falling back to `label`) while
 - **Reka UI Component:** [Select](https://reka-ui.com/docs/components/select)
 - **Nuxt UI Component:** [Select](https://ui.nuxt.com/docs/components/select)
 
-
 ## Public API Definition
 
 **Item shape**
@@ -48,9 +47,7 @@ type SelectItem<TValue extends SelectValue = SelectValue> =
 	| SelectOptionBase<TValue>
 	| SelectStructuralItem<TValue>;
 
-type SelectModelValue<M extends boolean = false> = M extends true
-	? SelectValue[]
-	: SelectValue;
+type SelectModelValue<M extends boolean = false> = M extends true ? SelectValue[] : SelectValue;
 
 type SelectItemUi = { class: string; strokeWidth?: number; size?: IconSize };
 type SelectItemTrailingUi = { class: string; strokeWidth?: number };
@@ -131,27 +128,26 @@ Set a token on the dropdown content, or on an ancestor of the portaled menu, to 
 - `triggerRef` — Reka `SelectTrigger` instance
 - `focus()` — puts the focus on the trigger
 
-
 ### Template usage example
 
 **Basic:**
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{ value: 'backlog', label: 'Backlog' },
 	{ value: 'todo', label: 'Todo' },
 	{ value: 'in_progress', label: 'In Progress' },
 	{ value: 'done', label: 'Done' },
-])
-const value = ref('backlog')
+]);
+const value = ref('backlog');
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" />
+	<N8nSelect2 v-model="value" :items="items" />
 </template>
 ```
 
@@ -159,8 +155,8 @@ const value = ref('backlog')
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nIcon, N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nIcon, N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{
@@ -179,22 +175,30 @@ const items = ref([
 		label: 'Dark',
 		icon: { type: 'icon' as const, value: 'filled-square' },
 	},
-])
-const value = ref('light')
+]);
+const value = ref('light');
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items">
-	<template #item-leading="{ item, ui }">
-		<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
-	</template>
-	<template #item-label="{ item }">
-		Custom label: {{ item.label }}
-	</template>
-	<template #item-trailing="{ item, ui }">
-		<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
-	</template>
-  </N8nSelect2>
+	<N8nSelect2 v-model="value" :items="items">
+		<template #item-leading="{ item, ui }">
+			<N8nIcon
+				v-if="item.icon?.type === 'icon'"
+				:icon="item.icon.value"
+				color="primary"
+				v-bind="ui"
+			/>
+		</template>
+		<template #item-label="{ item }"> Custom label: {{ item.label }} </template>
+		<template #item-trailing="{ item, ui }">
+			<N8nIcon
+				v-if="item.icon?.type === 'icon'"
+				:icon="item.icon.value"
+				color="secondary"
+				v-bind="ui"
+			/>
+		</template>
+	</N8nSelect2>
 </template>
 ```
 
@@ -202,36 +206,42 @@ const value = ref('light')
 
 ```vue
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
-import type { SelectOptionBase } from '@n8n/design-system'
+import { computed, ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
+import type { SelectOptionBase } from '@n8n/design-system';
 
 interface ModeOption extends SelectOptionBase<'build' | 'plan'> {
-	description: string
+	description: string;
 }
 
 const items: ModeOption[] = [
-	{ value: 'build', label: 'Build', description: 'Generate a workflow from a prompt', icon: { type: 'icon', value: 'box' } },
-	{ value: 'plan', label: 'Plan', description: 'Draft steps before building', icon: { type: 'icon', value: 'scroll-text' } },
-]
-const value = ref<'build' | 'plan'>('build')
-const current = computed(() => items.find((item) => item.value === value.value) ?? items[0])
+	{
+		value: 'build',
+		label: 'Build',
+		description: 'Generate a workflow from a prompt',
+		icon: { type: 'icon', value: 'box' },
+	},
+	{
+		value: 'plan',
+		label: 'Plan',
+		description: 'Draft steps before building',
+		icon: { type: 'icon', value: 'scroll-text' },
+	},
+];
+const value = ref<'build' | 'plan'>('build');
+const current = computed(() => items.find((item) => item.value === value.value) ?? items[0]);
 </script>
 
 <template>
-  <N8nSelect2
-    v-model="value"
-    :items="items"
-    :icon="current.icon"
-  >
-    <template #default>
-      {{ current.label }}
-    </template>
-    <template #item-label="{ item }">
-      <span>{{ item.label }}</span>
-      <span>{{ items.find((option) => option.value === item.value)?.description }}</span>
-    </template>
-  </N8nSelect2>
+	<N8nSelect2 v-model="value" :items="items" :icon="current.icon">
+		<template #default>
+			{{ current.label }}
+		</template>
+		<template #item-label="{ item }">
+			<span>{{ item.label }}</span>
+			<span>{{ items.find((option) => option.value === item.value)?.description }}</span>
+		</template>
+	</N8nSelect2>
 </template>
 ```
 
@@ -239,18 +249,18 @@ const current = computed(() => items.find((item) => item.value === value.value) 
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{ value: 'us', label: 'United States' },
 	{ value: 'de', label: 'Germany', textValue: 'Deutschland' },
-])
-const value = ref<string>()
+]);
+const value = ref<string>();
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" clearable />
+	<N8nSelect2 v-model="value" :items="items" clearable />
 </template>
 ```
 
@@ -258,8 +268,8 @@ const value = ref<string>()
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{
@@ -276,12 +286,12 @@ const items = ref([
 		label: 'Vegetables',
 		items: [{ label: 'Carrot', value: 'carrot' }],
 	},
-])
-const value = ref<string | undefined>()
+]);
+const value = ref<string | undefined>();
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" />
+	<N8nSelect2 v-model="value" :items="items" />
 </template>
 ```
 
@@ -293,24 +303,24 @@ If the trailing option should become the value (e.g. a sentinel like "Block acce
 
 ```vue
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { computed, ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const roles = [
-  { label: 'Admin', value: 'admin' },
-  { label: 'Member', value: 'member' },
-]
-const value = ref<string | undefined>()
+	{ label: 'Admin', value: 'admin' },
+	{ label: 'Member', value: 'member' },
+];
+const value = ref<string | undefined>();
 
 const items = computed(() => [
-  { type: 'group' as const, label: 'Roles', items: roles },
-  { type: 'separator' as const },
-  { label: 'Block access', value: 'block-access' },
-])
+	{ type: 'group' as const, label: 'Roles', items: roles },
+	{ type: 'separator' as const },
+	{ label: 'Block access', value: 'block-access' },
+]);
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" placeholder="Select a role" />
+	<N8nSelect2 v-model="value" :items="items" placeholder="Select a role" />
 </template>
 ```
 
@@ -318,42 +328,38 @@ const items = computed(() => [
 
 ```vue
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { computed, ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const options = [
-  { label: 'Admin', value: 'admin' },
-  { label: 'Member', value: 'member' },
-]
-const value = ref<string | undefined>('member')
-const open = ref(false)
-const createOpen = ref(false)
+	{ label: 'Admin', value: 'admin' },
+	{ label: 'Member', value: 'member' },
+];
+const value = ref<string | undefined>('member');
+const open = ref(false);
+const createOpen = ref(false);
 
 const items = computed(() => [
-  {
-    type: 'group' as const,
-    label: 'Roles',
-    items: options,
-  },
-  { type: 'separator' as const },
-  {
-    label: 'Add custom role',
-    value: '__add_custom_role__',
-    icon: { type: 'icon' as const, value: 'plus' },
-    onSelect: (event: Event) => {
-      event.preventDefault()
-      open.value = false
-      createOpen.value = true
-    },
-  },
-])
+	{
+		type: 'group' as const,
+		label: 'Roles',
+		items: options,
+	},
+	{ type: 'separator' as const },
+	{
+		label: 'Add custom role',
+		value: '__add_custom_role__',
+		icon: { type: 'icon' as const, value: 'plus' },
+		onSelect: (event: Event) => {
+			event.preventDefault();
+			open.value = false;
+			createOpen.value = true;
+		},
+	},
+]);
 </script>
 
 <template>
-  <N8nSelect2
-    v-model="value"
-    v-model:open="open"
-    :items="items"
-  />
+	<N8nSelect2 v-model="value" v-model:open="open" :items="items" />
 </template>
 ```

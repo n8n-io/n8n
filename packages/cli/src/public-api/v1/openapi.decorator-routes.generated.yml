@@ -401,6 +401,9 @@ paths:
   /promotions/environments/{promotionEnvironmentId}/missing-projects:
     get:
       $ref: ./handlers/promotions/spec/paths/getPromotionEnvironmentMissingProjects.generated.yml
+  /promotions/environments/{promotionEnvironmentId}/apply/package-projects:
+    get:
+      $ref: ./handlers/promotions/spec/paths/getPromotionEnvironmentApplyPackageProjects.generated.yml
   /promotions/environments/{promotionEnvironmentId}/projects/{projectId}:
     post:
       $ref: ./handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
@@ -541,7 +544,7 @@ paths:
       $ref: ./handlers/variables/spec/paths/getVariables.generated.yml
     post:
       $ref: ./handlers/variables/spec/paths/createVariable.generated.yml
-  /variables/{id}:
+  /variables/{variableId}:
     put:
       $ref: ./handlers/variables/spec/paths/updateVariable.generated.yml
     delete:
@@ -593,9 +596,9 @@ paths:
   /workflows/{workflowId}/dependencies:
     get:
       $ref: ./handlers/workflows/spec/paths/getWorkflowDependencies.generated.yml
-  /workflows/{workflowId}/run:
-    post:
-      $ref: ./handlers/workflows/spec/paths/runWorkflow.generated.yml
+  /workflows/{workflowId}/publication-status:
+    get:
+      $ref: ./handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
   /workflows/{workflowId}/{workflowVersionId}:
     get:
       $ref: ./handlers/workflows/spec/paths/getDeprecatedWorkflowVersion.generated.yml

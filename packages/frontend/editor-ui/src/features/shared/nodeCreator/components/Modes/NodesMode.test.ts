@@ -57,6 +57,7 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
 		isFeatureEnabled: mockIsFeatureEnabled,
+		getVariant: () => undefined,
 		getFeatureFlagPayload: (key: string) =>
 			key === SUGGEST_SERVICE_FORM_URL_REMOTE_CONFIG_KEY
 				? 'https://example.com/suggest-service'

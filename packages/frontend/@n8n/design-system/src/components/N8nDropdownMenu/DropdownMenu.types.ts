@@ -2,7 +2,7 @@ import type { DropdownMenuContentProps } from 'reka-ui';
 import type { InjectionKey, Ref } from 'vue';
 
 import type { IconSize } from '../../types';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 
 /** Injection key for passing portalTarget to nested DropdownMenuItem sub-menus */
 export const DropdownMenuPortalTargetKey: InjectionKey<Ref<string | HTMLElement | undefined>> =
@@ -119,6 +119,10 @@ export type DropdownMenuItemProps<T = string, D = never> = {
 	loading?: boolean;
 	/** Number of skeleton items to show when loading */
 	loadingItemCount?: number;
+	/** More children exist than the sub-menu shows. The sub-menu emits `load-more` with this item's ID near the end of its list. */
+	hasMore?: boolean;
+	/** A request for the next page of children is in progress. The current children stay visible. */
+	loadingMore?: boolean;
 	/** Enable search functionality for this item's children */
 	searchable?: boolean;
 	/** Allow selecting an item that also opens a sub-menu. */
@@ -176,6 +180,10 @@ export interface DropdownMenuProps<T = string, D = never> {
 	loading?: boolean;
 	/** Number of skeleton items to show when loading */
 	loadingItemCount?: number;
+	/** More items exist than the menu shows. The menu emits `load-more` near the end of its list. */
+	hasMore?: boolean;
+	/** A request for the next page is in progress. The current items stay visible. */
+	loadingMore?: boolean;
 	/** Additional CSS class for the dropdown popper and its submenu poppers. */
 	extraPopperClass?: string;
 	/** Test id rendered on the dropdown trigger element */
@@ -203,6 +211,8 @@ export interface DropdownMenuEmits<T = string, D = never> {
 	(e: 'search', searchTerm: string, itemId?: T): void;
 	/** Emitted when a sub-menu opens or closes */
 	(e: 'submenu:toggle', itemId: T, open: boolean): void;
+	/** Emitted near the end of a list that has more items. itemId is undefined for the root list, or the item's ID for a sub-menu. It does not fire while loadingMore is true. */
+	(e: 'load-more', itemId?: T): void;
 	/** Emitted on mouseup event for an item (for wrapper compatibility) */
 	(e: 'item-mouseup', item: DropdownMenuItemProps<T, D>): void;
 }
@@ -226,7 +236,10 @@ export interface DropdownMenuSlots<T = string, D = never> {
 	loading?: () => void;
 	/** Custom empty state when no items */
 	empty?: () => void;
-	/** Content rendered after the item list (e.g. info notices) */
+	/**
+	 * Content below the item list. Use N8nDropdownMenuItem for actions so keyboard
+	 * users can highlight and select them in a searchable menu.
+	 */
 	footer?: () => void;
 	/** Icon or content before the search input (default: search icon) */
 	'search-prefix'?: () => void;

@@ -103,6 +103,8 @@ export class ModuleRegistry {
 		'agent-evals',
 		'scim',
 		'type-availability-policies',
+		'execution-ledger',
+		'execution-limits',
 	];
 
 	private readonly activeModules: string[] = [];

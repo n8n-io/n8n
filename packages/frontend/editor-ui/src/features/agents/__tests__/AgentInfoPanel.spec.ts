@@ -14,7 +14,7 @@ const selectCredentialMock = vi.fn();
 // is a ref that updates when the backend response lands — watch getters that
 // call the mock must re-run when tests change the value.
 const defaultModelHolder = ref<Record<string, unknown> | null>(null);
-const getDefaultModelForPickerMock = vi.fn(() => defaultModelHolder.value);
+const getDefaultModelForPickerMock = vi.fn((..._args: unknown[]) => defaultModelHolder.value);
 
 function makeCatalog(): ProviderCatalog {
 	return {
@@ -73,7 +73,9 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItemGroup,
 	N8nVisuallyHidden: { template: '<slot />', props: ['asChild'] },
 	N8nMarkdownEditor: {
 		name: 'N8nMarkdownEditor',
@@ -164,8 +166,43 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 	default: {
 		name: 'AgentModelSelector',
 		template: '<div data-testid="agent-model-selector" />',
-		props: ['selectedModel', 'credentials', 'warnMissingCredentials', 'modelsByProvider'],
+		props: {
+			selectedModel: { type: null, default: null },
+			credentials: { type: null, default: null },
+			warnMissingCredentials: { type: null, default: null },
+			modelsByProvider: { type: null, default: null },
+			boundCredentialId: { type: null, default: undefined },
+			requireBoundManagedCredential: { type: Boolean, default: false },
+		},
 		emits: ['change', 'select-credential', 'configure-credential', 'close'],
+	},
+}));
+
+const pickerFlag = ref(false);
+
+vi.mock('@/features/agents/composables/useAgentModelPickerFlag', () => ({
+	useAgentModelPickerFlag: () => pickerFlag,
+}));
+
+vi.mock('@/features/credentials/credentials.store', () => ({
+	useCredentialsStore: () => ({
+		getCredentialById: (id: string) => ({ id, name: `Credential ${id}` }),
+	}),
+}));
+
+vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
+	default: {
+		name: 'AgentModelPicker',
+		template: '<div data-testid="agent-model-picker" />',
+		props: {
+			models: { type: null, default: null },
+			selected: { type: null, default: null },
+			credentialName: { type: null, default: undefined },
+			defaultModelKey: { type: null, default: undefined },
+			isLoading: { type: Boolean, default: false },
+			disabled: { type: Boolean, default: false },
+		},
+		emits: ['change'],
 	},
 }));
 
@@ -673,6 +710,26 @@ describe('AgentInfoPanel', () => {
 			expect((props.credentials as Record<string, string>).anthropic).toBe('real-cred-x');
 		});
 
+		it('requires a bound managed credential for the main model selector', () => {
+			const wrapper = mountPanel('# Role', { showModel: true });
+
+			expect(selectorProps(wrapper).requireBoundManagedCredential).toBe(true);
+		});
+
+		it('passes no bound credential for an unbound managed default', () => {
+			credsHolder.value = { anthropic: AI_GATEWAY_MANAGED_TAG };
+
+			const wrapper = mountPanel('# Role', {
+				showModel: true,
+				config: { credential: undefined },
+			});
+
+			const props = selectorProps(wrapper);
+			expect(props.boundCredentialId).toBeNull();
+			expect(props.requireBoundManagedCredential).toBe(true);
+			expect((props.credentials as Record<string, string>).anthropic).toBe(AI_GATEWAY_MANAGED_TAG);
+		});
+
 		it('marks the selection as managed when config uses the n8n Connect tag', () => {
 			credsHolder.value = { anthropic: 'some-stored-cred' };
 
@@ -715,5 +772,70 @@ describe('AgentInfoPanel', () => {
 		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Record<string, unknown>;
 		expect(last.model).toBe('azure-openai/my-chat-deployment');
 		expect(last).not.toHaveProperty('modelDeploymentName');
+	});
+});
+
+describe('AgentInfoPanel with the model picker flag', () => {
+	const config: AgentJsonConfig = {
+		name: 'Support agent',
+		model: 'anthropic/claude-sonnet-5-5',
+		credential: 'credential-1',
+		instructions: 'Help users.',
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		modelCatalog.value = makeCatalog();
+		credsHolder.value = { anthropic: 'credential-1' };
+		defaultModelHolder.value = null;
+		pickerFlag.value = false;
+	});
+
+	it('shows the current selector while the flag is off', () => {
+		const wrapper = mountModelPanel(config);
+		expect(wrapper.findComponent({ name: 'AgentModelSelector' }).exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).exists()).toBe(false);
+	});
+
+	it('passes the models and the credential of the agent to the new picker', () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel(config);
+		expect(wrapper.findComponent({ name: 'AgentModelSelector' }).exists()).toBe(false);
+
+		const picker = wrapper.findComponent({ name: 'AgentModelPicker' });
+		expect(picker.props('models').map((row: { key: string }) => row.key)).toEqual([
+			'anthropic/claude-sonnet-5-5',
+			'anthropic/claude-3-haiku',
+		]);
+		expect(picker.props('credentialName')).toBe('Credential credential-1');
+	});
+
+	it('recommends the default of a personal credential before the managed one', () => {
+		pickerFlag.value = true;
+		credsHolder.value = { openai: AI_GATEWAY_MANAGED_TAG, anthropic: 'credential-1' };
+		getDefaultModelForPickerMock.mockImplementation((_credentials, provider) =>
+			provider === 'openai'
+				? { provider: 'openai', model: 'gpt-5-mini' }
+				: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+		);
+		const wrapper = mountModelPanel(config);
+
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('defaultModelKey')).toBe(
+			'anthropic/claude-sonnet-5-5',
+		);
+	});
+
+	it('saves the model and the credential that the new picker selects', async () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel(config);
+
+		wrapper
+			.findComponent({ name: 'AgentModelPicker' })
+			.vm.$emit('change', { provider: 'anthropic', model: 'claude-3-haiku' });
+		await wrapper.vm.$nextTick();
+
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last.model).toBe('anthropic/claude-3-haiku');
+		expect(last.credential).toBe('credential-1');
 	});
 });

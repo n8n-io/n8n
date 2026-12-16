@@ -20,4 +20,21 @@ describe('packaged module manifest', () => {
 		expect(metadata.get('quick-connect')).toEqual({ class: packagedEntrypoint.QuickConnectModule });
 		expect([...controllers.controllerClasses]).toEqual([]);
 	});
+
+	it('binds the lease metrics sink to resolve the Prometheus lease collector on demand', async () => {
+		const { packagedModules } = await import('../modules.manifest.js');
+		const { LeaseMetricsSink } = await import('@n8n/backend-module-durable-leases');
+		const { PrometheusLeaseMetricsService } = await import(
+			'../../metrics/prometheus/lease-metrics.service.js'
+		);
+		const get = vi.spyOn(Container, 'get');
+
+		await packagedModules['durable-leases']?.();
+
+		expect(get).not.toHaveBeenCalledWith(PrometheusLeaseMetricsService);
+		get.mockRestore();
+		expect(Container.get(LeaseMetricsSink).resolve()).toBe(
+			Container.get(PrometheusLeaseMetricsService),
+		);
+	});
 });

@@ -27,6 +27,8 @@ import {
 	UpdateWorkflowQueryDto,
 	WorkflowListPublicDto,
 	WorkflowPublicDto,
+	type WorkflowPublicationDetails,
+	WorkflowPublicationStatusPublicDto,
 	WorkflowPublishBlockedErrorPublicDto,
 	WorkflowPublishForbiddenErrorPublicDto,
 	WorkflowPublishPublicDto,
@@ -37,6 +39,7 @@ import {
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { LICENSE_FEATURES } from '@n8n/constants';
 import type {
 	AuthenticatedRequest,
 	Folder,
@@ -49,6 +52,7 @@ import type {
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -57,6 +61,7 @@ import {
 	Delete,
 	Deprecated,
 	Get,
+	Licensed,
 	Param,
 	Post,
 	ProjectScope,
@@ -88,6 +93,7 @@ import {
 	TRIGGER_EVENT_REQUIRED_MESSAGE,
 	WorkflowExecutionService,
 } from '@/workflows/workflow-execution.service';
+import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -97,6 +103,7 @@ import type { WorkflowRequest } from '@/workflows/workflow.request';
 
 const ACTIVATE_DEACTIVATE_DEPRECATED_SINCE = new Date('2026-07-23T00:00:00Z');
 const OLD_VERSION_PATH_DEPRECATED_SINCE = new Date('2026-08-26T00:00:00Z');
+const WORKFLOW_RUN_DEPRECATED_SINCE = new Date('2026-12-14T00:00:00Z');
 
 const UPDATE_CONFLICT_DESCRIPTION =
 	'Conflict, e.g. re-publication blocked by an open workflow review (then `reason` and ' +
@@ -257,6 +264,21 @@ function toPublicUpdatedActiveVersion(activeVersion: WorkflowHistory) {
 		: toPublicActiveVersionWithoutHistory(activeVersion);
 }
 
+function toPublicPublicationStatus(publication: WorkflowPublicationDetails) {
+	return {
+		status: publication.status,
+		versionId: publication.versionId,
+		liveVersionId: publication.liveVersionId,
+		pendingVersionId: publication.pendingVersionId,
+		errorMessage: publication.errorMessage,
+		triggers: publication.triggers.map(({ nodeId, status, errorMessage }) => ({
+			nodeId,
+			status,
+			errorMessage,
+		})),
+	};
+}
+
 @PublicApiController('/workflows')
 export class WorkflowsPublicController {
 	constructor(
@@ -270,6 +292,7 @@ export class WorkflowsPublicController {
 		private readonly redactionEnforcementService: RedactionEnforcementService,
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly workflowExecutionService: WorkflowExecutionService,
+		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
 	) {}
 
 	@Get('/')
@@ -714,7 +737,11 @@ export class WorkflowsPublicController {
 	@ApiKeyScope('workflow:activate')
 	@ProjectScope('workflow:publish')
 	@ApiSummary('Publish a workflow')
-	@ApiDescription('Publish a workflow. In n8n v1, this action was termed activating a workflow.')
+	@ApiDescription(
+		'Publish a workflow. In n8n v1, this action was termed activating a workflow. n8n can ' +
+			'activate the triggers in the background. To check that the triggers are active, call ' +
+			'`GET /workflows/{workflowId}/publication-status`.',
+	)
 	@ApiTags(['Workflow'])
 	@ApiResponse(200, WorkflowPublishPublicDto)
 	@ApiErrorResponse(404)
@@ -984,7 +1011,37 @@ export class WorkflowsPublicController {
 		return toDependencyListPublicDto(result[workflowId], pagination);
 	}
 
+	@Get('/:workflowId/publication-status')
+	@ApiKeyScope('workflow:read')
+	@ProjectScope('workflow:read')
+	@ApiSummary('Retrieve the publication status of a workflow')
+	@ApiDescription(
+		'Retrieve the result of the latest publication of a workflow. n8n activates the triggers of a ' +
+			'published workflow in the background, so `POST /workflows/{workflowId}/publish` can return ' +
+			'before the triggers are active. Use this endpoint to find out if the triggers are active, ' +
+			'and which triggers failed. If the instance publishes workflows synchronously, this endpoint ' +
+			'returns `404`, and a failed publication returns an error from the publish endpoint.',
+	)
+	@ApiTags(['Workflow'])
+	@ApiResponse(200, WorkflowPublicationStatusPublicDto)
+	@ApiErrorResponse(404)
+	async getWorkflowPublicationStatus(
+		req: PublicApiRequest,
+		_res: Response,
+		@Param('workflowId', workflowIdParamSchema) workflowId: string,
+	): Promise<WorkflowPublicationStatusPublicDto> {
+		const publication = await this.workflowPublicationStatusService.getStatusForUser(
+			req.user,
+			workflowId,
+		);
+
+		return toPublicPublicationStatus(publication);
+	}
+
 	@Post('/:workflowId/run')
+	@Licensed(LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN)
+	@ApiHidden()
+	@Deprecated({ since: WORKFLOW_RUN_DEPRECATED_SINCE })
 	@ApiKeyScope('workflow:execute')
 	@ProjectScope('workflow:execute')
 	@ApiSummary('Run a workflow with existing run data')
@@ -1002,7 +1059,7 @@ export class WorkflowsPublicController {
 	})
 	@ApiErrorResponse(403, {
 		description:
-			'The API key or the user does not have the required permission, or the instance is in read-only mode.',
+			'The API key or the user does not have the required permission, the instance is in read-only mode, or the licence does not include this feature.',
 	})
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409, { description: TRIGGER_EVENT_REQUIRED_MESSAGE })

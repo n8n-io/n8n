@@ -1,0 +1,78 @@
+import { Logger } from '@n8n/backend-common';
+import type { EventService } from '@n8n/backend-services';
+import { PostHogClient } from '@n8n/backend-services';
+import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
+import type { NextFunction, Request, Response } from 'express';
+import type { InstanceSettings } from 'n8n-core';
+import { mock } from 'vitest-mock-extended';
+
+import { AuthService } from '@/auth/auth.service';
+import { ControllerRegistry } from '@/controller.registry';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
+import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { Push } from '@/push';
+import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { Server } from '@/server';
+import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
+import { SessionCookieAuthStrategy } from '@/services/session-cookie-auth.strategy';
+
+vi.mock('@/public-api', () => ({
+	loadPublicApiVersions: async () => ({
+		apiRouters: [(_req: Request, _res: Response, next: NextFunction) => next()],
+		apiLatestVersion: 1,
+	}),
+}));
+
+vi.mock('@/mfa/helpers', () => ({
+	handleMfaDisable: async () => {},
+	isMfaFeatureEnabled: () => false,
+}));
+
+describe('Server', () => {
+	const logger = mockLogger();
+
+	beforeEach(() => {
+		Container.reset();
+		Container.set(Logger, logger);
+		mockInstance(PostHogClient);
+		mockInstance(Push, { isBidirectional: true });
+		mockInstance(AuthService, { createAuthMiddleware: () => async (_req, _res, next) => next() });
+		mockInstance(ApiKeyAuthStrategy);
+		mockInstance(SessionCookieAuthStrategy);
+		mockInstance(PubSubRegistry);
+		mockInstance(MessageEventBus);
+		mockInstance(LogStreamingEventRelay);
+		mockInstance(CredentialsOverwrites);
+		mockInstance(ControllerRegistry, { activate: () => ['/mcp-server/http'] });
+
+		const config = Container.get(GlobalConfig);
+		config.endpoints.disableUi = true;
+		config.endpoints.metrics.enable = false;
+		config.diagnostics.enabled = false;
+		config.credentials.overwrite.endpoint = '';
+	});
+
+	const configure = async () =>
+		await new Server(
+			mock<LoadNodesAndCredentials>(),
+			Container.get(PostHogClient),
+			mock<EventService>(),
+			mock<InstanceSettings>({ isMultiMain: false }),
+		).configure();
+
+	it('warns when a webhook path hides a route that a root-level controller registered', async () => {
+		Container.get(GlobalConfig).endpoints.mcp = 'mcp-server';
+
+		await configure();
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'N8N_ENDPOINT_MCP="mcp-server" overlaps the n8n path "/mcp-server/http"',
+			),
+		);
+	});
+});

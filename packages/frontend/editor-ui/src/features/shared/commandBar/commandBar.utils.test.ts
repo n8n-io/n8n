@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { paginate, rankItems } from './commandBar.utils';
+import { getNodeDisplayName, paginate, rankItems } from './commandBar.utils';
 import type { CommandBarItem } from './types';
 
 const createItem = (id: string, title: string, keywords?: string[]): CommandBarItem => ({
@@ -56,5 +56,25 @@ describe('paginate', () => {
 
 	it('should return an empty page when the offset is past the end', () => {
 		expect(paginate(items, { offset: 10, limit: 2 })).toEqual({ items: [], hasMore: false });
+	});
+});
+
+describe('getNodeDisplayName', () => {
+	it('returns the display name unchanged for regular nodes and regular AI tools', () => {
+		expect(getNodeDisplayName({ name: 'n8n-nodes-base.gmail', displayName: 'Gmail' })).toBe(
+			'Gmail',
+		);
+		expect(
+			getNodeDisplayName({ name: 'n8n-nodes-base.gmailTool', displayName: 'Gmail Tool' }),
+		).toBe('Gmail Tool');
+	});
+
+	it('qualifies HITL tool variants with Human Review Tool', () => {
+		expect(getNodeDisplayName({ name: 'n8n-nodes-base.gmailHitlTool', displayName: 'Gmail' })).toBe(
+			'Gmail Human Review Tool',
+		);
+		expect(
+			getNodeDisplayName({ name: '@n8n/n8n-nodes-langchain.chatHitlTool', displayName: 'Chat' }),
+		).toBe('Chat Human Review Tool');
 	});
 });

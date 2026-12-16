@@ -1,6 +1,7 @@
 import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
@@ -35,6 +36,7 @@ import {
 	agentChatModeSchema,
 	agentTestRunCommitRequestSchema,
 } from '../schemas/agent-safe-testing.schema';
+import { projectIconSchema } from '../schemas/project.schema';
 import { alsoNullable } from '../dto/openapi-nullable';
 import { workflowParentFolderPublicSchema } from '../dto/workflows/workflow-public.dto';
 import {
@@ -53,7 +55,7 @@ import {
 import { booleanFromString } from '../schemas/boolean-from-string';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../schemas/object-guard.schema';
 import { threadTitleSearchSchema } from '../schemas/thread-title-search.schema';
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import {
 	workflowVersionNameSchema,
 	workflowVersionDescriptionSchema,
@@ -140,7 +142,7 @@ const agentListFilterValidator = z
 			const result = agentListFilterSchema.safeParse(jsonParse(val));
 			if (!result.success) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 					path: ['filter'],
 				});
@@ -149,13 +151,14 @@ const agentListFilterValidator = z
 			return result.data;
 		} catch {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 				path: ['filter'],
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export class ListAgentsQueryDto extends Z.class({
 	offset: offsetValidator,
@@ -284,7 +287,7 @@ export class ListAgentMemoryEntriesQueryDto extends Z.class({
 	sourceFacetId: z.string().min(1).max(255).optional(),
 }) {}
 
-const threadCursorTimestamp = z.string().datetime();
+const threadCursorTimestamp = isoDateTime();
 
 /** Cross-agent n8n Chat thread list: no status, origin, or scope filters. */
 export class ListN8nChatThreadsQueryDto extends Z.class({
@@ -374,7 +377,7 @@ export const clientMintedAgentIdSchema = z.string().regex(/^[0-9A-Za-z]{16}$/);
 
 const createAgentToolEntrySchema = z.object({
 	code: z.string(),
-	descriptor: z.object({ name: z.string() }).passthrough(),
+	descriptor: z.object({ name: z.string() }).loose(),
 });
 
 const createAgentShape = {
@@ -383,8 +386,8 @@ const createAgentShape = {
 	id: clientMintedAgentIdSchema.optional(),
 	config: AgentJsonConfigSchema.optional(),
 	schema: AgentJsonConfigSchema.optional(),
-	tools: z.record(createAgentToolEntrySchema).optional(),
-	skills: z.record(agentSkillSchema).optional(),
+	tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
+	skills: z.record(z.string(), agentSkillSchema).optional(),
 	/** Tag ids assigned to the new agent, as the workflow create endpoint takes them. */
 	tags: z.array(z.string().min(1)).max(50).optional(),
 };
@@ -420,8 +423,8 @@ export class CreateAgentDto implements CreateAgent {
 		Object.assign(this, createAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return createAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -450,7 +453,7 @@ export class CreateAgentPublicDto extends Z.class(
 				instructions: 'Help customers.',
 			},
 		}).optional(),
-		tools: z.record(createAgentToolEntrySchema).optional(),
+		tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
 		availableInMCP: z.boolean().optional(),
 	},
 	{ strict: true },
@@ -470,7 +473,7 @@ export class MoveAgentDto extends Z.class({
 }) {}
 
 export class UpdateAgentConfigDto extends Z.class({
-	config: z.record(z.unknown()),
+	config: z.record(z.string(), z.unknown()),
 	/** Hash of the config the edit was made against (`null` when the agent had none). */
 	baseConfigHash: z.string().nullable(),
 	/**
@@ -497,6 +500,15 @@ const agentProjectResponseSchema = z
 		id: z.string(),
 		name: z.string(),
 		type: z.string(),
+	})
+	.nullable();
+
+const agentListItemProjectResponseSchema = z
+	.object({
+		id: z.string(),
+		name: z.string(),
+		type: z.string(),
+		icon: projectIconSchema.nullable().optional(),
 	})
 	.nullable();
 
@@ -561,19 +573,22 @@ const agentPublicShape = {
 	updatedAt: z.string(),
 	config: agentConfigResponseSchema,
 	configHash: z.string().nullable(),
-	tools: z.record(agentToolEntrySchema),
+	tools: z.record(z.string(), agentToolEntrySchema),
 	activeVersion: agentActiveVersionResponseSchema,
 };
 
 /** The draft, published, and latest version of each attached skill, keyed by skill id. */
-const agentSkillVersionsSchema = z.record(z.custom<AgentSkillVersionInfo>(isPlainObject));
+const agentSkillVersionsSchema = z.record(
+	z.string(),
+	z.custom<AgentSkillVersionInfo>(isPlainObject),
+);
 
 const agentBuilderStateShape = {
 	isRunnable: z.boolean(),
 	hasPublishHistory: z.boolean(),
 	hasVersionHistory: z.boolean(),
-	skills: z.record(z.custom<AgentSkill>(isPlainObject)),
-	skillHashes: z.record(z.string()),
+	skills: z.record(z.string(), z.custom<AgentSkill>(isPlainObject)),
+	skillHashes: z.record(z.string(), z.string()),
 	outdatedSkillIds: z.array(z.string()),
 	skillVersions: agentSkillVersionsSchema,
 	/** Whether the owner shares this agent's traces with the n8n team. */
@@ -691,8 +706,8 @@ const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().openapi(
 export class AgentVersionPublicDto extends Z.class({
 	...agentVersionListItemPublicSchema.shape,
 	config: agentConfigResponseSchema,
-	tools: z.record(agentToolEntrySchema),
-	skills: z.record(agentVersionSkillResponseSchema),
+	tools: z.record(z.string(), agentToolEntrySchema),
+	skills: z.record(z.string(), agentVersionSkillResponseSchema),
 }) {}
 
 const agentListItemShape = {
@@ -701,7 +716,7 @@ const agentListItemShape = {
 	projectId: z.string(),
 	parentFolderId: z.string().nullable().optional(),
 	folderPath: z.array(z.string()).optional(),
-	project: agentProjectResponseSchema,
+	project: agentListItemProjectResponseSchema,
 	availableInMCP: z.boolean(),
 	isArchived: z.boolean(),
 	versionId: z.string().nullable(),
@@ -730,7 +745,7 @@ const strippedAgentField = z.unknown().optional();
 
 const updateAgentObjectSchema = z
 	.object({
-		config: z.record(z.unknown()),
+		config: z.record(z.string(), z.unknown()),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
 		id: strippedAgentField,
@@ -762,7 +777,7 @@ const updateAgentSchema = updateAgentObjectSchema
 	.superRefine((value, ctx) => {
 		if (value.baseConfigHash === undefined && value.configHash === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'baseConfigHash or configHash is required',
 				path: ['baseConfigHash'],
 			});
@@ -791,8 +806,8 @@ export class UpdateAgentDto implements UpdateAgent {
 		Object.assign(this, updateAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -828,7 +843,7 @@ const updateAgentPublicSchema = updateAgentPublicObjectSchema
 	.superRefine((value, ctx) => {
 		if (value.baseConfigHash === undefined && value.configHash === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'baseConfigHash or configHash is required',
 				path: ['baseConfigHash'],
 			});
@@ -857,8 +872,8 @@ export class UpdateAgentPublicDto implements UpdateAgentPublic {
 		Object.assign(this, updateAgentPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -872,7 +887,7 @@ export class CreateAgentTaskDto extends Z.class({
 	cronExpression: agentTaskSchema.shape.cronExpression,
 	timezone: agentTaskSchema.shape.timezone,
 	// Seeds the config ref's enabled flag; the task body itself has no enabled.
-	enabled: z.boolean().optional().default(true),
+	enabled: z.boolean().prefault(true),
 }) {}
 
 export class UpdateAgentTaskDto extends Z.class({
@@ -908,8 +923,8 @@ export class CreateAgentSkillDto extends Z.class(createAgentSkillSchema.shape) {
 		super(createAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return createAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -924,8 +939,8 @@ export class UpdateAgentSkillDto extends Z.class(updateAgentSkillShape) {
 		super(updateAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -940,8 +955,8 @@ export class UpdateAttachedAgentSkillDto extends Z.class(updateAttachedAgentSkil
 		super(updateAttachedAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAttachedAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAttachedAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -969,7 +984,7 @@ const agentChatMessageShape = {
 	// (attachment-only sends) — see the schema-level refinement below.
 	message: z.string(),
 	sessionId: z.string().min(1).optional(),
-	messageId: z.string().uuid().optional(),
+	messageId: z.guid().optional(),
 	newSession: z.literal(true).optional(),
 	attachments: z
 		.array(agentChatAttachmentSchema)
@@ -980,7 +995,7 @@ const agentChatMessageShape = {
 	 * The Agents layer does not read it. A system agent's provider defines its
 	 * shape and validates it. Project agents ignore it.
 	 */
-	clientContext: z.record(z.unknown()).optional(),
+	clientContext: z.record(z.string(), z.unknown()).optional(),
 	/**
 	 * Only the preview chat has test runs. Every other surface accepts `live` and rejects
 	 * `test`, so a message that asked for a test run fails instead of running live.
@@ -995,6 +1010,11 @@ const agentPreviewChatMessageShape = {
 	 * stays one. Absent or `live` runs the draft against real services.
 	 */
 	mode: agentChatModeSchema.optional(),
+	/**
+	 * Test a schedule. The server sends the message as that task's scheduled run
+	 * would, and runs the turn without background tasks. Needs `newSession`.
+	 */
+	testTaskId: z.string().min(1).optional(),
 };
 
 /** Rules that every chat message DTO applies on top of its shape. */
@@ -1008,6 +1028,18 @@ const hasSessionForMessageId = {
 		!value.messageId || !!value.sessionId,
 	options: { message: 'A session ID is required with a message ID', path: ['sessionId'] },
 };
+const hasNewSessionForTestTaskId = {
+	check: (value: { testTaskId?: string; newSession?: true }) =>
+		!value.testTaskId || !!value.newSession,
+	options: { message: 'A task test must start a new session', path: ['newSession'] },
+};
+// A scheduled run sends only the objective, so a test does too.
+const hasOnlyObjectiveForTestTaskId = {
+	check: (value: { testTaskId?: string; message: string; attachments?: unknown[] }) =>
+		!value.testTaskId ||
+		(value.message.trim().length > 0 && (value.attachments?.length ?? 0) === 0),
+	options: { message: 'A task test sends only the schedule objective', path: ['message'] },
+};
 
 const agentChatMessageSchema = z
 	.object(agentChatMessageShape)
@@ -1017,7 +1049,9 @@ const agentChatMessageSchema = z
 const agentPreviewChatMessageSchema = z
 	.object(agentPreviewChatMessageShape)
 	.refine(hasMessageContent.check, hasMessageContent.options)
-	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options);
+	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options)
+	.refine(hasNewSessionForTestTaskId.check, hasNewSessionForTestTaskId.options)
+	.refine(hasOnlyObjectiveForTestTaskId.check, hasOnlyObjectiveForTestTaskId.options);
 
 /**
  * A UUID in canonical lowercase form. Use it where an id becomes part of a
@@ -1025,8 +1059,7 @@ const agentPreviewChatMessageSchema = z
  * same name.
  */
 export const lowercaseUuidSchema = z
-	.string()
-	.uuid()
+	.guid()
 	.refine((value) => value === value.toLowerCase(), { message: 'The UUID must be lowercase' });
 
 /**
@@ -1069,8 +1102,8 @@ export class AgentChatMessageDto extends Z.class(agentChatMessageShape) {
 		super(agentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1088,8 +1121,8 @@ export class AgentPreviewChatMessageDto extends Z.class(agentPreviewChatMessageS
 		super(agentPreviewChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentPreviewChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentPreviewChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1108,8 +1141,8 @@ export class SystemAgentChatMessageDto extends Z.class(systemAgentChatMessageSha
 		super(systemAgentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return systemAgentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return systemAgentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1140,7 +1173,7 @@ export class AgentTestRunCommitRequestDto extends Z.class(agentTestRunCommitRequ
 
 export class AgentTaskApprovalDto extends Z.class({
 	toolCallId: z.string().min(1),
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({
@@ -1152,7 +1185,7 @@ export class AgentChatResumeDto extends Z.class({
 	// matches first, silently stripping fields the "wrong" schema doesn't
 	// know about). Each interactive tool validates its own resume payload via
 	// `.resume(schema)`.
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 export class GenerateAgentTestScenariosDto extends Z.class({
@@ -1198,8 +1231,8 @@ export class AgentConnectIntegrationDto extends Z.class(agentConnectIntegrationS
 		super(agentConnectIntegrationSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentConnectIntegrationSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentConnectIntegrationSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1222,7 +1255,7 @@ export class AgentTeamsPackageDto extends Z.class({
  * escaped at each use: Microsoft issues these as GUIDs, and nothing else is a
  * legitimate value.
  */
-const microsoftId = z.string().uuid();
+const microsoftId = z.guid();
 
 /** Names the Microsoft sign-in the Entra app is registered with. */
 export class AgentTeamsProvisionAppDto extends Z.class({
@@ -1290,7 +1323,7 @@ export class AgentChatCancelDto extends Z.class({
 }) {}
 
 export class AgentTaskCancellationDto extends Z.class({
-	planId: z.string().uuid().toLowerCase().nullable(),
+	planId: z.guid().toLowerCase().nullable(),
 }) {}
 
 /** Request body to reset the simulated world of one test chat. */
@@ -1299,3 +1332,7 @@ export class AgentTestRunResetDto extends Z.class({
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
+
+export class AgentSlackAccessOptionsQueryDto extends Z.class(
+	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
+) {}

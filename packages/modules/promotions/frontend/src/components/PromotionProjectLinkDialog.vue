@@ -2,7 +2,7 @@
 import {
 	N8nButton,
 	N8nCallout,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -17,7 +17,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue';
 
+import { isOpenReviewsError } from '../promotionErrors';
 import { linkProjectToPromotionEnvironment } from '../promotionsSettings.api';
+import PromotionOpenInboxButton from './PromotionOpenInboxButton.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -50,13 +52,8 @@ const showFieldError = ref(false);
 const requestError = ref<string>();
 const isSubmitting = ref(false);
 const linkFailed = ref(false);
+const reviewsBlock = ref(false);
 const listOpen = ref(false);
-
-const description = computed(() =>
-	i18n.baseText('settings.promotions.projectEnvironments.link.dialog.description', {
-		interpolate: { environment: props.environmentName },
-	}),
-);
 
 const items = computed(() =>
 	projects.value
@@ -104,7 +101,7 @@ function onOpenChange(value: boolean) {
 }
 
 // The focus trap focuses the first field, and the combobox opens its list on focus. The list
-// would cover the impact text, so focus the dialog itself.
+// would open before the user reads the note, so focus the dialog itself.
 function focusDialogInsteadOfFirstField(event: Event) {
 	event.preventDefault();
 	if (event.target instanceof HTMLElement) event.target.focus();
@@ -136,6 +133,7 @@ async function submit() {
 	} catch (error) {
 		linkFailed.value = true;
 		requestError.value = getErrorMessage(error);
+		reviewsBlock.value = isOpenReviewsError(error);
 	} finally {
 		isSubmitting.value = false;
 	}
@@ -146,7 +144,9 @@ async function submit() {
 	<N8nDialog
 		:open="open"
 		size="medium"
-		:aria-description="description"
+		:aria-description="
+			i18n.baseText('settings.promotions.projectEnvironments.addProject.dialog.note')
+		"
 		data-test-id="promotion-project-link-dialog"
 		@update:open="onOpenChange"
 		@open-auto-focus="focusDialogInsteadOfFirstField"
@@ -154,7 +154,7 @@ async function submit() {
 		<N8nDialogHeader>
 			<N8nDialogTitle>
 				{{
-					i18n.baseText('settings.promotions.projectEnvironments.link.dialog.title', {
+					i18n.baseText('settings.promotions.projectEnvironments.addProject.dialog.title', {
 						interpolate: { environment: environmentName },
 					})
 				}}
@@ -163,10 +163,12 @@ async function submit() {
 
 		<N8nDialogBody>
 			<form id="promotion-project-link-form" :class="$style.form" @submit.prevent="submit">
-				<N8nText color="text-base">{{ description }}</N8nText>
+				<N8nCallout theme="info" role="note" data-test-id="promotion-project-link-impact">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.addProject.dialog.note') }}
+				</N8nCallout>
 				<div>
 					<N8nInputLabel :input-name="FIELD_ID" :label="i18n.baseText('generic.project')">
-						<N8nCombobox2
+						<N8nCombobox
 							:id="FIELD_ID"
 							ref="field"
 							v-model:open="listOpen"
@@ -175,11 +177,15 @@ async function submit() {
 							:loading="isLoadingProjects"
 							:disabled="isSubmitting || loadFailed"
 							:placeholder="
-								i18n.baseText('settings.promotions.projectEnvironments.link.dialog.placeholder')
+								i18n.baseText(
+									'settings.promotions.projectEnvironments.addProject.dialog.placeholder',
+								)
 							"
 							:empty-text="
 								noProjectLeft
-									? i18n.baseText('settings.promotions.projectEnvironments.link.dialog.noProjects')
+									? i18n.baseText(
+											'settings.promotions.projectEnvironments.addProject.dialog.noProjects',
+										)
 									: undefined
 							"
 							aria-required="true"
@@ -197,7 +203,9 @@ async function submit() {
 						color="danger"
 					>
 						{{
-							i18n.baseText('settings.promotions.projectEnvironments.link.dialog.projectRequired')
+							i18n.baseText(
+								'settings.promotions.projectEnvironments.addProject.dialog.projectRequired',
+							)
 						}}
 					</N8nText>
 					<N8nText
@@ -207,12 +215,11 @@ async function submit() {
 						size="small"
 						color="text-light"
 					>
-						{{ i18n.baseText('settings.promotions.projectEnvironments.link.dialog.noProjects') }}
+						{{
+							i18n.baseText('settings.promotions.projectEnvironments.addProject.dialog.noProjects')
+						}}
 					</N8nText>
 				</div>
-				<N8nCallout theme="warning" role="note" data-test-id="promotion-project-link-impact">
-					{{ i18n.baseText('settings.promotions.projectEnvironments.link.dialog.impact') }}
-				</N8nCallout>
 				<N8nCallout
 					v-if="loadFailed || requestError"
 					:id="loadFailed ? blockedReasonId : undefined"
@@ -221,9 +228,12 @@ async function submit() {
 				>
 					{{
 						loadFailed
-							? i18n.baseText('settings.promotions.projectEnvironments.link.error.projects')
+							? i18n.baseText('settings.promotions.projectEnvironments.addProject.error.projects')
 							: requestError
 					}}
+					<template v-if="!loadFailed && reviewsBlock" #trailingContent>
+						<PromotionOpenInboxButton />
+					</template>
 				</N8nCallout>
 			</form>
 		</N8nDialogBody>
@@ -246,7 +256,7 @@ async function submit() {
 				:aria-describedby="canLink ? undefined : blockedReasonId"
 				data-test-id="promotion-project-link-confirm"
 			>
-				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
+				{{ i18n.baseText('settings.promotions.projectEnvironments.addProject.button') }}
 			</N8nButton>
 		</N8nDialogFooter>
 	</N8nDialog>

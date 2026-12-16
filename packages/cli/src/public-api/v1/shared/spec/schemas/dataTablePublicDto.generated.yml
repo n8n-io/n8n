@@ -19,12 +19,12 @@ properties:
           description: Column name
         type:
           type: string
-          description: Column data type
           enum:
             - string
             - number
             - boolean
             - date
+          description: Column data type
         index:
           type: integer
           description: Column position

@@ -1,4 +1,4 @@
-import { inTimeZone, setupN8nV2Harness, testData } from './helpers';
+import { failsWith, inTimeZone, setupN8nV2Harness, testData } from './helpers';
 
 const execution = { id: '123', status: 'success', workflowId: 'wf1' };
 
@@ -73,6 +73,97 @@ describe('N8nV2 execution operations', () => {
 					},
 				],
 				[execution],
+			),
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the tag list as the whole request body',
+			{
+				resource: 'execution',
+				operation: 'updateExecutionTags',
+				executionId: '123',
+				body: '[{"id": "tag1"}, {"id": "tag2"}]',
+			},
+			[
+				{
+					method: 'put',
+					path: '/executions/123/tags',
+					requestBody: [{ id: 'tag1' }, { id: 'tag2' }],
+					statusCode: 200,
+					responseBody: [{ id: 'tag1', name: 'prod' }],
+				},
+			],
+			[{ id: 'tag1', name: 'prod' }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send an empty tag list as the request body',
+			{
+				resource: 'execution',
+				operation: 'updateExecutionTags',
+				executionId: '123',
+				body: '[]',
+			},
+			[
+				{
+					method: 'put',
+					path: '/executions/123/tags',
+					requestBody: [],
+					statusCode: 200,
+					responseBody: [],
+				},
+			],
+			[],
+		),
+	);
+
+	harness.setupTest(
+		inTimeZone(
+			'Europe/Berlin',
+			testData(
+				'should send the statuses and a picked date in the request body',
+				{
+					resource: 'execution',
+					operation: 'stopManyExecutions',
+					status: ['running', 'waiting'],
+					options: { startedAfter: '2024-03-10T09:30:00' },
+				},
+				[
+					{
+						method: 'post',
+						path: '/executions/stop',
+						requestBody: {
+							status: ['running', 'waiting'],
+							startedAfter: '2024-03-10T09:30:00.000+01:00',
+						},
+						statusCode: 200,
+						responseBody: { stopped: 2 },
+					},
+				],
+				[{ stopped: 2 }],
+			),
+		),
+	);
+
+	harness.setupTest(
+		failsWith(
+			'Forbidden - perhaps check your credentials?',
+			testData(
+				'should keep the status message when a 403 error has only the status text',
+				{ resource: 'execution', operation: 'getExecution', executionId: '123' },
+				[
+					{
+						method: 'get',
+						path: '/executions/123',
+						statusCode: 403,
+						responseBody: { message: 'Forbidden' },
+					},
+				],
+				[],
 			),
 		),
 	);

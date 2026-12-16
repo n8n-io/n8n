@@ -1,12 +1,14 @@
 import type { INodeProperties } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
-const fieldsSchema = z.record(z.custom<Partial<INodeProperties>>());
+const fieldsSchema = z.record(z.string(), z.custom<Partial<INodeProperties>>());
 
 const entrySchema = z
 	.object({
 		exclude: z.string().optional(),
 		flatten: z.string().optional(),
+		pagination: z.literal('offset').optional(),
+		eslintDisable: z.array(z.string()).optional(),
 		fields: fieldsSchema.optional(),
 		default: z.literal(true).optional(),
 	})

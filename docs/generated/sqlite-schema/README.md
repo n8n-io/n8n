@@ -25,12 +25,16 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_execution](agent_execution.md) | 28 |  | table |
 | [agent_execution_message_links](agent_execution_message_links.md) | 5 |  | table |
 | [agent_execution_statistics](agent_execution_statistics.md) | 2 |  | table |
-| [agent_execution_threads](agent_execution_threads.md) | 21 |  | table |
+| [agent_execution_threads](agent_execution_threads.md) | 22 |  | table |
 | [agent_file_grants](agent_file_grants.md) | 4 |  | table |
 | [agent_files](agent_files.md) | 10 |  | table |
+| [agent_gold_case](agent_gold_case.md) | 9 |  | table |
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 13 |  | table |
+| [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
+| [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
 | [agent_publish_history](agent_publish_history.md) | 8 |  | table |
@@ -86,7 +90,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_entity](execution_entity.md) | 20 |  | table |
 | [execution_ledger](execution_ledger.md) | 16 |  | table |
 | [execution_ledger_parked](execution_ledger_parked.md) | 20 |  | table |
-| [execution_limit_audit](execution_limit_audit.md) | 8 |  | table |
+| [execution_limit_audit](execution_limit_audit.md) | 10 |  | table |
 | [execution_limit_instance_usage](execution_limit_instance_usage.md) | 5 |  | table |
 | [execution_limit_policy](execution_limit_policy.md) | 6 |  | table |
 | [execution_limit_policy_assignment](execution_limit_policy_assignment.md) | 3 |  | table |
@@ -122,7 +126,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [knowledge_collection](knowledge_collection.md) | 11 |  | table |
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
-| [lease](lease.md) | 15 |  | table |
+| [lease](lease.md) | 16 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
@@ -135,7 +139,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
-| [oauth_access_tokens](oauth_access_tokens.md) | 4 |  | table |
+| [model_usage](model_usage.md) | 30 |  | table |
+| [oauth_access_tokens](oauth_access_tokens.md) | 6 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
 | [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
 | [oauth_clients](oauth_clients.md) | 11 |  | table |
@@ -198,7 +203,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [workflow_entity](workflow_entity.md) | 20 |  | table |
 | [workflow_history](workflow_history.md) | 12 |  | table |
 | [workflow_publication_outbox](workflow_publication_outbox.md) | 8 |  | table |
-| [workflow_publication_retry_state](workflow_publication_retry_state.md) | 5 |  | table |
+| [workflow_publication_retry_state](workflow_publication_retry_state.md) | 6 |  | table |
 | [workflow_publication_trigger_status](workflow_publication_trigger_status.md) | 8 |  | table |
 | [workflow_publish_history](workflow_publish_history.md) | 6 |  | table |
 | [workflow_published_version](workflow_published_version.md) | 4 |  | table |
@@ -211,6 +216,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [workflow_statistics](workflow_statistics.md) | 7 |  | table |
 | [workflow_suggestion](workflow_suggestion.md) | 17 |  | table |
 | [workflow_suggestion_activity](workflow_suggestion_activity.md) | 7 |  | table |
+| [workflow_trigger_registration](workflow_trigger_registration.md) | 7 |  | table |
 | [workflows_tags](workflows_tags.md) | 2 |  | table |
 
 ## Relations
@@ -249,6 +255,8 @@ erDiagram
 "agent_execution_threads" }o--o| "agent_history" : "FOREIGN KEY (taskVersionId) REFERENCES agent_history (versionId) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_file_grants" |o--|| "agent_chat_attachments" : "FOREIGN KEY (attachmentId) REFERENCES agent_chat_attachments (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_files" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_gold_case" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_gold_case" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_history" }o--o| "user" : "FOREIGN KEY (publishedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_history" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_knowledge_dependency" |o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -257,6 +265,12 @@ erDiagram
 "agent_message_queue" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_message_queue" }o--|| "agents_messages" : "FOREIGN KEY (messageId) REFERENCES agents_messages (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_message_queue" }o--o| "agent_execution" : "FOREIGN KEY (steeringExecutionId) REFERENCES agent_execution (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
+"agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_model_comparison" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_run" }o--o| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_model_comparison_run" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan_history" |o--|| "agent_plan" : "FOREIGN KEY (planId) REFERENCES agent_plan (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_publish_history" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -420,6 +434,7 @@ erDiagram
 "migration_workflow_owner" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_access_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_access_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_access_tokens" }o--o| "oauth_client_credential" : "FOREIGN KEY (credentialId) REFERENCES oauth_client_credential (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_client_credential" }o--o| "user" : "FOREIGN KEY (revokedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -548,6 +563,7 @@ erDiagram
 "workflow_suggestion" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_suggestion_activity" }o--o| "user" : "FOREIGN KEY (actorId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "workflow_suggestion_activity" }o--|| "workflow_suggestion" : "FOREIGN KEY (suggestionId) REFERENCES workflow_suggestion (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_trigger_registration" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflows_tags" |o--|| "tag_entity" : "FOREIGN KEY (tagId) REFERENCES tag_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflows_tags" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
@@ -775,6 +791,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  VARCHAR_32_ testTaskId
   varchar_255_ title
   INTEGER totalCompletionTokens
   REAL totalCost
@@ -799,6 +816,17 @@ erDiagram
   TEXT storageKey
   varchar_2_ storedAt
   datetime_3_ updatedAt
+}
+"agent_gold_case" {
+  varchar_36_ agentId FK
+  datetime_3_ createdAt
+  varchar createdBy FK
+  TEXT goal
+  varchar id PK
+  varchar_16_ state
+  varchar_128_ threadId
+  datetime_3_ updatedAt
+  TEXT userMessages
 }
 "agent_history" {
   varchar_36_ agentId FK
@@ -829,6 +857,59 @@ erDiagram
   INTEGER steeringOrder
   varchar_128_ threadId FK
   datetime_3_ updatedAt
+}
+"agent_model_comparison" {
+  varchar_36_ agentId FK
+  TEXT baseline
+  datetime_3_ createdAt
+  varchar createdBy FK
+  TEXT error
+  datetime_3_ finishedAt
+  varchar id PK
+  TEXT models
+  INTEGER repeats
+  TEXT skipped
+  datetime_3_ startedAt
+  varchar_16_ status
+  datetime_3_ updatedAt
+}
+"agent_model_comparison_recording" {
+  varchar comparisonId PK
+  datetime_3_ createdAt
+  TEXT entries
+  varchar goldCaseId PK
+  INTEGER readCount
+}
+"agent_model_comparison_run" {
+  TEXT caseTitle
+  varchar comparisonId FK
+  INTEGER completionTokens
+  REAL costUsd
+  datetime_3_ createdAt
+  INTEGER deviations
+  TEXT error
+  datetime_3_ finishedAt
+  varchar goldCaseId FK
+  varchar id PK
+  boolean isBaseline
+  REAL judgeCostUsd
+  INTEGER latencyMs
+  varchar_255_ model
+  varchar_512_ modelKey
+  varchar_128_ originalThreadId
+  INTEGER promptTokens
+  INTEGER readsRecorded
+  INTEGER readsServed
+  INTEGER repeatIndex
+  varchar_128_ sessionId
+  datetime_3_ startedAt
+  varchar_16_ status
+  varchar_32_ stopReason
+  INTEGER totalTokens
+  INTEGER turns
+  datetime_3_ updatedAt
+  varchar_16_ verdict
+  TEXT verdictReason
 }
 "agent_plan" {
   datetime_3_ closedAt
@@ -1408,13 +1489,15 @@ erDiagram
   INTEGER timeSavedMin
 }
 "execution_limit_audit" {
+  varchar_16_ action
+  TEXT after
+  TEXT before
   datetime_3_ createdAt
-  varchar_32_ field
   INTEGER id
   varchar_255_ loginId
-  TEXT newValue
-  TEXT oldValue
+  varchar policyId
   varchar_36_ projectId
+  varchar_32_ scope
   varchar updatedBy
 }
 "execution_limit_instance_usage" {
@@ -1758,6 +1841,7 @@ erDiagram
   varchar leaseSessionId
   datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
+  datetime_3_ removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
 }
@@ -1873,8 +1957,42 @@ erDiagram
   varchar userId FK
   varchar_36_ workflowId PK
 }
+"model_usage" {
+  varchar accountableUserId
+  varchar_36_ agentId
+  INTEGER cacheReadTokens
+  INTEGER cacheWriteLongTtlTokens
+  INTEGER cacheWriteTokens
+  varchar_64_ callId PK
+  varchar_32_ callerType
+  varchar_32_ capturedBy
+  varchar_36_ credentialId
+  INTEGER durationMs
+  REAL estimatedCostUsd
+  varchar_36_ executionId
+  varchar_32_ executionMode
+  datetime_3_ finishedAt
+  INTEGER inputTokens
+  varchar_32_ managedBy
+  varchar_255_ model
+  TEXT nodeName
+  TEXT nodeType
+  INTEGER outputTokens
+  varchar_36_ projectId
+  varchar_64_ provider
+  varchar_255_ providerResponseId
+  INTEGER reasoningTokens
+  datetime_3_ startedAt
+  varchar_128_ threadId
+  TEXT units
+  boolean usageEstimated
+  varchar userId
+  varchar_36_ workflowId
+}
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR credentialId FK
+  BIGINT expiresAt
   VARCHAR resource
   varchar token PK
   varchar userId FK
@@ -2535,6 +2653,7 @@ erDiagram
 }
 "workflow_publication_retry_state" {
   datetime_3_ createdAt
+  boolean fromUserRequest
   INTEGER retryDelaySeconds
   varchar_36_ targetVersionId
   datetime_3_ updatedAt
@@ -2648,6 +2767,15 @@ erDiagram
   varchar_36_ id PK
   varchar_36_ suggestionId FK
   datetime_3_ updatedAt
+}
+"workflow_trigger_registration" {
+  datetime_3_ createdAt
+  varchar_64_ nodeId PK
+  varchar registrationId
+  INTEGER replicaCount
+  datetime_3_ updatedAt
+  varchar_36_ versionId
+  varchar_36_ workflowId PK
 }
 "workflows_tags" {
   INTEGER tagId PK

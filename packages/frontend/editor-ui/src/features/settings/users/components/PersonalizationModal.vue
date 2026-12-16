@@ -618,11 +618,11 @@ const onSubmit = async (values: object) => {
 		await usersStore.submitPersonalizationSurvey(completedSurvey);
 
 		posthogStore.setMetadata(completedSurvey, 'user');
+		closeDialog();
 	} catch (e) {
 		showError(e, 'Error while submitting results');
 	} finally {
 		isSaving.value = false;
-		closeDialog();
 	}
 };
 </script>

@@ -46,6 +46,32 @@ describe('applyAgentThinking', () => {
 		});
 	});
 
+	it.each([
+		{ configured: 'high', effort: 'high' },
+		{ configured: undefined, effort: 'medium' },
+	])(
+		'enables adaptive thinking with effort $effort for Claude on Bedrock',
+		({ configured, effort }) => {
+			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', configured);
+			const agent = new Agent('test');
+			applyAgentThinking(agent, {
+				id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-6',
+				region: 'eu-west-1',
+			});
+			expect(mockAgentInstances[0]?.thinking).toHaveBeenCalledWith('aws-bedrock', {
+				mode: 'adaptive',
+				effort,
+			});
+		},
+	);
+
+	it('skips thinking for a Bedrock model that is not Claude', () => {
+		const agent = new Agent('test');
+		applyAgentThinking(agent, 'aws-bedrock/amazon.nova-pro-v1:0');
+		expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+	});
+
 	it('enables adaptive thinking with medium effort for dotted Anthropic provider IDs', () => {
 		const agent = new Agent('test');
 		applyAgentThinking(agent, 'anthropic.messages/claude-opus-4-8');
@@ -307,6 +333,40 @@ describe('applyAgentThinking', () => {
 			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', 'high');
 			applyAgentThinking(new Agent('test'), 'openrouter/moonshotai/kimi-k3', 'low');
 			expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith('low');
+		});
+	});
+
+	describe('Microsoft Foundry reasoning', () => {
+		it.each([
+			{
+				model: 'azure-openai/anthropic/claude-opus-5-5',
+				configured: undefined,
+				expected: 'medium',
+			},
+			{ model: 'azure-openai/anthropic/claude-opus-5-5', configured: 'high', expected: 'high' },
+			{ model: 'azure-openai/gpt-6-luna', configured: 'minimal', expected: 'minimal' },
+		])(
+			'uses effort $expected for $model with configured effort $configured',
+			({ model, configured, expected }) => {
+				vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', configured);
+				applyAgentThinking(new Agent('test'), model);
+				expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith(expected);
+				expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+			},
+		);
+
+		it('gives an OpenAI deployment no default effort', () => {
+			applyAgentThinking(new Agent('test'), 'azure-openai/gpt-6-luna');
+			expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+			expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		});
+
+		it('ignores the effort of a helper agent for a deployment that is not Claude', () => {
+			applyAgentThinking(new Agent('test'), 'azure-openai/gpt-6-luna', 'low');
+			expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+
+			applyAgentThinking(new Agent('test'), 'azure-openai/anthropic/claude-opus-5-5', 'low');
+			expect(mockAgentInstances[1]?.reasoning).toHaveBeenCalledWith('low');
 		});
 	});
 

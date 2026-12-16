@@ -1,5 +1,6 @@
 import {
 	NodeConnectionTypes,
+	type INodeProperties,
 	type INodeType,
 	type INodeTypeBaseDescription,
 	type INodeTypeDescription,
@@ -8,7 +9,20 @@ import {
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_NODE } from '@n8n/constants';
 import { getProjectRoles } from '../shared/ProjectRoles';
 import { searchWorkflows } from '../shared/WorkflowLocator';
+import { sendArrayBodyAsJson, splitArrayResponse } from './ArrayPayloads';
+import { publicApiErrorRouting } from './PublicApiError';
 import { properties } from './generated/properties.generated';
+
+const resourceRouting = {
+	...publicApiErrorRouting,
+	send: { preSend: [sendArrayBodyAsJson] },
+	output: {
+		postReceive: [...(publicApiErrorRouting.output?.postReceive ?? []), splitArrayResponse],
+	},
+};
+
+const withResourceRouting = (property: INodeProperties): INodeProperties =>
+	property.name === 'resource' ? { ...property, routing: resourceRouting } : property;
 
 export class N8nV2 implements INodeType {
 	description: INodeTypeDescription;
@@ -39,7 +53,7 @@ export class N8nV2 implements INodeType {
 					[N8N_CLIENT_HEADER]: N8N_CLIENT_N8N_NODE,
 				},
 			},
-			properties,
+			properties: properties.map(withResourceRouting),
 		};
 	}
 }

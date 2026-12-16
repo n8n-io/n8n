@@ -1,7 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { loadModule } from './parse';
 
@@ -12,6 +12,7 @@ interface Field {
 	type: string;
 	default: unknown;
 	values: unknown[];
+	shownWhen: Record<string, unknown[] | undefined>;
 }
 
 interface Operation {
@@ -56,12 +57,28 @@ const valuesOf = ({ type, options = [], modes = [] }: INodeProperties): unknown[
 		? modes.map((mode) => mode.name)
 		: options.filter(isOption).map((option) => option.value);
 
+const shownWhenOf = ({ displayOptions }: INodeProperties): Field['shownWhen'] => {
+	const { resource, operation, ...conditions } = displayOptions?.show ?? {};
+	return conditions;
+};
+
 const fieldOf = (property: INodeProperties, place: Place): Field => ({
 	place,
 	type: typeOf(property),
 	default: property.default,
 	values: valuesOf(property),
+	shownWhen: shownWhenOf(property),
 });
+
+const knownValues = (name: string, base: Operation) => base.fields.get(name)?.values ?? [];
+
+const isHiddenBefore = ({ shownWhen }: Field, base: Operation) =>
+	Object.entries(shownWhen).some(([name, values]) => {
+		const known = knownValues(name, base);
+		return (
+			values !== undefined && known.length > 0 && values.every((value) => !known.includes(value))
+		);
+	});
 
 const shownFor = ({ displayOptions }: INodeProperties) => ({
 	resource: asString(displayOptions?.show?.resource?.[0]),
@@ -72,9 +89,33 @@ function fieldsOf(property: INodeProperties): Array<[string, Field]> {
 	if (property.name !== 'options' || property.type !== 'collection') {
 		return [[property.name, fieldOf(property, 'the top level')]];
 	}
+	const shownWhen = shownWhenOf(property);
 	return (property.options ?? [])
 		.filter(isProperty)
-		.map((option) => [option.name, fieldOf(option, 'Options')]);
+		.map((option) => [option.name, { ...fieldOf(option, 'Options'), shownWhen }]);
+}
+
+function joinShownWhen(first: Field['shownWhen'], second: Field['shownWhen']) {
+	const joined: Field['shownWhen'] = {};
+	for (const [name, values] of Object.entries(first)) {
+		const others = second[name];
+		if (values !== undefined && others !== undefined) {
+			joined[name] = [...new Set([...values, ...others])];
+		}
+	}
+	return joined;
+}
+
+function fieldMapOf(fields: Array<[string, Field]>) {
+	const map = new Map<string, Field>();
+	for (const [name, field] of fields) {
+		const known = map.get(name);
+		map.set(
+			name,
+			known ? { ...known, shownWhen: joinShownWhen(known.shownWhen, field.shownWhen) } : field,
+		);
+	}
+	return map;
 }
 
 function selectorsOf(properties: INodeProperties[]): OperationSelector[] {
@@ -96,7 +137,7 @@ function operationsOf(
 			.filter((property) => isDeepStrictEqual(shownFor(property), { resource, operationId }))
 			.flatMap(fieldsOf);
 		const response: unknown = option.routing?.output?.postReceive;
-		return [keyOf(resource, operationId), { operationId, response, fields: new Map(fields) }];
+		return [keyOf(resource, operationId), { operationId, response, fields: fieldMapOf(fields) }];
 	});
 }
 
@@ -114,7 +155,29 @@ function contractOf(properties: INodeProperties[]): Contract {
 	};
 }
 
-function fieldBreaks(operationId: string, name: string, before: Field, after?: Field): string[] {
+const listValues = (values: unknown[]) => values.map((value) => JSON.stringify(value)).join(', ');
+
+function shownChanges(field: string, before: Field, after: Field, base: Operation): string[] {
+	const selectors = new Set([...Object.keys(before.shownWhen), ...Object.keys(after.shownWhen)]);
+	return [...selectors].flatMap((selector) => {
+		const known = knownValues(selector, base);
+		const wasShown = before.shownWhen[selector] ?? known;
+		const isShown = after.shownWhen[selector] ?? known;
+		const added =
+			before.place === 'the top level'
+				? isShown.filter((value) => known.includes(value) && !wasShown.includes(value))
+				: [];
+		const removed = wasShown.filter((value) => known.includes(value) && !isShown.includes(value));
+		return [
+			...(added.length > 0 ? [`${field} is now shown for ${selector} ${listValues(added)}.`] : []),
+			...(removed.length > 0
+				? [`${field} is no longer shown for ${selector} ${listValues(removed)}.`]
+				: []),
+		];
+	});
+}
+
+function fieldBreaks(base: Operation, name: string, before: Field, after?: Field): string[] {
 	const field = `the field "${name}"`;
 	if (after === undefined) return [`${field} is gone.`];
 	if (before.place !== after.place) {
@@ -126,9 +189,10 @@ function fieldBreaks(operationId: string, name: string, before: Field, after?: F
 	const breaks: string[] = [];
 	if (before.place === 'the top level' && !isDeepStrictEqual(before.default, after.default)) {
 		breaks.push(
-			`${field} changed its default from ${JSON.stringify(before.default)} to ${JSON.stringify(after.default)}. To keep the old default, set ${operationId}.fields.${name}.default in overrides.ts. For a field from "*", copy the whole field there.`,
+			`${field} changed its default from ${JSON.stringify(before.default)} to ${JSON.stringify(after.default)}. To keep the old default, set ${base.operationId}.fields.${name}.default in overrides.ts. For a field from "*", copy the whole field there.`,
 		);
 	}
+	breaks.push(...shownChanges(field, before, after, base));
 	const lost = before.values.filter((value) => !after.values.includes(value));
 	if (lost.length > 0) {
 		breaks.push(
@@ -144,10 +208,14 @@ function operationBreaks(before: Operation, after?: Operation): string[] {
 		? []
 		: ['the response format changed.'];
 	for (const [name, field] of before.fields) {
-		breaks.push(...fieldBreaks(before.operationId, name, field, after.fields.get(name)));
+		breaks.push(...fieldBreaks(before, name, field, after.fields.get(name)));
 	}
 	for (const [name, field] of after.fields) {
-		if (!before.fields.has(name) && field.place === 'the top level') {
+		if (
+			!before.fields.has(name) &&
+			field.place === 'the top level' &&
+			!isHiddenBefore(field, before)
+		) {
 			breaks.push(`the field "${name}" is new at the top level.`);
 		}
 	}
