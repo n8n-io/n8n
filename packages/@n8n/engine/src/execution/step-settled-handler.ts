@@ -169,18 +169,20 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
+		// Here, and not in the step worker, so a run that is retried announces no
+		// failure. Also when another failure ended the execution first, so a
+		// second failed branch shows its error. The push
+		// relay drops a second outcome for one step, so a settled event that is
+		// delivered again is harmless.
+		this.lifecycleEventPublisherFactory.create(execution).publish({
+			type: 'step:failed',
+			...stepEventFields(step, node),
+			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
+		});
 		// Only the worker whose write won announces the outcome.
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
 		if (finished) {
-			// Here, and not in the step worker, so a run that is retried announces no
-			// failure. Only behind the compare-and-set, so a settled event that is
-			// delivered again announces nothing twice.
-			this.lifecycleEventPublisherFactory.create(execution).publish({
-				type: 'step:failed',
-				...stepEventFields(step, node),
-				error: step.error ?? { name: 'Error', message: `Step ${step.id} failed` },
-			});
 			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: 'execution:failed',
 				executionId: execution.id,

@@ -1492,8 +1492,9 @@ describe('StepSettledHandler lifecycle events', () => {
 		);
 	});
 
-	it('announces nothing when finishExecution loses the compare-and-set', async () => {
-		// Another worker already wrote the outcome, so it announces it.
+	it('announces only the step failure when finishExecution loses the compare-and-set', async () => {
+		// Another failure ended the execution and announced its end. This step's
+		// failure is still its own, and the relay drops a second outcome for one step.
 		const executionStore = makeExecutionStore(
 			{},
 			{ finishExecution: vi.fn().mockResolvedValue(null) },
@@ -1505,8 +1506,14 @@ describe('StepSettledHandler lifecycle events', () => {
 
 		await handler.handle(event);
 
-		// A settled event delivered again announces nothing twice.
-		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				type: 'step:failed',
+				stepId: 'step-a',
+				// The row has no error, so the event names the node.
+				error: { name: 'Error', message: 'The node "A" failed' },
+			}),
+		);
 		expect(responseSender.send).not.toHaveBeenCalled();
 	});
 
@@ -1642,8 +1649,10 @@ describe('StepSettledHandler retries', () => {
 		await handler.handle(event);
 
 		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
-		// The handler that ended the execution announced it.
-		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+		// The step does not run again, so its failure is announced, but not the end.
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: 'step:failed', stepId: 'step-a' }),
+		);
 	});
 
 	it('schedules no retry in an execution that already ended', async () => {
