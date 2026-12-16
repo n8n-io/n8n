@@ -210,9 +210,7 @@ const triggerIcon = computed(() => {
 /** Only a built-in provider has the form that creates its credential. */
 const canCreateSelectedCredential = computed(
 	() =>
-		props.canCreateCredential &&
-		props.selected !== null &&
-		isAgentModelProvider(props.selected.provider),
+		props.canCreateCredential && (!props.selected || isAgentModelProvider(props.selected.provider)),
 );
 
 const modelWarning = computed(() =>

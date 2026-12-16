@@ -156,14 +156,15 @@ function isAgentModel(model: ModelPickerModel): boolean {
 
 /** The rows for the models that the selected credentials can call. */
 export function toPickerModels(modelsByProvider: AgentModelsByProvider): ModelPickerModel[] {
-	return AGENT_MODEL_PROVIDERS.flatMap((provider) =>
-		(modelsByProvider[provider]?.models ?? []).map((option): ModelPickerModel => {
+	return AGENT_MODEL_PROVIDERS.flatMap((provider) => {
+		const display = builtInProviderDisplay(provider);
+		return (modelsByProvider[provider]?.models ?? []).map((option): ModelPickerModel => {
 			const details = option.details;
 			return {
 				key: `${provider}/${option.model}`,
 				provider,
-				providerName: builtInProviderDisplay(provider).name,
-				icon: builtInProviderDisplay(provider).icon,
+				providerName: display.name,
+				icon: display.icon,
 				id: option.model,
 				name: option.name,
 				releaseDate: details?.releaseDate,
@@ -175,8 +176,8 @@ export function toPickerModels(modelsByProvider: AgentModelsByProvider): ModelPi
 				outputModalities: details?.modalities?.output,
 				snapshot: stripSnapshotSuffix(option.model) !== option.model,
 			};
-		}),
-	).filter(isAgentModel);
+		});
+	}).filter(isAgentModel);
 }
 
 /** The rows for the models of installed chat model nodes. Their lists have no prices or limits. */
