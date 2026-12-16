@@ -2,6 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { CacheService, EventService, type OAuthDiscoveryClient } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
 import { type ServiceAccount, UserRepository } from '@n8n/db';
+import type { ModuleInterface } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -22,6 +23,7 @@ import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
+import { OAuthServerModule } from '../oauth-server.module';
 import { OAuthTokenService } from '../oauth-token.service';
 
 /**
@@ -257,6 +259,10 @@ describe('with the feature flag on', () => {
 					aud: resource,
 					jti: expect.any(String),
 				});
+				// The stored expiry follows the `exp` claim. The two read the clock one after the other.
+				const stored = await accessTokens.findOneByOrFail({ token: response.body.access_token });
+				const expiry = claimsOf(response.body.access_token).exp! * 1000;
+				expect(Math.abs(Number(stored.expiresAt) - expiry)).toBeLessThan(5_000);
 			},
 		);
 
@@ -684,6 +690,66 @@ describe('with the feature flag on', () => {
 			vi.restoreAllMocks();
 		});
 
+		describe('of a request that uses the token', () => {
+			const CREATED = 'workflow-created';
+
+			const createWorkflow = async (token: string) =>
+				await testServer
+					.publicApiAgentWithoutApiKey()
+					.set('Authorization', `Bearer ${token}`)
+					.post('/workflows')
+					.send({ name: 'Deploy', nodes: [], connections: {}, settings: { executionOrder: 'v1' } });
+
+			const loginIdsOf = (name: string) =>
+				emitted(name).map((payload) => (payload as { loginId?: string }).loginId);
+
+			const loginsOf = (name: string) =>
+				emitted(name).map((payload) => {
+					const { loginId, loginSourceId } = payload as {
+						loginId?: string;
+						loginSourceId?: string;
+					};
+					return { loginId, loginSourceId };
+				});
+
+			test('name the login and its trusted source as the login event names them', async () => {
+				const { body } = await login(client.id, SECRET);
+
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+
+				const expected = {
+					loginId: claimsOf(body.access_token).jti,
+					loginSourceId: 'n8n-internal',
+				};
+				expect(loginsOf(SUCCEEDED)).toEqual([expected]);
+				expect(loginsOf(CREATED)).toEqual([expected]);
+			});
+
+			test('name the login with the id of the token, the same for each request', async () => {
+				const { body } = await login(client.id, SECRET);
+				const tokenId = claimsOf(body.access_token).jti;
+
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+
+				expect(loginIdsOf(SUCCEEDED)).toEqual([tokenId]);
+				expect(loginIdsOf(CREATED)).toEqual([tokenId, tokenId]);
+			});
+
+			test('name a different login for the token of a second login', async () => {
+				const first = (await login(client.id, SECRET)).body.access_token;
+				const second = (await login(client.id, SECRET)).body.access_token;
+
+				expect((await createWorkflow(first)).statusCode).toBe(200);
+				expect((await createWorkflow(second)).statusCode).toBe(200);
+
+				const [firstLogin, secondLogin] = loginIdsOf(CREATED);
+				expect(firstLogin).toBe(claimsOf(first).jti);
+				expect(secondLogin).toBe(claimsOf(second).jti);
+				expect(firstLogin).not.toBe(secondLogin);
+			});
+		});
+
 		test('record a successful login with the client, the credential, the login id and the resource', async () => {
 			const [credential] = await credentials.findBy({ clientId: client.id });
 
@@ -791,6 +857,55 @@ describe('with the feature flag on', () => {
 			expect(text).not.toContain(SECRET);
 			expect(text).not.toContain('not-the-secret');
 			expect(text).not.toContain(body.access_token);
+		});
+	});
+
+	describe('the cleanup of expired tokens', () => {
+		const HOUR = 60 * 60 * 1000;
+
+		/** Runs the system tasks that the module registers, one time, as the scheduler does. */
+		const runCleanup = async () => {
+			const module: ModuleInterface = new OAuthServerModule();
+			const taskClasses = (await module.systemTasks?.()) ?? [];
+			for (const taskClass of taskClasses) {
+				await Container.get(taskClass).run(new AbortController().signal);
+			}
+		};
+
+		const advance = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
+
+		beforeEach(() => {
+			// A whole second: the `exp` claim of a token has no milliseconds.
+			vi.useFakeTimers({ toFake: ['Date'], now: Math.floor(Date.now() / 1000) * 1000 });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		test('removes the token of an earlier login and keeps the token of the last login working', async () => {
+			await login(client.id, SECRET);
+			advance(2 * HOUR + 1000);
+			const last: string = (await login(client.id, SECRET)).body.access_token;
+
+			await runCleanup();
+
+			expect((await probePublicApi(last)).statusCode).toBe(200);
+			expect((await accessTokens.find()).map(({ token }) => token)).toEqual([last]);
+		});
+
+		test('holds a constant number of tokens for an account that logs in every hour', async () => {
+			const stored: number[] = [];
+
+			for (let round = 0; round < 6; round++) {
+				await login(client.id, SECRET);
+				advance(HOUR / 2);
+				await runCleanup();
+				stored.push(await accessTokens.count());
+				advance(HOUR / 2);
+			}
+
+			expect(stored).toEqual([1, 2, 2, 2, 2, 2]);
 		});
 	});
 

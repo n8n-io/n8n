@@ -134,6 +134,7 @@ export {
 	agentToolReferenceWhere,
 	type WorkflowCountByEngine,
 	type WorkflowIdsQuery,
+	type WorkflowSharingOptions,
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
 export { WorkflowPublicationRetryStateRepository } from './workflow-publication-retry-state.repository';
@@ -185,6 +186,10 @@ export {
 export { WebhookRepository } from './webhook.repository';
 export { PersonRepository, type CloudHooksPeople } from './person.repository';
 export { ServiceAccountRepository } from './service-account.repository';
+export {
+	ServiceAccountClientCredentialRepository,
+	type NewServiceAccountClientCredential,
+} from './service-account-client-credential.repository';
 export { UserRepository } from './user.repository';
 export { SecretsProviderConnectionRepository } from './secrets-provider-connection.repository.ee';
 export { ProjectSecretsProviderAccessRepository } from './project-secrets-provider-access.repository.ee';

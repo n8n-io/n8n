@@ -9,6 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
+import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
@@ -861,7 +862,19 @@ export class AgentTurnExecutionService {
 			config.context,
 			turn.options.onThreadTitle,
 		);
-		return await this.startTurn(turn, config, recorder, state);
+		// Every model call of the turn, side calls included, is recorded for this agent and thread.
+		const modelCallContext: ModelCallContext = {
+			callerType: 'agent',
+			projectId: config.context.projectId,
+			agentId: config.context.agentId,
+			threadId,
+			executionId,
+			userId: turn.recording.telemetry?.userId ?? chatControl?.userId,
+		};
+		return await runWithModelCallContext(
+			modelCallContext,
+			async () => await this.startTurn(turn, config, recorder, state),
+		);
 	}
 
 	/**

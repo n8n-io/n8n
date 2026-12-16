@@ -19,6 +19,7 @@
   "dependencies": {
     "@clack/prompts": "^1.9.0",
     "@n8n/utils": "workspace:*",
+    "bcryptjs": "catalog:",
     "chokidar": "catalog:",
     "citty": "catalog:",
     "n8n-containers": "workspace:*",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@n8n/oxlint-config": "workspace:*",
+    "@types/bcryptjs": "catalog:",
     "@typescript/native": "catalog:typescript-tooling",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

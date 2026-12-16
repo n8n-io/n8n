@@ -259,6 +259,9 @@ function renderModal({
 		| 'initialMethod'
 		| 'pickerTarget'
 		| 'listSkills'
+		| 'showOpenInHub'
+		| 'onRemove'
+		| 'removeLabel'
 	>;
 } & Pick<
 	AgentSkillModalData,
@@ -2464,6 +2467,38 @@ describe('AgentSkillModal from Settings', () => {
 		open.mockRestore();
 		expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
+	});
+
+	it('opens the skill in the Skills hub from the menu of a place outside the hub', async () => {
+		const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const { getByTestId } = renderModal({
+			skillId: 's1',
+			skill: SAVED_SKILL,
+			settings: { readOnly: true, showOpenInHub: true },
+		});
+
+		await userEvent.click(getByTestId('agent-skill-open-in-hub'));
+
+		expect(resolveRoute).toHaveBeenCalledWith({
+			name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+			query: { skillId: 's1' },
+		});
+		expect(open).toHaveBeenCalledWith('/settings/context/skills', '_blank', 'noopener');
+		open.mockRestore();
+	});
+
+	it('names the remove action with the label of the caller', async () => {
+		const onRemove = vi.fn();
+		const { getByTestId } = renderModal({
+			skillId: 's1',
+			skill: SAVED_SKILL,
+			settings: { readOnly: true, onRemove, removeLabel: 'Remove from server' },
+		});
+
+		expect(getByTestId('agent-skill-remove')).toHaveTextContent('Remove from server');
+		await fireEvent.click(getByTestId('agent-skill-remove'));
+
+		expect(onRemove).toHaveBeenCalledWith('s1');
 	});
 
 	it('offers Stop syncing on a synced skill the user may stop syncing', async () => {

@@ -8,11 +8,30 @@ import {
 	type AgentTestRunCommitResponse,
 } from '../../composables/useAgentApi';
 import type { AgentHeldAction } from './heldActions';
+import { findFocusAfterHeldRun } from './heldActionsFocus';
 
 export interface UseAgentHeldActionsOptions {
 	projectId: Ref<string>;
 	agentId: Ref<string>;
 	sessionId: Ref<string | undefined>;
+}
+
+/**
+ * Adds the results of a later run to the earlier runs of the same reply.
+ * A reply can run its actions one at a time, so each run returns only some of them.
+ */
+export function mergeCommitResponses(
+	previous: AgentTestRunCommitResponse | undefined,
+	next: AgentTestRunCommitResponse,
+): AgentTestRunCommitResponse {
+	if (!previous) return next;
+	const results = new Map(previous.results.map((result) => [result.actionId, result]));
+	for (const result of next.results) {
+		// A repeat run of an action returns `already_committed`. Keep its first result.
+		if (result.status === 'already_committed' && results.has(result.actionId)) continue;
+		results.set(result.actionId, result);
+	}
+	return { committedAt: next.committedAt, results: [...results.values()] };
 }
 
 /**
@@ -30,6 +49,8 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 	const commitError = ref<string | null>(null);
 	// The request that owns the busy state. A request for an earlier chat must not change it.
 	let activeRequest: symbol | null = null;
+	// The last run that the dialog confirmed. Its run button is gone when the dialog closes.
+	let lastRun: { replyId: string; actionIds: string[] } | null = null;
 
 	/** Actions of this chat that ran in the real apps. A failed action did not run. */
 	const sentCount = computed(() =>
@@ -53,6 +74,7 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 
 	watch([options.projectId, options.agentId, options.sessionId], () => {
 		activeRequest = null;
+		lastRun = null;
 		committedByReply.value = {};
 		pendingReplyId.value = null;
 		pendingActions.value = [];
@@ -62,6 +84,7 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 
 	function openConfirmModal(replyId: string, actions: AgentHeldAction[]) {
 		if (committingReplyId.value !== null || actions.length === 0) return;
+		lastRun = null;
 		pendingReplyId.value = replyId;
 		pendingActions.value = actions;
 		commitError.value = null;
@@ -113,8 +136,9 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 			}
 			committedByReply.value = {
 				...committedByReply.value,
-				[replyId]: response,
+				[replyId]: mergeCommitResponses(committedByReply.value[replyId], response),
 			};
+			lastRun = { replyId, actionIds: actions.map((action) => action.actionId) };
 			pendingReplyId.value = null;
 			pendingActions.value = [];
 			return true;
@@ -134,6 +158,20 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 		}
 	}
 
+	/**
+	 * After a run, the button that opened the dialog is gone, so focus would fall to the page.
+	 * Move it to the next run button of the same reply. A cancel keeps the default focus return.
+	 */
+	function onConfirmModalCloseAutoFocus(event: Event) {
+		const run = lastRun;
+		lastRun = null;
+		if (!run) return;
+		const target = findFocusAfterHeldRun(document, run.replyId, run.actionIds);
+		if (!target) return;
+		event.preventDefault();
+		target.focus();
+	}
+
 	return {
 		committedByReply,
 		sentCount,
@@ -144,5 +182,6 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 		openConfirmModal,
 		cancelConfirmModal,
 		confirmCommit,
+		onConfirmModalCloseAutoFocus,
 	};
 }

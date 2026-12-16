@@ -104,6 +104,16 @@ describe('Instance AI skills', () => {
 		expect(skill).toContain('.group(name, members, { description })');
 	});
 
+	// A cue for this rule matched English words only, so it lives in the skill.
+	it('tells the workflow-builder skill to link version notes before a node version change', () => {
+		const skill = readFileSync(
+			join(INSTANCE_AI_SKILLS_DIR, 'workflow-builder', 'SKILL.md'),
+			'utf-8',
+		);
+		expect(skill).toContain("Before changing a node's `version`");
+		expect(skill).toContain('intent="node-help", nodeType, maxPages=1');
+	});
+
 	it('defers sticky and other SDK defects to the build source lint', () => {
 		const skill = readFileSync(
 			join(INSTANCE_AI_SKILLS_DIR, 'workflow-builder', 'SKILL.md'),
@@ -493,6 +503,7 @@ describe('Instance AI skills', () => {
 			'Do NOT wire branches as standalone statements after `export default`',
 		);
 		expect(builderCueText).toContain('calls never reach the builder');
+		expect(builderCueText).toContain('every node `version` exactly as `get_workflow_as_code`');
 	});
 
 	it('loads the bundled one-off-operations skill', async () => {

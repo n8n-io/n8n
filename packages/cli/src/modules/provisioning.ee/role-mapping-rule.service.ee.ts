@@ -3,7 +3,7 @@ import {
 	type ListRoleMappingRuleQueryInput,
 	type PatchRoleMappingRuleInput,
 } from '@n8n/api-types';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import {
 	isUniqueConstraintError,
 	type OperationContext,
@@ -121,7 +121,7 @@ export class RoleMappingRuleService {
 			ruleType: result.type,
 			expression: result.expression,
 			role: result.role,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return result;
@@ -274,7 +274,7 @@ export class RoleMappingRuleService {
 			ruleId: result.id,
 			ruleType: result.type,
 			patchedFields: Object.keys(dto),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return result;
@@ -314,7 +314,7 @@ export class RoleMappingRuleService {
 			user: { id: userId, email: userEmail },
 			ruleId: id,
 			ruleType: result.type,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return result;
@@ -391,7 +391,7 @@ export class RoleMappingRuleService {
 			ruleId: result.id,
 			ruleType: result.type,
 			patchedFields: ['order'],
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return result;
