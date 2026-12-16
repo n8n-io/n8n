@@ -1,5 +1,6 @@
 import { INLINE_SUB_AGENT_ID } from '@n8n/agents';
 import type { AgentSessionStopResponse } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
 import { ExecutionsConfig } from '@n8n/config';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -31,6 +32,7 @@ export class AgentSessionStopService {
 		private readonly threads: AgentExecutionThreadRepository,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly wakeupTimerService?: AgentWakeupTimerService,
+		private readonly logger?: Logger,
 	) {}
 
 	async stopSession(
@@ -104,7 +106,11 @@ export class AgentSessionStopService {
 		if (!this.wakeupTimerService) return 0;
 		try {
 			return (await this.wakeupTimerService.cancelAllForThread(threadId, scope)) ?? 0;
-		} catch {
+		} catch (error) {
+			this.logger?.warn('Failed to cancel wakeup timers on session stop', {
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
 			return 0;
 		}
 	}

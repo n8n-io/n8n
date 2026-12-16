@@ -5,8 +5,23 @@ import { z } from 'zod';
 
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
-import { isTaskRunMemoryResourceId } from '../utils/agent-memory-scope';
+import {
+	integrationTypeFromMemoryResourceId,
+	isTaskRunMemoryResourceId,
+	userIdFromDraftChatMemoryResourceId,
+	userIdFromProductionChatMemoryResourceId,
+	userIdFromSystemChatMemoryResourceId,
+} from '../utils/agent-memory-scope';
 import type { AgentWakeupTimerService } from './agent-wakeup-timer.service';
+
+function isSupportedWakeupResourceId(resourceId: string): boolean {
+	return Boolean(
+		userIdFromDraftChatMemoryResourceId(resourceId) ??
+			userIdFromProductionChatMemoryResourceId(resourceId) ??
+			userIdFromSystemChatMemoryResourceId(resourceId) ??
+			integrationTypeFromMemoryResourceId(resourceId),
+	);
+}
 
 export const WAKEUP_TIMERS_TOOL_NAME = 'wakeup_timers';
 
@@ -95,6 +110,13 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 				};
 			}
 
+			if (!isSupportedWakeupResourceId(resourceId)) {
+				return {
+					status: 'rejected',
+					note: 'Wakeup timers are not available in this session type.',
+				};
+			}
+
 			if (input.action === 'list') {
 				const timers = await options.wakeupTimerService.listPendingForThread(threadId);
 				return {
@@ -159,6 +181,13 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 
 			const sandboxScope = decodeAgentSandboxHostMetadata(ctx.persistence?.hostMetadata);
 			const executionId = hostMetadataExecutionId(ctx.persistence?.hostMetadata) ?? null;
+
+			if (ctx.abortSignal?.aborted) {
+				return {
+					status: 'rejected',
+					note: 'Session was stopped.',
+				};
+			}
 
 			try {
 				const timer = await options.wakeupTimerService.scheduleWakeup({

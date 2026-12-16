@@ -161,7 +161,9 @@ export class AgentWakeupsController {
 	): Promise<AgentWakeupTimerDto> {
 		const projectId = req.params.projectId;
 		await getAgentOrThrow(this.agentRepository, agentId, projectId);
-		await this.assertCanManageTimer(projectId, agentId, timerId, req.user.id);
+		await this.assertCanManageTimer(projectId, agentId, timerId, req.user.id, {
+			requireCallerPrincipal: true,
+		});
 		const updated = await this.wakeupTimerService.updateWakeup(projectId, agentId, timerId, {
 			wakeAt: payload.wakeAt !== undefined ? new Date(payload.wakeAt) : undefined,
 			reason: payload.reason,
@@ -225,9 +227,18 @@ export class AgentWakeupsController {
 		agentId: string,
 		timerId: string,
 		callerUserId: string,
+		options?: { requireCallerPrincipal?: boolean },
 	): Promise<void> {
 		const timer = await this.wakeupTimerService.findByIdForAgent(timerId, projectId, agentId);
 		if (!timer || timer.status !== 'pending') {
+			throw new NotFoundError(`Pending wakeup timer "${timerId}" not found`);
+		}
+
+		const callerPrincipalHash = hashAgentSandboxPrincipal({
+			type: 'n8n-user',
+			userId: callerUserId,
+		});
+		if (options?.requireCallerPrincipal && timer.principalHash !== callerPrincipalHash) {
 			throw new NotFoundError(`Pending wakeup timer "${timerId}" not found`);
 		}
 
@@ -243,10 +254,6 @@ export class AgentWakeupsController {
 			return;
 		}
 
-		const callerPrincipalHash = hashAgentSandboxPrincipal({
-			type: 'n8n-user',
-			userId: callerUserId,
-		});
 		if (timer.principalHash !== callerPrincipalHash) {
 			throw new NotFoundError(`Pending wakeup timer "${timerId}" not found`);
 		}
