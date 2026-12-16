@@ -212,8 +212,32 @@ describe('RunningStepRepair', () => {
 		});
 	});
 
-	it('announces the failure after the write: the lifecycle event, then the settled event', async () => {
+	it('announces the failure of a graph step as a settled event only', async () => {
+		// The orchestrator publishes step:failed for a graph step.
 		const { repair, stepStore, orchestrationQueue, publisher } = makeRepair();
+
+		await repair.apply(finding);
+
+		expect(publisher.publish).not.toHaveBeenCalled();
+		expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-1',
+		});
+		const written = stepStore.failStaleRunningStep.mock.invocationCallOrder[0];
+		const settled = vi.mocked(orchestrationQueue.publish).mock.invocationCallOrder[0];
+		expect(written).toBeLessThan(settled);
+	});
+
+	it('announces the failure of a spawned step after the write: the lifecycle event, then the settled event', async () => {
+		const spawned: StepRecord = {
+			...step,
+			kind: 'spawned',
+			declaringStepId: 'step-0',
+			round: 0,
+			position: 0,
+		};
+		const { repair, stepStore, orchestrationQueue, publisher } = makeRepair(makeStepStore(spawned));
 
 		await repair.apply(finding);
 
@@ -227,11 +251,6 @@ describe('RunningStepRepair', () => {
 			at: expect.any(String) as string,
 			error: stepStore.failStaleRunningStep.mock.calls[0][2],
 		});
-		expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
-			type: 'step:settled',
-			executionId: 'exec-1',
-			stepId: 'step-1',
-		});
 		const written = stepStore.failStaleRunningStep.mock.invocationCallOrder[0];
 		const announced = vi.mocked(publisher.publish).mock.invocationCallOrder[0];
 		const settled = vi.mocked(orchestrationQueue.publish).mock.invocationCallOrder[0];
@@ -240,7 +259,14 @@ describe('RunningStepRepair', () => {
 	});
 
 	it('announces nothing when the write changed no row', async () => {
-		const stepStore = makeStepStore();
+		// A spawned step, because only its failure is announced here.
+		const stepStore = makeStepStore({
+			...step,
+			kind: 'spawned',
+			declaringStepId: 'step-0',
+			round: 0,
+			position: 0,
+		});
 		stepStore.failStaleRunningStep.mockResolvedValue(false);
 		const { repair, orchestrationQueue, publisher } = makeRepair(stepStore);
 

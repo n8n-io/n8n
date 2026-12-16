@@ -300,11 +300,21 @@ export class StepReadyHandler {
 		// Before the settled event, so an orchestrator in this process cannot
 		// announce the execution's end first.
 		// Outputs ride along so a consumer needs no read to render them.
-		lifecycleEventPublisher.publish(
-			run.kind === 'outputs'
-				? { type: 'step:completed', ...stepEventFields(step, node), outputs: run.outputs }
-				: { type: 'step:failed', ...stepEventFields(step, node), error: run.error },
-		);
+		// The orchestrator announces the failure of a graph step, when it ends the
+		// execution. A spawned step does not end it, so its worker announces it.
+		if (run.kind === 'outputs') {
+			lifecycleEventPublisher.publish({
+				type: 'step:completed',
+				...stepEventFields(step, node),
+				outputs: run.outputs,
+			});
+		} else if (step.kind === 'spawned') {
+			lifecycleEventPublisher.publish({
+				type: 'step:failed',
+				...stepEventFields(step, node),
+				error: run.error,
+			});
+		}
 
 		await this.orchestrationQueue.publish({
 			type: 'step:settled',
