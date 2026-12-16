@@ -325,6 +325,54 @@ describe('WorkflowPublicationApplier', () => {
 				ownerId: 'wf-1',
 			});
 		});
+
+		describe('without an owner row', () => {
+			beforeEach(() => {
+				sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue([]);
+				workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([triggerNode('a')]);
+			});
+
+			test('an unpublish removes the triggers as the column project', async () => {
+				workflowPublishedVersionRepository.findOne.mockResolvedValue(
+					makePublishedVersion(oldVersion),
+				);
+
+				const result = await applier.apply(makeRecord(), abort);
+
+				expect({
+					type: result.type,
+					removedAs: workflowTriggerActivator.deactivate.mock.calls.map(
+						([, projectId]) => projectId,
+					),
+					mappingRemoved:
+						workflowPublishedVersionRepository.removePublishedVersion.mock.calls.length,
+				}).toEqual({ type: 'unpublished', removedAs: ['project-1'], mappingRemoved: 1 });
+			});
+
+			test('an unpublish without a mapping completes', async () => {
+				workflowPublishedVersionRepository.findOne.mockResolvedValue(null);
+
+				const result = await applier.apply(makeRecord(), abort);
+
+				expect(result.type).toBe('unpublished');
+			});
+
+			test('an unpublish without a column project fails before any teardown, keeping the mapping', async () => {
+				workflowPublishedVersionRepository.findOne.mockResolvedValue({
+					...makePublishedVersion(oldVersion),
+					publishedProjectId: null,
+				} as unknown as WorkflowPublishedVersionEntity);
+
+				await expect(applier.apply(makeRecord(), abort)).rejects.toThrow(
+					'Workflow has no owner project',
+				);
+				expect({
+					deactivated: workflowTriggerActivator.deactivate.mock.calls.length,
+					mappingRemoved:
+						workflowPublishedVersionRepository.removePublishedVersion.mock.calls.length,
+				}).toEqual({ deactivated: 0, mappingRemoved: 0 });
+			});
+		});
 	});
 
 	describe('credential access', () => {
@@ -763,24 +811,21 @@ describe('WorkflowPublicationApplier', () => {
 				workflowPublishedVersionRepository.findOne.mockResolvedValue(null);
 			});
 
-			test.each(['publish', 'transfer'] as const)(
-				'reason %s activates with mode activate',
-				async (reason) => {
-					setTriggerSets([], [triggerNode('a')]);
+			test('reason publish activates with mode activate', async () => {
+				setTriggerSets([], [triggerNode('a')]);
 
-					await applier.apply(makeRecord({ reason }), abort);
+				await applier.apply(makeRecord({ reason: 'publish' }), abort);
 
-					expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-						expect.objectContaining({ id: 'wf-1' }),
-						'project-1',
-						newVersion,
-						new Set(['a']),
-						'activate',
-						abort,
-						new Set(),
-					);
-				},
-			);
+				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'wf-1' }),
+					'project-1',
+					newVersion,
+					new Set(['a']),
+					'activate',
+					abort,
+					new Set(),
+				);
+			});
 
 			test('a record without a reason (pre-migration row) activates with mode activate', async () => {
 				setTriggerSets([], [triggerNode('a')]);
@@ -802,6 +847,7 @@ describe('WorkflowPublicationApplier', () => {
 				['startup', 'init'],
 				['leadership-takeover', 'leadershipChange'],
 				['reconcile', 'update'],
+				['transfer', 'update'],
 			] as const)('reason %s still activates with mode %s', async (reason, expectedMode) => {
 				setTriggerSets([], [triggerNode('a')]);
 
@@ -826,7 +872,7 @@ describe('WorkflowPublicationApplier', () => {
 			setTriggerSets([], [triggerNode('a')]);
 		});
 
-		test.each(['startup', 'leadership-takeover', 'reconcile'] as const)(
+		test.each(['startup', 'leadership-takeover', 'reconcile', 'transfer'] as const)(
 			'reason %s passes the retried trigger nodes to the activator',
 			async (reason) => {
 				await applier.apply(makeRecord({ reason }), abort);
@@ -843,22 +889,19 @@ describe('WorkflowPublicationApplier', () => {
 			},
 		);
 
-		test.each(['publish', 'transfer'] as const)(
-			'reason %s passes no retried trigger nodes to the activator',
-			async (reason) => {
-				await applier.apply(makeRecord({ reason }), abort);
+		test('reason publish passes no retried trigger nodes to the activator', async () => {
+			await applier.apply(makeRecord({ reason: 'publish' }), abort);
 
-				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-					expect.objectContaining({ id: 'wf-1' }),
-					'project-1',
-					newVersion,
-					new Set(['a']),
-					expect.any(String),
-					abort,
-					new Set(),
-				);
-			},
-		);
+			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
+				newVersion,
+				new Set(['a']),
+				expect.any(String),
+				abort,
+				new Set(),
+			);
+		});
 	});
 
 	test('reconciles by registering desired non-webhook triggers missing from memory', async () => {
@@ -1694,6 +1737,24 @@ describe('WorkflowPublicationApplier', () => {
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 			);
+		});
+
+		test('unpublishing without an owner row or a column project completes when only the unknown node remains', async () => {
+			workflowRepository.findOneBy.mockResolvedValue(makeWorkflow({ activeVersionId: null }));
+			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([]);
+			sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue([]);
+			workflowPublishedVersionRepository.findOne.mockResolvedValue({
+				...makePublishedVersion(withNodes(oldVersion, [unknownNode])),
+				publishedProjectId: null,
+			} as unknown as WorkflowPublishedVersionEntity);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect({
+				type: result.type,
+				deactivated: workflowTriggerActivator.deactivate.mock.calls.length,
+				mappingRemoved: workflowPublishedVersionRepository.removePublishedVersion.mock.calls.length,
+			}).toEqual({ type: 'unpublished', deactivated: 0, mappingRemoved: 1 });
 		});
 
 		test('fails even when the unknown node is disabled', async () => {
