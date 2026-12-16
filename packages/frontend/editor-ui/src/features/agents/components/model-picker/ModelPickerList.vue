@@ -305,7 +305,14 @@ function onSelect(key: string | undefined) {
 				</div>
 			</component>
 		</component>
-		<div v-if="hasMore" ref="moreSentinel" :class="$style.moreSentinel" aria-hidden="true" />
+		<!-- Keyed by the limit: a new sentinel is observed again, even if it is already in view. -->
+		<div
+			v-if="hasMore"
+			:key="limit"
+			ref="moreSentinel"
+			:class="$style.moreSentinel"
+			aria-hidden="true"
+		/>
 	</div>
 </template>
 
