@@ -1,7 +1,9 @@
 import type { OidcConfigDto } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import type { OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import {
 	migrateToLatest,
 	trustedSourceConfigSchemaFor,
@@ -15,13 +17,15 @@ import omitBy from 'lodash/omitBy';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import {
-	TrustedSourceDbStore,
+	type SaveSsoLoginInput,
 	type SsoLoginSourceChange,
+	type SsoLoginWrite,
+	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
 
 import { OIDC_TRUSTED_SOURCE_NAME } from './constants';
 import type { InvalidOidcSettingsCode, StoredOidcSettings } from './oidc-settings';
-import { fromOidcSettings } from './oidc-trusted-source';
+import { fromOidcSettings, toOidcSettings } from './oidc-trusted-source';
 
 export type StartupSyncSources = {
 	/** The settings row, with the client secret decrypted. */
@@ -57,8 +61,9 @@ const holdsSameOidcLogin = (holder: TrustedSource, config: TrustedSourceConfigLa
 	);
 
 /**
- * Writes the OIDC settings to the trusted source for the provider. The login still reads the
- * settings row, so no failure here stops a save, a start or a login.
+ * Writes the OIDC settings to the trusted source for the provider. A settings save writes the
+ * source in the same transaction as the settings row, so a failed source write fails the save. The
+ * startup check never stops a start: it logs and reports its failures.
  */
 @Service()
 export class OidcTrustedSourceSyncService {
@@ -68,35 +73,53 @@ export class OidcTrustedSourceSyncService {
 		private readonly eventService: EventService,
 	) {}
 
-	/** The store, or `undefined` when the inbound-auth-core module is not active. */
-	storeForWrite(): TrustedSourceDbStore | undefined {
+	/**
+	 * The store for a settings save. The save also writes the source, so it cannot run without the
+	 * inbound-auth-core module.
+	 * @throws {UserError} when the inbound-auth-core module is not active
+	 */
+	storeForSave(): TrustedSourceDbStore {
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
-			this.logger.warn(
-				'The OIDC settings are not stored as a trusted source: the inbound-auth-core module is not active',
+			throw new UserError(
+				'Cannot save the OIDC settings: the inbound-auth-core module must be active.',
 			);
-			return undefined;
 		}
 		return Container.get(TrustedSourceDbStore);
 	}
 
-	/** Copies the settings to the source. `false` when it fails, a write lock timeout included. */
-	async store(
+	/**
+	 * Writes the settings to the source in the transaction of `ctx`. It takes the trusted source
+	 * write lock, so call it first in that transaction. After the commit, call `invalidateCache`
+	 * of the result, then `reportSaved`.
+	 */
+	async storeInTransaction(
 		store: TrustedSourceDbStore,
 		issuer: string,
 		settings: OidcConfigDto,
-	): Promise<boolean> {
-		try {
-			this.reportChanges(await this.write(store, issuer, settings), 'sso-settings');
-			return true;
-		} catch (error) {
-			this.logger.error('Could not store the OIDC settings as a trusted source', { issuer, error });
-			return false;
-		}
+		ctx: OperationContext,
+	): Promise<SsoLoginWrite> {
+		return await store.saveSsoLoginInTransaction(this.saveInput(issuer, settings), ctx);
+	}
+
+	/** Reports each source that a settings save changed. Call it after the commit. */
+	reportSaved({ changes }: SsoLoginWrite) {
+		this.reportChanges(changes, 'sso-settings');
+	}
+
+	/**
+	 * The settings of the source that holds the OIDC login, with the client secret in plain text.
+	 * `undefined` when no source holds the login, or the inbound-auth-core module is not active.
+	 */
+	async readFromSource(): Promise<OidcConfigDto | undefined> {
+		if (!this.moduleRegistry.isActive('inbound-auth-core')) return undefined;
+		const holder = await Container.get(TrustedSourceDbStore).findSsoLoginHolder('oidc');
+		return holder && toOidcSettings(holder.config);
 	}
 
 	/**
 	 * Brings the trusted source of the OIDC login in line with the saved OIDC settings, so
-	 * settings saved before the upgrade, or a save whose source write failed, end up on the source.
+	 * settings saved before the upgrade, or written to the row by the environment loader, end up on
+	 * the source.
 	 * Runs on each start. When the source already matches, it costs two reads and no network call.
 	 * It never rejects, and it never writes the settings row. It reports the outcome when OIDC
 	 * settings are saved.
@@ -241,13 +264,17 @@ export class OidcTrustedSourceSyncService {
 		issuer: string,
 		settings: OidcConfigDto,
 	): Promise<SsoLoginSourceChange[]> {
-		const { changes } = await store.saveSsoLogin({
+		const { changes } = await store.saveSsoLogin(this.saveInput(issuer, settings));
+		return changes;
+	}
+
+	private saveInput(issuer: string, settings: OidcConfigDto): SaveSsoLoginInput {
+		return {
 			name: OIDC_TRUSTED_SOURCE_NAME,
 			issuer,
 			protocol: 'oidc',
 			config: fromOidcSettings(settings),
-		});
-		return changes;
+		};
 	}
 
 	private reportChanges(

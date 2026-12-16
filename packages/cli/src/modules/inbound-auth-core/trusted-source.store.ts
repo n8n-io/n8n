@@ -69,6 +69,15 @@ export type SaveSsoLoginResult = Pick<TrustedSource, 'id' | 'issuer'> & {
 	changes: SsoLoginSourceChange[];
 };
 
+/**
+ * As `SaveSsoLoginResult`, for a save in the caller's transaction. The cache keeps the old rows
+ * until the caller calls `invalidateCache` after the commit.
+ */
+export type SsoLoginWrite = SaveSsoLoginResult & {
+	/** Clears the cache of each row that the save wrote. It logs a failure and does not throw. */
+	invalidateCache: () => Promise<void>;
+};
+
 /** A config as the database holds it: without the keys that are set to `undefined`. */
 const asStored = (config: TrustedSourceConfigLatest): unknown => jsonParse(JSON.stringify(config));
 
@@ -472,19 +481,48 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * source that the save wrote. A save that leaves the source as it is writes nothing.
 	 */
 	async saveSsoLogin(input: SaveSsoLoginInput): Promise<SaveSsoLoginResult> {
-		const { protocol } = input;
-		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
-			managedBy: 'admin',
-		});
-		if (!holdsSsoLoginOf(config, protocol)) {
-			throw new UnexpectedError(`The SSO save has no '${protocol}' login settings`);
-		}
+		const config = this.ssoLoginConfig(input);
 		// Under the lock, so a concurrent save or API write cannot work from the rows read here.
 		const { holder, changes } = await this.withWriteLock(
 			async (ctx) => await this.writeSsoLogin(input, config, ctx),
 		);
 		await this.invalidateAfterSsoWrite(changes);
 		return { id: holder.id, issuer: holder.issuer, changes };
+	}
+
+	/**
+	 * As `saveSsoLogin`, but in the transaction of `ctx`, so that the caller can write its own rows
+	 * in the same transaction. It takes the write lock in that transaction. Call it before the other
+	 * writes of the transaction: then every writer takes the locks in the same order, and no
+	 * deadlock can occur. After the commit, call `invalidateCache` of the result.
+	 */
+	async saveSsoLoginInTransaction(
+		input: SaveSsoLoginInput,
+		ctx: OperationContext,
+	): Promise<SsoLoginWrite> {
+		const config = this.ssoLoginConfig(input);
+		// The lock stays until the transaction of `ctx` ends, so the other writes wait for the commit.
+		await this.dbLockService.lockInTransaction(DbLock.TRUSTED_SOURCE_WRITE, ctx, {
+			timeoutMs: WRITE_LOCK_TIMEOUT_MS,
+		});
+		const { holder, changes } = await this.writeSsoLogin(input, config, ctx);
+		return {
+			id: holder.id,
+			issuer: holder.issuer,
+			changes,
+			invalidateCache: async () => await this.invalidateAfterSsoWrite(changes),
+		};
+	}
+
+	/** The config to store for the save. Throws when it holds no login of `input.protocol`. */
+	private ssoLoginConfig({ protocol, config: document }: SaveSsoLoginInput) {
+		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(document), {
+			managedBy: 'admin',
+		});
+		if (!holdsSsoLoginOf(config, protocol)) {
+			throw new UnexpectedError(`The SSO save has no '${protocol}' login settings`);
+		}
+		return config;
 	}
 
 	private async writeSsoLogin(

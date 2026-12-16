@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
+import { type OperationContext, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import {
@@ -902,6 +903,64 @@ describe('TrustedSourceStore (integration)', () => {
 			await expect(save()).rejects.toThrow(SsoTrustedSourceConflictError);
 		});
 
+		describe('in the transaction of the caller', () => {
+			const saveInTransaction = async (ctx: OperationContext) =>
+				await store.saveSsoLoginInTransaction(
+					{ name: 'SSO (OIDC)', issuer: SSO_ISSUER, protocol: 'oidc', config: ssoConfig() },
+					ctx,
+				);
+
+			it('leaves the sources as they were when the transaction rolls back', async () => {
+				await save({ issuer: 'https://old-sso.example.com' });
+				const old = await byIssuer('https://old-sso.example.com');
+
+				await expect(
+					Container.get(TransactionRunner).run({}, async (ctx) => {
+						await saveInTransaction(ctx);
+						throw new Error('a later write of the caller failed');
+					}),
+				).rejects.toThrow('a later write of the caller failed');
+
+				// The move deleted the old holder in the transaction; the rollback brings it back.
+				expect(await rows.findOneBy({ issuer: SSO_ISSUER })).toBeNull();
+				expect(await rows.findOneByOrFail({ id: old.id })).toMatchObject({ config: old.config });
+			});
+
+			it('returns the holder, and the cache serves the old sources until the caller clears it', async () => {
+				// Prime the list, so a read from the cache shows the old state.
+				expect(await store.listBySurface('sso-login')).toEqual([]);
+
+				const written = await Container.get(TransactionRunner).run(
+					{},
+					async (ctx) => await saveInTransaction(ctx),
+				);
+
+				const row = await byIssuer();
+				expect(written).toMatchObject({ id: row.id, issuer: SSO_ISSUER });
+				expect(await store.listBySurface('sso-login')).toEqual([]);
+
+				await written.invalidateCache();
+
+				expect(ids(await store.listBySurface('sso-login'))).toEqual([row.id]);
+			});
+
+			it('logs and resolves when the cache cannot be cleared after the commit', async () => {
+				const warn = vi.spyOn(Container.get(Logger), 'warn');
+				const written = await Container.get(TransactionRunner).run(
+					{},
+					async (ctx) => await saveInTransaction(ctx),
+				);
+				vi.spyOn(cacheService, 'deleteMany').mockRejectedValueOnce(new Error('redis down'));
+
+				await expect(written.invalidateCache()).resolves.toBeUndefined();
+
+				expect(warn).toHaveBeenCalledWith(
+					'SSO trusted source written but the cache could not be invalidated',
+					expect.objectContaining({ id: written.id }),
+				);
+			});
+		});
+
 		it('keeps the committed source when the cache invalidation fails afterwards', async () => {
 			const warn = vi.spyOn(Container.get(Logger), 'warn');
 			vi.spyOn(cacheService, 'deleteMany').mockRejectedValueOnce(new Error('redis down'));
@@ -1028,6 +1087,40 @@ describe('TrustedSourceStore (integration)', () => {
 							config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
 						}),
 					async () => await save({ enabled: false }),
+				);
+
+				const source = await loadSource(id);
+				expect(source.config.surfaces).toEqual({
+					trigger: {},
+					'sso-login': { audiences: ['sso-client'] },
+				});
+				expect(source.config['sso-login']?.oidc?.enabled).toBe(false);
+			});
+
+			it('keeps the SSO settings that a save in the transaction of the caller writes while an API update is running', async () => {
+				await save();
+				const { id } = await byIssuer();
+
+				await writeInGap(
+					holdAtDecrypt,
+					async () =>
+						await store.update(id, {
+							config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+						}),
+					async () =>
+						await Container.get(TransactionRunner).run(
+							{},
+							async (ctx) =>
+								await store.saveSsoLoginInTransaction(
+									{
+										name: 'SSO (OIDC)',
+										issuer: SSO_ISSUER,
+										protocol: 'oidc',
+										config: ssoConfig(false),
+									},
+									ctx,
+								),
+						),
 				);
 
 				const source = await loadSource(id);
