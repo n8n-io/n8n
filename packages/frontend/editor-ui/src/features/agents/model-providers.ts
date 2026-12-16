@@ -1,6 +1,7 @@
 import {
 	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
 	type AgentChatModelNode,
+	type AgentCatalogModel,
 	type AgentModelProvider,
 	type AgentModelsUnavailableReason,
 } from '@n8n/api-types';
@@ -21,6 +22,8 @@ export interface AgentModelOption {
 		functionCalling: boolean;
 		available: boolean;
 	};
+	/** The catalog entry: prices, context window and modalities, when known. */
+	details?: AgentCatalogModel;
 }
 
 export interface AgentModelsForProvider {

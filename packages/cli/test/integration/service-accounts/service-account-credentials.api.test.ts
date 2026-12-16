@@ -4,7 +4,12 @@ import type {
 	ServiceAccountResponse,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-import { GLOBAL_AGENT_ROLE, ServiceAccountRepository, User } from '@n8n/db';
+import {
+	GLOBAL_AGENT_ROLE,
+	ServiceAccountClientCredential,
+	ServiceAccountRepository,
+	User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { createHash } from 'node:crypto';
@@ -214,6 +219,16 @@ describe('POST /service-accounts/:id/credentials', () => {
 		}
 
 		expect((await createCredential(other.id)).statusCode).toBe(200);
+	});
+
+	test('creates the credential without a copy when the n8n OAuth server has no trusted source', async () => {
+		// This server runs without the module that seeds the trusted source of the n8n OAuth server.
+		const account = await createAccount();
+
+		expect((await createCredential(account.id)).statusCode).toBe(200);
+		expect(
+			await Container.get(DataSource).getRepository(ServiceAccountClientCredential).count(),
+		).toBe(0);
 	});
 
 	test('a disabled account can get a credential', async () => {

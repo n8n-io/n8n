@@ -784,6 +784,7 @@ export const stepRequest = (
 		responseExpectation: { kind: 'none' },
 	},
 	respond: noopResponseEmitter,
+	appendToJournal: async () => {},
 });
 
 /** For a test that calls no sub-workflow: a call is a test bug, so it fails loudly. */

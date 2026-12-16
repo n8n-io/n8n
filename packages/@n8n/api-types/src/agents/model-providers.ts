@@ -72,6 +72,8 @@ export interface AgentCatalogModel {
 	toolCall: boolean;
 	cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 	limits?: { context?: number; output?: number };
+	/** Input and output types, such as `text`, `image`, `video` or `audio`. Missing means unknown. */
+	modalities?: { input?: string[]; output?: string[] };
 	/** Pickers list models with a priority first, highest first. Reported by the models API. */
 	priority?: number;
 }
