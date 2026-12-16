@@ -127,7 +127,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup and Build
-        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
+        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).unit || fromJSON(steps.ci-filter.outputs.results).e2e
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
@@ -156,8 +156,6 @@ jobs:
           MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
         run: |
           JANITOR=packages/quality/testing/janitor/dist/cli.js
-          # Without a built janitor (a workflow-only PR skips the build), report no
-          # signal: every package then treats a lockfile change as a full run.
           LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
           echo "Lockfile impact: $LOCKFILE_IMPACT"
           echo "lockfile-impact=$LOCKFILE_IMPACT" >> "$GITHUB_OUTPUT"
