@@ -20,9 +20,13 @@ const isEqual = (a: unknown, b: unknown): boolean => {
 
 /**
  * A schema that accepts only this JSON value. `z.literal()` takes only primitives: in zod 4 an
- * array means "any of these values".
+ * array means "any of these values". `z.any()` with a check, not `z.custom()`, because
+ * `toJSONSchema` throws on a custom type unless the caller sets `unrepresentable: 'any'`.
  */
 export const jsonValue = (value: Serializable): z.ZodType =>
 	value !== null && typeof value === 'object'
-		? z.custom((input) => isEqual(input, value)).meta({ const: value })
+		? z
+				.any()
+				.refine((input) => isEqual(input, value), 'Invalid input')
+				.meta({ const: value })
 		: z.literal(value);

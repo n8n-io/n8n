@@ -51,21 +51,39 @@ describe('parseObject', () => {
 	});
 
 	test('With properties - should handle additionalProperties when set to false', () => {
-		expect(
-			parseObject(
-				{
-					type: 'object',
-					required: ['myString'],
-					properties: {
-						myString: {
-							type: 'string',
-						},
+		const schema = parseObject(
+			{
+				type: 'object',
+				required: ['myString'],
+				properties: {
+					myString: {
+						type: 'string',
 					},
-					additionalProperties: false,
 				},
-				{ path: [], seen: new Map() },
-			),
-		).toMatchZod(z.strictObject({ myString: z.string() }));
+				additionalProperties: false,
+			},
+			{ path: [], seen: new Map() },
+		);
+
+		expect(schema.safeParse({ myString: 'a' }).success).toBe(true);
+		expect(schema.safeParse({ myString: 'a', other: 1 }).success).toBe(false);
+		expect(z.toJSONSchema(schema)).toMatchObject({ additionalProperties: false });
+	});
+
+	test('rejects unknown keys of a closed object that is a member of allOf', () => {
+		const schema = parseObject(
+			{
+				type: 'object',
+				allOf: [
+					{ type: 'object', additionalProperties: false, properties: { x: { type: 'string' } } },
+					{ type: 'object', properties: { y: { type: 'string' } } },
+				],
+			},
+			{ path: [], seen: new Map() },
+		);
+
+		expect(schema.safeParse({ x: 'a' }).success).toBe(true);
+		expect(schema.safeParse({ x: 'a', y: 'b' }).success).toBe(false);
 	});
 
 	test('With properties - should handle additionalProperties when set to true', () => {

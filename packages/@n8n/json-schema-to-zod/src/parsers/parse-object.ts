@@ -41,14 +41,11 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
 	return z.object(properties);
 }
 
-const hasCombinator = (objectSchema: JsonSchemaObject) =>
-	its.an.anyOf(objectSchema) || its.a.oneOf(objectSchema) || its.an.allOf(objectSchema);
-
 /**
- * An object with `additionalProperties: false` that is combined with `anyOf`, `oneOf` or `allOf`.
- * A zod 4 intersection drops the unknown-key issue of one side when the other side accepts the
- * key, so this object reports unknown keys as a custom issue. `meta` keeps
- * `additionalProperties: false` in JSON Schema.
+ * An object with `additionalProperties: false`. The object can end up in an intersection, through
+ * its own `anyOf`, `oneOf` or `allOf` or a parent `allOf`. A zod 4 intersection drops the
+ * unknown-key issue of one side when the other side accepts the key, so this object reports
+ * unknown keys as a custom issue. `meta` keeps `additionalProperties: false` in JSON Schema.
  */
 const closedObject = (shape: Record<string, z.ZodType>) =>
 	z
@@ -171,9 +168,7 @@ export function parseObject(
 			output = zodSchema!;
 		} else if (additionalProperties) {
 			if (additionalProperties instanceof z.ZodNever) {
-				output = hasCombinator(objectSchema)
-					? closedObject(propertiesSchema.shape)
-					: z.strictObject(propertiesSchema.shape);
+				output = closedObject(propertiesSchema.shape);
 			} else {
 				output = propertiesSchema.catchall(additionalProperties);
 			}
