@@ -1,6 +1,7 @@
 import {
 	AgentProviderModelsQueryDto,
 	isAgentModelProvider,
+	type AgentChatModelNode,
 	type AgentProviderModelsResponse,
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
@@ -14,6 +15,7 @@ import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { AgentIntegrationPersistenceService } from './agent-integration-persistence.service';
 import { AgentModelCatalogService } from './agent-model-catalog.service';
+import { CHAT_MODEL_NODE_PROVIDER, listChatModelNodes } from './json-config/chat-model-node';
 import { filterOfferedAgentModelProviders } from './model-catalog';
 
 @RestController('/projects/:projectId/agents/v2')
@@ -41,7 +43,7 @@ export class AgentsCatalogController {
 		@Param('provider') provider: string,
 		@Query query: AgentProviderModelsQueryDto,
 	): Promise<AgentProviderModelsResponse> {
-		if (!isAgentModelProvider(provider)) {
+		if (!isAgentModelProvider(provider) && provider !== CHAT_MODEL_NODE_PROVIDER) {
 			throw new BadRequestError(`Unknown model provider "${provider}"`);
 		}
 		return await this.agentModelCatalogService.getProviderModels(
@@ -50,6 +52,12 @@ export class AgentsCatalogController {
 			provider,
 			query.credentialId,
 		);
+	}
+
+	@Get('/catalog/chat-model-nodes')
+	@ProjectScope('agent:read')
+	listChatModelNodes(): AgentChatModelNode[] {
+		return listChatModelNodes();
 	}
 
 	@Get('/catalog/integrations')

@@ -248,7 +248,9 @@ export class InstanceAiCreditService {
 		// best-effort display/telemetry: it must never release the lock or report
 		// a billing failure. `push`/`telemetry` are fire-and-forget; the thread
 		// total write is the only awaited risk, so it is isolated in its helper.
-		const totalCreditsUsed = await this.accumulateThreadCredits(user, threadId, delta);
+		// Self-healing stores the charge on its result, not on an Assistant conversation.
+		const totalCreditsUsed =
+			source === 'chat' ? await this.accumulateThreadCredits(user, threadId, delta) : undefined;
 
 		this.logger.debug('Claimed Instance AI credits', {
 			threadId,

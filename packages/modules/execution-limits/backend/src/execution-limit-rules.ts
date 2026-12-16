@@ -1,4 +1,7 @@
-import type { ExecutionLimitPeriodUnit, ResolvedProjectLimit } from '@n8n/api-types';
+import {
+	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD as PERIOD_DAYS,
+	type ResolvedProjectLimit,
+} from '@n8n/api-types';
 
 import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
@@ -197,12 +200,6 @@ export function diffSharedPolicy(
 }
 
 type RankedPolicy = Pick<PolicyAssignmentRow, 'policyId' | 'periodUnit' | 'maxExecutions'>;
-
-const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
-	day: 1,
-	week: 7,
-	month: 30,
-};
 
 export function toProjectLimits(row: PolicyLimitsRow): ResolvedProjectLimit {
 	const { policyId, name, periodUnit, maxExecutions } = row;

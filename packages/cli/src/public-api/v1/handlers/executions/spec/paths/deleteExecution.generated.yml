@@ -29,9 +29,9 @@ responses:
               example: 1000
             finished:
               type: boolean
-              description: Whether the execution ran to completion. Use `status` instead.
               example: true
               deprecated: true
+              description: Whether the execution ran to completion. Use `status` instead.
             mode:
               type: string
               enum:
@@ -95,12 +95,12 @@ responses:
               description: The time at which a waiting execution resumes.
             storedAt:
               type: string
-              description: Where the execution data is stored.
               enum:
                 - db
                 - fs
                 - s3
                 - az
+              description: Where the execution data is stored.
             tracingContext:
               type: object
               nullable: true

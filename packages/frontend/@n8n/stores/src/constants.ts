@@ -67,10 +67,13 @@ export const STORES = {
 	// EOF Experiment cleanup
 	EXPERIMENT_TRIAL_INTRO_MODAL: 'trialIntroModal',
 	EXPERIMENT_INSTANCE_AI_FREE_NUDGE: 'instanceAiFreeNudge',
-	EXPERIMENT_AGENT_BUILDER: 'agentBuilderExperiment',
 	EXPERIMENT_OPEN_WORKFLOW_IN_ASSISTANT: 'openWorkflowInAssistant',
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
+	// EOF Experiment cleanup
+	EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES: 'gatewayCreditsTopUpNudges',
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	EXPERIMENT_TRIGGER_PICKER_SCHEDULE_FIRST: 'triggerPickerScheduleFirst',
 	// EOF Experiment cleanup
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',

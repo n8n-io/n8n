@@ -4,7 +4,7 @@ import type { Constructable } from '@n8n/di';
 import type { ApiKeyScope, Scope } from '@n8n/permissions';
 import type { Readable } from 'node:stream';
 import type { RequestHandler, Router } from 'express';
-import type { ZodTypeAny } from 'zod';
+import type { ZodType } from 'zod';
 
 import type { KeyedRateLimiterConfig, RateLimiterLimits } from './rate-limit';
 
@@ -75,7 +75,7 @@ export type RequestBodyMedia = {
 export type Arg =
 	| { type: 'body'; required?: boolean; media?: RequestBodyMedia }
 	| { type: 'query' }
-	| { type: 'param'; key: string; schema?: ZodTypeAny };
+	| { type: 'param'; key: string; schema?: ZodType };
 
 export interface CorsOptions {
 	allowedOrigins: string[];
@@ -136,6 +136,10 @@ export interface RouteMetadata {
 	errorResponses?: ErrorResponse[];
 	/** OpenAPI deprecation; also emits an RFC 9745 `Deprecation` header at request time. */
 	deprecated?: DeprecationInfo;
+	/** OpenAPI: leave the route out of the generated spec. The route still runs. */
+	hiddenFromSpec?: boolean;
+	/** While this returns false, the route answers 404. */
+	enabledWhen?: () => boolean;
 	args: Arg[];
 	router?: Router;
 }

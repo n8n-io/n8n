@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, render, waitFor } from '@testing-library/vue';
 import { shallowMount } from '@vue/test-utils';
 import { DropdownMenuContent } from 'reka-ui';
-import { defineComponent, ref, shallowRef, type Ref } from 'vue';
+import { computed, defineComponent, ref, shallowRef, type Ref } from 'vue';
 
 import type {
 	DropdownMenuExposed,
@@ -10,6 +10,7 @@ import type {
 	DropdownMenuPlacement,
 } from './DropdownMenu.types';
 import DropdownMenu from './DropdownMenu.vue';
+import DropdownMenuItem from './DropdownMenuItem.vue';
 import Tooltip from '../N8nTooltip/Tooltip.vue';
 
 const createItems = (count: number): DropdownMenuItemProps[] => {
@@ -31,6 +32,7 @@ async function getDropdownContent() {
 
 function renderExternalDropdown(
 	items: DropdownMenuItemProps[] | Ref<DropdownMenuItemProps[]> = createItems(3),
+	footerAction?: Ref<DropdownMenuItemProps>,
 ) {
 	const dropdownRef = ref<DropdownMenuExposed | null>(null);
 	const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -39,7 +41,7 @@ function renderExternalDropdown(
 	const submenuToggles: Array<[string, boolean]> = [];
 
 	const Host = defineComponent({
-		components: { DropdownMenu },
+		components: { DropdownMenu, DropdownMenuItem },
 		setup() {
 			const handleKeydown = (event: KeyboardEvent) => {
 				dropdownRef.value?.handleExternalKeydown(event);
@@ -53,6 +55,7 @@ function renderExternalDropdown(
 				textareaRef,
 				isOpen,
 				items,
+				footerAction,
 				selected,
 				handleKeydown,
 				handleSubmenuToggle,
@@ -70,7 +73,11 @@ function renderExternalDropdown(
 					search-mode="external"
 					@select="selected.push($event)"
 					@submenu:toggle="handleSubmenuToggle"
-				/>
+				>
+					<template v-if="footerAction" #footer>
+						<DropdownMenuItem v-bind="footerAction" @select="selected.push($event)" />
+					</template>
+				</DropdownMenu>
 				<button>After menu</button>
 			</div>
 		`,
@@ -778,6 +785,240 @@ describe('N8nDropdownMenu', () => {
 		});
 	});
 
+	describe('paged async search', () => {
+		type IntersectionCallback = (
+			entries: Array<Pick<IntersectionObserverEntry, 'isIntersecting'>>,
+		) => void;
+
+		/** Reports the shared near-end state on observe(), like the browser API. */
+		class MockIntersectionObserver {
+			static instances: MockIntersectionObserver[] = [];
+			static nearEnd = false;
+
+			disconnected = false;
+
+			constructor(private readonly onIntersection: IntersectionCallback) {
+				MockIntersectionObserver.instances.push(this);
+			}
+
+			observe() {
+				this.report();
+			}
+
+			disconnect() {
+				this.disconnected = true;
+			}
+
+			report() {
+				this.onIntersection([{ isIntersecting: MockIntersectionObserver.nearEnd }]);
+			}
+		}
+
+		function setNearEnd(nearEnd: boolean) {
+			MockIntersectionObserver.nearEnd = nearEnd;
+			for (const observer of MockIntersectionObserver.instances) {
+				if (!observer.disconnected) observer.report();
+			}
+		}
+
+		const allUsers: DropdownMenuItemProps[] = Array.from({ length: 21 }, (_, index) => ({
+			id: `user-${index + 1}`,
+			label: `User ${index + 1}`,
+		}));
+
+		/** Host that loads one page of 20 matches for each request, like a server. */
+		function renderPagedSubMenu() {
+			const users = shallowRef<DropdownMenuItemProps[]>([]);
+			const hasMore = ref(false);
+			const loadMoreEvents: Array<string | undefined> = [];
+
+			function loadPage(term: string, offset: number) {
+				const matches = allUsers.filter((user) => user.label.includes(term));
+				return { items: matches.slice(offset, offset + 20), hasMore: offset + 20 < matches.length };
+			}
+
+			let term = '';
+			function handleSearch(searchTerm: string) {
+				term = searchTerm;
+				const page = loadPage(term, 0);
+				users.value = page.items;
+				hasMore.value = page.hasMore;
+			}
+
+			function handleLoadMore(itemId?: string) {
+				loadMoreEvents.push(itemId);
+				const page = loadPage(term, users.value.length);
+				users.value = [...users.value, ...page.items];
+				hasMore.value = page.hasMore;
+			}
+
+			const Host = defineComponent({
+				components: { DropdownMenu },
+				setup() {
+					const items = computed<DropdownMenuItemProps[]>(() => [
+						{
+							id: 'assign',
+							label: 'Assign to',
+							searchable: true,
+							hasMore: hasMore.value,
+							children: users.value,
+						},
+					]);
+					return { items, handleSearch, handleLoadMore };
+				},
+				template: `
+					<DropdownMenu
+						:items="items"
+						:model-value="true"
+						@search="handleSearch"
+						@load-more="handleLoadMore"
+					/>
+				`,
+			});
+
+			handleSearch('');
+			return { ...render(Host), loadMoreEvents };
+		}
+
+		beforeEach(() => {
+			MockIntersectionObserver.instances = [];
+			MockIntersectionObserver.nearEnd = false;
+			vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+		});
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		it('should show a decorative loading row after the current items when hasMore is true', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, searchable: true, hasMore: true },
+			});
+
+			const loadMore = await wrapper.findByTestId('dropdown-menu-load-more');
+			expect(loadMore).toHaveAttribute('aria-hidden', 'true');
+			expect(wrapper.getAllByRole('menuitem')).toHaveLength(3);
+			expect(wrapper.getAllByRole('menuitem').at(-1)?.compareDocumentPosition(loadMore)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
+
+		it('should not show a loading row when hasMore is false or the first page is loading', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, searchable: true },
+			});
+			await wrapper.findAllByRole('menuitem');
+			expect(wrapper.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+
+			await wrapper.rerender({ items: [], hasMore: true, loading: true });
+			expect(wrapper.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+		});
+
+		it('should emit load-more only when the end of the root list comes near', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, searchable: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+			expect(wrapper.emitted('load-more')).toBeUndefined();
+
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+		});
+
+		it('should request the next page when the end stays visible after a page is appended', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+			setNearEnd(true);
+
+			await wrapper.rerender({ loadingMore: true });
+			await wrapper.rerender({ items: createItems(6) });
+
+			expect(wrapper.getAllByRole('menuitem')).toHaveLength(6);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: false });
+			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
+		});
+
+		it('should retry a page that adds no items only after the end comes back into view', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: true });
+			setNearEnd(false);
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: false });
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			setNearEnd(false);
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
+		});
+
+		it('should let the user reach every async search result in a searchable sub-menu', async () => {
+			const wrapper = renderPagedSubMenu();
+
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Assign to' }));
+			await wrapper.findByRole('menuitem', { name: 'User 20' });
+			expect(wrapper.queryByRole('menuitem', { name: 'User 21' })).not.toBeInTheDocument();
+
+			setNearEnd(true);
+
+			expect(await wrapper.findByRole('menuitem', { name: 'User 21' })).toBeInTheDocument();
+			expect(wrapper.getByRole('menuitem', { name: 'User 1' })).toBeInTheDocument();
+			expect(wrapper.loadMoreEvents).toEqual(['assign']);
+			await waitFor(() => {
+				expect(wrapper.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+			});
+		});
+
+		it('should emit load-more with the item ID from a sub-menu that is not searchable', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: {
+					items: [{ id: 'parent', label: 'Parent', hasMore: true, children: createItems(2) }],
+					modelValue: true,
+				},
+			});
+
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Parent' }));
+			await wrapper.findByRole('menuitem', { name: 'Item 1' });
+			setNearEnd(true);
+
+			expect(wrapper.emitted('load-more')).toEqual([['parent']]);
+		});
+
+		it('should emit load-more with the ID of a nested sub-menu item', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: {
+					items: [
+						{
+							id: 'parent',
+							label: 'Parent',
+							children: [{ id: 'child', label: 'Child', hasMore: true, children: createItems(2) }],
+						},
+					],
+					modelValue: true,
+				},
+			});
+
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Parent' }));
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Child' }));
+			await wrapper.findByRole('menuitem', { name: 'Item 1' });
+			setNearEnd(true);
+
+			expect(wrapper.emitted('load-more')).toEqual([['child']]);
+		});
+	});
+
 	describe('searchable', () => {
 		it('should render search input when searchable is true', async () => {
 			render(DropdownMenu, {
@@ -830,11 +1071,107 @@ describe('N8nDropdownMenu', () => {
 					searchable: true,
 				},
 				slots: {
-					footer: '<button data-test-id="dropdown-footer">Load more</button>',
+					footer: '<p data-test-id="dropdown-footer">Some results are hidden</p>',
 				},
 			});
 
 			expect(await findByTestId('dropdown-footer')).toBeInTheDocument();
+		});
+
+		it('moves between results and enabled footer actions and selects the highlighted footer action', async () => {
+			const select = vi.fn();
+			const user = userEvent.setup();
+			const { findByRole } = render(DropdownMenu, {
+				props: { items: createItems(1), modelValue: true, searchable: true },
+				global: { components: { DropdownMenuItem } },
+				slots: {
+					footer: {
+						setup: () => ({ select }),
+						template: `
+							<div>
+								<p>Some results are hidden</p>
+								<DropdownMenuItem id="disabled" label="Unavailable" disabled />
+								<DropdownMenuItem id="create" label="Create" @select="select" />
+							</div>
+						`,
+					},
+				},
+			});
+
+			const search = await findByRole('textbox');
+			const result = await findByRole('menuitem', { name: 'Item 0' });
+			const action = await findByRole('menuitem', { name: 'Create' });
+			search.focus();
+
+			await user.keyboard('{ArrowDown}{ArrowDown}');
+			expect(action.id).not.toBe('');
+			expect(search).toHaveAttribute('aria-activedescendant', action.id);
+			await user.keyboard('{ArrowUp}');
+			expect(search).toHaveAttribute('aria-activedescendant', result.id);
+			await user.keyboard('{ArrowDown}{Enter}');
+
+			expect(select).toHaveBeenCalledExactlyOnceWith('create');
+			await waitFor(() => {
+				expect(action).not.toBeInTheDocument();
+			});
+		});
+
+		it('selects a footer action with Enter after moving the pointer from a result', async () => {
+			const select = vi.fn();
+			const user = userEvent.setup();
+			const { findByRole, queryByRole } = render(DropdownMenu, {
+				props: { items: createItems(1), modelValue: true, searchable: true },
+				global: { components: { DropdownMenuItem } },
+				slots: {
+					footer: {
+						setup: () => ({ select }),
+						template: '<DropdownMenuItem id="create" label="Create" @select="select" />',
+					},
+				},
+			});
+
+			const search = await findByRole('textbox');
+			const result = await findByRole('menuitem', { name: 'Item 0' });
+			const action = await findByRole('menuitem', { name: 'Create' });
+			await user.hover(result);
+			await waitFor(() => expect(search).toHaveFocus());
+			await user.hover(action);
+
+			await waitFor(() => expect(search).toHaveFocus());
+			expect(search).toHaveAttribute('aria-activedescendant', action.id);
+			await user.keyboard('{Enter}');
+			expect(select).toHaveBeenCalledExactlyOnceWith('create');
+			expect(queryByRole('menu')).not.toBeInTheDocument();
+		});
+
+		it('keeps the highlighted submenu as the active descendant after filtering', async () => {
+			const user = userEvent.setup();
+			const beta = {
+				id: 'beta',
+				label: 'Beta',
+				children: [{ id: 'child', label: 'Child' }],
+			};
+			const { findByRole, queryByRole, rerender } = render(DropdownMenu, {
+				props: {
+					items: [{ id: 'alpha', label: 'Alpha' }, beta],
+					modelValue: true,
+					searchable: true,
+				},
+			});
+
+			const search = await findByRole('textbox');
+			search.focus();
+			await user.keyboard('{ArrowDown}{ArrowDown}');
+			const submenu = await findByRole('menuitem', { name: 'Beta' });
+			expect(submenu.id).not.toBe('');
+			expect(search).toHaveAttribute('aria-activedescendant', submenu.id);
+
+			await user.keyboard('b');
+			await rerender({ items: [beta] });
+
+			expect(queryByRole('menuitem', { name: 'Alpha' })).not.toBeInTheDocument();
+			const filteredSubmenu = await findByRole('menuitem', { name: 'Beta' });
+			expect(search).toHaveAttribute('aria-activedescendant', filteredSubmenu.id);
 		});
 
 		it('should render search placeholder', async () => {
@@ -898,6 +1235,40 @@ describe('N8nDropdownMenu', () => {
 			});
 		});
 
+		it('should reach an action in the last item with ArrowDown and select it with Enter', async () => {
+			const items: DropdownMenuItemProps[] = [
+				...createItems(2),
+				{ id: 'create', label: 'Create', divided: true },
+			];
+
+			const wrapper = render(DropdownMenu, {
+				props: { items, modelValue: true, searchable: true },
+			});
+
+			const searchInput = await waitFor(() => {
+				const input = document.querySelector<HTMLInputElement>('input[type="text"]');
+				if (!input) throw new Error('Search input not found');
+				return input;
+			});
+
+			searchInput.focus();
+			await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+
+			const action = await wrapper.findByRole('menuitem', { name: 'Create' });
+			await waitFor(() => {
+				expect(searchInput).toHaveAttribute('aria-activedescendant', action.id);
+			});
+
+			await userEvent.keyboard('{ArrowDown}');
+			expect(searchInput).toHaveAttribute('aria-activedescendant', action.id);
+
+			await userEvent.keyboard('{Enter}');
+
+			await waitFor(() => {
+				expect(wrapper.emitted('select')).toEqual([['create']]);
+			});
+		});
+
 		it('should skip section headers during keyboard navigation and never select them', async () => {
 			const items: DropdownMenuItemProps[] = [
 				{ id: 'section', label: 'Section', header: true },
@@ -923,9 +1294,114 @@ describe('N8nDropdownMenu', () => {
 			// The header id is never emitted as a selection.
 			expect(wrapper.emitted('select')?.flat()).not.toContain('section');
 		});
+
+		describe('controls in item slots', () => {
+			function renderWithTrailingButtons() {
+				const onAction = vi.fn();
+				const onSelect = vi.fn();
+				render(
+					defineComponent({
+						components: { DropdownMenu },
+						setup: () => ({ items: createItems(2), onAction, onSelect }),
+						template: `
+							<DropdownMenu :items="items" :model-value="true" searchable @select="onSelect">
+								<template #item-trailing="{ item }">
+									<button type="button" @click.stop="onAction(item.id)">Action {{ item.id }}</button>
+								</template>
+							</DropdownMenu>
+						`,
+					}),
+				);
+				return { onAction, onSelect };
+			}
+
+			async function focusSearch() {
+				const search = await waitFor(() => {
+					const input = document.querySelector<HTMLElement>('input[type="text"]');
+					if (!input) throw new Error('Search input not found');
+					return input;
+				});
+				search.focus();
+				return search;
+			}
+
+			function getButton(name: string) {
+				const button = [...document.querySelectorAll('button')].find(
+					(element) => element.textContent === name,
+				);
+				if (!button) throw new Error(`${name} not found`);
+				return button;
+			}
+
+			it('moves focus between the search input and the controls with Tab and Shift+Tab', async () => {
+				renderWithTrailingButtons();
+				const search = await focusSearch();
+
+				await userEvent.tab();
+				expect(getButton('Action item-0')).toHaveFocus();
+				await userEvent.tab();
+				expect(getButton('Action item-1')).toHaveFocus();
+				await userEvent.tab({ shift: true });
+				await userEvent.tab({ shift: true });
+				expect(search).toHaveFocus();
+				expect(document.querySelector('[role="menu"]')).toBeInTheDocument();
+			});
+
+			it('activates the focused control with Enter and does not select the item', async () => {
+				const { onAction, onSelect } = renderWithTrailingButtons();
+				await focusSearch();
+
+				await userEvent.tab();
+				await userEvent.keyboard('{Enter}');
+
+				expect(onAction).toHaveBeenCalledWith('item-0');
+				expect(onSelect).not.toHaveBeenCalled();
+			});
+
+			it('closes the menu on Tab from the last control', async () => {
+				renderWithTrailingButtons();
+				await focusSearch();
+
+				await userEvent.tab();
+				await userEvent.tab();
+				await userEvent.tab();
+
+				await waitFor(() => {
+					expect(document.querySelector('[role="menu"]')).not.toBeInTheDocument();
+				});
+			});
+		});
 	});
 
 	describe('external search mode', () => {
+		it('selects a footer action from the external input and clears the highlight when disabled', async () => {
+			const footerAction = shallowRef<DropdownMenuItemProps>({
+				id: 'retry',
+				label: 'Retry',
+				keepOpen: true,
+			});
+			const { findByRole, selected, isOpen } = renderExternalDropdown([], footerAction);
+			const search = await findByRole('combobox');
+			const action = await findByRole('menuitem', { name: 'Retry' });
+			const user = userEvent.setup();
+			search.focus();
+
+			await user.keyboard('{ArrowDown}{ArrowUp}{Enter}');
+
+			expect(action.id).not.toBe('');
+			expect(search).toHaveAttribute('aria-activedescendant', action.id);
+			expect(search).toHaveFocus();
+			expect(selected).toEqual(['retry']);
+			expect(isOpen.value).toBe(true);
+
+			footerAction.value = { ...footerAction.value, disabled: true };
+			await waitFor(() => {
+				expect(search).not.toHaveAttribute('aria-activedescendant');
+			});
+			await user.keyboard('{Enter}');
+			expect(selected).toEqual(['retry']);
+		});
+
 		it('should manage and restore the external target ARIA attributes', async () => {
 			const wrapper = renderExternalDropdown();
 			const textarea = wrapper.container.querySelector('textarea')!;
@@ -1115,6 +1591,38 @@ describe('N8nDropdownMenu', () => {
 
 			await userEvent.keyboard('{Enter}');
 			expect(wrapper.selected).toEqual(['parent']);
+		});
+
+		it('restores only the parent highlight when navigation closes a submenu after hovering the footer', async () => {
+			const user = userEvent.setup();
+			const { findByRole, queryByRole, textareaRef, selected } = renderExternalDropdown(
+				[
+					{
+						id: 'parent',
+						label: 'Parent',
+						selectable: true,
+						children: [{ id: 'child', label: 'Child' }],
+					},
+				],
+				shallowRef({ id: 'create', label: 'Create' }),
+			);
+			const parent = await findByRole('menuitem', { name: 'Parent' });
+			const action = await findByRole('menuitem', { name: 'Create' });
+			await waitFor(() => expect(textareaRef.value).toHaveFocus());
+			await user.keyboard('{ArrowDown}{ArrowRight}');
+			await findByRole('menuitem', { name: 'Child' });
+			await user.hover(action);
+			expect(textareaRef.value).toHaveAttribute('aria-activedescendant', action.id);
+
+			await user.keyboard('{ArrowDown}');
+			await waitFor(() =>
+				expect(queryByRole('menuitem', { name: 'Child' })).not.toBeInTheDocument(),
+			);
+			expect(textareaRef.value).toHaveAttribute('aria-activedescendant', parent.id);
+			expect(parent).toHaveAttribute('data-virtual-highlighted');
+			expect(action).not.toHaveAttribute('data-virtual-highlighted');
+			await user.keyboard('{Enter}');
+			expect(selected).toEqual(['parent']);
 		});
 
 		it('should highlight the first child that arrives after opening a sub-menu with ArrowRight', async () => {

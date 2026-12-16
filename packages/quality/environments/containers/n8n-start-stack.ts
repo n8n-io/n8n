@@ -147,6 +147,19 @@ ${colors.yellow}Notes:${colors.reset}
 `);
 }
 
+export function parseStackEnv(values: string[]): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const entry of values) {
+		const separator = entry.indexOf('=');
+		if (separator < 1) {
+			log.warn('Invalid env format (expected KEY=VALUE)');
+			continue;
+		}
+		env[entry.slice(0, separator)] = entry.slice(separator + 1);
+	}
+	return env;
+}
+
 async function main() {
 	const { values } = parseArgs({
 		args: process.argv.slice(2),
@@ -268,21 +281,7 @@ async function main() {
 		);
 	}
 
-	// Parse environment variables
-	if (values.env && values.env.length > 0) {
-		config.env = {};
-
-		for (const envStr of values.env) {
-			const [key, ...valueParts] = envStr.split('=');
-			const value = valueParts.join('='); // Handle values with = in them
-
-			if (key && value) {
-				config.env[key] = value;
-			} else {
-				log.warn(`Invalid env format: ${envStr} (expected KEY=VALUE)`);
-			}
-		}
-	}
+	if (values.env?.length) config.env = parseStackEnv(values.env);
 
 	// Services-only mode: start containers, write .env, no n8n
 	if (servicesOnly) {
@@ -373,6 +372,9 @@ async function main() {
 
 		console.log('');
 		log.info(`n8n URL: ${colors.bright}${colors.green}${stack.baseUrl}${colors.reset}`);
+
+		log.info(`N8N_BASE_URL=${stack.baseUrl}`);
+		log.info(`N8N_INTERNAL_URL=${stack.internalMainUrls[0]}`);
 
 		// Display OIDC configuration if enabled
 		const keycloakResult = stack.serviceResults.keycloak as KeycloakResult | undefined;

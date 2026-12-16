@@ -11,6 +11,8 @@ on:
 env:
   NODE_OPTIONS: '--max-old-space-size=6144'
 
+permissions: {}
+
 jobs:
   smoke:
     name: Dev-server smoke

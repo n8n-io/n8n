@@ -208,6 +208,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  varchar_32_ testTaskId
   varchar_255_ title
   integer totalCompletionTokens
   double_precision totalCost
@@ -521,6 +522,7 @@ erDiagram
 "public.oauth_access_tokens" {
   varchar clientId FK
   uuid credentialId FK
+  bigint expiresAt
   varchar resource
   varchar token
   uuid userId FK

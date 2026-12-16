@@ -1024,6 +1024,30 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
+		it('counts once more after a pending count when renewals succeed during it', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countUnexpired
+				.mockImplementationOnce(
+					async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+				)
+				.mockResolvedValueOnce(5);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 3);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(3);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			finishCount(3);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(2);
+			expect(metrics.setLiveSessions.mock.calls).toEqual([
+				['test-kind', 3],
+				['test-kind', 5],
+			]);
+		});
+
 		it('sets no gauge when the session is lost during the count', async () => {
 			let finishCount!: (count: number) => void;
 			sessions.countUnexpired.mockImplementationOnce(
@@ -1104,6 +1128,34 @@ describe('LeaseSessionManager', () => {
 			await session.stop();
 
 			expect(metrics.recordSessionLost).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('renewal metrics', () => {
+		it('records the duration of each renewal call and marks the calls that throw as failed', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+			sessions.renewLive
+				.mockImplementationOnce(async () => {
+					now.mono += 250;
+					return true;
+				})
+				.mockImplementationOnce(async () => {
+					now.mono += 1500;
+					throw new Error('database unavailable');
+				})
+				.mockImplementationOnce(async () => {
+					now.mono += 100;
+					return false;
+				});
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 3);
+
+			expect(metrics.recordRenewal.mock.calls).toEqual([
+				['test-kind', 0.25, false],
+				['test-kind', 1.5, true],
+				['test-kind', 0.1, false],
+			]);
 		});
 	});
 });

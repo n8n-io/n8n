@@ -40,6 +40,7 @@ const plainStores = (
 	executionStore,
 	stepStore: mock<EngineStores['stepStore']>(),
 	executionViewStore,
+	stepJournalStore: mock<EngineStores['stepJournalStore']>(),
 });
 
 const fakeQueue = <TMessage>(size = 0) => {

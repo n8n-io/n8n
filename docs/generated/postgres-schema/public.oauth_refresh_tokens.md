@@ -36,6 +36,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_refresh_tokens_expiresAt | CREATE INDEX "IDX_oauth_refresh_tokens_expiresAt" ON public.oauth_refresh_tokens USING btree ("expiresAt") |
 | IDX_oauth_refresh_tokens_familyId | CREATE INDEX "IDX_oauth_refresh_tokens_familyId" ON public.oauth_refresh_tokens USING btree ("familyId") |
 | PK_74abaed0b30711b6532598b0392 | CREATE UNIQUE INDEX "PK_74abaed0b30711b6532598b0392" ON public.oauth_refresh_tokens USING btree (token) |
 

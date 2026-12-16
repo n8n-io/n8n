@@ -191,6 +191,64 @@ describe('useModelCatalog', () => {
 		);
 	});
 
+	it('settles loadVerifiedModels only after the provider list has arrived', async () => {
+		mocks.getModelCatalog.mockResolvedValue({
+			anthropic: provider('anthropic', {
+				'claude-sonnet-4-6': model('claude-sonnet-4-6', 'Claude Sonnet 4.6'),
+				'claude-opus-4-0': model('claude-opus-4-0', 'Claude Opus 4'),
+			}),
+		});
+		let respond = (_value: unknown) => {};
+		mocks.getProviderModels.mockReturnValue(
+			new Promise((resolve) => {
+				respond = resolve;
+			}),
+		);
+
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelsForPicker, loadVerifiedModels } = useModelCatalog();
+		await ensureLoaded('project-1');
+		const credentials = { anthropic: 'new-credential' };
+
+		let settled = false;
+		void loadVerifiedModels('anthropic', 'new-credential').then(() => (settled = true));
+		await flushAsync();
+		expect(settled).toBe(false);
+
+		respond({
+			provider: 'anthropic',
+			verified: true,
+			models: [model('claude-sonnet-4-6', 'Claude Sonnet 4.6')],
+		});
+		await flushAsync();
+
+		expect(settled).toBe(true);
+		expect(modelIds(getModelsForPicker(credentials).anthropic?.models ?? [])).toEqual([
+			'claude-sonnet-4-6',
+		]);
+	});
+
+	it('gives the verified list of a credential only for the loaded project', async () => {
+		mocks.getModelCatalog.mockResolvedValue({});
+		mocks.getProviderModels.mockResolvedValue({
+			provider: 'anthropic',
+			verified: true,
+			models: [model('claude-sonnet-4-6')],
+		});
+
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelsForPicker, getVerifiedModels } = useModelCatalog();
+		expect(getVerifiedModels('anthropic', 'anthropic-credential-id')).toBeUndefined();
+
+		await ensureLoaded('project-1');
+		getModelsForPicker({ anthropic: 'anthropic-credential-id' });
+		await flushAsync();
+
+		expect(
+			getVerifiedModels('anthropic', 'anthropic-credential-id')?.map((entry) => entry.id),
+		).toEqual(['claude-sonnet-4-6']);
+	});
+
 	it('keeps the unavailable reason without falling back to the catalog', async () => {
 		mocks.getModelCatalog.mockResolvedValue({
 			'azure-openai': provider('azure-openai', { 'gpt-4o': model('gpt-4o', 'GPT-4o') }),
@@ -204,7 +262,7 @@ describe('useModelCatalog', () => {
 		});
 
 		const { useModelCatalog } = await import('../composables/useModelCatalog');
-		const { ensureLoaded, getModelsForPicker } = useModelCatalog();
+		const { ensureLoaded, getModelsForPicker, getVerifiedModels } = useModelCatalog();
 		await ensureLoaded('project-1');
 		const credentials = { 'azure-openai': 'azure-credential-id' };
 
@@ -216,6 +274,8 @@ describe('useModelCatalog', () => {
 			unavailable: true,
 			unavailableReason: 'endpoint_type_unsupported',
 		});
+		// No list is not an empty list, so the model row does not warn.
+		expect(getVerifiedModels('azure-openai', 'azure-credential-id')).toBeUndefined();
 	});
 
 	it('lists models with a priority first and the rest by name', async () => {

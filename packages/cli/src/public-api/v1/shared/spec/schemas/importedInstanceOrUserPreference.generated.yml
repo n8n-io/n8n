@@ -1,0 +1,21 @@
+type: object
+properties:
+  id:
+    type: string
+    format: uuid
+  scope:
+    type: string
+    enum:
+      - instance
+      - user
+  status:
+    type: string
+    enum:
+      - created
+      - updated
+      - deleted
+      - skipped
+required:
+  - id
+  - scope
+  - status

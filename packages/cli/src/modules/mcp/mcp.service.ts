@@ -36,7 +36,6 @@ import {
 	type INode,
 	type IRun,
 } from 'n8n-workflow';
-import type z from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
@@ -93,6 +92,7 @@ import type {
 	RegisterToolFn,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from './mcp.types';
 import { shapeToStandardSchema } from './tool-schema.util';
 import { createCreateFolderTool } from './tools/create-folder.tool';
@@ -119,6 +119,7 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
+import { createHttpPolicyReader } from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -400,7 +401,7 @@ export class McpService {
 		const caller = auth?.caller;
 		const telemetryCaller = caller?.authType === 'api_key' ? { authType: caller.authType } : caller;
 		// EOF Experiment cleanup
-		return (tool: ToolDefinition<z.ZodRawShape, ToolHandlerResult>) => {
+		return (tool: ToolDefinition<ToolShape, ToolHandlerResult>) => {
 			// `ToolHandler` is a union of 1- and 2-arity signatures, so we invoke it
 			// through a generic callable and narrow the result back to a tool result.
 			const invoke = tool.handler as (...handlerArgs: unknown[]) => Promise<ToolHandlerResult>;
@@ -732,6 +733,7 @@ export class McpService {
 			this.telemetry,
 			this,
 			this.logger,
+			allowedToolNames?.has('get_workflow_execution') ?? true,
 		);
 		registerIfAllowed(testWorkflowTool);
 
@@ -1126,11 +1128,19 @@ export class McpService {
 				? this.mcpConfig.maxWorkflowCodeLength
 				: MAX_WORKFLOW_CODE_LENGTH;
 
+		const readCredential = createHttpPolicyReader(
+			user,
+			allowedToolNames,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
+
 		const validateTool = createValidateWorkflowCodeTool(
 			user,
 			this.telemetry,
 			this.nodeTypes,
 			maxWorkflowCodeLength,
+			readCredential,
 		);
 		registerIfAllowed(validateTool);
 
@@ -1150,6 +1160,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				maxWorkflowCodeLength,
 			},
 			this.logger,
@@ -1260,6 +1271,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				readMigrationFindings,
 			},
 			this.logger,

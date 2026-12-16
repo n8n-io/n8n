@@ -1,6 +1,6 @@
 import type { JSONObject, ToolContext } from '@n8n/agents';
 import { accountSummary, type User } from '@n8n/db';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const REQUESTER_KEY = 'n8nAgentReviewRequester';
 const requesterSchema = z.object({

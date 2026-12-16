@@ -245,6 +245,39 @@ it('offers workflow destinations only when a guardrail sends its flags to this r
 	wrapper.unmount();
 });
 
+it('offers workflow destinations only when a model guardrail sends its flags to this review', () => {
+	const wrapper = render(
+		{},
+		{
+			...context,
+			getConfig: () => ({
+				name: 'Agent',
+				model: 'anthropic/test',
+				instructions: 'Help',
+				config: {
+					guardrails: {
+						main: [
+							{
+								kind: 'keywords',
+								id: 'g1',
+								keywords: ['secret'],
+								response: 'approval',
+								approvalConfigurationId: 'approval',
+							},
+						],
+					},
+				},
+			}),
+		},
+	);
+
+	expect(wrapper.getComponent(AgentApprovalDestinationMenu).props('workflowOnly')).toBe(true);
+	expect(wrapper.get('[data-testid="agent-hitl-guardrail-destination-hint"]').text()).toContain(
+		'stay a workflow',
+	);
+	wrapper.unmount();
+});
+
 it('keeps channel destinations when no guardrail sends to this review', () => {
 	const wrapper = render(
 		{},
@@ -720,11 +753,14 @@ it('shows Retry when a search fails and Load more when search has more than 20 r
 		await flushPromises();
 		const rootMenu = getMenus()[0];
 		const input = wrapper.get('[role="menu"] input');
+		const itemsContainer = rootMenu.querySelector('[data-menu-items]')?.parentElement;
+		expect(itemsContainer?.nextElementSibling).toHaveTextContent('Create new workflow');
 
 		await input.setValue('Approval');
 		await vi.waitFor(() => {
 			expect(rootMenu.textContent).toContain('Could not load destinations');
 		});
+		expect(itemsContainer?.nextElementSibling).toBeNull();
 		const retry = getMenuItems(rootMenu).find((item) => item.textContent?.trim() === 'Try again');
 		expect(retry).toBeTruthy();
 		retry!.click();

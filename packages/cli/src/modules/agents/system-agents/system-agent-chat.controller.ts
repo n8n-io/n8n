@@ -19,10 +19,22 @@ import {
 	type SystemAgentThreadsResponse,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Param, Patch, Post, Query, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Delete,
+	Get,
+	Middleware,
+	Param,
+	Patch,
+	Post,
+	Query,
+	RestController,
+} from '@n8n/decorators';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
-import type { Response } from 'express';
+import type { NextFunction, Response } from 'express';
+
+import { sendErrorResponse } from '@/response-helper';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentChatExecutionService } from '../agent-chat-execution.service';
@@ -76,6 +88,21 @@ export class SystemAgentChatController {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {}
+
+	/** Stop and delete check only ownership, so check visibility before every chat route. */
+	@Middleware()
+	checkVisibility(
+		req: AuthenticatedRequest<{ agentId: string }>,
+		res: Response,
+		next: NextFunction,
+	) {
+		const { agentId } = req.params;
+		if (!this.systemAgents.isUserFacing(agentId)) {
+			sendErrorResponse(res, new NotFoundError(`Agent "${agentId}" not found`));
+			return;
+		}
+		next();
+	}
 
 	/**
 	 * Queue a message. An existing session keeps its working project. A new
@@ -394,6 +421,22 @@ export class SystemAgentChatController {
 		if (outcome === 'not-found') throw new NotFoundError('Background job not found');
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
 		return toBackgroundJobsResponse(jobs);
+	}
+
+	/**
+	 * Cancel every running background job of the session. A system agent cannot continue a
+	 * paused job, so the stop cancels the jobs, and the agent is told, like a Stop on one job.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/stop')
+	async stopBackgroundJobs(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		await this.backgroundJobService.cancelForSession(agentId, thread.id, { wakeParent: true });
+		return toBackgroundJobsResponse(
+			await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+		);
 	}
 
 	/** Answer the approval that a background job of the session waits for. */
