@@ -6,6 +6,10 @@ import { computed } from 'vue';
 const customMcpServersEnabled = () =>
 	capabilityRegistry.tryUse(capabilities.customMcpServersEnabled)?.() === true;
 
+/** The shell provides the Environments settings. No provider means that promotions are off. */
+const promotionsEnabled = () =>
+	capabilityRegistry.tryUse(capabilities.environmentsSettings)?.isPromotionsEnabled() === true;
+
 /** The resource of a scope, for example `mcpServer` for `mcpServer:read`. */
 export const resourceOfScope = (scope: string) => scope.split(':')[0];
 
@@ -29,6 +33,7 @@ export function useHiddenRoleResources() {
 		if (!settingsStore.isModuleActive('mcp-servers') || !customMcpServersEnabled()) {
 			hidden.add('mcpServer');
 		}
+		if (!promotionsEnabled()) hidden.add('promotions');
 		return hidden;
 	});
 }

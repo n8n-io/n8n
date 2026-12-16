@@ -1,6 +1,7 @@
 import { createComponentRenderer, type MockedStore, mockedStore } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { vi } from 'vitest';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import userEvent from '@testing-library/user-event';
 import type { Role } from '@n8n/permissions';
 import RoleHoverPopover from './RoleHoverPopover.vue';
@@ -73,6 +74,7 @@ describe('RoleHoverPopover', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		capabilityRegistry.clear();
 		createTestingPinia();
 		settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isCustomRolesFeatureEnabled = true;
@@ -103,11 +105,27 @@ describe('RoleHoverPopover', () => {
 				TOTAL_PROJECT_PERMISSIONS -
 				scopeCountOf('app') -
 				scopeCountOf('mcpServer') -
-				scopeCountOf('projectSkill');
+				scopeCountOf('projectSkill') -
+				scopeCountOf('promotions');
 			expect(getByText(`3/${total} permissions`)).toBeInTheDocument();
 		});
 
 		it('should count the scopes of a resource once its feature is on', () => {
+			settingsStore.isAppsEnabled = true;
+			const { getByText } = renderComponent();
+
+			const total =
+				TOTAL_PROJECT_PERMISSIONS -
+				scopeCountOf('mcpServer') -
+				scopeCountOf('projectSkill') -
+				scopeCountOf('promotions');
+			expect(getByText(`3/${total} permissions`)).toBeInTheDocument();
+		});
+
+		it('should count the promotions scopes once promotions is on', () => {
+			capabilityRegistry.provide(capabilities.environmentsSettings, {
+				isPromotionsEnabled: () => true,
+			} as never);
 			settingsStore.isAppsEnabled = true;
 			const { getByText } = renderComponent();
 

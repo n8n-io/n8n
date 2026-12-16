@@ -15,7 +15,6 @@ import { SCOPE_TYPES, SCOPES, normalizeCoupledScopes } from './projectRoleScopes
 import RoleEditorLayout, { type RoleEditorLabels } from '../components/RoleEditorLayout.vue';
 import RoleAssignmentsTab from './RoleAssignmentsTab.vue';
 import { useRoleEditorForm } from '../composables/useRoleEditorForm';
-import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { CUSTOM_ROLE_SCOPE_WHITELIST } from '@n8n/permissions';
 import { useHiddenRoleResources, withoutHiddenScopes } from '../composables/useHiddenRoleResources';
 
@@ -28,11 +27,6 @@ const i18n = useI18n();
 const message = useMessage();
 const telemetry = useTelemetry();
 const settingsStore = useSettingsStore();
-// The shell provides the Environments settings. No provider means that promotions are off.
-const isPromotionsEnabled = computed(
-	() =>
-		capabilityRegistry.tryUse(capabilities.environmentsSettings)?.isPromotionsEnabled() === true,
-);
 
 const props = defineProps<{ roleSlug?: string }>();
 
@@ -89,9 +83,6 @@ const scopeTypes = computed(() => {
 	let types = SCOPE_TYPES.filter((type) => !hiddenResources.value.has(type));
 	if (!settingsStore.moduleSettings['external-secrets']?.roleBasedAccess) {
 		types = types.filter((type) => type !== 'externalSecretsProvider' && type !== 'externalSecret');
-	}
-	if (!isPromotionsEnabled.value) {
-		types = types.filter((type) => type !== 'promotions');
 	}
 	return types;
 });
@@ -272,11 +263,9 @@ function setPreset(slug: string) {
 	}
 
 	// The admin cannot see the scopes of a hidden feature, so a preset must not copy them.
-	const hidden = new Set(hiddenResources.value);
-	if (!isPromotionsEnabled.value) hidden.add('promotions');
 	form.value.scopes = withoutHiddenScopes(
 		structuredClone(toRaw(preset.scopes)).filter((s) => CUSTOM_ROLE_SCOPE_WHITELIST.project.has(s)),
-		hidden,
+		hiddenResources.value,
 	);
 }
 
