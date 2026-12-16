@@ -20,7 +20,12 @@ import { useI18n } from '@n8n/i18n';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
-import { createRunExecutionData, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import {
+	createRunExecutionData,
+	type IRunData,
+	NodeConnectionTypes,
+	NodeOperationError,
+} from 'n8n-workflow';
 import { computed, shallowRef } from 'vue';
 import OutputPanel from './OutputPanel.vue';
 
@@ -164,6 +169,81 @@ describe('OutputPanel read-only actions (GOV-117)', () => {
 		const { getByTestId } = renderOutputPanel(false, true);
 
 		expect(getByTestId('ndv-unpin-data')).toBeInTheDocument();
+	});
+});
+
+describe('OutputPanel unused tool notice', () => {
+	const notice = useI18n().baseText('ndv.output.noToolUsedInfo');
+	const agent = createTestNode({ name: 'AI Agent', type: AGENT_NODE_TYPE });
+	const tool = createTestNode({
+		name: 'Calculator',
+		type: '@n8n/n8n-nodes-langchain.toolCalculator',
+	});
+
+	afterEach(async () => {
+		await vi.dynamicImportSettled();
+	});
+
+	function renderAgentWithTool(runData?: IRunData) {
+		const pinia = createTestingPinia({ stubActions: false });
+		const workflow = createTestWorkflow({
+			nodes: [agent, tool],
+			connections: {
+				[tool.name]: {
+					[NodeConnectionTypes.AiTool]: [
+						[{ node: agent.name, type: NodeConnectionTypes.AiTool, index: 0 }],
+					],
+				},
+			},
+		});
+		const documentId = createWorkflowDocumentId(workflow.id);
+		const documentStore = useWorkflowDocumentStore(documentId);
+		documentStore.hydrate(workflow);
+		useNDVStore(documentId).setActiveNodeName(agent.name, 'other');
+
+		if (runData) {
+			useWorkflowExecutionStateStore(documentId).setWorkflowExecutionData(
+				createTestWorkflowExecutionResponse({
+					workflowData: workflow,
+					status: 'success',
+					data: createRunExecutionData({ resultData: { runData } }),
+				}),
+			);
+		}
+
+		return createComponentRenderer(OutputPanel, {
+			pinia,
+			props: { runIndex: 0, pushRef: 'pushRef', displayMode: 'schema' },
+			global: {
+				provide: {
+					[WorkflowIdKey as symbol]: computed(() => workflow.id),
+					[WorkflowDocumentStoreKey as symbol]: shallowRef(documentStore),
+				},
+			},
+		})();
+	}
+
+	it('hides the notice before the agent runs', () => {
+		const { getByText, queryByText } = renderAgentWithTool();
+
+		expect(getByText('No output data')).toBeVisible();
+		expect(queryByText(notice)).not.toBeInTheDocument();
+	});
+
+	it('shows the notice when the agent did not use its connected tool', () => {
+		const { getByText } = renderAgentWithTool({ [agent.name]: [createTestTaskData()] });
+
+		expect(getByText(notice)).toBeVisible();
+	});
+
+	it('hides the notice when the agent used its connected tool', () => {
+		const { getByTestId, queryByText } = renderAgentWithTool({
+			[agent.name]: [createTestTaskData()],
+			[tool.name]: [createTestTaskData({ data: { [NodeConnectionTypes.AiTool]: [[]] } })],
+		});
+
+		expect(getByTestId('node-run-status-success')).toBeVisible();
+		expect(queryByText(notice)).not.toBeInTheDocument();
 	});
 });
 
