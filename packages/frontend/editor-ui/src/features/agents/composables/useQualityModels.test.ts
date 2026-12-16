@@ -19,8 +19,6 @@ const comparisons = vi.hoisted(() => ({
 	start: vi.fn(),
 	cancel: vi.fn(),
 	remove: vi.fn(),
-	loadSchedule: vi.fn(),
-	saveSchedule: vi.fn(),
 }));
 const flag = vi.hoisted(() => ({ on: true }));
 vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
@@ -41,7 +39,6 @@ vi.mock('@/features/agents/agentComparisons.store', () => ({
 		get reports() {
 			return state.reports;
 		},
-		schedule: null,
 		...comparisons,
 	}),
 }));
@@ -141,7 +138,6 @@ describe('useQualityModels', () => {
 		comparisons.cancel.mockResolvedValue(true);
 		comparisons.remove.mockResolvedValue(undefined);
 		goldCases.load.mockResolvedValue(undefined);
-		comparisons.loadSchedule.mockResolvedValue(undefined);
 		credentials.byProvider = {};
 		flag.on = true;
 	});
@@ -181,11 +177,10 @@ describe('useQualityModels', () => {
 			scope.stop();
 		});
 
-		it('loads the schedule and lists the comparisons again every 30 seconds', async () => {
+		it('lists the comparisons again every 30 seconds', async () => {
 			vi.useFakeTimers();
 			const { scope } = setup();
 			await flushPromises();
-			expect(comparisons.loadSchedule).toHaveBeenCalledWith('project-1', 'agent-1');
 			const calls = comparisons.list.mock.calls.length;
 
 			await vi.advanceTimersByTimeAsync(30_000);
@@ -196,7 +191,7 @@ describe('useQualityModels', () => {
 			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
 		});
 
-		it('does not load the schedule or poll when the flag is off', async () => {
+		it('does not poll when the flag is off', async () => {
 			vi.useFakeTimers();
 			flag.on = false;
 			const { scope } = setup();
@@ -205,7 +200,6 @@ describe('useQualityModels', () => {
 
 			await vi.advanceTimersByTimeAsync(60_000);
 
-			expect(comparisons.loadSchedule).not.toHaveBeenCalled();
 			expect(comparisons.list.mock.calls.length).toBe(calls);
 			scope.stop();
 		});

@@ -11,7 +11,6 @@ import { computed, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
-import AgentQualityCheckSchedule from '@/features/agents/components/quality/AgentQualityCheckSchedule.vue';
 import AgentQualityLanding from '@/features/agents/components/quality/AgentQualityLanding.vue';
 import type { ModelTableRow } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
@@ -41,8 +40,6 @@ const props = defineProps<{
 	agentName?: string;
 	/** The agent's config, so "Apply to draft" can change its model. */
 	config?: AgentJsonConfig | null;
-	/** Checks run only for a published agent. */
-	isPublished?: boolean;
 }>();
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -94,8 +91,6 @@ const {
 	remove,
 	isChecking,
 	checkRun,
-	schedule,
-	saveSchedule,
 } = useQualityModels({
 	projectId: () => props.projectId,
 	agentId: () => props.agentId,
@@ -105,16 +100,6 @@ const {
 const slotState = computed(() =>
 	isChecking.value ? 'checking' : improveSlotState(exampleCount.value),
 );
-
-/** A check needs a published agent and a model that was tried. Turning checks off is always fine. */
-const checkDisabledReason = computed(() => {
-	if (schedule.value && schedule.value.cadence !== 'disabled') return null;
-	if (!props.isPublished) return i18n.baseText('agentQuality.check.disabled.unpublished');
-	if (!tried.value.some((row) => row.hasResult)) {
-		return i18n.baseText('agentQuality.check.disabled.noModels');
-	}
-	return null;
-});
 
 // ---------------------------------------------------------------------------
 // The rows
@@ -424,11 +409,6 @@ function onUndo() {
 				@retry="retry"
 				@pick-model="(selection) => tryPicked(selection.provider, selection.model)"
 				@select-credential="selectCredential"
-			/>
-			<AgentQualityCheckSchedule
-				:schedule="schedule"
-				:disabled-reason="checkDisabledReason"
-				@save="saveSchedule"
 			/>
 		</div>
 	</div>

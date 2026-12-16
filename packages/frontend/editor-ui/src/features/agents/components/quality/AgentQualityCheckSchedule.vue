@@ -93,27 +93,28 @@ const status = computed(() => {
 				:items="items"
 				:disabled="disabledReason !== null"
 				size="small"
-				:class="$style.select"
+				:class="$style.control"
 				data-test-id="agent-quality-check-cadence"
 				@update:model-value="setCadence"
 			/>
-			<div v-if="cadence !== 'disabled'" :class="$style.cap" data-test-id="agent-quality-check-cap">
-				<N8nText tag="label" step="sm" color="text-light">{{
-					i18n.baseText('agentQuality.check.cap.label')
-				}}</N8nText>
-				<N8nInputNumber
-					:model-value="cap"
-					:min="0.01"
-					:max="QUALITY_CHECK_MAX_SPEND_CAP_USD"
-					:precision="2"
-					:controls="false"
-					:disabled="disabledReason !== null"
-					size="small"
-					:class="$style.capInput"
-					@update:model-value="setCap"
-					@blur="saveCap"
-				/>
-			</div>
+		</div>
+		<div v-if="cadence !== 'disabled'" :class="$style.row" data-test-id="agent-quality-check-cap">
+			<N8nText tag="label" for="agent-quality-check-cap" step="sm" color="text-dark">{{
+				i18n.baseText('agentQuality.check.cap.label')
+			}}</N8nText>
+			<N8nInputNumber
+				id="agent-quality-check-cap"
+				:model-value="cap"
+				:min="0.01"
+				:max="QUALITY_CHECK_MAX_SPEND_CAP_USD"
+				:precision="2"
+				:controls="false"
+				:disabled="disabledReason !== null"
+				size="small"
+				:class="$style.control"
+				@update:model-value="setCap"
+				@blur="saveCap"
+			/>
 		</div>
 		<N8nText v-if="disabledReason" step="sm" color="text-light">{{ disabledReason }}</N8nText>
 		<N8nText
@@ -128,30 +129,24 @@ const status = computed(() => {
 
 <style module lang="scss">
 .checks {
+	--quality-settings--label: 4rem;
+
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 }
 
+// A label, then its control, as in the other rows of the Improve settings. A longer translated label
+// wraps in its column.
 .row {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: var(--quality-settings--label) minmax(0, 15rem);
 	align-items: center;
-	gap: var(--spacing--xs);
+	column-gap: var(--spacing--sm);
+	min-height: var(--height--lg);
 }
 
-.select {
-	width: auto;
-	min-width: 9rem;
-}
-
-.cap {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-}
-
-.capInput {
-	width: 6rem;
+.control {
+	width: 100%;
 }
 </style>

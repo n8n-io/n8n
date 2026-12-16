@@ -9,7 +9,7 @@
  * it as the check, and the rows keep the results of before. The list is read again every 30 seconds,
  * so a check that starts while the tab is open shows up.
  */
-import type { ModelComparisonReport, QualityCheckCadence } from '@n8n/api-types';
+import type { ModelComparisonReport } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -180,14 +180,6 @@ export function useQualityModels(options: {
 
 	const checkRun = computed<RowTile | undefined>(() => check.value?.tile());
 
-	async function saveSchedule(body: { cadence: QualityCheckCadence; spendCapUsd: number }) {
-		try {
-			await comparisonsStore.saveSchedule(options.projectId(), options.agentId(), body);
-		} catch (error) {
-			toast.showError(error, i18n.baseText('agentQuality.check.saveError'));
-		}
-	}
-
 	let listPoll: ReturnType<typeof setInterval> | undefined;
 	function startListPoll() {
 		listPoll ??= setInterval(() => {
@@ -288,14 +280,7 @@ export function useQualityModels(options: {
 				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
 			}
 			await refresh();
-			if (comparisonFlag.value) {
-				try {
-					await comparisonsStore.loadSchedule(projectId, agentId);
-				} catch (error) {
-					toast.showError(error, i18n.baseText('agentQuality.check.loadError'));
-				}
-				startListPoll();
-			}
+			if (comparisonFlag.value) startListPoll();
 		},
 		{ immediate: true },
 	);
@@ -325,7 +310,5 @@ export function useQualityModels(options: {
 		remove,
 		isChecking,
 		checkRun,
-		schedule: computed(() => comparisonsStore.schedule),
-		saveSchedule,
 	};
 }

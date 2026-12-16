@@ -54,6 +54,7 @@ import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentQualitySection from './AgentQualitySection.vue';
+import AgentQualitySettingsPanel from '@/features/agents/components/quality/AgentQualitySettingsPanel.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -691,6 +692,11 @@ defineExpose({ onSetupTaskAction });
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
+						<AgentQualitySettingsPanel
+							:project-id="projectId"
+							:agent-id="agentId"
+							:is-published="Boolean(agent?.activeVersionId)"
+						/>
 						<AgentAdvancedPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
@@ -724,7 +730,6 @@ defineExpose({ onSetupTaskAction });
 						:agent-id="agentId"
 						:agent-name="localConfig?.name ?? agent?.name"
 						:config="localConfig"
-						:is-published="Boolean(agent?.activeVersionId)"
 						@update:config="emit('update:config', $event)"
 					/>
 				</AgentBuilderTabPanel>
