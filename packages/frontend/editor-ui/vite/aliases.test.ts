@@ -89,7 +89,10 @@ describe('editor-ui vite aliases', () => {
 		const pathed = [...editorUiPaths.keys()]
 			// This is the browser stub of editor-ui. It is not a package that the frontend reads from
 			// source.
-			.filter((name) => name !== '@n8n/expression-runtime');
+			.filter((name) => name !== '@n8n/expression-runtime')
+			// This entry points `vize check` at the built declaration files, and not at source. The
+			// bundle also reads the built package.
+			.filter((name) => name !== '@n8n/tournament');
 
 		expect(pathed.filter((name) => !aliased.has(name))).toEqual([]);
 	});
