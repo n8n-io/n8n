@@ -311,7 +311,8 @@ export function toIr(generated: GeneratedCase): IrWorkflow {
 	const subWorkflows = lowerSubWorkflows(state);
 	const edges = [...state.edges, ...rawEdges];
 	const firedTrigger = triggers[generated.fired].key;
-	const nodes = toIrNodes(state.nodes, edges, generated.fired === 0 ? undefined : firedTrigger);
+	const canSkipNodes = generated.fired !== 0 || rawEdges.length > 0;
+	const nodes = toIrNodes(state.nodes, edges, canSkipNodes ? firedTrigger : undefined);
 	for (const edge of rawEdges) {
 		const node = nodes.find((candidate) => candidate.key === edge.to);
 		if (node) node.via = 'rawEdge';

@@ -9,7 +9,7 @@ import type { CombinatorId, IrEdge } from './ir';
  *
  * Every block has one way in and one way out. Other branches end where they
  * stop. Only `merge` joins branches again, on two different inputs. So by
- * default no input gets more than one connection, which engine v2 refuses.
+ * default no input gets more than one connection from the same trigger.
  * `fanInPlain` breaks this rule on purpose.
  */
 export type NodeDraft = { catalogId: string; params: ParamDraft };
@@ -25,7 +25,7 @@ export type Block =
 	| { kind: 'fanOut'; targets: Block[] }
 	/** Two branches into the two inputs of a Merge node. */
 	| { kind: 'merge'; node: NodeDraft; left: Block | null; right: Block | null }
-	/** Many branches into input 0 of one node. Engine v2 refuses this today. */
+	/** Engine v1 runs once per connection. Engine v2 combines the inputs. */
 	| { kind: 'fanInPlain'; sources: Block[]; target: NodeDraft }
 	/** Split In Batches: output 1 runs the body, which returns to input 0. Output 0 continues. */
 	| { kind: 'loop'; node: NodeDraft; body: Block | null }
@@ -154,10 +154,9 @@ export function lowerBlock(block: Block, flow: Flow, state: LowerState): Flow {
 
 		case 'fanInPlain': {
 			const sources = block.sources.map((source) => lowerBlock(source, flow, state));
-			const upstream = union(...sources.map((source) => source.upstream));
-			const key = place(state, block.target, 'fanInPlain', upstream);
+			const key = place(state, block.target, 'fanInPlain', flow.upstream);
 			for (const source of sources) connect(state, source.ends, key, 0);
-			return after(key, 0, upstream);
+			return after(key, 0, flow.upstream);
 		}
 
 		case 'loop': {
