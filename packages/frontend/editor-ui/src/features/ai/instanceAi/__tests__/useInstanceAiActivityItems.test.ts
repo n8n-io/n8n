@@ -4,7 +4,10 @@ import { createThreadComponentRenderer } from './createThreadComponentRenderer';
 import { createTestingPinia } from '@pinia/testing';
 import { AiActivityTrace } from '../../shared/components/AiActivityTrace';
 import { useInstanceAiActivityItems } from '../composables/useInstanceAiActivityItems';
-import { ThinkingWordKey } from '../../shared/composables/useThinkingWords';
+import {
+	ThinkingStreamsProgressKey,
+	ThinkingWordKey,
+} from '../../shared/composables/useThinkingWords';
 import { defineComponent, h, ref, type PropType } from 'vue';
 import type {
 	InstanceAiAgentNode,
@@ -13,9 +16,6 @@ import type {
 } from '@n8n/api-types';
 
 const draftPreviewEnabled = ref(true);
-vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled', () => ({
-	useDraftWorkflowPreviewEnabled: () => draftPreviewEnabled,
-}));
 
 /** Renders one block the same way `AgentTimeline` does. */
 const ActivityBlock = defineComponent({
@@ -40,6 +40,7 @@ const ActivityBlock = defineComponent({
 
 const renderComponent = createThreadComponentRenderer(ActivityBlock, {
 	global: {
+		provide: { [ThinkingStreamsProgressKey]: draftPreviewEnabled },
 		stubs: {
 			ToolResultJson: true,
 			ToolResultRenderer: true,

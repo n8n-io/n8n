@@ -3,14 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
+import { ThinkingStreamsProgressKey } from '../../composables/useThinkingWords';
 import AiActivityThinkingStep from './AiActivityThinkingStep.vue';
 
 const draftPreviewEnabled = ref(true);
-vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled', () => ({
-	useDraftWorkflowPreviewEnabled: () => draftPreviewEnabled,
-}));
 
-const renderComponent = createComponentRenderer(AiActivityThinkingStep);
+const renderComponent = createComponentRenderer(AiActivityThinkingStep, {
+	global: { provide: { [ThinkingStreamsProgressKey]: draftPreviewEnabled } },
+});
 
 describe('AiActivityThinkingStep', () => {
 	beforeEach(() => {

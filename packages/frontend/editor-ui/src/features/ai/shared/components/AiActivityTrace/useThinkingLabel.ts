@@ -1,7 +1,9 @@
 import { useI18n } from '@n8n/i18n';
-import { computed, onUnmounted, ref, watch } from 'vue';
-import { useDraftWorkflowPreviewEnabled } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled';
-import { useThinkingWordRotation } from '../../composables/useThinkingWords';
+import { computed, inject, onUnmounted, ref, watch } from 'vue';
+import {
+	ThinkingStreamsProgressKey,
+	useThinkingWordRotation,
+} from '../../composables/useThinkingWords';
 import type { AiThinkingSegment } from './types';
 
 export interface ThinkingLabelSource {
@@ -23,14 +25,15 @@ export function formatThinkingDuration(totalSec: number): string {
 
 /**
  * Label of a thinking step. When done, it reads "Thought". While active, it
- * reads "Thinking…". The variant of the draft workflow preview experiment
- * streams progress into the thinking step, so there the active label rotates
+ * reads "Thinking…". A thread that provides `ThinkingStreamsProgressKey`, such
+ * as the variant of the draft workflow preview experiment, streams progress
+ * into the thinking step, so there the active label rotates
  * thinking words, such as "Pondering…", and `meta` holds the elapsed time.
  */
 export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	const i18n = useI18n();
-	const streamsProgress = useDraftWorkflowPreviewEnabled();
-	const simple = computed(() => !streamsProgress.value);
+	const streamsProgress = inject(ThinkingStreamsProgressKey, undefined);
+	const simple = computed(() => streamsProgress?.value !== true);
 
 	const nowMs = ref(Date.now());
 	const activeSinceMs = ref<number | null>(null);
