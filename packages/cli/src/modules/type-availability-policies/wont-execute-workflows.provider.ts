@@ -7,6 +7,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { CredentialDataError } from 'n8n-core';
 import { isCredentialDataEmpty } from 'n8n-workflow';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -26,6 +27,9 @@ import {
 	TypeAvailabilityPolicyService,
 	type ComposedTypeVerdict,
 } from './type-availability-policy.service';
+
+/** Decrypting runs on the main thread, so a large instance yields to other requests between batches. */
+const DECRYPT_BATCH_SIZE = 100;
 
 const deniedNames = (verdicts: ComposedTypeVerdict[]) =>
 	verdicts.filter((verdict) => verdict.action === 'deny').map((verdict) => verdict.name);
@@ -55,7 +59,8 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 		async (): Promise<WorkflowIdsQuery | null> => {
 			const credentials = await this.restrictedWorkflowRepository.findRunningCredentials({});
 			const empty: string[] = [];
-			for (const credential of credentials) {
+			for (const [index, credential] of credentials.entries()) {
+				if (index > 0 && index % DECRYPT_BATCH_SIZE === 0) await nextTurn();
 				if (await this.hasNoData(credential)) empty.push(credential.id);
 			}
 

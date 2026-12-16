@@ -254,6 +254,24 @@ describe('WontExecuteWorkflowsProvider', () => {
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
 		});
 
+		it('lets other work run between batches of a large instance, with the same result', async () => {
+			const credentials = Array.from({ length: 250 }, (_, i) => credential(`c${i}`));
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue(credentials);
+			let decrypted = 0;
+			credentialsService.decryptOrFail.mockImplementation(async (c) => {
+				decrypted++;
+				return { apiKey: c.id === 'c249' ? '' : 'secret' };
+			});
+			let decryptedWhenOtherWorkRan: number | undefined;
+			setImmediate(() => (decryptedWhenOtherWorkRan = decrypted));
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			expect(decryptedWhenOtherWorkRan).toBeLessThan(250);
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).toHaveBeenCalledWith(['c249'], {});
+		});
+
 		it('fails the request on an error other than unreadable data', async () => {
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('broken')]);
 			credentialsService.decryptOrFail.mockRejectedValue(new Error('connection lost'));
