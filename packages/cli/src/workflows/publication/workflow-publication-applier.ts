@@ -187,17 +187,25 @@ export class WorkflowPublicationApplier {
 		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
 		await this.deleteOwnerCacheEntry(record.workflowId);
-		const { workflow, oldVersion, newVersion, projects } = await this.resolveVersions(record);
+		const { workflow, oldVersion, newVersion, projects, publishedProjectId } =
+			await this.resolveVersions(record);
 
 		if (!workflow) return { type: 'skipped', reason: 'workflow-not-found' };
-		if (!projects) throw new UnexpectedError('Workflow has no owner project');
 
 		// `activeVersionId` is the source of truth for activity; `active` is deprecated.
 		// A null `activeVersionId` means the workflow has been unpublished, so we
 		// reconcile its triggers down to nothing rather than to a target version.
 		if (workflow.activeVersionId === null) {
-			return await this.unpublish(workflow, oldVersion, record, abort, projects);
+			return await this.unpublish(
+				workflow,
+				oldVersion,
+				record,
+				abort,
+				projects?.removal ?? publishedProjectId,
+			);
 		}
+
+		if (!projects) throw new UnexpectedError('Workflow has no owner project');
 
 		if (!newVersion) return { type: 'version-missing' };
 
@@ -560,7 +568,7 @@ export class WorkflowPublicationApplier {
 	 */
 	private async teardownOldVersionNodes(
 		workflow: WorkflowEntity,
-		projectId: string,
+		projectId: string | null,
 		old: PartitionedVersion | null,
 		nodeIds: Set<INode['id']>,
 		abort: TriggerOperationAbort,
@@ -574,6 +582,7 @@ export class WorkflowPublicationApplier {
 
 		let teardownFailures: TriggerTeardownFailure[] = [];
 		if (resolvable.size > 0) {
+			if (projectId === null) throw new UnexpectedError('Workflow has no owner project');
 			({ externalTeardownFailures: teardownFailures } =
 				await this.workflowTriggerActivator.deactivate(
 					workflow,
@@ -830,7 +839,7 @@ export class WorkflowPublicationApplier {
 		oldVersion: WorkflowHistory | null,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
-		projects: RecordProjects,
+		removalProjectId: string | null,
 	): Promise<PublicationResult> {
 		// If there is no oldVersion we may be retrying an unpublish that was
 		// interrupted after removing the mapping: nothing to tear down, but we
@@ -840,7 +849,7 @@ export class WorkflowPublicationApplier {
 
 		const teardownFailures = await this.teardownOldVersionNodes(
 			workflow,
-			projects.removal,
+			removalProjectId,
 			old,
 			toRemove,
 			abort,
@@ -969,6 +978,7 @@ export class WorkflowPublicationApplier {
 		oldVersion: WorkflowHistory | null;
 		newVersion: WorkflowHistory | null;
 		projects: RecordProjects | null;
+		publishedProjectId: string | null;
 	}> {
 		const [workflow, currentlyPublishedVersion, newVersion, ownerProjectIds] = await Promise.all([
 			this.workflowRepository.findOneBy({ id: record.workflowId }),
@@ -983,8 +993,9 @@ export class WorkflowPublicationApplier {
 
 		const oldVersion = currentlyPublishedVersion?.publishedVersion ?? null;
 		const projects = recordProjects(currentlyPublishedVersion, ownerProjectIds);
+		const publishedProjectId = currentlyPublishedVersion?.publishedProjectId ?? null;
 
-		return { workflow, oldVersion, newVersion, projects };
+		return { workflow, oldVersion, newVersion, projects, publishedProjectId };
 	}
 
 	/**
