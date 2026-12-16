@@ -612,10 +612,11 @@ describe('SettingsCollectionsView', () => {
 			availability.canManage = true;
 			setSandbox(true, { managedByEnv: true });
 
-			const { getByTestId } = renderView();
+			const { getByTestId, getByText } = renderView();
 			await new Promise(process.nextTick);
 
 			expect(getByTestId('collections-enable-toggle')).toBeDisabled();
+			expect(getByText('Managed via environment variables')).toBeVisible();
 		});
 
 		it.each([true, false])(

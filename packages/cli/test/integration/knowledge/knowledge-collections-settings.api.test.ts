@@ -140,6 +140,21 @@ describe('Collections switch', () => {
 		expect(await settingsService().isEnabled()).toBe(true);
 	});
 
+	it('stays on after a move to the enterprise plan once a collection was created', async () => {
+		const isEnterprisePlan = vi
+			.spyOn(Container.get(LicenseState), 'isEnterprisePlan')
+			.mockReturnValue(false);
+		await owner
+			.post(`/projects/${project.id}/knowledge/collections`)
+			.send({ name: 'Playbook', description: 'How we handle returns' })
+			.expect(200);
+		expect(await savedValue()).toBe('true');
+
+		isEnterprisePlan.mockReturnValue(true);
+
+		expect(await settingsService().isEnabled()).toBe(true);
+	});
+
 	describe('on the enterprise plan', () => {
 		beforeEach(() => {
 			vi.spyOn(Container.get(LicenseState), 'isEnterprisePlan').mockReturnValue(true);

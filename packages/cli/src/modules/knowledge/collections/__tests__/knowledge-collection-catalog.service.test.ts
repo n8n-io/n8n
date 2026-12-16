@@ -29,6 +29,7 @@ import type { KnowledgeProjectDeletionRepository } from '../../repositories/know
 import type { KnowledgeCollectionAgent } from '../../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
+import type { KnowledgeCollectionsSettingsService } from '../knowledge-collections-settings.service';
 import { KnowledgeProjectBeingDeletedError } from '../knowledge-project-being-deleted.error';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
@@ -127,6 +128,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			collectionUsage,
 			projectDeletionRepository,
 			telemetry,
+			mock<KnowledgeCollectionsSettingsService>(),
 			mockLogger(),
 		),
 		countAgentsByCollection,

@@ -14,7 +14,6 @@ import {
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
-	N8nTooltip,
 } from '@n8n/design-system';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
@@ -184,19 +183,17 @@ onMounted(async () => {
 					data-test-id="collections-enterprise-readiness-badge"
 				/>
 				<span v-if="canManage" :class="$style.switch">
-					<N8nTooltip
-						:disabled="!managedByEnv"
-						:content="i18n.baseText('settings.context.collections.enable.managedByEnv')"
-					>
-						<N8nSwitch
-							size="small"
-							:model-value="switchOn"
-							:disabled="isSavingSwitch || managedByEnv"
-							:aria-label="i18n.baseText('settings.context.collections.title')"
-							data-test-id="collections-enable-toggle"
-							@update:model-value="onCollectionsEnabledChange"
-						/>
-					</N8nTooltip>
+					<N8nText v-if="managedByEnv" size="small" color="text-light">
+						{{ i18n.baseText('settings.context.collections.enable.managedByEnv') }}
+					</N8nText>
+					<N8nSwitch
+						size="small"
+						:model-value="switchOn"
+						:disabled="isSavingSwitch || managedByEnv"
+						:aria-label="i18n.baseText('settings.context.collections.title')"
+						data-test-id="collections-enable-toggle"
+						@update:model-value="onCollectionsEnabledChange"
+					/>
 				</span>
 			</template>
 		</N8nSettingsPageHeader>
@@ -289,6 +286,8 @@ onMounted(async () => {
 
 .switch {
 	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 	margin-inline-start: auto;
 }
 

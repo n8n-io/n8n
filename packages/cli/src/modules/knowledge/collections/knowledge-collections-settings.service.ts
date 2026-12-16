@@ -89,6 +89,17 @@ export class KnowledgeCollectionsSettingsService {
 		if (!(await this.collectionRepository.hasAny())) {
 			return;
 		}
+		await this.saveOnIfUnset();
+	}
+
+	/**
+	 * Saves the switch as on when no value is saved. Called when collections are first used, so a
+	 * later change of plan does not change the default and turn collections off.
+	 */
+	async saveOnIfUnset(): Promise<void> {
+		if (this.isManagedByEnv) {
+			return;
+		}
 		await this.txRunner.run(
 			{},
 			async (ctx) =>
