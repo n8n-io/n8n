@@ -56,8 +56,10 @@ erDiagram
   json models
   integer repeats
   json skipped
+  double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt
   varchar_16_ status
+  varchar_16_ trigger
   timestamp_3__with_time_zone updatedAt
 }
 "public.agent_gold_case" {
