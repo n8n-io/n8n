@@ -168,12 +168,21 @@ describe('useAppNavigation', () => {
 			expect(nav.railItemById(PROJECTS_ITEM_ID)?.to).toBeUndefined();
 		});
 
-		it('is solo only when the user has no team projects', () => {
+		it('is solo only when the license has neither team projects nor folders', () => {
 			const { nav } = setup();
+			settingsStore.isFoldersFeatureEnabled = false;
 			expect(nav.isSolo.value).toBe(false);
 
+			// No team projects yet is not solo: the user can create one.
 			projectsStore.myProjects = [];
+			expect(nav.isSolo.value).toBe(false);
+
+			projectsStore.isTeamProjectFeatureEnabled = false;
 			expect(nav.isSolo.value).toBe(true);
+
+			// Folders live in Personal, so Personal stays.
+			settingsStore.isFoldersFeatureEnabled = true;
+			expect(nav.isSolo.value).toBe(false);
 		});
 
 		it('names Assistant "Chat" in the rail', () => {

@@ -167,10 +167,29 @@ const globalVariablesPermissions = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).variable,
 );
 
-// Any one section's scope opens the page. A personal project has only the self-healing section.
-const showSettings = computed(
-	() => !!route?.params?.projectId && hasProjectSettings(projectsStore.currentProject),
+// Without team projects and without folders, the sidebar has no Personal row: Home is the
+// personal project. The same rule as the sidebar, so Home leads to the personal settings.
+const isHomeThePersonalProject = computed(
+	() =>
+		projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
+		!projectsStore.isTeamProjectFeatureEnabled &&
+		!settingsStore.isFoldersFeatureEnabled,
 );
+
+// The project that "Project settings" opens. Any one section's scope opens the page. A personal
+// project has only the self-healing section.
+const settingsProjectId = computed<string | undefined>(() => {
+	const projectId = route?.params?.projectId;
+	if (typeof projectId === 'string' && projectId) {
+		return hasProjectSettings(projectsStore.currentProject) ? projectId : undefined;
+	}
+	const personal = projectsStore.personalProject;
+	return isHomeThePersonalProject.value && personal && hasProjectSettings(personal)
+		? personal.id
+		: undefined;
+});
+const showSettings = computed(() => settingsProjectId.value !== undefined);
 
 const showFolders = computed(() => {
 	return (
@@ -605,7 +624,7 @@ async function onHeaderMenuSelect(id: string) {
 	} else if (id === PROJECT_MENU_SETTINGS) {
 		await router.push({
 			name: VIEWS.PROJECT_SETTINGS,
-			params: { projectId: route.params.projectId },
+			params: { projectId: settingsProjectId.value },
 		});
 	} else {
 		emit('menuSelect', id);

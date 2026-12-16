@@ -731,7 +731,9 @@ onBeforeRouteUpdate(async (to, from) => {
 	top: 0;
 	z-index: 1;
 	padding: var(--spacing--2xs) var(--spacing--lg) var(--spacing--sm);
-	background-color: var(--color--background--light-2);
+	// The page color, so the bar is not a band. It is not transparent, so the form does not
+	// show through when it scrolls under the sticky bar.
+	background-color: var(--app-shell--content--color--background);
 }
 
 .backButton {

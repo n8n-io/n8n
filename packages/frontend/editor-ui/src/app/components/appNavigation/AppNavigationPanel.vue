@@ -351,6 +351,12 @@ function restoreFocus(pane: Element) {
 		background-color: var(--background--hover);
 	}
 
+	// The global link style tints a pressed link with the brand color. The back row keeps
+	// its text color, like the nav rows.
+	&:active {
+		color: var(--text-color);
+	}
+
 	@include focus.focus-visible-ring;
 }
 
@@ -520,8 +526,10 @@ $slide-easing: var(--easing--ease-out-quint);
 	text-decoration-color: var(--border-color--strong);
 	text-underline-offset: 0.2em;
 
+	// Pressed keeps the hover color, not the brand tint of the global link style.
 	&:hover,
-	&:focus-visible {
+	&:focus-visible,
+	&:active {
 		color: var(--text-color--subtle);
 	}
 }

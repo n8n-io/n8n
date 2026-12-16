@@ -78,6 +78,17 @@ vi.mock('@/features/agents/composables/useAgentTelemetry', () => ({
 	}),
 }));
 
+const hasProjectSettingsOverride: { value: boolean | undefined } = { value: undefined };
+vi.mock('@/features/collaboration/projects/projects.utils', async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import('@/features/collaboration/projects/projects.utils')>();
+	return {
+		...actual,
+		hasProjectSettings: (...args: Parameters<typeof actual.hasProjectSettings>) =>
+			hasProjectSettingsOverride.value ?? actual.hasProjectSettings(...args),
+	};
+});
+
 vi.mock('@/features/collaboration/projects/composables/useProjectPages', () => ({
 	useProjectPages: vi.fn().mockReturnValue({
 		isOverviewSubPage: false,
@@ -137,6 +148,7 @@ describe('ProjectHeader', () => {
 		uiStore = mockedStore(useUIStore);
 		projectPages = useProjectPages();
 		navigationPage.current = undefined;
+		hasProjectSettingsOverride.value = undefined;
 
 		projectsStore.teamProjectsLimit = -1;
 		mcpServers.enabled = false;
@@ -329,34 +341,36 @@ describe('ProjectHeader', () => {
 			projectsStore.currentProject = { name: 'My Project' } as Project;
 		});
 
-		it('shows the project and the page while the navigation panel is collapsed', () => {
-			uiStore.sidebarMenuCollapsed = true;
-			const { getByTestId } = renderComponent();
+		const pageSlot = {
+			page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page.label }}</span></template>',
+		};
+
+		it.each([
+			['collapsed', true],
+			['open', false],
+		])(
+			'shows the project name as the title when the page does not continue the path (%s)',
+			(_, collapsed) => {
+				uiStore.sidebarMenuCollapsed = collapsed;
+				const { getByTestId, queryByTestId } = renderComponent();
+
+				expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
+				expect(getByTestId('project-name')).toHaveTextContent('My Project');
+			},
+		);
+
+		it('shows the project and the page when the page continues the path', () => {
+			const { getByTestId } = renderComponent({ slots: pageSlot });
 
 			expect(getByTestId('project-page-path')).toBeInTheDocument();
 			expect(getByTestId('project-name')).toHaveTextContent('My Project');
-			// The path only tells where the page is, so it links nowhere.
-			expect(getByTestId('project-page-path').querySelector('a')).toBeNull();
-			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
+			expect(getByTestId('page-slot')).toHaveTextContent('Credentials');
 		});
 
-		it('shows the page name, without the project star, while the navigation panel is open', () => {
-			uiStore.sidebarMenuCollapsed = false;
-			projectsStore.currentProject = { name: 'My Project', type: 'team' } as Project;
-			const { getByTestId, queryByTestId } = renderComponent();
-
-			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
-			expect(queryByTestId('project-name')).not.toBeInTheDocument();
-			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
-			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
-		});
-
-		it('shows a Preview tag after the title of a preview page', () => {
-			uiStore.sidebarMenuCollapsed = false;
+		it('shows a Preview tag after the path of a preview page', () => {
 			navigationPage.current = { id: 'agents', label: 'Agents', active: true, pagePreview: true };
-			const { getByTestId } = renderComponent();
+			const { getByTestId } = renderComponent({ slots: pageSlot });
 
-			expect(getByTestId('project-page-name')).toHaveTextContent('Agents');
 			expect(getByTestId('project-page-preview')).toBeInTheDocument();
 		});
 
@@ -368,9 +382,8 @@ describe('ProjectHeader', () => {
 		});
 
 		it('leaves the project star out of the page path', () => {
-			uiStore.sidebarMenuCollapsed = true;
 			projectsStore.currentProject = { name: 'My Project', type: 'team' } as Project;
-			const { getByTestId, queryByTestId } = renderComponent();
+			const { getByTestId, queryByTestId } = renderComponent({ slots: pageSlot });
 
 			expect(getByTestId('project-page-path')).toBeInTheDocument();
 			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
@@ -696,6 +709,44 @@ describe('ProjectHeader', () => {
 		});
 	});
 
+	describe('Home settings', () => {
+		const personal = () =>
+			createTestProject({ id: 'personal-1', type: ProjectTypes.Personal, name: 'Me' });
+
+		beforeEach(() => {
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
+			projectsStore.personalProject = personal();
+			hasProjectSettingsOverride.value = true;
+		});
+
+		it('opens the personal project settings from Home when the license has neither team projects nor folders', async () => {
+			projectsStore.isTeamProjectFeatureEnabled = false;
+			settingsStore.isFoldersFeatureEnabled = false;
+			const { getByTestId } = renderComponent();
+
+			await userEvent.click(getByTestId('project-header-actions'));
+			const menu = await waitFor(() => getByTestId('project-header-actions-dropdown'));
+			await userEvent.click(within(menu).getByTestId('project-settings-btn'));
+
+			expect(mockPush).toHaveBeenCalledWith({
+				name: VIEWS.PROJECT_SETTINGS,
+				params: { projectId: 'personal-1' },
+			});
+		});
+
+		it.each([
+			['team projects', true, false],
+			['folders', false, true],
+		])('shows no settings on Home when the license has %s', (_, teamProjects, folders) => {
+			projectsStore.isTeamProjectFeatureEnabled = teamProjects;
+			settingsStore.isFoldersFeatureEnabled = folders;
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('project-header-actions')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('customProjectTabs', () => {
 		it('should pass tabs for shared page type when on shared sub page', () => {
 			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
@@ -726,16 +777,21 @@ describe('ProjectHeader', () => {
 			);
 		});
 
-		it.each([
-			{ page: 'overview', overview: true },
-			{ page: 'project', overview: false },
-		])('does not render the tabs on the $page page', ({ overview }) => {
+		it('renders the tabs on the overview page', () => {
 			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(overview);
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
 
 			renderComponent();
 
-			// The navigation panel lists these pages instead.
+			expect(projectTabsSpy).toHaveBeenCalled();
+		});
+
+		it('does not render the tabs on a project page without a project', () => {
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+
+			renderComponent();
+
 			expect(projectTabsSpy).not.toHaveBeenCalled();
 		});
 

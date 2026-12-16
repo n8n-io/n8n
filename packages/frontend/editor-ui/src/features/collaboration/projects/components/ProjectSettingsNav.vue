@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { RouterLink, useRoute } from 'vue-router';
-import { N8nIcon, N8nMenuItem, N8nText, type IMenuItem } from '@n8n/design-system';
+import { useRoute } from 'vue-router';
+import { N8nMenuItem, N8nText, type IMenuItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -30,9 +30,13 @@ const openPageId = computed(() => {
 	return (pages.find((page) => page.id === route.params.section) ?? pages[0])?.id;
 });
 
-const backTo = computed(() => ({
-	name: VIEWS.PROJECTS_WORKFLOWS,
-	params: { projectId: project.value?.id ?? '' },
+const backItem = computed<IMenuItem>(() => ({
+	id: 'project-settings-back',
+	label: i18n.baseText('appNavigation.back.project'),
+	icon: 'arrow-left',
+	route: {
+		to: { name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: project.value?.id ?? '' } },
+	},
 }));
 
 const toMenuItem = (page: ProjectSettingsPage): IMenuItem => ({
@@ -46,10 +50,14 @@ const toMenuItem = (page: ProjectSettingsPage): IMenuItem => ({
 <template>
 	<aside v-if="project" :class="$style.nav" data-test-id="project-settings-nav">
 		<div :class="$style.inner">
-			<RouterLink :to="backTo" :class="$style.back" data-test-id="project-settings-back">
-				<N8nIcon icon="arrow-left" size="small" :class="$style.backIcon" />
-				<span :class="$style.backLabel">{{ i18n.baseText('appNavigation.back.project') }}</span>
-			</RouterLink>
+			<!-- A row like the pages under it, never the current one, so it has no background. -->
+			<N8nMenuItem
+				:item="backItem"
+				:active="false"
+				active-state="manual"
+				:class="$style.back"
+				data-test-id="project-settings-back"
+			/>
 			<nav :class="$style.groups" :aria-label="i18n.baseText('projects.settings')">
 				<section v-for="group in groups" :key="group.id" :class="$style.group">
 					<N8nText
@@ -76,8 +84,6 @@ const toMenuItem = (page: ProjectSettingsPage): IMenuItem => ({
 </template>
 
 <style lang="scss" module>
-@use '@n8n/design-system/css/mixins/focus';
-
 // A column on the left of the white content area, with a hairline on its right.
 .nav {
 	// The current row is one step quieter than elsewhere, so the column reads as navigation.
@@ -98,37 +104,12 @@ const toMenuItem = (page: ProjectSettingsPage): IMenuItem => ({
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
-	padding: var(--spacing--lg) var(--spacing--2xs);
+	// The back row is centered on the same line as the sidebar header buttons.
+	padding: var(--spacing--2xs) var(--spacing--2xs) var(--spacing--lg);
 }
 
 .back {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	align-self: flex-start;
-	padding: var(--spacing--4xs) var(--spacing--3xs);
-	border-radius: var(--radius);
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--sm);
-	text-decoration: none;
-
-	&:hover {
-		color: var(--text-color);
-		background-color: var(--background--hover);
-	}
-
-	@include focus.focus-visible-ring;
-}
-
-.backIcon {
-	flex: none;
-}
-
-.backLabel {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	margin-block-end: 0;
 }
 
 .groups {

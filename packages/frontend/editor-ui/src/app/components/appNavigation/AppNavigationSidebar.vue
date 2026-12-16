@@ -38,8 +38,6 @@ const props = defineProps<{
 	selectedItemId: string | null;
 	/** The pages of the selected item, shown under it, such as the recent chats */
 	selectedSections: AppNavSection[];
-	/** Links after the top items, such as "Shared with you" */
-	links: AppNavLink[];
 	/** The starred workflows, agents, data tables and folders */
 	favorites: AppNavSection;
 	/** The recent chats, left out while there are none */
@@ -263,16 +261,6 @@ const orderedProjects = computed(() => [
 								</div>
 							</div>
 						</div>
-					</div>
-					<div
-						v-for="link in links"
-						:key="link.id"
-						:class="$style.row"
-						data-test-id="app-nav-link"
-						:data-active="link.active"
-						@click="emit('navigate', link, $event)"
-					>
-						<N8nMenuItem :item="toLinkMenuItem(link)" :active="link.active" active-state="manual" />
 					</div>
 				</section>
 				<N8nScrollArea :class="$style.scroll">

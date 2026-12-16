@@ -654,8 +654,11 @@ const personalProject = computed<Project | null>(() => {
 
 /** Agents shown in the Automations list next to the workflows. */
 const agentItems = ref<AgentListItem[]>([]);
-const agentTotalCount = ref(0);
-/** The API returns at most this many agents in one request. */
+/**
+ * The API returns at most this many agents in one request. The list total counts only the
+ * agents in `agentItems`: with more agents than this, a total from the server count would stay
+ * above the loaded rows, and the list would keep asking for more.
+ */
 const AGENTS_IN_LIST_LIMIT = 250;
 
 const compareBySort = (a: { name: string; updatedAt: string; createdAt: string }, b: typeof a) => {
@@ -1292,7 +1295,6 @@ const fetchWorkflows = async () => {
 		const agentsPage = await agentsPromise;
 		if (!isCurrent()) return [];
 		agentItems.value = agentsPage.data;
-		agentTotalCount.value = agentsPage.count;
 		workflowsAndFolders.value = fetchedResources;
 
 		// Toggle ownership cards visibility only after we have fetched the workflows
@@ -2659,7 +2661,7 @@ const onNameSubmit = async (name: string) => {
 		:resources-loading-more="batches.isLoadingMore.value"
 		:resources-load-more-failed="batches.loadMoreFailed.value"
 		:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
-		:total-items="workflowsListStore.totalWorkflowCount + agentTotalCount"
+		:total-items="workflowsListStore.totalWorkflowCount + agentItems.length"
 		:dont-perform-sorting-and-filtering="true"
 		:has-empty-state="foldersStore.totalWorkflowCount === 0 && !currentFolderId"
 		@click:add="addWorkflow"

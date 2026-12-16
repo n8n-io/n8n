@@ -257,8 +257,14 @@ export function useAppNavigation() {
 			.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 	});
 
-	/** Without team projects, Home shows the same items as Personal, so the sidebar lists no projects. */
-	const isSolo = computed(() => teamProjects.value.length === 0);
+	/**
+	 * Without team projects and without folders, Home shows the same items as Personal, so the
+	 * sidebar lists no projects. Folders live only in projects, so with folders Personal stays.
+	 * The same rule as the sidebar on master: the license decides, not the number of projects.
+	 */
+	const isSolo = computed(
+		() => !projectsStore.isTeamProjectFeatureEnabled && !settingsStore.isFoldersFeatureEnabled,
+	);
 
 	// A starred project is pinned to the rail, in the order the user pinned it, so a new pin
 	// goes to the end. The server lists the newest favorite first.

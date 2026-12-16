@@ -10,7 +10,12 @@ import {
 	watch,
 } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
-import { StorageSerializers, useEventListener, useLocalStorage } from '@vueuse/core';
+import {
+	StorageSerializers,
+	useEventListener,
+	useLocalStorage,
+	useMutationObserver,
+} from '@vueuse/core';
 import {
 	N8nIcon,
 	N8nLogo,
@@ -209,6 +214,22 @@ function closeOverlay() {
 	peek.close();
 }
 
+// The pointer can be anywhere on the overlay when Escape closes it, not only over the toggle.
+// When the pointer moves and it is not on the toggle, the toggle can open the overlay again,
+// so the first hover on it after the close opens it. The check uses the position: while the
+// overlay fades out, it is still the element under the pointer.
+const railToggleRef = ref<HTMLElement | null>(null);
+useEventListener(document, 'pointermove', (event: PointerEvent) => {
+	if (!isRailOpenSuppressed || !railToggleRef.value) return;
+	const box = railToggleRef.value.getBoundingClientRect();
+	const isOnToggle =
+		event.clientX >= box.left &&
+		event.clientX <= box.right &&
+		event.clientY >= box.top &&
+		event.clientY <= box.bottom;
+	if (!isOnToggle) isRailOpenSuppressed = false;
+});
+
 // A menu that opened from the overlay, such as the account menu, renders outside it.
 const hasOpenOverlayMenu = () =>
 	Boolean(overlayRef.value?.querySelector('[aria-haspopup][aria-expanded="true"]'));
@@ -218,6 +239,18 @@ function onOverlayLeave() {
 	if (hasOpenOverlayMenu()) return;
 	peek.onLeave();
 }
+
+// A menu from the overlay closed, for example after a choice that does not navigate. The
+// pointer left the overlay while the menu was open, so no leave event comes now: start the
+// close when the pointer is not on the overlay.
+useMutationObserver(
+	overlayRef,
+	() => {
+		if (!isOverlayOpen.value || hasOpenOverlayMenu()) return;
+		if (!overlayRef.value?.matches(':hover')) peek.onLeave();
+	},
+	{ attributes: true, subtree: true, attributeFilter: ['aria-expanded'] },
+);
 
 // A panel that keyboard focus opened closes when focus moves to an element outside the
 // navigation, or on Escape. A click on a part that takes no focus, such as the panel title,
@@ -636,6 +669,7 @@ onBeforeUnmount(() => {
 			>
 				<!-- No tooltip: hovering the logo opens the sidebar right away. The label names the action. -->
 				<button
+					ref="railToggleRef"
 					type="button"
 					:class="[$style.railItem, $style.railToggle]"
 					:aria-label="i18n.baseText('mainSidebar.state.expand')"
@@ -769,7 +803,7 @@ onBeforeUnmount(() => {
 					:selected-sections="[]"
 					:chats="chatsSection"
 					:favorites="favoritesSection"
-					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled && !isSolo"
+					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled"
 					:projects="isSolo ? [] : projects"
 					:show-create-project="showCreateProject"
 					:create-project-disabled-reason="createProjectDisabledReason"
@@ -823,7 +857,7 @@ onBeforeUnmount(() => {
 					:selected-sections="[]"
 					:chats="chatsSection"
 					:favorites="favoritesSection"
-					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled && !isSolo"
+					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled"
 					:projects="isSolo ? [] : projects"
 					:show-create-project="showCreateProject"
 					:create-project-disabled-reason="createProjectDisabledReason"
