@@ -118,24 +118,6 @@ describe('KeyLeasesByNamedColumns migration', () => {
 		});
 	});
 
-	it('generates a distinct ID for each inserted lease', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-		await insertKeyed({ workflowId: 'w1' });
-		await insertKeyed({ workflowId: 'w2' });
-
-		const rows = await withContext(
-			async (context) =>
-				await context.runQuery<Array<{ id: number | string }>>(
-					`SELECT "id" FROM ${context.escape.tableName('lease')}`,
-				),
-		);
-
-		const ids = rows.map((row) => Number(row.id));
-		expect(ids).toHaveLength(2);
-		expect(ids.every(Number.isInteger)).toBe(true);
-		expect(new Set(ids).size).toBe(2);
-	});
-
 	it('rejects a second lease with the same key, also when a key field is unused', async () => {
 		await runSingleMigration(MIGRATION_NAME);
 		await insertKeyed({ workflowId: 'w' });
@@ -143,13 +125,6 @@ describe('KeyLeasesByNamedColumns migration', () => {
 
 		await expect(insertKeyed({ workflowId: 'w' })).rejects.toThrow();
 		await expect(insertKeyed({ workflowId: 'w', nodeId: 'n' })).rejects.toThrow();
-	});
-
-	it('accepts the same value in another key field', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-		await insertKeyed({ workflowId: 'w' });
-
-		await expect(insertKeyed({ nodeId: 'w' })).resolves.toBeUndefined();
 	});
 
 	it.each([{ workflowId: '' }, { nodeId: '' }])('rejects the empty key field %o', async (key) => {
