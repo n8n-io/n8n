@@ -96,7 +96,12 @@ export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
 export { RoundRecordedHandler } from './round-recorded-handler';
 export { StepReadyHandler } from './step-ready-handler';
-export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';
+export {
+	attachContinueOutputs,
+	attachStepErrorDetails,
+	continueOutputsOf,
+	stepErrorDetails,
+} from './step-error-details';
 export { StepWorker } from './step-worker';
 export {
 	WaitSweeper,

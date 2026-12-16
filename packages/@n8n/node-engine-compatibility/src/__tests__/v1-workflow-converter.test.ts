@@ -367,7 +367,59 @@ describe('V1WorkflowConverter', () => {
 					parameters: { mode: 'manual', includeOtherFields: true },
 					continueOnFail: true,
 				},
+				// The engine goes on past the failure of the node's only run.
+				retryPolicy: { retryOn: 'any-error', stopAfter: { attempts: 1 }, onExhausted: 'continue' },
 			});
+		});
+
+		it.each([
+			['continueOnFail', { continueOnFail: true }],
+			['On Error "Continue"', { onError: 'continueRegularOutput' as const }],
+		])('goes on past the failure of a node with %s', (_, settings) => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						manualTrigger,
+						{
+							id: 'set-uuid',
+							name: 'Edit Fields',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.4,
+							position: [200, 0],
+							parameters: {},
+							...settings,
+						},
+					],
+					connections: { 'When clicking Execute': { main: [[main('Edit Fields')]] } },
+				}),
+			);
+
+			expect(graph.nodes.find((node) => node.id === 'set-uuid')?.retryPolicy).toEqual({
+				retryOn: 'any-error',
+				stopAfter: { attempts: 1 },
+				onExhausted: 'continue',
+			});
+		});
+
+		it('gives a node that stops on failure no retry policy', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						manualTrigger,
+						{
+							id: 'set-uuid',
+							name: 'Edit Fields',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.4,
+							position: [200, 0],
+							parameters: {},
+						},
+					],
+					connections: { 'When clicking Execute': { main: [[main('Edit Fields')]] } },
+				}),
+			);
+
+			expect(graph.nodes.find((node) => node.id === 'set-uuid')).not.toHaveProperty('retryPolicy');
 		});
 
 		it('defaults continueOnFail to false when the node omits it', () => {

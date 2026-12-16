@@ -1,5 +1,11 @@
 import { isBatchStepConfig } from '@n8n/engine';
-import type { BatchStepConfig, GraphEdge, GraphNode, WorkflowGraph } from '@n8n/engine';
+import type {
+	BatchStepConfig,
+	GraphEdge,
+	GraphNode,
+	RetryPolicy,
+	WorkflowGraph,
+} from '@n8n/engine';
 import type { IConnection, INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
 import { NodeConnectionTypes, getChildNodes, isTriggerNodeType } from 'n8n-workflow';
 
@@ -208,6 +214,8 @@ export class V1WorkflowConverter {
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
+		const retryPolicy = toRetryPolicy(node);
+		if (retryPolicy) graphNode.retryPolicy = retryPolicy;
 		return graphNode;
 	}
 
@@ -464,12 +472,28 @@ export class V1WorkflowConverter {
 	}
 }
 
+/** Whether the node goes on past an error that it throws, as v1's On Error settings say. */
+function continuesOnFailure(node: INode): boolean {
+	return node.continueOnFail === true || node.onError === 'continueRegularOutput';
+}
+
+/**
+ * The retry policy of a node, from the node's own settings. On Error makes the
+ * execution go on past the failure of the last run. Later sources, such as an
+ * instance default, merge into the same policy.
+ */
+function toRetryPolicy(node: INode): RetryPolicy | undefined {
+	if (!continuesOnFailure(node)) return undefined;
+	return { retryOn: 'any-error', stopAfter: { attempts: 1 }, onExhausted: 'continue' };
+}
+
 function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
 	const config: V1NodeStepConfig = {
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
 		parameters: node.parameters,
-		continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
+		// Read by nodes that go on past an error for one item, inside their own run.
+		continueOnFail: continuesOnFailure(node),
 	};
 	// Set only when present, so a node without them serializes without the keys.
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
