@@ -242,7 +242,7 @@ export type {
 	VolatileInstructionsContext,
 	VolatileInstructionsProvider,
 } from './runtime/loop/agent-runtime';
-export type { AgentSnapshot } from './sdk/agent';
+export type { AgentSnapshot, WorkspaceRegistrationOptions } from './sdk/agent';
 export {
 	appendSkillCatalogToInstructions,
 	createRuntimeSkillRegistry,
