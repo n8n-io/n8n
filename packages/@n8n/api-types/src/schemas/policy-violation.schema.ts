@@ -8,6 +8,9 @@ export const POLICY_VIOLATION_KIND = {
 	executionLimit: 'execution-limit',
 } as const;
 
+/** The `checkId` of a refused deprecated node version that can move to a supported version. */
+export const DEPRECATED_NODE_VERSION_CHECK_ID = 'deprecated-node-version';
+
 /** The `subjectType` values n8n emits today. The schema stays open to others. */
 export const POLICY_VIOLATION_SUBJECT_TYPE = {
 	nodeType: 'nodeType',
