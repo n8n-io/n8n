@@ -317,7 +317,9 @@ export interface StepStore {
 	 * deadline resume reads its captured outputs after the claim.
 	 *
 	 * Whether a given resume is allowed against a given wait is checked by
-	 * whoever accepts it, not here.
+	 * whoever accepts it, not here. The one exception: the outcome of a
+	 * sub-execution resumes only a step that waits on that sub-execution, so a
+	 * late outcome cannot end a wait for a retry.
 	 */
 	resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean>;
 
