@@ -52,6 +52,7 @@ import { ExecutionService } from '@/executions/execution.service';
 import { ExternalHooks } from '@/external-hooks';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
@@ -1009,6 +1010,48 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		]);
 	});
 
+	test('a move to another folder in the same project keeps the owner sharing row', async () => {
+		const folder = await createFolder(source, { name: 'Folder' });
+		const workflow = await createWorkflowWithHistory({ nodes: [triggerNode('a')] }, source);
+		const sharedWorkflowRepository = Container.get(SharedWorkflowRepository);
+		await sharedWorkflowRepository.update(
+			{ workflowId: workflow.id, role: 'workflow:owner' },
+			{ createdAt: LONG_AGO },
+		);
+
+		await move(workflow.id, {
+			destinationProjectId: source.id,
+			destinationParentFolderId: folder.id,
+		}).expect(200);
+
+		const owner = await sharedWorkflowRepository.findOneByOrFail({
+			workflowId: workflow.id,
+			role: 'workflow:owner',
+		});
+		expect(owner.createdAt).toEqual(LONG_AGO);
+	});
+
+	test('a move to another folder in the same project removes an extra owner sharing row', async () => {
+		const folder = await createFolder(source, { name: 'Folder' });
+		const workflow = await createWorkflowWithHistory({ nodes: [triggerNode('a')] }, source);
+		const sharedWorkflowRepository = Container.get(SharedWorkflowRepository);
+		await sharedWorkflowRepository.insert({
+			workflowId: workflow.id,
+			projectId: target.id,
+			role: 'workflow:owner',
+		});
+
+		await move(workflow.id, {
+			destinationProjectId: source.id,
+			destinationParentFolderId: folder.id,
+		}).expect(200);
+
+		const sharings = await sharedWorkflowRepository.findBy({ workflowId: workflow.id });
+		expect(sharings.map(({ projectId, role }) => ({ projectId, role }))).toEqual([
+			{ projectId: source.id, role: 'workflow:owner' },
+		]);
+	});
+
 	test('a move to another folder in the same project writes no outbox record', async () => {
 		const folder = await createFolder(source, { name: 'Folder' });
 		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
@@ -1019,6 +1062,90 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		}).expect(200);
 
 		expect(await recordsOf(workflow.id)).toEqual([]);
+	});
+});
+
+describe('POST /workflows/:workflowId/activate with the publication service', () => {
+	function publish(workflowId: string, versionId: string) {
+		return authMemberAgent.post(`/workflows/${workflowId}/activate`).send({ versionId });
+	}
+
+	async function activatedHistoryCount(workflowId: string): Promise<number> {
+		return await Container.get(WorkflowPublishHistoryRepository).countBy({
+			workflowId,
+			event: 'activated',
+		});
+	}
+
+	test('a publish with a registered check that allows it writes the active version and one publish record', async () => {
+		const workflow = await createWorkflowWithHistory({ nodes: [triggerNode('a')] }, source);
+		refusePublishIn(target);
+
+		const response = await publish(workflow.id, workflow.versionId);
+
+		expect({
+			status: response.status,
+			activeVersionId: await activeVersionIdOf(workflow.id),
+			records: await recordsOf(workflow.id),
+		}).toEqual({
+			status: 200,
+			activeVersionId: workflow.versionId,
+			records: [PENDING_PUBLISH(workflow.versionId)],
+		});
+	});
+
+	test('a republish of the published version with a registered check keeps the version and writes a publish record', async () => {
+		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
+		refusePublishIn(target);
+
+		const response = await publish(workflow.id, workflow.versionId);
+
+		expect({
+			status: response.status,
+			records: await recordsOf(workflow.id),
+		}).toEqual({
+			status: 200,
+			records: [PENDING_PUBLISH(workflow.versionId)],
+		});
+	});
+
+	test('a publish that loses a race with a move to another project fails with a conflict and writes nothing', async () => {
+		const workflow = await createWorkflowWithHistory({ nodes: [triggerNode('a')] }, source);
+		const policyEnforcementService = Container.get(PolicyEnforcementService);
+		vi.spyOn(policyEnforcementService, 'hasChecksFor').mockReturnValue(true);
+		vi.spyOn(policyEnforcementService, 'enforceWorkflowPublish').mockImplementation(
+			async ({ projectId }) => {
+				if (projectId === source.id) await move(workflow.id).expect(200);
+				return {} as never;
+			},
+		);
+
+		const response = await publish(workflow.id, workflow.versionId);
+
+		expect({
+			status: response.status,
+			activeVersionId: await activeVersionIdOf(workflow.id),
+			records: await recordsOf(workflow.id),
+			activatedHistory: await activatedHistoryCount(workflow.id),
+		}).toEqual({
+			status: 409,
+			activeVersionId: null,
+			records: [],
+			activatedHistory: 0,
+		});
+	});
+
+	test('a publish that checked a stale cached owner fails with a conflict, and the retry checks the real owner and publishes', async () => {
+		const workflow = await createWorkflowWithHistory({ nodes: [triggerNode('a')] }, source);
+		await Container.get(OwnershipService).setWorkflowProjectCacheEntry(workflow.id, target);
+		const policyEnforcementService = Container.get(PolicyEnforcementService);
+		vi.spyOn(policyEnforcementService, 'hasChecksFor').mockReturnValue(true);
+		vi.spyOn(policyEnforcementService, 'enforceWorkflowPublish').mockResolvedValue({} as never);
+
+		const first = await publish(workflow.id, workflow.versionId);
+		const retry = await publish(workflow.id, workflow.versionId);
+
+		expect([first.status, retry.status]).toEqual([409, 200]);
 	});
 });
 

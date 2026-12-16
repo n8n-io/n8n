@@ -1365,19 +1365,26 @@ export class EnterpriseWorkflowService {
 			)
 			.map((workflow) => workflow.id);
 
+		const moved = new Set(movedWorkflowIds);
 		await this.workflowRepository.runInTransaction(ctx, async (trx) => {
 			for (const workflow of workflows) {
-				// Remove all sharings
-				await trx.remove(workflow.shared);
-
-				// Create new owner-sharing
-				await trx.save(
-					trx.create(SharedWorkflow, {
-						workflowId: workflow.id,
-						projectId: destinationProject.id,
-						role: 'workflow:owner',
-					}),
-				);
+				if (moved.has(workflow.id)) {
+					await trx.remove(workflow.shared);
+					await trx.save(
+						trx.create(SharedWorkflow, {
+							workflowId: workflow.id,
+							projectId: destinationProject.id,
+							role: 'workflow:owner',
+						}),
+					);
+				} else {
+					// A concurrent publish share-locks the owner row, so a row deleted and inserted again makes it miss.
+					await trx.remove(
+						workflow.shared.filter(
+							(s) => !(s.role === 'workflow:owner' && s.projectId === destinationProject.id),
+						),
+					);
+				}
 			}
 		});
 

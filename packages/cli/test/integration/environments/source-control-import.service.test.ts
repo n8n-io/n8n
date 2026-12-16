@@ -42,6 +42,7 @@ import {
 	WorkflowPublishedVersionRepository,
 } from '@n8n/db';
 import type { NodesConfig } from '@n8n/config';
+import { CacheService } from '@n8n/backend-services';
 import { Container } from '@n8n/di';
 import * as fastGlob from 'fast-glob';
 import { Cipher } from 'n8n-core';
@@ -65,6 +66,7 @@ import type { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { ProjectService } from '@/services/project.service.ee';
+import { OwnershipService } from '@/services/ownership.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -209,6 +211,7 @@ describe('SourceControlImportService', () => {
 			Container.get(WorkflowIndexService),
 			Container.get(ProjectMutationHooksProxy),
 			Container.get(ProjectService),
+			Container.get(OwnershipService),
 		);
 	};
 
@@ -2097,6 +2100,32 @@ describe('SourceControlImportService', () => {
 					),
 				).rejects.toThrow(DeprecatedNodesError);
 			});
+		});
+
+		it('an import that moves a workflow to another project deletes its owner cache entry', async () => {
+			const importingUser = await getGlobalOwner();
+			const oldTeam = await createTeamProject('Old team');
+			const newTeam = await createTeamProject('New team');
+			const existing = await createWorkflowWithHistory({}, oldTeam);
+			await Container.get(OwnershipService).setWorkflowProjectCacheEntry(existing.id, oldTeam);
+			const workflow: IWorkflowToImport = {
+				...makeWorkflowImport({ id: existing.id }),
+				owner: { type: 'team', teamId: newTeam.id, teamName: newTeam.name },
+			};
+			const file = putWorkflowFile(workflow.id, workflow);
+
+			await service.importWorkflowFromWorkFolder(
+				[mock<SourceControlledFile>({ id: workflow.id, file })],
+				importingUser.id,
+			);
+
+			expect({
+				owner: await sharedWorkflowRepository.getWorkflowOwningProjectId(workflow.id),
+				cachedOwner: await Container.get(CacheService).getHashValue(
+					'workflow-project',
+					workflow.id,
+				),
+			}).toEqual({ owner: newTeam.id, cachedOwner: undefined });
 		});
 
 		describe('workflow history', () => {

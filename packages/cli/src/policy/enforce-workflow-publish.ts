@@ -6,8 +6,8 @@ import type { PolicyActor } from './policy-enforcement-backend';
 import type { PolicyEnforcementService } from './policy-enforcement.service';
 
 /**
- * Enforces the `workflowPublish` policy for a workflow. It resolves the owning project only
- * when a check will run.
+ * Enforces the `workflowPublish` policy for a workflow and returns the id of the project it
+ * checked, or `null` when no check is registered.
  *
  * The short-circuit is deliberate. The owning project is read only to give the check its
  * scope, so nothing consumes it when no check is registered. `getWorkflowProjectCached` is
@@ -22,10 +22,15 @@ export async function enforceWorkflowPublishPolicy(
 	ownershipService: OwnershipService,
 	workflow: PolicedWorkflow & { id: string },
 	actor: PolicyActor,
-): Promise<void> {
-	if (!policyEnforcementService.hasChecksFor('workflowPublish')) return;
-
-	const project = await ownershipService.getWorkflowProjectCached(workflow.id);
-
-	await policyEnforcementService.enforceWorkflowPublish({ workflow, projectId: project.id }, actor);
+): Promise<string | null> {
+	let checkedProjectId: string | null = null;
+	if (policyEnforcementService.hasChecksFor('workflowPublish')) {
+		const project = await ownershipService.getWorkflowProjectCached(workflow.id);
+		await policyEnforcementService.enforceWorkflowPublish(
+			{ workflow, projectId: project.id },
+			actor,
+		);
+		checkedProjectId = project.id;
+	}
+	return checkedProjectId;
 }

@@ -647,6 +647,7 @@ describe('auto-close on source-control pull', () => {
 			mock(), // workflowIndexService
 			mock(), // projectMutationHooks
 			mock(), // projectService
+			mock(), // ownershipService
 		);
 	});
 

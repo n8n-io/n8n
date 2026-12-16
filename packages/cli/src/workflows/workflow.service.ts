@@ -178,6 +178,10 @@ type WorkflowUpdateOptions = {
 	restoredVersionSettings?: VersionedWorkflowSettings;
 };
 
+type PublishWriteGuard =
+	| { onlyIfActiveVersionIs: string }
+	| { onlyIfOwnedBy: string; ctx: OperationContext };
+
 type ActivateWorkflowOptions = {
 	versionId?: string;
 	name?: string;
@@ -1466,7 +1470,7 @@ export class WorkflowService {
 
 		// Polices what gets registered — the version row, not the hook's candidate.
 		// Enforced on a same-version republish too.
-		await enforceWorkflowPublishPolicy(
+		const checkedProjectId = await enforceWorkflowPublishPolicy(
 			this.policyEnforcementService,
 			this.ownershipService,
 			{ id: workflowId, name: workflow.name, nodes: nodesToPublish },
@@ -1496,6 +1500,7 @@ export class WorkflowService {
 				versionIdToActivate,
 				previousActiveVersionId,
 				workflow.updatedAt,
+				checkedProjectId,
 			);
 
 			if (previousActiveVersionId) {
@@ -2461,17 +2466,26 @@ export class WorkflowService {
 		versionIdToActivate: string,
 		previousActiveVersionId: string | null,
 		updatedAt: Date,
+		checkedProjectId: string | null,
 	): Promise<void> {
-		await this.workflowRepository.manager.transaction(async (trx) => {
-			await this._recordPublishInTransaction(
-				trx,
-				userId,
-				workflowId,
-				versionIdToActivate,
-				previousActiveVersionId,
-				updatedAt,
-			);
-		});
+		// A miss writes nothing, so the transaction commits empty.
+		const recorded = await this.workflowRepository.runInTransaction(
+			{},
+			async (trx, ctx) =>
+				await this._recordPublishInTransaction(
+					trx,
+					userId,
+					workflowId,
+					versionIdToActivate,
+					previousActiveVersionId,
+					updatedAt,
+					checkedProjectId === null ? undefined : { onlyIfOwnedBy: checkedProjectId, ctx },
+				),
+		);
+		if (!recorded) {
+			await this.deleteOwnerCacheEntry(workflowId);
+			throw new ConflictError('The workflow changed during the publish. Reload it and try again.');
+		}
 
 		// Wake the leader now that the record is committed, so it drains without
 		// waiting for the next poll cycle.
@@ -2481,10 +2495,11 @@ export class WorkflowService {
 	/**
 	 * Writes one publish into an open transaction: the workflow-row update, the
 	 * publish-history records, and the outbox record. With
-	 * `onlyIfActiveVersionIs`, the row update — this method's first write — is
-	 * guarded on the active version still being that value; a miss returns
-	 * `false` without writing anything further, and the caller owns rolling
-	 * back whatever it wrote earlier in the same transaction.
+	 * `onlyIfActiveVersionIs` or `onlyIfOwnedBy`, the row update — this method's
+	 * first write — is guarded on the active version still being that value, or
+	 * on that project still owning the workflow; a miss returns `false` without
+	 * writing anything further, and the caller owns rolling back whatever it
+	 * wrote earlier in the same transaction.
 	 */
 	private async _recordPublishInTransaction(
 		trx: EntityManager,
@@ -2493,25 +2508,19 @@ export class WorkflowService {
 		versionIdToActivate: string,
 		previousActiveVersionId: string | null,
 		updatedAt: Date,
-		options?: { onlyIfActiveVersionIs: string },
+		options?: PublishWriteGuard,
 	): Promise<boolean> {
-		const result = await trx.update(
-			WorkflowEntity,
-			options === undefined
-				? { id: workflowId }
-				: { id: workflowId, activeVersionId: options.onlyIfActiveVersionIs },
-			{
-				activeVersionId: versionIdToActivate,
-				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
-				active: true,
-				// workflow content did not change, so we keep updatedAt as is
-				updatedAt,
-			},
+		const written = await this._writeActiveVersion(
+			trx,
+			workflowId,
+			versionIdToActivate,
+			updatedAt,
+			options,
 		);
 
-		// A miss means a concurrent publish or unpublish moved the active version
+		// A miss means a concurrent publish, unpublish or move changed the workflow
 		// since the caller's read.
-		if (options !== undefined && (result.affected ?? 0) === 0) {
+		if (!written) {
 			return false;
 		}
 
@@ -2545,6 +2554,51 @@ export class WorkflowService {
 		);
 
 		return true;
+	}
+
+	/** Deletes the cached owner so that the next publish checks the owner in the database; a failure is logged. */
+	private async deleteOwnerCacheEntry(workflowId: string): Promise<void> {
+		try {
+			await this.ownershipService.invalidateWorkflowProjectCacheByIds([workflowId]);
+		} catch (error) {
+			this.logger.error('Failed to delete the owner cache entry after a publish conflict', {
+				workflowId,
+				error,
+			});
+		}
+	}
+
+	/** Sets the active version and returns whether the row matched `guard`. */
+	private async _writeActiveVersion(
+		trx: EntityManager,
+		workflowId: string,
+		versionIdToActivate: string,
+		updatedAt: Date,
+		guard: PublishWriteGuard | undefined,
+	): Promise<boolean> {
+		if (guard !== undefined && 'onlyIfOwnedBy' in guard) {
+			return await this.workflowRepository.publishVersionOwnedBy(
+				workflowId,
+				versionIdToActivate,
+				guard.onlyIfOwnedBy,
+				updatedAt,
+				guard.ctx,
+			);
+		}
+		const result = await trx.update(
+			WorkflowEntity,
+			guard === undefined
+				? { id: workflowId }
+				: { id: workflowId, activeVersionId: guard.onlyIfActiveVersionIs },
+			{
+				activeVersionId: versionIdToActivate,
+				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+				active: true,
+				// workflow content did not change, so we keep updatedAt as is
+				updatedAt,
+			},
+		);
+		return guard === undefined || (result.affected ?? 0) > 0;
 	}
 
 	/**
