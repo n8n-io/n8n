@@ -20,7 +20,7 @@ import { PromotionProviderRepository } from '../../database/repositories/promoti
 import { instancePromotionExportRequest } from '../../instance-package';
 import { PromotionCredentialSelectionService } from '../../promotion-credential-selection.service';
 
-export async function createPromotingProjectAdmin(project: Project) {
+export async function createProjectAdmin(project: Project) {
 	const projectAdmin = await createMember();
 	await linkUserToProject(projectAdmin, project, 'project:admin');
 	return projectAdmin;

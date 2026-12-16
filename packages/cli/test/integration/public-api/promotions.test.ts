@@ -137,7 +137,7 @@ describe('Promotions in Public API', () => {
 		return clone;
 	}
 
-	/** The settings change the system project roles, which every test in this file shares. */
+	/** Resets the settings. `whoCanApprove` changes the system project roles, which every test in this file shares. */
 	async function setPromotionSettings(settings: Partial<PromotionProjectAccessSettings> = {}) {
 		await Container.get(PromotionSettingsService).update(owner, {
 			whoCanApprove: 'instanceAdmins',
