@@ -62,6 +62,7 @@ import { useArtifactLinks } from '../artifactLinks';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
 import { useIsAgentWorking } from '../composables/useIsAgentWorking';
 import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import { useArtifactsPanelToggle } from '../composables/useArtifactsLayout';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import {
 	clearPendingThreadHandoff,
@@ -735,16 +736,16 @@ const canShowArtifactsPanel = computed(
 		props.subject.type === 'agent' &&
 		(sessionFilesEnabled.value || Boolean(agentThreadRef.value?.hasTasks)),
 );
-const isArtifactsPanelOpen = ref(false);
-const artifactsPanelToggleLabel = computed(() =>
-	i18n.baseText(
-		isArtifactsPanelOpen.value
-			? 'instanceAi.artifactsPanel.hidePanel'
-			: 'instanceAi.artifactsPanel.showPanel',
-	),
-);
-watch(canShowArtifactsPanel, (canShow) => {
-	if (!canShow) isArtifactsPanelOpen.value = false;
+const {
+	showArtifactsPanel: isArtifactsPanelOpen,
+	artifactsPanelToggleLabel,
+	toggleArtifactsPanel,
+} = useArtifactsPanelToggle({
+	isInLayout: () => false,
+	canShow: () => canShowArtifactsPanel.value,
+	isPreviewVisible: () => false,
+	panelSlot: computed(() => agentThreadRef.value?.artifactsPanelSlot ?? null),
+	toggleSelector: '[data-test-id="instance-ai-embed-artifacts-panel-toggle"]',
 });
 
 const currentThreadTitle = computed<string | undefined>(() => {
@@ -864,7 +865,7 @@ function handleCloseShortcut(event: KeyboardEvent) {
 						:aria-label="artifactsPanelToggleLabel"
 						:aria-expanded="isArtifactsPanelOpen"
 						data-test-id="instance-ai-embed-artifacts-panel-toggle"
-						@click="isArtifactsPanelOpen = !isArtifactsPanelOpen"
+						@click="toggleArtifactsPanel"
 					/>
 				</N8nTooltip>
 				<N8nTooltip

@@ -313,9 +313,11 @@ provide(
 );
 
 const hasTasks = computed(() => (thread.currentTasks?.tasks.length ?? 0) > 0);
+const artifactsPanelSlot = useTemplateRef<HTMLElement>('artifactsPanelSlot');
 
 defineExpose({
 	hasTasks,
+	artifactsPanelSlot,
 	focus: () => panel.value?.focusInput(),
 	isDirty: () => panel.value?.isDirty() ?? false,
 	applyHandoff(context: InstanceAiHandoffContext, initialDraft?: PendingComposerDraft) {
@@ -411,6 +413,7 @@ defineExpose({
 		</AgentChatPanel>
 		<div
 			v-if="props.showArtifactsPanel"
+			ref="artifactsPanelSlot"
 			:class="$style.artifactsPanelSlot"
 			data-test-id="instance-ai-embed-artifacts-panel"
 		>
