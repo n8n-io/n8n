@@ -8,7 +8,7 @@ import {
 	requiredServices,
 	saveTopology,
 } from '../src/config/env-yaml';
-import { EnvPaths } from '../src/config/paths';
+import { envPaths } from '../src/environment';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { RigError } from '../src/errors';
@@ -65,18 +65,28 @@ describe('parseTopology', () => {
 });
 
 describe('saveTopology', () => {
-	it.each([0, 2])('should write webhooks only when set, round-tripping %i', (webhooks) => {
-		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
-		try {
-			const file = join(dir, 'env.yaml');
-			const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, webhooks });
-			saveTopology(file, topology);
-			expect(readFileSync(file, 'utf8').includes('webhooks:')).toBe(webhooks > 0);
-			expect(loadTopology(file)).toEqual(topology);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
+	it.each([
+		{ owner: false, webhooks: 0 },
+		{ owner: false, webhooks: 2 },
+		{ owner: true, webhooks: 0 },
+		{ owner: true, webhooks: 2 },
+	])(
+		'should omit only the defaults for owner=$owner and webhooks=$webhooks',
+		({ owner, webhooks }) => {
+			const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+			try {
+				const file = join(dir, 'env.yaml');
+				const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, owner, webhooks });
+				saveTopology(file, topology);
+				const saved = readFileSync(file, 'utf8');
+				expect(saved.includes('owner:')).toBe(owner);
+				expect(saved.includes('webhooks:')).toBe(webhooks > 0);
+				expect(loadTopology(file)).toEqual(topology);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
 });
 
 describe('components', () => {
@@ -161,7 +171,7 @@ describe('components', () => {
 		expect(() => validateTopology(topology)).not.toThrow();
 		const processes = processComponents(topology);
 		const byName = (name: string) => processes.find((p) => p.name === name)!;
-		const paths = new EnvPaths('/envs/mm');
+		const paths = envPaths('mm');
 		const env = (name: string) => resolveProcessEnv({ topology, paths }, byName(name)).env;
 
 		expect(env('main-1').N8N_ENGINE_CONTROL_PLANE_PORT).toBe('5684');

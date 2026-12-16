@@ -15,6 +15,7 @@ import { runCommand } from 'citty';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pruneCommand } from '../src/commands/lifecycle';
+import { setupOwnerCommand } from '../src/commands/running';
 
 import { MAX_SLOT, parseTopology, saveTopology, servicePort } from '../src/config/env-yaml';
 import { envsDir } from '../src/config/paths';
@@ -254,6 +255,19 @@ describe('instance slots', () => {
 		saveTopology(env.paths.envYaml, { ...env.definition, slot: 5 });
 
 		expect(loadIn(checkout('a')).topology.slot).toBe(5);
+	});
+
+	it('should keep the first instance slot when another checkout enables owner setup', async () => {
+		saveEnv('web', { slot: 4 });
+		const a = checkout('a');
+		loadIn(a).registerInstance();
+		const b = checkout('b');
+		loadIn(b).registerInstance();
+
+		await runCommand(setupOwnerCommand, { rawArgs: ['--env', 'web', '--no-restart'] });
+
+		expect(loadIn(a).topology).toMatchObject({ owner: true, slot: 4 });
+		expect(loadIn(b).topology).toMatchObject({ owner: true, slot: 0 });
 	});
 
 	it('should keep the slot of an instance whose checkout is gone', () => {

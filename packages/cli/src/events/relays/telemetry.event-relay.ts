@@ -441,6 +441,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
 			'trusted-source-healthy': (event) => this.trustedSourceHealthy(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
+			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -1263,6 +1264,18 @@ export class TelemetryEventRelay extends EventRelay {
 				surface,
 			},
 		);
+	}
+
+	private oidcTrustedSourceSyncFailed({
+		reason,
+		hadSource,
+		loginEnabled,
+	}: RelayEventMap['oidc-trusted-source-sync-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED, {
+			reason,
+			had_source: hadSource,
+			login_enabled: loginEnabled,
+		});
 	}
 
 	// #endregion
