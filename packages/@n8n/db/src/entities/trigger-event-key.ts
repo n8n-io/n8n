@@ -34,5 +34,6 @@ export interface TriggerEventKeyClaim {
 	workflowId: string;
 	windowSeconds: number;
 	acceptedStatuses?: readonly ExecutionStatus[];
+	/** `false` when the source states that the event is new, so the key is taken over; omitted when the source cannot tell. */
 	redelivered?: boolean;
 }
