@@ -1,5 +1,11 @@
-import { LEASE_KEY_COLUMNS, type StoredLeaseKey } from '@n8n/db';
+import { LEASE_KEY_COLUMNS, type LeaseKeyColumn, type StoredLeaseKey } from '@n8n/db';
 import type { LeaseKeyFields } from '@n8n/leases';
+
+type SameMembers<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+// Fails to compile when a key field has no column, or a column has no key field.
+const keyColumnsMatchKeyFields: SameMembers<LeaseKeyColumn, keyof LeaseKeyFields> = true;
+void keyColumnsMatchKeyFields;
 
 /** Returns a string that identifies `key` within its kind. Use it only as a Map or Set key in this process. */
 export function canonicalLeaseKey(key: StoredLeaseKey): string {
