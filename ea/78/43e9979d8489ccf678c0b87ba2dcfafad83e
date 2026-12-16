@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentAdvancedPanel.test.ts
+  h_23d60aac2fe72e 957,975
+packages/frontend/editor-ui/src/features/agents/components/AgentAdvancedPanel.vue
+  h_23d60aac2fe72e 255-260,264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ea7843e9979d8489ccf678c0b87ba2dcfafad83e",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
