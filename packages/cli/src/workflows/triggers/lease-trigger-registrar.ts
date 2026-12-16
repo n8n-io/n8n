@@ -14,10 +14,7 @@ import type { INode } from 'n8n-workflow';
 
 import type { AsyncTriggerRegistrar } from './async-trigger-registrar';
 import { LeasedTriggerPolicy } from './leased-trigger-policy';
-import {
-	WORKFLOW_TRIGGER_LEASE_KIND,
-	workflowTriggerLeaseKey,
-} from './workflow-trigger-lease-kind';
+import { WORKFLOW_TRIGGER_LEASE_KIND } from './workflow-trigger-lease-kind';
 
 @Service()
 export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
@@ -61,9 +58,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			async (ctx) => await this.repository.deleteRegistrations(workflowId, nodeIds, ctx),
 		);
 		// Every requested node, deleted now or by an earlier attempt whose announcement failed.
-		const keys = [...new Set(nodeIds)].map((nodeId) =>
-			workflowTriggerLeaseKey({ workflowId, nodeId }),
-		);
+		const keys = [...new Set(nodeIds)].map((nodeId) => ({ workflowId, nodeId }));
 		try {
 			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 		} catch (error) {
@@ -79,7 +74,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 
 	private async notifyChanged(rows: WorkflowTriggerRegistrationRow[]): Promise<void> {
 		if (rows.length === 0) return;
-		const keys = rows.map(workflowTriggerLeaseKey);
+		const keys = rows.map(({ workflowId, nodeId }) => ({ workflowId, nodeId }));
 		try {
 			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 		} catch (error) {

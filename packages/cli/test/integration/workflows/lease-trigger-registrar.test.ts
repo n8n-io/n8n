@@ -7,10 +7,18 @@ import { mock } from 'vitest-mock-extended';
 import { node } from '@/workflows/triggers/__tests__/trigger-test-utils';
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
-import { workflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
+import type { WorkflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
 
-const key = (workflowId: string, nodeId: string) => workflowTriggerLeaseKey({ workflowId, nodeId });
+const key = (workflowId: string, nodeId: string): WorkflowTriggerLeaseKey => ({
+	workflowId,
+	nodeId,
+});
+
+const sorted = (keys: WorkflowTriggerLeaseKey[]) =>
+	[...keys].sort(
+		(a, b) => a.workflowId.localeCompare(b.workflowId) || a.nodeId.localeCompare(b.nodeId),
+	);
 
 describe('LeaseTriggerRegistrar', () => {
 	let registrar: LeaseTriggerRegistrar;
@@ -49,11 +57,11 @@ describe('LeaseTriggerRegistrar', () => {
 		await registrar.register(workflow.id, [node('a', 't'), node('b', 't')]);
 
 		const specs = await source.listDesired([key(workflow.id, 'a'), key(workflow.id, 'b')]);
-		expect(specs.map((spec) => spec.key).sort()).toEqual([
+		expect(sorted(specs.map((spec) => spec.key))).toEqual([
 			key(workflow.id, 'a'),
 			key(workflow.id, 'b'),
 		]);
-		const refreshed = specs.find((spec) => spec.key === key(workflow.id, 'a'));
+		const refreshed = specs.find((spec) => spec.key.nodeId === 'a');
 		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
 		const rows = await repository.findByWorkflowIds([workflow.id]);
 		expect(rows.map((row) => row.versionId)).toEqual([workflow.versionId, workflow.versionId]);
@@ -117,7 +125,7 @@ describe('LeaseTriggerRegistrar', () => {
 			await registrar.register(workflow.id, [node('a', 't'), node('b', 't')]);
 		}
 
-		const keys: string[] = [];
+		const keys: WorkflowTriggerLeaseKey[] = [];
 		let cursor: string | undefined;
 		do {
 			const page = await source.pageDesired(cursor, 2);
@@ -127,8 +135,7 @@ describe('LeaseTriggerRegistrar', () => {
 		} while (cursor !== undefined);
 
 		const expected = workflows.flatMap((w) => [key(w.id, 'a'), key(w.id, 'b')]);
-		expect(keys.sort()).toEqual(expected.sort());
-		expect(new Set(keys).size).toBe(keys.length);
+		expect(sorted(keys)).toEqual(sorted(expected));
 	});
 
 	describe('listDesired', () => {
@@ -143,22 +150,11 @@ describe('LeaseTriggerRegistrar', () => {
 				key(second.id, 'a'),
 				key(second.id, 'missing'),
 				key('unknown-workflow', 'a'),
-				`${first.id}:a`,
 			]);
 
-			expect(specs.map((spec) => spec.key).sort()).toEqual(
-				[key(first.id, 'a'), key(second.id, 'a')].sort(),
+			expect(sorted(specs.map((spec) => spec.key))).toEqual(
+				sorted([key(first.id, 'a'), key(second.id, 'a')]),
 			);
-		});
-		it('finds workflow and node ids that contain colons and digits', async () => {
-			const workflow = await publishedWorkflow('12:3');
-			const other = await publishedWorkflow('12');
-			await registrar.register(workflow.id, [node('4:5', 't')]);
-			await registrar.register(other.id, [node('3:4:5', 't')]);
-
-			const specs = await source.listDesired([key('12:3', '4:5')]);
-
-			expect(specs.map((spec) => spec.key)).toEqual([key('12:3', '4:5')]);
 		});
 	});
 
