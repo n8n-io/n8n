@@ -34,6 +34,9 @@ export const DEFAULT_POSTHOG_SETTINGS: FrontendSettings['posthog'] = {
 	disableSessionRecording: true,
 	debug: false,
 	proxy: 'proxy',
+	projectMode: 'legacy',
+	newApiKey: '',
+	newApiHost: '',
 };
 const CURRENT_USER_ID = '1';
 const CURRENT_INSTANCE_ID = '456';
@@ -753,5 +756,79 @@ describe('Posthog store', () => {
 			await vi.advanceTimersByTimeAsync(1);
 			expect(resolved).toBe(true);
 		});
+	});
+});
+
+describe('Posthog store, new project (spike)', () => {
+	const ANALYTICS_USER_ID = '019b2a6e-aaaa-7bbb-8ccc-000000000001';
+	const newProject = { capture: vi.fn(), group: vi.fn(), identify: vi.fn(), reset: vi.fn() };
+
+	const setNewProjectUser = () => {
+		const user = { id: CURRENT_USER_ID, isPending: false, analyticsUserId: ANALYTICS_USER_ID };
+		useUsersStore().addUsers([user]);
+		useUsersStore().currentUserId = CURRENT_USER_ID;
+	};
+
+	beforeEach(() => {
+		setup();
+		vi.clearAllMocks();
+	});
+
+	it.each(['dual', 'new'] as const)(
+		'starts a named instance on the analytics user id in the %s mode',
+		(projectMode) => {
+			setSettings({
+				posthog: {
+					...DEFAULT_POSTHOG_SETTINGS,
+					projectMode,
+					newApiKey: 'new-key',
+					newApiHost: 'new-host',
+				},
+			});
+			setNewProjectUser();
+
+			usePostHog().init({ flag: true });
+
+			expect(window.posthog?.init).toHaveBeenCalledWith(
+				'new-key',
+				expect.objectContaining({
+					api_host: 'new-host',
+					advanced_disable_feature_flags: projectMode === 'dual',
+					bootstrap: { distinctID: ANALYTICS_USER_ID, isIdentifiedID: true },
+				}),
+				'n8nNewProject',
+			);
+			// The legacy instance keeps its own id.
+			expect(window.posthog?.init).toHaveBeenCalledWith(
+				DEFAULT_POSTHOG_SETTINGS.apiKey,
+				expect.objectContaining({
+					bootstrap: expect.objectContaining({
+						distinctID: `${CURRENT_INSTANCE_ID}#${CURRENT_USER_ID}`,
+					}),
+				}),
+			);
+		},
+	);
+
+	it('starts no named instance in the legacy mode', () => {
+		setSettings();
+		setNewProjectUser();
+
+		usePostHog().init({ flag: true });
+
+		expect(window.posthog?.init).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends captures to both instances, without the email to the new one', () => {
+		setSettings();
+		if (window.posthog) window.posthog.n8nNewProject = newProject;
+
+		usePostHog().capture('Workflow saved', { user_email: 'a@b.c', workflow_id: '1' });
+
+		expect(window.posthog?.capture).toHaveBeenCalledWith('Workflow saved', {
+			user_email: 'a@b.c',
+			workflow_id: '1',
+		});
+		expect(newProject.capture).toHaveBeenCalledWith('Workflow saved', { workflow_id: '1' });
 	});
 });

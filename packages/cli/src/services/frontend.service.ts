@@ -269,6 +269,14 @@ export class FrontendService {
 				disableSessionRecording: this.globalConfig.deployment.type !== 'cloud',
 				proxy: `${instanceBaseUrl}/${restEndpoint}/ph`,
 				debug: this.globalConfig.logging.level === 'debug',
+				projectMode: this.globalConfig.diagnostics.posthogConfig.projectMode,
+				newApiKey:
+					this.globalConfig.diagnostics.posthogConfig.projectMode === 'legacy'
+						? ''
+						: this.globalConfig.diagnostics.posthogConfig.newApiKey,
+				newApiHost:
+					this.globalConfig.diagnostics.posthogConfig.newApiHost ||
+					this.globalConfig.diagnostics.posthogConfig.apiHost,
 			},
 			personalizationSurveyEnabled:
 				this.globalConfig.personalization.enabled && this.globalConfig.diagnostics.enabled,

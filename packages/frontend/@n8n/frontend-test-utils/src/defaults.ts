@@ -84,6 +84,9 @@ export const defaultSettings: FrontendSettings = {
 		disableSessionRecording: false,
 		enabled: false,
 		proxy: '',
+		projectMode: 'legacy',
+		newApiKey: '',
+		newApiHost: '',
 	},
 	publicApi: {
 		enabled: false,

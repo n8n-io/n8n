@@ -72,6 +72,8 @@ export interface IUserResponse extends User {
 	globalScopes?: Scope[];
 	personalizationAnswers?: IPersonalizationSurveyVersions | null;
 	settings?: IUserSettings | null;
+	/** The analytics user id (UUIDv7). Set on login, owner setup and invite accept. */
+	analyticsUserId?: string | null;
 }
 
 export interface CurrentUserResponse extends IUserResponse {

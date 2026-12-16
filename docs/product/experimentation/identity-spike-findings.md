@@ -4,6 +4,42 @@ This spike tests the n8n core part of step 4 of the Notion design
 "Unifying identity in n8n's product analytics". It does not cover the
 dashboard, hooks-api or instance-controller work.
 
+## Second iteration (read this first)
+
+The second iteration changes the first one as follows. The sections after this
+one describe the first iteration, so some names in them are out of date.
+
+- The column is now `analyticsUserId`. The migration is
+  `1797446180803-AddAnalyticsUserIdToUserTable.ts`. Postgres stores a `uuid`,
+  SQLite a `VARCHAR(36)`. A partial UNIQUE index covers the set values.
+- The resolver is `AnalyticsUserIdService` in
+  `packages/cli/src/services/analytics-user-id.service.ts`.
+- Login, `GET /rest/login`, owner setup and invite accept call the resolver
+  before they build the public user. `PublicUser.analyticsUserId` carries the
+  id on these responses only.
+- The time and the source of the last dashboard check are in
+  `user.settings.analyticsUserIdCheck`. An id that the dashboard decided gets no
+  new check. A minted id gets a new check once a day.
+- A dashboard id that replaces a minted id sends `analytics_id_replaced` with
+  `previous_distinct_id` to the new project.
+- With telemetry off, the resolver mints nothing and asks nothing.
+- `N8N_DIAGNOSTICS_POSTHOG_PROJECT_MODE` (`legacy`, `dual`, `new`) replaces
+  `N8N_DIAGNOSTICS_POSTHOG_FLAG_SOURCE`. In `new` the legacy project gets no
+  events and decides only the flags on the legacy list and the instance flags.
+- The `n8n-system` distinct id is gone. The analytics user id of the owner
+  writes the `instance` group of the new project, with `n8n_deployment_type`,
+  `version_cli`, `instance_created_at` and `license_plan_name`.
+- The editor starts a second, named posthog-js instance for the new project in
+  `dual` and `new`. It does not load flags in `dual`.
+
+Known gaps:
+
+- On cloud, events that happen before the first current-user resolve of a
+  person (for example `User signed up` on invite accept) have no id, so they
+  do not reach the new project.
+- A `save()` of a stale `Person` entity can write `null` over a stored id.
+- Instance flags stay on the legacy project in every mode.
+
 ## What the spike builds
 
 | Piece | File |

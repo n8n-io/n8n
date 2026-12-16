@@ -145,6 +145,12 @@ export interface FrontendSettings {
 		disableSessionRecording: boolean;
 		debug: boolean;
 		proxy: string;
+		/** Which PostHog projects receive analytics: `legacy`, `dual` or `new`. */
+		projectMode: 'legacy' | 'dual' | 'new';
+		/** API key of the new PostHog project. Empty in the `legacy` mode. */
+		newApiKey: string;
+		/** Host of the new PostHog project. */
+		newApiHost: string;
 	};
 	dataTables: {
 		maxSize: number;

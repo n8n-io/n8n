@@ -45,6 +45,9 @@ const DEFAULT_POSTHOG_SETTINGS: FrontendSettings['posthog'] = {
 	disableSessionRecording: true,
 	debug: false,
 	proxy: 'proxy',
+	projectMode: 'legacy',
+	newApiKey: '',
+	newApiHost: '',
 };
 
 // Mock useI18n to return the keys instead of translations

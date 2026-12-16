@@ -118,7 +118,7 @@ declare global {
 					bootstrap?: {
 						distinctID?: string;
 						isIdentifiedID?: boolean;
-						featureFlags: FeatureFlags;
+						featureFlags?: FeatureFlags;
 						featureFlagPayloads?: FeatureFlagPayloads;
 					};
 					session_recording?: {
@@ -127,6 +127,8 @@ declare global {
 					};
 					loaded?: () => void;
 				},
+				/** Name of a second instance, reachable as `window.posthog[name]`. */
+				name?: string,
 			): void;
 			isFeatureEnabled?(flagName: string): boolean;
 			getFeatureFlag?(flagName: string): boolean | string;
@@ -149,6 +151,14 @@ declare global {
 			get_session_id?(): string | null;
 			/** Set by posthog-js once init() has run; further init() calls are no-ops. */
 			__loaded?: boolean;
+			/** Spike: the named instance for the new PostHog project. */
+			n8nNewProject?: {
+				capture?(event: string, properties: IDataObject): void;
+				group?(groupType: string, groupKey: string): void;
+				identify?(id: string): void;
+				reset?(resetDeviceId?: boolean): void;
+				__loaded?: boolean;
+			};
 		};
 		analytics?: {
 			identify(userId: string): void;

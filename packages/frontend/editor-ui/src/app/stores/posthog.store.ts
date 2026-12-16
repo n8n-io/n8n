@@ -29,6 +29,10 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 
 const POSTHOG_GROUP_TYPE_INSTANCE = 'company';
 
+/** Spike: the new PostHog project groups by `instance` and keys people by the analytics user id. */
+const POSTHOG_GROUP_TYPE_INSTANCE_NEW = 'instance';
+const NEW_PROJECT_INSTANCE_NAME = 'n8nNewProject';
+
 // These attributes can hold sensitive information, such as node names, node parameters or workflow
 // data. Autocapture must not send them.
 // https://docs.n8n.io/privacy-and-security#data-collection-in-self-hosted-n8n
@@ -96,6 +100,7 @@ export const usePostHog = defineStore('posthog', () => {
 
 	const reset = () => {
 		window.posthog?.reset?.();
+		window.posthog?.n8nNewProject?.reset?.();
 		featureFlags.value = null;
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		mcpDiscoveryEligible.value = false;
@@ -353,6 +358,8 @@ export const usePostHog = defineStore('posthog', () => {
 			});
 		}
 
+		initNewProject(instanceId);
+
 		if (hasServerFlags) {
 			// does not need to be debounced really, but tracking does not fire without delay on page load
 			trackExperimentsDebounced(evaluatedFeatureFlags);
@@ -376,6 +383,45 @@ export const usePostHog = defineStore('posthog', () => {
 		}
 	};
 
+	/**
+	 * Spike: in the `dual` and `new` modes, a second named posthog-js instance
+	 * sends to the new project. Its distinct id is the analytics user id from the
+	 * login response. In `dual` the legacy project decides flags, so this
+	 * instance loads none. The legacy instance stays as it is.
+	 */
+	const initNewProject = (instanceId: string) => {
+		const config = settingsStore.settings.posthog;
+		if (!window.posthog || config.projectMode === 'legacy' || !config.newApiKey) return;
+
+		const analyticsUserId = usersStore.currentUser?.analyticsUserId;
+		if (!analyticsUserId) return;
+
+		const joinInstanceGroup = () => {
+			window.posthog?.n8nNewProject?.group?.(POSTHOG_GROUP_TYPE_INSTANCE_NEW, instanceId);
+		};
+
+		const existing = window.posthog.n8nNewProject;
+		if (existing?.__loaded) {
+			existing.identify?.(analyticsUserId);
+			joinInstanceGroup();
+			return;
+		}
+
+		window.posthog.init(
+			config.newApiKey,
+			{
+				api_host: config.newApiHost,
+				autocapture: false,
+				mask_all_text: true,
+				disable_session_recording: true,
+				advanced_disable_feature_flags: config.projectMode === 'dual',
+				bootstrap: { distinctID: analyticsUserId, isIdentifiedID: true },
+				loaded: joinInstanceGroup,
+			},
+			NEW_PROJECT_INSTANCE_NAME,
+		);
+	};
+
 	const setMetadata = (metadata: IDataObject, target: 'user' | 'events') => {
 		if (typeof window.posthog?.people?.set !== 'function') return;
 		if (typeof window.posthog?.register !== 'function') return;
@@ -391,6 +437,9 @@ export const usePostHog = defineStore('posthog', () => {
 		if (typeof window.posthog?.capture === 'function') {
 			window.posthog.capture(event, properties);
 		}
+		// The new project never receives an email.
+		const { user_email: _userEmail, email: _email, ...newProjectProperties } = properties;
+		window.posthog?.n8nNewProject?.capture?.(event, newProjectProperties);
 	};
 
 	/**
