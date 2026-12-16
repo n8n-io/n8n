@@ -311,17 +311,19 @@ async function linkApply(
 		await linkProjectToPromotionEnvironment(rootStore.publicApiContext, environment.id, project.id);
 	} catch (error) {
 		await reloadEnvironments();
-		await onApplyLinkFailed(error);
+		await onApplyLinkFailed(error, project);
 		return;
 	}
 	applyLinkingId.value = undefined;
 	await afterLink(environment, project);
 }
 
-async function onApplyLinkFailed(error: unknown) {
+async function onApplyLinkFailed(error: unknown, project: { name: string }) {
 	toast.showError(
 		error,
-		i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.error'),
+		i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.error', {
+			interpolate: { project: project.name },
+		}),
 	);
 	applyLinkingId.value = undefined;
 	await focusLinkTrigger();

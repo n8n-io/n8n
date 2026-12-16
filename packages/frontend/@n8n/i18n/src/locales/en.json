@@ -6118,7 +6118,7 @@
 	"settings.promotions.projectEnvironments.otherInstance.promote": "On the target instance, remove {project} from its Apply environment too.",
 	"settings.promotions.projectEnvironments.otherInstance.apply": "On the source instance, remove {project} from its Promote environment too. Then both instances use the same repository again.",
 	"settings.promotions.projectEnvironments.menu.removeEnvironment": "Remove environment",
-	"settings.promotions.projectEnvironments.addProject.toast.error": "Couldn't add the project",
+	"settings.promotions.projectEnvironments.addProject.toast.error": "Couldn't add {project}",
 	"settings.promotions.projectEnvironments.addProject.error.noProject": "This repository holds no project yet. Promote the project from the source instance first.",
 	"settings.promotions.projectEnvironments.addProject.error.severalProjects": "This repository holds several projects. A project Apply environment needs a repository with one project.",
 	"settings.promotions.projectEnvironments.back": "Back to Project environments",

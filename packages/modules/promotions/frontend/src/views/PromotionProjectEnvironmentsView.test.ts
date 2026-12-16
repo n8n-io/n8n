@@ -765,7 +765,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(picker('Spare')).toHaveTextContent('No project selected');
 		});
 
-		it('keeps the created project when the add fails, and adds it on the next try', async () => {
+		it('keeps the created project when the add fails, names the project in the error, and adds it on the next try', async () => {
 			api.fetchPromotionApplyPackageProjects
 				.mockResolvedValueOnce(repositoryProject(true))
 				.mockResolvedValue(repositoryProject(false));
@@ -780,9 +780,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Add 1 missing project' }));
 
-			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(locked, "Couldn't add the project"),
-			);
+			await waitFor(() => expect(showError).toHaveBeenCalledWith(locked, "Couldn't add Returns"));
 			expect(projectsApi.createPublicProject).toHaveBeenCalledTimes(1);
 			await waitFor(() => expect(picker('Spare')).toBeEnabled());
 
