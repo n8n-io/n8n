@@ -33,7 +33,6 @@ export const legacyFilenameCaseFiles = [
 	'pages/MfaLoginPage.ts',
 	'pages/MfaSetupModal.ts',
 	'pages/NodeDetailsViewPage.ts',
-	'pages/NpsSurveyPage.ts',
 	'pages/OAuthConsentPage.ts',
 	'pages/ProjectSettingsPage.ts',
 	'pages/PublicFormPage.ts',
