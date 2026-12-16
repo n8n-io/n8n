@@ -411,11 +411,13 @@ describe('DeprecatedNodesValidationService', () => {
 			nodeTypes.getSupportedVersions.mockImplementation((type) =>
 				type === MY_NODE || type === toolType ? Object.keys(versions).map(Number) : undefined,
 			);
-			nodeTypes.getByName.mockImplementation(() =>
-				Object.assign(mock<INodeType>(), {
+			// Like the real registry, `getByName` knows only the base node, not a synthetic tool.
+			nodeTypes.getByName.mockImplementation((type) => {
+				if (type !== MY_NODE) throw new Error(`Unrecognized node type: ${type}`);
+				return Object.assign(mock<INodeType>(), {
 					description: { name: MY_NODE, defaultVersion } as INodeTypeDescription,
-				}),
-			);
+				});
+			});
 		};
 
 		const versionViolation = (nodeName: string, nodeType = MY_NODE) => ({
@@ -473,6 +475,10 @@ describe('DeprecatedNodesValidationService', () => {
 			expect(violationsOf(() => validator.validateOnUpdate([after], [before]))).toEqual([
 				versionViolation('Mine'),
 			]);
+			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+				workflowId: undefined,
+				violations: [{ kind: 'added', nodeType: MY_NODE }],
+			});
 		});
 
 		it('checks the versions of the base node for a tool variant', () => {

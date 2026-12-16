@@ -14,6 +14,8 @@ import { NodeHelpers, normalizeNodeShape } from 'n8n-workflow';
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import { NodeTypes } from '@/node-types';
 
+const DEPRECATED_NODE_CHECK_ID = 'deprecated-nodes';
+
 type DeprecatedNodeViolation = {
 	kind: 'added' | 'edited';
 	nodeName: string;
@@ -157,10 +159,8 @@ export class DeprecatedNodesValidationService {
 			const canMove = this.hasSupportedNewerVersion(v.nodeType, v.typeVersion);
 			return {
 				kind: POLICY_VIOLATION_KIND.nodeTypeDeprecated,
-				checkId: canMove ? DEPRECATED_NODE_VERSION_CHECK_ID : 'deprecated-nodes',
-				message: canMove
-					? `Version ${v.typeVersion} of the ${v.displayName} node is deprecated. Move "${v.nodeName}" to a supported version.`
-					: this.formatMessage(v),
+				checkId: canMove ? DEPRECATED_NODE_VERSION_CHECK_ID : DEPRECATED_NODE_CHECK_ID,
+				message: canMove ? this.formatVersionMessage(v) : this.formatMessage(v),
 				subject: v.nodeType,
 				subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
 			};
@@ -213,6 +213,10 @@ export class DeprecatedNodesValidationService {
 			? `Replace it with the ${replacement} node or remove it from the workflow.`
 			: 'Replace it with a supported alternative or remove it from the workflow.';
 		return `Cannot ${verb} "${v.nodeType}" node ("${v.nodeName}"): this node type is deprecated. ${fix}`;
+	}
+
+	private formatVersionMessage(v: DeprecatedNodeViolation): string {
+		return `Version ${v.typeVersion} of the ${v.displayName} node is deprecated. Move "${v.nodeName}" to a supported version.`;
 	}
 
 	private getReplacementDisplayName(replacementType: string | undefined): string | undefined {
