@@ -300,6 +300,7 @@ export async function testPollingTriggerNode(
 		options.node,
 	) as INode;
 	const workflow = mock<Workflow>({
+		...(options.workflow ?? {}),
 		timezone,
 		nodeTypes: mock<INodeTypes>({
 			getByNameAndVersion: () => {
