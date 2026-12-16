@@ -1,7 +1,7 @@
 import type { LeaseHolderFence, LeaseRepository, StoredLeaseKey } from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import { LeaseEndedError } from '@n8n/leases';
-import type { LeaseEndReason, LeaseFence } from '@n8n/leases';
+import type { Lease, LeaseEndReason } from '@n8n/leases';
 
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
@@ -26,7 +26,7 @@ interface HeldLeaseArgs {
 }
 
 /** A claimed lease of any kind. The provider gives it to the kind's handler as that kind's `Lease`. */
-export class HeldLease implements LeaseFence<LeaseTransaction> {
+export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> {
 	readonly kind: string;
 
 	readonly id: number;
