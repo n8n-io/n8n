@@ -1340,7 +1340,10 @@ const instanceAiNodeVersionOutcomeSchema = z.object({
 	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
 	/** Parameter path, for example `options.compression`. Shortened. */
 	parameter: z.string(),
-	/** UI label: the display name of a top-level parameter, or the path of a nested one. Shortened. */
+	/**
+	 * UI label: the display name of a top-level parameter, or the labels of each level of a nested
+	 * one, for example `Options > Compression`. Shortened.
+	 */
 	label: z.string(),
 	/** A boolean, or masked and shortened text. */
 	oldValue: instanceAiNodeVersionValueSchema,
