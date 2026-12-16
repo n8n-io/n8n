@@ -695,6 +695,15 @@ describe('Execution Lifecycle Hooks', () => {
 				});
 			});
 
+			it('should be true for the hooks of a sub-execution', async () => {
+				const hooks = getLifecycleHooksForSubExecutions('integrated', executionId, workflowData);
+
+				expect(await runModuleHandler(hooks)).toMatchObject({
+					executionId,
+					executedInThisProcess: true,
+				});
+			});
+
 			describe('endedByThisSave', () => {
 				it.each([
 					[
