@@ -251,12 +251,17 @@ function clearResponsesApiEnabled() {
 }
 
 function onResponsesApiToggle(enabled: boolean) {
-	const rest = { ...(props.config?.config ?? {}) };
 	if (isOpenAiModel.value) {
-		emit('update:config', { config: { ...rest, responsesApiEnabled: enabled } });
+		if (enabled) {
+			clearResponsesApiEnabled();
+			return;
+		}
+		const rest = { ...(props.config?.config ?? {}) };
+		emit('update:config', { config: { ...rest, responsesApiEnabled: false } });
 		return;
 	}
 	if (enabled) {
+		const rest = { ...(props.config?.config ?? {}) };
 		emit('update:config', { config: { ...rest, responsesApiEnabled: true } });
 		return;
 	}

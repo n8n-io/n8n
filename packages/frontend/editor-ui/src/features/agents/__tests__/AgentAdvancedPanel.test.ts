@@ -954,7 +954,7 @@ describe('AgentAdvancedPanel', () => {
 			]);
 		});
 
-		it('stores responsesApiEnabled=true when the switch turns back on for an OpenAI model', async () => {
+		it('removes responsesApiEnabled when the switch turns back on for an OpenAI model', async () => {
 			const wrapper = mount(AgentAdvancedPanel, {
 				props: {
 					config: makeConfig({
@@ -972,9 +972,7 @@ describe('AgentAdvancedPanel', () => {
 
 			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
 
-			expect(wrapper.emitted('update:config')).toEqual([
-				[{ config: { maxIterations: 25, responsesApiEnabled: true } }],
-			]);
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
 		});
 
 		it('clears responsesApiEnabled=false when an OpenAI model changes to Anthropic', async () => {
