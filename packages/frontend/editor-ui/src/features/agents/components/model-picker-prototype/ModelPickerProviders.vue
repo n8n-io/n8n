@@ -169,16 +169,13 @@ function onSelect(value: string | undefined) {
 		<!-- The providers scroll here, under the band of the column, and fade out at the bottom edge when there are more. -->
 		<div :class="$style.scroll">
 			<!--
-				A band as tall as the header of the model list, over the same line, so the rows
-				below start level with the models. It holds the toggle of the column, the one
-				of the app's own sidebar, and the title of the column when there is room. Like
+				A band as tall as the header of the model list, so the rows below start level
+				with the models. It holds the toggle of the column, the one of the app's own
+				sidebar, and no title: the names of the providers say what the column is. Like
 				that toggle, it does not stay pressed while the column is wide: the column
 				itself shows that. It stays in view when the providers scroll, like that header.
 			-->
 			<div :class="$style.band">
-				<N8nText v-if="expanded" size="xsmall" color="text-light">
-					{{ i18n.baseText('agents.modelPickerPrototype.providers') }}
-				</N8nText>
 				<N8nTooltip
 					:content="
 						i18n.baseText(expanded ? 'mainSidebar.state.collapse' : 'mainSidebar.state.expand')
@@ -385,10 +382,15 @@ $fade: var(--spacing--xl);
 	@include scrollbar-mixins.scroll-mask(bottom, $fade);
 }
 
-/* Under the providers, which fade out above it, with a little space between. It needs no line of its own. */
+/*
+ * Under the providers, which fade out above it, with a little space between. On the rail
+ * a line, the one of the band, parts the plus from the icons above it. The wide column
+ * has no line here, as it has none under its band: the label of the action parts it.
+ */
 .footer {
 	flex: none;
 	padding-top: var(--spacing--2xs);
+	border-top: var(--border-width) var(--border-style) transparent;
 }
 
 /*
@@ -408,9 +410,10 @@ $fade: var(--spacing--xl);
 }
 
 /*
- * The band of the column, with its title and its toggle. It has the height of the header
- * of the model list and the same line under it, and the same space follows before the
- * first row. The title has the inset of the rows. The toggle stands at the other end.
+ * The band of the column, with its toggle. It has the height of the header of the model
+ * list, and the same space follows before the first row. While the column is wide the
+ * toggle stands at its far end, as in the app's own sidebar, and the band has no line:
+ * the line of the model list starts at the column's edge. The rail has the line.
  */
 .band {
 	position: sticky;
@@ -418,18 +421,22 @@ $fade: var(--spacing--xl);
 	z-index: 1;
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-end;
 	box-sizing: border-box;
 	height: var(--spacing--xl);
 	margin-bottom: var(--spacing--2xs);
 	padding: 0 var(--spacing--4xs) 0 var(--spacing--xs);
-	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
+	border-bottom: var(--border-width) var(--border-style) transparent;
 	background-color: light-dark(var(--background--surface), var(--background--subtle));
 }
 
-/* The provider icons have different widths. One slot keeps the names in line. */
+/*
+ * The provider icons have different widths. One slot keeps the names in line. The slot is
+ * a block, not a part of a line of text: on a line an icon stands on the baseline, with
+ * the room for descenders under it, and so sits above the middle of its row.
+ */
 .icon {
-	display: inline-flex;
+	display: flex;
 	flex-shrink: 0;
 	justify-content: center;
 	width: var(--spacing--md);
@@ -475,6 +482,11 @@ $fade: var(--spacing--xl);
 	.band {
 		justify-content: center;
 		padding: 0;
+		border-bottom-color: var(--border-color--subtle);
+	}
+
+	.footer {
+		border-top-color: var(--border-color--subtle);
 	}
 
 	.connect {
