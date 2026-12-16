@@ -52,14 +52,17 @@ function makeCatalog(): ProviderCatalog {
 const modelCatalog = ref<ProviderCatalog>(makeCatalog());
 
 // Mutable holder so tests can vary the composable's (localStorage-backed) selection state.
-const { credsHolder, missingCredentialIds, gatewayConfig, gatewayEnabled } = vi.hoisted(() => ({
-	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
-	// IDs that the credentials store no longer has.
-	missingCredentialIds: new Set<string>(),
-	// `null` until the gateway config loads.
-	gatewayConfig: { value: {} as object | null },
-	gatewayEnabled: { value: true },
-}));
+const { credsHolder, credentialsLoading, missingCredentialIds, gatewayConfig, gatewayEnabled } =
+	vi.hoisted(() => ({
+		credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
+		// The agent's credential fetch runs.
+		credentialsLoading: { value: false },
+		// IDs that the credentials store no longer has.
+		missingCredentialIds: new Set<string>(),
+		// `null` until the gateway config loads.
+		gatewayConfig: { value: {} as object | null },
+		gatewayEnabled: { value: true },
+	}));
 
 vi.mock('@vueuse/core', async (importOriginal) => {
 	const actual = await importOriginal<typeof VueUse>();
@@ -137,6 +140,7 @@ vi.mock('../composables/useAgentProjectId', () => ({
 vi.mock('../composables/useAgentModelCredentials', () => ({
 	useAgentModelCredentials: () => ({
 		credentialsByProvider: credsHolder,
+		isLoading: credentialsLoading,
 		selectCredential: selectCredentialMock,
 		getCredentialsForProvider: (provider: string) =>
 			provider === 'anthropic'
@@ -282,6 +286,7 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 			credentialMissing: { type: Boolean, default: false },
 			modelUnavailable: { type: Boolean, default: false },
 			providers: { type: null, default: null },
+			providersLoading: { type: Boolean, default: false },
 			gatewayBalance: { type: null, default: undefined },
 			defaultModelKey: { type: null, default: undefined },
 			canCreateCredential: { type: Boolean, default: false },
@@ -341,6 +346,7 @@ describe('AgentInfoPanel', () => {
 		vi.clearAllMocks();
 		modelCatalog.value = makeCatalog();
 		credsHolder.value = { anthropic: 'credential-1' };
+		credentialsLoading.value = false;
 		defaultModelHolder.value = null;
 	});
 
@@ -875,6 +881,7 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		vi.clearAllMocks();
 		modelCatalog.value = makeCatalog();
 		credsHolder.value = { anthropic: 'credential-1' };
+		credentialsLoading.value = false;
 		defaultModelHolder.value = null;
 		pickerFlag.value = false;
 	});
@@ -896,6 +903,23 @@ describe('AgentInfoPanel with the model picker flag', () => {
 			'anthropic/claude-3-haiku',
 		]);
 		expect(picker.props('credentialName')).toBe('Credential credential-1');
+	});
+
+	it('waits for the agent credentials only while their fetch runs', () => {
+		pickerFlag.value = true;
+		(credsHolder as { value: unknown }).value = null;
+		credentialsLoading.value = true;
+		const loading = mountModelPanel(config);
+		expect(loading.findComponent({ name: 'AgentModelPicker' }).props('providersLoading')).toBe(
+			true,
+		);
+
+		// The fetch failed, or another view fetched credentials for another scope.
+		credentialsLoading.value = false;
+		const settled = mountModelPanel(config);
+		expect(settled.findComponent({ name: 'AgentModelPicker' }).props('providersLoading')).toBe(
+			false,
+		);
 	});
 
 	it('recommends the default of a personal credential before the managed one', () => {

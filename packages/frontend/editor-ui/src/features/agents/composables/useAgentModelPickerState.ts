@@ -47,7 +47,7 @@ export function useAgentModelPickerState(options: {
 	models: Ref<AgentModelsByProvider>;
 	modelCredentials: Pick<
 		ModelCredentials,
-		'credentialsByProvider' | 'getCredentialsForProvider' | 'supportsManagedCredits'
+		'credentialsByProvider' | 'isLoading' | 'getCredentialsForProvider' | 'supportsManagedCredits'
 	>;
 	/** The host's catalog: only its instance loads the project. */
 	catalog: Pick<ModelCatalog, 'getCatalogForPicker' | 'getVerifiedModels' | 'loadVerifiedModels'>;
@@ -147,10 +147,10 @@ export function useAgentModelPickerState(options: {
 		return !(bound && credentialsStore.getUsableCredentialById(bound));
 	});
 
-	/** A failed Gateway config fetch does not count, so the picker cannot wait forever. */
+	/** A failed fetch does not count, so the picker cannot wait forever. */
 	const providersLoading = computed(
 		() =>
-			modelCredentials.credentialsByProvider.value === null ||
+			modelCredentials.isLoading.value ||
 			(settingsStore.isAiGatewayEnabled &&
 				aiGatewayStore.config === null &&
 				aiGatewayStore.fetchError === null),

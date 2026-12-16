@@ -87,6 +87,7 @@ const isModelPickerEnabled = useAgentModelPickerFlag();
 
 const {
 	credentialsByProvider,
+	isLoading: credentialsLoading,
 	getCredentialsForProvider,
 	selectCredential,
 	supportsManagedCredits,
@@ -302,7 +303,12 @@ const picker = reactive(
 		boundCredential: () => props.config?.credential,
 		credentials: pickerCredentials,
 		models: pickerModels,
-		modelCredentials: { credentialsByProvider, getCredentialsForProvider, supportsManagedCredits },
+		modelCredentials: {
+			credentialsByProvider,
+			isLoading: credentialsLoading,
+			getCredentialsForProvider,
+			supportsManagedCredits,
+		},
 		catalog: { getCatalogForPicker, getVerifiedModels, loadVerifiedModels },
 		// Not onSelectCredential: it only stages an Ollama credential.
 		useCredential: (provider, credentialId) => {
