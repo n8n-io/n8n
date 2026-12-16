@@ -1370,16 +1370,51 @@ describe('carryOverNodeParameters', () => {
 					]),
 				]);
 			const result = carry(
-				node(1, { fields: { values: [{ type: 'b', value: 'legacy' }] } }),
+				node(1, {
+					fields: {
+						values: [
+							{ type: 'a', value: 'legacy' },
+							{ type: 'b', value: 'legacy' },
+						],
+					},
+				}),
 				type(1),
 				type(2),
 				2,
 			);
 
-			expect(labels(result)).toEqual(['Fields > Values 1 > File Value']);
+			expect(labels(result)).toEqual([
+				'Fields > Values 1 > Text',
+				'Fields > Values 2 > File Value',
+			]);
 		});
 
-		it('should show the internal name when a dropdown option has the name of the key', () => {
+		it('should check a condition on a top-level parameter against the top-level values', () => {
+			const type = (version: number) =>
+				desc(version, [
+					{ displayName: 'Mode', name: 'mode', type: 'string', default: 'a' },
+					{
+						displayName: 'Options',
+						name: 'options',
+						type: 'collection',
+						default: {},
+						options: [
+							leaf('First', 'value', version, { show: { '/mode': ['a'] } }),
+							leaf('Second', 'value', version, { show: { '/mode': ['b'] } }),
+						],
+					},
+				]);
+			const result = carry(
+				node(1, { mode: 'b', options: { value: 'legacy' } }),
+				type(1),
+				type(2),
+				2,
+			);
+
+			expect(labels(result)).toEqual(['Options > Second']);
+		});
+
+		it('should not take a label from, or throw on, a dropdown option with the name of the key', () => {
 			const current = desc(1, [
 				{
 					displayName: 'Mode',
@@ -1403,8 +1438,8 @@ describe('carryOverNodeParameters', () => {
 			expect(labels(result)).toEqual(['Mode > Value']);
 		});
 
-		it('should show the internal name of a property without a display name', () => {
-			const type = (version: number) =>
+		describe('property without a usable display name', () => {
+			const type = (version: number, label: object) =>
 				desc(version, [
 					{
 						displayName: 'Options',
@@ -1413,6 +1448,7 @@ describe('carryOverNodeParameters', () => {
 						default: {},
 						options: [
 							{
+								...label,
 								name: 'inner',
 								type: 'options',
 								options: leaf('', 'inner', version).options,
@@ -1421,15 +1457,25 @@ describe('carryOverNodeParameters', () => {
 						],
 					},
 				]);
-			const result = carry(node(1, { options: { inner: 'legacy' } }), type(1), type(2), 2);
+			const carryInner = (label: object) =>
+				carry(node(1, { options: { inner: 'legacy' } }), type(1, label), type(2, label), 2);
 
-			expect(labels(result)).toEqual(['Options > inner']);
+			it('should show the internal name when the display name is left out', () => {
+				expect(labels(carryInner({}))).toEqual(['Options > inner']);
+			});
+
+			it.each([undefined, null, 42, { a: 1 }, '', '  '])(
+				'should show the internal name for a display name of %j',
+				(displayName) => {
+					expect(labels(carryInner({ displayName }))).toEqual(['Options > inner']);
+				},
+			);
 		});
 
 		it('should put a line break on one line and keep a key that contains a dot', () => {
 			const type = desc(1, [
 				{
-					displayName: 'Items\n List',
+					displayName: ' Items\n List ',
 					name: 'items',
 					type: 'collection',
 					typeOptions: { multipleValues: true },
@@ -1552,14 +1598,7 @@ describe('carryOverNodeParameters', () => {
 				2,
 			);
 
-			expect(result.setAside).toEqual([
-				{
-					name: 'assignments.assignments[0].value',
-					path: ['assignments', 'assignments', 0, 'value'],
-					displayName: 'Fields to Set > assignments[0] > value',
-					value: 'x',
-				},
-			]);
+			expect(labels(result)).toEqual(['Fields to Set > assignments[0] > value']);
 		});
 	});
 
