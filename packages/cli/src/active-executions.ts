@@ -87,13 +87,14 @@ export class ActiveExecutions {
 		executionData: IWorkflowExecutionDataProcess,
 		admission: PolicyCleared<'executionAdmission'>,
 		onInserted?: CreateExecutionOptions['onInserted'],
+		triggerEventClaim?: CreateExecutionOptions['triggerEventClaim'],
 	): Promise<string> {
 		return await this.add(executionData, {
 			insert: async (payload, options) =>
 				await this.executionPersistence.createForAdmittedRun(
 					payload,
 					{ policyCleared: admission },
-					onInserted ? { ...options, onInserted } : options,
+					{ ...options, onInserted, triggerEventClaim },
 				),
 		});
 	}

@@ -31,6 +31,7 @@ import {
 	filterBinaryDataIds,
 } from 'n8n-core';
 import type {
+	EmitDeduplication,
 	IExecuteData,
 	IExecuteResponsePromiseData,
 	INode,
@@ -111,7 +112,7 @@ export class WorkflowExecutionService {
 		additionalData: IWorkflowExecuteAdditionalData,
 		mode: WorkflowExecuteMode,
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
-		deduplicationKey?: string,
+		deduplication?: string | EmitDeduplication,
 		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
 	) {
 		const binaryDataAccess =
@@ -151,7 +152,8 @@ export class WorkflowExecutionService {
 			executionMode: mode,
 			executionData,
 			workflowData,
-			deduplicationKey,
+			deduplicationKey: typeof deduplication === 'string' ? deduplication : undefined,
+			triggerEventKey: typeof deduplication === 'object' ? deduplication : undefined,
 			projectId,
 			projectName,
 			projectType,

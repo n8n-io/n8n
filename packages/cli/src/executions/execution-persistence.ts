@@ -1,4 +1,4 @@
-import { parseFlatted } from '@n8n/backend-common';
+import { Logger, parseFlatted } from '@n8n/backend-common';
 import {
 	EventService,
 	ExecutionLedger,
@@ -28,7 +28,14 @@ import type {
 	OperationContext,
 	UpdateExecutionConditions,
 } from '@n8n/db';
-import { ExecutionEntity, ExecutionRepository, In, Not } from '@n8n/db';
+import {
+	ExecutionEntity,
+	ExecutionRepository,
+	executionWhere,
+	In,
+	TransactionRunner,
+	TriggerEventKeyRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { stringify } from 'flatted';
 import chunk from 'lodash/chunk';
@@ -75,6 +82,8 @@ export type CreateExecutionOptions = {
 	 * Without it, the work runs when the insert returns.
 	 */
 	deferUntilCommitted?: (task: () => Promise<void>) => void;
+	/** A trigger event key claimed for this run, which the insert gives to the new execution. */
+	triggerEventClaim?: { key: string; claimId: string };
 };
 
 /** A context that carries the admission token of the run. */
@@ -103,11 +112,6 @@ type UpdatableEntityColumns = Omit<
 >;
 
 type OutcomeColumns = UpdatableEntityColumns & Pick<Partial<IExecutionResponse>, 'deletedAt'>;
-
-type UpdateEntity = (
-	where: FindOptionsWhere<ExecutionEntity>,
-	columns: OutcomeColumns,
-) => Promise<{ affected?: number }>;
 
 /**
  * Performs a persistence operation on an execution and its blob of data.
@@ -139,6 +143,9 @@ export class ExecutionPersistence {
 		private readonly errorReporter: ErrorReporter,
 		private readonly eventService: EventService,
 		private readonly executionLedger: ExecutionLedger,
+		private readonly triggerEventKeyRepository: TriggerEventKeyRepository,
+		private readonly txRunner: TransactionRunner,
+		private readonly logger: Logger,
 	) {}
 
 	/**
@@ -204,6 +211,7 @@ export class ExecutionPersistence {
 				reclaimedTombstone = await this.reclaimTombstone(tx, executionEntity.deduplicationKey);
 				const { identifiers } = await tx.insert(ExecutionEntity, executionEntity);
 				const executionId = String(identifiers[0].id);
+				await this.attachTriggerEventClaim(options.triggerEventClaim, executionId, id, c);
 				await options.onInserted?.(executionId);
 				const ref = { workflowId: id, executionId };
 				if (storedAt !== 'db') failedCreate.blobTarget = { ...ref, storedAt };
@@ -393,7 +401,7 @@ export class ExecutionPersistence {
 		}
 
 		const entity = await this.executionRepository.findOne({
-			where: this.buildEntityWhereCondition(executionId, conditions),
+			where: executionWhere(executionId, conditions),
 			select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
 			withDeleted: conditions?.includeDeleted,
 		});
@@ -844,12 +852,16 @@ export class ExecutionPersistence {
 	}
 
 	private async writeOutcome(executionId: string, columns: OutcomeColumns) {
-		return await this.writeEntityColumns(
-			async (where, values) => await this.executionRepository.update(where, values),
-			executionId,
-			columns,
-			{ requireNotCanceled: true },
-			true,
+		return await this.txRunner.run(
+			{},
+			async (ctx) =>
+				await this.writeEntityColumns(
+					ctx,
+					executionId,
+					columns,
+					{ requireNotCanceled: true },
+					true,
+				),
 		);
 	}
 
@@ -1001,12 +1013,15 @@ export class ExecutionPersistence {
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 		if (Object.keys(updatableColumns).length === 0) return { updated: true, ended: false };
 
-		return await this.writeEntityColumns(
-			async (where, columns) => await this.executionRepository.update(where, columns),
-			executionId,
-			updatableColumns,
-			conditions,
-			gate,
+		// Only a write that can end the run also writes the key row, so only that write needs a transaction.
+		if (!gate || !this.endingFromStatuses(updatableColumns, conditions)) {
+			return await this.writeEntityColumns({}, executionId, updatableColumns, conditions, gate);
+		}
+
+		return await this.txRunner.run(
+			{},
+			async (ctx) =>
+				await this.writeEntityColumns(ctx, executionId, updatableColumns, conditions, gate),
 		);
 	}
 
@@ -1016,46 +1031,65 @@ export class ExecutionPersistence {
 	 * nothing, the plain statement runs, so a late write still lands as before.
 	 */
 	private async writeEntityColumns(
-		update: UpdateEntity,
+		ctx: OperationContext,
 		executionId: string,
 		columns: OutcomeColumns,
 		conditions: UpdateExecutionConditions | undefined,
 		gate: boolean,
 	): Promise<ExecutionOutcomeSaveResult> {
-		const where = this.buildEntityWhereCondition(executionId, conditions);
-		const endingWhere = gate
-			? this.buildEndingWhereCondition(where, columns, conditions)
-			: undefined;
+		const endingStatuses = gate ? this.endingFromStatuses(columns, conditions) : undefined;
 
-		if (!endingWhere) {
-			const { affected } = await update(where, columns);
-			return { updated: (affected ?? 0) > 0, ended: false };
+		if (!endingStatuses) {
+			const affected = await this.executionRepository.writeExecutionColumns(
+				executionId,
+				columns,
+				conditions,
+				ctx,
+			);
+			return { updated: affected > 0, ended: false };
 		}
 
-		const { affected: endedRows } = await update(endingWhere, columns);
-		if ((endedRows ?? 0) > 0) return { updated: true, ended: true };
+		const endedRows = await this.executionRepository.writeEndingColumns(
+			executionId,
+			columns,
+			conditions,
+			endingStatuses,
+			ctx,
+		);
+		if (endedRows > 0) {
+			// Use the same `ctx`, so that the key row and the execution row commit together.
+			if (isTerminalExecutionStatus(columns.status)) {
+				await this.triggerEventKeyRepository.setOutcome(executionId, columns.status, ctx);
+			}
+			return { updated: true, ended: true };
+		}
 		// The required status is unfinished here, so the plain statement would match nothing too.
 		if (conditions?.requireStatus) return { updated: false, ended: false };
 
-		const { affected } = await update(where, columns);
-		return { updated: (affected ?? 0) > 0, ended: false };
+		const affected = await this.executionRepository.writeExecutionColumns(
+			executionId,
+			columns,
+			conditions,
+			ctx,
+		);
+		return { updated: affected > 0, ended: false };
 	}
 
-	private buildEndingWhereCondition(
-		where: FindOptionsWhere<ExecutionEntity>,
+	private endingFromStatuses(
 		columns: OutcomeColumns,
 		conditions: UpdateExecutionConditions | undefined,
-	): FindOptionsWhere<ExecutionEntity> | undefined {
+	): readonly ExecutionStatus[] | undefined {
 		if (!isTerminalExecutionStatus(columns.status)) return undefined;
 
 		const requiredStatus = conditions?.requireStatus;
-		if (requiredStatus) return isTerminalExecutionStatus(requiredStatus) ? undefined : where;
+		if (requiredStatus)
+			return isTerminalExecutionStatus(requiredStatus) ? undefined : [requiredStatus];
 
 		const requiredStatuses = conditions?.requireStatuses;
 		const unfinished = requiredStatuses
 			? requiredStatuses.filter((status) => !isTerminalExecutionStatus(status))
 			: UNFINISHED_EXECUTION_STATUSES;
-		return unfinished.length > 0 ? { ...where, status: In([...unfinished]) } : undefined;
+		return unfinished.length > 0 ? unfinished : undefined;
 	}
 
 	private async applyDataUpdate(
@@ -1076,13 +1110,13 @@ export class ExecutionPersistence {
 			workflowData !== undefined &&
 			(workflowVersionId !== null || mode === 'db');
 
-		return await this.executionRepository.manager.transaction(async (tx) => {
-			const whereCondition = this.buildEntityWhereCondition(ref.executionId, conditions);
+		return await this.executionRepository.runInTransaction({}, async (tx, ctx) => {
+			const whereCondition = executionWhere(ref.executionId, conditions);
 			let ended = false;
 
 			if (Object.keys(updatableColumns).length > 0) {
 				const result = await this.writeEntityColumns(
-					async (where, columns) => await tx.update(ExecutionEntity, where, columns),
+					ctx,
 					ref.executionId,
 					updatableColumns,
 					conditions,
@@ -1206,29 +1240,22 @@ export class ExecutionPersistence {
 		return updatableColumns;
 	}
 
-	private buildEntityWhereCondition(
+	private async attachTriggerEventClaim(
+		claim: CreateExecutionOptions['triggerEventClaim'],
 		executionId: string,
-		conditions?: UpdateExecutionConditions,
-	): FindOptionsWhere<ExecutionEntity> {
-		const statusConstraintCount =
-			(conditions?.requireStatus !== undefined ? 1 : 0) +
-			(conditions?.requireStatuses !== undefined ? 1 : 0) +
-			(conditions?.requireNotCanceled ? 1 : 0);
-		if (statusConstraintCount > 1) {
-			throw new UnexpectedError('Only one `status` constraint can be applied per update');
+		workflowId: string | undefined,
+		ctx: OperationContext,
+	): Promise<void> {
+		if (!claim) return;
+		if (await this.triggerEventKeyRepository.attach(claim.key, claim.claimId, executionId, ctx)) {
+			return;
 		}
-
-		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
-		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
-		if (conditions?.requireStatus) where.status = conditions.requireStatus;
-		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
-		// TODO(CAT-3214): `ExecutionEntity.finished` is deprecated and we should rely on statuses
-		// only, but for now we still use it to filter out finished executions for parity with
-		// ExecutionRepository.
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (conditions?.requireNotFinished) where.finished = false;
-		if (conditions?.requireNotCanceled) where.status = Not('canceled');
-		return where;
+		// The admission hook already counted this run, so it runs; it just holds no key.
+		this.logger.warn('Trigger event key claim expired before its execution started', {
+			executionId,
+			workflowId,
+		});
+		this.eventService.emit('trigger-event-key-claim-expired', {});
 	}
 
 	private async trackRead<T>(mode: ExecutionDataStorageLocation, op: () => Promise<T>): Promise<T> {

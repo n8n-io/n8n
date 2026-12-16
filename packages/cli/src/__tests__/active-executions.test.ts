@@ -233,6 +233,18 @@ describe('ActiveExecutions', () => {
 		);
 	});
 
+	test('Should pass the trigger event claim to executionPersistence.createForAdmittedRun', async () => {
+		const triggerEventClaim = { key: 't1:123:node-1:message:event-1', claimId: 'claim-id' };
+
+		await activeExecutions.addNewRun(executionData, admission, undefined, triggerEventClaim);
+
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
+			expect.not.objectContaining({ triggerEventKey: expect.anything() }),
+			{ policyCleared: admission },
+			expect.objectContaining({ triggerEventClaim }),
+		);
+	});
+
 	test('Should pass onInserted to executionPersistence.createForAdmittedRun', async () => {
 		const onInserted = vi.fn();
 

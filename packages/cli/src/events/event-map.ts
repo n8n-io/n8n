@@ -11,6 +11,7 @@ import type { PollTriggerMetricsEventMap } from './maps/poll-trigger-metrics.eve
 import type { QueueMetricsEventMap } from './maps/queue-metrics.event-map';
 import type { RelayEventMap } from './maps/relay.event-map';
 import type { SystemTaskMetricsEventMap } from './maps/system-task-metrics.event-map';
+import type { TriggerEventKeyMetricsEventMap } from './maps/trigger-event-key-metrics.event-map';
 import type { WorkflowPublicationMetricsEventMap } from './maps/workflow-publication-metrics.event-map';
 
 // Keep CLI payload types here so the shared service does not depend on CLI modules.
@@ -26,6 +27,7 @@ declare module '@n8n/backend-services' {
 			WorkflowPublicationMetricsEventMap,
 			PollTriggerMetricsEventMap,
 			SystemTaskMetricsEventMap,
+			TriggerEventKeyMetricsEventMap,
 			ExecutionLedgerMetricsEventMap,
 			ExecutionLimitsMetricsEventMap {}
 }

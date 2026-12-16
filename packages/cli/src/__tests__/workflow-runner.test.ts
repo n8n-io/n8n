@@ -9,6 +9,7 @@ import {
 	GLOBAL_OWNER_ROLE,
 	Project,
 	ExecutionRepository,
+	TriggerEventKeyRepository,
 } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -119,6 +120,10 @@ beforeEach(async () => {
 	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow']);
 	vi.clearAllMocks();
 	vi.spyOn(Container.get(ExecutionRepository), 'setRunning').mockResolvedValue(new Date());
+	vi.spyOn(Container.get(TriggerEventKeyRepository), 'claim').mockResolvedValue({
+		kind: 'claimed',
+		claimId: 'claim-id',
+	});
 });
 
 describe('processError', () => {
@@ -1152,6 +1157,7 @@ describe('run', () => {
 			startNodes: undefined,
 			destinationNode: undefined,
 			runData: undefined,
+			triggerEventKey: undefined,
 		});
 
 		// ACT
@@ -1159,7 +1165,92 @@ describe('run', () => {
 
 		// ASSERT
 		// No lease callback: outside queue mode, queue recovery does not run.
-		expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined);
+		expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined, undefined);
+	});
+
+	describe('with a trigger event key', () => {
+		const keyedData = () =>
+			mock<IWorkflowExecutionDataProcess>({
+				triggerToStartFrom: undefined,
+				workflowData: { id: 'workflow-id', nodes: [], staticData: {} },
+				executionData: undefined,
+				startNodes: undefined,
+				destinationNode: undefined,
+				runData: undefined,
+				triggerEventKey: { key: 'event-1', windowSeconds: 60 },
+			});
+
+		const arrange = () => {
+			const activeExecutions = Container.get(ActiveExecutions);
+			const addNewRun = vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
+			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(WorkflowExecute.prototype, 'run').mockReturnValueOnce(
+				new PCancelable(() => mock<IRun>()),
+			);
+			const keys = Container.get(TriggerEventKeyRepository);
+			const release = vi.spyOn(keys, 'release').mockResolvedValue();
+			return { addNewRun, keys, release };
+		};
+
+		it('claims the key before preExecute and passes the claim to the new run', async () => {
+			const { addNewRun, keys, release } = arrange();
+			const admission = mock<PolicyCleared<'executionAdmission'>>();
+			const prepare = vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({ admission });
+			const data = keyedData();
+
+			await runner.run(data);
+
+			expect(keys.claim).toHaveBeenCalledWith(
+				{ key: 'event-1', windowSeconds: 60, workflowId: 'workflow-id' },
+				{},
+			);
+			expect(vi.mocked(keys.claim).mock.invocationCallOrder[0]).toBeLessThan(
+				prepare.mock.invocationCallOrder[0],
+			);
+			expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined, {
+				key: 'event-1',
+				claimId: 'claim-id',
+			});
+			expect(release).not.toHaveBeenCalled();
+		});
+
+		it('throws a duplicate before preExecute and creates no run', async () => {
+			const { addNewRun, keys } = arrange();
+			vi.mocked(keys.claim).mockResolvedValueOnce({ kind: 'duplicate', outcome: 'succeeded' });
+			const prepare = vi.spyOn(runner, 'prepareNewExecution');
+
+			await expect(runner.run(keyedData())).rejects.toThrow(
+				expect.objectContaining({ outcome: 'succeeded' }),
+			);
+
+			expect(prepare).not.toHaveBeenCalled();
+			expect(addNewRun).not.toHaveBeenCalled();
+		});
+
+		it('releases the claim when preExecute refuses the run', async () => {
+			const { addNewRun, release } = arrange();
+			vi.spyOn(runner, 'prepareNewExecution').mockRejectedValueOnce(new Error('quota exceeded'));
+
+			await expect(runner.run(keyedData())).rejects.toThrow('quota exceeded');
+
+			expect(addNewRun).not.toHaveBeenCalled();
+			expect(release).toHaveBeenCalledWith('event-1', 'claim-id', {});
+		});
+
+		it('releases the claim when the run row fails to save', async () => {
+			const { addNewRun, release } = arrange();
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({
+				admission: mock<PolicyCleared<'executionAdmission'>>(),
+			});
+			addNewRun.mockRejectedValueOnce(new Error('insert failed'));
+
+			await expect(runner.run(keyedData())).rejects.toThrow('insert failed');
+
+			expect(release).toHaveBeenCalledWith('event-1', 'claim-id', {});
+		});
 	});
 
 	describe('storedAt', () => {
@@ -1376,7 +1467,7 @@ describe('run', () => {
 			// ASSERT
 			expect(executionId).toBe('1');
 			expect(startSpy).not.toHaveBeenCalled();
-			expect(addSpy).toHaveBeenCalledWith(data, expect.anything(), undefined);
+			expect(addSpy).toHaveBeenCalledWith(data, expect.anything(), undefined, expect.anything());
 		});
 	});
 

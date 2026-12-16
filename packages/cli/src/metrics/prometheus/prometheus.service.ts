@@ -31,6 +31,7 @@ import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
 import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
 import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
 import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
+import { PrometheusTriggerEventKeyMetricsService } from './trigger-event-key-metrics.service';
 import { PrometheusVersionMetricsService } from './version-metrics.service';
 import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
 import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
@@ -78,6 +79,7 @@ export class PrometheusMetricsService {
 		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
 		lease: PrometheusLeaseMetricsService,
+		triggerEventKey: PrometheusTriggerEventKeyMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
@@ -113,6 +115,7 @@ export class PrometheusMetricsService {
 			executionLedger,
 			executionLimits,
 			lease,
+			triggerEventKey,
 		];
 	}
 
