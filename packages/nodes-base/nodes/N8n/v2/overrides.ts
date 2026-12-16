@@ -93,22 +93,7 @@ export const overrides = {
 	replaceCredentialTypePolicyAttachments: { exclude: 'Not reviewed yet' },
 	updateCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 
-	clearDataTableRows: { exclude: 'Not reviewed yet' },
-	createDataTable: { exclude: 'Not reviewed yet' },
-	createDataTableColumn: { exclude: 'Not reviewed yet' },
-	createDataTableRows: { exclude: 'Not reviewed yet' },
-	deleteDataTable: { exclude: 'Not reviewed yet' },
-	deleteDataTableColumn: { exclude: 'Not reviewed yet' },
-	deleteDataTableRows: { exclude: 'Not reviewed yet' },
-	getDataTable: { exclude: 'Not reviewed yet' },
-	getDataTableDependencies: { exclude: 'Not reviewed yet' },
-	listDataTableColumns: { exclude: 'Not reviewed yet' },
-	listDataTableRows: { exclude: 'Not reviewed yet' },
-	listDataTables: { exclude: 'Not reviewed yet' },
-	updateDataTable: { exclude: 'Not reviewed yet' },
-	updateDataTableColumn: { exclude: 'Not reviewed yet' },
-	updateDataTableRows: { exclude: 'Not reviewed yet' },
-	upsertDataTableRow: { exclude: 'Not reviewed yet' },
+	listDataTables: { default: true },
 
 	getDiscover: { exclude: 'Not reviewed yet' },
 
