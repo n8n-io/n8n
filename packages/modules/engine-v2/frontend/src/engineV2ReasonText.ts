@@ -50,6 +50,35 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.aiNode',
 		fix: 'engineV2Compatibility.fix.removeNode',
 	},
+	AI_AGENT_VERSION: {
+		reason: 'engineV2Compatibility.reason.aiAgentVersion',
+		fix: 'engineV2Compatibility.fix.aiAgentVersion',
+	},
+	AI_MEMORY_NODE: {
+		reason: 'engineV2Compatibility.reason.aiMemoryNode',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_OUTPUT_PARSER: {
+		reason: 'engineV2Compatibility.reason.aiOutputParser',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_NOT_SUPPORTED: {
+		reason: 'engineV2Compatibility.reason.aiToolNotSupported',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_WORKFLOW_TOOL: {
+		reason: 'engineV2Compatibility.reason.aiWorkflowTool',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_ERROR_SETTING: {
+		reason: 'engineV2Compatibility.reason.aiToolErrorSetting',
+		fix: 'engineV2Compatibility.fix.aiToolErrorSetting',
+	},
+	SUB_NODE_EXECUTE_ONCE: unsupportedNodeSetting('nodeSettings.executeOnce.displayName'),
+	SUB_NODE_INVALID: {
+		reason: 'engineV2Compatibility.reason.subNodeInvalid',
+		fix: 'engineV2Compatibility.fix.subNodeInvalid',
+	},
 	COMMUNITY_NODE: {
 		reason: 'engineV2Compatibility.reason.communityNode',
 		fix: 'engineV2Compatibility.fix.removeNode',
