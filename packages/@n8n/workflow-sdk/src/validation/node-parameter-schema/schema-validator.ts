@@ -356,10 +356,15 @@ function receivedType(iss: ZodIssue): string {
 	return typeof value;
 }
 
-/** The expected type of an `invalid_type` issue. Zod calls a `z.record` a `record`; users know it as an object. */
+/**
+ * The expected type of an `invalid_type` issue, in words users know. Zod calls a `z.record` a
+ * `record`, and a missing value for `z.unknown()` or `z.any()` `nonoptional`.
+ */
 function expectedType(iss: ZodIssue): string {
 	const expected = iss.code === 'invalid_type' ? iss.expected : 'unknown';
-	return expected === 'record' ? 'object' : expected;
+	if (expected === 'record') return 'object';
+	if (expected === 'nonoptional') return 'a value';
+	return expected;
 }
 
 /**
