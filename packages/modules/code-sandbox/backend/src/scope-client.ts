@@ -90,6 +90,11 @@ export class ScopeClient {
 		this.groupDeleteSender.send(group, stop);
 	}
 
+	/** Waits for the deletes of the closed groups, as `GroupDeleteSender.waitForUnfinishedDeletes` does. */
+	async waitForLastGroupDeletes(): Promise<void> {
+		await this.groupDeleteSender.waitForUnfinishedDeletes();
+	}
+
 	/** Marks the group of the scope as open. A scope with no group marks nothing. */
 	private openGroupOf(scopeKey: ScopeKey): void {
 		const group = this.sandboxGroup(scopeKey);
