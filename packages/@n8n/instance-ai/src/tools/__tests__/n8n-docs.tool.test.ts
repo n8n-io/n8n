@@ -42,7 +42,6 @@ const PUBLIC_GOOGLE_OAUTH_URL =
 const PUBLIC_MICROSOFT_CREDENTIALS_URL =
 	'https://docs.n8n.io/integrations/builtin/credentials/microsoft/';
 const PUBLIC_FIGMA_CREDENTIALS_URL = 'https://docs.n8n.io/integrations/builtin/credentials/figma/';
-const PUBLIC_SLACK_CREDENTIALS_URL = 'https://docs.n8n.io/integrations/builtin/credentials/slack/';
 const PUBLIC_CREATE_EDIT_URL =
 	'https://docs.n8n.io/build/understand-workflows/create-and-edit-credentials/';
 
@@ -178,9 +177,7 @@ describe('n8n-docs tool', () => {
 		});
 
 		expect(matches[0].url).toBe(SLACK_CREDENTIALS_URL);
-		expect(matches.findIndex((match) => match.url === SLACK_CREDENTIALS_URL)).toBeLessThan(
-			matches.findIndex((match) => match.url === MICROSOFT_CREDENTIALS_URL),
-		);
+		expect(matches.some((match) => match.url === MICROSOFT_CREDENTIALS_URL)).toBe(false);
 	});
 
 	it('lookup reads Gmail OAuth docs and includes general credential setup docs', async () => {
@@ -226,23 +223,23 @@ describe('n8n-docs tool', () => {
 			} as unknown as InstanceAiContext['credentialService'],
 		});
 
-		// `slackOAuth2Api` tokenizes to slack/oauth2/api, and on this fixture `oauth2`
-		// ranks "Google: OAuth2 single service" top — so the resolved URL, worth +500,
-		// is the only thing that promotes the Slack page. The paired negative control
-		// below keeps that discriminating: assert the ranking REASON, because a content
-		// assertion alone also passes when the wrongly-ranked page merely fails to fetch.
+		// `outlookOAuth2Api` does not share a distinctive token with the
+		// "Microsoft credentials" page, so the resolved URL (+500) is what promotes
+		// it to the top. The paired negative control below keeps that discriminating:
+		// assert the ranking REASON, because a content assertion alone also passes
+		// when the wrongly-ranked page merely fails to fetch.
 		const scopeLookup = {
 			action: 'lookup',
-			query: 'which scopes for message search',
+			query: 'which scopes for shared mailbox access',
 			intent: 'credential-setup',
-			credentialType: 'slackOAuth2Api',
+			credentialType: 'outlookOAuth2Api',
 		};
 
 		const stubAllCandidatePages = () =>
 			stubFetchWithMap({
 				[N8N_DOCS_REGISTRY_URL]: REGISTRY,
-				[SLACK_CREDENTIALS_URL]:
-					'# Slack credentials\n\nsearch:read.public, search:read.private, search:read.im, search:read.mpim. search:read is deprecated by Slack.',
+				[MICROSOFT_CREDENTIALS_URL]:
+					'# Microsoft credentials\n\nGrant Mail.Read.Shared and Mail.Send.Shared for shared mailbox access.',
 				[GOOGLE_OAUTH_URL]: '# Google: OAuth2 single service\n\nGoogle OAuth setup.',
 				[CREATE_EDIT_URL]: '# Create and edit credentials\n\nCredential setup guidance.',
 			});
@@ -251,20 +248,20 @@ describe('n8n-docs tool', () => {
 			stubAllCandidatePages();
 			const getDocumentationUrl = vi
 				.fn()
-				.mockResolvedValue('https://docs.n8n.io/integrations/builtin/credentials/slack/');
+				.mockResolvedValue('https://docs.n8n.io/integrations/builtin/credentials/microsoft/');
 			const tool = createN8nDocsTool(contextWithDocsUrl(getDocumentationUrl));
 
 			const result = await executeTool<N8nDocsToolResult>(tool, scopeLookup);
 
-			expect(getDocumentationUrl).toHaveBeenCalledWith('slackOAuth2Api');
+			expect(getDocumentationUrl).toHaveBeenCalledWith('outlookOAuth2Api');
 			expect(result.matches?.[0].reason).toContain('documentation URL match');
-			expect(result.matches?.[0].url).toBe(PUBLIC_SLACK_CREDENTIALS_URL);
-			expect(result.documents?.[0].content).toContain('search:read.public');
+			expect(result.matches?.[0].url).toBe(PUBLIC_MICROSOFT_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('Mail.Read.Shared');
 		});
 
 		// Negative control for the test above: same input, nothing to resolve. Without
-		// the resolution the Slack page is not even the top match, which is what makes
-		// the assertions above evidence that resolution did the work.
+		// the resolution the Microsoft page is not even the top match, which is what
+		// makes the assertions above evidence that resolution did the work.
 		it('ranks a different page top when there is no URL to resolve', async () => {
 			stubAllCandidatePages();
 			const tool = createN8nDocsTool(contextWithDocsUrl(vi.fn().mockResolvedValue(null)));
@@ -272,7 +269,7 @@ describe('n8n-docs tool', () => {
 			const result = await executeTool<N8nDocsToolResult>(tool, scopeLookup);
 
 			expect(result.matches?.[0].reason).not.toContain('documentation URL match');
-			expect(result.matches?.[0].url).not.toBe(PUBLIC_SLACK_CREDENTIALS_URL);
+			expect(result.matches?.[0].url).not.toBe(PUBLIC_MICROSOFT_CREDENTIALS_URL);
 		});
 
 		it('leaves an explicitly passed URL alone', async () => {
@@ -411,8 +408,39 @@ describe('n8n-docs tool', () => {
 		await expect(executeTool(tool, { action: 'read' })).rejects.toThrow(/url/i);
 	});
 
-	it('read rejects docs URLs not present in the registry', async () => {
-		stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: REGISTRY });
+	it('read fetches a docs.n8n.io page directly when it is absent from the registry', async () => {
+		const unindexedUrl = 'https://docs.n8n.io/integrations/builtin/credentials/twilio.md';
+		const publicUnindexedUrl = 'https://docs.n8n.io/integrations/builtin/credentials/twilio/';
+		const fetchMock = stubFetchWithMap({
+			[N8N_DOCS_REGISTRY_URL]: REGISTRY,
+			[unindexedUrl]: '# Twilio credentials\n\nCopy your Account SID and Auth Token.',
+		});
+		const tool = createN8nDocsTool(createMockContext());
+
+		const result = await executeTool<N8nDocsToolResult>(tool, {
+			action: 'read',
+			url: publicUnindexedUrl,
+		});
+
+		expect(fetchMock).toHaveBeenCalledWith(
+			unindexedUrl,
+			expect.objectContaining({ redirect: 'follow' }),
+		);
+		expect(result.error).toBeUndefined();
+		expect(result.url).toBe(publicUnindexedUrl);
+		expect(result.documents).toHaveLength(1);
+		expect(result.documents?.[0].title).toBe('Twilio credentials');
+		expect(result.documents?.[0].url).toBe(publicUnindexedUrl);
+		expect(result.documents?.[0].content).toContain('Account SID');
+	});
+
+	it('read returns a structured error when an unindexed docs.n8n.io page cannot be fetched', async () => {
+		const fetchMock = vi.fn(async (input: string | URL | Request) => {
+			const url = getFetchUrl(input);
+			if (url === N8N_DOCS_REGISTRY_URL) return createResponse(url, REGISTRY);
+			return createResponse(url, 'Not found', 404);
+		});
+		vi.stubGlobal('fetch', fetchMock);
 		const tool = createN8nDocsTool(createMockContext());
 
 		const result = await executeTool<N8nDocsToolResult>(tool, {
@@ -421,7 +449,7 @@ describe('n8n-docs tool', () => {
 		});
 
 		expect(result.documents).toEqual([]);
-		expect(result.error).toBe('URL is not an n8n docs registry entry.');
+		expect(result.error).toBe('Docs request failed with HTTP 404');
 	});
 
 	it('read accepts a trailing-slash docs URL by normalizing it to markdown', async () => {
@@ -528,5 +556,173 @@ describe('n8n-docs tool', () => {
 		expect(result.documents?.[0].truncated).toBe(true);
 		expect(result.documents?.[0].content).toContain('# Create and edit cr');
 		expect(result.documents?.[0].content).not.toContain('abcdefghijklmnopqrstuvwxyz');
+	});
+
+	// Regression tests for ECDC-1526: when the root llms.txt links a separate
+	// integrations index instead of listing credential pages directly, lookup
+	// falls back to the weak "api" token ("n8n API") and read rejects the URL.
+	describe('sectioned docs registry (ECDC-1526)', () => {
+		const INTEGRATIONS_REGISTRY_URL = 'https://docs.n8n.io/integrations/llms.txt';
+		const N8N_API_URL = 'https://docs.n8n.io/connect/n8n-api.md';
+		const ANTHROPIC_CREDENTIALS_URL =
+			'https://docs.n8n.io/integrations/builtin/credentials/anthropic.md';
+		const PUBLIC_ANTHROPIC_CREDENTIALS_URL =
+			'https://docs.n8n.io/integrations/builtin/credentials/anthropic/';
+
+		const SECTIONED_ROOT_REGISTRY = `# n8n Docs
+
+> Documentation for n8n.
+
+## Connect
+
+- [n8n API](https://docs.n8n.io/connect/n8n-api.md): REST API reference for n8n.
+
+## Nodes
+
+- [Nodes](https://docs.n8n.io/integrations/llms.txt)
+`;
+
+		const INTEGRATIONS_REGISTRY = `# Nodes
+
+## Built-in credentials
+
+- [Anthropic credentials](https://docs.n8n.io/integrations/builtin/credentials/anthropic.md): Documentation for Anthropic credentials.
+`;
+
+		const stubSectionedDocs = () =>
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: SECTIONED_ROOT_REGISTRY,
+				[INTEGRATIONS_REGISTRY_URL]: INTEGRATIONS_REGISTRY,
+				[N8N_API_URL]: '# n8n API\n\nUse the n8n public REST API.',
+				[ANTHROPIC_CREDENTIALS_URL]:
+					'# Anthropic credentials\n\nGenerate an API key in the Anthropic Console and paste it into the API Key field.',
+			});
+
+		it('lookup returns the Anthropic credentials page instead of the n8n API page', async () => {
+			stubSectionedDocs();
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				intent: 'credential-setup',
+				credentialType: 'anthropicApi',
+				documentationUrl: PUBLIC_ANTHROPIC_CREDENTIALS_URL,
+				maxPages: 1,
+			});
+
+			expect(result.documents).toHaveLength(1);
+			expect(result.documents?.[0].url).toBe(PUBLIC_ANTHROPIC_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('Anthropic Console');
+		});
+
+		it('read loads the Anthropic credentials documentationUrl without a registry error', async () => {
+			stubSectionedDocs();
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'read',
+				url: PUBLIC_ANTHROPIC_CREDENTIALS_URL,
+			});
+
+			expect(result.error).toBeUndefined();
+			expect(result.documents).toHaveLength(1);
+			expect(result.documents?.[0].url).toBe(PUBLIC_ANTHROPIC_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('Anthropic Console');
+		});
+
+		it('does not treat child llms.txt links as documentation pages', () => {
+			const parsed = parseN8nDocsRegistry(SECTIONED_ROOT_REGISTRY, '2026-12-14T00:00:00.000Z');
+
+			expect(parsed.entries.map((entry) => entry.url)).toEqual([N8N_API_URL]);
+			expect(normalizeDocsUrl(INTEGRATIONS_REGISTRY_URL)).toBeUndefined();
+			expect(getDocsUrlCandidates(INTEGRATIONS_REGISTRY_URL)).toEqual([]);
+		});
+
+		it('falls back to reading documentationUrl directly when a section index fails', async () => {
+			const fetchMock = vi.fn(async (input: string | URL | Request) => {
+				const url = getFetchUrl(input);
+				if (url === N8N_DOCS_REGISTRY_URL) return createResponse(url, SECTIONED_ROOT_REGISTRY);
+				if (url === INTEGRATIONS_REGISTRY_URL) return createResponse(url, 'Server error', 500);
+				if (url === MICROSOFT_CREDENTIALS_URL) {
+					return createResponse(
+						url,
+						'# Microsoft credentials\n\nConfigure shared mailbox permissions in Entra ID.',
+					);
+				}
+				throw new Error(`Unexpected fetch: ${url}`);
+			});
+			vi.stubGlobal('fetch', fetchMock);
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				intent: 'credential-setup',
+				credentialType: 'microsoftOutlookOAuth2Api',
+				documentationUrl: PUBLIC_MICROSOFT_CREDENTIALS_URL,
+				maxPages: 1,
+			});
+
+			expect(result.documents).toHaveLength(1);
+			expect(result.documents?.[0].title).toBe('Microsoft credentials');
+			expect(result.documents?.[0].url).toBe(PUBLIC_MICROSOFT_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('Entra ID');
+			expect(result.hint).toContain(INTEGRATIONS_REGISTRY_URL);
+		});
+
+		it('retries redirected HTML docs pages at their canonical markdown URL', async () => {
+			const oldSlugMdUrl = 'https://docs.n8n.io/integrations/builtin/credentials/sendemail.md';
+			const canonicalHtmlUrl = 'https://docs.n8n.io/integrations/builtin/credentials/send-email';
+			const canonicalMdUrl = 'https://docs.n8n.io/integrations/builtin/credentials/send-email.md';
+			const canonicalPublicUrl = 'https://docs.n8n.io/integrations/builtin/credentials/send-email/';
+			const fetchMock = vi.fn(async (input: string | URL | Request) => {
+				const url = getFetchUrl(input);
+				if (url === N8N_DOCS_REGISTRY_URL) return createResponse(url, REGISTRY);
+				if (url === oldSlugMdUrl) {
+					return createResponse(canonicalHtmlUrl, '<!doctype html><html><body>SMTP</body></html>');
+				}
+				if (url === canonicalMdUrl) {
+					return createResponse(url, '# Send Email credentials\n\nEnter your SMTP host and port.');
+				}
+				throw new Error(`Unexpected fetch: ${url}`);
+			});
+			vi.stubGlobal('fetch', fetchMock);
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'read',
+				url: 'https://docs.n8n.io/integrations/builtin/credentials/sendemail/',
+			});
+
+			expect(result.error).toBeUndefined();
+			expect(result.url).toBe(canonicalPublicUrl);
+			expect(result.documents?.[0].title).toBe('Send Email credentials');
+			expect(result.documents?.[0].url).toBe(canonicalPublicUrl);
+			expect(result.documents?.[0].content).toContain('SMTP host and port');
+		});
+
+		it('does not match unrelated n8n API page on the weak "api" token when credential page is absent', () => {
+			const parsed = parseN8nDocsRegistry(SECTIONED_ROOT_REGISTRY, '2026-12-14T00:00:00.000Z');
+
+			const matches = rankN8nDocsEntries(parsed.entries, {
+				intent: 'credential-setup',
+				credentialType: 'anthropicApi',
+				documentationUrl: PUBLIC_ANTHROPIC_CREDENTIALS_URL,
+			});
+
+			expect(matches).toEqual([]);
+		});
+
+		it('does not match Google OAuth docs for an unrelated OAuth2 credential (ECDC-794)', () => {
+			const parsed = parseN8nDocsRegistry(REGISTRY, '2026-12-14T00:00:00.000Z');
+
+			const matches = rankN8nDocsEntries(parsed.entries, {
+				query: 'How do I set up Notion MCP OAuth2 credentials?',
+				intent: 'credential-setup',
+				credentialType: 'notionMcpOAuth2Api',
+				credentialDisplayName: 'Notion MCP OAuth2 API',
+			});
+
+			expect(matches.some((match) => match.url === GOOGLE_OAUTH_URL)).toBe(false);
+		});
 	});
 });

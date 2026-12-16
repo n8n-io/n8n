@@ -4,6 +4,76 @@ import type { N8nDocsLookupInput, N8nDocsSearchInput } from './schemas';
 const CREDENTIAL_SETUP_DOC_PATH = '/build/understand-workflows/create-and-edit-credentials.md';
 const MEANINGFUL_TOKEN_WEIGHT = 2;
 
+const GENERIC_DOCS_TOKENS = new Set([
+	'api',
+	'auth',
+	'auth1',
+	'auth2',
+	'oauth',
+	'oauth1',
+	'oauth2',
+	'credential',
+	'credentials',
+	'token',
+	'key',
+	'secret',
+	'trigger',
+	'node',
+	'nodes',
+]);
+
+const STOP_WORDS = new Set([
+	'a',
+	'an',
+	'and',
+	'are',
+	'as',
+	'at',
+	'be',
+	'by',
+	'can',
+	'do',
+	'does',
+	'for',
+	'from',
+	'get',
+	'help',
+	'how',
+	'in',
+	'into',
+	'is',
+	'it',
+	'me',
+	'my',
+	'n8n',
+	'need',
+	'of',
+	'on',
+	'or',
+	'set',
+	'setup',
+	'should',
+	'the',
+	'this',
+	'to',
+	'up',
+	'use',
+	'using',
+	'what',
+	'when',
+	'where',
+	'which',
+	'with',
+]);
+
+// Google workspace credentials share the Google OAuth docs page even when the
+// credential name names the product instead of "Google".
+const PROVIDER_TOKEN_ALIASES: Readonly<Record<string, readonly string[]>> = {
+	gmail: ['google'],
+	youtube: ['google'],
+	gsuite: ['google'],
+};
+
 type LookupLikeInput = Pick<
 	N8nDocsLookupInput | N8nDocsSearchInput,
 	'query' | 'credentialDisplayName' | 'credentialType' | 'documentationUrl' | 'nodeType'
@@ -23,9 +93,10 @@ type TokenWeights = ReadonlyMap<string, number>;
 
 function normalizeTokenSource(value: string): string {
 	return value
+		.replace(/oauth\s*([0-9]+)/gi, ' oauth$1 ')
 		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
 		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-		.replace(/oauth\s*2/gi, 'oauth2')
+		.replace(/\s+/g, ' ')
 		.toLowerCase();
 }
 
@@ -110,6 +181,35 @@ export function getLookupQuery(input: LookupLikeInput): string {
 	);
 }
 
+function getNodeTypeName(nodeType: string | undefined): string | undefined {
+	if (!nodeType) return undefined;
+	const dotIndex = nodeType.lastIndexOf('.');
+	if (dotIndex !== -1 && dotIndex < nodeType.length - 1) {
+		return nodeType.slice(dotIndex + 1);
+	}
+	return nodeType;
+}
+
+function getDistinctiveTokens(tokens: string[]): string[] {
+	const distinctive = new Set<string>();
+	for (const token of tokens) {
+		if (GENERIC_DOCS_TOKENS.has(token) || STOP_WORDS.has(token)) continue;
+		distinctive.add(token);
+		for (const alias of PROVIDER_TOKEN_ALIASES[token] ?? []) {
+			distinctive.add(alias);
+		}
+	}
+	return [...distinctive];
+}
+
+function matchesToken(
+	entryTokens: ReadonlySet<string>,
+	titleAndPath: string,
+	token: string,
+): boolean {
+	return entryTokens.has(token) || (token.length >= 4 && titleAndPath.includes(token));
+}
+
 function scoreEntry(
 	entry: N8nDocsRegistryEntry,
 	input: RankInput,
@@ -128,13 +228,44 @@ function scoreEntry(
 	}
 
 	const query = getLookupQuery(input);
-	const queryTokens = tokenize(query);
+	const queryTokens = tokenize(input.query);
 	const credentialTokens = tokenize(input.credentialType, input.credentialDisplayName);
-	const nodeTokens = tokenize(input.nodeType);
+	const nodeTokens = tokenize(getNodeTypeName(input.nodeType));
 	const allTokens = [...new Set([...queryTokens, ...credentialTokens, ...nodeTokens])];
+	const distinctiveCredentialTokens = getDistinctiveTokens(credentialTokens);
+	const distinctiveQueryTokens = getDistinctiveTokens(queryTokens);
+	const distinctiveNodeTokens = getDistinctiveTokens(nodeTokens);
+	const distinctiveTokens = [
+		...new Set([
+			...distinctiveCredentialTokens,
+			...distinctiveQueryTokens,
+			...distinctiveNodeTokens,
+		]),
+	];
 	const title = normalizeTokenSource(entry.title);
 	const path = normalizeTokenSource(entry.path);
 	const titleAndPath = `${title} ${path}`;
+	const entryTokens = new Set(tokenize(entry.title, entry.path));
+	const hasDistinctiveCredentialMatch = distinctiveCredentialTokens.some((token) =>
+		matchesToken(entryTokens, titleAndPath, token),
+	);
+	const hasDistinctiveQueryMatch = distinctiveQueryTokens.some((token) =>
+		matchesToken(entryTokens, titleAndPath, token),
+	);
+	const hasDistinctiveMatch = distinctiveTokens.some((token) =>
+		matchesToken(entryTokens, titleAndPath, token),
+	);
+
+	// Reject pages that only match generic boilerplate tokens (like "api" or
+	// "oauth2") when the input names a specific provider, node, or topic.
+	if (
+		distinctiveTokens.length > 0 &&
+		!isDocumentationUrlMatch &&
+		!hasDistinctiveMatch &&
+		!(isCredentialSetupIntent(input.intent) && isGeneralCredentialSetupDocs(entry))
+	) {
+		return undefined;
+	}
 
 	for (const token of allTokens) {
 		const tokenWeight = getTokenWeight(tokenWeights, token);
@@ -161,7 +292,11 @@ function scoreEntry(
 	if (isCredentialSetupIntent(input.intent)) {
 		if (
 			pathStartsWith(entry, '/integrations/builtin/credentials/') &&
-			(isDocumentationUrlMatch || hasMeaningfulTokenMatch(titleAndPath, allTokens, tokenWeights))
+			(isDocumentationUrlMatch ||
+				hasDistinctiveCredentialMatch ||
+				hasDistinctiveQueryMatch ||
+				(distinctiveTokens.length === 0 &&
+					hasMeaningfulTokenMatch(titleAndPath, allTokens, tokenWeights)))
 		) {
 			score += 90;
 			reasons.push('credential docs');
@@ -176,7 +311,12 @@ function scoreEntry(
 			score -= 25;
 		}
 
-		if (credentialTokens.includes('oauth') || credentialTokens.includes('oauth2')) {
+		if (
+			(credentialTokens.includes('oauth') || credentialTokens.includes('oauth2')) &&
+			(isDocumentationUrlMatch ||
+				distinctiveCredentialTokens.length === 0 ||
+				hasDistinctiveCredentialMatch)
+		) {
 			if (title.includes('oauth') || path.includes('oauth')) {
 				score += 45;
 				reasons.push('OAuth docs');
