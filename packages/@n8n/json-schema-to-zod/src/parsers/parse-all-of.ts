@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, JsonSchema, Refs } from '../types';
@@ -26,7 +26,7 @@ const ensureOriginalIndex = (arr: JsonSchema[]) => {
 export function parseAllOf(
 	jsonSchema: JsonSchemaObject & { allOf: JsonSchema[] },
 	refs: Refs,
-): z.ZodTypeAny {
+): z.ZodType {
 	if (jsonSchema.allOf.length === 0) {
 		return z.never();
 	}

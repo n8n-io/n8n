@@ -2,12 +2,15 @@ import type { JSONSchema7 } from 'json-schema';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeOperationError } from 'n8n-workflow';
 import type { INode, IExecuteFunctions } from 'n8n-workflow';
+import { z } from 'zod';
+import { z as z3 } from 'zod/v3';
 
 import {
 	generateSchemaFromExample,
 	convertJsonSchemaToZod,
 	parseJsonSchemaParameter,
 	throwIfToolSchema,
+	toolSchemaToJsonSchema,
 } from './../schemaParsing';
 
 const mockNode: INode = {
@@ -411,4 +414,32 @@ describe('object-stored schema parameters', () => {
 	it.each([42, true, null])('keeps accepting the primitive %s', (value) => {
 		expect(generateSchemaFromExample(value)).toEqual(generateSchemaFromExample(String(value)));
 	});
+});
+
+describe('toolSchemaToJsonSchema', () => {
+	const zod3Schema = z3.object({
+		text: z3.string().describe('The text'),
+		count: z3.number().int().optional(),
+		label: z3.union([z3.string(), z3.null()]),
+		nested: z3.object({ flag: z3.boolean() }),
+		scores: z3.record(z3.number()),
+		values: z3.array(z3.any()),
+	});
+	const zod4Schema = z.object({
+		text: z.string().describe('The text'),
+		count: z.number().int().optional(),
+		label: z.union([z.string(), z.null()]),
+		nested: z.object({ flag: z.boolean() }),
+		scores: z.record(z.string(), z.number()),
+		values: z.array(z.any()),
+	});
+
+	it.each(['jsonSchema7', 'openApi3', 'draft2020-12'] as const)(
+		'writes a %s schema for a zod 4 schema that contains the schema of the same zod 3 schema',
+		(target) => {
+			expect(toolSchemaToJsonSchema(zod4Schema, { target })).toMatchObject(
+				toolSchemaToJsonSchema(zod3Schema, { target }),
+			);
+		},
+	);
 });

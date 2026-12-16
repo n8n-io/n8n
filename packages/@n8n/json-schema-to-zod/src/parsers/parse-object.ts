@@ -1,4 +1,4 @@
-import * as z from 'zod/v3';
+import * as z from 'zod';
 
 import { parseAllOf } from './parse-all-of';
 import { parseAnyOf } from './parse-any-of';
@@ -17,7 +17,7 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
 		return z.object({});
 	}
 
-	const properties: Record<string, z.ZodTypeAny> = {};
+	const properties: Record<string, z.ZodType> = {};
 
 	for (const key of propertyKeys) {
 		const propJsonSchema = objectSchema.properties[key];
@@ -44,13 +44,12 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
 export function parseObject(
 	objectSchema: JsonSchemaObject & { type: 'object' },
 	refs: Refs,
-): z.ZodTypeAny {
+): z.ZodType {
 	const hasPatternProperties = Object.keys(objectSchema.patternProperties ?? {}).length > 0;
 
-	const propertiesSchema:
-		| z.ZodObject<Record<string, z.ZodTypeAny>, 'strip', z.ZodTypeAny>
-		| undefined = parseObjectProperties(objectSchema, refs);
-	let zodSchema: z.ZodTypeAny | undefined = propertiesSchema;
+	const propertiesSchema: z.ZodObject<Record<string, z.ZodType>> | undefined =
+		parseObjectProperties(objectSchema, refs);
+	let zodSchema: z.ZodType | undefined = propertiesSchema;
 
 	const additionalProperties =
 		objectSchema.additionalProperties !== undefined
@@ -77,11 +76,11 @@ export function parseObject(
 		if (propertiesSchema) {
 			if (additionalProperties) {
 				zodSchema = propertiesSchema.catchall(
-					z.union([...patternPropertyValues, additionalProperties] as [z.ZodTypeAny, z.ZodTypeAny]),
+					z.union([...patternPropertyValues, additionalProperties] as [z.ZodType, z.ZodType]),
 				);
 			} else if (Object.keys(parsedPatternProperties).length > 1) {
 				zodSchema = propertiesSchema.catchall(
-					z.union(patternPropertyValues as [z.ZodTypeAny, z.ZodTypeAny]),
+					z.union(patternPropertyValues as [z.ZodType, z.ZodType]),
 				);
 			} else {
 				zodSchema = propertiesSchema.catchall(patternPropertyValues[0]);
@@ -89,17 +88,20 @@ export function parseObject(
 		} else {
 			if (additionalProperties) {
 				zodSchema = z.record(
-					z.union([...patternPropertyValues, additionalProperties] as [z.ZodTypeAny, z.ZodTypeAny]),
+					z.string(),
+					z.union([...patternPropertyValues, additionalProperties] as [z.ZodType, z.ZodType]),
 				);
 			} else if (patternPropertyValues.length > 1) {
-				zodSchema = z.record(z.union(patternPropertyValues as [z.ZodTypeAny, z.ZodTypeAny]));
+				zodSchema = z.record(z.string(), z.union(patternPropertyValues as [z.ZodType, z.ZodType]));
 			} else {
-				zodSchema = z.record(patternPropertyValues[0]);
+				zodSchema = z.record(z.string(), patternPropertyValues[0]);
 			}
 		}
 
 		const objectPropertyKeys = new Set(Object.keys(objectSchema.properties ?? {}));
-		zodSchema = zodSchema.superRefine((value: Record<string, unknown>, ctx) => {
+		zodSchema = zodSchema.superRefine((input, ctx) => {
+			// The record or object schema above has already checked that the input is an object.
+			const value = input as Record<string, unknown>;
 			for (const key in value) {
 				let wasMatched = objectPropertyKeys.has(key);
 
@@ -110,7 +112,7 @@ export function parseObject(
 						const result = parsedPatternProperties[patternPropertyKey].safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -125,7 +127,7 @@ export function parseObject(
 					const result = additionalProperties.safeParse(value[key]);
 					if (!result.success) {
 						ctx.addIssue({
-							path: [...ctx.path, key],
+							path: [key],
 							code: 'custom',
 							message: 'Invalid input: must match catchall schema',
 							params: {
@@ -138,13 +140,13 @@ export function parseObject(
 		});
 	}
 
-	let output: z.ZodTypeAny;
+	let output: z.ZodType;
 	if (propertiesSchema) {
 		if (hasPatternProperties) {
 			output = zodSchema!;
 		} else if (additionalProperties) {
 			if (additionalProperties instanceof z.ZodNever) {
-				output = propertiesSchema.strict();
+				output = z.strictObject(propertiesSchema.shape);
 			} else {
 				output = propertiesSchema.catchall(additionalProperties);
 			}
@@ -155,9 +157,9 @@ export function parseObject(
 		if (hasPatternProperties) {
 			output = zodSchema!;
 		} else if (additionalProperties) {
-			output = z.record(additionalProperties);
+			output = z.record(z.string(), additionalProperties);
 		} else {
-			output = z.record(z.any());
+			output = z.record(z.string(), z.any());
 		}
 	}
 

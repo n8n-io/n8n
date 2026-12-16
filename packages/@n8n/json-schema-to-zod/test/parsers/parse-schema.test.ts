@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from '../../src/parsers/parse-schema';
 
@@ -62,7 +62,7 @@ describe('parseSchema', () => {
 					? z.number().safeParse(value)
 					: z.boolean().safeParse(value);
 				if (!result.success) {
-					result.error.errors.forEach((error) => ctx.addIssue(error));
+					result.error.issues.forEach((issue) => ctx.addIssue(issue as z.core.$ZodRawIssue));
 				}
 			}),
 		);
@@ -101,9 +101,8 @@ describe('parseSchema', () => {
 				);
 				if (schemas.length - errors.length !== 1) {
 					ctx.addIssue({
-						path: ctx.path,
 						code: 'invalid_union',
-						unionErrors: errors,
+						errors: errors.map((error) => error.issues),
 						message: 'Invalid input: Should pass single schema',
 					});
 				}

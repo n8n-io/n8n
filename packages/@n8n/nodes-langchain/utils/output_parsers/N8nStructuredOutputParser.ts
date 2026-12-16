@@ -3,7 +3,7 @@ import { StructuredOutputParser } from '@langchain/classic/output_parsers';
 import get from 'lodash/get';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { logAiEvent } from '@n8n/ai-utilities';
 import { unwrapNestedOutput } from '../helpers';
@@ -16,12 +16,10 @@ const STRUCTURED_OUTPUT_KEY = '__structured__output';
 const STRUCTURED_OUTPUT_OBJECT_KEY = '__structured__output__object';
 const STRUCTURED_OUTPUT_ARRAY_KEY = '__structured__output__array';
 
-export class N8nStructuredOutputParser extends StructuredOutputParser<
-	z.ZodType<object, z.ZodTypeDef, object>
-> {
+export class N8nStructuredOutputParser extends StructuredOutputParser<z.ZodType<object>> {
 	constructor(
 		private context: ISupplyDataFunctions,
-		zodSchema: z.ZodSchema<object>,
+		zodSchema: z.ZodType<object>,
 	) {
 		super(zodSchema);
 	}
@@ -37,6 +35,7 @@ export class N8nStructuredOutputParser extends StructuredOutputParser<
 			[{ json: { action: 'parse', text } }],
 		]);
 
+		let json: unknown;
 		try {
 			// Extract JSON from markdown code fence if present
 			// Use line-based approach to avoid matching backticks inside JSON content
@@ -64,7 +63,7 @@ export class N8nStructuredOutputParser extends StructuredOutputParser<
 				jsonString = lines.slice(fenceStartIndex + 1, fenceEndIndex).join('\n');
 			}
 
-			const json = JSON.parse(jsonString.trim());
+			json = JSON.parse(jsonString.trim());
 			const parsed = await this.schema.parseAsync(json);
 
 			let result = (get(parsed, [STRUCTURED_OUTPUT_KEY, STRUCTURED_OUTPUT_OBJECT_KEY]) ??
@@ -89,8 +88,8 @@ export class N8nStructuredOutputParser extends StructuredOutputParser<
 					e.issues?.[0] &&
 					e.issues?.[0].code === 'invalid_type' &&
 					e.issues?.[0].path?.[0] === 'output' &&
-					e.issues?.[0].expected === 'object' &&
-					e.issues?.[0].received === 'undefined');
+					['object', 'record'].includes(e.issues?.[0].expected) &&
+					get(json, 'output') === undefined);
 
 			const nodeError = new NodeOperationError(
 				this.context.getNode(),
@@ -129,11 +128,11 @@ export class N8nStructuredOutputParser extends StructuredOutputParser<
 	}
 
 	static async fromZodJsonSchema(
-		zodSchema: z.ZodSchema<object>,
+		zodSchema: z.ZodType<object>,
 		nodeVersion: number,
 		context: ISupplyDataFunctions,
 	): Promise<N8nStructuredOutputParser> {
-		let returnSchema: z.ZodType<object, z.ZodTypeDef, object>;
+		let returnSchema: z.ZodType<object>;
 		if (nodeVersion === 1) {
 			returnSchema = z.object({
 				[STRUCTURED_OUTPUT_KEY]: z

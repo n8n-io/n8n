@@ -1,5 +1,5 @@
 import type { JSONSchema4, JSONSchema6Definition, JSONSchema7Definition } from 'json-schema';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { jsonSchemaToZod } from '../src';
 
