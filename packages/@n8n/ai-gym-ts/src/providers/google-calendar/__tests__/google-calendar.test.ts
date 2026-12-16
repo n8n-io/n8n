@@ -14,6 +14,7 @@ type Body = Record<string, unknown> & {
 	id?: string;
 	items?: Array<Record<string, unknown>>;
 	nextPageToken?: string;
+	nextSyncToken?: string;
 	error?: { code: number; message: string; errors: Array<{ reason: string }> } | string;
 };
 
@@ -76,7 +77,14 @@ describe('Google Calendar', () => {
 	it('lists and gets the primary calendar, by "primary" or by email', async () => {
 		const list = bodyOf(await api('GET', `${C}/users/me/calendarList`));
 		expect(list.items).toEqual([
-			expect.objectContaining({ id: 'person@acme.test', accessRole: 'owner', primary: true }),
+			expect.objectContaining({
+				id: 'person@acme.test',
+				accessRole: 'owner',
+				primary: true,
+				conferenceProperties: {
+					allowedConferenceSolutionTypes: ['eventHangout', 'eventNamedHangout', 'hangoutsMeet'],
+				},
+			}),
 		]);
 		for (const id of ['primary', 'PERSON%40acme.test']) {
 			expect(bodyOf(await api('GET', `${C}/calendars/${id}`))).toEqual({
@@ -242,6 +250,31 @@ describe('Google Calendar', () => {
 			);
 			expect(second.items?.map((item) => item.id)).toEqual(['sync1']);
 			expect(second.nextPageToken).toBeUndefined();
+			// As Google: only the last page gives a sync token.
+			expect(first.nextSyncToken).toBeUndefined();
+			expect(second.nextSyncToken).toEqual(expect.any(String));
+		});
+
+		it('gives a sync token on the last page: a list with it keeps the changes since then', async () => {
+			const before = Math.floor(Date.now() / 1000);
+			const { nextSyncToken } = bodyOf(await api('GET', EVENTS));
+			const synced = Number(
+				/^c:(\d+)$/.exec(Buffer.from(String(nextSyncToken), 'base64url').toString())?.[1],
+			);
+			expect(synced).toBeGreaterThanOrEqual(before);
+			expect(synced).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+
+			const changed = bodyOf(await api('PATCH', `${EVENTS}/talk1`, { summary: 'Interview 2' }));
+			await api('DELETE', `${EVENTS}/sync1`);
+			const token = (seconds: number) => Buffer.from(`c:${seconds}`).toString('base64url');
+			const since = Date.parse(String(changed.updated)) / 1000;
+			expect(await ids(`?syncToken=${token(since)}`)).toEqual(
+				expect.arrayContaining(['talk1', 'sync1']),
+			);
+			expect(await ids(`?syncToken=${token(since + 3600)}`)).toEqual([]);
+			const bad = await api('GET', `${EVENTS}?syncToken=abc`);
+			expect(bad?.statusCode).toBe(400);
+			expect(bodyOf(bad).error).toMatchObject({ message: 'invalid syncToken' });
 		});
 
 		it.each([
@@ -321,7 +354,12 @@ describe('Google Calendar', () => {
 
 		it('deletes an event as cancelled: a list shows it with showDeleted only', async () => {
 			const reply = await api('DELETE', `${EVENTS}/talk1`);
-			expect(reply).toMatchObject({ statusCode: 204, body: '' });
+			// The content type that the reference Gym sends with a 204.
+			expect(reply).toMatchObject({
+				statusCode: 204,
+				body: '',
+				headers: { 'content-type': 'application/json' },
+			});
 			expect(bodyOf(await api('GET', `${EVENTS}/talk1`))).toMatchObject({
 				status: 'cancelled',
 				sequence: 1,

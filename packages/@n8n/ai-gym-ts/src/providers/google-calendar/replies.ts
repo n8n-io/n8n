@@ -14,7 +14,7 @@ export function reply(
 
 /** `204 No Content`, with the content type that the reference Gym sends. */
 export function noContent(eventType: string): ServiceReply {
-	return reply(204, '', eventType);
+	return { response: json(204, '', 'application/json'), eventType, ok: true };
 }
 
 /** An error of the Calendar API: the same message at the top and in `errors[0]`. */

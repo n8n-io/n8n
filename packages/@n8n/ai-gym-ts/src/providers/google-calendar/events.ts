@@ -273,6 +273,9 @@ function listOptions(query: URLSearchParams) {
 	if (typeof updatedMin === 'string') return updatedMin;
 	const offset = decodePageToken(query.get('pageToken'));
 	if (offset === undefined) return 'invalid pageToken';
+	// A sync token holds the time of the last page that gave it: the changes since then.
+	const syncedAt = query.has('syncToken') ? decodePageToken(query.get('syncToken')) : undefined;
+	if (syncedAt === undefined && query.has('syncToken')) return 'invalid syncToken';
 	if (timeMin !== undefined && timeMax !== undefined && timeMax <= timeMin) {
 		return 'timeMax must be later than timeMin';
 	}
@@ -282,15 +285,16 @@ function listOptions(query: URLSearchParams) {
 	}
 	if (orderBy !== '' && orderBy !== 'startTime' && orderBy !== 'updated') return 'invalid orderBy';
 	const size = Number.parseInt(query.get('maxResults') ?? '', 10);
+	const since = syncedAt ?? updatedMin;
 	return {
 		timeMin,
 		timeMax,
-		updatedMin,
+		updatedMin: since,
 		query: (query.get('q') ?? '').trim().toLowerCase(),
 		iCalUID: query.get('iCalUID') ?? undefined,
 		orderBy,
-		// As Google: with `updatedMin`, a list shows the deleted events too.
-		showDeleted: flag(query, 'showDeleted') || updatedMin !== undefined,
+		// As Google: with `updatedMin` or a sync token, a list shows the deleted events too.
+		showDeleted: flag(query, 'showDeleted') || since !== undefined,
 		pageSize: size > 0 ? Math.min(size, MAX_PAGE) : DEFAULT_PAGE,
 		offset,
 	};
@@ -338,7 +342,9 @@ function listEvents(
 		timeZone: calendar.timeZone,
 		updated: formatTime(nowSeconds(context)),
 		items: page.map((event) => eventJson(event, calendar)),
-		...(next < found.length ? { nextPageToken: encodePageToken(next) } : {}),
+		...(next < found.length
+			? { nextPageToken: encodePageToken(next) }
+			: { nextSyncToken: encodePageToken(nowSeconds(context)) }),
 	});
 }
 

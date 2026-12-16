@@ -17,6 +17,7 @@ import { calendarSeedRecords } from './world';
 const SLUG = 'google-calendar';
 /** The services whose tokens carry the calendar scope. */
 const CALENDAR_TOKENS = [SLUG, 'google'];
+const CONFERENCE_TYPES = ['eventHangout', 'eventNamedHangout', 'hangoutsMeet'];
 
 const digest = (parts: string[], length: number) =>
 	createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, length);
@@ -142,5 +143,6 @@ function listEntry(calendar: Calendar) {
 		backgroundColor: '#9fe1e7',
 		foregroundColor: '#000000',
 		defaultReminders: [],
+		conferenceProperties: { allowedConferenceSolutionTypes: CONFERENCE_TYPES },
 	};
 }
