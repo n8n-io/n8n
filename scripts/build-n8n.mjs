@@ -10,7 +10,11 @@
 import { $, echo, fs, chalk } from 'zx';
 import { parseAllDocuments } from 'yaml';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
-import { stripProductionFiles, verifyProductionFiles } from './production-closure.mjs';
+import {
+	rewriteTaskRunnerImporter,
+	stripProductionFiles,
+	verifyProductionFiles,
+} from './production-closure.mjs';
 import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
@@ -75,6 +79,36 @@ function printDivider() {
 	echo(chalk.gray('-----------------------------------------------'));
 }
 
+// A failed command can print more than a CI log holds. Keep the end of the
+// output, where the failure is.
+const MAX_FAILURE_OUTPUT_CHARS = 4000;
+
+function truncateFailureOutput(text) {
+	if (text.length <= MAX_FAILURE_OUTPUT_CHARS) return text;
+	return `(truncated)\n${text.slice(-MAX_FAILURE_OUTPUT_CHARS)}`;
+}
+
+// Report what locates a failed command: captured stderr, the error message and
+// the exit code. Print no error object and no environment variables.
+function formatBuildFailure(error) {
+	if (error === null || typeof error !== 'object') return String(error);
+
+	const stderr = typeof error.stderr === 'string' ? error.stderr.trim() : '';
+	let message = typeof error.message === 'string' ? error.message.trim() : '';
+	// zx repeats the stderr at the start of its message and ends the message with
+	// the exit code and signal, which are printed as separate lines below.
+	if (stderr && message.startsWith(stderr)) message = message.slice(stderr.length).trim();
+	message = message.replace(/(?:\n\s*(?:exit code|signal):[^\n]*)+$/, '').trim();
+
+	const lines = [];
+	if (stderr) lines.push(`stderr:\n${truncateFailureOutput(stderr)}`);
+	if (message) lines.push(`message:\n${truncateFailureOutput(message)}`);
+	if (typeof error.code === 'string') lines.push(`code: ${error.code}`);
+	if (error.signal) lines.push(`signal: ${error.signal}`);
+	if (error.exitCode != null) lines.push(`exit code: ${error.exitCode}`);
+	return lines.join('\n');
+}
+
 // #endregion ===== Helper Functions =====
 
 // #region ===== Main Build Process =====
@@ -111,7 +145,9 @@ try {
 } catch (error) {
 	console.error(chalk.red('\n🛑 BUILD PROCESS FAILED!'));
 	console.error(chalk.red('An error occurred during the build process:'));
-	process.exit(1);
+	console.error(chalk.dim(formatBuildFailure(error)));
+	const exitCode = error?.exitCode;
+	process.exit(Number.isInteger(exitCode) && exitCode >= 1 && exitCode <= 255 ? exitCode : 1);
 }
 
 const packageBuildTime = getElapsedTime('package_build');
@@ -256,43 +292,46 @@ async function addMuslBindings() {
 	const virtualStoreDir = path.join(config.compiledAppDir, 'node_modules/.pnpm');
 	const scopeDir = path.join(config.compiledAppDir, 'node_modules/@napi-rs');
 	const bindingTarballDir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-	for (const name of ['canvas', 'image']) {
-		const entries = (await fs.readdir(virtualStoreDir)).filter((e) =>
-			e.startsWith(`@napi-rs+${name}@`),
-		);
-		// One top-level directory per binding holds one version only.
-		if (entries.length !== 1) {
-			throw new Error(`Expected one @napi-rs/${name} in the closure, found ${entries.length}`);
-		}
-		const { optionalDependencies } = await fs.readJson(
-			path.join(virtualStoreDir, entries[0], 'node_modules/@napi-rs', name, 'package.json'),
-		);
-		for (const arch of ['x64', 'arm64']) {
-			const binding = `@napi-rs/${name}-linux-${arch}-musl`;
-			const version = optionalDependencies[binding];
-			if (!version) throw new Error(`@napi-rs/${name} does not list ${binding}`);
-
-			const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
-			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
-
-			const packOutput = JSON.parse(
-				(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
-					.stdout,
+	try {
+		for (const name of ['canvas', 'image']) {
+			const entries = (await fs.readdir(virtualStoreDir)).filter((e) =>
+				e.startsWith(`@napi-rs+${name}@`),
 			);
-
-			const [{ filename, integrity }] = Array.isArray(packOutput)
-				? packOutput
-				: Object.values(packOutput);
-
-			if (integrity !== expected) {
-				throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
+			// One top-level directory per binding holds one version only.
+			if (entries.length !== 1) {
+				throw new Error(`Expected one @napi-rs/${name} in the closure, found ${entries.length}`);
 			}
-			const bindingDir = path.join(scopeDir, `${name}-linux-${arch}-musl`);
-			await fs.ensureDir(bindingDir);
-			await $`tar -xzf ${path.join(bindingTarballDir, filename)} -C ${bindingDir} --strip-components=1`;
+			const { optionalDependencies } = await fs.readJson(
+				path.join(virtualStoreDir, entries[0], 'node_modules/@napi-rs', name, 'package.json'),
+			);
+			for (const arch of ['x64', 'arm64']) {
+				const binding = `@napi-rs/${name}-linux-${arch}-musl`;
+				const version = optionalDependencies[binding];
+				if (!version) throw new Error(`@napi-rs/${name} does not list ${binding}`);
+
+				const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
+				if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
+
+				const packOutput = JSON.parse(
+					(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
+						.stdout,
+				);
+
+				const [{ filename, integrity }] = Array.isArray(packOutput)
+					? packOutput
+					: Object.values(packOutput);
+
+				if (integrity !== expected) {
+					throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
+				}
+				const bindingDir = path.join(scopeDir, `${name}-linux-${arch}-musl`);
+				await fs.ensureDir(bindingDir);
+				await $`tar -xzf ${path.join(bindingTarballDir, filename)} -C ${bindingDir} --strip-components=1`;
+			}
 		}
+	} finally {
+		await fs.remove(bindingTarballDir).catch(() => {});
 	}
-	await fs.remove(bindingTarballDir);
 	echo(chalk.green('✅ musl bindings added'));
 }
 
@@ -359,13 +398,9 @@ async function prepareRunner() {
 		'node_modules/.pnpm/lock.yaml',
 	);
 	const virtualStoreLockfile = await fs.readFile(virtualStoreLockfilePath, 'utf8');
-	const rootImporter = /^importers:\n\n {2}\.:\n/m;
-	if (!rootImporter.test(virtualStoreLockfile)) {
-		throw new Error(`Unexpected importers block in ${virtualStoreLockfilePath}`);
-	}
 	await fs.writeFile(
 		virtualStoreLockfilePath,
-		virtualStoreLockfile.replace(rootImporter, `importers:\n\n  .: {}\n\n  ${runnerProjectDir}:\n`),
+		rewriteTaskRunnerImporter(virtualStoreLockfile, runnerProjectDir, virtualStoreLockfilePath),
 	);
 	echo(chalk.green('✅ Task runner closure is extendable'));
 }

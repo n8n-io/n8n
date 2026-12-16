@@ -53,9 +53,11 @@ if (buildManifest) {
 	if (sizeMB != null) {
 		metrics.push(metric('artifact-size', sizeMB, 'MB', { artifact: 'compiled' }));
 	}
+	// build-n8n.mjs records buildDuration in seconds. dockerize-n8n.mjs records
+	// buildDurationMs in milliseconds, which is why only that value is divided.
 	const duration = buildManifest.buildDuration;
 	if (duration?.total != null) {
-		metrics.push(metric('build-duration', duration.total / 1000, 's', { artifact: 'compiled' }));
+		metrics.push(metric('build-duration', duration.total, 's', { artifact: 'compiled' }));
 	}
 }
 
