@@ -107,6 +107,19 @@ describe('mapPropertyToZodSchema for resourceMapper', () => {
 	});
 });
 
+describe('mapPropertyToZodSchema for hidden', () => {
+	it('allows a missing value, because zod 4 rejects a missing z.unknown() key', () => {
+		const prop: NodeProperty = {
+			name: 'internal',
+			displayName: 'Internal',
+			type: 'hidden',
+			default: '',
+		};
+
+		expect(mapPropertyToZodSchema(prop)).toBe('z.unknown().optional()');
+	});
+});
+
 describe('isPropertyOptional', () => {
 	// Regression: required: true + default: '' on a `string` field used to be
 	// treated as optional, because any defined default short-circuited the
