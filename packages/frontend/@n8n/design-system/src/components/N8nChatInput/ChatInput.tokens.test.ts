@@ -81,7 +81,7 @@ describe('N8nChatInput with tokens', () => {
 		document.dispatchEvent(new Event('selectionchange'));
 		editor.insertImages(1);
 		await nextTick();
-		expect(lastModelValue(wrapper)).toBe('Before [Image 2] after');
+		expect(lastModelValue(wrapper)).toBe('Before [@Image 2](n8n-resource://image/2) after');
 		expect(wrapper.get('img').attributes('src')).toBe('blob:second');
 		wrapper.unmount();
 	});

@@ -55,22 +55,37 @@ export function formatChatToken(token: ChatToken): string {
 	return `[@${cleanLabel(token.label)}](${cleanHref(token.href)})`;
 }
 
+const IMAGE_PREFIX = `${CHAT_TOKEN_SCHEME}image/`;
+
+/** Image numbers follow image attachment order, not the position in the text. */
+export function formatChatImageToken(imageNumber: number): string {
+	return formatChatToken({
+		label: `Image ${imageNumber}`,
+		href: formatChatResourceHref('image', String(imageNumber)),
+	});
+}
+
 /** Splits message text into plain text and tokens, in order. */
 export function splitChatTokens(text: string, imageCount = 0): ChatTokenSegment[] {
 	const segments: ChatTokenSegment[] = [];
 	let last = 0;
-	const pattern = imageCount
-		? new RegExp(`${tokenPattern().source}|\\[Image ([1-9]\\d*)\\]`, 'g')
-		: tokenPattern();
-	for (const match of text.matchAll(pattern)) {
-		const imageNumber = Number(match[3] ?? 0);
-		if (imageNumber > imageCount) continue;
+	for (const match of text.matchAll(tokenPattern())) {
+		const href = match[2];
+		let imageNumber: number | undefined;
+		if (href.startsWith(IMAGE_PREFIX)) {
+			imageNumber = Number(href.slice(IMAGE_PREFIX.length));
+			if (
+				!Number.isInteger(imageNumber) ||
+				imageNumber < 1 ||
+				imageNumber > imageCount ||
+				match[0] !== formatChatImageToken(imageNumber)
+			)
+				continue;
+		}
 		const index = match.index ?? 0;
 		if (index > last) segments.push({ type: 'text', text: text.slice(last, index) });
 		segments.push(
-			imageNumber
-				? { type: 'image', imageNumber }
-				: { type: 'token', label: match[1], href: match[2] },
+			imageNumber ? { type: 'image', imageNumber } : { type: 'token', label: match[1], href },
 		);
 		last = index + match[0].length;
 	}

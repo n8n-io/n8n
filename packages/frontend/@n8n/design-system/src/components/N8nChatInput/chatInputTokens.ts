@@ -1,5 +1,6 @@
 import {
 	CHAT_TOKEN_SCHEME,
+	formatChatImageToken,
 	formatChatToken,
 	splitChatTokens,
 	type ChatToken,
@@ -84,7 +85,7 @@ export const ChatTokenNode = Node.create<ChatTokenNodeOptions>({
 	},
 
 	renderHTML({ node }) {
-		if (node.attrs.imageNumber) return ['span', `[Image ${node.attrs.imageNumber}]`];
+		if (node.attrs.imageNumber) return ['span', formatChatImageToken(node.attrs.imageNumber)];
 		return [
 			'span',
 			{ 'data-chat-token': '', 'data-href': node.attrs.href },
@@ -93,7 +94,7 @@ export const ChatTokenNode = Node.create<ChatTokenNodeOptions>({
 	},
 
 	renderText({ node }) {
-		if (node.attrs.imageNumber) return `[Image ${node.attrs.imageNumber}]`;
+		if (node.attrs.imageNumber) return formatChatImageToken(node.attrs.imageNumber);
 		return formatChatToken({ label: String(node.attrs.label), href: String(node.attrs.href) });
 	},
 
@@ -137,7 +138,7 @@ export function docToText(doc: ProseMirrorNode): string {
 		let line = '';
 		block.forEach((child) => {
 			if (child.attrs.imageNumber) {
-				line += `[Image ${child.attrs.imageNumber}]`;
+				line += formatChatImageToken(child.attrs.imageNumber);
 			} else if (child.type.name === CHAT_TOKEN_NODE) {
 				line += formatChatToken({
 					label: String(child.attrs.label),

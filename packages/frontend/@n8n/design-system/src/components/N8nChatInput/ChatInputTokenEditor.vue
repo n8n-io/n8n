@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ChatToken } from '@n8n/utils/chat-tokens';
+import { formatChatImageToken, type ChatToken } from '@n8n/utils/chat-tokens';
 import Placeholder from '@tiptap/extension-placeholder';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
@@ -303,7 +303,9 @@ function insertImages(count: number): void {
 	const after = $to.nodeAfter;
 	const prefix = before && !/\s$/.test(before.text ?? '') ? ' ' : '';
 	const suffix = after?.text?.startsWith(' ') ? '' : ' ';
-	const markers = images.slice(-count).map((_, i) => `[Image ${images.length - count + i + 1}]`);
+	const markers = images
+		.slice(-count)
+		.map((_, i) => formatChatImageToken(images.length - count + i + 1));
 	insertText(prefix + markers.join(' ') + suffix);
 }
 

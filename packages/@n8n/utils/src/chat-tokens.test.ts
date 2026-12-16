@@ -44,10 +44,15 @@ describe('chat tokens', () => {
 	});
 
 	it('recognizes only image markers with a matching attachment', () => {
-		expect(splitChatTokens('See [Image 2] [Image 3]', 2)).toEqual([
-			{ type: 'text', text: 'See ' },
+		expect(
+			splitChatTokens(
+				'See [Image 1] [@Image 2](n8n-resource://image/2) [@Image 3](n8n-resource://image/3)',
+				2,
+			),
+		).toEqual([
+			{ type: 'text', text: 'See [Image 1] ' },
 			{ type: 'image', imageNumber: 2 },
-			{ type: 'text', text: ' [Image 3]' },
+			{ type: 'text', text: ' [@Image 3](n8n-resource://image/3)' },
 		]);
 		expect(splitChatTokens('[Image 1]')).toEqual([{ type: 'text', text: '[Image 1]' }]);
 	});
