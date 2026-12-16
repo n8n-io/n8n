@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -499,12 +498,12 @@ describe('command line', () => {
 		return { nodesPath, credentialsPath, outputDir: join(directory, 'de') };
 	}
 
-	it('writes the node and credential files as tab-indented JSON and returns 0', async () => {
+	it('writes the node and credential files as tab-indented JSON and returns 0', () => {
 		const directory = createDirectory();
 		const { nodesPath, credentialsPath, outputDir } = createInputs(directory);
 		const io = captureStderr();
 
-		const code = await run({
+		const code = run({
 			argv: [
 				'--nodes',
 				nodesPath,
@@ -540,12 +539,12 @@ describe('command line', () => {
 		assert.equal(existsSync(join(outputDir, 'credentials', 'gmailOAuth2.json')), true);
 	});
 
-	it('writes the trigger hint and the summary with the counts on stderr', async () => {
+	it('writes the trigger hint and the summary with the counts on stderr', () => {
 		const directory = createDirectory();
 		const { nodesPath, credentialsPath, outputDir } = createInputs(directory);
 		const io = captureStderr();
 
-		await run({
+		run({
 			argv: [
 				'--nodes',
 				nodesPath,
@@ -569,12 +568,12 @@ describe('command line', () => {
 		);
 	});
 
-	it('returns 1, suggests a node type and writes no file for an unknown --node', async () => {
+	it('returns 1, suggests a node type and writes no file for an unknown --node', () => {
 		const directory = createDirectory();
 		const { nodesPath, credentialsPath, outputDir } = createInputs(directory);
 		const io = captureStderr();
 
-		const code = await run({
+		const code = run({
 			argv: [
 				'--nodes',
 				nodesPath,
@@ -594,12 +593,12 @@ describe('command line', () => {
 		assert.equal(existsSync(join(outputDir, 'credentials')), false);
 	});
 
-	it('returns 1 with the usage text when --output is missing', async () => {
+	it('returns 1 with the usage text when --output is missing', () => {
 		const directory = createDirectory();
 		const { nodesPath, credentialsPath } = createInputs(directory);
 		const io = captureStderr();
 
-		const code = await run({
+		const code = run({
 			argv: ['--nodes', nodesPath, '--credentials', credentialsPath],
 			...io,
 		});
@@ -608,23 +607,23 @@ describe('command line', () => {
 		assert.match(io.read(), /^Usage: node scripts\/i18n\/extract-node-translations\//);
 	});
 
-	it('returns 1 with the parser message for an unknown option', async () => {
+	it('returns 1 with the parser message for an unknown option', () => {
 		const io = captureStderr();
 
-		const code = await run({ argv: ['--unknown'], ...io });
+		const code = run({ argv: ['--unknown'], ...io });
 
 		assert.equal(code, 1);
 		assert.match(io.read(), /Unknown option '--unknown'/);
 	});
 
-	it('reads an input file that starts with a byte order mark', async () => {
+	it('reads an input file that starts with a byte order mark', () => {
 		const directory = createDirectory();
 		const { credentialsPath, outputDir } = createInputs(directory);
 		const nodesPath = join(directory, 'bom-nodes.json');
 		writeFileSync(nodesPath, `﻿${JSON.stringify(cliNodes)}`);
 		const io = captureStderr();
 
-		const code = await run({
+		const code = run({
 			argv: [
 				'--nodes',
 				nodesPath,
@@ -642,14 +641,14 @@ describe('command line', () => {
 		assert.equal(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')), true);
 	});
 
-	it('returns 1 when an input file is a JSON object, not an array', async () => {
+	it('returns 1 when an input file is a JSON object, not an array', () => {
 		const directory = createDirectory();
 		const { nodesPath, outputDir } = createInputs(directory);
 		const credentialsPath = join(directory, 'object-credentials.json');
 		writeFileSync(credentialsPath, '{}');
 		const io = captureStderr();
 
-		const code = await run({
+		const code = run({
 			argv: ['--nodes', nodesPath, '--credentials', credentialsPath, '--output', outputDir],
 			...io,
 		});
@@ -658,7 +657,7 @@ describe('command line', () => {
 		assert.equal(io.read(), `${credentialsPath} must contain a JSON array.\n`);
 	});
 
-	it('refuses a node type whose file would leave the output folder', async () => {
+	it('refuses a node type whose file would leave the output folder', () => {
 		const directory = createDirectory();
 		const { nodesPath, credentialsPath, outputDir } = createInputs(directory, {
 			nodes: [nodeVersion({ name: '../escape' })],
@@ -666,7 +665,7 @@ describe('command line', () => {
 		});
 		const io = captureStderr();
 
-		const code = await run({
+		const code = run({
 			argv: [
 				'--nodes',
 				nodesPath,
@@ -684,156 +683,5 @@ describe('command line', () => {
 		assert.equal(io.read(), 'Type "../escape" is not a valid file name.\n');
 		assert.equal(existsSync(join(outputDir, 'escape.json')), false);
 		assert.equal(existsSync(join(outputDir, 'nodes')), false);
-	});
-});
-
-describe('command line with an instance', () => {
-	const authToken = 'session-token';
-	const servers = [];
-
-	afterEach(async () => {
-		await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
-	});
-
-	/** Starts a server that behaves like the sign-in and the type files of an instance. */
-	async function startInstance({ mfaCode } = {}) {
-		const server = createServer((request, response) => {
-			const send = (status, body, headers = {}) => {
-				response.writeHead(status, { 'content-type': 'application/json', ...headers });
-				response.end(JSON.stringify(body));
-			};
-
-			if (request.method === 'POST' && request.url === '/rest/login') {
-				let body = '';
-				request.on('data', (chunk) => (body += chunk));
-				request.on('end', () => {
-					const login = JSON.parse(body);
-					const isValid =
-						login.emailOrLdapLoginId === 'owner@example.com' &&
-						login.password === 'secret' &&
-						login.mfaCode === mfaCode;
-					if (!isValid) return send(401, { message: 'Wrong username or password.' });
-					send(200, {}, { 'set-cookie': `n8n-auth=${authToken}; Path=/; HttpOnly` });
-				});
-				return;
-			}
-
-			const hasSession = request.headers.cookie === `n8n-auth=${authToken}`;
-			if (!hasSession) return send(401, { message: 'Unauthorized' });
-			if (request.url === '/types/nodes.json') {
-				return send(200, [{ name: 'n8n-nodes-base.gmail', displayName: 'Gmail', properties: [] }]);
-			}
-			if (request.url === '/types/credentials.json') return send(200, []);
-			send(404, {});
-		});
-		servers.push(server);
-		await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
-
-		return `http://127.0.0.1:${server.address().port}`;
-	}
-
-	function captureStderr() {
-		let text = '';
-		return {
-			stderr: { write: (chunk) => (text += chunk) },
-			read: () => text,
-		};
-	}
-
-	function instanceArgv(host, outputDir) {
-		return ['--host', host, '--email', 'owner@example.com', '--output', outputDir];
-	}
-
-	it('signs in, fetches the type files and writes the node file', async () => {
-		const host = await startInstance();
-		const outputDir = join(createDirectory(), 'de');
-		const io = captureStderr();
-
-		const code = await run({
-			argv: instanceArgv(`${host}/`, outputDir),
-			env: { N8N_PASSWORD: 'secret' },
-			...io,
-		});
-
-		assert.equal(code, 0, io.read());
-		assert.ok(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')));
-	});
-
-	it('sends the MFA code from N8N_MFA_CODE with the sign-in', async () => {
-		const host = await startInstance({ mfaCode: '123456' });
-		const outputDir = join(createDirectory(), 'de');
-		const io = captureStderr();
-
-		const code = await run({
-			argv: instanceArgv(host, outputDir),
-			env: { N8N_PASSWORD: 'secret', N8N_MFA_CODE: '123456' },
-			...io,
-		});
-
-		assert.equal(code, 0, io.read());
-	});
-
-	it('returns 1 and writes no file when the sign-in fails', async () => {
-		const host = await startInstance();
-		const outputDir = join(createDirectory(), 'de');
-		const io = captureStderr();
-
-		const code = await run({
-			argv: instanceArgv(host, outputDir),
-			env: { N8N_PASSWORD: 'wrong' },
-			...io,
-		});
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /Cannot sign in to .*HTTP 401\. Wrong username or password\./);
-		assert.equal(existsSync(outputDir), false);
-	});
-
-	it('returns 1 when the instance cannot be reached', async () => {
-		const host = await startInstance();
-		await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
-		const io = captureStderr();
-
-		const code = await run({
-			argv: instanceArgv(host, join(createDirectory(), 'de')),
-			env: { N8N_PASSWORD: 'secret' },
-			...io,
-		});
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /Cannot reach .*\/rest\/login/);
-	});
-
-	it('returns 1 when N8N_PASSWORD is not set', async () => {
-		const io = captureStderr();
-
-		const code = await run({
-			argv: instanceArgv('http://127.0.0.1:1', join(createDirectory(), 'de')),
-			env: {},
-			...io,
-		});
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /^Set the environment variable N8N_PASSWORD\./);
-	});
-
-	it('returns 1 with the usage text when files and an instance are both given', async () => {
-		const directory = createDirectory();
-		const io = captureStderr();
-
-		const code = await run({
-			argv: [
-				...instanceArgv('http://127.0.0.1:1', join(directory, 'de')),
-				'--nodes',
-				'nodes.json',
-				'--credentials',
-				'credentials.json',
-			],
-			env: { N8N_PASSWORD: 'secret' },
-			...io,
-		});
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /^Usage: node /);
 	});
 });
