@@ -17,7 +17,11 @@ import { n8nChatOriginLabelKey } from '@/features/agents/composables/useAgentsN8
 import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatTokenCount } from '../utils/token-count';
-import { useRelativeTimestamp } from '../utils/relative-time';
+import {
+	formatWakeTimestamp,
+	formatWakeupStatusLabel,
+	useRelativeTimestamp,
+} from '../utils/relative-time';
 import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import type { SessionTreeRow } from '../utils/session-tree';
@@ -60,6 +64,8 @@ function formatTokenTooltip(thread: AgentExecutionThread): string {
 
 function getStatusIcon(status: AgentSessionStatus): IconName {
 	switch (status) {
+		case 'waiting':
+			return 'clock';
 		case 'succeeded':
 			return 'circle-check';
 		case 'error':
@@ -79,6 +85,7 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 			return 'success';
 		case 'error':
 			return 'danger';
+		case 'waiting':
 		case 'awaiting':
 			return 'secondary';
 		case 'cancelled':
@@ -87,6 +94,10 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 		default:
 			return 'text-base';
 	}
+}
+
+function wakeBadgeLabel(iso: string): string {
+	return formatWakeupStatusLabel(iso, i18n, new Date(), { pending: true });
 }
 
 function failureMessage(thread: AgentExecutionThread): string {
@@ -98,6 +109,8 @@ function statusLabel(status: AgentSessionStatus): string {
 	switch (status) {
 		case 'running':
 			return i18n.baseText('agentSessions.status.running');
+		case 'waiting':
+			return i18n.baseText('agentSessions.status.waiting');
 		case 'succeeded':
 			return i18n.baseText('agentSessions.status.succeeded');
 		case 'error':
@@ -108,8 +121,6 @@ function statusLabel(status: AgentSessionStatus): string {
 			return i18n.baseText('agentSessions.status.interrupted');
 		case 'awaiting':
 			return i18n.baseText('agentSessions.status.awaiting');
-		default:
-			return status;
 	}
 }
 
@@ -302,6 +313,18 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				</RouterLink>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
+				<N8nTooltip
+					v-if="row.thread.status === 'waiting' && row.thread.nextWakeAt"
+					:content="formatWakeTimestamp(row.thread.nextWakeAt)"
+					placement="top"
+				>
+					<N8nBadge leading-icon="clock" data-test-id="agent-session-wake-pill">
+						{{ wakeBadgeLabel(row.thread.nextWakeAt) }}
+						<N8nVisuallyHidden
+							>({{ formatWakeTimestamp(row.thread.nextWakeAt) }})</N8nVisuallyHidden
+						>
+					</N8nBadge>
+				</N8nTooltip>
 				<N8nBadge
 					:leading-icon="originPresentation(row.thread).icon"
 					data-test-id="agent-session-origin-pill"

@@ -96,6 +96,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.error');
 		case 'guardrail':
 			return i18n.baseText('agentSessions.timeline.guardrail');
+		case 'wakeup':
+			return i18n.baseText('agents.chat.toolNames.wakeup');
 		default:
 			return key;
 	}

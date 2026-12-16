@@ -858,4 +858,141 @@ describe('AgentSessionTimelinePanel', () => {
 			expect(wrapper.find(budgetCard).exists()).toBe(true);
 		});
 	});
+
+	it('renders the waiting banner with "Waking up in" for a future wakeup and emits stop when clicked', async () => {
+		const wakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt,
+					reason: 'Check deployment status in 30 minutes',
+					createdAt: new Date().toISOString(),
+				},
+			],
+		});
+		const wrapper = mountPanel({ canStop: true });
+		await flushPromises();
+
+		const banner = wrapper.get('[data-test-id="agent-session-waiting-banner"]');
+		expect(banner.text()).toContain('Check deployment status in 30 minutes');
+		expect(wrapper.get('[data-test-id="agent-session-waiting-title"]').text()).toContain(
+			'Waking up in 30m',
+		);
+		expect(wrapper.get('[data-test-id="agent-session-waiting-time"]').text().trim()).not.toBe('');
+
+		await wrapper.get('[data-test-id="agent-session-waiting-stop"]').trigger('click');
+		expect(wrapper.emitted('stop')).toHaveLength(1);
+	});
+
+	it('renders "Waking up soon" in the banner when a pending wake time is past due', async () => {
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt: '2026-12-14T12:30:00.000Z',
+					reason: 'Check deployment status',
+					createdAt: '2026-12-14T12:00:00.000Z',
+				},
+			],
+		});
+		const wrapper = mountPanel({ canStop: true });
+		await flushPromises();
+
+		const titleText = wrapper.get('[data-test-id="agent-session-waiting-title"]').text();
+		expect(titleText).toContain('Waking up soon');
+		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(false);
+	});
+
+	it('hides the waiting banner while an execution is actively running', async () => {
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			executions: [{ ...keyboardExecution, status: 'running' }],
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt: '2026-12-14T12:30:00.000Z',
+					reason: 'Check deployment status',
+					createdAt: '2026-12-14T12:00:00.000Z',
+				},
+			],
+		});
+		const wrapper = mountPanel({ canStop: true });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="agent-session-waiting-banner"]').exists()).toBe(false);
+	});
+
+	it('renders fired wakeup events between the first agent response and the wake turn response', async () => {
+		const firstReplyAt = new Date('2026-12-15T17:25:48.000Z').getTime();
+		const firedAt = '2026-12-15T17:26:47.000Z';
+		const wakeReplyAt = new Date('2026-12-15T17:26:48.000Z').getTime();
+
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			executions: [
+				{
+					...keyboardExecution,
+					id: 'exec-1',
+					startedAt: '2026-12-15T17:25:45.000Z',
+					userMessage: 'Set a wake timer for 1 minute',
+					timeline: [
+						{
+							type: 'text',
+							content: 'Wake timer set for 1 minute.',
+							timestamp: firstReplyAt,
+						},
+					],
+				},
+				{
+					...keyboardExecution,
+					id: 'exec-2',
+					startedAt: '2026-12-15T17:26:47.100Z',
+					userMessage: null,
+					inputMessages: [],
+					timeline: [
+						{
+							type: 'text',
+							content: 'The wake timer fired.',
+							timestamp: wakeReplyAt,
+						},
+					],
+				},
+			],
+			firedWakeups: [
+				{
+					id: 'timer-fired-1',
+					wakeAt: firedAt,
+					firedAt,
+					status: 'fired',
+					mode: 'same_session',
+					reason: 'Confirm wake timer works',
+					createdAt: '2026-12-15T17:25:47.000Z',
+				},
+			],
+		});
+
+		const wrapper = mountPanel();
+		await flushPromises();
+
+		const items = wrapper.findComponent({ name: 'SessionTimelineTable' }).props('items') as Array<{
+			kind: string;
+			content?: string;
+			timestamp: number;
+		}>;
+		const firstReplyIndex = items.findIndex(
+			(item) => item.kind === 'agent' && item.content === 'Wake timer set for 1 minute.',
+		);
+		const wakeupIndex = items.findIndex((item) => item.kind === 'wakeup');
+		const wakeReplyIndex = items.findIndex(
+			(item) => item.kind === 'agent' && item.content === 'The wake timer fired.',
+		);
+
+		expect(firstReplyIndex).toBeGreaterThanOrEqual(0);
+		expect(wakeupIndex).toBeGreaterThan(firstReplyIndex);
+		expect(wakeReplyIndex).toBeGreaterThan(wakeupIndex);
+		expect(items[wakeupIndex].content).toBe('Confirm wake timer works');
+	});
 });
