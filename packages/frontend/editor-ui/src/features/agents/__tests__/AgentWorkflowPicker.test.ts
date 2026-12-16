@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, ref } from 'vue';
+import { defineComponent, nextTick, ref } from 'vue';
 
 const workflows = ref([
 	{ id: 'wf-1', name: 'Sync customers', description: '', updatedAt: '2026-11-20T10:00:00Z' },
@@ -80,7 +80,17 @@ vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
 
-function nativeItemsSelect(name: string) {
+/** Same text N8nCombobox2 gives Reka: the label, or textValue, plus keywords. */
+function filterText(item: Record<string, unknown>): string {
+	const label = typeof item.label === 'string' ? item.label : '';
+	const textValue = typeof item.textValue === 'string' ? item.textValue : label;
+	const keywords = Array.isArray(item.keywords)
+		? item.keywords.filter((keyword): keyword is string => typeof keyword === 'string')
+		: [];
+	return [textValue, ...keywords].join(' ');
+}
+
+function nativeItemsSelect(name: string, searchable = false) {
 	return defineComponent({
 		name,
 		props: {
@@ -89,13 +99,20 @@ function nativeItemsSelect(name: string) {
 			disabled: { type: Boolean, default: false },
 			open: { type: Boolean, default: false },
 			loading: { type: Boolean, default: false },
+			ignoreFilter: { type: Boolean, default: false },
 		},
 		inheritAttrs: false,
-		emits: ['update:modelValue', 'update:open'],
+		emits: ['update:modelValue', 'update:open', 'update:searchTerm'],
+		data() {
+			return { search: '' };
+		},
 		computed: {
 			selectableItems(): Array<{ value: string; label?: string }> {
 				return (this.items as Array<Record<string, unknown>>).filter(
-					(item) => item.type !== 'separator' && typeof item.onSelect !== 'function',
+					(item) =>
+						item.type !== 'separator' &&
+						typeof item.onSelect !== 'function' &&
+						this.itemVisible(item),
 				) as Array<{ value: string; label?: string }>;
 			},
 			actionItems(): Array<{
@@ -105,7 +122,7 @@ function nativeItemsSelect(name: string) {
 				onSelect?: (event: Event) => void;
 			}> {
 				return (this.items as Array<Record<string, unknown>>).filter(
-					(item) => typeof item.onSelect === 'function',
+					(item) => typeof item.onSelect === 'function' && this.itemVisible(item),
 				) as Array<{
 					value: string;
 					label?: string;
@@ -115,6 +132,12 @@ function nativeItemsSelect(name: string) {
 			},
 		},
 		template: `<div>
+			<input
+				v-if="${searchable}"
+				data-testid="agent-workflow-picker-search"
+				:value="search"
+				@input="onSearch"
+			/>
 			<select ref="select" v-bind="$attrs" :disabled="disabled" @change="onChange">
 				<option v-for="item in selectableItems" :key="String(item.value)" :value="item.value">{{ item.label }}</option>
 			</select>
@@ -156,6 +179,16 @@ function nativeItemsSelect(name: string) {
 			onAction(item: { onSelect?: (event: Event) => void }, event: Event) {
 				item.onSelect?.(event);
 			},
+			onSearch(event: Event) {
+				this.search = (event.target as HTMLInputElement).value;
+				this.$emit('update:searchTerm', this.search);
+			},
+			// N8nCombobox2 hides every item whose label and keywords miss the query.
+			// ignore-filter is the only way an action stays visible.
+			itemVisible(item: Record<string, unknown>) {
+				if (!searchable || this.ignoreFilter || this.search.trim() === '') return true;
+				return filterText(item).toLowerCase().includes(this.search.trim().toLowerCase());
+			},
 		},
 	});
 }
@@ -165,7 +198,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	return {
 		...actual,
 		N8nSelect2: nativeItemsSelect('N8nSelect2'),
-		N8nCombobox2: nativeItemsSelect('N8nCombobox2'),
+		N8nCombobox2: nativeItemsSelect('N8nCombobox2', true),
 		N8nInput: {
 			name: 'N8nInput',
 			props: ['modelValue', 'disabled', 'placeholder'],
@@ -211,6 +244,12 @@ function optionValues(wrapper: ReturnType<typeof mountPicker>, testId: string) {
 	return Array.from(
 		(wrapper.get(`[data-testid="${testId}"]`).element as HTMLSelectElement).options,
 	).map((option) => option.value);
+}
+
+async function searchWorkflows(wrapper: ReturnType<typeof mountPicker>, query: string) {
+	await wrapper.get('[data-testid="agent-workflow-picker-search"]').setValue(query);
+	wrapper.getComponent({ name: 'N8nCombobox2' }).vm.$emit('update:open', true);
+	await nextTick();
 }
 
 describe('AgentWorkflowPicker', () => {
@@ -314,6 +353,34 @@ describe('AgentWorkflowPicker', () => {
 			await flushPromises();
 			expect(button.disabled).toBe(false);
 			open.mockRestore();
+		});
+
+		it.each([
+			['invoice', []],
+			['sync', ['wf-1']],
+		] as const)(
+			'keeps Create workflow available when the search is %s',
+			async (query, workflowIds) => {
+				const wrapper = mountPicker();
+
+				await searchWorkflows(wrapper, query);
+
+				expect(wrapper.get('[data-testid="agent-workflow-picker-create"]').text()).toBe(
+					'generic.create.workflow',
+				);
+				expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual(workflowIds);
+			},
+		);
+
+		it('shows every workflow when the menu opens on the selected name', async () => {
+			const wrapper = mountPicker('wf-1');
+
+			await searchWorkflows(wrapper, 'Sync customers');
+
+			expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual(['wf-1', 'wf-2']);
+			expect(wrapper.get('[data-testid="agent-workflow-picker-create"]').text()).toBe(
+				'generic.create.workflow',
+			);
 		});
 	});
 

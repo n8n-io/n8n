@@ -9,6 +9,7 @@ import dateformat from 'dateformat';
 import { N8nCombobox2, N8nIconButton, N8nInput, N8nSelect2, N8nText } from '@n8n/design-system';
 import type { ComboboxItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -50,6 +51,7 @@ const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.projectId);
 const { isCreating, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
 
 const listOpen = ref(false);
+const searchTerm = ref('');
 const isLoading = ref(true);
 const mode = ref<'list' | 'id'>('list');
 const enteredId = ref('');
@@ -116,15 +118,35 @@ function onModeChange(value: string | number | undefined) {
 	if (value === 'list' || value === 'id') handleModeSwitch(value);
 }
 
+function onSearchTerm(term: string) {
+	searchTerm.value = term;
+}
+
+// A closed field shows the selected name. That name is not a search.
+const listQuery = computed(() => {
+	if (!listOpen.value) return '';
+	const term = searchTerm.value.trim();
+	if (!term) return '';
+	const selected = workflowOptions.value.find((option) => option.id === props.modelValue);
+	const selectedLabel = selected?.name || selected?.id || props.modelValue;
+	if (term === selectedLabel) return '';
+	return term;
+});
+
 const workflowItems = computed<ComboboxItem[]>(() => {
-	const items: ComboboxItem[] = workflowOptions.value.map((option) => ({
-		value: option.id,
-		label: option.name || option.id,
-	}));
+	// The combobox filter matches every item label, so Create workflow disappears.
+	// Filter the workflow names here and always keep the action.
+	const items: ComboboxItem[] = [];
+	const includeWorkflow = (value: string, label: string) => {
+		if (!matchesAllTerms(listQuery.value, [label])) return;
+		items.push({ value, label });
+	};
 	if (props.modelValue && !isKnown.value) {
-		items.unshift({ value: props.modelValue, label: props.modelValue });
+		includeWorkflow(props.modelValue, props.modelValue);
 	}
-	// The combobox has no footer slot. A selectable action keeps Create workflow in the list.
+	for (const option of workflowOptions.value) {
+		includeWorkflow(option.id, option.name || option.id);
+	}
 	if (canCreateWorkflow.value) {
 		if (items.length > 0) items.push({ type: 'separator' });
 		items.push({
@@ -208,8 +230,10 @@ function openWorkflow() {
 				:loading="isLoading"
 				:disabled="disabled"
 				:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
+				ignore-filter
 				data-testid="agent-workflow-picker-target"
 				@update:model-value="onWorkflowChange"
+				@update:search-term="onSearchTerm"
 			>
 				<template #item-label="{ item }">
 					<div v-if="workflowMeta(item.value)" :class="$style.option">
