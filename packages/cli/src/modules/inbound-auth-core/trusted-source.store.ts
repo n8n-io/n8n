@@ -81,6 +81,27 @@ export type SsoLoginWrite = SaveSsoLoginResult & {
 /** A config as the database holds it: without the keys that are set to `undefined`. */
 const asStored = (config: TrustedSourceConfigLatest): unknown => jsonParse(JSON.stringify(config));
 
+const hrefOf = (url: string | undefined) => (url === undefined ? undefined : URL.parse(url)?.href);
+
+/** Whether two URLs are the same after normalization, as discovery compares them. */
+const isSameUrl = (url: string | undefined, other: string | undefined): boolean => {
+	const href = hrefOf(url);
+	return href !== undefined && href === hrefOf(other);
+};
+
+/**
+ * Whether the OIDC save wrote the discovery of `config`: its metadata URL is the discovery
+ * endpoint of the OIDC login. The trusted-sources API sets any other metadata URL.
+ */
+const holdsOidcLoginDiscovery = (config: TrustedSourceConfigLatest): boolean => {
+	const { authentication } = config;
+	return (
+		authentication.type === 'oauth2' &&
+		authentication.discovery.mode === 'manual' &&
+		isSameUrl(authentication.discovery.metadataUrl, config['sso-login']?.oidc?.discoveryEndpoint)
+	);
+};
+
 export class SystemTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
 		super(`Cannot ${action} a system-managed trusted source.`);
@@ -476,6 +497,10 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * The save of another protocol for the same issuer gives the source its own authentication, and
 	 * discovery starts for it.
 	 *
+	 * The OIDC save writes an https discovery endpoint as the metadata URL too. When the metadata
+	 * URL of the source is the endpoint of its OIDC login, the earlier save wrote it, so the save
+	 * writes its own discovery. A metadata URL that the API set stays.
+	 *
 	 * Runs under the write lock in a transaction of its own, and clears the cache after the commit.
 	 * Returns the id and issuer of the source that holds the login now, and the change to each
 	 * source that the save wrote. A save that leaves the source as it is writes nothing.
@@ -565,6 +590,20 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 					rowChanges.lastError = null;
 					rowChanges.discoveryClaimToken = null;
 					rowChanges.discoveryClaimedAt = null;
+				} else if (
+					protocol === 'oidc' &&
+					merged.authentication.type === 'oauth2' &&
+					config.authentication.type === 'oauth2' &&
+					holdsOidcLoginDiscovery(current)
+				) {
+					// The discovery follows the new endpoint, so discovery does not fetch the old URL.
+					merged = {
+						...merged,
+						authentication: {
+							...merged.authentication,
+							discovery: config.authentication.discovery,
+						},
+					};
 				}
 				// A save of the same settings leaves the source as it is, so it writes and reports nothing.
 				if (!isEqual(asStored(merged), asStored(current))) {

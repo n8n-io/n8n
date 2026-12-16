@@ -859,6 +859,89 @@ describe('TrustedSourceStore (integration)', () => {
 			expect((await byIssuer()).updatedAt).toEqual(before.updatedAt);
 		});
 
+		describe('discovery of the OIDC login', () => {
+			// The scheme and host are in upper case, so the store must compare normalized URLs.
+			const OLD_ENDPOINT = 'HTTPS://SSO.example.com/.well-known/openid-configuration';
+			const NEW_ENDPOINT = `${SSO_ISSUER}/v2/.well-known/openid-configuration`;
+			const API_METADATA_URL = `${SSO_ISSUER}/api-metadata`;
+
+			/** As the OIDC save writes it: an https endpoint is also the metadata URL. */
+			const saveEndpoint = async (discoveryEndpoint: string) => {
+				const url = new URL(discoveryEndpoint);
+				return await store.saveSsoLogin({
+					name: 'SSO (OIDC)',
+					issuer: SSO_ISSUER,
+					protocol: 'oidc',
+					config: {
+						version: 3,
+						authentication: {
+							type: 'oauth2',
+							discovery:
+								url.protocol === 'https:'
+									? { mode: 'manual', metadataUrl: url.href }
+									: { mode: 'auto' },
+						},
+						surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+						'sso-login': { oidc: { ...ssoLogin().oidc, discoveryEndpoint } },
+					},
+				});
+			};
+			const storedDiscovery = async () => {
+				const { authentication } = (await loadSource((await byIssuer()).id)).config;
+				return authentication.type === 'oauth2' ? authentication.discovery : undefined;
+			};
+
+			it('replaces the metadata URL that the earlier save wrote with the new endpoint', async () => {
+				await saveEndpoint(OLD_ENDPOINT);
+
+				const { id, changes } = await saveEndpoint(NEW_ENDPOINT);
+
+				expect(changes).toEqual([{ id, issuer: SSO_ISSUER, change: 'updated' }]);
+				expect(await storedDiscovery()).toEqual({ mode: 'manual', metadataUrl: NEW_ENDPOINT });
+			});
+
+			it('changes to auto mode when the new endpoint is http', async () => {
+				await saveEndpoint(OLD_ENDPOINT);
+
+				await saveEndpoint('http://sso.internal:8080/.well-known/openid-configuration');
+
+				expect(await storedDiscovery()).toEqual({ mode: 'auto' });
+			});
+
+			it('keeps a metadata URL that is not the endpoint of the earlier save', async () => {
+				await store.create({
+					name: 'Okta triggers',
+					issuer: SSO_ISSUER,
+					config: {
+						version: 3,
+						authentication: {
+							type: 'oauth2',
+							discovery: { mode: 'manual', metadataUrl: API_METADATA_URL },
+						},
+						surfaces: { trigger: {} },
+					},
+				});
+				await saveEndpoint(OLD_ENDPOINT);
+
+				await saveEndpoint(NEW_ENDPOINT);
+
+				expect(await storedDiscovery()).toEqual({ mode: 'manual', metadataUrl: API_METADATA_URL });
+				expect((await loadSource((await byIssuer()).id)).config['sso-login']?.oidc).toMatchObject({
+					discoveryEndpoint: NEW_ENDPOINT,
+				});
+			});
+
+			it('writes nothing when the save holds the same endpoint', async () => {
+				await saveEndpoint(OLD_ENDPOINT);
+				const before = await byIssuer();
+
+				const { changes } = await saveEndpoint(OLD_ENDPOINT);
+
+				expect(changes).toEqual([]);
+				expect((await byIssuer()).updatedAt).toEqual(before.updatedAt);
+			});
+		});
+
 		it('moves the login to the new provider and deletes a source left without surfaces', async () => {
 			await save();
 			const old = await byIssuer();
