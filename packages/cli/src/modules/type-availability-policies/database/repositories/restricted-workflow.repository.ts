@@ -70,14 +70,7 @@ export class RestrictedWorkflowRepository {
 		});
 	}
 
-	/**
-	 * The workflows whose running version uses a credential of a type that the owner project's policy denies.
-	 *
-	 * TODO(GOV-626): This query only finds the credentials that the workflow index has, which are the
-	 * credentials with an id. The start check also checks the credential slots that have no id and the
-	 * `extendsCredential` type of a node. Thus this query can find fewer workflows than the workflows
-	 * that the start check blocks, but it never finds more.
-	 */
+	/** The workflows whose running version uses a credential of a type that the owner project's policy denies. */
 	restrictedCredentialWorkflowIdsQuery(
 		restricted: RestrictedTypes,
 		ctx: OperationContext,
