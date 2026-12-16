@@ -291,16 +291,9 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 		(parameter) => !parameter.required && isField(parameter),
 	);
 	const limit = operation.parameters.find(isLimit);
-	const discriminators = new Set(
-		operation.parameters.flatMap(({ variantOf }) => (variantOf ? [variantOf.property] : [])),
-	);
-	// n8n shows the fields of every variant when the discriminator holds an expression, so it must be a fixed value.
-	const fixedValue = (parameter: ApiParameter) =>
-		discriminators.has(parameter.name) ? { noDataExpression: true } : {};
 
 	const properties: INodeProperties[] = required.map((parameter) => ({
 		...build(parameter),
-		...fixedValue(parameter),
 		required: true,
 		displayOptions: { show: showFor(show, parameter) },
 	}));

@@ -202,14 +202,6 @@ describe('buildProperties', () => {
 			expect(type?.routing).toEqual({ send: { type: 'body', property: 'type' } });
 		});
 
-		it('should not accept an expression in the discriminator, and accept one in the variant fields', () => {
-			const properties = build(unionRow());
-
-			expect(named(properties, 'type')).toMatchObject({ noDataExpression: true });
-			expect(named(properties, 'url')).not.toHaveProperty('noDataExpression');
-			expect(named(properties, 'dsn')).not.toHaveProperty('noDataExpression');
-		});
-
 		it('should show the required fields of a variant only for that variant', () => {
 			const properties = build(unionRow());
 
