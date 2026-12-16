@@ -11,6 +11,7 @@ import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-re
 import { NodeTypes } from '@/node-types';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
+import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 import { LeasedTriggerPolicy } from './leased-trigger-policy';
 import { parseWorkflowTriggerLeaseKey } from './workflow-trigger-lease-kind';
@@ -34,6 +35,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		private readonly contextFactory: TriggerExecutionContextFactory,
 		private readonly workflowExecutionService: WorkflowExecutionService,
 		private readonly nodeTypes: NodeTypes,
+		private readonly workflowStaticDataService: WorkflowStaticDataService,
 	) {
 		this.logger = this.logger.scoped('workflow-activation');
 	}
@@ -143,6 +145,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		} finally {
 			await workflow.expression.releaseIsolate();
 		}
+		await this.workflowStaticDataService.saveStaticData(workflow);
 
 		try {
 			// A failure reported while arming throws here, so the lease never becomes ready.
@@ -159,6 +162,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 				// Logged, not thrown, so it does not replace the error from the try block.
 				this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
 			}
+			await this.workflowStaticDataService.saveStaticData(workflow);
 		}
 	}
 
