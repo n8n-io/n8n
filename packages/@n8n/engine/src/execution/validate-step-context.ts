@@ -9,6 +9,10 @@ import type { StepRecord } from './step-store';
  * that node.
  *
  * TODO(CET-316): internal consistency errors need a story beyond throwing.
+ * Until then, a step whose node is not in the graph (a graph step or a
+ * spawned step) makes each handler and repair that loads it throw again at
+ * each retry or sweep. Such a step can stay in an endless loop and the
+ * execution does not end.
  */
 export function validateStepContext(step: StepRecord, execution: ExecutionRecord): GraphNode {
 	if (step.executionId !== execution.id) {

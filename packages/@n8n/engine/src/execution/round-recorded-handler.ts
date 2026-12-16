@@ -32,7 +32,9 @@ import { validateStepContext } from './validate-step-context';
  * announces no step a second time.
  *
  * An action whose target node is not in the graph makes the handler throw
- * before it creates any step.
+ * before it creates any step. TODO(CET-316): until internal consistency
+ * errors are handled, reconciliation publishes `round:recorded` again for
+ * such a round at each sweep, so the round stays in an endless loop.
  */
 export class RoundRecordedHandler {
 	constructor(
