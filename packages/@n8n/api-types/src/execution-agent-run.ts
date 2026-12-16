@@ -6,7 +6,8 @@ export type ExecutionAgentRun =
 	| {
 			status: 'found';
 			agentId: string;
-			projectId: string;
+			/** `null` for an instance agent, which has no project. */
+			projectId: string | null;
 			name: string;
 			/** True when the viewer can open the agent. */
 			canOpen: boolean;

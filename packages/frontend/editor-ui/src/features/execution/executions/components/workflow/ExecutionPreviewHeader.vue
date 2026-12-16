@@ -478,11 +478,11 @@ function onVoteClick(voteValue: AnnotationVote) {
 	flex-wrap: wrap;
 	align-items: center;
 	row-gap: var(--spacing--4xs);
-	margin-left: calc(-1 * var(--spacing--xs));
+	margin-inline-start: calc(-1 * var(--spacing--xs));
 }
 
 .statusSegment {
-	padding-left: var(--spacing--xs);
+	padding-inline-start: var(--spacing--xs);
 }
 
 .separatedSegment {
@@ -493,7 +493,7 @@ function onVoteClick(voteValue: AnnotationVote) {
 	&::before {
 		content: '|';
 		position: absolute;
-		left: var(--spacing--4xs);
+		inset-inline-start: var(--spacing--4xs);
 		color: var(--text-color--subtle);
 		font-size: var(--font-size--sm);
 		line-height: var(--line-height--lg);

@@ -153,6 +153,35 @@ describe('ExecutionService', () => {
 			expect(result).not.toHaveProperty('agentRun');
 		});
 
+		it('should return a queued execution that has no run data yet, with no agent', async () => {
+			const execution = { id: '123', data: undefined } as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).toMatchObject({ id: '123' });
+			expect(result).not.toHaveProperty('agentRun');
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+		});
+
+		it('should return no agent when the agents module is not active', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValue(undefined);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
 		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
 			const execution = {
 				id: '123',

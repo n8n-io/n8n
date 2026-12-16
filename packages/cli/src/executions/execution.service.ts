@@ -212,15 +212,17 @@ export class ExecutionService {
 		);
 
 		// A retry copies the run data of the original execution, but its caller starts it.
-		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data.parentAgentRun;
+		// A queued execution has no run data yet.
+		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data?.parentAgentRun;
+		const agentRun = parentAgentRun
+			? await this.agentRunAttribution.resolve(req.user, parentAgentRun)
+			: undefined;
 
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
-			...(parentAgentRun && {
-				agentRun: await this.agentRunAttribution.resolve(req.user, parentAgentRun),
-			}),
+			...(agentRun && { agentRun }),
 		};
 	}
 

@@ -23,7 +23,7 @@ const locale = useI18n();
 		<I18nT v-else keypath="executionDetails.agentRun" scope="global">
 			<template #agentName>
 				<RouterLink
-					v-if="agentRun.canOpen"
+					v-if="agentRun.canOpen && agentRun.projectId"
 					:class="[$style.name, $style.link]"
 					data-test-id="execution-run-by-agent-link"
 					:to="{
@@ -55,7 +55,7 @@ const locale = useI18n();
 	height: var(--spacing--md);
 	flex-shrink: 0;
 	color: var(--text-color--subtle);
-	background-color: var(--background--light-2);
+	background-color: var(--background--subtle);
 	border: var(--border);
 	border-radius: var(--radius--xs);
 }
