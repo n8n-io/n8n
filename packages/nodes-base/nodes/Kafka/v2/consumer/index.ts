@@ -12,5 +12,6 @@ export type {
 	OffsetVerdict,
 	ResolveOffsetMode,
 } from './DataEmitter';
+export type { DeduplicationScope, KafkaMessageCoordinates } from './DeduplicationKey';
 export { createMessageParser } from './MessageParser';
 export type { KafkaMessageParser, KafkaMessageParserOptions } from './MessageParser';

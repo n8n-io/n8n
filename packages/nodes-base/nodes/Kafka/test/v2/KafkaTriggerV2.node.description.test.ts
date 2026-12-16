@@ -69,6 +69,10 @@ describe('KafkaTriggerV2 description', () => {
 	const v13 = new KafkaTriggerV1(baseDescription).description;
 	const v2 = new KafkaTriggerV2(baseDescription).description;
 
+	it('declares versions 2 and 2.1', () => {
+		expect(v2.version).toStrictEqual([2, 2.1]);
+	});
+
 	it('carries every v1.3 option except the three that control nothing', () => {
 		const expected = visibleOptionNames(v13, 1.3).filter((name) => !DROPPED_IN_V2.includes(name));
 		const actual = visibleOptionNames(v2, 2).filter((name) => !ADDED_IN_V2.includes(name));

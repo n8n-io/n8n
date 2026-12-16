@@ -1,10 +1,19 @@
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { raceAbort } from '@n8n/utils/race-abort';
 import { sleep } from '@n8n/utils/sleep';
-import type { INodeExecutionData, IRun, ITriggerFunctions } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import type {
+	EmitDeduplication,
+	ExecutionStatus,
+	INodeExecutionData,
+	IRun,
+	ITriggerFunctions,
+	TriggerEventDuplicate,
+} from 'n8n-workflow';
+import { ExecutionStatusList, isTerminalExecutionStatus, NodeOperationError } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
+import { buildDeduplicationKey } from './DeduplicationKey';
+import type { DeduplicationScope, KafkaMessageCoordinates } from './DeduplicationKey';
 import { MAX_TIMER_DELAY_MS, resolveRetryDelay } from '../../utils';
 
 // ---------------------------------------------------------------------------
@@ -17,9 +26,14 @@ export type ResolveOffsetMode = 'immediately' | 'onCompletion' | 'onSuccess' | '
 /** Whether the caller may advance past the chunk it just handed over. */
 export interface OffsetVerdict {
 	readonly mayAdvance: boolean;
+	/** Set when another execution is still running the same message. */
+	readonly heldBackInProgress?: boolean;
 }
 
-export type DataEmitter = (items: INodeExecutionData[]) => Promise<OffsetVerdict>;
+export type DataEmitter = (
+	items: INodeExecutionData[],
+	coordinates?: KafkaMessageCoordinates,
+) => Promise<OffsetVerdict>;
 
 /**
  * The slice of the trigger context the emitter needs, so it can be exercised
@@ -36,6 +50,7 @@ export interface DataEmitterOptions {
 	/** Seconds an execution may run before the wait is abandoned. */
 	executionTimeoutSeconds?: number;
 	errorRetryDelay?: number;
+	deduplication?: DeduplicationScope;
 }
 
 // ---------------------------------------------------------------------------
@@ -56,6 +71,12 @@ export const DEFAULT_EXECUTION_TIMEOUT_SECONDS = 3600;
 // at compile time; the freeze covers callers outside this package's types.
 const ADVANCE: OffsetVerdict = Object.freeze({ mayAdvance: true });
 const HOLD_BACK: OffsetVerdict = Object.freeze({ mayAdvance: false });
+const HOLD_BACK_IN_PROGRESS: OffsetVerdict = Object.freeze({
+	mayAdvance: false,
+	heldBackInProgress: true,
+});
+
+const TERMINAL_STATUSES = ExecutionStatusList.filter(isTerminalExecutionStatus);
 
 // ---------------------------------------------------------------------------
 // Entry point
@@ -80,7 +101,7 @@ export function createDataEmitter(
 	closeSignal: AbortSignal,
 ): DataEmitter {
 	return options.resolveOffsetMode === 'immediately'
-		? createImmediateEmitter(ctx, closeSignal)
+		? createImmediateEmitter(ctx, options, closeSignal)
 		: createAwaitingEmitter(ctx, options, closeSignal);
 }
 
@@ -89,11 +110,17 @@ export function createDataEmitter(
 // ---------------------------------------------------------------------------
 
 /** Hands the chunk over and advances at once, without waiting for the run. */
-function createImmediateEmitter(ctx: DataEmitterContext, closeSignal: AbortSignal): DataEmitter {
-	return async (items) => {
+function createImmediateEmitter(
+	ctx: DataEmitterContext,
+	options: DataEmitterOptions,
+	closeSignal: AbortSignal,
+): DataEmitter {
+	return async (items, coordinates) => {
 		// Never start an execution once the trigger is closing.
 		if (closeSignal.aborted) return HOLD_BACK;
-		ctx.emit([items]);
+		const deduplication = resolveDeduplication(options, coordinates);
+		if (deduplication) ctx.emit([items], undefined, undefined, deduplication);
+		else ctx.emit([items]);
 		return ADVANCE;
 	};
 }
@@ -111,23 +138,43 @@ function createAwaitingEmitter(
 	const closedError = () =>
 		new OperationalError('Trigger closed before the execution finished, offsets not resolved.');
 
-	return async (items) => {
+	const pauseBeforeRetry = async () => {
+		// The retry backoff must not delay teardown.
+		if (!closeSignal.aborted) await sleep(errorRetryDelay, closeSignal).catch(() => undefined);
+	};
+
+	return async (items, coordinates) => {
 		if (closeSignal.aborted) return HOLD_BACK;
 
 		try {
-			const run = await awaitExecution(ctx, items, deadlineSeconds, closeSignal, closedError);
+			const deduplication = resolveDeduplication(options, coordinates);
+			const run = await awaitExecution(
+				ctx,
+				items,
+				deadlineSeconds,
+				closeSignal,
+				closedError,
+				deduplication,
+			);
 
-			if (allowedStatuses && !allowedStatuses.includes(run.status)) {
+			if (isTriggerEventDuplicate(run)) {
+				if (run.outcome === 'succeeded') return ADVANCE;
+
+				await pauseBeforeRetry();
+				ctx.logger.debug('Kafka message is already being processed by another execution');
+				return HOLD_BACK_IN_PROGRESS;
+			}
+
+			if (allowedStatuses && (!run || !allowedStatuses.includes(run.status))) {
 				throw new NodeOperationError(
 					ctx.getNode(),
-					`Execution status is not allowed for resolving offsets, current status: ${run.status}`,
+					`Execution status is not allowed for resolving offsets, current status: ${run?.status}`,
 				);
 			}
 
 			return ADVANCE;
 		} catch (caught) {
-			// The retry backoff must not delay teardown.
-			if (!closeSignal.aborted) await sleep(errorRetryDelay, closeSignal).catch(() => undefined);
+			await pauseBeforeRetry();
 
 			const error = ensureError(caught);
 			// Teardown cancelling an in-flight execution is expected, not a failure,
@@ -161,6 +208,48 @@ function resolveAllowedStatuses(
 	return options.allowedStatuses;
 }
 
+function isTriggerEventDuplicate(
+	value: IRun | TriggerEventDuplicate | undefined,
+): value is TriggerEventDuplicate {
+	return value !== undefined && 'kind' in value && value.kind === 'duplicate';
+}
+
+/** The deduplication argument for one emit, or undefined when it has no scope or coordinates. */
+function resolveDeduplication(
+	options: DataEmitterOptions,
+	coordinates: KafkaMessageCoordinates | undefined,
+): EmitDeduplication | undefined {
+	if (!options.deduplication || !coordinates) return undefined;
+
+	return {
+		key: buildDeduplicationKey(options.deduplication, coordinates),
+		windowSeconds: resolveWindowSeconds(options.executionTimeoutSeconds),
+		acceptedStatuses: resolveAcceptedStatuses(options),
+	};
+}
+
+/** The execution timeout in whole seconds, or the default when it is unset or too long for a timer. */
+function resolveWindowSeconds(executionTimeoutSeconds: number | undefined): number {
+	const usable =
+		executionTimeoutSeconds !== undefined &&
+		Number.isFinite(executionTimeoutSeconds) &&
+		executionTimeoutSeconds > 0 &&
+		executionTimeoutSeconds * 1000 <= MAX_TIMER_DELAY_MS;
+	return usable ? Math.ceil(executionTimeoutSeconds) : DEFAULT_EXECUTION_TIMEOUT_SECONDS;
+}
+
+/** The final run statuses after which a repeat of the message is skipped, taken from the offset resolve mode. */
+function resolveAcceptedStatuses(options: DataEmitterOptions): ExecutionStatus[] {
+	if (options.resolveOffsetMode === 'onSuccess') return ['success'];
+	if (options.resolveOffsetMode === 'onStatus') {
+		const selected = options.allowedStatuses ?? [];
+		return selected.filter((status): status is ExecutionStatus =>
+			ExecutionStatusList.some((known) => known === status),
+		);
+	}
+	return [...TERMINAL_STATUSES];
+}
+
 /**
  * Starts one execution and waits for it, bounded by the workflow's timeout and
  * by close.
@@ -175,9 +264,11 @@ async function awaitExecution(
 	deadlineSeconds: number,
 	closeSignal: AbortSignal,
 	closedError: () => Error,
-): Promise<IRun> {
-	const response = ctx.helpers.createDeferredPromise<IRun>();
-	ctx.emit([items], undefined, response);
+	deduplication?: EmitDeduplication,
+): Promise<IRun | TriggerEventDuplicate | undefined> {
+	const response = ctx.helpers.createDeferredPromise<IRun | TriggerEventDuplicate | undefined>();
+	if (deduplication) ctx.emit([items], undefined, response, deduplication);
+	else ctx.emit([items], undefined, response);
 
 	const finished = raceAbort(response.promise, closeSignal, closedError);
 	if (deadlineSeconds <= 0) return await finished;

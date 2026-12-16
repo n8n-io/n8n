@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { KafkaCredentials } from '../../../utils';
 import { consumeTopic } from '../../../v2/consumer/ConsumeTopic';
+import type { KafkaMessageCoordinates } from '../../../v2/consumer';
 import type { OffsetVerdict } from '../../../v2/consumer/DataEmitter';
 import { createKafkaConsumer } from '../../../v2/transport/consumer';
 import {
@@ -29,7 +30,10 @@ const echoMessage = async (
 
 const parseMessage = vi.fn(echoMessage);
 const emit = vi.fn(
-	async (_items: INodeExecutionData[]): Promise<OffsetVerdict> => ({ mayAdvance: true }),
+	async (
+		_items: INodeExecutionData[],
+		_coordinates?: KafkaMessageCoordinates,
+	): Promise<OffsetVerdict> => ({ mayAdvance: true }),
 );
 
 let logger: Logger;
@@ -209,8 +213,44 @@ describe('consumeTopic', () => {
 			await consumer.deliverBatch({ topic: 'orders', messages: messages('a', 'b', 'c') });
 
 			expect(emit).toHaveBeenCalledTimes(3);
-			expect(emit).toHaveBeenNthCalledWith(1, [{ json: { message: 'a', topic: 'orders' } }]);
-			expect(emit).toHaveBeenNthCalledWith(3, [{ json: { message: 'c', topic: 'orders' } }]);
+			expect(emit).toHaveBeenNthCalledWith(1, [{ json: { message: 'a', topic: 'orders' } }], {
+				topic: 'orders',
+				partition: 0,
+				offset: '0',
+				timestamp: '0',
+			});
+			expect(emit).toHaveBeenNthCalledWith(3, [{ json: { message: 'c', topic: 'orders' } }], {
+				topic: 'orders',
+				partition: 0,
+				offset: '2',
+				timestamp: '0',
+			});
+		});
+
+		it('passes the coordinates of the single message in a chunk', async () => {
+			const { consumer } = await start();
+
+			await consumer.deliverBatch({
+				topic: 'orders',
+				partition: 5,
+				messages: [{ value: Buffer.from('a'), offset: '42', timestamp: '1700000000000' }],
+			});
+
+			expect(emit.mock.calls[0][1]).toStrictEqual({
+				topic: 'orders',
+				partition: 5,
+				offset: '42',
+				timestamp: '1700000000000',
+			});
+		});
+
+		it('passes no coordinates for a chunk of several messages', async () => {
+			const { consumer } = await start({ batchSize: 2 });
+
+			await consumer.deliverBatch({ topic: 'orders', messages: messages('a', 'b') });
+
+			expect(emit).toHaveBeenCalledTimes(1);
+			expect(emit.mock.calls[0][1]).toBeUndefined();
 		});
 
 		it('groups messages into executions of the chosen batch size', async () => {
@@ -224,7 +264,11 @@ describe('consumeTopic', () => {
 				{ json: { message: 'b', topic: 'orders' } },
 			]);
 			// The trailing chunk is short rather than padded.
-			expect(emit).toHaveBeenNthCalledWith(2, [{ json: { message: 'c', topic: 'orders' } }]);
+			expect(emit).toHaveBeenNthCalledWith(
+				2,
+				[{ json: { message: 'c', topic: 'orders' } }],
+				expect.anything(),
+			);
 		});
 
 		it('parses every message with the batch topic', async () => {
@@ -283,6 +327,49 @@ describe('consumeTopic', () => {
 			expect(consumer.payloadSpies.resolveOffset.mock.calls).toStrictEqual([['0']]);
 			// Stops at the failure rather than carrying on to 'c'.
 			expect(emit).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('a message held back for a run in progress', () => {
+		const inProgress: OffsetVerdict = { mayAdvance: false, heldBackInProgress: true };
+
+		it('warns once while the same message is retried', async () => {
+			const { consumer } = await start();
+			emit.mockResolvedValue(inProgress);
+
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Kafka message is being processed by another execution, holding it back',
+				{ topic: 'test-topic', partition: 0, offset: '0' },
+			);
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+		});
+
+		it('warns again when a new hold-back starts after the message advanced', async () => {
+			const { consumer } = await start();
+			emit.mockResolvedValueOnce(inProgress);
+			emit.mockResolvedValueOnce({ mayAdvance: true });
+			emit.mockResolvedValueOnce(inProgress);
+
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
+		});
+
+		it('tracks each partition separately', async () => {
+			const { consumer } = await start();
+			emit.mockResolvedValue(inProgress);
+
+			await consumer.deliverBatch({ messages: messages('a'), partition: 0 });
+			await consumer.deliverBatch({ messages: messages('a'), partition: 1 });
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
 		});
 	});
 

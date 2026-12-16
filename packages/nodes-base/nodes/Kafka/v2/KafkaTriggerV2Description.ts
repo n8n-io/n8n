@@ -10,7 +10,7 @@ export const versionDescription: INodeTypeDescription = {
 	name: 'kafkaTrigger',
 	icon: { light: 'file:kafka.svg', dark: 'file:kafka.dark.svg' },
 	group: ['trigger'],
-	version: 2,
+	version: [2, 2.1],
 	description: 'Consume messages from a Kafka topic',
 	defaults: {
 		name: 'Kafka Trigger',
