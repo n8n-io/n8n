@@ -24,6 +24,9 @@ import { validateStepContext } from './validate-step-context';
  * `resumeAfterSettledRound`. A round without actions has no such step, so the
  * handler wakes the declaring step itself.
  *
+ * Until the spawned steps exist, the step keeps the `stale_after` time that
+ * `recordRound` gave it, and reconciliation publishes `round:recorded` again.
+ *
  * Safe to repeat. A spawned step is unique per declaring step, round and
  * position, and the wake is a compare-and-set. So a repeated run creates or
  * announces no step a second time.
@@ -104,6 +107,7 @@ export class RoundRecordedHandler {
 		for (const { id } of created) {
 			await this.stepQueue.publish({ type: 'step:ready', executionId: execution.id, stepId: id });
 		}
+		await this.stepStore.acknowledgeStartedRound(step.id, round);
 	}
 }
 
