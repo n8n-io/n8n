@@ -9,6 +9,10 @@ import {
 	toChatErrorEvent,
 	type FlushableResponse,
 } from '../agent-sse-stream';
+import {
+	AgentExecutionInterruptedError,
+	INTERRUPTED_REPLY_TEXT,
+} from '../agent-execution-interrupted.error';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import { AgentTurnAlreadyRunningError } from '../agent-turn-already-running.error';
 import type { SteeredMessageEvent } from '../types/agent-steering';
@@ -598,6 +602,20 @@ describe('agent-sse-stream — toChatErrorEvent', () => {
 			message: error.message,
 			...(errorCode && { errorCode }),
 		});
+	});
+
+	it('shows the chat platforms reply for an interrupted turn, also when the runtime wrapped it', () => {
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const wrapped = new Error('This operation was aborted', { cause: interrupted });
+
+		for (const error of [interrupted, wrapped]) {
+			expect(toChatErrorEvent(error, 'fallback')).toEqual({
+				type: 'error',
+				message: INTERRUPTED_REPLY_TEXT,
+			});
+		}
 	});
 });
 

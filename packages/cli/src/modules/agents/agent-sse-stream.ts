@@ -11,6 +11,10 @@ import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import type { Response } from 'express';
 import { LoggerProxy } from 'n8n-workflow';
 
+import {
+	INTERRUPTED_REPLY_TEXT,
+	isAgentExecutionInterrupted,
+} from './agent-execution-interrupted.error';
 import { AgentFormattedTurnError } from './agent-formatted-turn.error';
 import { AgentN8nChatUnavailableError } from './agent-n8n-chat-unavailable.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
@@ -87,6 +91,8 @@ export function chatErrorCode(error: unknown): string | undefined {
 
 /** Build the `error` SSE event for a caught error, mapping known error classes to a stable `errorCode`. */
 export function toChatErrorEvent(error: unknown, fallbackMessage: string): AgentSseEvent {
+	// Same text chat platforms post, not the internal reason for the stop.
+	if (isAgentExecutionInterrupted(error)) return { type: 'error', message: INTERRUPTED_REPLY_TEXT };
 	const errorCode = chatErrorCode(error);
 	return {
 		type: 'error',

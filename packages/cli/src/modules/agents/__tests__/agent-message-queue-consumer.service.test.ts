@@ -8,6 +8,10 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
+import {
+	AgentExecutionInterruptedError,
+	INTERRUPTED_REPLY_TEXT,
+} from '../agent-execution-interrupted.error';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
@@ -524,6 +528,33 @@ describe('AgentMessageQueueConsumer', () => {
 			message: thrown.message,
 			errorCode: 'agent_unavailable',
 		});
+	});
+
+	it('tells the n8n Chat user that this process interrupted the turn', async () => {
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const execution = new AbortController();
+		executions.getAbortSignal.mockReturnValue(execution.signal);
+		const item = claim('session');
+		item.payload = { kind: 'n8n_chat', message: 'input', resourceId: 'n8n-chat:user' };
+		item.item.payload = { kind: 'n8n_chat' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		// The runtime throws its own abort error, without the reason for the stop.
+		const runtimeAbort = new DOMException('This operation was aborted', 'AbortError');
+		// eslint-disable-next-line require-yield
+		orchestrator.executeForN8nChatPublished.mockImplementation(async function* () {
+			execution.abort(interrupted);
+			throw runtimeAbort;
+		});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(queue.recordFailure).toHaveBeenCalledWith(item, runtimeAbort, undefined);
+		expect(sender.send).toHaveBeenCalledWith({ type: 'error', message: INTERRUPTED_REPLY_TEXT });
+		expect(sender.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'done' }));
 	});
 
 	it.each([

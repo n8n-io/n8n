@@ -20,8 +20,11 @@ import {
 	type ChatSessionGeneration,
 } from '../../repositories/agent-resource.repository';
 import type { AgentRepository } from '../../repositories/agent.repository';
-import { AgentExecutionInterruptedError } from '../../agent-execution-interrupted.error';
-import { AgentChatBridge, INTERRUPTED_REPLY_TEXT } from '../agent-chat-bridge';
+import {
+	AgentExecutionInterruptedError,
+	INTERRUPTED_REPLY_TEXT,
+} from '../../agent-execution-interrupted.error';
+import { AgentChatBridge } from '../agent-chat-bridge';
 import {
 	AgentChatIntegration,
 	ChatIntegrationRegistry,

@@ -15,6 +15,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentMessageQueueService, type ClaimedAgentMessage } from './agent-message-queue.service';
@@ -232,7 +233,9 @@ export class AgentMessageQueueConsumer {
 				return;
 			}
 
-			sender?.send(toChatErrorEvent(error, 'Chat failed'));
+			// The runtime may throw a plain abort error. The signal holds why this process stopped the turn.
+			const reported = isAgentExecutionInterrupted(signal.reason) ? signal.reason : error;
+			sender?.send(toChatErrorEvent(reported, 'Chat failed'));
 			this.logger.warn('Queued agent message failed', {
 				queueId: item.id,
 				executionId: admission.executionId,

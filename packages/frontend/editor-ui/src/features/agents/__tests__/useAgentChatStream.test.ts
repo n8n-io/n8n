@@ -5340,6 +5340,56 @@ describe('useAgentChatStream — execution recovery', () => {
 		},
 	);
 
+	it('ends an n8n Chat turn that another process marked interrupted and shows why', async () => {
+		// The main that ran the turn died. This tab only sees the running turn in history.
+		const hook = buildHook('thread-1', { channel: ref('n8n-chat') });
+		await hook.loadHistory();
+		expect(hook.isStreaming.value).toBe(true);
+
+		// The sweeper marks the row interrupted and pushes `agentExecutionUpdated`.
+		const interruptedError =
+			'Agent execution stopped before it finished, because the n8n process that ran it shut down or stopped responding.';
+		getChatMessagesMock.mockResolvedValue({
+			activeExecutionId: null,
+			openSuspensions: [],
+			messages: [
+				{
+					id: 'exec-1:user',
+					executionId: 'exec-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'Summarize my week' }],
+				},
+				{
+					id: 'exec-1:assistant',
+					executionId: 'exec-1',
+					executionStatus: 'interrupted',
+					executionError: interruptedError,
+					role: 'assistant',
+					content: [],
+				},
+			],
+		});
+		push();
+		await flushPromises();
+
+		expect(getChatMessagesMock).toHaveBeenLastCalledWith(
+			{ baseUrl: 'http://localhost:5678' },
+			'p1',
+			'a1',
+			'thread-1',
+			'n8n-chat',
+			expect.anything(),
+		);
+		expect(hook.isStreaming.value).toBe(false);
+		expect(hook.activeExecutionId.value).toBeNull();
+		expect(hook.messagingState.value).toBe('idle');
+		expect(hook.messages.value.at(-1)).toMatchObject({
+			content: interruptedError,
+			errorNotice: true,
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		{
 			toolName: 'calculator',
