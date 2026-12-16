@@ -169,12 +169,12 @@
 		"test": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
-			"passThroughEnv": ["CHANGED_FILES"]
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/oxlint-config#test": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
-			"outputs": ["coverage/**", "*.xml"]
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/eslint-config#test": {
 			"dependsOn": [
@@ -182,7 +182,8 @@
 				"@n8n/vitest-config#build:test-tooling",
 				"//#test-inputs"
 			],
-			"outputs": ["coverage/**", "*.xml"]
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/playwright-janitor#test": {
 			"dependsOn": [
@@ -191,7 +192,8 @@
 				"@n8n/vitest-config#build:test-tooling",
 				"//#test-inputs"
 			],
-			"outputs": ["coverage/**", "*.xml"]
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"test:changed": {
 			"dependsOn": [
@@ -207,12 +209,12 @@
 		"test:unit": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
-			"passThroughEnv": ["CHANGED_FILES"]
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/oxlint-config#test:unit": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
-			"outputs": ["coverage/**", "*.xml"]
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/eslint-config#test:unit": {
 			"dependsOn": [
@@ -220,7 +222,8 @@
 				"@n8n/vitest-config#build:test-tooling",
 				"//#test-inputs"
 			],
-			"outputs": ["coverage/**", "*.xml"]
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/playwright-janitor#test:unit": {
 			"dependsOn": [
@@ -229,13 +232,13 @@
 				"@n8n/vitest-config#build:test-tooling",
 				"//#test-inputs"
 			],
-			"outputs": ["coverage/**", "*.xml"]
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/n8n-node-codegen#test:unit": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
-			"passThroughEnv": ["CHANGED_FILES"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"../../cli/src/public-api/v1/**",
@@ -256,22 +259,33 @@
 		"test:integration": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
-			"passThroughEnv": ["CHANGED_FILES"]
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		// DB suites (testcontainers). The image is part of the hash, so each
 		// Postgres version caches its own result.
 		"test:postgres:integration:tc": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES", "VITEST_SHARD"],
-			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
+			"env": [
+				"COVERAGE_ENABLED",
+				"COVERAGE_SCOPE",
+				"CHANGED_FILES",
+				"TEST_IMAGE_POSTGRES",
+				"VITEST_SHARD"
+			],
+			"passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"]
 		},
 		"test:postgres": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES"],
-			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
+			"env": [
+				"COVERAGE_ENABLED",
+				"COVERAGE_SCOPE",
+				"CHANGED_FILES",
+				"TEST_IMAGE_POSTGRES",
+				"VITEST_SHARD"
+			],
+			"passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"]
 		},
 		"test:chaos": {
 			"dependsOn": ["^build", "build"],

@@ -243,6 +243,13 @@ Give vitest its options through env vars (`VITEST_SHARD`, `VITEST_MAX_WORKERS`),
 not through arguments after `--`. Turbo hashes those arguments into every task
 of the run, so the dependency builds miss the cache and run again.
 
+Full test tasks include `CHANGED_FILES` in the cache key. For changed-file
+coverage, Janitor checks the cache again for packages with source files to
+measure. It runs those packages with the sorted file list. Other packages use
+the same input as the cache warmup (`.github/cache-warm`). Scoped tests always
+get the original file list. Full coverage and runs without coverage do not
+need a file list for the full task.
+
 ```bash
 VITEST_SHARD=1/2 janitor test-run --full-task=test:unit \
   --scoped-task=test:unit:changed --filter=n8n --only --summarize

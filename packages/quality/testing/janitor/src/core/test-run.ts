@@ -19,6 +19,7 @@
  * - Only a job with a scoped task skips packages. A job without one ran every
  *   package before, and some tests read files outside every package.
  */
+import { changedCoverageIncludes } from '@n8n/vitest-config/changed-file-coverage';
 import { spawnSync } from 'node:child_process';
 
 import type { ScopeResult } from './scope-analyzer.js';
@@ -132,9 +133,13 @@ export function formatPlan(plan: PlannedPackage[]): string {
 		.join('\n');
 }
 
-export interface TestRunDeps {
+interface TestCommands {
 	dryRun(task: string, flags: string[], filters: string[], taskArgs: string[]): DryRunTask[];
 	run(task: string, flags: string[], filters: string[], taskArgs: string[]): number;
+}
+
+export interface TestRunDeps extends TestCommands {
+	coverage?: TestCommands & { needsReport(task: DryRunTask): boolean };
 	decide(task: DryRunTask): ScopeResult;
 	log(message: string): void;
 }
@@ -144,11 +149,35 @@ const isSummarize = (flag: string) => flag === '--summarize' || flag.startsWith(
 /** A filter that names one package, not a glob, path or exclusion. */
 const isPackageName = (filter: string) => /^--filter=[^!.*][^*]*$/.test(filter);
 
+function applyCoveragePlan(
+	fullTasks: DryRunTask[],
+	coverage: NonNullable<TestRunDeps['coverage']>,
+	args: TestRunArgs,
+	flags: string[],
+): Set<string> {
+	const reports = new Set(fullTasks.filter(coverage.needsReport).map((entry) => entry.package));
+	if (reports.size === 0) return reports;
+	const filters = Array.from(reports, (name) => `--filter=${name}`);
+	const covered = tasksFor(
+		args.fullTask,
+		coverage.dryRun(args.fullTask, flags, filters, args.taskArgs),
+	);
+	const byPackage = new Map(covered.map((entry) => [entry.package, entry.cache]));
+	for (const entry of fullTasks) {
+		if (!reports.has(entry.package)) continue;
+		const cache = byPackage.get(entry.package);
+		if (!cache) throw new Error(`Missing coverage plan for ${entry.package}`);
+		entry.cache = cache;
+	}
+	return reports;
+}
+
 export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 	const fullFlags = args.turboFlags.filter((flag) => flag !== '--only');
 	// A dry run writes no summary; keep `--summarize` for the real runs only.
 	const dry = (flags: string[]) => flags.filter((flag) => !isSummarize(flag));
 	let plan: PlannedPackage[];
+	let reports: Set<string>;
 	try {
 		const fullTasks = tasksFor(
 			args.fullTask,
@@ -160,6 +189,9 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 			);
 			return 1;
 		}
+		reports = deps.coverage
+			? applyCoveragePlan(fullTasks, deps.coverage, args, dry(fullFlags))
+			: new Set();
 		const scopedPackages = new Set(
 			args.scopedTask
 				? tasksFor(
@@ -171,22 +203,29 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 		plan = planTestRun(fullTasks, scopedPackages, deps.decide, args.scopedTask !== undefined);
 	} catch (error) {
 		deps.log(`[janitor:test-run] could not plan (${(error as Error).message}), running full task`);
-		return deps.run(args.fullTask, fullFlags, args.filters, args.taskArgs);
+		return (deps.coverage ?? deps).run(args.fullTask, fullFlags, args.filters, args.taskArgs);
 	}
 	deps.log(formatPlan(plan));
 
-	const byName = (decisions: PackageDecision[]) =>
-		plan.filter((p) => decisions.includes(p.decision)).map((p) => `--filter=${p.name}`);
-	const full = byName(['cached', 'full']);
-	const scoped = byName(['scoped']);
+	const full: string[] = [];
+	const covered: string[] = [];
+	const scoped: string[] = [];
+	for (const { name, decision } of plan) {
+		if (decision === 'skip') continue;
+		const batch = decision === 'scoped' ? scoped : reports.has(name) ? covered : full;
+		batch.push(`--filter=${name}`);
+	}
 
-	// Run both batches even when the first fails, like one `turbo run --continue`.
 	const fullExit = full.length > 0 ? deps.run(args.fullTask, fullFlags, full, args.taskArgs) : 0;
+	const coverageExit =
+		covered.length > 0 && deps.coverage
+			? deps.coverage.run(args.fullTask, fullFlags, covered, args.taskArgs)
+			: 0;
 	const scopedExit =
 		scoped.length > 0 && args.scopedTask
 			? deps.run(args.scopedTask, args.turboFlags, scoped, args.taskArgs)
 			: 0;
-	return fullExit || scopedExit;
+	return fullExit || coverageExit || scopedExit;
 }
 
 function turboArgs(task: string, flags: string[], filters: string[], taskArgs: string[]) {
@@ -200,14 +239,38 @@ function turboArgs(task: string, flags: string[], filters: string[], taskArgs: s
 	];
 }
 
-export function spawnDryRun(
+export function testCommands(
 	cwd: string,
-): (task: string, flags: string[], filters: string[], taskArgs: string[]) => DryRunTask[] {
+	fullTask: string,
+	changedFiles: string[] | null,
+	env: NodeJS.ProcessEnv = process.env,
+): Pick<TestRunDeps, 'dryRun' | 'run' | 'coverage'> {
+	const commands = (files?: string): TestCommands => {
+		const taskEnv = (task: string) => (task === fullTask ? { ...env, CHANGED_FILES: files } : env);
+		return { dryRun: spawnDryRun(cwd, taskEnv), run: spawnRun(cwd, taskEnv) };
+	};
+	if (env.COVERAGE_ENABLED !== 'true' || env.COVERAGE_SCOPE !== 'changed-files' || !changedFiles) {
+		return commands();
+	}
+	return {
+		...commands('.github/cache-warm'),
+		coverage: {
+			...commands([...new Set(changedFiles)].sort().join('\n')),
+			needsReport: (entry) =>
+				changedCoverageIncludes(changedFiles, entry.directory, cwd).length > 0,
+		},
+	};
+}
+
+type TaskEnv = (task: string) => NodeJS.ProcessEnv;
+
+function spawnDryRun(cwd: string, taskEnv: TaskEnv): TestCommands['dryRun'] {
 	return (task, flags, filters, taskArgs) => {
 		const args = turboArgs(task, flags, filters, taskArgs);
 		args.splice(3, 0, '--dry=json');
 		const result = spawnSync('pnpm', ['exec', ...args], {
 			cwd,
+			env: taskEnv(task),
 			encoding: 'utf-8',
 			maxBuffer: 256 * 1024 * 1024,
 			stdio: ['ignore', 'pipe', 'inherit'],
@@ -217,12 +280,11 @@ export function spawnDryRun(
 	};
 }
 
-export function spawnRun(
-	cwd: string,
-): (task: string, flags: string[], filters: string[], taskArgs: string[]) => number {
+function spawnRun(cwd: string, taskEnv: TaskEnv): TestCommands['run'] {
 	return (task, flags, filters, taskArgs) => {
 		const result = spawnSync('pnpm', ['exec', ...turboArgs(task, flags, filters, taskArgs)], {
 			cwd,
+			env: taskEnv(task),
 			stdio: 'inherit',
 		});
 		return result.status ?? 1;
