@@ -155,6 +155,7 @@ export class V2Runner implements EngineRunner {
 			graph: this.converter.convert(subWorkflow, trigger?.name),
 			workflow: { id: request.workflowId, name: subWorkflow.name },
 			triggerOutputs: toStepOutputs([request.items]),
+			resolveErrorWorkflowOnFailure: false,
 		};
 	}
 }
