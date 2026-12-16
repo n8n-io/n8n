@@ -67,6 +67,30 @@ describe('summarizeTools', () => {
 		expect(summaries.find((entry) => entry.name === 'web_search')?.kind).toBe('other');
 	});
 
+	it('summarizes web_search for OpenAI Chat Completions when responsesApiEnabled is false', () => {
+		const config = {
+			...baseConfig,
+			model: 'openai/gpt-5',
+			config: { responsesApiEnabled: false, webSearch: { enabled: true } },
+		} as unknown as AgentJsonConfig;
+
+		const summaries = summarizeTools(config, {}, (name) => name);
+
+		expect(summaries.find((entry) => entry.name === 'web_search')?.kind).toBe('other');
+	});
+
+	it('omits web_search summary for OpenAI native web search when Responses API is enabled', () => {
+		const config = {
+			...baseConfig,
+			model: 'openai/gpt-5',
+			config: { webSearch: { enabled: true } },
+		} as unknown as AgentJsonConfig;
+
+		const summaries = summarizeTools(config, {}, (name) => name);
+
+		expect(summaries.find((entry) => entry.name === 'web_search')).toBeUndefined();
+	});
+
 	it('summarizes MCP servers by server name with kind mcp', () => {
 		const config = {
 			...baseConfig,

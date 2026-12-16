@@ -280,7 +280,11 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 	const modelName = sanitizeModelId(selection.provider, selection.model);
 	const model = `${selection.provider}/${modelName}`;
 	const capabilities = resolveModelCapabilities(model);
-	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
+	const nextWebSearchTool =
+		selection.provider === 'openai' && props.config?.config?.responsesApiEnabled === false
+			? false
+			: capabilities.webSearch;
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, nextWebSearchTool);
 	const webSearchConfig =
 		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
 	const promptCachingChanges = normalizePromptCachingForModelChange(
