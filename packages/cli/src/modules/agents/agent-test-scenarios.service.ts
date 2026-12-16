@@ -13,7 +13,7 @@ import { Service } from '@n8n/di';
 import { ForbiddenError, OperationalError, UserError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';

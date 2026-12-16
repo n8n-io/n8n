@@ -11,7 +11,7 @@ import type {
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
@@ -37,10 +37,9 @@ import {
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
 import { brokenReasonText } from '../utils/tool-broken-reason';
-import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
-import McpServerChipRow from './McpServerChipRow.vue';
+import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
@@ -129,6 +128,8 @@ const selectedSkillDetailLoading = ref(false);
 const selectedSkillDetailError = ref(false);
 /** Tracks the last `?skill=` value already opened so closing the dialog does not reopen it. */
 const handledSkill = ref('');
+/** Aborts when the user leaves this tab, so a skill that still loads does not open after that. */
+const leftTab = new AbortController();
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
@@ -159,15 +160,8 @@ const selectedSkill = computed(
 );
 /** A skill row stores `skill:<id>` as its tool name, so a skill name never blocks a tool name. */
 const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
-/** The backend serves no skill while skills are off, so the panel is hidden. */
+/** The backend serves no skill while skills are off, so the group is hidden. */
 const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
-const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
-	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
-		tools: nodeTools.value.length,
-		workflows: workflowTools.value.length,
-		agents: agentTools.value.length,
-	}),
-);
 const selectedTool = computed(
 	() => visibleTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
 );
@@ -286,7 +280,7 @@ watch(
 		const match = skills.find(({ toolName }) => toolName === target);
 		if (!match) return;
 		handledSkill.value = target;
-		selectedSkillId.value = match.id;
+		void openSkill(match);
 	},
 	{ immediate: true },
 );
@@ -344,6 +338,28 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 			`mcpServers.skills.broken.${skill.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
 		),
 	];
+}
+
+/**
+ * Opens a skill in the skill editor of the shell, the same one as in the Skills hub. A broken
+ * skill, or a skill the editor cannot load, opens in the dialog of the server, which can remove it.
+ */
+async function openSkill(skill: McpServerToolResponse) {
+	const viewer = capabilityRegistry.tryUse(capabilities.skillViewer);
+	if (viewer && skill.targetId && !skill.brokenReason) {
+		const opened = await viewer.open({
+			skillId: skill.targetId,
+			signal: leftTab.signal,
+			...(canUpdate.value
+				? {
+						onRemove: async () => await onRemove(skill),
+						removeLabel: i18n.baseText('mcpServers.skills.remove'),
+					}
+				: {}),
+		});
+		if (opened) return;
+	}
+	selectedSkillId.value = skill.id;
 }
 
 /** Opens the "Add skill" modal of the agent builder. It can also create a skill for the server. */
@@ -734,7 +750,10 @@ onMounted(() => {
 	document.addEventListener('visibilitychange', onVisibilityChange);
 });
 
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
+onBeforeUnmount(() => {
+	document.removeEventListener('visibilitychange', onVisibilityChange);
+	leftTab.abort();
+});
 </script>
 
 <template>
@@ -770,115 +789,44 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 
 			<McpServerPanel
 				:header="i18n.baseText('mcpServers.server.capabilities.title')"
-				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
+				header-visibility="visually-hidden"
+				:padded="false"
 				data-test-id="mcp-server-capabilities-panel"
 			>
-				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
-					<template v-for="row in orderedCapabilityRows" :key="row">
-						<template v-if="row === 'tools'">
-							<McpServerChipRow
-								v-if="nodeTools.length > 0 || canUpdate"
-								:label="i18n.baseText('mcpServers.tools.section.tools')"
-								:item-count="nodeTools.length"
-								:add-label="i18n.baseText('mcpServers.tools.addTool')"
-								add-button-test-id="mcp-server-add-tool"
-								add-button-attr="mcp-server-add-tool"
-								:hide-add="!canUpdate"
-								data-test-id="mcp-server-row-tools"
-								@add="nodePickerOpen = true"
-							>
-								<McpServerToolChip
-									v-for="tool in nodeTools"
-									:key="tool.id"
-									:tool="tool"
-									:highlighted="highlightedIds.has(tool.id)"
-									:warning-reasons="toolWarningReasons(tool)"
-									@click="selectedToolId = tool.id"
-								/>
-							</McpServerChipRow>
-							<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-tools">
-								{{ i18n.baseText('mcpServers.tools.empty.tools') }}
-							</N8nText>
-						</template>
-						<template v-else-if="row === 'workflows'">
-							<McpServerChipRow
-								v-if="workflowTools.length > 0 || canUpdate"
-								:label="i18n.baseText('mcpServers.tools.section.workflows')"
-								:item-count="workflowTools.length"
-								:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
-								add-button-test-id="mcp-server-add-workflow"
-								add-button-attr="mcp-server-add-workflow"
-								:hide-add="!canUpdate"
-								data-test-id="mcp-server-row-workflows"
-								@add="openPicker"
-							>
-								<McpServerToolChip
-									v-for="tool in workflowTools"
-									:key="tool.id"
-									:tool="tool"
-									:highlighted="highlightedIds.has(tool.id)"
-									:warning-reasons="toolWarningReasons(tool)"
-									@click="selectedToolId = tool.id"
-								/>
-							</McpServerChipRow>
-							<N8nText
-								v-else
-								size="small"
-								color="text-light"
-								data-test-id="mcp-server-empty-workflows"
-							>
-								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
-							</N8nText>
-						</template>
-						<template v-else-if="row === 'agents'">
-							<McpServerChipRow
-								v-if="agentTools.length > 0 || canAddAgents"
-								:label="i18n.baseText('mcpServers.tools.section.agents')"
-								:item-count="agentTools.length"
-								:add-label="i18n.baseText('mcpServers.tools.addAgent')"
-								add-button-test-id="mcp-server-add-agent"
-								add-button-attr="mcp-server-add-agent"
-								:hide-add="!canAddAgents"
-								data-test-id="mcp-server-row-agents"
-								@add="openAgentPicker"
-							>
-								<McpServerToolChip
-									v-for="tool in agentTools"
-									:key="tool.id"
-									:tool="tool"
-									:highlighted="highlightedIds.has(tool.id)"
-									:warning-reasons="toolWarningReasons(tool)"
-									@click="selectedToolId = tool.id"
-								/>
-							</McpServerChipRow>
-							<N8nText
-								v-else
-								size="small"
-								color="text-light"
-								data-test-id="mcp-server-empty-agents"
-							>
-								{{ i18n.baseText('mcpServers.tools.empty.agents') }}
-							</N8nText>
-						</template>
-					</template>
-				</div>
-			</McpServerPanel>
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.tools.section.tools')"
+					:description="i18n.baseText('mcpServers.tools.section.tools.description')"
+					:item-count="nodeTools.length"
+					:add-label="i18n.baseText('mcpServers.tools.addTool')"
+					add-button-test-id="mcp-server-add-tool"
+					add-button-attr="mcp-server-add-tool"
+					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.tools.empty.tools')"
+					empty-test-id="mcp-server-empty-tools"
+					data-test-id="mcp-server-row-tools"
+					@add="nodePickerOpen = true"
+				>
+					<McpServerToolChip
+						v-for="tool in nodeTools"
+						:key="tool.id"
+						:tool="tool"
+						:highlighted="highlightedIds.has(tool.id)"
+						:warning-reasons="toolWarningReasons(tool)"
+						@click="selectedToolId = tool.id"
+					/>
+				</McpServerCapabilitySubSection>
 
-			<McpServerPanel
-				v-if="skillsEnabled"
-				:header="i18n.baseText('mcpServers.skills.title')"
-				:description="i18n.baseText('mcpServers.skills.hint')"
-				data-test-id="mcp-server-skills-panel"
-			>
-				<McpServerChipRow
-					v-if="skillTools.length > 0 || canUpdate"
-					:label="i18n.baseText('mcpServers.skills.title')"
-					:show-label="false"
+				<McpServerCapabilitySubSection
+					v-if="skillsEnabled"
+					:title="i18n.baseText('mcpServers.skills.title')"
+					:description="i18n.baseText('mcpServers.skills.hint')"
 					:item-count="skillTools.length"
 					:add-label="i18n.baseText('mcpServers.skills.add')"
 					add-button-test-id="mcp-server-add-skill"
 					add-button-attr="mcp-server-add-skill"
 					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.skills.empty')"
+					empty-test-id="mcp-server-empty-skills"
 					data-test-id="mcp-server-row-skills"
 					@add="openSkillPicker"
 				>
@@ -888,12 +836,55 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						:tool="skill"
 						:highlighted="highlightedIds.has(skill.id)"
 						:warning-reasons="skillWarningReasons(skill)"
-						@click="selectedSkillId = skill.id"
+						@click="openSkill(skill)"
 					/>
-				</McpServerChipRow>
-				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-skills">
-					{{ i18n.baseText('mcpServers.skills.empty') }}
-				</N8nText>
+				</McpServerCapabilitySubSection>
+
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.tools.section.workflows')"
+					:description="i18n.baseText('mcpServers.tools.section.workflows.description')"
+					:item-count="workflowTools.length"
+					:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
+					add-button-test-id="mcp-server-add-workflow"
+					add-button-attr="mcp-server-add-workflow"
+					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.tools.empty.workflows')"
+					empty-test-id="mcp-server-empty-workflows"
+					data-test-id="mcp-server-row-workflows"
+					@add="openPicker"
+				>
+					<McpServerToolChip
+						v-for="tool in workflowTools"
+						:key="tool.id"
+						:tool="tool"
+						:highlighted="highlightedIds.has(tool.id)"
+						:warning-reasons="toolWarningReasons(tool)"
+						@click="selectedToolId = tool.id"
+					/>
+				</McpServerCapabilitySubSection>
+
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.tools.section.agents')"
+					:description="i18n.baseText('mcpServers.tools.section.agents.description')"
+					:item-count="agentTools.length"
+					:add-label="i18n.baseText('mcpServers.tools.addAgent')"
+					add-button-test-id="mcp-server-add-agent"
+					add-button-attr="mcp-server-add-agent"
+					:hide-add="!canAddAgents"
+					:empty-text="i18n.baseText('mcpServers.tools.empty.agents')"
+					empty-test-id="mcp-server-empty-agents"
+					data-test-id="mcp-server-row-agents"
+					@add="openAgentPicker"
+				>
+					<McpServerToolChip
+						v-for="tool in agentTools"
+						:key="tool.id"
+						:tool="tool"
+						:highlighted="highlightedIds.has(tool.id)"
+						:warning-reasons="toolWarningReasons(tool)"
+						@click="selectedToolId = tool.id"
+					/>
+				</McpServerCapabilitySubSection>
 			</McpServerPanel>
 
 			<McpServerSkillDialog
@@ -1001,15 +992,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 	padding-bottom: var(--spacing--2xl);
 }
 
-.rows {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-
 .toastToolName {
-	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
 }
 </style>

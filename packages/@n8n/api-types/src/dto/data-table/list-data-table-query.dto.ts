@@ -57,7 +57,8 @@ const makeFilterValidator = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
 				});
 				return z.NEVER;
 			}
-		});
+		})
+		.optional();
 
 const filterValidator = makeFilterValidator(filterSchema);
 const publicApiFilterValidator = makeFilterValidator(publicApiFilterSchema);
