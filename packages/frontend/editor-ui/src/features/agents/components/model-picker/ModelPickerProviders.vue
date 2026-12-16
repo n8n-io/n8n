@@ -213,7 +213,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 			</N8nBadge>
 			<!-- Room for the menu's tick on unticked credentials, so the menu keeps its width when the tick moves. -->
 			<N8nIcon
-				v-else-if="item.checked === false && !item.checkbox"
+				v-if="item.checked === false && !item.checkbox"
 				icon="check"
 				size="large"
 				:class="[ui.class, $style.tickSpace]"

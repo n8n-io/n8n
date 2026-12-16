@@ -580,7 +580,7 @@ defineExpose({ open: openPicker });
 						</N8nBadge>
 						<!-- Room for the menu's tick on unticked rows, so the menu keeps its width when the tick moves. -->
 						<N8nIcon
-							v-else-if="item.checked === false"
+							v-if="item.checked === false"
 							icon="check"
 							size="large"
 							:class="[ui.class, $style.tickSpace]"
