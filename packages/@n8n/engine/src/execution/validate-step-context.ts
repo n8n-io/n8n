@@ -8,7 +8,7 @@ import type { StepRecord } from './step-store';
  * execution, and its node must exist in the execution's graph — and returns
  * that node.
  *
- * TODO(CAT-3930): internal consistency errors need a story beyond throwing.
+ * TODO(CET-316): internal consistency errors need a story beyond throwing.
  */
 export function validateStepContext(step: StepRecord, execution: ExecutionRecord): GraphNode {
 	if (step.executionId !== execution.id) {
