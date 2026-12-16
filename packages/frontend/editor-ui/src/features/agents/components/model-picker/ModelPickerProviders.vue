@@ -2,7 +2,7 @@
 /**
  * The Providers menu of the model picker. Each provider has a checkbox that
  * shows or hides its models, and a sub-menu that selects the credential which
- * pays for its calls.
+ * pays for its calls. The last row starts a new credential.
  */
 import {
 	N8nBadge,
@@ -40,6 +40,8 @@ const props = defineProps<{
 	providers: ModelPickerProvider[];
 	/** The Gateway credits balance. It shows on each Gateway credits row. */
 	gatewayBalance?: AiGatewayBalancePillValue;
+	/** The user can create a credential in the agent's project. */
+	canCreateCredential?: boolean;
 }>();
 
 /** The providers whose models the picker hides. */
@@ -47,12 +49,14 @@ const hiddenProviders = defineModel<AgentModelProvider[]>({ required: true });
 
 const emit = defineEmits<{
 	selectCredential: [provider: AgentModelProvider, credentialId: string];
+	createCredential: [];
 }>();
 
 const i18n = useI18n();
 
 const PROVIDER_PREFIX = 'provider:';
 const SEPARATOR = '::';
+const CREATE_ID = 'create';
 
 function toggleProvider(provider: AgentModelProvider) {
 	hiddenProviders.value = hiddenProviders.value.includes(provider)
@@ -64,7 +68,7 @@ const visibleCount = computed(
 	() => props.providers.filter(({ provider }) => !hiddenProviders.value.includes(provider)).length,
 );
 
-const items = computed<Item[]>(() =>
+const providerItems = computed<Item[]>(() =>
 	props.providers.map(({ provider, credentials, selectedId }) => {
 		const credentialType = getProviderCredentialTypes(provider)[0];
 		return {
@@ -93,7 +97,27 @@ const items = computed<Item[]>(() =>
 	}),
 );
 
+const items = computed<Item[]>(() =>
+	props.canCreateCredential
+		? [
+				...providerItems.value,
+				{
+					id: CREATE_ID,
+					label: i18n.baseText('agents.modelSelector.configureCredentials'),
+					icon: { type: 'icon', value: 'plus' },
+					divided: true,
+					// The credential step takes focus, so the menu must not give it back to its button.
+					suppressCloseAutoFocus: true,
+				},
+			]
+		: providerItems.value,
+);
+
 function onSelect(id: string) {
+	if (id === CREATE_ID) {
+		emit('createCredential');
+		return;
+	}
 	if (id.startsWith(PROVIDER_PREFIX)) {
 		const provider = props.providers.find(
 			(candidate) => `${PROVIDER_PREFIX}${candidate.provider}` === id,
@@ -149,7 +173,11 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 					v-if="item.data?.credentialType"
 					:credential-type-name="item.data.credentialType"
 				/>
-				<N8nIcon v-else-if="!item.checkbox" icon="wallet" color="text-light" />
+				<N8nIcon
+					v-else-if="!item.checkbox"
+					:icon="item.id === CREATE_ID ? 'plus' : 'wallet'"
+					color="text-light"
+				/>
 			</span>
 		</template>
 

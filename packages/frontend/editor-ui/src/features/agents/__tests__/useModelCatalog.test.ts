@@ -191,6 +191,43 @@ describe('useModelCatalog', () => {
 		);
 	});
 
+	it('settles loadVerifiedModels only after the provider list has arrived', async () => {
+		mocks.getModelCatalog.mockResolvedValue({
+			anthropic: provider('anthropic', {
+				'claude-sonnet-4-6': model('claude-sonnet-4-6', 'Claude Sonnet 4.6'),
+				'claude-opus-4-0': model('claude-opus-4-0', 'Claude Opus 4'),
+			}),
+		});
+		let respond = (_value: unknown) => {};
+		mocks.getProviderModels.mockReturnValue(
+			new Promise((resolve) => {
+				respond = resolve;
+			}),
+		);
+
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelsForPicker, loadVerifiedModels } = useModelCatalog();
+		await ensureLoaded('project-1');
+		const credentials = { anthropic: 'new-credential' };
+
+		let settled = false;
+		void loadVerifiedModels('anthropic', 'new-credential').then(() => (settled = true));
+		await flushAsync();
+		expect(settled).toBe(false);
+
+		respond({
+			provider: 'anthropic',
+			verified: true,
+			models: [model('claude-sonnet-4-6', 'Claude Sonnet 4.6')],
+		});
+		await flushAsync();
+
+		expect(settled).toBe(true);
+		expect(modelIds(getModelsForPicker(credentials).anthropic?.models ?? [])).toEqual([
+			'claude-sonnet-4-6',
+		]);
+	});
+
 	it('gives the verified list of a credential only for the loaded project', async () => {
 		mocks.getModelCatalog.mockResolvedValue({});
 		mocks.getProviderModels.mockResolvedValue({
