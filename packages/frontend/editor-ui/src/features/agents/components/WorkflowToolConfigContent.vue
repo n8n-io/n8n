@@ -513,14 +513,13 @@ defineExpose({
 			</button>
 			<div id="workflow-tool-advanced" v-show="advancedExpanded" :class="$style.advancedContent">
 				<AgentFormSettingRow
-					control-id="agent-workflow-tool-all-outputs"
+					v-slot="{ controlProps }"
 					:title="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
 					:description="i18n.baseText('agents.toolConfig.workflow.allOutputs.hint')"
 				>
 					<N8nSwitch
-						id="agent-workflow-tool-all-outputs"
+						v-bind="controlProps"
 						:model-value="allOutputs"
-						:aria-label="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
 						data-test-id="agent-workflow-tool-all-outputs"
 						@update:model-value="allOutputs = $event"
 					/>

@@ -125,16 +125,15 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 			<N8nSettingsRowGroup :class="$style.settingsGroup" data-testid="slack-conversation-settings">
 				<N8nSettingsRow layout="custom">
 					<AgentFormSettingRow
-						control-id="slack-only-respond-when-mentioned"
+						v-slot="{ controlProps }"
 						:title="i18n.baseText('agents.channels.slack.settings.onlyRespondWhenMentioned')"
 						:description="
 							i18n.baseText('agents.channels.slack.settings.onlyRespondWhenMentionedHint')
 						"
 					>
 						<N8nSwitch
-							id="slack-only-respond-when-mentioned"
+							v-bind="controlProps"
 							v-model="onlyRespondWhenMentioned"
-							:aria-label="i18n.baseText('agents.channels.slack.settings.onlyRespondWhenMentioned')"
 							:disabled="disabled || loading"
 							data-testid="slack-only-respond-when-mentioned"
 						/>
@@ -157,12 +156,13 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 				</N8nSettingsRow>
 				<N8nSettingsRow layout="custom" :show-divider="false">
 					<AgentFormSettingRow
+						v-slot="{ controlProps }"
 						layout="vertical"
-						control-id="slack-chat-access-picker"
 						:title="chatAccessLabel"
 						:description="i18n.baseText('agents.channels.slack.settings.chatAccessHint')"
 					>
 						<AgentSlackAccessMenu
+							v-bind="controlProps"
 							v-model="selectedRecipients"
 							:project-id="projectId"
 							:agent-id="agentId"
