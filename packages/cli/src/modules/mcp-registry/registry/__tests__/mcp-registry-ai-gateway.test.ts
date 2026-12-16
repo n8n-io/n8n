@@ -1,6 +1,15 @@
 import { pairAiGatewayServers } from '../mcp-registry-ai-gateway';
-import { toEntity, type McpRegistryServer } from '../mcp-registry.types';
-import { firecrawlAiGatewayMockServer, firecrawlMockServer } from '../mock-servers';
+import {
+	isAiGatewayAction,
+	parseMcpRegistryServer,
+	toEntity,
+	type McpRegistryServer,
+} from '../mcp-registry.types';
+import {
+	firecrawlAiGatewayMockServer,
+	firecrawlMockServer,
+	readWebPageAiGatewayActionMockServer,
+} from '../mock-servers';
 
 const canLoad = () => true;
 
@@ -67,5 +76,32 @@ describe('pairAiGatewayServers', () => {
 		},
 	])('does not pair when $case', ({ servers, canLoadTwin }) => {
 		expect(pairAiGatewayServers(servers, () => canLoadTwin)).toEqual(servers);
+	});
+
+	// An action is its own server, even when a registry row has the same name.
+	it('does not pair an action with a registry row of the same slug', () => {
+		const servers = [
+			{ ...firecrawlMockServer, slug: 'read-web-page' },
+			readWebPageAiGatewayActionMockServer,
+		];
+
+		expect(pairAiGatewayServers(servers, canLoad)).toEqual(servers);
+	});
+});
+
+describe('isAiGatewayAction', () => {
+	it.each([
+		{ case: 'an action row', server: readWebPageAiGatewayActionMockServer, expected: true },
+		{ case: 'a vendor AI Gateway row', server: firecrawlAiGatewayMockServer, expected: false },
+		{ case: 'a registry row', server: firecrawlMockServer, expected: false },
+	])('is $expected for $case', ({ server, expected }) => {
+		expect(isAiGatewayAction(server)).toBe(expected);
+	});
+
+	it('keeps the kind through parsing and storage', () => {
+		expect(parseMcpRegistryServer(readWebPageAiGatewayActionMockServer)?.aiGatewayKind).toBe(
+			'action',
+		);
+		expect(toEntity(readWebPageAiGatewayActionMockServer).data.aiGatewayKind).toBe('action');
 	});
 });

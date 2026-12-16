@@ -2453,6 +2453,18 @@ describe('McpAgentToolsService', () => {
 			});
 		});
 
+		// Discovery returns a registry server by its title, which can have spaces, and the
+		// guide says to verify with the same name. The Agent config accepts such a name.
+		it('accepts the name that discovery returns, spaces included', () => {
+			const schema = z.object(
+				tools.get('verify_agent_mcp_server')!.config.inputSchema as z.ZodRawShape,
+			);
+
+			expect(schema.safeParse({ ...input, name: 'Read web page' }).success).toBe(true);
+			expect(schema.safeParse({ ...input, name: '   ' }).success).toBe(false);
+			expect(schema.safeParse({ ...input, name: 'x'.repeat(65) }).success).toBe(false);
+		});
+
 		it('rejects a templated URL with no registry node to resolve it', async () => {
 			const result = await callTool('verify_agent_mcp_server', {
 				...input,

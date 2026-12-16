@@ -8,6 +8,7 @@ import {
 	firecrawlAiGatewayMockServer,
 	firecrawlMockServer,
 	githubUsesCredentialsMockServer,
+	readWebPageAiGatewayActionMockServer,
 } from '../mock-servers';
 
 function server(overrides: Partial<McpRegistryServer> = {}): McpRegistryServer {
@@ -165,5 +166,24 @@ describe('searchMcpRegistryServers', () => {
 				aiGatewayCredential: undefined,
 			},
 		]);
+	});
+
+	// The name is the display name of the Agent's MCP server entry. An action is
+	// named after its task, as its node is, not after its slug.
+	it('names an action after its task, and other rows after their slug', () => {
+		const results = searchMcpRegistryServers(
+			pairAiGatewayServers(
+				[readWebPageAiGatewayActionMockServer, braveSearchAiGatewayMockServer],
+				() => true,
+			),
+			['read web page', 'brave'],
+		);
+
+		expect(results.map(({ slug, name }) => ({ slug, name }))).toEqual(
+			expect.arrayContaining([
+				{ slug: 'n8n-connect-read-web-page', name: 'Read web page' },
+				{ slug: 'n8n-connect-brave-search', name: 'n8nConnectBraveSearch' },
+			]),
+		);
 	});
 });

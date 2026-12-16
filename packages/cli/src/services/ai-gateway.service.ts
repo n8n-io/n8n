@@ -78,6 +78,13 @@ interface GatewayUrlContext {
 	instanceAiTaskId?: string;
 }
 
+function toRegistryProvider({
+	name,
+	websiteUrl,
+}: NonNullable<AiGatewayMcpServer['provider']>): NonNullable<McpRegistryServer['provider']> {
+	return { name, ...(websiteUrl ? { websiteUrl } : {}) };
+}
+
 /**
  * Maps an AI Gateway MCP server to a registry row. The row slug has a reserved
  * prefix, so it cannot replace a registry row; the URL keeps the gateway's own
@@ -116,6 +123,8 @@ function toAiGatewayRegistryServer(server: AiGatewayMcpServer, baseUrl: string):
 		status: 'active',
 		requiredCapabilities: [AI_GATEWAY_MCP_CAPABILITY],
 		...(server.tags ? { tags: server.tags } : {}),
+		...(server.kind === 'action' ? { aiGatewayKind: 'action' as const } : {}),
+		...(server.provider ? { provider: toRegistryProvider(server.provider) } : {}),
 	};
 }
 

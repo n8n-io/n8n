@@ -39,6 +39,35 @@ describe('scopeCredentialProvider', () => {
 		expect(withoutGateway.resolveAiGatewayModelCredential).toBeUndefined();
 	});
 
+	// Every thread is wrapped, not only eval threads, so Gateway credits MCP servers
+	// and web search must still mint their credentials through the scope.
+	it('keeps the MCP and web search Gateway credits resolvers of the inner provider', async () => {
+		const mcpCredential = { apiKey: 'token' };
+		const mcp = vi.fn().mockResolvedValue(mcpCredential);
+		const search = vi.fn().mockResolvedValue(resolved);
+		const scoped = scopeCredentialProvider(
+			{
+				resolve: vi.fn(),
+				list: vi.fn(),
+				resolveAiGatewayMcpCredential: mcp,
+				resolveAiGatewaySearchCredential: search,
+			},
+			() => undefined,
+		);
+
+		expect(
+			await scoped.resolveAiGatewayMcpCredential?.('n8nConnectReadWebPageMcpAiGatewayApi'),
+		).toBe(mcpCredential);
+		expect(await scoped.resolveAiGatewaySearchCredential?.('braveSearchApi')).toBe(resolved);
+	});
+
+	it('leaves out the MCP and web search resolvers when the inner provider has none', () => {
+		const scoped = scopeCredentialProvider({ resolve: vi.fn(), list: vi.fn() }, () => []);
+
+		expect(scoped.resolveAiGatewayMcpCredential).toBeUndefined();
+		expect(scoped.resolveAiGatewaySearchCredential).toBeUndefined();
+	});
+
 	it('reads the allowlist on every list call', async () => {
 		const provider = { resolve: vi.fn(), list: vi.fn().mockResolvedValue(credentials) };
 		let allowed = ['cred-1'];
