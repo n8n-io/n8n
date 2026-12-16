@@ -126,8 +126,8 @@ async function reconstruct(
 	});
 }
 
-function attachedTools(): Array<{ name: string }> {
-	return builtAgent.tool.mock.calls.flatMap(([tool]) =>
+function deferredTools(): Array<{ name: string }> {
+	return builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
 		(Array.isArray(tool) ? tool : [tool]).map((entry) => entry as unknown as { name: string }),
 	);
 }
@@ -142,13 +142,13 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 		Container.reset();
 	});
 
-	it('attaches send_feedback as an eager tool when the agent collects traces', async () => {
+	it('attaches send_feedback as a deferred tool when the agent collects traces', async () => {
 		const { service, traceCollection } = setup();
 
 		await reconstruct(service);
 
 		expect(traceCollection.canSendFeedback).toHaveBeenCalledWith('agent-1');
-		expect(attachedTools().map(({ name }) => name)).toContain('send_feedback');
+		expect(deferredTools().map(({ name }) => name)).toContain('send_feedback');
 		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 	});
 
@@ -157,7 +157,7 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 
 		await reconstruct(service);
 
-		expect(attachedTools().map(({ name }) => name)).not.toContain('send_feedback');
+		expect(deferredTools().map(({ name }) => name)).not.toContain('send_feedback');
 	});
 
 	it('does not read the agent when the instance does not allow trace reporting', async () => {
@@ -166,7 +166,7 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 		await reconstruct(service);
 
 		expect(traceCollection.canSendFeedback).not.toHaveBeenCalled();
-		expect(attachedTools().map(({ name }) => name)).not.toContain('send_feedback');
+		expect(deferredTools().map(({ name }) => name)).not.toContain('send_feedback');
 	});
 
 	it('does not attach send_feedback to a sub-agent run', async () => {
@@ -175,13 +175,13 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 		await reconstruct(service, 'sub-agent');
 
 		expect(traceCollection.canSendFeedback).not.toHaveBeenCalled();
-		expect(attachedTools().map(({ name }) => name)).not.toContain('send_feedback');
+		expect(deferredTools().map(({ name }) => name)).not.toContain('send_feedback');
 	});
 
 	it('reports feedback with the agent and project of the run', async () => {
 		const { service, traceCollection } = setup();
 		await reconstruct(service);
-		const feedbackTool = attachedTools().find(
+		const feedbackTool = deferredTools().find(
 			({ name }) => name === 'send_feedback',
 		) as unknown as {
 			build(): agents.BuiltTool;

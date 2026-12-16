@@ -122,7 +122,6 @@ import { SubAgentRunner } from './sub-agents/sub-agent-runner';
 import { buildToolRegistry, type ReferencedToolKind, type ToolRegistry } from './tool-registry';
 import { createGetEnvironmentTool } from './tools/environment-tool';
 import { createMarkSessionFailedTool } from './tools/mark-session-failed.tool';
-import { CLOUD_BROWSER_START_SESSION_TOOL_NAME } from './cloud-browser/cloud-browser.constants';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import { createSendFeedbackTool } from './tools/send-feedback.tool';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
@@ -1589,20 +1588,8 @@ export class AgentRuntimeReconstructionService {
 			projectId,
 			logger: this.logger,
 		});
-		// The model must see browser_start_session eagerly to know that it has a browser.
-		// The remaining browser tools stay deferred in the tool catalog.
-		const eagerBrowserTools: BuiltTool[] = [];
-		const deferredBrowserTools: BuiltTool[] = [];
-		for (const tool of browserTools) {
-			if (tool.name === CLOUD_BROWSER_START_SESSION_TOOL_NAME) {
-				eagerBrowserTools.push(tool);
-			} else {
-				deferredBrowserTools.push(tool);
-			}
-		}
-		if (eagerBrowserTools.length > 0) agent.tool(eagerBrowserTools);
-		if (deferredBrowserTools.length > 0) {
-			agent.deferredTool(deferredBrowserTools, {
+		if (browserTools.length > 0) {
+			agent.deferredTool(browserTools, {
 				group: 'browser',
 				groupDescription: 'Cloud browser tools',
 			});
@@ -1615,7 +1602,10 @@ export class AgentRuntimeReconstructionService {
 		throwIfAborted(abortSignal);
 		agent.toolDeferral({ mode: 'tool-catalog' });
 
-		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
+		agent.deferredTool(createGetEnvironmentTool(params.instrumentation?.pinnedClock), {
+			group: 'environment',
+			groupDescription: 'Inspect the current date, time, and runtime environment',
+		});
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
 		if (params.cloudBrowserEnabled) {
@@ -1645,12 +1635,16 @@ export class AgentRuntimeReconstructionService {
 		agent.fileStore(
 			this.agentChatAttachmentService.getFileStore({ agentId, projectId }, config.model),
 		);
-		agent.tool(
+		agent.deferredTool(
 			createReadBinaryDataTool({
 				projectId,
 				provider: config.model,
 				attachmentService: this.agentChatAttachmentService,
 			}),
+			{
+				group: 'files',
+				groupDescription: 'Read binary attachments from the conversation',
+			},
 		);
 	}
 
@@ -1672,13 +1666,17 @@ export class AgentRuntimeReconstructionService {
 				this.knowledgeAvailabilityService.isCollectionsEnabled(),
 			]);
 			throwIfAborted(params.abortSignal);
-			agent.tool(
+			agent.deferredTool(
 				createKnowledgeRetrievalTools({
 					scope,
 					retriever: this.knowledgeRetriever,
 					startToolCall: (runId, call) => this.knowledgeUsageTracker.startToolCall(runId, call),
 					collectionsEnabled,
 				}),
+				{
+					group: 'knowledge',
+					groupDescription: 'Search and read attached knowledge base files',
+				},
 			);
 		}
 		return workspace.handle;
@@ -1689,12 +1687,19 @@ export class AgentRuntimeReconstructionService {
 		workspace: Workspace,
 	): Promise<void> {
 		const { agent, projectId } = params;
-		agent.workspace(workspace);
+		const workspaceGroupOptions = {
+			group: 'workspace',
+			groupDescription: 'Read, write, edit files and run commands in the sandbox workspace',
+		};
+		agent.workspace(workspace, { deferred: true, ...workspaceGroupOptions });
 		if (!(await this.sandboxFiles.isEnabled())) return;
 		const getInstructions = workspace.getInstructions.bind(workspace);
 		workspace.getInstructions = () =>
 			[getInstructions(), SANDBOX_FILES_INSTRUCTIONS].filter(Boolean).join('\n\n');
-		agent.tool(createImportFilesTool({ projectId, workspace, sandboxFiles: this.sandboxFiles }));
+		agent.deferredTool(
+			createImportFilesTool({ projectId, workspace, sandboxFiles: this.sandboxFiles }),
+			workspaceGroupOptions,
+		);
 	}
 
 	private async attachWorkspace(params: RuntimeDependencies): Promise<AttachedWorkspace> {
@@ -1801,7 +1806,10 @@ export class AgentRuntimeReconstructionService {
 			actionExecutor,
 			projectId,
 		})) {
-			agent.tool(integrationTool(tool));
+			agent.deferredTool(integrationTool(tool), {
+				group: 'conversation',
+				groupDescription: 'Control conversation reply behavior',
+			});
 		}
 	}
 
@@ -1926,13 +1934,20 @@ export class AgentRuntimeReconstructionService {
 			const { AgentPlanService } = await import('./agent-plan.service.js');
 			const { createAgentPlanTools } = await import('./plans/agent-plan-tools.js');
 			throwIfAborted(params.abortSignal);
-			agent.tool(createAgentPlanTools(Container.get(AgentPlanService)));
+			agent.deferredTool(createAgentPlanTools(Container.get(AgentPlanService)), {
+				group: 'planning',
+				groupDescription: 'Create and update multi-step execution plans',
+			});
 		} else {
 			this.attachWriteTodosTool(agent, agentId);
 		}
-		agent.tool(createMarkSessionFailedTool());
+		const sessionGroupOptions = {
+			group: 'session',
+			groupDescription: 'Report unrecoverable session failure or user feedback',
+		};
+		agent.deferredTool(createMarkSessionFailedTool(), sessionGroupOptions);
 		if (params.feedbackToolEnabled) {
-			agent.tool(
+			agent.deferredTool(
 				createSendFeedbackTool({
 					report: async (feedback) =>
 						await Container.get(AgentTraceCollectionService).reportFeedback({
@@ -1941,6 +1956,7 @@ export class AgentRuntimeReconstructionService {
 							projectId,
 						}),
 				}),
+				sessionGroupOptions,
 			);
 		}
 		if (!backgroundTasksEnabled) return;
@@ -2105,7 +2121,7 @@ export class AgentRuntimeReconstructionService {
 		throwIfAborted(abortSignal);
 		const jobService = Container.get(AgentBackgroundJobService);
 
-		agent.tool(
+		agent.deferredTool(
 			createBackgroundJobsTool({
 				jobService,
 				backgroundRunner: Container.get(SubAgentBackgroundRunner),
@@ -2113,6 +2129,10 @@ export class AgentRuntimeReconstructionService {
 				parentAgentId,
 				runContext,
 			}),
+			{
+				group: 'background_jobs',
+				groupDescription: 'Check, resume, or cancel background sub-agents and workflows',
+			},
 		);
 
 		this.logger.debug('Injected background jobs tool', { agentId: parentAgentId });

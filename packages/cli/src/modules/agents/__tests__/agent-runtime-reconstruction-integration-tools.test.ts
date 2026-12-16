@@ -539,16 +539,29 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				expect(attachedDeferred.map(({ tool }) => tool.name)).toEqual(
 					n8nChat
 						? ['chat_context', 'chat_action']
-						: ['slack_context', 'slack_action', 'slack_2_context', 'slack_2_action'],
+						: [
+								'slack_context',
+								'slack_action',
+								'slack_2_context',
+								'slack_2_action',
+								'do_not_respond',
+							],
 				);
-				expect(attachedEager.map(({ name }) => name)).toEqual(n8nChat ? [] : ['do_not_respond']);
-				for (const { options } of attachedDeferred) {
-					expect(options).toEqual({
-						group: n8nChat ? N8N_CHAT_INTEGRATION_TYPE : 'slack',
-						groupDescription: expect.stringContaining(
-							n8nChat ? `${N8N_CHAT_INTEGRATION_TYPE} channel tools` : 'slack channel tools',
-						),
-					});
+				expect(attachedEager.map(({ name }) => name)).toEqual([]);
+				for (const { tool, options } of attachedDeferred) {
+					if (tool.name === 'do_not_respond') {
+						expect(options).toEqual({
+							group: 'conversation',
+							groupDescription: 'Control conversation reply behavior',
+						});
+					} else {
+						expect(options).toEqual({
+							group: n8nChat ? N8N_CHAT_INTEGRATION_TYPE : 'slack',
+							groupDescription: expect.stringContaining(
+								n8nChat ? `${N8N_CHAT_INTEGRATION_TYPE} channel tools` : 'slack channel tools',
+							),
+						});
+					}
 				}
 				// A test run tells integration tools apart by this tag.
 				for (const tool of attached) expect(tool.metadata).toEqual({ kind: 'integration' });
