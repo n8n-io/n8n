@@ -95,7 +95,10 @@ const actions = computed(
 			props.environments.map((environment) => {
 				const hasSeveralProjects = environment.projects.length > 1;
 				const items: Array<ActionDropdownItem<RowAction>> = [
-					{ label: i18n.baseText('generic.edit'), id: 'edit' },
+					{
+						label: i18n.baseText('settings.promotions.projectEnvironments.menu.editEnvironment'),
+						id: 'edit',
+					},
 					...environment.projects.map(
 						(project): ActionDropdownItem<RowAction> => ({
 							label: hasSeveralProjects
