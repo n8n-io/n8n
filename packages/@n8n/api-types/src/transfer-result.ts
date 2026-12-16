@@ -1,8 +1,8 @@
 import type { PolicyViolation } from './schemas/policy-violation.schema';
 
 /**
- * Response of `PUT /workflows/:workflowId/transfer` when the move could not republish the
- * workflow. Absent when the workflow kept its state.
+ * Response of `PUT /workflows/:workflowId/transfer` when the move unpublished the workflow.
+ * Absent when the workflow kept its state.
  */
 export type WorkflowTransferResult =
 	/** The destination's policy refused the republish, so the move unpublished the workflow. */
@@ -12,7 +12,7 @@ export type WorkflowTransferResult =
 	/** The destination requires an approved review of the published version, so the move unpublished the workflow. */
 	| { reviewRequired: true };
 
-/** A workflow that a folder move unpublished, with the reason its republish failed. */
+/** A workflow that a folder move unpublished, with the reason. */
 export type UnpublishedWorkflow = {
 	id: string;
 	name: string;

@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 /**
  * Lets a module veto publishing a workflow without core depending on the module:
  * it registers an implementation on {@link WorkflowPublishGuardProxy} and throws
- * to block. With no provider registered, publishing is allowed.
+ * to block. With no provider registered, publishing is allowed and a move unpublishes nothing.
  */
 export interface WorkflowPublishGuard {
 	assertCanPublish(workflowId: string, target: WorkflowPublishTarget): Promise<void>;

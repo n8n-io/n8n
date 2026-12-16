@@ -7,6 +7,7 @@ import type {
 	WorkflowTransferResult,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { GlobalConfig } from '@n8n/config';
 import type {
 	CredentialUsedByWorkflow,
 	ListQueryDb,
@@ -25,6 +26,8 @@ import {
 	WorkflowRepository,
 	WorkflowHistoryRepository,
 	WorkflowEntity,
+	WorkflowPublicationOutboxRepository,
+	WorkflowPublicationReason,
 	WorkflowPublishHistoryRepository,
 } from '@n8n/db';
 import type { PolicyDecision } from '@n8n/decorators';
@@ -77,6 +80,7 @@ import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 import { stripToolSuffix } from '@/utils';
 
+import { WorkflowPublicationNotifier } from './publication/workflow-publication-notifier';
 import { WorkflowFinderService } from './workflow-finder.service';
 
 /**
@@ -135,8 +139,11 @@ function isOwnedBy(workflow: WorkflowEntity, project: Project): boolean {
 	return workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id === project.id;
 }
 
-/** The event fields that name who moved the workflows. */
-type MoveCaller = Pick<RelayEventMap['workflow-deactivated'], 'publicApi' | 'source' | 'loginId'>;
+function publishedVersionChangedError(workflow: WorkflowEntity) {
+	return new TransferWorkflowError(
+		`The published version of workflow "${workflow.name}" changed during the move. Try again.`,
+	);
+}
 
 /** A project move refuses workflows the destination already owns. The preview refuses them too. */
 function assertNoneOwnedBy(workflows: WorkflowEntity[], destinationProject: Project) {
@@ -177,6 +184,9 @@ export class EnterpriseWorkflowService {
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
 		private readonly workflowPublishGuard: WorkflowPublishGuardProxy,
 		private readonly eventService: EventService,
+		private readonly globalConfig: GlobalConfig,
+		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
+		private readonly workflowPublicationNotifier: WorkflowPublicationNotifier,
 	) {}
 
 	async shareWithProjects(
@@ -1355,36 +1365,41 @@ export class EnterpriseWorkflowService {
 		workflows: WorkflowEntity[],
 		removedWorkflowIds: string[],
 		destinationProject: Project,
-		caller: MoveCaller,
+		caller: Pick<RelayEventMap['workflow-deactivated'], 'publicApi' | 'source' | 'loginId'>,
 	): Promise<Set<string>> {
 		const toUnpublish = new Map<string, WorkflowEntity>();
 		try {
 			const movedWorkflows = workflows.filter(
 				(workflow) => !isOwnedBy(workflow, destinationProject),
 			);
-			const current = await this.workflowRepository.findByIds(
-				movedWorkflows.map((workflow) => workflow.id),
-				{ fields: ['activeVersionId'] },
+			const currentVersionIds = new Map(
+				(
+					await this.workflowRepository.findByIds(
+						movedWorkflows.map((workflow) => workflow.id),
+						{ fields: ['activeVersionId'] },
+					)
+				).map(({ id, activeVersionId }) => [id, activeVersionId]),
 			);
 			const requiringReview = await this.workflowPublishGuard.findWorkflowsRequiringReviewAfterMove(
-				current.flatMap(({ id, activeVersionId }) =>
-					activeVersionId ? [{ workflowId: id, versionId: activeVersionId }] : [],
+				[...currentVersionIds].flatMap(([workflowId, versionId]) =>
+					versionId ? [{ workflowId, versionId }] : [],
 				),
 				destinationProject,
 			);
 
 			for (const workflow of movedWorkflows) {
 				if (!requiringReview.has(workflow.id)) continue;
-				const currentVersionId = current.find(({ id }) => id === workflow.id)?.activeVersionId;
-				if (currentVersionId !== workflow.activeVersionId) {
-					throw new TransferWorkflowError(
-						`The published version of workflow "${workflow.name}" changed during the move. Try again.`,
-					);
+				if (currentVersionIds.get(workflow.id) !== workflow.activeVersionId) {
+					throw publishedVersionChangedError(workflow);
 				}
 			}
 
 			for (const workflow of await this.workflowRepository.findByIds([...requiringReview])) {
 				toUnpublish.set(workflow.id, workflow);
+			}
+			// A workflow deleted during the move must not fall back to a republish.
+			if (toUnpublish.size < requiringReview.size) {
+				throw new TransferWorkflowError('A workflow changed during the move. Try again.');
 			}
 
 			await this.transferWorkflowOwnership(user, workflows, destinationProject, toUnpublish);
@@ -1394,18 +1409,17 @@ export class EnterpriseWorkflowService {
 			throw error;
 		}
 
-		for (const { id, activeVersionId } of workflows) {
-			const workflow = toUnpublish.get(id);
-			if (!workflow) continue;
+		for (const workflow of toUnpublish.values()) {
+			const deactivatedVersionId = workflow.activeVersionId;
 			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active field in sync for event consumers.
 			workflow.active = false;
 			workflow.activeVersionId = null;
 			workflow.activeVersion = null;
 			this.eventService.emit('workflow-deactivated', {
 				user,
-				workflowId: id,
+				workflowId: workflow.id,
 				workflow,
-				deactivatedVersionId: activeVersionId,
+				deactivatedVersionId,
 				reason: 'review-required',
 				projectId: destinationProject.id,
 				...caller,
@@ -1468,11 +1482,7 @@ export class EnterpriseWorkflowService {
 						updatedAt: loaded.updatedAt,
 					},
 				);
-				if (!affected) {
-					throw new TransferWorkflowError(
-						`The published version of workflow "${workflow.name}" changed during the move. Try again.`,
-					);
-				}
+				if (!affected) throw publishedVersionChangedError(workflow);
 				await this.workflowPublishHistoryRepository.addRecord(
 					{
 						workflowId: workflow.id,
@@ -1482,8 +1492,17 @@ export class EnterpriseWorkflowService {
 					},
 					trx,
 				);
+				if (this.globalConfig.workflows.useWorkflowPublicationService) {
+					await this.outboxRepository.enqueue(
+						workflow.id,
+						workflow.activeVersionId,
+						WorkflowPublicationReason.Publish,
+						trx,
+					);
+				}
 			}
 		});
+		if (toUnpublish.size > 0) this.workflowPublicationNotifier.requestDrain();
 
 		// Update workflow project cache entries
 		for (const workflow of workflows) {

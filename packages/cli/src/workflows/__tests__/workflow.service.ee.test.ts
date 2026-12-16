@@ -87,6 +87,9 @@ describe('EnterpriseWorkflowService', () => {
 			workflowHistoryRepository,
 			workflowPublishGuard,
 			mock(), // eventService
+			mock(), // globalConfig
+			mock(), // outboxRepository
+			mock(), // workflowPublicationNotifier
 		);
 	});
 
