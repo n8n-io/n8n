@@ -1262,6 +1262,7 @@ describe('PromotionsGitService (git operations)', () => {
 	describe('readFilesAtCommit', () => {
 		const commitSha = 'c'.repeat(40);
 		const filePaths = ['n8n/manifest.json', 'n8n/projects/a-p1/workflows/b-w1/workflow.json'];
+		const limits = { maxEntries: 10, maxEntryBytes: 100, maxUncompressedBytes: 150 };
 		const read = async (over: Record<string, unknown> = {}) =>
 			await gitService.readFilesAtCommit({
 				paths,
@@ -1300,7 +1301,7 @@ describe('PromotionsGitService (git operations)', () => {
 			);
 			mockGit.binaryCatFile.mockResolvedValue(Buffer.from('a1 blob 10\n0123456789\n'));
 
-			const files = await read({ maxFileBytes: 100, filePaths: [...filePaths, 'n8n/link.json'] });
+			const files = await read({ limits, filePaths: [...filePaths, 'n8n/link.json'] });
 
 			expect(mockGit.raw).toHaveBeenCalledWith([
 				'ls-tree',
@@ -1322,7 +1323,24 @@ describe('PromotionsGitService (git operations)', () => {
 		it('with a size limit, reads nothing when no file is within the limit', async () => {
 			mockGit.raw.mockResolvedValue(`100644 blob b1 5000\t${filePaths[1]}\0`);
 
-			await expect(read({ maxFileBytes: 100 })).resolves.toEqual(new Map());
+			await expect(read({ limits })).resolves.toEqual(new Map());
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		});
+
+		it('with a size limit, reads nothing when the files together are above the total limit', async () => {
+			mockGit.raw.mockResolvedValue(
+				[`100644 blob a1 80\t${filePaths[0]}`, `100644 blob b1 80\t${filePaths[1]}`].join('\0') +
+					'\0',
+			);
+
+			await expect(read({ limits })).resolves.toEqual(new Map());
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		});
+
+		it('with a size limit, sends no path to Git when there are more paths than the entry limit', async () => {
+			await expect(read({ limits: { ...limits, maxEntries: 1 } })).resolves.toEqual(new Map());
+
+			expect(mockGit.raw).not.toHaveBeenCalled();
 			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
 		});
 

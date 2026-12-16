@@ -1,6 +1,4 @@
-import { entityFilePath } from '@/modules/n8n-packages/io/manifest-entry';
-import { FORMAT_VERSION } from '@/modules/n8n-packages/spec/constants';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
+import { FORMAT_VERSION, type PackageManifest } from '@/modules/n8n-packages';
 
 import { PACKAGE_SUBFOLDER } from '../constants';
 import { buildPreview, type PreviewSide } from '../promotion-preview';
@@ -11,6 +9,8 @@ const WORKFLOW_TARGET = `${PROJECT.target}/workflows/sync-wf`;
 // export puts a table of another project at the top level. The base side, like the slice, has no
 // file for the table: the branch holds it in the folder of the other project.
 const TABLE_TARGET = 'data-tables/invoices-T';
+const WORKFLOW_FILE = `${PACKAGE_SUBFOLDER}/${WORKFLOW_TARGET}/workflow.json`;
+const TABLE_FILE = `${PACKAGE_SUBFOLDER}/${TABLE_TARGET}/data-table.json`;
 
 /** The project with workflow `wf`, which uses table `T`. The base side has no file for the table. */
 function side({ workflowBlob, withTable }: { workflowBlob: string; withTable: boolean }) {
@@ -26,10 +26,8 @@ function side({ workflowBlob, withTable }: { workflowBlob: string; withTable: bo
 		},
 	};
 	const blobByPath = new Map([
-		[`${PACKAGE_SUBFOLDER}/${entityFilePath('workflows', WORKFLOW_TARGET)}`, workflowBlob],
-		...(withTable
-			? [[`${PACKAGE_SUBFOLDER}/${entityFilePath('dataTables', TABLE_TARGET)}`, 'table'] as const]
-			: []),
+		[WORKFLOW_FILE, workflowBlob],
+		...(withTable ? [[TABLE_FILE, 'table'] as const] : []),
 	]);
 	return { manifest, blobByPath } satisfies PreviewSide;
 }

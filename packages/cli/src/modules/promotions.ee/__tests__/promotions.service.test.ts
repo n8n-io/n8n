@@ -1695,10 +1695,10 @@ describe('PromotionsService', () => {
 			name,
 			target: `projects/alpha/workflows/${id}`,
 		});
-		const workflowFile = (id: string) =>
+		const workflowFile = (id: string, name = id.toUpperCase()) =>
 			JSON.stringify({
 				id,
-				name: id.toUpperCase(),
+				name,
 				nodes: [],
 				connections: {},
 				versionId: `version-${id}`,
@@ -2314,13 +2314,21 @@ describe('PromotionsService', () => {
 		});
 
 		it('derives the slice that it writes before the commit, and pushes nothing that fails', async () => {
+			// The folder of the project must match its id, or the file is outside the slice.
+			const project = { ...alpha, target: 'projects/alpha-p1' };
+			const workflowPath = `${project.target}/workflows/w1/workflow.json`;
+			const manifest = buildManifest({
+				projects: [project],
+				workflows: [{ ...wf('w1'), target: `${project.target}/workflows/w1` }],
+			});
 			const branchFiles = {
-				'manifest.json': buildManifest({ projects: [alpha], workflows: [wf('w1')] }),
-				'projects/alpha/project.json': JSON.stringify(alpha),
-				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
+				'manifest.json': manifest,
+				[`${project.target}/project.json`]: JSON.stringify(project),
+				[workflowPath]: workflowFile('w1'),
 			};
+			const stagedWorkflow = workflowFile('w1', 'Renamed');
 			await writeExportTree(packageFolder, branchFiles);
-			mockExport(branchFiles);
+			mockExport({ ...branchFiles, [workflowPath]: stagedWorkflow });
 			ownedByP1('w1');
 			const refusal = new UserError('Package workflow file is not valid');
 			derivedPackageReader.read.mockRejectedValueOnce(refusal);
@@ -2333,11 +2341,13 @@ describe('PromotionsService', () => {
 			).rejects.toBe(refusal);
 
 			const [sliceSource, options] = derivedPackageReader.read.mock.calls[0];
-			expect(await sliceSource.listEntries()).toContain('manifest.json');
+			// The check sees the workflow that the push stages, not the one of the branch.
+			expect((await sliceSource.readFile(workflowPath)).toString()).toBe(stagedWorkflow);
 			expect(options).toEqual({ slice: true });
 			expect(gitService.commitAndPush).not.toHaveBeenCalled();
 			// The package on disk is back to the branch.
-			expect(await readExported('manifest.json')).toBe(branchFiles['manifest.json']);
+			expect(await readExported(workflowPath)).toBe(workflowFile('w1'));
+			expect(await readExported('manifest.json')).toBe(manifest);
 		});
 
 		it('keeps the push result and removes staging when backup cleanup fails', async () => {
@@ -2807,7 +2817,7 @@ describe('PromotionsService', () => {
 			await markCloned(input, 'dev');
 		});
 
-		it('lists the package of the branch at one commit and reads files from that commit', async () => {
+		it('lists the package of the branch at one commit', async () => {
 			gitService.listBranchTree.mockResolvedValue({
 				commitSha,
 				lsTreeOutput:
@@ -2818,7 +2828,6 @@ describe('PromotionsService', () => {
 						'100644 blob x1\tn8n/projects/other-p2/project.json',
 					].join('\0') + '\0',
 			});
-			gitService.readFilesAtCommit.mockResolvedValue(new Map([[workflowPath, '{"id":"w1"}']]));
 
 			const branch = await service.readBranchPackage('p1', 'apply');
 
@@ -2849,17 +2858,6 @@ describe('PromotionsService', () => {
 				{ entityId: 'p1', type: 'project' },
 				{ entityId: 'w1', type: 'workflow' },
 			]);
-			await expect(branch.readFiles([workflowPath])).resolves.toEqual(
-				new Map([[workflowPath, '{"id":"w1"}']]),
-			);
-			expect(gitService.readFilesAtCommit).toHaveBeenCalledWith(
-				expect.objectContaining({
-					commitSha,
-					branchName: 'dev',
-					environmentId: ENVIRONMENT_ID,
-					filePaths: [workflowPath],
-				}),
-			);
 		});
 
 		it('reads the project files of the index with the size limit of a package entry', async () => {
@@ -2883,7 +2881,7 @@ describe('PromotionsService', () => {
 				expect.objectContaining({
 					commitSha,
 					filePaths: ['n8n/projects/orders-p1/project.json', 'n8n/projects/other-p2/project.json'],
-					maxFileBytes: 1024,
+					limits: expect.objectContaining({ maxEntryBytes: 1024 }),
 				}),
 			);
 			expect(index.projects).toEqual([
@@ -2892,7 +2890,7 @@ describe('PromotionsService', () => {
 			]);
 		});
 
-		it('lists a branch without commits as empty and refuses to read a file from it', async () => {
+		it('lists a branch without commits as empty and reads nothing from it', async () => {
 			gitService.listBranchTree.mockResolvedValue({ commitSha: null, lsTreeOutput: '' });
 
 			const branch = await service.readBranchPackage('p1', 'apply');
@@ -2904,7 +2902,13 @@ describe('PromotionsService', () => {
 				files: [],
 				hasManifest: false,
 			});
-			await expect(branch.readFiles(['n8n/manifest.json'])).rejects.toThrow('no exported package');
+			await expect(branch.readPackage()).resolves.toBeNull();
+			await expect(branch.readIndex()).resolves.toEqual({
+				projects: [],
+				workflows: [],
+				credentials: [],
+				dataTables: [],
+			});
 			expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
 		});
 

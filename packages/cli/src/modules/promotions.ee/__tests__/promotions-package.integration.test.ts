@@ -6937,7 +6937,7 @@ describe('Promotion base branch listing', () => {
 		expect(branch).toMatchObject({ commitSha: null, files: [] });
 	});
 
-	it('reads the package of the apply branch at one commit, contents included', async () => {
+	it('reads the package of the apply branch at one commit', async () => {
 		const remote = await createRemote();
 		const projectPath = `n8n/projects/orders-${project.id}/project.json`;
 		await writeRemoteFile(remote, projectPath, '{"name":"Orders"}');
@@ -6954,20 +6954,17 @@ describe('Promotion base branch listing', () => {
 		expect(branch.files).toEqual([
 			expect.objectContaining({ entityId: project.id, path: projectPath }),
 		]);
-		await expect(branch.readFiles([projectPath, 'n8n/manifest.json'])).resolves.toEqual(
-			new Map([
-				[projectPath, '{"name":"Orders"}'],
-				['n8n/manifest.json', '{"packageFormatVersion":"1"}'],
-			]),
-		);
+		const nameOf = async (read: typeof branch) =>
+			(await read.readIndex()).projects.find(({ id }) => id === project.id)?.name;
+		await expect(nameOf(branch)).resolves.toBe('Orders');
 
 		// A later push is read at its own commit, and the earlier commit stays readable.
 		await writeRemoteFile(remote, projectPath, '{"name":"Renamed"}');
 		await commitAndPushRemote(remote, 'Rename');
 		const later = await service.readBranchPackage(project.id, 'apply');
 		expect(later.commitSha).not.toBe(branch.commitSha);
-		expect((await later.readFiles([projectPath])).get(projectPath)).toBe('{"name":"Renamed"}');
-		expect((await branch.readFiles([projectPath])).get(projectPath)).toBe('{"name":"Orders"}');
+		await expect(nameOf(later)).resolves.toBe('Renamed');
+		await expect(nameOf(branch)).resolves.toBe('Orders');
 	});
 
 	it('preserves files with matching IDs or variable slugs across collections and scopes', async () => {

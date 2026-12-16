@@ -19,7 +19,6 @@ import {
 	previewSource,
 	promoteCheckRevision,
 	resourceKey,
-	scopeManifestToProject,
 } from './promotion-preview';
 import { PromotionReviewGateService } from './promotion-review-gate.service';
 import type { BranchPackage, PromotionOperationInput } from './promotions.types';
@@ -103,7 +102,7 @@ export class PromotePreviewService {
 			},
 			projectIds: [projectId],
 			base: {
-				manifest: slice ? scopeManifestToProject(slice.manifest, projectId) : null,
+				manifest: slice?.manifest ?? null,
 				blobByPath: blobsByPath(branch.files),
 				ownedCredentials: true,
 				visibleCredentialIds,

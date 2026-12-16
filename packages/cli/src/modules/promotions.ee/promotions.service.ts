@@ -136,6 +136,7 @@ import type {
 	PromotionGitCredentials,
 	PromotionOperationInput,
 } from './promotions.types';
+import type { TreeReadLimits } from './tree-read-limits';
 import {
 	WorkingCopyUpdater,
 	type ScannedBranch,
@@ -1899,7 +1900,7 @@ export class PromotionsService {
 			],
 		});
 
-		const readFiles = async (filePaths: readonly string[], maxFileBytes?: number) => {
+		const readFiles = async (filePaths: readonly string[], limits?: TreeReadLimits) => {
 			if (commitSha === null) {
 				throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 			}
@@ -1909,7 +1910,7 @@ export class PromotionsService {
 				environmentId: input.environmentId,
 				commitSha,
 				filePaths,
-				maxFileBytes,
+				limits,
 			});
 		};
 		return {
@@ -1922,14 +1923,12 @@ export class PromotionsService {
 			hasManifest: lsTreeOutput
 				.split('\0')
 				.some((record) => record.endsWith(`\t${PACKAGE_MANIFEST_PATH}`)),
-			// Not `readFiles` itself, so a caller cannot set the size limit by accident.
-			readFiles: async (filePaths) => await readFiles(filePaths),
 			readPackage: async () =>
 				commitSha === null ? null : await this.readPackageAtCommit(operation, commitSha, projectId),
 			readIndex: async () =>
 				await readBranchIndex(
 					repositoryPathsOf(lsTreeOutput),
-					async (filePaths) => await readFiles(filePaths, this.packageImportConfig.maxEntryBytes),
+					async (filePaths) => await readFiles(filePaths, this.packageImportConfig),
 				),
 		};
 	}

@@ -832,13 +832,18 @@ describe('DerivedPackageReader', () => {
 
 		it('keeps at most 64 packages', async () => {
 			const first = vi.fn(async () => files());
+			const second = vi.fn(async () => files());
 			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
-			for (let i = 1; i <= 64; i++) {
+			await reader.readAtCommit({ commitSha: 'sha-lru-1' }, second);
+			for (let i = 2; i <= 64; i++) {
 				await reader.readAtCommit({ commitSha: `sha-lru-${i}` }, async () => files());
 			}
 
+			// The 65th package pushes out the first one, and the second one is still there.
+			await reader.readAtCommit({ commitSha: 'sha-lru-1' }, second);
 			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
 
+			expect(second).toHaveBeenCalledTimes(1);
 			expect(first).toHaveBeenCalledTimes(2);
 		});
 

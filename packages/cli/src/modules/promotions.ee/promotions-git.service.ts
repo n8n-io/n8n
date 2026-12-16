@@ -739,9 +739,10 @@ export class PromotionsGitService {
 	}
 
 	/**
-	 * Reads files of one commit. With `maxFileBytes`, it lists the sizes first and reads all files
-	 * in one `cat-file --batch`. It leaves out a file above the limit and a path that the commit
-	 * does not hold.
+	 * Reads files of one commit. With `limits`, it lists the sizes first and reads all files in one
+	 * `cat-file --batch`. It leaves out a file above the entry limit and a path that the commit
+	 * does not hold. It reads no file when there are more paths than `maxEntries`, or when the
+	 * files together are above `maxUncompressedBytes`.
 	 */
 	async readFilesAtCommit({
 		paths,
@@ -749,25 +750,28 @@ export class PromotionsGitService {
 		environmentId,
 		commitSha,
 		filePaths,
-		maxFileBytes,
+		limits,
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
 		commitSha: string;
 		filePaths: readonly string[];
-		maxFileBytes?: number;
+		limits?: Pick<TreeReadLimits, 'maxEntries' | 'maxEntryBytes' | 'maxUncompressedBytes'>;
 	}): Promise<Map<string, string>> {
 		if (!COMMIT_SHA.test(commitSha)) {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
 		}
 		if (filePaths.length === 0) return new Map();
+		// Check the count first, so a long list of paths never goes to Git.
+		if (limits && filePaths.length > limits.maxEntries) return new Map();
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
-				if (maxFileBytes !== undefined) {
+				if (limits) {
 					const entries = blobsWithinSize(
 						await simpleGit(options).raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
-						maxFileBytes,
+						limits.maxEntryBytes,
 					);
-					if (entries.length === 0) return new Map();
+					const totalBytes = entries.reduce((total, { size }) => total + size, 0);
+					if (entries.length === 0 || totalBytes > limits.maxUncompressedBytes) return new Map();
 					const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
 					const output: Buffer = await simpleGit({
 						...options,
