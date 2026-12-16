@@ -915,14 +915,22 @@ describe('AgentTaskService', () => {
 			);
 		});
 
-		it('registers no crons when durable scheduling is on, even for a broadcast from a legacy peer', async () => {
-			durableJobRegistrar.isEnabled.mockReturnValue(true);
+		it.each([
+			['leader', true],
+			['follower', false],
+		])(
+			'reconciles durable jobs without registering crons on a %s when durable scheduling is on',
+			async (_role, isLeader) => {
+				const peer = buildService(isLeader);
+				durableJobRegistrar.isEnabled.mockReturnValue(true);
 
-			await service.handleTasksChanged({ agentId: AGENT_ID });
+				await peer.handleTasksChanged({ agentId: AGENT_ID });
 
-			expect(agentTaskScheduler.register).not.toHaveBeenCalled();
-			expect(agentRepository.findOne).not.toHaveBeenCalled();
-		});
+				expect(durableJobRegistrar.reconcile).toHaveBeenCalledWith(AGENT_ID);
+				expect(agentTaskScheduler.register).not.toHaveBeenCalled();
+				expect(agentRepository.findOne).not.toHaveBeenCalled();
+			},
+		);
 	});
 
 	describe('deregisterAgentTasks', () => {

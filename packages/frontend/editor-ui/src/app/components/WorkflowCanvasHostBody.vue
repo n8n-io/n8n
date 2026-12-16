@@ -25,6 +25,8 @@ const props = defineProps<{
 	refreshKey: number;
 	/** Workflow data to open without a fetch (e.g. an editor hand-off snapshot). Falls back to fetching by id. */
 	initialWorkflow?: IWorkflowDb;
+	/** Whether the server has `initialWorkflow`. A new editor workflow has an id before it is saved. */
+	initialWorkflowSaved?: boolean;
 	/** Execution to display once on open, seeded directly (e.g. an editor hand-off snapshot). */
 	initialExecution?: IExecutionResponse;
 }>();
@@ -93,7 +95,7 @@ async function loadWorkflow(force: boolean) {
 	// of fetching. Later refresh-key bumps (e.g. an agent edit) go through the
 	// fetch path so the canvas reflects the saved workflow, not the stale snapshot.
 	if (!force && props.initialWorkflow) {
-		await openWorkflow(props.initialWorkflow);
+		await openWorkflow(props.initialWorkflow, props.initialWorkflowSaved ?? false);
 		// `openWorkflow` loads the document but doesn't own the loading flag —
 		// `initializeWorkflow` normally clears it — so clear it here or the host
 		// stays in its loading state forever.
@@ -163,7 +165,7 @@ const isReady = computed(() => !isLoading.value && !!currentWorkflowDocumentStor
 			data-test-id="workflow-canvas-host-error"
 		/>
 		<template v-else-if="isReady">
-			<MainHeader :class="$style.header" />
+			<MainHeader :class="$style.header" show-executions-menu />
 			<div ref="canvas" :class="$style.canvas">
 				<NodeView />
 			</div>

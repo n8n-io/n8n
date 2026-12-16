@@ -1,3 +1,4 @@
+import { agentUserActionSuspendSchema, type AgentUserActionSuspendPayload } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
 type SuspendCardPayload = {
@@ -20,6 +21,11 @@ export function isIntegrationActionSuspendPayload(value: unknown): boolean {
 		'type' in value &&
 		value.type === 'integration_action'
 	);
+}
+
+/** The payload of a job that waits for the user to do something, for example sign in on a page. */
+export function isUserActionSuspendPayload(value: unknown): value is AgentUserActionSuspendPayload {
+	return agentUserActionSuspendSchema.safeParse(value).success;
 }
 
 export function isApprovalSuspendPayload(value: unknown): value is ApprovalSuspendPayload {

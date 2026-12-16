@@ -10,7 +10,7 @@ export class CreateUsersPublicDto extends Z.array(invitedUserSchema) {}
 const invitedUserResultSchema = z.object({
 	user: z.object({
 		id: z.string().openapi({ readOnly: true, example: '123e4567-e89b-12d3-a456-426614174000' }),
-		email: z.string().email().openapi({ example: 'john.doe@company.com' }),
+		email: z.email().openapi({ example: 'john.doe@company.com' }),
 		inviteAcceptUrl: z.string().optional().openapi({
 			readOnly: true,
 			description:

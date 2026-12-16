@@ -40,6 +40,8 @@ const props = withDefaults(defineProps<DropdownMenuProps<T, D>>(), {
 	teleported: true,
 	loading: false,
 	loadingItemCount: 3,
+	hasMore: false,
+	loadingMore: false,
 	searchable: false,
 	searchMode: 'internal',
 	searchPlaceholder: 'Search...',
@@ -54,6 +56,7 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId?: T];
 	'submenu:toggle': [itemId: T, open: boolean];
 	'item-mouseup': [item: DropdownMenuItemProps<T, D>];
+	'load-more': [itemId?: T];
 }>();
 
 const slots = defineSlots<DropdownMenuSlots<T, D>>();
@@ -224,6 +227,33 @@ const handleContentFocusIn = (event: FocusEvent) => {
 	focusExternalTarget();
 };
 
+function getFocusableControls(container: HTMLElement) {
+	return [...container.querySelectorAll<HTMLElement>('*')].filter(
+		(element) => element.tabIndex >= 0 && !element.matches(':disabled'),
+	);
+}
+
+/**
+ * Keeps Tab and Enter on controls inside item slots, such as a trailing button.
+ * Without this, the menu takes Tab and Enter: Tab closes it and Enter selects the item.
+ * Tab closes the menu only when no control is left in that direction.
+ */
+function handleContentKeydown(event: KeyboardEvent) {
+	const content = event.currentTarget;
+	const { target } = event;
+	if (!(content instanceof HTMLElement) || !(target instanceof HTMLElement)) return;
+	if (target === content || target.closest('[data-menu-content]') !== content) return;
+
+	if (event.key === 'Tab') {
+		const controls = getFocusableControls(content);
+		const index = controls.indexOf(target);
+		if (index >= 0 && controls[index + (event.shiftKey ? -1 : 1)]) event.stopPropagation();
+		return;
+	}
+
+	if (event.key === 'Enter' && target.closest('button')) event.stopPropagation();
+}
+
 const handleOpenChange = (open: boolean) => {
 	internalOpen.value = open;
 	emit('update:modelValue', open);
@@ -280,6 +310,10 @@ const handleItemSearch = (term: string, itemId: T) => {
 
 const handleItemMouseUp = (item: DropdownMenuItemProps<T, D>) => {
 	emit('item-mouseup', item);
+};
+
+const handleLoadMore = (itemId?: T) => {
+	emit('load-more', itemId);
 };
 
 // Hover trigger support
@@ -500,6 +534,7 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 				@mouseenter="cancelHoverClose"
 				@mouseleave="triggerHoverLeave"
 				@focusin.capture="handleContentFocusIn"
+				@keydown.capture="handleContentKeydown"
 				@interact-outside="handleContentInteractOutside"
 			>
 				<slot v-if="slots.content" name="content" />
@@ -528,6 +563,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								:items="items"
 								:loading="loading"
 								:loading-item-count="loadingItemCount"
+								:has-more="hasMore"
+								:loading-more="loadingMore"
 								:empty-text="emptyText"
 								:highlighted-index="searchableContent.highlightedIndex"
 								:open-sub-menu-index="searchableContent.openSubMenuIndex"
@@ -539,6 +576,7 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								@search="handleItemSearch"
 								@submenu:toggle="searchableContent.onSubMenuOpenChange"
 								@item-mouseup="handleItemMouseUp"
+								@load-more="handleLoadMore"
 							>
 								<template v-if="slots.loading" #loading>
 									<slot name="loading" />
@@ -567,12 +605,15 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 							:items="items"
 							:loading="loading"
 							:loading-item-count="loadingItemCount"
+							:has-more="hasMore"
+							:loading-more="loadingMore"
 							:empty-text="emptyText"
 							:open-sub-menu-index="openSubMenuIndex"
 							@select="handleItemSelect"
 							@search="handleItemSearch"
 							@submenu:toggle="handleSubMenuOpenChange"
 							@item-mouseup="handleItemMouseUp"
+							@load-more="handleLoadMore"
 						>
 							<template v-if="slots.loading" #loading>
 								<slot name="loading" />

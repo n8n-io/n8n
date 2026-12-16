@@ -6,7 +6,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
-import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
+import { CHAT_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
 import { codeNodeEditorEventBus, globalLinkActionsEventBus } from '@/app/event-bus';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
@@ -24,6 +24,11 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
+import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
+import { useLogsStore } from '@/app/stores/logs.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -130,7 +135,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	// A run using an n8n-managed credential consumes credits; invalidate the wallet
 	// cache so any balance pill reflects them. Gated on managed credentials so
 	// ordinary runs don't trigger a refetch.
-	refreshWalletAfterBilledRun(documentId);
+	const walletRefresh = refreshWalletAfterBilledRun(documentId);
 
 	const telemetry = useTelemetry();
 
@@ -177,6 +182,20 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		successToastAlreadyShown = true;
 	}
 
+	// Not awaited, so a slow wallet request does not hold back the run data.
+	if (walletRefresh) {
+		// Read the chat now: the user can close it while the wallet loads.
+		const canvasChatKey =
+			isCanvasChatOpen() && isChatTriggerRun(documentId) ? useLogsStore().chatSessionId : undefined;
+		const run = { executionId: data.executionId, workflowId: data.workflowId };
+		const isSuccess = data.status === 'success';
+		// A host that hides the result toasts gets no top-up toast either.
+		const showToast = isSuccess ? !suppressExecutionSuccessToasts : !suppressExecutionErrorToasts;
+		void walletRefresh.then(
+			async () => await showLowBalanceNudge(run, { canvasChatKey, isSuccess, showToast }),
+		);
+	}
+
 	const execution = await fetchExecutionData(data.executionId, documentId);
 
 	/**
@@ -217,23 +236,65 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 }
 
 /**
- * Force-refreshes the AI gateway wallet when the finished run used an n8n-managed
- * credential. No-op when the gateway is disabled or no managed credential is present.
+ * A run from the canvas chat shows the low-balance card in the chat, once for each chat.
+ * The card also covers failed runs, because an empty balance stops the run. Other runs,
+ * and chat runs after the card, show the low-balance toast next to the result toast:
+ * after a successful run when the balance is low, and after a failed run when it is empty.
  */
-export function refreshWalletAfterBilledRun(documentId: WorkflowDocumentId) {
-	const settingsStore = useSettingsStore();
-	if (!settingsStore.isAiGatewayEnabled) {
-		return;
+async function showLowBalanceNudge(
+	run: { executionId: string; workflowId: string },
+	{
+		canvasChatKey,
+		isSuccess,
+		showToast,
+	}: { canvasChatKey?: string; isSuccess: boolean; showToast: boolean },
+) {
+	if (canvasChatKey !== undefined) {
+		const reply = { chatKey: canvasChatKey, usesGatewayCredits: true, workflowId: run.workflowId };
+		// A newer chat session keeps its own card.
+		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat', {
+			currentChatKey: () => useLogsStore().chatSessionId,
+		});
+		if (await checkAfterReply(reply, { refreshWallet: false })) return;
 	}
 
-	const aiGatewayStore = useAiGatewayStore();
-	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
-	const usedManagedCredential = nodes.some((node) =>
-		aiGatewayStore.hasGatewayManagedCredential(node),
+	if (showToast) await useLowBalanceRunToast().showIfLowBalance(run, { emptyOnly: !isSuccess });
+}
+
+/** Whether the chat of the logs panel is open. The floating chat window replaces it when open. */
+function isCanvasChatOpen(): boolean {
+	return useLogsStore().isOpen && !useChatHubPanelStore().isOpen;
+}
+
+/** Whether the chat trigger started the run. */
+function isChatTriggerRun(documentId: WorkflowDocumentId): boolean {
+	const runData =
+		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData ?? {};
+	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
+	return Object.keys(runData).some(
+		(nodeName) => workflowDocumentStore.getNodeByName(nodeName)?.type === CHAT_TRIGGER_NODE_TYPE,
 	);
-	if (usedManagedCredential) {
-		void aiGatewayStore.fetchWallet({ force: true });
+}
+
+/**
+ * Force-refreshes the AI gateway wallet when an enabled node of the workflow uses an
+ * n8n-managed credential. Returns the refresh, or `undefined` when the gateway is
+ * disabled or no such node exists.
+ */
+export function refreshWalletAfterBilledRun(
+	documentId: WorkflowDocumentId,
+): Promise<void> | undefined {
+	const settingsStore = useSettingsStore();
+	if (!settingsStore.isAiGatewayEnabled) {
+		return undefined;
 	}
+
+	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
+	if (!useRunsOnGatewayCredits().runsOnGatewayCredits(nodes)) {
+		return undefined;
+	}
+
+	return useAiGatewayStore().fetchWallet({ force: true });
 }
 
 /**
