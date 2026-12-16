@@ -136,15 +136,14 @@ describe('statusOf', () => {
 		};
 		assert.equal(statusOf('CVE-1 zlib', n8n, context([result])).status, 'no-upstream-fix');
 		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
-		const libc = {
-			...result,
-			source: 'DEBIAN_IMAGE',
-			platforms: [platform([], [finding('CVE-2', 'HIGH', 'libc6')])],
-		};
-		assert.equal(
-			statusOf('CVE-2 libc6', debian, context([libc], new Set(['CVE-2 libc6']))).status,
-			'needs-rebuild',
-		);
+		const packages = ['libc6', 'libzstd1', 'libssl3t64', 'bash'];
+		const remaining = packages.map((pkg) => finding('CVE-2', 'HIGH', pkg));
+		const upstream = { ...result, source: 'DEBIAN_IMAGE', platforms: [platform([], remaining)] };
+		const ctx = context([upstream], new Set(packages.map((pkg) => `CVE-2 ${pkg}`)));
+		assert.equal(statusOf('CVE-2 libc6', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 libzstd1', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 libssl3t64', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 bash', debian, ctx).status, 'no-upstream-fix');
 	});
 
 	it('does not attribute other distroless packages to the Node builder', () => {

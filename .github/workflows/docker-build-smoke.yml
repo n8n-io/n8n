@@ -127,6 +127,19 @@ jobs:
           # would write an empty snapshot over the release layers.
           docker-cache-key: docker-smoke
 
+      # The local Docker builder can use the image that Bake loaded above.
+      - name: Extend the Alpine image with curl as in the Execute Command docs
+        run: |
+          alpine=$(docker buildx bake -f docker/docker-bake.hcl --print base | jq -er '.target.base.args.ALPINE_IMAGE')
+          docker build --builder default --output=type=cacheonly - <<EOF
+          FROM $alpine AS tools
+          FROM n8nio/n8n:local
+          USER root
+          RUN --mount=type=bind,from=tools,target=/tools LD_LIBRARY_PATH=/tools/usr/lib /tools/sbin/apk add --no-cache curl
+          USER node
+          RUN ! command -v apk && curl --version && n8n --version
+          EOF
+
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
 
       - id: cloud-token

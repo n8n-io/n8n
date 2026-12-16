@@ -68,13 +68,6 @@ export const branchOf = (result) =>
 /** The run summary lists all the findings. An alert lists the first ones. */
 const MAX_LISTED = 10;
 
-/**
- * PYTHON_IMAGE only feeds the runners image, which runs `apk upgrade` at build
- * time. So a finding there that has a fix is already fixed in the release image.
- * The scan reads only OS packages, so a version update does not remove more.
- */
-const UPGRADED_AT_BUILD = new Set(['PYTHON_IMAGE']);
-
 const digestOf = (ref) => ref.split('@')[1].slice(0, 'sha256:'.length + 12);
 
 const unique = (findings) => [
@@ -191,8 +184,6 @@ export function planAlerts(
 				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the ${UPSTREAM_GATE_HOURS}-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
 			);
 		}
-
-		if (UPGRADED_AT_BUILD.has(source)) continue;
 
 		if (
 			result.status === 'version-update' &&

@@ -143,10 +143,10 @@ describe('planAlerts', () => {
 		assert.match(planAlerts([node], {}, { now, manual: true }).alerts[0], /in the Node PR\./);
 	});
 
-	it('alerts on a version update, then again after 7 days', () => {
-		const update = result('ALPINE_IMAGE', 'version-update', {
+	it('alerts on a runner Python version update, then again after 7 days', () => {
+		const update = result('PYTHON_IMAGE', 'version-update', {
 			versionUpdate: {
-				ref: `alpine:3.24@${digest('c')}`,
+				ref: `python:3.13.18-alpine3.25@${digest('c')}`,
 				platforms: [
 					{ platform: 'linux/amd64', removed: [finding('CVE-1')] },
 					{ platform: 'linux/arm64', removed: [finding('CVE-1')] },
@@ -156,7 +156,10 @@ describe('planAlerts', () => {
 		const first = planAlerts([update], {}, { now });
 		const quiet = planAlerts([update], first.state, { now: now + DAY });
 		const repeat = planAlerts([update], first.state, { now: now + REPEAT_MS });
-		assert.match(first.alerts[0], /version update needed\. `alpine:3\.24` removes 1 finding\./);
+		assert.match(
+			first.alerts[0],
+			/version update needed\. `python:3\.13\.18-alpine3\.25` removes 1 finding\./,
+		);
 		assert.deepEqual(quiet.alerts, []);
 		assert.equal(repeat.alerts.length, 1);
 	});
@@ -225,12 +228,12 @@ describe('planAlerts', () => {
 		assert.match(alert, /CVE-2 \(LOW: zlib\)/);
 	});
 
-	it('skips the finding alerts for PYTHON_IMAGE, which apk upgrade fixes at build time', () => {
+	it('alerts on stale packages inherited from the runner Python image', () => {
 		const state = { findings: { 'PYTHON_IMAGE CVE-1 zlib': ago(STALE_MS) } };
 		const source = withRemaining('PYTHON_IMAGE', 'no-upstream-fix', [finding('CVE-1')]);
 		const { alerts, state: next } = planAlerts([source], state, { now });
-		assert.deepEqual(alerts, []);
-		assert.deepEqual(next.findings, {});
+		assert.match(alerts[0], /`PYTHON_IMAGE`: 1 finding fixable for 7 days/);
+		assert.equal(next.findings['PYTHON_IMAGE CVE-1 zlib'], ago(STALE_MS));
 	});
 });
 

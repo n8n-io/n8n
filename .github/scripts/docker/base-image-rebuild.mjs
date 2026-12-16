@@ -104,9 +104,35 @@ while read -r pkg fixed; do
 done`,
 };
 
-// Match the targeted upgrades in docker/images/n8n-base. These packages can
-// get a fix in a rebuild even when the OS image digest does not change.
-const DEBIAN_UPGRADES = new Set(['libc6', 'libc-bin', 'login.defs', 'passwd']);
+// Both apt-get install commands in n8n-base can upgrade inherited packages.
+// libssl3t64 also upgrades its matching OpenSSL provider.
+const DEBIAN_UPGRADES = new Set([
+	'libc6',
+	'libc-bin',
+	'login.defs',
+	'passwd',
+	'ca-certificates',
+	'git',
+	'openssh-client',
+	'tini',
+	'tzdata',
+	'tar',
+	'gzip',
+	'graphicsmagick',
+	'libaio1t64',
+	'libatomic1',
+	'libstdc++6',
+	'libsasl2-2',
+	'libssl3t64',
+	'openssl-provider-legacy',
+	'liblz4-1',
+	'libzstd1',
+	'libxxhash0',
+	'zlib1g',
+	'libffi8',
+	'libgdbm6t64',
+	'libsqlite3-0',
+]);
 
 export const upgradesAtBuild = (source, pkg) =>
 	source === 'DEBIAN_IMAGE' && DEBIAN_UPGRADES.has(pkg);

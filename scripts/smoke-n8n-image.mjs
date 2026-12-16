@@ -165,6 +165,34 @@ async function runImageScriptCheck([name, script, user]) {
 	}
 }
 
+// Private nodes load n8n-workflow from the app. Community packages install in
+// the user's data directory, not the global npm directory.
+async function runNodeExtensionCheck() {
+	const name = 'private and community node dependencies load as node';
+	const script = `
+		cd /tmp
+		export NODE_PATH=/usr/local/lib/node_modules/n8n/node_modules
+		node -e "require('n8n-workflow')"
+		mkdir fixture
+		echo '{"name":"n8n-nodes-smoke","version":"1.0.0"}' > fixture/package.json
+		echo 'module.exports = 42' > fixture/index.js
+		npm pack --offline --silent ./fixture
+		mkdir -p ~/.n8n/nodes
+		cd ~/.n8n/nodes
+		npm install --offline /tmp/n8n-nodes-smoke-1.0.0.tgz
+		node -e "require('node:assert').strictEqual(require('n8n-nodes-smoke'), 42)"
+	`;
+	try {
+		await $({
+			timeout: TIMEOUT,
+		})`docker run --rm --network none --user node --entrypoint sh ${IMAGE} -ec ${script}`;
+		echo(chalk.green(`✓ ${name}`));
+		return true;
+	} catch (error) {
+		return reportFailure(name, error);
+	}
+}
+
 // Interpreter paths as launched by docker/images/runners/n8n-task-runners.json.
 // The runners images assemble node/python by copying binaries across images, so a
 // missing shared library only surfaces at exec time.
@@ -207,19 +235,22 @@ async function runRunnersPnpmCheck(image) {
 // longer needs, so a deploy that records the closure differently makes this
 // delete the runner instead of extending it. Fails when pnpm cannot run, prunes,
 // or the added package and the runner no longer both resolve.
-// `minimum-release-age=0` mirrors the Dockerfile: the check is about the closure
-// shape, not about how fresh the latest uuid is.
 const RUNNER_JS_DIR = '/opt/runners/task-runner-javascript';
+const SIX_WHEEL =
+	'six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274';
 
 async function runRunnersExtensionCheck(image) {
-	const name = `pnpm add extends the JS runner in ${image}`;
+	const name = `pnpm and uv extend the JS and Python runners in ${image}`;
 	const script = [
 		`cd ${RUNNER_JS_DIR}`,
 		'before=$(ls node_modules/.pnpm | wc -l)',
-		'pnpm add uuid --save-prod --no-lockfile --config.minimum-release-age=0',
+		'pnpm add moment uuid --config.minimum-release-age=4320',
 		'after=$(ls node_modules/.pnpm | wc -l)',
 		'[ "$after" -gt "$before" ] || { echo "pnpm add pruned the closure: $before -> $after packages"; exit 1; }',
-		`node -e "require('uuid'); require('moment'); require.resolve('n8n-core')"`,
+		"node -e \"require('uuid').v4(); require('moment').utc(); require.resolve('n8n-core')\"",
+		'cd /opt/runners/task-runner-python',
+		`echo '${SIX_WHEEL}' | uv pip install --verify-hashes --only-binary :all: -r -`,
+		'.venv/bin/python -I -c "import six, src.main; assert six.PY3"',
 	].join(' && ');
 	try {
 		await $({
@@ -268,9 +299,10 @@ const ok = (
 	await Promise.all([
 		...invocations.map(run),
 		runWorkspaceDedupCheck(),
+		runNodeExtensionCheck(),
 		...IMAGE_SCRIPT_CHECKS.map(runImageScriptCheck),
 		...RUNNERS_IMAGES.map(runRunnersInterpreterCheck),
-		// The distroless image ships no shell or pnpm; only the standard image is extendable.
+		// Only the Alpine and Debian runners ship a shell, pnpm and uv.
 		...RUNNERS_IMAGES.filter((image) => !image.endsWith('-distroless')).map(runRunnersPnpmCheck),
 		...RUNNERS_IMAGES.filter((image) => !image.endsWith('-distroless')).map(
 			runRunnersExtensionCheck,

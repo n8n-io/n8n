@@ -152,15 +152,26 @@ describe('planTarget: find a rebuild', () => {
 		const debianPin = readPin(hcl, 'DEBIAN_RUNTIME_IMAGE');
 		const client = finding('CVE-6', 'openssh-client', '1:10.0p1-7+deb13u4');
 		const libc = finding('CVE-7', 'libc6');
+		const inherited = [
+			libc,
+			finding('CVE-8', 'zlib1g'),
+			finding('CVE-9', 'openssl-provider-legacy'),
+			finding('CVE-10', 'bash'),
+		];
 		const { deps, calls } = fakes({
-			scans: { [`${debianPin.repository}@${debianPin.digest}`]: [client, libc] },
-			available: new Set(['openssh-client', 'libc6']),
+			scans: { [`${debianPin.repository}@${debianPin.digest}`]: [client, ...inherited] },
+			available: new Set(['openssh-client', 'libc6', 'zlib1g', 'openssl-provider-legacy', 'bash']),
 		});
-		const results = [upstream(), upstream('no-upstream-fix', [libc], 'DEBIAN_IMAGE')];
+		const results = [upstream(), upstream('no-upstream-fix', inherited, 'DEBIAN_IMAGE')];
 		const result = await plan(deps, { spec: debian, results });
 		assert.equal(result.dispatch, true);
 		assert.equal(result.entry.pinned, debianPin.ref);
-		assert.deepEqual(result.entry.keys, ['CVE-6 openssh-client', 'CVE-7 libc6']);
+		assert.deepEqual(result.entry.keys, [
+			'CVE-6 openssh-client',
+			'CVE-7 libc6',
+			'CVE-8 zlib1g',
+			'CVE-9 openssl-provider-legacy',
+		]);
 		assert.equal(calls.available[0].distro, 'debian');
 		assert.equal(calls.available[0].ref, readPin(hcl, 'DEBIAN_IMAGE').ref);
 		assert.ok(calls.distros.length > 0);
