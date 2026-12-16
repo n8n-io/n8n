@@ -1118,11 +1118,11 @@ describe('SettingsInstanceAiView', () => {
 			await userEvent.click(modelTrigger);
 			await userEvent.click(
 				await screen.findByRole('option', {
-					name: 'claude-opus-5-5 · instanceAi.onboarding.recommended',
+					name: 'claude-sonnet-5-5 · instanceAi.onboarding.recommended',
 				}),
 			);
 			await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
-			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-opus-5-5' }));
+			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-sonnet-5-5' }));
 		});
 
 		it('shows fully environment-managed model and sandbox rows without edit affordances', async () => {

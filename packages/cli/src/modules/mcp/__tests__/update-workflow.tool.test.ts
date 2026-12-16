@@ -15,6 +15,7 @@ import {
 	NodeVersionNotFoundError,
 	type IConnections,
 	type INode,
+	type INodeType,
 } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -22,6 +23,7 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import { McpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
+import type { ReadCredential } from '../tools/workflow-builder/http-credential-warnings';
 import { createUpdateWorkflowTool } from '../tools/workflow-builder/update-workflow.tool';
 import { NON_FATAL_OPERATION_TYPES } from '../tools/workflow-builder/workflow-operations';
 
@@ -233,7 +235,7 @@ describe('update-workflow MCP tool', () => {
 			}),
 		);
 
-	const createTool = (ctx?: OperationContext) =>
+	const createTool = (ctx?: OperationContext, options: { readCredential?: ReadCredential } = {}) =>
 		createUpdateWorkflowTool(
 			user,
 			workflowFinderService,
@@ -249,7 +251,7 @@ describe('update-workflow MCP tool', () => {
 			globalConfig,
 			buildErrorWorkflowValidationService(),
 			aiGatewayService,
-			{},
+			options,
 			logger,
 			postSaveMetrics,
 			ctx,
@@ -3292,6 +3294,65 @@ describe('update-workflow MCP tool', () => {
 		});
 
 		describe('validation', () => {
+			test.each([
+				['none', 'swap', undefined],
+				['domains', 'swap', undefined],
+				['domains', 'change URL', undefined],
+				['domains', 'same URL', true],
+				['none', 'change URL', true],
+			] as const)('marks a %s warning correctly after %s', async (mode, edit, preExisting) => {
+				nodeTypes.getByNameAndVersion.mockReturnValue(
+					mock<INodeType>({
+						description: {
+							group: ['transform'],
+							credentials: [],
+							properties: [{ name: 'nodeCredentialType', type: 'credentialsSelect' }],
+						},
+					}),
+				);
+				const workflow = buildExistingWorkflow();
+				Object.assign(workflow.nodes[1], {
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4,
+					parameters: {
+						authentication: 'predefinedCredentialType',
+						nodeCredentialType: 'githubApi',
+						url: 'https://old',
+					},
+					credentials: { githubApi: { id: 'old', name: 'Old' } },
+				});
+				findWorkflowMock.mockResolvedValue(workflow);
+				(credentialsService.getCredentialsAUserCanUseInAWorkflow as Mock).mockResolvedValue([
+					{ id: 'new', name: 'New', type: 'githubApi' },
+				]);
+				const operation =
+					edit === 'swap'
+						? {
+								type: 'setNodeCredential',
+								nodeName: 'B',
+								credentialKey: 'githubApi',
+								credentialId: 'new',
+								credentialName: 'New',
+							}
+						: {
+								type: 'updateNodeParameters',
+								nodeName: 'B',
+								parameters: { url: edit === 'same URL' ? 'https://old' : 'https://new' },
+							};
+				const tool = createTool(undefined, {
+					readCredential: async () => ({ mode, allowedDomains: 'allowed.org' }),
+				});
+				const result = await callHandler({ workflowId: 'wf-1', operations: [operation] }, tool);
+				const response = parseResult(result);
+				expect(response.error).toBeUndefined();
+				const [warning] = response.validationWarnings as Array<{
+					message: string;
+					preExisting?: boolean;
+				}>;
+				expect(warning.preExisting).toBe(preExisting);
+				expect(warning.message.startsWith('[pre-existing]')).toBe(Boolean(preExisting));
+			});
+
 			test('passes the post-apply workflow JSON to validateJSON', async () => {
 				await callHandler({
 					workflowId: 'wf-1',

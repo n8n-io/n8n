@@ -130,5 +130,10 @@ export function useAgentModelCredentials(userId: string, projectId: MaybeRefOrGe
 		{ immediate: true },
 	);
 
-	return { credentialsByProvider, getCredentialsForProvider, selectCredential };
+	return {
+		credentialsByProvider,
+		getCredentialsForProvider,
+		selectCredential,
+		supportsManagedCredits,
+	};
 }
