@@ -44,7 +44,7 @@ export function useEmptyStateDetection() {
 	 * - No data tables exist in the instance
 	 * - No agents exist, or agents are disabled
 	 * - User is on the main workflows view (not in a specific folder)
-	 * - User is on overview page or personal project workflows
+	 * - User is on the overview page, not the shared page
 	 * - No search filters are applied
 	 * - Not currently refreshing data
 	 */
@@ -56,7 +56,8 @@ export function useEmptyStateDetection() {
 		const hasNoDataTables = dataTableStore.totalCount === 0;
 		const hasNoAgents = !settingsStore.isAgentsEnabled || agentListStore.totalCount === 0;
 		const isNotInSpecificFolder = !currentRoute.params?.folderId;
-		const isMainWorkflowsPage = projectPages.isOverviewSubPage;
+		// On the shared page the workflow count covers only shared workflows.
+		const isMainWorkflowsPage = projectPages.isOverviewSubPage && !projectPages.isSharedSubPage;
 
 		// Check for any search or filter parameters that would indicate filtering is active
 		const hasSearchQuery = !!currentRoute.query?.search;
