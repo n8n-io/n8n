@@ -142,17 +142,17 @@ export interface AgentRuntimeInstrumentation {
 	 */
 	memoryClock?: MemoryClock;
 	/**
+	 * Receives the usage of every model call of the sub-agents, delegated and
+	 * background, nested ones too. The parent's usage does not include it.
+	 */
+	onSubAgentUsage?: (report: AgentSubAgentUsageReport) => void;
+	/**
 	 * Transforms a configured sub-agent's config before its delegated runtime
 	 * is reconstructed (the child inherits this instrumentation, so its seams
 	 * are already covered). May only REMOVE features — the child's tool
 	 * descriptors are resolved from the untransformed source, so added tools
 	 * would have no backing descriptors.
 	 */
-	/**
-	 * Receives the usage of every model call of the sub-agents, delegated and
-	 * background, nested ones too. The parent's usage does not include it.
-	 */
-	onSubAgentUsage?: (report: AgentSubAgentUsageReport) => void;
 	transformDelegatedAgentConfig?: (
 		config: AgentJsonConfig,
 		context: { subAgentId: string },
