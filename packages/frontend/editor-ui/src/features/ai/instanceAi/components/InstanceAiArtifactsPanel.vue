@@ -184,6 +184,7 @@ function fileCreatedAtLabel(createdAt: string) {
 	});
 }
 
+// TODO(AST-2288): Move the file type icon mapping into a shared utility.
 const fileExtensionIconMap: Record<string, IconName> = {
 	json: 'json',
 	csv: 'table',
