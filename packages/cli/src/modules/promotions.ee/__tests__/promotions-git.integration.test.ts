@@ -359,24 +359,7 @@ describe('Promotion Git reads at a commit', () => {
 			error: /^Package entry path "a.json" exceeds the maximum allowed length$/,
 		},
 	])('rejects a package over the $limit limit, as Apply does', async ({ lowered, error }) => {
-		await expect(
-			new PromotionsGitService(mockLogger()).readTreeAtCommit({
-				remoteUrl: pathToFileURL(repositoryFolder).href,
-				credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
-				paths: {
-					rootFolder: tmpRoot,
-					repositoryFolder,
-					nextRepositoryFolder: path.join(tmpRoot, 'next'),
-					sshDir: path.join(tmpRoot, 'ssh'),
-					trashFolder: path.join(tmpRoot, 'trash'),
-				},
-				branchName: 'main',
-				environmentId: 'environment-1',
-				commitSha,
-				directory: 'n8n',
-				limits: { ...limits, ...lowered },
-			}),
-		).rejects.toThrow(error);
+		await expect(readTree({ limits: { ...limits, ...lowered } })).rejects.toThrow(error);
 	});
 });
 
