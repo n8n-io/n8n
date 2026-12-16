@@ -1,43 +1,39 @@
+import { Time } from '@n8n/constants';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { DurableEventLog } from '../event-bus/durable-event-log';
-import { InterruptedRunSweeper } from '../event-bus/interrupted-run-sweeper';
-import { InstanceAiService } from '../instance-ai.service';
-import { InstanceAiEventLogRepository } from '../repositories/instance-ai-event-log.repository';
-import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
-import type { SelfHealingRunInput, SelfHealingRunLifecycle } from './self-healing-run';
+import { SystemAgentConversationService } from '@/modules/agents/system-agents/system-agent-conversation.service';
 
-/** Keep the Assistant lifecycle out of investigation and configuration decisions. */
+import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
+import { SELF_HEALING_AGENT_ID } from './self-healing-run';
+
+// A different main can read the claim before the producer has queued the turn.
+const ADMISSION_GRACE_MS = 2 * Time.minutes.toMilliseconds;
+
 @Service()
 export class SelfHealingRunner {
-	constructor(
-		private readonly runtime: InstanceAiService,
-		private readonly events: InstanceAiEventLogRepository,
-		private readonly eventLog: DurableEventLog,
-		private readonly sweeper: InterruptedRunSweeper,
-	) {}
+	constructor(private readonly runtime: SystemAgentConversationService) {}
 
-	async start(input: SelfHealingRunInput, lifecycle: SelfHealingRunLifecycle): Promise<void> {
-		await this.runtime.startSelfHealingRun(input, lifecycle);
+	async start(
+		{ id, threadId, projectId, runId }: SelfHealingInvestigation,
+		user: User,
+	): Promise<void> {
+		await this.runtime.startInternalTurn({
+			agentId: SELF_HEALING_AGENT_ID,
+			threadId,
+			projectId,
+			user,
+			messageId: runId,
+			options: { investigationId: id },
+		});
 	}
 
-	async cancel(threadId: string): Promise<void> {
-		await this.runtime.routeCancelRun(threadId);
+	async cancel(threadId: string) {
+		return await this.runtime.cancelInternalTurn(SELF_HEALING_AGENT_ID, threadId);
 	}
 
-	/** Check the owning process and its durable events before releasing a claim. */
-	async isInterrupted({
-		threadId,
-		runId,
-		createdAt,
-	}: Pick<SelfHealingInvestigation, 'threadId' | 'runId' | 'createdAt'>): Promise<boolean> {
-		if (this.runtime.isRunLive(threadId, runId)) return false;
-		// Another main can still be starting the run before its first event is saved.
-		if (Date.now() - createdAt.getTime() < InterruptedRunSweeper.LIVENESS_GRACE_MS) return false;
-		if (!(await this.events.lastFactAt(threadId, runId, {}))) return true;
-
-		await this.sweeper.sweepRun(threadId, runId);
-		await this.eventLog.flush(threadId);
-		return Boolean(await this.events.getRunFinish(threadId, runId, {}));
+	async isInterrupted({ threadId, createdAt }: SelfHealingInvestigation): Promise<boolean> {
+		if (Date.now() - createdAt.getTime() < ADMISSION_GRACE_MS) return false;
+		return !(await this.runtime.isInternalTurnActive(SELF_HEALING_AGENT_ID, threadId));
 	}
 }

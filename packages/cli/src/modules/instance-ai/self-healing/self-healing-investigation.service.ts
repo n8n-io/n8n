@@ -7,7 +7,6 @@ import {
 	SharedWorkflowRepository,
 	TransactionRunner,
 	type OperationContext,
-	type User,
 } from '@n8n/db';
 import type { PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -110,7 +109,7 @@ export class SelfHealingInvestigationService {
 			return null;
 		}
 		// Only failures in watched workflows get here, so the locked setup read is rare.
-		if (!(await this.configurationService.hasAssistantSetup())) return null;
+		if (!(await this.configurationService.canStartInvestigation())) return null;
 		const skip = (reason: SkipReason) => {
 			this.trackEvaluated(input, reason, configuration);
 			return null;
@@ -150,13 +149,23 @@ export class SelfHealingInvestigationService {
 			if ('kind' in claimed) return claimed;
 			this.trackEvaluated(input, null, configuration, claimed);
 
-			// Return the investigation ID without waiting for the agent to finish.
-			void this.run(claimed, baseline, actor, configuration).catch((error: unknown) => {
-				this.logger.error('Self-healing investigation failed.', {
+			// Wait for durable admission, not for the investigation to finish.
+			try {
+				await this.runner.start(claimed, actor);
+			} catch (error) {
+				this.logger.error('Could not queue a self-healing investigation.', {
 					investigationId: claimed.id,
 					error,
 				});
-			});
+				try {
+					await this.failRun(claimed, error);
+				} catch (cleanupError) {
+					this.logger.error(
+						'Could not release a self-healing claim after queue admission failed.',
+						{ investigationId: claimed.id, error: cleanupError },
+					);
+				}
+			}
 			return { kind: 'investigation', investigationId: claimed.id };
 		} catch (error) {
 			// A unique constraint error means that another main started this investigation.
@@ -314,37 +323,6 @@ export class SelfHealingInvestigationService {
 	private cooldownQuery({ workflowId, projectId }: StartInvestigation) {
 		const completedAfter = new Date(Date.now() - SELF_HEALING_CANNOT_FIX_COOLDOWN_MS);
 		return { workflowId, projectId, completedAfter };
-	}
-
-	private async run(
-		investigation: SelfHealingInvestigation,
-		baseline: WorkflowSuggestionBaseline,
-		user: User,
-		configuration: Pick<SelfHealingConfiguration, 'id' | 'includeSubWorkflows'>,
-	) {
-		let completedRun: SelfHealingRunResult | undefined;
-		try {
-			await this.runner.start(
-				{
-					user,
-					baseline,
-					configurationId: configuration.id,
-					includeSubWorkflows: configuration.includeSubWorkflows,
-					executionId: investigation.executionId,
-				},
-				{
-					threadId: investigation.threadId,
-					runId: investigation.runId,
-					onComplete: async (run, signal) => {
-						completedRun = run;
-						await this.handleRunCompletion(investigation, baseline, run, signal);
-					},
-				},
-			);
-		} catch (error) {
-			await this.failRun(investigation, error, completedRun);
-			throw error;
-		}
 	}
 
 	private async failRun(
@@ -516,11 +494,23 @@ export class SelfHealingInvestigationService {
 		this.trackFinished(investigation, saved ? 'completed' : 'not_saved', run, saved);
 	}
 
+	async cancel(investigation: SelfHealingInvestigation) {
+		// Only a discarded message is certain to have no execution that can settle the claim.
+		if ((await this.runner.cancel(investigation.threadId)) === 'discarded') {
+			await this.finishWithoutResult(investigation, 'cancelled');
+		}
+	}
+
 	async reconcile(signal?: AbortSignal) {
 		for (const investigation of await this.investigations.listUnfinished()) {
 			if (signal?.aborted) return;
 			try {
-				if (await this.runner.isInterrupted(investigation)) {
+				// A live process can send heartbeats even when a tool stops responding.
+				if (Date.now() - investigation.createdAt.getTime() >= Time.days.toMilliseconds) {
+					if (await this.finishWithoutResult(investigation, 'timeout')) {
+						await this.runner.cancel(investigation.threadId);
+					}
+				} else if (await this.runner.isInterrupted(investigation)) {
 					await this.finishWithoutResult(investigation, 'crash_interrupted');
 				}
 			} catch (error) {
@@ -544,6 +534,7 @@ export class SelfHealingInvestigationService {
 		if (finished || !(await this.investigations.findInvestigation(investigation.id))) {
 			this.trackFinished(investigation, reason, run);
 		}
+		return finished;
 	}
 
 	private async requireProject(workflowId: string, projectId: string) {

@@ -5,6 +5,8 @@ import type { BuilderUsageItem, SelfHealingOutput, TraceStatus } from '@n8n/inst
 
 import type { CandidateWorkflowResult } from './candidate-workflow';
 
+export const SELF_HEALING_AGENT_ID = 'self-healing';
+
 export type SelfHealingRunInput = {
 	user: User;
 	baseline: WorkflowSuggestionBaseline;
