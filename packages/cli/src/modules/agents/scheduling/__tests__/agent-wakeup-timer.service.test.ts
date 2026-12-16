@@ -1,6 +1,6 @@
 import { ScheduledJobMisfirePolicy, ScheduledJobOwnerType } from '@n8n/constants';
 import type { GlobalConfig } from '@n8n/config';
-import type { Logger } from '@n8n/backend-common';
+import { LockAcquisitionTimeoutError, type Logger } from '@n8n/backend-common';
 import type { User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
@@ -658,6 +658,24 @@ describe('AgentWakeupTimerService', () => {
 						}),
 					],
 				}),
+			);
+		});
+
+		it('reschedules a fallback local timer when withTimerLock times out', async () => {
+			globalConfig.scheduler.enabled = false;
+			const timer = makeTimer({ wakeAt: new Date(now.getTime() - 1_000) });
+			timerRepository.findAllPending.mockResolvedValue([timer]);
+			vi.spyOn(service, 'handleScheduledFire').mockRejectedValueOnce(
+				new LockAcquisitionTimeoutError('agent-wakeup-timer:timer-1'),
+			);
+
+			await service.rearmPendingLocalTimers();
+			await Promise.resolve();
+			await Promise.resolve();
+
+			expect(scheduledTaskManager.registerOnce).toHaveBeenCalledTimes(1);
+			expect(scheduledTaskManager.registerOnce.mock.calls[0]?.[2]).toEqual(
+				new Date(now.getTime() + 15_000),
 			);
 		});
 	});
