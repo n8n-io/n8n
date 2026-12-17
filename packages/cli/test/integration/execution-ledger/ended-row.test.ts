@@ -1,5 +1,5 @@
 import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
-import { ExecutionLedger } from '@n8n/backend-services';
+import { ExecutionLedger, WorkflowProjectService } from '@n8n/backend-services';
 import type { ExecutionLedgerRow, Project, WorkflowEntity } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -17,6 +17,7 @@ import {
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { ExecutionService } from '@/executions/execution.service';
 import { packagedModules } from '@/modules/modules.manifest';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -277,6 +278,70 @@ describe('execution ledger ended rows', () => {
 			expect(await statusOf(executionId)).toBe('running');
 			expect(await collectEndedRows()).toEqual([]);
 		});
+
+		it('rolls back every row of a crash sweep when the batch ended insert fails', async () => {
+			const executionIds = await Promise.all([createRunningExecution(), createRunningExecution()]);
+			const ledger = Container.get(ExecutionLedger);
+			const recordBatch = ledger.recordEndedBatchInTransaction.bind(ledger);
+			vi.spyOn(ledger, 'recordEndedBatchInTransaction').mockImplementation(async (facts, ctx) => {
+				await recordBatch(facts, ctx);
+				throw new Error('crash batch insert failed');
+			});
+			onTestFinished(() => {
+				vi.restoreAllMocks();
+			});
+
+			await expect(
+				Container.get(ExecutionCrashService).markAsCrashed(executionIds, 'queue-recovery'),
+			).rejects.toThrow('crash batch insert failed');
+
+			for (const id of executionIds) {
+				expect(await statusOf(id)).toBe('running');
+			}
+			expect(await collectEndedRows()).toEqual([]);
+		});
+
+		it('rolls back every row of a cancel sweep when the batch ended insert fails', async () => {
+			const executionIds = await Promise.all([createRunningExecution(), createRunningExecution()]);
+			const ledger = Container.get(ExecutionLedger);
+			const recordBatch = ledger.recordEndedBatchInTransaction.bind(ledger);
+			vi.spyOn(ledger, 'recordEndedBatchInTransaction').mockImplementation(async (facts, ctx) => {
+				await recordBatch(facts, ctx);
+				throw new Error('cancel batch insert failed');
+			});
+			onTestFinished(() => {
+				vi.restoreAllMocks();
+			});
+
+			await expect(
+				Container.get(ExecutionCancelService).markAsCanceled(executionIds),
+			).rejects.toThrow('cancel batch insert failed');
+
+			for (const id of executionIds) {
+				expect(await statusOf(id)).toBe('running');
+			}
+			expect(await collectEndedRows()).toEqual([]);
+		});
+
+		it('rolls back ExecutionService.stop when the ended insert fails', async () => {
+			const executionId = await createRunningExecution();
+			const ledger = Container.get(ExecutionLedger);
+			const record = ledger.recordEndedInTransaction.bind(ledger);
+			vi.spyOn(ledger, 'recordEndedInTransaction').mockImplementation(async (facts, ctx) => {
+				await record(facts, ctx);
+				throw new Error('stop ended insert failed');
+			});
+			onTestFinished(() => {
+				vi.restoreAllMocks();
+			});
+
+			await expect(
+				Container.get(ExecutionService).stop(executionId, [workflow.id]),
+			).rejects.toThrow('stop ended insert failed');
+
+			expect(await statusOf(executionId)).toBe('running');
+			expect(await collectEndedRows()).toEqual([]);
+		});
 	});
 
 	describe('sweeps', () => {
@@ -433,6 +498,50 @@ describe('execution ledger ended rows', () => {
 			const rows = await collectEndedRows();
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toMatchObject({ executionId, outcome: 'crashed', projectId: null });
+		});
+	});
+
+	describe('private workflow ownership', () => {
+		let privateWorkflow: WorkflowEntity;
+
+		beforeEach(async () => {
+			privateWorkflow = await createWorkflow({
+				name: 'Private workflow',
+				...createSimpleWorkflowFixture(),
+				settings: {},
+			});
+			Container.get(WorkflowProjectService).registerPrivateOwner(
+				'ended-row-private-test',
+				async (workflowId) => (workflowId === privateWorkflow.id ? project : undefined),
+			);
+		});
+
+		it('retains the private owner project on a crashed execution ended row', async () => {
+			const executionId = await createRunningExecution('trigger', privateWorkflow);
+
+			await Container.get(ExecutionCrashService).markAsCrashed(executionId, 'queue-recovery');
+
+			const rows = await collectEndedRows();
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toMatchObject({
+				executionId,
+				outcome: 'crashed',
+				projectId: project.id,
+			});
+		});
+
+		it('retains the private owner project on a canceled execution ended row', async () => {
+			const executionId = await createRunningExecution('trigger', privateWorkflow);
+
+			await Container.get(ExecutionCancelService).markAsCanceled([executionId]);
+
+			const rows = await collectEndedRows();
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toMatchObject({
+				executionId,
+				outcome: 'canceled',
+				projectId: project.id,
+			});
 		});
 	});
 

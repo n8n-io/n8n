@@ -42,6 +42,24 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 		return { hasOwnerProject: projectId !== null };
 	}
 
+	async writeEndedBatch(
+		facts: readonly ExecutionLedgerEndedFacts[],
+		ctx: OperationContext,
+	): Promise<ExecutionLedgerWriteResult[]> {
+		if (facts.length === 0) return [];
+
+		const resolvedProjects = new Map<string, string | null>();
+		const rows = [];
+		const results: ExecutionLedgerWriteResult[] = [];
+		for (const item of facts) {
+			const projectId = await this.resolveProjectId(item, ctx, resolvedProjects);
+			rows.push(toEndedRow(item, projectId, uuidv7()));
+			results.push({ hasOwnerProject: projectId !== null });
+		}
+		await this.repository.appendMany(rows, ctx);
+		return results;
+	}
+
 	async getBacklogStats(): Promise<ExecutionLedgerBacklogStats> {
 		return await this.repository.getBacklogStats();
 	}
@@ -54,9 +72,16 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 	private async resolveProjectId(
 		{ projectId, workflowId }: ExecutionLedgerStartedFacts,
 		ctx: OperationContext,
+		cache?: Map<string, string | null>,
 	): Promise<string | null> {
 		const known = projectId === '' ? undefined : projectId;
-		return known ?? (await this.findProjectId(workflowId, ctx)) ?? null;
+		if (known !== undefined) return known;
+
+		if (cache?.has(workflowId)) return cache.get(workflowId) ?? null;
+
+		const resolved = (await this.findProjectId(workflowId, ctx)) ?? null;
+		cache?.set(workflowId, resolved);
+		return resolved;
 	}
 
 	/**

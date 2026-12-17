@@ -85,7 +85,7 @@ describe('ExecutionCrashService', () => {
 	const emitted = () => workflowStatisticsService.emit.mock.calls;
 	const announced = () => eventService.emit.mock.calls;
 	const recordedEnded = () =>
-		executionLedger.recordEndedInTransaction.mock.calls.map(([facts]) => facts);
+		executionLedger.recordEndedBatchInTransaction.mock.calls.flatMap(([facts]) => facts);
 
 	const endedFactsOf = (execution: CrashedExecution, rowStoppedAt = execution.stoppedAt) => ({
 		executionId: execution.id,
@@ -101,7 +101,7 @@ describe('ExecutionCrashService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		executionLedger.recordEndedInTransaction.mockResolvedValue();
+		executionLedger.recordEndedBatchInTransaction.mockResolvedValue();
 		Object.assign(executionLedger, { isEnabled: true });
 	});
 
@@ -313,7 +313,7 @@ describe('ExecutionCrashService', () => {
 			await crashService.announceStalledExecution('1');
 
 			expect(announced()).toEqual([]);
-			expect(executionLedger.recordEndedInTransaction).not.toHaveBeenCalled();
+			expect(executionLedger.recordEndedBatchInTransaction).not.toHaveBeenCalled();
 		});
 	});
 
@@ -329,12 +329,21 @@ describe('ExecutionCrashService', () => {
 
 				await crashService.markAsCrashed(['1', '2'], detector);
 
-				expect(recordedEnded()).toMatchObject([
-					{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
-					{ executionId: '2', outcome: 'blocked', occurredAt: claimTime, blockedBy: 'startFailed' },
-				]);
-				expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
-					expect.objectContaining({ executionId: '1' }),
+				expect(executionLedger.recordEndedBatchInTransaction).toHaveBeenCalledExactlyOnceWith(
+					[
+						expect.objectContaining({
+							executionId: '1',
+							outcome: 'crashed',
+							occurredAt: claimTime,
+							runtimeMs: 0,
+						}),
+						expect.objectContaining({
+							executionId: '2',
+							outcome: 'blocked',
+							occurredAt: claimTime,
+							blockedBy: 'startFailed',
+						}),
+					],
 					txCtx,
 				);
 			},
@@ -346,9 +355,8 @@ describe('ExecutionCrashService', () => {
 
 			await crashService.markAsCrashed('1', 'start-failure');
 
-			expect(recordedEnded()).toEqual([endedFactsOf(first)]);
-			expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
-				endedFactsOf(first),
+			expect(executionLedger.recordEndedBatchInTransaction).toHaveBeenCalledExactlyOnceWith(
+				[endedFactsOf(first)],
 				txCtx,
 			);
 		});
@@ -371,13 +379,25 @@ describe('ExecutionCrashService', () => {
 
 			await crashService.markAsCrashedWithoutCounting('1', 'startup-recovery');
 
-			expect(recordedEnded()).toMatchObject([
-				{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
-			]);
-			expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
-				expect.objectContaining({ executionId: '1', runtimeMs: 0 }),
+			expect(executionLedger.recordEndedBatchInTransaction).toHaveBeenCalledExactlyOnceWith(
+				[
+					expect.objectContaining({
+						executionId: '1',
+						outcome: 'crashed',
+						occurredAt: claimTime,
+						runtimeMs: 0,
+					}),
+				],
 				txCtx,
 			);
+		});
+
+		test('skips the ledger batch call when no rows were claimed', async () => {
+			transitions([]);
+
+			await crashService.markAsCrashed(['1'], 'queue-recovery');
+
+			expect(executionLedger.recordEndedBatchInTransaction).not.toHaveBeenCalled();
 		});
 
 		test('inserts an ended row for each execution of a deactivated workflow', async () => {
@@ -442,7 +462,7 @@ describe('ExecutionCrashService', () => {
 			});
 
 			expect(passedCallbacks).toEqual([undefined, undefined]);
-			expect(executionLedger.recordEndedInTransaction).not.toHaveBeenCalled();
+			expect(executionLedger.recordEndedBatchInTransaction).not.toHaveBeenCalled();
 		});
 	});
 });

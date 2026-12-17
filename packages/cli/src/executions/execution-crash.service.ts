@@ -117,21 +117,24 @@ export class ExecutionCrashService {
 		return crashed;
 	}
 
-	/** Writes the `ended` row of each claimed execution in the status transaction. */
+	/** Writes the `ended` rows of the claimed executions in the status transaction. */
 	private recordEndedInTransaction(options: { stoppedAt?: Date; detector?: CrashDetector } = {}) {
 		if (!this.executionLedger.isEnabled) return undefined;
 
 		const { stoppedAt, detector } = options;
 		return async (executions: CrashedExecution[], ctx: OperationContext) => {
-			for (const execution of executions) {
+			if (executions.length === 0) return;
+
+			const facts = executions.map((execution) => {
 				const claimed = stoppedAt ? { ...execution, stoppedAt } : execution;
 				const ended = toEndedFactsFromCrash(claimed);
 				// Recovery knows when it found the run, not when the run stopped.
 				if (detector && RECOVERY_DETECTORS.has(detector) && ended.outcome === 'crashed') {
 					ended.runtimeMs = 0;
 				}
-				await this.executionLedger.recordEndedInTransaction(ended, ctx);
-			}
+				return ended;
+			});
+			await this.executionLedger.recordEndedBatchInTransaction(facts, ctx);
 		};
 	}
 

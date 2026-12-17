@@ -1,6 +1,10 @@
 import type { PushMessage } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, ExecutionRedactionServiceProxy } from '@n8n/backend-services';
+import {
+	EventService,
+	ExecutionLedger,
+	ExecutionRedactionServiceProxy,
+} from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { ExecutionRepository, UserRepository } from '@n8n/db';
@@ -2113,6 +2117,34 @@ describe('Execution Lifecycle Hooks', () => {
 				await testHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
 
 				expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledWith(
+					{ workflowId, executionId, storedAt: 'db' },
+					{ status: 'success', finished: true, stoppedAt: successfulRun.stoppedAt },
+				);
+			});
+
+			it('should delete unsaved successful executions without ledger facts when the ledger is enabled', async () => {
+				workflowData.settings = {
+					saveDataSuccessExecution: 'none',
+					saveDataErrorExecution: 'all',
+				};
+				const ledger = Container.get(ExecutionLedger);
+				const isEnabled = vi.spyOn(ledger, 'isEnabled', 'get').mockReturnValue(true);
+				onTestFinished(() => {
+					isEnabled.mockRestore();
+				});
+				const testHooks = getLifecycleHooksForScalingMain(
+					{
+						executionMode: 'webhook',
+						workflowData,
+						pushRef,
+						retryOf,
+					},
+					executionId,
+				);
+
+				await testHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+
+				expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledExactlyOnceWith(
 					{ workflowId, executionId, storedAt: 'db' },
 					{ status: 'success', finished: true, stoppedAt: successfulRun.stoppedAt },
 				);

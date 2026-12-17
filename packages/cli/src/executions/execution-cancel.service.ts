@@ -39,9 +39,12 @@ export class ExecutionCancelService {
 	): Promise<{ canceled: CanceledExecution[] }> {
 		const inTransaction = this.executionLedger.isEnabled
 			? async (rows: CanceledExecution[], ctx: OperationContext) => {
-					for (const row of rows) {
-						await this.executionLedger.recordEndedInTransaction(toEndedFactsFromCancel(row), ctx);
-					}
+					if (rows.length === 0) return;
+
+					await this.executionLedger.recordEndedBatchInTransaction(
+						rows.map((row) => toEndedFactsFromCancel(row)),
+						ctx,
+					);
 				}
 			: undefined;
 

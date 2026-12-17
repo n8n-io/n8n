@@ -409,13 +409,17 @@ export class WorkflowRunner {
 	): Promise<LedgerEndedFromClaim | undefined> {
 		if (!Container.get(ExecutionLedger).isEnabled) return undefined;
 
-		const row = await this.executionRepository.findOne({
-			where: { id: executionId },
-			select: ['workflowId'],
-		});
-		if (!row) return undefined;
+		const workflowId =
+			hooks?.workflowData.id ||
+			(
+				await this.executionRepository.findOne({
+					where: { id: executionId },
+					select: ['workflowId'],
+				})
+			)?.workflowId;
+		if (!workflowId) return undefined;
 
-		const projectId = await readOwnerProjectId(row.workflowId);
+		const projectId = await readOwnerProjectId(workflowId);
 		const workflowName = hooks?.workflowData.name;
 		return (claimed) => toEndedFactsFromCrash({ ...claimed, workflowName, stoppedAt }, projectId);
 	}

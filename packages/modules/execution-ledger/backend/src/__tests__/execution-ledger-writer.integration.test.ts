@@ -228,6 +228,69 @@ describe('ExecutionLedgerRowWriter', () => {
 			expect(errorReporter.error).not.toHaveBeenCalled();
 		});
 
+		it('inserts a multi-chunk batch in one transaction and rolls back all rows on failure', async () => {
+			const batch = Array.from({ length: 60 }, (_, index) =>
+				endedFacts({ executionId: `exec-${index + 1}`, outcome: 'crashed', projectId: project.id }),
+			);
+
+			await expect(
+				txRunner.run({}, async (ctx) => {
+					await ledger.recordEndedBatchInTransaction(batch, ctx);
+					throw new Error('sweep failed');
+				}),
+			).rejects.toThrow('sweep failed');
+
+			expect(await claimAll()).toEqual([]);
+
+			await txRunner.run({}, async (ctx) => {
+				await ledger.recordEndedBatchInTransaction(batch, ctx);
+			});
+
+			const rows = await claimAll();
+			expect(rows).toHaveLength(60);
+			expect(rows[0]).toMatchObject({ executionId: 'exec-1', projectId: project.id });
+			expect(rows[59]).toMatchObject({ executionId: 'exec-60', projectId: project.id });
+		});
+
+		it('deduplicates private owner lookups per workflow within an ended batch', async () => {
+			const privateWorkflow = await createWorkflow({ name: 'Private batch' });
+			const resolver = vi.fn(async (workflowId: string, ownerCtx?: unknown) =>
+				workflowId === privateWorkflow.id && ownerCtx ? project : undefined,
+			);
+			const workflowProjectService = Container.get(WorkflowProjectService);
+			workflowProjectService.registerPrivateOwner('batch-dedup-test', resolver);
+
+			await txRunner.run({}, async (ctx) => {
+				await ledger.recordEndedBatchInTransaction(
+					[
+						endedFacts({
+							executionId: 'exec-1',
+							workflowId: privateWorkflow.id,
+							outcome: 'crashed',
+						}),
+						endedFacts({
+							executionId: 'exec-2',
+							workflowId: privateWorkflow.id,
+							outcome: 'crashed',
+						}),
+						endedFacts({
+							executionId: 'exec-3',
+							workflowId: privateWorkflow.id,
+							outcome: 'crashed',
+						}),
+					],
+					ctx,
+				);
+			});
+
+			expect(resolver).toHaveBeenCalledTimes(1);
+			expect(await claimAll()).toMatchObject([
+				{ executionId: 'exec-1', entityId: privateWorkflow.id, projectId: project.id },
+				{ executionId: 'exec-2', entityId: privateWorkflow.id, projectId: project.id },
+				{ executionId: 'exec-3', entityId: privateWorkflow.id, projectId: project.id },
+			]);
+		});
+
 		it('stores a runtime longer than 24.8 days', async () => {
 			const runtimeMs = 30 * 24 * 60 * 60 * 1000;
 

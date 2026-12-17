@@ -1112,8 +1112,13 @@ export class ExecutionPersistence {
 			}
 			return { updated: true, ended: true };
 		}
-		// The required status is unfinished here, so the plain statement would match nothing too.
-		if (conditions?.requireStatus) return { updated: false, ended: false };
+		// Every required status is unfinished here, so the plain statement would match nothing too.
+		if (
+			conditions?.requireStatus ||
+			conditions?.requireStatuses?.every((status) => !isTerminalExecutionStatus(status))
+		) {
+			return { updated: false, ended: false };
+		}
 
 		const { affected } = await update(where, columns);
 		return { updated: (affected ?? 0) > 0, ended: false };

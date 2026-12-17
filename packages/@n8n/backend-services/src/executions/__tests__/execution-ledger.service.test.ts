@@ -40,6 +40,7 @@ describe('ExecutionLedger', () => {
 		vi.resetAllMocks();
 		writer.writeStarted.mockResolvedValue(withOwner);
 		writer.writeEnded.mockResolvedValue(withOwner);
+		writer.writeEndedBatch.mockImplementation(async (batch) => batch.map(() => withOwner));
 		ledger = new ExecutionLedger(logger, errorReporter);
 	});
 
@@ -47,6 +48,7 @@ describe('ExecutionLedger', () => {
 		it('does nothing', async () => {
 			await expect(ledger.recordStarted(startedFacts, txCtx)).resolves.toBeUndefined();
 			await ledger.recordEndedInTransaction(endedFacts, txCtx);
+			await ledger.recordEndedBatchInTransaction([endedFacts], txCtx);
 
 			expect(ledger.isEnabled).toBe(false);
 			expect(logger.error).not.toHaveBeenCalled();
@@ -57,6 +59,12 @@ describe('ExecutionLedger', () => {
 				'A ledger insert needs an active transaction',
 			);
 			await expect(ledger.recordEndedInTransaction(endedFacts, {})).rejects.toThrow(
+				'A ledger insert needs an active transaction',
+			);
+			await expect(ledger.recordEndedBatchInTransaction([endedFacts], {})).rejects.toThrow(
+				'A ledger insert needs an active transaction',
+			);
+			await expect(ledger.recordEndedBatchInTransaction([], {})).rejects.toThrow(
 				'A ledger insert needs an active transaction',
 			);
 		});
@@ -133,6 +141,45 @@ describe('ExecutionLedger', () => {
 
 			expect(logger.error).not.toHaveBeenCalled();
 			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('passes a batch of ended facts and the context to the writer', async () => {
+			const batch = [endedFacts, { ...endedFacts, executionId: 'exec-2' }];
+
+			await ledger.recordEndedBatchInTransaction(batch, txCtx);
+
+			expect(writer.writeEndedBatch).toHaveBeenCalledExactlyOnceWith(batch, txCtx);
+			expect(logger.error).not.toHaveBeenCalled();
+		});
+
+		it('skips the writer when the ended batch is empty', async () => {
+			await ledger.recordEndedBatchInTransaction([], txCtx);
+
+			expect(writer.writeEndedBatch).not.toHaveBeenCalled();
+		});
+
+		it('logs and reports each row in a batch written with no project', async () => {
+			const second = { ...endedFacts, executionId: 'exec-2', workflowId: 'wf-2' };
+			writer.writeEndedBatch.mockResolvedValue([withOwner, withoutOwner]);
+
+			await ledger.recordEndedBatchInTransaction([endedFacts, second], txCtx);
+
+			expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+				'Execution exec-2 of workflow wf-2 is in the execution ledger with no project: the workflow has no owner project',
+				{ executionId: 'exec-2', workflowId: 'wf-2' },
+			);
+			expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ message: noProjectMessage }),
+				{ shouldBeLogged: false },
+			);
+		});
+
+		it('rethrows a batch writer error', async () => {
+			writer.writeEndedBatch.mockRejectedValue(new Error('batch insert failed'));
+
+			await expect(ledger.recordEndedBatchInTransaction([endedFacts], txCtx)).rejects.toThrow(
+				'batch insert failed',
+			);
 		});
 	});
 

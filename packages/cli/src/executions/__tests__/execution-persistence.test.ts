@@ -969,6 +969,22 @@ describe('ExecutionPersistence', () => {
 				);
 			});
 
+			it('should not run a second update when every required status is unfinished and the gated write matches nothing', async () => {
+				const executionPersistence = createPersistenceService('db');
+				executionRepository.update
+					.mockResolvedValueOnce(affected(0))
+					.mockResolvedValueOnce(affected(1));
+
+				const result = await executionPersistence.saveExecutionOutcome(
+					executionId,
+					{ status: 'crashed' },
+					{ requireStatuses: ['new', 'running'] },
+				);
+
+				expect(result).toEqual({ updated: false, ended: false });
+				expect(executionRepository.update).toHaveBeenCalledTimes(1);
+			});
+
 			it('should use the plain write when every required status is terminal', async () => {
 				const executionPersistence = createPersistenceService('db');
 				executionRepository.update.mockResolvedValue(affected(1));

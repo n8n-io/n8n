@@ -1212,28 +1212,20 @@ export function getLifecycleHooksForScalingMain(
 			(fullRunData.status !== 'success' && !saveSettings.error);
 
 		if (!isManualMode && shouldNotSave && !fullRunData.waitTill) {
-			const target = {
-				workflowId: this.workflowData.id,
-				executionId: this.executionId,
-				storedAt: fullRunData.storedAt,
-			};
-			const finalState = {
-				status: fullRunData.status,
-				// oxlint-disable-next-line typescript/no-deprecated
-				finished: fullRunData.finished ?? false,
-				stoppedAt: fullRunData.stoppedAt,
-			};
-			const ledgerEnded = await ledgerEndedFactsForRun({
-				executionId: this.executionId,
-				workflow: this.workflowData,
-				run: fullRunData,
-				source,
-			});
-			if (ledgerEnded) {
-				await executionPersistence.deleteInFlightExecution(target, finalState, { ledgerEnded });
-			} else {
-				await executionPersistence.deleteInFlightExecution(target, finalState);
-			}
+			// The worker already ended the execution and wrote its ledger `ended` row.
+			await executionPersistence.deleteInFlightExecution(
+				{
+					workflowId: this.workflowData.id,
+					executionId: this.executionId,
+					storedAt: fullRunData.storedAt,
+				},
+				{
+					status: fullRunData.status,
+					// oxlint-disable-next-line typescript/no-deprecated
+					finished: fullRunData.finished ?? false,
+					stoppedAt: fullRunData.stoppedAt,
+				},
+			);
 		} else {
 			// Only save metadata if execution is being kept
 			await updateExistingExecutionMetadata(

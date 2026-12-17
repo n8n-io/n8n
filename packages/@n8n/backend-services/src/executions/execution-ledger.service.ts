@@ -132,6 +132,19 @@ export class ExecutionLedger {
 		this.reportIfNoOwnerProject(await this.writer.writeEnded(facts, ctx), facts);
 	}
 
+	async recordEndedBatchInTransaction(
+		facts: readonly ExecutionLedgerEndedFacts[],
+		ctx: OperationContext,
+	): Promise<void> {
+		assertTransaction(ctx);
+		if (!this.writer || facts.length === 0) return;
+
+		const results = await this.writer.writeEndedBatch(facts, ctx);
+		for (let i = 0; i < facts.length; i++) {
+			this.reportIfNoOwnerProject(results[i], facts[i]);
+		}
+	}
+
 	/** The row is written, but no project count includes it. */
 	private reportIfNoOwnerProject(
 		{ hasOwnerProject }: ExecutionLedgerWriteResult,
