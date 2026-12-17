@@ -1212,20 +1212,31 @@ export function getLifecycleHooksForScalingMain(
 			(fullRunData.status !== 'success' && !saveSettings.error);
 
 		if (!isManualMode && shouldNotSave && !fullRunData.waitTill) {
-			// The worker already ended the execution and wrote its ledger `ended` row.
-			await executionPersistence.deleteInFlightExecution(
-				{
-					workflowId: this.workflowData.id,
-					executionId: this.executionId,
-					storedAt: fullRunData.storedAt,
-				},
-				{
-					status: fullRunData.status,
-					// oxlint-disable-next-line typescript/no-deprecated
-					finished: fullRunData.finished ?? false,
-					stoppedAt: fullRunData.stoppedAt,
-				},
-			);
+			// If the worker save failed and WorkflowExecute swallowed the error, the execution row is
+			// still unfinished and this delete ends the run. The gate inserts an `ended` row only when
+			// this write ends the run, so no duplicate is written when the worker succeeded.
+			const target = {
+				workflowId: this.workflowData.id,
+				executionId: this.executionId,
+				storedAt: fullRunData.storedAt,
+			};
+			const finalState = {
+				status: fullRunData.status,
+				// oxlint-disable-next-line typescript/no-deprecated
+				finished: fullRunData.finished ?? false,
+				stoppedAt: fullRunData.stoppedAt,
+			};
+			const ledgerEnded = await ledgerEndedFactsForRun({
+				executionId: this.executionId,
+				workflow: this.workflowData,
+				run: fullRunData,
+				source,
+			});
+			if (ledgerEnded) {
+				await executionPersistence.deleteInFlightExecution(target, finalState, { ledgerEnded });
+			} else {
+				await executionPersistence.deleteInFlightExecution(target, finalState);
+			}
 		} else {
 			// Only save metadata if execution is being kept
 			await updateExistingExecutionMetadata(

@@ -2122,7 +2122,7 @@ describe('Execution Lifecycle Hooks', () => {
 				);
 			});
 
-			it('should delete unsaved successful executions without ledger facts when the ledger is enabled', async () => {
+			it('should delete unsaved successful executions with ledger facts when the ledger is enabled', async () => {
 				workflowData.settings = {
 					saveDataSuccessExecution: 'none',
 					saveDataErrorExecution: 'all',
@@ -2141,12 +2141,24 @@ describe('Execution Lifecycle Hooks', () => {
 					},
 					executionId,
 				);
+				const runWithTimestamps = {
+					...successfulRun,
+					mode: 'webhook' as const,
+					startedAt: new Date(stoppedAt.getTime() - 1000),
+				};
 
-				await testHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+				await testHooks.runHook('workflowExecuteAfter', [runWithTimestamps, {}]);
 
 				expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledExactlyOnceWith(
 					{ workflowId, executionId, storedAt: 'db' },
 					{ status: 'success', finished: true, stoppedAt: successfulRun.stoppedAt },
+					{
+						ledgerEnded: expect.objectContaining({
+							executionId,
+							workflowId,
+							outcome: 'success',
+						}),
+					},
 				);
 			});
 
