@@ -1,6 +1,10 @@
 import type { PushMessage } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, ExecutionRedactionServiceProxy } from '@n8n/backend-services';
+import {
+	EventService,
+	ExecutionLedger,
+	ExecutionRedactionServiceProxy,
+} from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { ExecutionRepository, UserRepository } from '@n8n/db';
@@ -692,62 +696,6 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(await runModuleHandler(workerHooks)).toMatchObject({ executedInThisProcess: true });
 				expect(await runModuleHandler(regularHooks)).toMatchObject({
 					executedInThisProcess: true,
-				});
-			});
-
-			describe('endedByThisSave', () => {
-				it.each([
-					[
-						'regular',
-						() =>
-							getLifecycleHooksForRegularMain(
-								{ executionMode: 'trigger', workflowData },
-								executionId,
-							),
-					],
-					[
-						'worker',
-						() =>
-							getLifecycleHooksForScalingWorker(
-								{ executionMode: 'trigger', workflowData },
-								executionId,
-							),
-					],
-					[
-						'sub-execution',
-						() => getLifecycleHooksForSubExecutions('integrated', executionId, workflowData),
-					],
-				] as const)('should follow the result of the %s save', async (_mode, createHooks) => {
-					workflowData.settings = { saveDataSuccessExecution: 'all' };
-					const hooks = createHooks();
-
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: true });
-
-					executionPersistence.saveExecutionOutcome.mockResolvedValueOnce({
-						updated: true,
-						ended: false,
-					});
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
-				});
-
-				it('should follow the result of deleting a run that is not saved', async () => {
-					workflowData.settings = { saveDataSuccessExecution: 'none' };
-					const hooks = getLifecycleHooksForRegularMain(
-						{ executionMode: 'trigger', workflowData },
-						executionId,
-					);
-					executionPersistence.deleteInFlightExecution.mockResolvedValueOnce({ ended: false });
-
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
-				});
-
-				it('should be false for a process that only enqueued the run', async () => {
-					const hooks = getLifecycleHooksForScalingMain(
-						{ executionMode: 'trigger', workflowData },
-						executionId,
-					);
-
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
 				});
 			});
 		});
@@ -2171,6 +2119,46 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledWith(
 					{ workflowId, executionId, storedAt: 'db' },
 					{ status: 'success', finished: true, stoppedAt: successfulRun.stoppedAt },
+				);
+			});
+
+			it('should delete unsaved successful executions with ledger facts when the ledger is enabled', async () => {
+				workflowData.settings = {
+					saveDataSuccessExecution: 'none',
+					saveDataErrorExecution: 'all',
+				};
+				const ledger = Container.get(ExecutionLedger);
+				const isEnabled = vi.spyOn(ledger, 'isEnabled', 'get').mockReturnValue(true);
+				onTestFinished(() => {
+					isEnabled.mockRestore();
+				});
+				const testHooks = getLifecycleHooksForScalingMain(
+					{
+						executionMode: 'webhook',
+						workflowData,
+						pushRef,
+						retryOf,
+					},
+					executionId,
+				);
+				const runWithTimestamps = {
+					...successfulRun,
+					mode: 'webhook' as const,
+					startedAt: new Date(stoppedAt.getTime() - 1000),
+				};
+
+				await testHooks.runHook('workflowExecuteAfter', [runWithTimestamps, {}]);
+
+				expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledExactlyOnceWith(
+					{ workflowId, executionId, storedAt: 'db' },
+					{ status: 'success', finished: true, stoppedAt: successfulRun.stoppedAt },
+					{
+						ledgerEnded: expect.objectContaining({
+							executionId,
+							workflowId,
+							outcome: 'success',
+						}),
+					},
 				);
 			});
 

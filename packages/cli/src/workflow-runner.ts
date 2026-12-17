@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, ExecutionLedger, toEndedFactsFromCrash } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { ExecutionRepository } from '@n8n/db';
@@ -61,8 +61,12 @@ import {
 } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { toSaveSettings } from '@/execution-lifecycle/to-save-settings';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
-import { ExecutionPersistence } from '@/executions/execution-persistence';
+import {
+	ExecutionPersistence,
+	type LedgerEndedFromClaim,
+} from '@/executions/execution-persistence';
 import { FailedRunFactory } from '@/executions/failed-run-factory';
+import { readOwnerProjectId } from '@/executions/owner-project-for-ledger';
 import {
 	CredentialsPermissionChecker,
 	WorkflowPreExecute,
@@ -317,6 +321,7 @@ export class WorkflowRunner {
 		const toReport = redacted ? redactErrorReport(error) : error;
 		if (toReport) this.errorReporter.error(toReport, { executionId });
 
+		const stoppedAt = new Date();
 		const fullRunData: IRun = {
 			data: createRunExecutionData({
 				resultData: {
@@ -334,26 +339,25 @@ export class WorkflowRunner {
 			finished: false,
 			mode: executionMode,
 			startedAt,
-			stoppedAt: new Date(),
+			stoppedAt,
 			status: error instanceof MaxStalledCountError ? 'crashed' : 'error',
 			storedAt,
 		};
 
 		if (error instanceof MaxStalledCountError) {
-			// Save-as-claim: transition to `crashed` and persist the error payload in one
-			// guarded write. If crash recovery (or another writer) transitioned the
-			// execution first, keep its data and run no hooks.
+			// Save-as-claim: transition to `crashed`, persist the error payload and insert
+			// the ledger `ended` row in one guarded write. If crash recovery (or another
+			// writer) transitioned the execution first, keep its data and run no hooks.
 			let claimed: boolean;
 			try {
-				claimed = await this.executionPersistence.updateExistingExecution(
+				const ledgerEnded = await this.prepareStalledEndedFacts(executionId, stoppedAt, hooks);
+				const result = await this.executionPersistence.saveExecutionOutcome(
 					executionId,
-					{
-						stoppedAt: fullRunData.stoppedAt,
-						status: fullRunData.status,
-						data: fullRunData.data,
-					},
+					{ stoppedAt, status: fullRunData.status, data: fullRunData.data },
 					{ requireStatuses: CRASHABLE_EXECUTION_STATUSES },
+					{ ledgerEnded },
 				);
+				claimed = result.updated;
 			} catch (claimError) {
 				// A failed claim rolls back, so the row stays claimable for crash
 				// recovery. It must not abort finalization.
@@ -392,6 +396,32 @@ export class WorkflowRunner {
 		this.activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		await hooks?.runHook('workflowExecuteAfter', [fullRunData]);
+	}
+
+	/**
+	 * Read the owner before the transaction to avoid a second connection. A worker can still
+	 * start the run during this lookup, so use the start time from the row we claim.
+	 */
+	private async prepareStalledEndedFacts(
+		executionId: string,
+		stoppedAt: Date,
+		hooks?: ExecutionLifecycleHooks,
+	): Promise<LedgerEndedFromClaim | undefined> {
+		if (!Container.get(ExecutionLedger).isEnabled) return undefined;
+
+		const workflowId =
+			hooks?.workflowData.id ||
+			(
+				await this.executionRepository.findOne({
+					where: { id: executionId },
+					select: ['workflowId'],
+				})
+			)?.workflowId;
+		if (!workflowId) return undefined;
+
+		const projectId = await readOwnerProjectId(workflowId);
+		const workflowName = hooks?.workflowData.name;
+		return (claimed) => toEndedFactsFromCrash({ ...claimed, workflowName, stoppedAt }, projectId);
 	}
 
 	/** Records a run that failed before it started. A new run gets a row that needs no admission. */

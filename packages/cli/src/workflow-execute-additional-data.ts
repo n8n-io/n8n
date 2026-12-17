@@ -6,10 +6,8 @@ import { SsrfProtectionService } from '@n8n/backend-network';
 import {
 	CodeExecutionBackend,
 	EventService,
-	ExecutionLedger,
 	UrlService,
 	RuntimeCredentialProxyService,
-	toEndedFactsFromRun,
 	WorkflowPublishedDataService,
 	toCodeTaskRequest,
 	WorkflowVersionedSettingsService,
@@ -79,6 +77,7 @@ import { CredentialsHelper } from '@/credentials-helper';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { AiEventPayload } from '@/events/maps/ai.event-map';
 import { getLifecycleHooksForSubExecutions } from '@/execution-lifecycle/execution-lifecycle-hooks';
+import { ledgerEndedFactsForRun } from '@/execution-lifecycle/shared/shared-hook-functions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { isManualOrChatExecution } from '@/executions/execution.utils';
 import { FailedRunFactory } from '@/executions/failed-run-factory';
@@ -799,6 +798,7 @@ async function startExecution(
 			undefined,
 			undefined,
 			telemetryMetadata,
+			runData.source,
 		);
 
 		// The original mode of the whole run tree: a sub-workflow's own
@@ -966,15 +966,25 @@ async function startExecution(
 
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
-			const { ended } = await Container.get(ExecutionPersistence).saveExecutionOutcome(
+			const ledgerEnded = await ledgerEndedFactsForRun({
 				executionId,
-				fullExecutionData,
-			);
-			const executionLedger = Container.get(ExecutionLedger);
-			if (!ended || !executionLedger.isEnabled) return;
-
-			const facts = toEndedFactsFromRun({ executionId, workflow: workflowData, run: fullRunData });
-			if (facts) void executionLedger.recordEnded(facts);
+				workflow: workflowData,
+				run: fullRunData,
+				source: runData.source,
+			});
+			if (ledgerEnded) {
+				await Container.get(ExecutionPersistence).saveExecutionOutcome(
+					executionId,
+					fullExecutionData,
+					undefined,
+					{ ledgerEnded },
+				);
+			} else {
+				await Container.get(ExecutionPersistence).saveExecutionOutcome(
+					executionId,
+					fullExecutionData,
+				);
+			}
 		};
 
 		// Nothing else records this failure, and a detached caller never sees the error.

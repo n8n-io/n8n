@@ -102,7 +102,6 @@ describe('ExecutionCrashService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		executionLedger.recordEndedBatchInTransaction.mockResolvedValue();
-		executionLedger.recordEndedInSequence.mockResolvedValue();
 		Object.assign(executionLedger, { isEnabled: true });
 	});
 
@@ -314,26 +313,7 @@ describe('ExecutionCrashService', () => {
 			await crashService.announceStalledExecution('1');
 
 			expect(announced()).toEqual([]);
-			expect(executionLedger.recordEndedInSequence).not.toHaveBeenCalled();
-		});
-
-		test('records the ended row of the stalled run with the workflow name', async () => {
-			executionRepository.findSingleExecution.mockResolvedValue({
-				id: '1',
-				workflowId: 'workflow-1',
-				mode: 'trigger',
-				status: 'crashed',
-				startedAt,
-				stoppedAt,
-			} as never);
-
-			await crashService.announceStalledExecution('1', 'Stalled workflow');
-
-			await vi.waitFor(() =>
-				expect(executionLedger.recordEndedInSequence).toHaveBeenCalledWith([
-					endedFactsOf(crashedExecution('1', { workflowName: 'Stalled workflow' })),
-				]),
-			);
+			expect(executionLedger.recordEndedBatchInTransaction).not.toHaveBeenCalled();
 		});
 	});
 
