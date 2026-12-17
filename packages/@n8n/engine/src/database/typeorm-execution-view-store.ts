@@ -335,7 +335,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'createdAt', step.created_at,
 							'updatedAt', step.updated_at
 						)
-						ORDER BY step.created_at ASC, step.node_id ASC, step.iteration ASC, step.round ASC, step.position ASC
+						ORDER BY step.created_at ASC, step.round ASC, step.position ASC, step.node_id ASC, step.iteration ASC
 					) FILTER (WHERE step.id IS NOT NULL),
 					'[]'
 				)`,

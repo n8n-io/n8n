@@ -933,7 +933,7 @@ describe('toV1RunExecutionData with an agent step', () => {
 		expect(lastNodeExecuted).toBe('AI Agent');
 	});
 
-	it('reports the chat model calls of every attempt of a retried agent step', () => {
+	it('reports only the chat model calls of the latest attempt of a retried round', () => {
 		const failedCall = modelCall(
 			'j0',
 			0,
@@ -950,14 +950,123 @@ describe('toV1RunExecutionData with an agent step', () => {
 			journal: [failedCall, ...twoRoundJournal.map((entry) => ({ ...entry, attempt: 2 }))],
 		}).resultData;
 
-		expect(runData.Model.map((run) => run.executionStatus)).toEqual([
-			'error',
-			'success',
-			'success',
-			'success',
-		]);
-		expect(runData.Model[0].error).toMatchObject({ message: 'Rate limit' });
+		expect(runData.Model.map((run) => run.startTime)).toEqual(
+			[30, 200, 400].map((ms) => Date.parse(at(ms))),
+		);
+		expect(runData.Model.every((run) => run.executionStatus === 'success')).toBe(true);
 		expect(error).toBeUndefined();
+	});
+
+	it('keeps the chat model calls of earlier rounds when a later round is retried', () => {
+		const [round0, round1, round2] = twoRoundJournal;
+		const failedRound1 = modelCall('j2-failed', 1, 150, {
+			status: 'error',
+			output: undefined,
+			error: { name: 'NodeApiError', message: 'Rate limit', details: null },
+		});
+
+		const { runData } = toV1RunExecutionData(agentGraph, twoRoundSteps, {
+			journal: [round0, failedRound1, { ...round1, attempt: 2 }, { ...round2, attempt: 2 }],
+		}).resultData;
+
+		expect(runData.Model.map((run) => run.startTime)).toEqual(
+			[30, 200, 400].map((ms) => Date.parse(at(ms))),
+		);
+	});
+
+	it('reports a tool behind an approval node under the last run of the approval node, as engine v1 does', () => {
+		const approval = tool('approval', 0, 0, 100, {
+			actionContext: { ...toolCall('call-approval', {}), nodeName: 'Approval' },
+		});
+		const gated = tool('gated', 1, 0, 300, {
+			actionContext: {
+				...toolCall('call-gated', { a: 1, b: 2 }),
+				metadata: { itemIndex: 0, parentNodeName: 'Approval' },
+			},
+		});
+
+		const { runData } = toV1RunExecutionData(agentGraph, [
+			trigger,
+			agent(),
+			approval,
+			gated,
+		]).resultData;
+
+		expect(runData.Approval[0].source).toEqual([
+			{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 },
+		]);
+		expect(runData.Calculator[0].source).toEqual([
+			{ previousNode: 'Approval', previousNodeOutput: 0, previousNodeRun: 0 },
+		]);
+	});
+
+	it('reports the tool calls and model calls of an agent that runs as a tool under its run', () => {
+		const research = (id: string, startMs: number) =>
+			tool(id, 0, 0, startMs, {
+				actionContext: { ...toolCall(`call-${id}`, {}), nodeName: 'Research Agent' },
+				updatedAt: at(startMs + 80),
+			});
+		const wiki = (id: string, declaringStepId: string, startMs: number) =>
+			tool(id, 0, 0, startMs, {
+				declaringStepId,
+				actionContext: { ...toolCall(`call-${id}`, {}), nodeName: 'Wiki' },
+			});
+		const researchModelCall = (id: string, stepId: string, startMs: number) => ({
+			...modelCall(id, 0, startMs, { node: 'Research Model', parentNode: 'Research Agent' }),
+			stepId,
+		});
+
+		const { runData } = toV1RunExecutionData(
+			agentGraph,
+			[
+				trigger,
+				agent(),
+				research('research-1', 100),
+				research('research-2', 200),
+				wiki('wiki-1', 'research-1', 120),
+				wiki('wiki-2', 'research-2', 220),
+			],
+			{
+				journal: [
+					researchModelCall('j1', 'research-1', 110),
+					researchModelCall('j2', 'research-2', 210),
+				],
+			},
+		).resultData;
+
+		expect(runData['Research Agent'].map((run) => run.source)).toEqual([
+			[{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
+			[{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
+		]);
+		expect(runData.Wiki.map((run) => run.source)).toEqual([
+			[{ previousNode: 'Research Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
+			[{ previousNode: 'Research Agent', previousNodeOutput: 0, previousNodeRun: 1 }],
+		]);
+		expect(runData['Research Model'].map((run) => run.source)).toEqual([
+			[{ previousNode: 'Research Agent', previousNodeRun: 0 }],
+			[{ previousNode: 'Research Agent', previousNodeRun: 1 }],
+		]);
+	});
+
+	it('does not report the calls of an agent that runs as a tool when its tool step is not reported', () => {
+		const research = tool('research', 0, 0, 100, {
+			status: 'queued',
+			outputs: null,
+			actionContext: { ...toolCall('call-research', {}), nodeName: 'Research Agent' },
+		});
+		const wiki = tool('wiki', 0, 0, 120, {
+			declaringStepId: 'research',
+			actionContext: { ...toolCall('call-wiki', {}), nodeName: 'Wiki' },
+		});
+
+		const { runData } = toV1RunExecutionData(agentGraph, [
+			trigger,
+			agent(),
+			research,
+			wiki,
+		]).resultData;
+
+		expect(runData.Wiki).toBeUndefined();
 	});
 
 	it('reports the agent run at its loop pass as the source of the calls it made in that pass', () => {
