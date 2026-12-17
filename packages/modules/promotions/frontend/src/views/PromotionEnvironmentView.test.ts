@@ -451,7 +451,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Require review before promoting/ });
+		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).not.toBeChecked();
 		expect(review).toBeEnabled();
@@ -490,7 +490,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Require review before promoting/ });
+		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).toBeEnabled();
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
@@ -607,9 +607,7 @@ describe('PromotionEnvironmentView', () => {
 
 			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
 			await fillInput('promotion-environment-name-input', 'Billing');
-			await userEvent.click(
-				screen.getByRole('checkbox', { name: /Require review before promoting/ }),
-			);
+			await userEvent.click(screen.getByRole('checkbox', { name: /Push to a new branch/ }));
 			await userEvent.click(screen.getByTestId('promotion-environment-save'));
 
 			await waitFor(() =>
