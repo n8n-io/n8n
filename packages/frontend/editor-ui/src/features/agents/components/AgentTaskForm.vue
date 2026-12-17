@@ -7,7 +7,7 @@ import {
 	type AgentTaskDto,
 } from '@n8n/api-types';
 import {
-	N8nCombobox2,
+	N8nCombobox,
 	N8nFormInput,
 	N8nIcon,
 	N8nInput,
@@ -539,7 +539,7 @@ defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameErro
 				<N8nText size="small" color="text-light">
 					{{ i18n.baseText('agents.builder.tasks.schedule.in') }}
 				</N8nText>
-				<N8nCombobox2
+				<N8nCombobox
 					:model-value="timezone"
 					:items="timezoneSelectOptions"
 					:class="$style.timezoneSelect"
