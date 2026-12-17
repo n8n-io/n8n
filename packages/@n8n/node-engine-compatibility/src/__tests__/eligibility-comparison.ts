@@ -102,14 +102,22 @@ const aiTo = (target: string, type: NodeConnectionType, index = 0): INodeConnect
 
 /**
  * AI Agent workflows with the tools and sub-nodes that engine v2 runs (see
- * `agent-acceptance.integration.test.ts`), with a real chat model type. The converter does not run nodes,
- * so the model type does not change what it accepts.
+ * `agent-acceptance.integration.test.ts` and `agent-sub-node-acceptance.integration.test.ts`),
+ * with a real chat model type. The converter does not run nodes, so the model type does not
+ * change what it accepts.
  */
 function agentV1Workflow({
 	tools = true,
 	fallback = false,
 	inLoop = false,
-}: { tools?: boolean; fallback?: boolean; inLoop?: boolean } = {}): IWorkflowBase {
+	subNodes = [],
+}: {
+	tools?: boolean;
+	fallback?: boolean;
+	inLoop?: boolean;
+	/** More sub-nodes of the agent: the node and its connection type. */
+	subNodes?: Array<[Parameters<typeof v1Workflow>[0][number], NodeConnectionType]>;
+} = {}): IWorkflowBase {
 	const nodes: Parameters<typeof v1Workflow>[0] = [
 		TRIGGER,
 		aiNode('AI Agent', 'agent', 3.1),
@@ -133,6 +141,10 @@ function agentV1Workflow({
 		nodes.push(aiNode('Fallback Model', 'lmChatAnthropic', 1.3));
 		connections['Fallback Model'] = aiTo('AI Agent', 'ai_languageModel', 1);
 	}
+	for (const [node, connectionType] of subNodes) {
+		nodes.push(node);
+		connections[node.name] = aiTo('AI Agent', connectionType);
+	}
 	if (inLoop) {
 		nodes.push(loopNode('loop', 'Loop Over Items', 1));
 		connections['Loop Over Items'] = {
@@ -154,6 +166,50 @@ export const converterCorpus: Array<[string, IWorkflowBase]> = [
 	['AI Agent with the Calculator and the HTTP Request tool', agentV1Workflow()],
 	['AI Agent with a fallback chat model', agentV1Workflow({ fallback: true })],
 	['AI Agent with tools in a Loop Over Items', agentV1Workflow({ inLoop: true })],
+	...(
+		[
+			['Postgres Chat Memory', 'memoryPostgresChat', 1.3],
+			['Redis Chat Memory', 'memoryRedisChat', 1.5],
+			['MongoDB Chat Memory', 'memoryMongoDbChat', 1.1],
+		] as const
+	).map(([name, type, version]): [string, IWorkflowBase] => [
+		`AI Agent with the ${name}`,
+		agentV1Workflow({ tools: false, subNodes: [[aiNode(name, type, version), 'ai_memory']] }),
+	]),
+	[
+		'AI Agent with the Structured Output Parser',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [[aiNode('Parser', 'outputParserStructured', 1.3), 'ai_outputParser']],
+		}),
+	],
+	[
+		'AI Agent with the Code Tool and the Date & Time node as a tool',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [
+				[aiNode('Code Tool', 'toolCode', 1.3), 'ai_tool'],
+				[
+					{ id: 'date', name: 'Date & Time', type: 'n8n-nodes-base.dateTimeTool', typeVersion: 2 },
+					'ai_tool',
+				],
+			],
+		}),
+	],
+	[
+		'AI Agent with the Think tool, the MCP Client tool and the Slack node as a tool',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [
+				[aiNode('Think', 'toolThink', 1.1), 'ai_tool'],
+				[aiNode('MCP Client', 'mcpClientTool', 1.4), 'ai_tool'],
+				[
+					{ id: 'slack', name: 'Slack', type: 'n8n-nodes-base.slackTool', typeVersion: 2.3 },
+					'ai_tool',
+				],
+			],
+		}),
+	],
 ];
 
 /** Throws when the converter or the engine refuses the workflow for any of its triggers. */

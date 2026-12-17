@@ -27,7 +27,8 @@ describe('getEngineV2BuildRules', () => {
 		expect(line).toContain('`@n8n/n8n-nodes-langchain.chatHitlTool`');
 		expect(line).not.toContain('HitlTool` (`*` is any text)');
 		expect(line).not.toContain('agentTool');
-		expect(line).toContain('`memory()`: every node');
+		expect(line).toContain('`@n8n/n8n-nodes-langchain.memoryBufferWindow`');
+		expect(line).not.toContain('memoryPostgresChat');
 		expect(line).toContain(
 			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
 		);
