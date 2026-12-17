@@ -775,6 +775,7 @@ describe('AssistantAgentThreadView', () => {
 			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',
+				userInControl: false,
 			});
 			backgroundJobs.value = [
 				{

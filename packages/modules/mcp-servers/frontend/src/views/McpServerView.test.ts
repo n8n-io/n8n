@@ -29,6 +29,10 @@ const api = vi.hoisted(() => ({
 	revertMcpServer: vi.fn(),
 	unpublishMcpServer: vi.fn(),
 	listMcpServerConnections: vi.fn(),
+	listMcpServerVersions: vi.fn(),
+	listMcpServerPublishEvents: vi.fn(),
+	nameMcpServerVersion: vi.fn(),
+	restoreMcpServerVersion: vi.fn(),
 	listMcpServerToolCalls: vi.fn(),
 	checkMcpServerSlug: vi.fn(),
 }));
@@ -1480,6 +1484,192 @@ describe('McpServerView', () => {
 			await screen.findByTestId('mcp-server-not-found');
 			// The connections call would answer 404 too and show a second error toast.
 			expect(api.listMcpServerConnections).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('version history', () => {
+		const version = {
+			id: 'abcdef01-1234',
+			// eslint-disable-next-line id-denylist -- The API uses this field for the version number.
+			number: 2,
+			labelName: 'Sales release',
+			labelDescription: 'Added pipeline numbers',
+			author: 'Sam',
+			createdAt: '2026-11-23T10:00:00.000Z',
+			isDraft: false,
+			isPublished: true,
+		};
+		const draft = {
+			...version,
+			id: server.draftVersionId,
+			// eslint-disable-next-line id-denylist -- Drafts have no version number.
+			number: null,
+			labelName: null,
+			labelDescription: null,
+			author: 'Jo',
+			isDraft: true,
+			isPublished: false,
+		};
+
+		async function openHistory(label = 'Version history') {
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+			await userEvent.click(await screen.findByText(label));
+		}
+
+		beforeEach(() => {
+			api.listMcpServerVersions.mockResolvedValue({
+				items: [{ ...draft }, { ...version }],
+				total: 2,
+			});
+		});
+
+		it('opens the timeline for viewers and pages each tab separately', async () => {
+			const event = {
+				...version,
+				versionId: version.id,
+				event: 'published',
+			};
+			api.listMcpServerPublishEvents
+				.mockResolvedValueOnce({
+					items: [{ ...event, id: 2, event: 'unpublished', author: 'Jo' }],
+					total: 2,
+				})
+				.mockResolvedValueOnce({ items: [{ ...event, id: 1 }], total: 2 });
+			api.listMcpServerVersions
+				.mockResolvedValueOnce({ items: [draft], total: 3 })
+				.mockResolvedValueOnce({
+					items: [
+						{ ...version, labelName: null },
+						{ ...draft, id: '12345678-90ab', isDraft: false },
+					],
+					total: 3,
+				});
+			await renderPage(VIEWER);
+			await openHistory('View timeline');
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			expect(await panel.findByRole('listitem')).toHaveTextContent(/Unpublished.*Jo/);
+			await userEvent.click(panel.getByText('Load more'));
+			expect(api.listMcpServerPublishEvents).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				1,
+			);
+			expect(panel.getAllByRole('listitem')[1]).toHaveTextContent(/Published v2.*Sam/);
+			expect(panel.queryByText('Load more')).not.toBeInTheDocument();
+
+			await userEvent.click(panel.getByRole('tab', { name: 'History' }));
+			expect(api.listMcpServerVersions).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				0,
+			);
+			await userEvent.click(await panel.findByText('Load more'));
+			expect(api.listMcpServerVersions).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				1,
+			);
+			expect(panel.getAllByRole('listitem')).toHaveLength(3);
+			expect(panel.getByText('v2')).toBeVisible();
+			expect(panel.getByText('Version 12345678')).toBeVisible();
+			expect(panel.queryByText('Load more')).not.toBeInTheDocument();
+		});
+
+		it('shows the label when the current draft is also the published version', async () => {
+			api.listMcpServerVersions.mockResolvedValueOnce({
+				items: [{ ...version, isDraft: true }],
+				total: 1,
+			});
+			await renderPage(VIEWER);
+			await openHistory();
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const row = await panel.findByRole('listitem');
+			expect(row).toHaveTextContent('Current draft');
+			expect(row).toHaveTextContent('Currently published');
+			expect(row).toHaveTextContent('Sales release');
+		});
+
+		it('lets an editor change a version name and description without publishing', async () => {
+			await renderPage([...VIEWER, 'mcpServer:update']);
+			await openHistory();
+			await userEvent.click(await screen.findByRole('button', { name: 'Version actions' }));
+			expect(screen.queryByText('Publish version')).not.toBeInTheDocument();
+			await userEvent.click(await screen.findByText('Name version'));
+			const dialog = within(await screen.findByRole('dialog', { name: 'Name version' }));
+			const name = dialog.getByDisplayValue('Sales release');
+			const description = dialog.getByDisplayValue('Added pipeline numbers');
+			await userEvent.clear(name);
+			await userEvent.type(name, '   ');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+			expect(name).toHaveFocus();
+			expect(name).toHaveAttribute('aria-invalid', 'true');
+			expect(name).toHaveAccessibleDescription('Enter a version name');
+			expect(api.nameMcpServerVersion).not.toHaveBeenCalled();
+			await userEvent.type(name, '  Initial release ');
+			expect(name).not.toHaveAttribute('aria-invalid');
+			expect(dialog.queryByText('Enter a version name')).not.toBeInTheDocument();
+			await userEvent.clear(description);
+			await userEvent.type(description, ' Added tools ');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+			expect(api.nameMcpServerVersion).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				version.id,
+				{ versionName: 'Initial release', description: 'Added tools' },
+			);
+			expect(await screen.findByText('Initial release')).toBeVisible();
+			expect(screen.getByText('Added tools')).toBeVisible();
+		});
+
+		it('confirms the restore of an older version and refreshes the server and tools', async () => {
+			const restored = { ...server, name: 'Previous name', draftVersionId: 'new-draft' };
+			api.restoreMcpServerVersion.mockResolvedValue(restored);
+			await renderPage();
+			await openHistory();
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const [current, live] = await panel.findAllByRole('listitem');
+			expect(within(current).queryByRole('button')).not.toBeInTheDocument();
+			await userEvent.click(within(live).getByRole('button', { name: 'Version actions' }));
+			await userEvent.click(await screen.findByText('Restore version'));
+			expect(api.restoreMcpServerVersion).not.toHaveBeenCalled();
+			const dialog = within(await screen.findByRole('dialog', { name: 'Restore Sales release?' }));
+			await userEvent.click(dialog.getByRole('button', { name: 'Restore version' }));
+
+			expect(api.restoreMcpServerVersion).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				version.id,
+				{ draftVersionId: server.draftVersionId },
+			);
+			expect(await screen.findByRole('heading', { name: 'Previous name' })).toBeVisible();
+			expect(screen.getByTestId('mcp-server-contents')).toHaveAttribute('data-refresh-key', '1');
+			expect(screen.queryByText('Current draft')).not.toBeInTheDocument();
+		});
+
+		it('shows viewers the draft first and published details without version actions', async () => {
+			await renderPage(VIEWER);
+			await openHistory();
+
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const [current, live] = await panel.findAllByRole('listitem');
+			expect(current).toHaveTextContent('Current draft');
+			expect(current).toHaveTextContent('Version 0198a7a4');
+			expect(current).toHaveTextContent('Jo');
+			expect(live).toHaveTextContent('Sales release');
+			expect(live).toHaveTextContent('v2');
+			expect(live).toHaveTextContent('Currently published');
+			expect(live).toHaveTextContent('Added pipeline numbers');
+			expect(live).toHaveTextContent('Sam');
+			expect(live.querySelector('time')).toHaveAttribute('datetime', version.createdAt);
+			expect(panel.queryByRole('button', { name: 'Version actions' })).not.toBeInTheDocument();
+			await userEvent.click(panel.getByRole('button', { name: 'Close' }));
+			expect(screen.queryByText('Current draft')).not.toBeInTheDocument();
 		});
 	});
 

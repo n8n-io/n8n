@@ -2,8 +2,11 @@ import {
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
 	McpServerDraftVersionQueryDto,
+	McpServerHistoryQueryDto,
 	McpServerSlugQueryDto,
+	NameMcpServerVersionDto,
 	PublishMcpServerDto,
+	RestoreMcpServerVersionDto,
 	UpdateMcpServerDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -20,6 +23,7 @@ import {
 
 import type { Response } from 'express';
 
+import { McpServerHistoryService } from '../services/mcp-server-history.service';
 import { McpServerPublishService } from '../services/mcp-server-publish.service';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
@@ -27,6 +31,11 @@ import { McpServersService } from '../services/mcp-servers.service';
 import { setDraftVersionHeader } from './draft-version-header';
 
 type ServerRequest = AuthenticatedRequest<{ projectId: string; serverId: string }>;
+type VersionRequest = AuthenticatedRequest<{
+	projectId: string;
+	serverId: string;
+	versionId: string;
+}>;
 
 /**
  * The builder API of the servers of one project. Each route checks its scope with
@@ -38,6 +47,7 @@ export class McpServersController {
 		private readonly service: McpServersService,
 		private readonly toolsService: McpServerToolsService,
 		private readonly publishService: McpServerPublishService,
+		private readonly history: McpServerHistoryService,
 		private readonly gate: CustomMcpServersGate,
 	) {}
 
@@ -142,8 +152,50 @@ export class McpServersController {
 		const server = await this.service.revert(
 			req.params.projectId,
 			req.params.serverId,
-			req.user.id,
+			req.user,
 			query.draftVersionId,
+		);
+		setDraftVersionHeader(res, server.draftVersionId);
+		return server;
+	}
+
+	@Get('/:serverId/versions')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.versions)
+	async versions(req: ServerRequest, _res: unknown, @Query query: McpServerHistoryQueryDto) {
+		await this.gate.assertEnabled();
+		return await this.history.versions(req.params.projectId, req.params.serverId, query.offset);
+	}
+
+	@Get('/:serverId/publish-events')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.publishEvents)
+	async publishEvents(req: ServerRequest, _res: unknown, @Query query: McpServerHistoryQueryDto) {
+		await this.gate.assertEnabled();
+		return await this.history.publishEvents(
+			req.params.projectId,
+			req.params.serverId,
+			query.offset,
+		);
+	}
+
+	@Patch('/:serverId/versions/:versionId')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.nameVersion)
+	async nameVersion(req: VersionRequest, _res: unknown, @Body dto: NameMcpServerVersionDto) {
+		await this.gate.assertEnabled();
+		const { projectId, serverId, versionId } = req.params;
+		await this.history.nameVersion(projectId, serverId, versionId, dto);
+	}
+
+	@Post('/:serverId/versions/:versionId/restore')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.restoreVersion)
+	async restoreVersion(req: VersionRequest, res: Response, @Body dto: RestoreMcpServerVersionDto) {
+		await this.gate.assertEnabled();
+		const { projectId, serverId, versionId } = req.params;
+		const server = await this.service.restoreVersion(
+			projectId,
+			serverId,
+			versionId,
+			dto.draftVersionId,
+			req.user,
 		);
 		setDraftVersionHeader(res, server.draftVersionId);
 		return server;

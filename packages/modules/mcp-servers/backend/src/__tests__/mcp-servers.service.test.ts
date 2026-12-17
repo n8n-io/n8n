@@ -85,6 +85,7 @@ function setup() {
 		drafts,
 		publishing,
 		files,
+		mock(),
 	);
 	return { service, servers, tools, connections, events, refreshTokens, drafts, files };
 }

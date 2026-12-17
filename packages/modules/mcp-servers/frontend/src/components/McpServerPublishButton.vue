@@ -25,6 +25,7 @@ const emit = defineEmits<{
 	publish: [];
 	revert: [];
 	unpublish: [];
+	history: [tab: 'versions' | 'timeline'];
 }>();
 
 const i18n = useI18n();
@@ -47,7 +48,7 @@ const label = computed(() =>
 	),
 );
 
-type MenuAction = 'publish' | 'revert' | 'unpublish';
+type MenuAction = 'publish' | 'revert' | 'versions' | 'timeline' | 'unpublish';
 
 const menuItems = computed<Array<ActionDropdownItem<MenuAction>>>(() => [
 	{
@@ -62,6 +63,8 @@ const menuItems = computed<Array<ActionDropdownItem<MenuAction>>>(() => [
 		disabled: !canUnpublish.value || !props.publishState.hasPendingChanges,
 		testId: 'mcp-server-publish-menu-revert',
 	},
+	{ id: 'versions', label: i18n.baseText('menuActions.versionHistory') },
+	{ id: 'timeline', label: i18n.baseText('workflowHistory.action.viewTimeline') },
 	{
 		id: 'unpublish',
 		label: i18n.baseText('mcpServers.publish.menu.unpublish'),
@@ -79,8 +82,9 @@ function onPublish() {
 
 function onMenu(action: MenuAction) {
 	if (action === 'publish') onPublish();
-	if (action === 'revert') emit('revert');
-	if (action === 'unpublish') emit('unpublish');
+	else if (action === 'revert') emit('revert');
+	else if (action === 'unpublish') emit('unpublish');
+	else emit('history', action);
 }
 </script>
 

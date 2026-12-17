@@ -1,11 +1,13 @@
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, IsNull } from '@n8n/typeorm';
+import { DataSource, In, IsNull } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerPublishEvent } from '../entities/mcp-server-publish-event.entity';
 import { McpServerVersion } from '../entities/mcp-server-version.entity';
+
+const PAGE_SIZE = 50;
 
 class McpServerVersionTable extends BaseRepository<McpServerVersion> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -100,8 +102,11 @@ export class McpServerVersionRepository {
 		versionId: string,
 		label: McpServerVersionLabel,
 		ctx: OperationContext = {},
-	): Promise<void> {
-		await this.table.managerFor(ctx).update(McpServerVersion, { id: versionId, serverId }, label);
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(McpServerVersion, { id: versionId, serverId }, label);
+		return result.affected === 1;
 	}
 
 	async insertPublishEvent(
@@ -114,6 +119,35 @@ export class McpServerVersionRepository {
 			dependencies: null,
 			...row,
 		} as QueryDeepPartialEntity<McpServerPublishEvent>);
+	}
+
+	async versionPage(serverId: string, draftVersionId: string, offset: number) {
+		const [items, total] = await this.table.manager
+			.createQueryBuilder(McpServerVersion, 'version')
+			.where('version.serverId = :serverId', { serverId })
+			.orderBy('CASE WHEN version.id = :draftVersionId THEN 0 ELSE 1 END')
+			.setParameter('draftVersionId', draftVersionId)
+			.addOrderBy('version.createdAt', 'DESC')
+			.addOrderBy('version.id', 'DESC')
+			.skip(offset)
+			.take(PAGE_SIZE)
+			.getManyAndCount();
+		return { items, total };
+	}
+
+	async publishEventPage(serverId: string, offset: number) {
+		const [items, total] = await this.table.manager.findAndCount(McpServerPublishEvent, {
+			select: ['id', 'versionId', 'event', 'userId', 'createdAt'],
+			where: { serverId },
+			order: { createdAt: 'DESC', id: 'DESC' },
+			skip: offset,
+			take: PAGE_SIZE,
+		});
+		const versions = await this.table.manager.find(McpServerVersion, {
+			select: ['id', 'number', 'labelName'],
+			where: { serverId, id: In(items.map((item) => item.versionId)) },
+		});
+		return { items, total, versions: new Map(versions.map((version) => [version.id, version])) };
 	}
 
 	/** The publish events of a server, oldest first. For test fixtures. */

@@ -319,6 +319,29 @@ export const mcpServerDraftVersionIdSchema = z.guid();
 export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
 export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
 
+const historyEntry = z.object({
+	// eslint-disable-next-line id-denylist -- The version number, not the row ID.
+	number: z.number().int().positive().nullable(),
+	labelName: z.string().nullable(),
+	author: z.string().nullable(),
+	createdAt: isoDateTime(),
+});
+
+export const mcpServerVersionSchema = historyEntry.extend({
+	id: mcpServerDraftVersionIdSchema,
+	labelDescription: z.string().nullable(),
+	isDraft: z.boolean(),
+	isPublished: z.boolean(),
+});
+export type McpServerVersionResponse = z.infer<typeof mcpServerVersionSchema>;
+
+export const mcpServerPublishEventSchema = historyEntry.extend({
+	id: z.number().int(),
+	versionId: mcpServerDraftVersionIdSchema,
+	event: z.enum(['published', 'unpublished']),
+});
+export type McpServerPublishEventResponse = z.infer<typeof mcpServerPublishEventSchema>;
+
 /**
  * The publish state of a server. `published`: the server URL serves a version. `hasPendingChanges`:
  * the draft differs from the published version. A new version of a workflow or an agent of a tool
@@ -871,6 +894,10 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	delete: 'mcpServer:delete',
 	// The changeset is part of the server page. The publish has its own scope.
 	changeset: 'mcpServer:read',
+	versions: 'mcpServer:read',
+	publishEvents: 'mcpServer:read',
+	restoreVersion: 'mcpServer:update',
+	nameVersion: 'mcpServer:update',
 	publish: 'mcpServer:publish',
 	unpublish: 'mcpServer:publish',
 	revert: 'mcpServer:publish',

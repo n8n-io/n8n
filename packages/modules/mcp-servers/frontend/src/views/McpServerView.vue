@@ -31,6 +31,7 @@ import McpServerHeader, { type McpServerMenuAction } from '../components/McpServ
 import McpServerLogsTab from '../components/McpServerLogsTab.vue';
 import McpServerPublishButton from '../components/McpServerPublishButton.vue';
 import McpServerPublishDialog from '../components/McpServerPublishDialog.vue';
+import McpServerVersionHistoryPanel from '../components/McpServerVersionHistoryPanel.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
@@ -130,6 +131,7 @@ const dialogAction = computed<'revert' | 'unpublish'>(
 	(previous) => pendingAction.value?.action ?? previous ?? 'revert',
 );
 const submitting = ref(false);
+const historyTab = ref<'versions' | 'timeline' | null>(null);
 
 /**
  * Distinct non-blocked people who have at least one connection on this server.
@@ -227,6 +229,7 @@ async function load({ silent = false } = {}) {
 		connectOpen.value = false;
 		publishOpen.value = false;
 		pendingAction.value = null;
+		historyTab.value = null;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -445,6 +448,16 @@ async function onDraftChanged() {
 	}
 }
 
+function onRestored(restored: McpServerResponse) {
+	latestPublishStateFetch.invalidate();
+	applyResponse(restored);
+	historyTab.value = null;
+	contentsRefreshKey.value++;
+	// Outside Build, no contents tab loads the restored tools to update Share.
+	if (selectedTab.value !== MCP_SERVER_VIEW) void load({ silent: true });
+	toast.showMessage({ type: 'success', title: i18n.baseText('mcpServers.history.restoreSuccess') });
+}
+
 function applyPublishState(updated: McpServerResponse) {
 	latestPublishStateFetch.invalidate();
 	applyResponse(updated);
@@ -603,6 +616,7 @@ defineExpose({ refresh });
 									pendingAction = { action: 'revert', draftVersionId: server.draftVersionId }
 								"
 								@unpublish="pendingAction = { action: 'unpublish' }"
+								@history="historyTab = $event"
 							/>
 						</div>
 					</div>
@@ -695,6 +709,14 @@ defineExpose({ refresh });
 				/>
 			</template>
 		</div>
+		<McpServerVersionHistoryPanel
+			v-if="server && historyTab"
+			v-model:tab="historyTab"
+			:server="server"
+			:can-update="permissions.canUpdate"
+			@close="historyTab = null"
+			@restored="onRestored"
+		/>
 		<CreateMcpServerDialog v-if="!props.artifactMode" />
 	</section>
 </template>
@@ -704,6 +726,7 @@ defineExpose({ refresh });
 @use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
 
 .editorColumn {
+	position: relative;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
