@@ -94,15 +94,16 @@ function deleteRule(index: number) {
 			<div :class="$style.rules">
 				<template v-for="(rule, index) in rules" :key="index">
 					<div :class="$style.rule" data-test-id="workflow-settings-redaction-rule">
-						<N8nSelect2
-							size="medium"
-							:class="$style.kind"
-							:model-value="rule.kind"
-							:items="kindItems"
-							:disabled="disabled"
-							:aria-label="i18n.baseText('workflowSettings.redactionRules.kind.ariaLabel')"
-							@update:model-value="updateKind(index, $event)"
-						/>
+						<div :class="$style.kind">
+							<N8nSelect2
+								size="medium"
+								:model-value="rule.kind"
+								:items="kindItems"
+								:disabled="disabled"
+								:aria-label="i18n.baseText('workflowSettings.redactionRules.kind.ariaLabel')"
+								@update:model-value="updateKind(index, $event)"
+							/>
+						</div>
 						<N8nInput
 							:model-value="rule.value"
 							size="medium"
@@ -207,8 +208,10 @@ function deleteRule(index: number) {
 	gap: var(--spacing--2xs);
 }
 
+// A definite width lets the full-width select trigger show its label.
 .kind {
 	flex: 0 0 40%;
+	min-width: 0;
 }
 
 .error {
