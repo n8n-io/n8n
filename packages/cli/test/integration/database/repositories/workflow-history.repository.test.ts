@@ -754,7 +754,7 @@ describe('WorkflowHistoryRepository', () => {
 		) =>
 			await createWorkflowHistory({ ...workflow, versionId }, undefined, undefined, {
 				authors: MCP_AUTHOR,
-				isMcpVersion: true,
+				isDisposable: true,
 				name: 'Saved over MCP',
 				createdAt,
 				...overrides,
@@ -788,7 +788,7 @@ describe('WorkflowHistoryRepository', () => {
 			);
 
 			const named = await repository.findOneByOrFail({ versionId: workflow.versionId });
-			expect(named.isMcpVersion).toBe(false);
+			expect(named.isDisposable).toBe(false);
 		});
 	});
 

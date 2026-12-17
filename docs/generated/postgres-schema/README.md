@@ -2650,7 +2650,7 @@ erDiagram
   json connections
   timestamp_3__with_time_zone createdAt
   text description
-  boolean isMcpVersion
+  boolean isDisposable
   varchar_128_ name
   json nodeGroups
   json nodes

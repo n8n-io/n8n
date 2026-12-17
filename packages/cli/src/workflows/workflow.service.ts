@@ -92,7 +92,10 @@ import {
 	getWorkflowProjectDetailsSafe,
 } from './utils';
 import { WorkflowFinderService } from './workflow-finder.service';
-import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
+import {
+	savesDisposableVersions,
+	WorkflowHistoryService,
+} from './workflow-history/workflow-history.service';
 
 import { WorkflowValidationService } from './workflow-validation.service';
 
@@ -1654,10 +1657,9 @@ export class WorkflowService {
 			const updateFields: UpdateWorkflowHistoryVersionDto = {};
 			if (options.name !== undefined) updateFields.name = options.name;
 			if (options.description !== undefined) updateFields.description = options.description;
-			const namedByAgent = source === 'n8n-mcp' || source === 'n8n-ai';
 			await this.workflowHistoryService.updateVersion(workflowId, versionIdToActivate, {
 				...updateFields,
-				...(namedByAgent ? {} : { isMcpVersion: false }),
+				...(savesDisposableVersions(source) ? {} : { isDisposable: false }),
 			});
 		}
 

@@ -35,9 +35,9 @@ export class WorkflowHistory extends WithTimestamps {
 	@Column({ default: false })
 	autosaved: boolean;
 
-	/** Saved over MCP and not named by a person since, so pruning ignores its name. */
+	/** Saved by a tool and not named by a person since, so pruning ignores its name. */
 	@Column({ default: false })
-	isMcpVersion: boolean;
+	isDisposable: boolean;
 
 	@JsonColumn({ default: '{}' })
 	settings: VersionedWorkflowSettings;

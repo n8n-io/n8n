@@ -586,14 +586,14 @@ describe('activateWorkflow()', () => {
 	test.each([
 		['ui', false],
 		['n8n-mcp', true],
-		['n8n-ai', true],
+		['n8n-ai', false],
 	] as const)(
-		'should leave isMcpVersion of a published MCP version named with source %s at %s',
-		async (source, isMcpVersion) => {
+		'should leave isDisposable of a published disposable version named with source %s at %s',
+		async (source, isDisposable) => {
 			const owner = await createOwner();
 			const workflow = await createWorkflowWithHistory({}, owner);
 			const mcpVersionId = uuid();
-			await createWorkflowHistoryItem(workflow.id, { versionId: mcpVersionId, isMcpVersion: true });
+			await createWorkflowHistoryItem(workflow.id, { versionId: mcpVersionId, isDisposable: true });
 
 			await workflowService.activateWorkflow(owner, workflow.id, {
 				versionId: mcpVersionId,
@@ -604,7 +604,7 @@ describe('activateWorkflow()', () => {
 			const published = await Container.get(WorkflowHistoryRepository).findOneByOrFail({
 				versionId: mcpVersionId,
 			});
-			expect(published.isMcpVersion).toBe(isMcpVersion);
+			expect(published.isDisposable).toBe(isDisposable);
 		},
 	);
 

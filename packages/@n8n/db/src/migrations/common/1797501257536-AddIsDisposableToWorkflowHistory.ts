@@ -1,13 +1,13 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 const COLUMN_COMMENT =
-	'True for a version saved over MCP and not named by a person since. Pruning ignores the name of such a version';
+	'True for a version that a tool saved and no person has kept since, by naming it. Pruning and compaction may remove it even if it has a name';
 
 /** Raw `ALTER TABLE ADD COLUMN`: the DSL recreates the table on SQLite, and the table has incoming CASCADE keys. */
-export class AddIsMcpVersionToWorkflowHistory1797501257536 implements ReversibleMigration {
+export class AddIsDisposableToWorkflowHistory1797501257536 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres, tablePrefix }: MigrationContext) {
 		const tableName = escape.tableName('workflow_history');
-		const columnName = escape.columnName('isMcpVersion');
+		const columnName = escape.columnName('isDisposable');
 		const columnDefinition = `${columnName} BOOLEAN NOT NULL DEFAULT FALSE`;
 
 		if (isPostgres) {
@@ -15,7 +15,7 @@ export class AddIsMcpVersionToWorkflowHistory1797501257536 implements Reversible
 			await runQuery(`COMMENT ON COLUMN ${tableName}.${columnName} IS '${COLUMN_COMMENT}'`);
 		} else {
 			const existing = await runQuery<unknown[]>(
-				"SELECT 1 FROM pragma_table_info(:table) WHERE name = 'isMcpVersion'",
+				"SELECT 1 FROM pragma_table_info(:table) WHERE name = 'isDisposable'",
 				{ table: `${tablePrefix}workflow_history` },
 			);
 			if (existing.length === 0) {
@@ -28,7 +28,7 @@ export class AddIsMcpVersionToWorkflowHistory1797501257536 implements Reversible
 	async down({ escape, runQuery, isPostgres }: MigrationContext) {
 		if (isPostgres) {
 			await runQuery(
-				`ALTER TABLE ${escape.tableName('workflow_history')} DROP COLUMN IF EXISTS ${escape.columnName('isMcpVersion')}`,
+				`ALTER TABLE ${escape.tableName('workflow_history')} DROP COLUMN IF EXISTS ${escape.columnName('isDisposable')}`,
 			);
 		}
 	}

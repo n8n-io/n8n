@@ -22,15 +22,15 @@ function versionIdsWithinByteBudget(rows: SizedVersion[]): string[] {
 
 /**
  * Flags each MCP version that has no write after its insert, in chunks that commit alone on SQLite.
- * The filter on `isMcpVersion` lets a restart after a stop skip the rows that are done.
+ * The filter on `isDisposable` lets a restart after a stop skip the rows that are done.
  */
-export class BackfillIsMcpVersionInWorkflowHistory1797501257836 implements ReversibleMigration {
+export class BackfillIsDisposableInWorkflowHistory1797501257836 implements ReversibleMigration {
 	transaction = false;
 
 	async up({ escape, runQuery, logger, migrationName, isSqlite }: MigrationContext) {
 		const tableName = escape.tableName('workflow_history');
 		const versionId = escape.columnName('versionId');
-		const isMcpVersion = escape.columnName('isMcpVersion');
+		const isDisposable = escape.columnName('isDisposable');
 		const createdAt = escape.columnName('createdAt');
 		const updatedAt = escape.columnName('updatedAt');
 		// SQLite writes each flagged row again in full, Postgres keeps the large values in place.
@@ -40,7 +40,7 @@ export class BackfillIsMcpVersionInWorkflowHistory1797501257836 implements Rever
 
 		// Clears a flag that older code kept when a person named the version after a stopped run.
 		await runQuery(
-			`UPDATE ${tableName} SET ${isMcpVersion} = FALSE WHERE ${isMcpVersion} = TRUE AND ${updatedAt} > ${createdAt}`,
+			`UPDATE ${tableName} SET ${isDisposable} = FALSE WHERE ${isDisposable} = TRUE AND ${updatedAt} > ${createdAt}`,
 		);
 
 		let after = '';
@@ -52,7 +52,7 @@ export class BackfillIsMcpVersionInWorkflowHistory1797501257836 implements Rever
 				`SELECT ${versionId} AS ${versionId}, ${rowBytes} AS bytes FROM ${tableName}
 				 WHERE ${versionId} > :after
 				   AND authors LIKE '% (via MCP)' AND ${updatedAt} <= ${createdAt}
-				   AND ${isMcpVersion} = FALSE
+				   AND ${isDisposable} = FALSE
 				 ORDER BY ${versionId} LIMIT ${chunkSize}`,
 				{ after },
 			);
@@ -60,7 +60,7 @@ export class BackfillIsMcpVersionInWorkflowHistory1797501257836 implements Rever
 			if (hasMore) {
 				const versionIds = versionIdsWithinByteBudget(rows);
 				await runQuery(
-					`UPDATE ${tableName} SET ${isMcpVersion} = TRUE WHERE ${versionId} IN (:...versionIds)`,
+					`UPDATE ${tableName} SET ${isDisposable} = TRUE WHERE ${versionId} IN (:...versionIds)`,
 					{ versionIds },
 				);
 				after = versionIds[versionIds.length - 1];
@@ -77,21 +77,21 @@ export class BackfillIsMcpVersionInWorkflowHistory1797501257836 implements Rever
 	async down({ escape, runQuery }: MigrationContext) {
 		const tableName = escape.tableName('workflow_history');
 		const versionId = escape.columnName('versionId');
-		const isMcpVersion = escape.columnName('isMcpVersion');
+		const isDisposable = escape.columnName('isDisposable');
 
 		let after = '';
 		let hasMore = true;
 		while (hasMore) {
 			const rows = await runQuery<Array<{ versionId: string }>>(
 				`SELECT ${versionId} AS ${versionId} FROM ${tableName}
-				 WHERE ${versionId} > :after AND ${isMcpVersion} = TRUE
+				 WHERE ${versionId} > :after AND ${isDisposable} = TRUE
 				 ORDER BY ${versionId} LIMIT ${chunkSize}`,
 				{ after },
 			);
 			hasMore = rows.length > 0;
 			if (hasMore) {
 				await runQuery(
-					`UPDATE ${tableName} SET ${isMcpVersion} = FALSE WHERE ${versionId} IN (:...versionIds)`,
+					`UPDATE ${tableName} SET ${isDisposable} = FALSE WHERE ${versionId} IN (:...versionIds)`,
 					{ versionIds: rows.map((row) => row.versionId) },
 				);
 				after = rows[rows.length - 1].versionId;
