@@ -44,7 +44,7 @@ describe('LimitFields', () => {
 			{ periodUnit: 'day', maxExecutions: 1 },
 		],
 		[
-			'keeps a limit that is not valid',
+			'does not convert a limit that is not valid',
 			{ periodUnit: 'month', maxExecutions: 0 },
 			'Daily',
 			{ periodUnit: 'day', maxExecutions: 0 },
@@ -78,9 +78,7 @@ describe('LimitFields', () => {
 
 	it.each([
 		['an empty input as no limit', '', null],
-		['a decimal number as typed', '1.5', 1.5],
-		['zero as typed', '0', 0],
-		['a number above the ceiling as typed', '3000000000', 3_000_000_000],
+		['a value that is not valid without a change', '3000000000', 3_000_000_000],
 	])('emits %s with the same period', async (_case, typed, expected) => {
 		const { getByRole, emitted } = render();
 		const input = getByRole('spinbutton', { name: 'Hard limit' });

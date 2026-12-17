@@ -60,12 +60,7 @@ function convertMaxExecutions(
 	from: ExecutionLimitPeriodUnit,
 	to: ExecutionLimitPeriodUnit,
 ) {
-	if (
-		maxExecutions === null ||
-		!executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
-	) {
-		return maxExecutions;
-	}
+	if (!executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success) return maxExecutions;
 	const converted = Math.round(
 		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
@@ -84,23 +79,29 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
-let typedText = '';
+const isHardLimitTextEmpty = ref(true);
 
 watch(
 	() => model.value.maxExecutions,
 	(maxExecutions) => {
-		if (maxExecutions === null) typedText = '';
+		if (maxExecutions === null) isHardLimitTextEmpty.value = true;
 	},
 );
 
+function toMaxExecutions(value: number | undefined) {
+	if (value !== undefined) return value;
+	return isHardLimitTextEmpty.value ? null : Number.NaN;
+}
+
 function setMaxExecutions(value: number | undefined) {
-	const maxExecutions = value ?? (typedText.trim() === '' ? null : Number.NaN);
-	model.value = { ...model.value, maxExecutions };
+	model.value = { ...model.value, maxExecutions: toMaxExecutions(value) };
 }
 
 function onHardLimitInput(event: Event) {
 	hasPendingEdit.value = true;
-	if (event.target instanceof HTMLInputElement) typedText = event.target.value;
+	if (event.target instanceof HTMLInputElement) {
+		isHardLimitTextEmpty.value = event.target.value.trim() === '';
+	}
 }
 
 function onHardLimitBlur() {
@@ -109,9 +110,8 @@ function onHardLimitBlur() {
 }
 
 function removeHardLimit() {
-	typedText = '';
 	hardLimitInput.value?.blur();
-	setMaxExecutions(undefined);
+	model.value = { ...model.value, maxExecutions: null };
 	hardLimitInput.value?.focus();
 }
 
@@ -121,7 +121,11 @@ function commit() {
 	hardLimitInput.value?.focus();
 }
 
-defineExpose({ commit, focus: () => hardLimitInput.value?.focus() });
+function focus() {
+	hardLimitInput.value?.focus();
+}
+
+defineExpose({ commit, focus });
 </script>
 
 <template>

@@ -35,22 +35,19 @@ const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const isSaving = ref(false);
-const invalidHardLimitMessage = i18n.baseText('executionLimits.limitFields.hardLimit.invalid');
-const tooBigHardLimitMessage = i18n.baseText('executionLimits.limitFields.hardLimit.tooBig', {
-	interpolate: {
-		max: new Intl.NumberFormat(i18n.locale).format(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING),
-	},
-});
 const hardLimitError = computed(() => {
 	const result = executionLimitMaxExecutionsSchema.nullable().safeParse(draft.value.maxExecutions);
 	if (result.success) return undefined;
-	return result.error.issues.some((issue) => issue.code === 'too_big')
-		? tooBigHardLimitMessage
-		: invalidHardLimitMessage;
+	if (result.error.issues.some((issue) => issue.code === 'too_big')) {
+		const max = new Intl.NumberFormat(i18n.locale).format(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+		return i18n.baseText('executionLimits.limitFields.hardLimit.tooBig', { interpolate: { max } });
+	}
+	return i18n.baseText('executionLimits.limitFields.hardLimit.invalid');
 });
-const fieldErrors = computed<Partial<Record<keyof T, string>>>(() =>
-	hardLimitError.value ? { ...props.errors, maxExecutions: hardLimitError.value } : props.errors,
-);
+const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => ({
+	...props.errors,
+	maxExecutions: hardLimitError.value ?? props.errors.maxExecutions,
+}));
 const hasUnsavedChanges = computed(
 	() => hasPendingEdit.value || !isEqual(draft.value, props.value),
 );

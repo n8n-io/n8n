@@ -43,7 +43,7 @@ describe('LimitPolicyForm', () => {
 		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
 	});
 
-	it('sets the fields back to the saved limit on discard', async () => {
+	it('sets the fields back to the saved limit on discard and shows no error after it', async () => {
 		const { getByRole, queryByTestId, submit } = render({
 			value: { periodUnit: 'month', maxExecutions: null },
 		});
