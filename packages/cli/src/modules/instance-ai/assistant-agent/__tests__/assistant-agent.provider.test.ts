@@ -506,8 +506,35 @@ describe('AssistantAgentProvider', () => {
 				].join('\n'),
 			);
 			expect(message.match(/Logins saved/g)).toHaveLength(1);
-			// A result that is reported again, for example after a failed delivery, does not repeat it.
+		});
+
+		it('reports the logins again when a failed delivery formats the result again', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+			format(provider, [browserJob('job-1', 'job-thread-1')]);
+
+			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).toContain(
+				'Logins saved: github.com.',
+			);
+		});
+
+		it('forgets the logins of a job when its results are consumed', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-2', [
+				{ domain: 'gitlab.com', status: 'saved' },
+			]);
+
+			provider.onBackgroundJobsConsumed({ jobs: [browserJob('job-1', 'job-thread-1')] });
+
 			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).not.toContain('Logins saved');
+			expect(format(provider, [browserJob('job-2', 'job-thread-2')])).toContain(
+				'Logins saved: gitlab.com.',
+			);
 		});
 
 		it('ignores the logins of a thread of another agent', () => {

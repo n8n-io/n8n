@@ -627,6 +627,12 @@ export interface SystemAgentProvider<TLease = unknown> {
 		jobs: SystemAgentEndedBackgroundJob[];
 	}): string | undefined | Promise<string | undefined>;
 	/**
+	 * Called when the runtime marks the results of these jobs as consumed: after
+	 * it queued their message, or when it dropped them because the user can no
+	 * longer use the thread. A failing hook only logs a warning.
+	 */
+	onBackgroundJobsConsumed?(scope: { jobs: SystemAgentEndedBackgroundJob[] }): void;
+	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store
 	 * the execution record. The report is sent even when storing fails, so the

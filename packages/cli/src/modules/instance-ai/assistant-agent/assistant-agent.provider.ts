@@ -240,7 +240,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/**
 	 * What happened to the logins of each browser job, by the job's thread, until the job's result
-	 * reaches the Assistant.
+	 * reaches the Assistant, or is dropped because the user can no longer use the thread.
 	 */
 	private readonly cloudBrowserLoginsByJobThread = new Map<
 		string,
@@ -368,11 +368,17 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			jobs.flatMap(({ childThreadId }) => {
 				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
 				if (!childThreadId || !logins) return [];
-				this.cloudBrowserLoginsByJobThread.delete(childThreadId);
 				return [[childThreadId, logins] as const];
 			}),
 		);
 		return formatBackgroundJobResults(jobs, loginsByJobThread);
+	}
+
+	/** A failed delivery formats the result again, so the logins stay until the result reaches the Assistant. */
+	onBackgroundJobsConsumed({ jobs }: { jobs: SystemAgentEndedBackgroundJob[] }): void {
+		for (const { childThreadId } of jobs) {
+			if (childThreadId) this.cloudBrowserLoginsByJobThread.delete(childThreadId);
+		}
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
