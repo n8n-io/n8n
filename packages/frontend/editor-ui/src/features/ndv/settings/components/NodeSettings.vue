@@ -57,7 +57,7 @@ import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/us
 import {
 	getNewParameterPaths,
 	isNewParameterPath,
-	getNodeVersionChoices,
+	getLoadedNodeVersionChoices,
 	getUnusedDroppedCredentials,
 	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
@@ -276,14 +276,7 @@ const versionChoices = computed(() => {
 		return { latest: undefined, listed: [], deprecated: [] };
 	}
 
-	return getNodeVersionChoices(
-		nodeTypeVersions.value,
-		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
-		(version) => nodeTypesStore.isNodeDeprecated({ type, typeVersion: version }),
-		typeVersion,
-		// The server reads the base description. Where the newest version leaves it out, the result is the same while the default is the highest version.
-		nodeTypesStore.getNodeType(type)?.defaultVersion,
-	);
+	return getLoadedNodeVersionChoices(nodeTypesStore, type, typeVersion);
 });
 
 const showVersionPicker = computed(

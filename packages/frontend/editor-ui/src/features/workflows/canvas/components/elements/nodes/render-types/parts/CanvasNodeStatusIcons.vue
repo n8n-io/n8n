@@ -23,6 +23,9 @@ import { useNodeCredentialTypeRestrictions } from '@/features/credentials/compos
 import { usePastRunRestrictions } from '@/app/composables/usePastRunRestrictions';
 import CanvasNodeStatusMark from './CanvasNodeStatusMark.vue';
 import CanvasNodeRestrictionHint from './CanvasNodeRestrictionHint.vue';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
+import { getLoadedNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
 const {
 	size = 'large',
 	spinnerScrim = false,
@@ -38,6 +41,7 @@ const i18n = useI18n();
 const $style = useCssModule();
 
 const {
+	node,
 	id,
 	name,
 	validationErrors,
@@ -59,13 +63,25 @@ const {
 } = useCanvasNode();
 const renderData = injectCanvasRenderData();
 
-const deprecatedTooltip = computed(() =>
-	deprecatedReplacementName.value
+const nodeTypesStore = useNodeTypesStore();
+const isVersionPickerEnabled = useNodeVersionPickerFlag();
+// Same rule as the notice in the node's Settings tab.
+const canMoveToSupportedVersion = computed(() => {
+	if (!isVersionPickerEnabled.value || isReadOnly.value || isRestricted.value) return false;
+	const { type, typeVersion } = node?.data.value ?? {};
+	if (!type || typeVersion === undefined) return false;
+	const { latest } = getLoadedNodeVersionChoices(nodeTypesStore, type, typeVersion);
+	return latest !== undefined && typeVersion < latest;
+});
+
+const deprecatedTooltip = computed(() => {
+	if (canMoveToSupportedVersion.value) return i18n.baseText('node.deprecatedVersion');
+	return deprecatedReplacementName.value
 		? i18n.baseText('node.deprecatedWithReplacement', {
 				interpolate: { nodeTypeName: deprecatedReplacementName.value },
 			})
-		: i18n.baseText('node.deprecated'),
-);
+		: i18n.baseText('node.deprecated');
+});
 
 const editorFeatures = inject(EditorEnabledFeaturesKey, undefined);
 const workflowDocumentStore = injectWorkflowDocumentStore();

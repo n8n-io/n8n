@@ -45,6 +45,28 @@ export function getNodeVersionChoices(
 	return { latest, listed, deprecated: listed.filter(isDeprecated) };
 }
 
+type NodeVersionLookup = {
+	getNodeVersions: (type: string) => number[];
+	getNodeType: (type: string, version?: number) => INodeTypeDescription | null;
+	isNodeDeprecated: (node: { type: string; typeVersion: number }) => boolean;
+};
+
+/** Returns the version choices of a node from the loaded node types. */
+export function getLoadedNodeVersionChoices(
+	nodeTypes: NodeVersionLookup,
+	type: string,
+	typeVersion: number,
+) {
+	return getNodeVersionChoices(
+		nodeTypes.getNodeVersions(type),
+		(version) => nodeTypes.getNodeType(type, version)?.hidden === true,
+		(version) => nodeTypes.isNodeDeprecated({ type, typeVersion: version }),
+		typeVersion,
+		// The server reads the base description. Where the newest version leaves it out, the result is the same while the default is the highest version.
+		nodeTypes.getNodeType(type)?.defaultVersion,
+	);
+}
+
 /** Returns the name of every password parameter, at any depth. */
 export function collectPasswordNames(
 	properties: Array<INodeProperties | INodePropertyOptions | INodePropertyCollection>,
