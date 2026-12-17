@@ -57,6 +57,7 @@ export const ModelUsageModule = defineFrontendModule({
 				return i18n.baseText('settings.modelUsage');
 			},
 			position: 'top',
+			preview: true,
 			route: { to: { name: MODEL_USAGE_VIEW } },
 			get available() {
 				return canViewModelUsage();

@@ -9,7 +9,6 @@ import {
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
-	N8nTooltip,
 	type SelectOptionBase,
 	type SelectValue,
 } from '@n8n/design-system';
@@ -35,27 +34,23 @@ const retentionDays = computed(
 	() => settingsStore.moduleSettings[MODEL_USAGE_MODULE_ID]?.retentionDays ?? DEFAULT_RANGE_DAYS,
 );
 
-const rangeItems = computed((): Array<SelectOptionBase<number>> => {
-	const items = RANGE_DAYS.map((days) => ({
-		value: days,
-		label: i18n.baseText('modelUsage.range.lastDays', { interpolate: { count: String(days) } }),
-		disabled: days > retentionDays.value,
-	}));
-	if (items.some((item) => !item.disabled)) return items;
-	// A retention shorter than every range: offer the whole retention period.
-	const days = retentionDays.value;
-	return [
-		{
+/** The ranges within the retention period, or the whole period when it is shorter than every range. */
+const rangeDays = computed((): number[] => {
+	const within = RANGE_DAYS.filter((days) => days <= retentionDays.value);
+	return within.length > 0 ? within : [retentionDays.value];
+});
+
+const rangeItems = computed(
+	(): Array<SelectOptionBase<number>> =>
+		rangeDays.value.map((days) => ({
 			value: days,
 			label: i18n.baseText('modelUsage.range.lastDays', { interpolate: { count: String(days) } }),
-		},
-		...items,
-	];
-});
+		})),
+);
 
 /** The default range, or the longest one that the retention allows when it is shorter. */
 function initialRangeDays(): number {
-	const allowed = rangeItems.value.filter((item) => !item.disabled).map((item) => item.value);
+	const allowed = rangeDays.value;
 	return allowed.includes(DEFAULT_RANGE_DAYS)
 		? DEFAULT_RANGE_DAYS
 		: (allowed.findLast((days) => days < DEFAULT_RANGE_DAYS) ?? allowed[0]);
@@ -117,22 +112,7 @@ onMounted(() => {
 					:aria-label="i18n.baseText('modelUsage.range.label')"
 					data-test-id="model-usage-range"
 					@update:model-value="onRangeChange"
-				>
-					<template #item-label="{ item }">
-						<N8nTooltip
-							v-if="item.disabled"
-							:content="
-								i18n.baseText('modelUsage.range.beyondRetention', {
-									interpolate: { days: String(retentionDays) },
-								})
-							"
-							placement="right"
-						>
-							<span :data-test-id="`model-usage-range-off-${item.value}`">{{ item.label }}</span>
-						</N8nTooltip>
-						<template v-else>{{ item.label }}</template>
-					</template>
-				</N8nSelect2>
+				/>
 			</div>
 
 			<div v-if="store.loading && !store.summary">

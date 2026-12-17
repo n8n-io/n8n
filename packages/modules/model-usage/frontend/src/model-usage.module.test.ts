@@ -60,13 +60,14 @@ describe('ModelUsageModule', () => {
 	});
 
 	describe('settings link', () => {
-		it('is last in the AI section, for a user who may read usage while it is recorded', () => {
+		it('is last in the AI section with a Preview badge, for a user who may read usage while it is recorded', () => {
 			setUp();
 
 			expect(settingsPage()).toMatchObject({
 				section: 'ai',
 				order: 80,
 				label: 'AI usage',
+				preview: true,
 				available: true,
 			});
 		});

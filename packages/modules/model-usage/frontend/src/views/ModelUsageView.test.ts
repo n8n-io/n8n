@@ -3,7 +3,7 @@ import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-uti
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia, setActivePinia } from 'pinia';
-import { defineComponent } from 'vue';
+import { defineComponent, type PropType } from 'vue';
 
 import { getModelUsageCalls, getModelUsageSummary } from '../model-usage.api';
 import ModelUsageView from './ModelUsageView.vue';
@@ -12,6 +12,26 @@ vi.mock('../model-usage.api', () => ({
 	getModelUsageSummary: vi.fn(),
 	getModelUsageCalls: vi.fn(),
 }));
+
+// A native select with the items of the real one, as in the Assistant usage tests.
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	// Imported here: the factory runs before the imports at the top of the file.
+	const { defineComponent: define } = await import('vue');
+	return {
+		...(await importOriginal()),
+		N8nSelect2: define({
+			props: {
+				modelValue: { type: Number, required: true },
+				items: { type: Array as PropType<Array<{ value: number; label: string }>>, required: true },
+			},
+			emits: ['update:modelValue'],
+			template: `
+			<select :value="modelValue" @change="$emit('update:modelValue', Number($event.target.value))">
+				<option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option>
+			</select>`,
+		}),
+	};
+});
 
 // Chart.js needs a canvas.
 vi.mock('@n8n/design-system/charts', () => ({
@@ -107,5 +127,28 @@ describe('ModelUsageView', () => {
 		await fireEvent.click(getByRole('button', { name: 'Retry' }));
 
 		await waitFor(() => expect(getByTestId('model-usage-summary')).toBeInTheDocument());
+	});
+
+	it.each([
+		[31, ['Last 7 days', 'Last 30 days']],
+		[365, ['Last 7 days', 'Last 30 days', 'Last 90 days', 'Last 365 days']],
+		[3, ['Last 3 days']],
+	])('offers only ranges within a retention of %i days', async (retentionDays, labels) => {
+		const { getByTestId } = renderView(retentionDays);
+		await waitAllPromises();
+
+		const options = Array.from(getByTestId('model-usage-range').querySelectorAll('option'));
+		expect(options.map((option) => option.textContent?.trim())).toEqual(labels);
+	});
+
+	it('loads another range when the user picks it', async () => {
+		const { getByTestId } = renderView();
+		await waitAllPromises();
+		vi.mocked(getModelUsageSummary).mockClear();
+
+		await fireEvent.update(getByTestId('model-usage-range'), '7');
+		await waitAllPromises();
+
+		expect(requestedDays()).toBe(7);
 	});
 });

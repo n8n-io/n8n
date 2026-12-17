@@ -5703,7 +5703,6 @@
 	"modelUsage.page.description": "The calls that this instance makes to AI models, with their tokens and estimated cost.",
 	"modelUsage.range.label": "Time range",
 	"modelUsage.range.lastDays": "Last {count} days",
-	"modelUsage.range.beyondRetention": "n8n keeps AI calls for {days} days",
 	"modelUsage.loadError": "Could not load AI usage",
 	"modelUsage.empty.heading": "No AI calls in this time range",
 	"modelUsage.empty.description": "Calls show here after workflows, agents or the n8n Assistant use an AI model.",
