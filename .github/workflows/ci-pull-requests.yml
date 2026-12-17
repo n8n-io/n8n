@@ -127,7 +127,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup and Build
-        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
+        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).unit || fromJSON(steps.ci-filter.outputs.results).e2e
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
@@ -156,8 +156,6 @@ jobs:
           MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
         run: |
           JANITOR=packages/quality/testing/janitor/dist/cli.js
-          # Without a built janitor (a workflow-only PR skips the build), report no
-          # signal: every package then treats a lockfile change as a full run.
           LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
           echo "Lockfile impact: $LOCKFILE_IMPACT"
           echo "lockfile-impact=$LOCKFILE_IMPACT" >> "$GITHUB_OUTPUT"
@@ -559,7 +557,7 @@ jobs:
         workflow-scripts,
         validate-sbom,
       ]
-    if: always() && needs.pr-policy.result != 'skipped'
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-slim
     steps:
       - name: Validate required checks
@@ -568,6 +566,24 @@ jobs:
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check required merge queue jobs
+        if: >-
+          github.event_name == 'merge_group' && (
+            needs.pr-policy.result != 'success' ||
+            needs.install-and-build.result != 'success' ||
+            needs.format-check.result != 'success' ||
+            (needs.install-and-build.outputs.unit != 'false' && needs.unit-test.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.typecheck.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.lint.result != 'success') ||
+            (needs.install-and-build.outputs.packaging != 'false' && needs.check-packaging.result != 'success') ||
+            (needs.install-and-build.outputs.frontend_declarations != 'false' && needs.frontend-declarations.result != 'success') ||
+            (needs.install-and-build.outputs.db != 'false' && needs.db-tests.result != 'success') ||
+            (needs.install-and-build.outputs.workflows != 'false' && needs.security-checks.result != 'success') ||
+            (needs.install-and-build.outputs.workflow_scripts != 'false' && needs.workflow-scripts.result != 'success') ||
+            (needs.install-and-build.outputs.sbom != 'false' && needs.validate-sbom.result != 'success'))
+        run: |
+          echo '::error::A required merge queue job did not succeed. Check the job results and the change filter.'
+          exit 1
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'

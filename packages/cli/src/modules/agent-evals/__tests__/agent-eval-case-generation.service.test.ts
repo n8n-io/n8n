@@ -1,4 +1,5 @@
 import type { AgentJsonConfig, InstanceAiEvalAgentExecutionResult } from '@n8n/api-types';
+import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { Logger } from '@n8n/backend-common';
 import type { AgentEvalDataset, AgentEvalDatasetRepository, User } from '@n8n/db';
 import type { Mocked } from 'vitest';
@@ -903,6 +904,24 @@ describe('AgentEvalCaseGenerationService', () => {
 			const result = await service.previewRun(user, 'project-1', 'agent-1');
 
 			expect(result).toEqual({ status: 'failed' });
+		});
+	});
+
+	it('records the model call as an eval call of the agent', async () => {
+		let callContext: unknown;
+		generateMock.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return { structuredOutput: { cases: makeCases(6) } };
+		});
+
+		await service.generateDraftCases(user, 'project-1', 'agent-1');
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			executionMode: 'evaluation',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			userId: 'user-1',
 		});
 	});
 });

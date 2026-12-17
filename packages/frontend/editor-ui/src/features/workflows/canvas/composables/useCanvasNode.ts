@@ -4,7 +4,7 @@ import { isCommunityPackageName } from 'n8n-workflow';
 import type { CanvasNodeData } from '../canvas.types';
 import { CanvasNodeRenderType, CanvasConnectionMode } from '../canvas.types';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import { usePastRunNodeTypeRestriction } from '@/app/composables/usePastRunRestrictions';
 
 export function useCanvasNode() {
 	const node = inject(CanvasNodeKey);
@@ -81,7 +81,8 @@ export function useCanvasNode() {
 			!useNodeTypesStore().getIsNodeInstalled(data.value.type),
 	);
 
-	const { isRestricted, restrictionScope } = useNodeTypeRestriction(() => data.value.type);
+	const { restriction, isRestricted, restrictionHint, restrictionScope } =
+		usePastRunNodeTypeRestriction(() => data.value.type);
 
 	return {
 		node,
@@ -109,7 +110,9 @@ export function useCanvasNode() {
 		deprecatedReplacementName,
 		eventBus,
 		isNotInstalledCommunityNode,
+		restriction,
 		isRestricted,
+		restrictionHint,
 		restrictionScope,
 	};
 }

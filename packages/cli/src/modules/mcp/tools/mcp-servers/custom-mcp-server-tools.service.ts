@@ -913,6 +913,8 @@ export class McpCustomServerToolsService {
 
 	private formatServer(server: McpServerResponse) {
 		const baseUrl = this.urlService.getInstanceBaseUrl().replace(/\/+$/, '');
+		// The URL serves the published slug. A draft URL change waits for the publish.
+		const liveSlug = encodeURIComponent(server.publishedSlug ?? server.slug);
 		return {
 			id: server.id,
 			projectId: server.projectId,
@@ -921,8 +923,8 @@ export class McpCustomServerToolsService {
 			name: server.name,
 			slug: server.slug,
 			description: server.description,
-			serverUrl: `${baseUrl}/mcp-servers/${encodeURIComponent(server.slug)}`,
-			shareUrl: `${baseUrl}/mcp-share/${encodeURIComponent(server.slug)}`,
+			serverUrl: `${baseUrl}/mcp-servers/${liveSlug}`,
+			shareUrl: `${baseUrl}/mcp-share/${liveSlug}`,
 			editorUrl: `${baseUrl}/projects/${encodeURIComponent(server.projectId)}/mcp-servers/${encodeURIComponent(server.id)}`,
 			createdAt: server.createdAt,
 			updatedAt: server.updatedAt,

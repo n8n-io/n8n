@@ -1502,6 +1502,7 @@ describe('buildFromJson()', () => {
 			clientEmail: 'main-key@example.iam.gserviceaccount.com',
 			privateKey: 'main-key-private-key',
 			location: 'europe-west4',
+			modelUsageCredential: { id: 'main-key' },
 		});
 		expect(observeSpy).toHaveBeenCalledWith({
 			id: 'google-vertex/gemini-3-flash-preview',
@@ -1510,11 +1511,13 @@ describe('buildFromJson()', () => {
 			clientEmail: 'observer-key@example.iam.gserviceaccount.com',
 			privateKey: 'observer-key-private-key',
 			location: 'europe-west4',
+			modelUsageCredential: { id: 'observer-key' },
 		});
 		expect(reflectSpy).toHaveBeenCalledWith({
 			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'reflector-key-api-key',
 			baseURL: 'https://reflector-key.example/v1',
+			modelUsageCredential: { id: 'reflector-key' },
 		});
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('observer-key');
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('reflector-key');
@@ -1696,6 +1699,7 @@ describe('buildFromJson()', () => {
 			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'episodic-reflector-key-api-key',
 			baseURL: 'https://episodic-reflector-key.example/v1',
+			modelUsageCredential: { id: 'episodic-reflector-key' },
 		});
 		expect(getMemoryConfig(agent)?.episodicMemory).toMatchObject({
 			embeddingProviderOptions: {

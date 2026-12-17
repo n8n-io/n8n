@@ -2,7 +2,13 @@ import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { BinaryData } from 'n8n-core';
 import { BinaryDataService, TEMP_EXECUTION_ID } from 'n8n-core';
-import type { IBinaryData, IRun, WorkflowExecuteMode } from 'n8n-workflow';
+import type {
+	IBinaryData,
+	INodeExecutionData,
+	IRun,
+	IRunExecutionData,
+	WorkflowExecuteMode,
+} from 'n8n-workflow';
 
 import { DatabaseManager } from '@/binary-data/database.manager';
 
@@ -29,31 +35,46 @@ type RenameEntry = {
 	correctFileId: string;
 };
 
-function collectRenameEntries(run: IRun, executionId: string): RenameEntry[] {
+type Outputs = Array<Array<INodeExecutionData | null | undefined> | null | undefined>;
+
+function runDataOutputs(data: IRunExecutionData): Outputs[] {
+	return Object.values(data.resultData.runData)
+		.flatMap((nodeRuns) => nodeRuns ?? [])
+		.map((nodeRun) => nodeRun.data?.main ?? []);
+}
+
+function stackOutputs(data: IRunExecutionData): Outputs[] {
+	return (data.executionData?.nodeExecutionStack ?? []).map(
+		(executeData) => executeData.data?.main ?? [],
+	);
+}
+
+function collectRenameEntries(outputsList: Outputs[], executionId: string): RenameEntry[] {
 	const entriesByFileId = new Map<string, RenameEntry>();
 
-	for (const nodeRuns of Object.values(run.data.resultData.runData)) {
-		for (const nodeRun of nodeRuns ?? []) {
-			for (const outputs of nodeRun.data?.main ?? []) {
-				for (const item of outputs ?? []) {
-					for (const binaryData of Object.values(item?.binary ?? {})) {
-						const binaryDataId = binaryData?.id;
-						if (!binaryDataId) continue;
+	for (const outputs of outputsList) {
+		for (const items of outputs) {
+			for (const item of items ?? []) {
+				for (const binaryData of Object.values(item?.binary ?? {})) {
+					const binaryDataId: unknown = binaryData?.id;
+					if (typeof binaryDataId !== 'string') continue;
 
-						const [mode, fileId] = binaryDataId.split(':') as [BinaryData.StoredMode, string];
-						if (!fileId.includes(`/${TEMP_EXECUTION_ID}/`)) continue;
+					const [mode, fileId] = binaryDataId.split(':') as [
+						BinaryData.StoredMode,
+						string | undefined,
+					];
+					if (!fileId?.includes(`/${TEMP_EXECUTION_ID}/`)) continue;
 
-						const existing = entriesByFileId.get(fileId);
-						if (existing) {
-							existing.binaryDataRefs.push(binaryData);
-						} else {
-							entriesByFileId.set(fileId, {
-								binaryDataRefs: [binaryData],
-								mode,
-								fileId,
-								correctFileId: fileId.replace(`/${TEMP_EXECUTION_ID}/`, `/${executionId}/`),
-							});
-						}
+					const existing = entriesByFileId.get(fileId);
+					if (existing) {
+						existing.binaryDataRefs.push(binaryData);
+					} else {
+						entriesByFileId.set(fileId, {
+							binaryDataRefs: [binaryData],
+							mode,
+							fileId,
+							correctFileId: fileId.replace(`/${TEMP_EXECUTION_ID}/`, `/${executionId}/`),
+						});
 					}
 				}
 			}
@@ -61,6 +82,20 @@ function collectRenameEntries(run: IRun, executionId: string): RenameEntry[] {
 	}
 
 	return [...entriesByFileId.values()];
+}
+
+function applyMove(
+	{ binaryDataRefs, mode, fileId, correctFileId }: RenameEntry,
+	grantedIds: string[] | undefined,
+) {
+	const newId = `${mode}:${correctFileId}`;
+	for (const binaryData of binaryDataRefs) binaryData.id = newId;
+
+	// In place: the webhook handler can hold this array.
+	const oldId = `${mode}:${fileId}`;
+	grantedIds?.forEach((id, index) => {
+		if (id === oldId) grantedIds[index] = newId;
+	});
 }
 
 const DATABASE_ID_PREFIX = 'database:';
@@ -102,6 +137,45 @@ export async function assignDatabaseFilesToExecution(run: IRun, executionId: str
 const storesFilesBeforeItsExecution = (mode: WorkflowExecuteMode) =>
 	mode === 'webhook' || mode === 'trigger';
 
+/**
+ * Moves the files that a webhook or trigger stored under the temporary path to
+ * the path of the execution.
+ * A file whose move fails keeps its temporary id.
+ *
+ * @returns `true` when at least one file moved.
+ */
+export async function moveTriggerFilesToExecution(
+	data: IRunExecutionData,
+	executionId: string,
+	workflowExecutionMode: WorkflowExecuteMode,
+): Promise<boolean> {
+	if (!storesFilesBeforeItsExecution(workflowExecutionMode)) return false;
+
+	const entries = collectRenameEntries(
+		[...stackOutputs(data), ...runDataOutputs(data)],
+		executionId,
+	);
+	if (entries.length === 0) return false;
+
+	const binaryDataService = Container.get(BinaryDataService);
+	const moves = await Promise.allSettled(
+		entries.map(async (entry) => {
+			await binaryDataService.rename(entry.fileId, entry.correctFileId);
+			applyMove(entry, data.binaryDataAccess);
+		}),
+	);
+
+	const failed = moves.filter((move) => move.status === 'rejected');
+	if (failed.length > 0) {
+		Container.get(Logger).error('Failed to move trigger files to the execution', {
+			executionId,
+			errors: failed.map((move) => move.reason as unknown),
+		});
+	}
+
+	return failed.length < moves.length;
+}
+
 export async function restoreBinaryDataId(
 	run: IRun,
 	executionId: string,
@@ -112,7 +186,7 @@ export async function restoreBinaryDataId(
 	}
 
 	try {
-		const entries = collectRenameEntries(run, executionId);
+		const entries = collectRenameEntries(runDataOutputs(run.data), executionId);
 
 		await Promise.all(
 			entries.map(

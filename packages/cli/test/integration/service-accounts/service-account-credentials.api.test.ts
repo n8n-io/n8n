@@ -4,15 +4,25 @@ import type {
 	ServiceAccountResponse,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-import { GLOBAL_AGENT_ROLE, ServiceAccountRepository, User } from '@n8n/db';
+import {
+	GLOBAL_AGENT_ROLE,
+	ServiceAccountClientCredential,
+	ServiceAccountRepository,
+	User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import { createHash } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { OAuthClientCredential } from '@/modules/oauth-server/database/entities/oauth-client-credential.entity';
-import { MAX_ACTIVE_CREDENTIALS } from '@/modules/service-accounts/service-account-credentials.service';
+import {
+	MAX_ACTIVE_CREDENTIALS,
+	ServiceAccountCredentialsService,
+} from '@/modules/service-accounts/service-account-credentials.service';
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
@@ -216,6 +226,16 @@ describe('POST /service-accounts/:id/credentials', () => {
 		expect((await createCredential(other.id)).statusCode).toBe(200);
 	});
 
+	test('creates the credential without a copy when the n8n OAuth server has no trusted source', async () => {
+		// This server runs without the module that seeds the trusted source of the n8n OAuth server.
+		const account = await createAccount();
+
+		expect((await createCredential(account.id)).statusCode).toBe(200);
+		expect(
+			await Container.get(DataSource).getRepository(ServiceAccountClientCredential).count(),
+		).toBe(0);
+	});
+
 	test('a disabled account can get a credential', async () => {
 		const account = await createAccount();
 		await testServer.authAgentFor(owner).post(`/service-accounts/${account.id}/disable`);
@@ -317,6 +337,39 @@ describe('POST /service-accounts/:id/credentials/:credentialId/revoke', () => {
 		const account = await createAccount();
 
 		expect((await revoke(account.id, id)).statusCode).toBe(404);
+	});
+});
+
+// A request with a session has no login, so these tests call the service with a context.
+describe('a caller that has a login', () => {
+	test('names the login and its trusted source in the audit events', async () => {
+		const account = await createAccount();
+		const service = Container.get(ServiceAccountCredentialsService);
+		const ctx = {
+			security: mock<SecurityContext>({
+				subIdentityId: 'login-1',
+				subjectClaim: { sourceId: 'source-1', issuer: 'https://idp.example', subject: 'bot' },
+			}),
+		};
+		emit.mockClear();
+
+		const { credential } = await service.create(
+			owner,
+			account.id,
+			{ name: 'CI pipeline', type: 'client_secret' },
+			ctx,
+		);
+		await service.revoke(owner, account.id, credential.id, ctx);
+
+		const login = { loginId: 'login-1', loginSourceId: 'source-1' };
+		expect(emit).toHaveBeenCalledWith(
+			'service-account-credential-created',
+			expect.objectContaining(login),
+		);
+		expect(emit).toHaveBeenCalledWith(
+			'service-account-credential-revoked',
+			expect.objectContaining(login),
+		);
 	});
 });
 

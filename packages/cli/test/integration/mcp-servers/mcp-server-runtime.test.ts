@@ -28,7 +28,6 @@ import {
 	createMcpServer,
 	createMcpServerBlock,
 	createMcpServerTool,
-	findMcpServer,
 	findMcpServerConnection,
 	findMcpServerConnections,
 	findMcpServerToolCalls,
@@ -508,7 +507,28 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await client.close();
 	});
 
-	it('still logs the call with toolId cleared when the tool is removed mid-run', async () => {
+	it('lists each tool once, with the published text, after a builder edits a tool', async () => {
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+		await client.listTools();
+		const [tool] = await findMcpServerTools(serverId);
+
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}/tools/${tool.key}`)
+			.send({ description: 'Pipeline totals by stage.' })
+			.expect(200);
+
+		// The edit copies every tool row into a new draft. The client keeps the published version,
+		// with each tool once, until the next publish.
+		const { tools } = await client.listTools();
+		expect(tools.map(({ name, description }) => ({ name, description }))).toEqual([
+			{ name: 'get_pipeline_summary', description: 'Description of get_pipeline_summary' },
+			{ name: 'deleted_tool', description: 'Description of deleted_tool' },
+		]);
+		await client.close();
+	});
+
+	it('logs the call on the tool row of the version that ran when the tool is removed mid-run', async () => {
 		const [tool] = await findMcpServerTools(serverId);
 		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
 			await testServer
@@ -529,7 +549,9 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		expect(await findMcpServerToolCalls(serverId)).toEqual([
 			expect.objectContaining({
 				serverId,
-				toolId: null,
+				// The removal writes a new version. The version that ran keeps its tool row.
+				toolId: tool.id,
+				versionId: tool.versionId,
 				toolName: 'get_pipeline_summary',
 				userId: member.id,
 				oauthClientId: CLIENT_ID,
@@ -579,7 +601,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await client.close();
 	});
 
-	it('preserves userId when both the tool and OAuth client are removed mid-run', async () => {
+	it('preserves toolId and userId when both the tool and OAuth client are removed mid-run', async () => {
 		const [tool] = await findMcpServerTools(serverId);
 		const tempClientId = `temp-client-${uuidv7().slice(-8)}`;
 		const oauthClientRepo = Container.get(DataSource).getRepository(OAuthClient);
@@ -610,7 +632,8 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		expect(await findMcpServerToolCalls(serverId)).toEqual([
 			expect.objectContaining({
 				serverId,
-				toolId: null,
+				toolId: tool.id,
+				versionId: tool.versionId,
 				toolName: 'get_pipeline_summary',
 				userId: member.id,
 				oauthClientId: null,
@@ -1741,7 +1764,33 @@ describe('Custom MCP server runtime with other workflow triggers', () => {
 	});
 });
 
+/** Saves a change to the draft and publishes it, as a builder does. Answers the publish response. */
+async function saveAndPublish(change: Record<string, unknown>) {
+	const agent = testServer.authAgentFor(member);
+	const saved = await agent
+		.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+		.send(change)
+		.expect(200);
+	return await agent
+		.post(`/projects/${project.id}/mcp-servers/${serverId}/publish`)
+		.send({ draftVersionId: saved.body.data.draftVersionId, versionName: 'New URL' });
+}
+
+async function changeUrl(change: Record<string, unknown>) {
+	const response = await saveAndPublish(change);
+	expect(response.statusCode).toBe(200);
+}
+
 describe('Custom MCP server URL change', () => {
+	// The workflow of `deleted_tool` is gone, which blocks a publish. These tests publish.
+	beforeEach(async () => {
+		const deleted = (await findMcpServerTools(serverId)).find((t) => t.toolName === 'deleted_tool');
+		await testServer
+			.authAgentFor(member)
+			.delete(`/projects/${project.id}/mcp-servers/${serverId}/tools/${deleted?.key}`)
+			.expect(200);
+	});
+
 	it('answers 404 on the old URL, refuses the old token on the new URL, revokes refresh tokens, and keeps blocks', async () => {
 		const oldSlug = serverSlug;
 		const newSlug = `renamed-${uuidv7().slice(-8)}`;
@@ -1760,11 +1809,16 @@ describe('Custom MCP server URL change', () => {
 		);
 		expect(await findMcpServerConnections(serverId)).toHaveLength(1);
 
+		// A URL change in the draft waits for the publish: the old URL keeps working.
 		await testServer
 			.authAgentFor(member)
 			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
 			.send({ slug: newSlug })
 			.expect(200);
+		await post(oldSlug, oldToken).expect(200);
+		expect(await findMcpServerConnections(serverId)).toHaveLength(1);
+
+		await changeUrl({ slug: newSlug });
 
 		// Old URL answers 404 on runtime and discovery endpoints.
 		expect((await post(oldSlug, oldToken)).statusCode).toBe(404);
@@ -1806,16 +1860,8 @@ describe('Custom MCP server URL change', () => {
 		await post(otherSlug, otherToken).expect(200);
 
 		// Move away from the original URL, then immediately take it back.
-		await testServer
-			.authAgentFor(member)
-			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-			.send({ slug: temporarySlug, expectedSlug: originalSlug })
-			.expect(200);
-		await testServer
-			.authAgentFor(member)
-			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-			.send({ slug: originalSlug, expectedSlug: temporarySlug })
-			.expect(200);
+		await changeUrl({ slug: temporarySlug, expectedSlug: originalSlug });
+		await changeUrl({ slug: originalSlug, expectedSlug: temporarySlug });
 
 		// The pre-change access token stays revoked even though the URL and server ID match again.
 		const refused = await post(originalSlug, oldToken);
@@ -1850,11 +1896,7 @@ describe('Custom MCP server URL change', () => {
 		const inFlight = post(oldSlug, oldToken).then((response) => response);
 		await waitingForLookup;
 
-		await testServer
-			.authAgentFor(member)
-			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-			.send({ slug: newSlug })
-			.expect(200);
+		await changeUrl({ slug: newSlug });
 
 		finishLookup('Claude Code');
 		expect((await inFlight).statusCode).toBe(200);
@@ -1867,7 +1909,7 @@ describe('Custom MCP server URL change', () => {
 		['old URL', 1],
 		['new URL', 2],
 	] as const)(
-		'rolls back the URL change when revoking %s tokens fails, and succeeds cleanly on retry',
+		'rolls back the publish of a URL change when revoking %s tokens fails, and succeeds cleanly on retry',
 		async (_label, failingCall) => {
 			const oldSlug = serverSlug;
 			const newSlug = `renamed-${uuidv7().slice(-8)}`;
@@ -1888,14 +1930,13 @@ describe('Custom MCP server URL change', () => {
 					return await realDelete(resource, ctx);
 				});
 
-			await testServer
-				.authAgentFor(member)
-				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-				.send({ slug: newSlug })
-				.expect(500);
+			// The save keeps the new URL in the draft. The publish fails and rolls back.
+			expect((await saveAndPublish({ slug: newSlug })).statusCode).toBe(500);
 
-			// Both the slug update and token revocations rolled back; no event went out.
-			expect((await findMcpServer(serverId))?.slug).toBe(oldSlug);
+			// Both the URL move and token revocations rolled back; no event went out.
+			await testServer.restlessAgent
+				.get(`/.well-known/oauth-protected-resource/mcp-servers/${oldSlug}`)
+				.expect(200);
 			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
 				1,
 			);
@@ -1912,13 +1953,11 @@ describe('Custom MCP server URL change', () => {
 
 			spy.mockRestore();
 
-			// Retrying the URL change commits atomically and revokes both old and new URL tokens.
-			await testServer
-				.authAgentFor(member)
-				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-				.send({ slug: newSlug })
+			// Retrying the publish commits atomically and revokes both old and new URL tokens.
+			await changeUrl({ slug: newSlug });
+			await testServer.restlessAgent
+				.get(`/.well-known/oauth-protected-resource/mcp-servers/${newSlug}`)
 				.expect(200);
-			expect((await findMcpServer(serverId))?.slug).toBe(newSlug);
 			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
 				0,
 			);
@@ -1934,11 +1973,7 @@ describe('Custom MCP server URL change', () => {
 
 			// A later name-only update passing the current slug keeps live tokens on the current URL.
 			await tokenFor(member, resourceUrl(newSlug));
-			await testServer
-				.authAgentFor(member)
-				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-				.send({ name: 'Renamed Again', slug: newSlug })
-				.expect(200);
+			await changeUrl({ name: 'Renamed Again', slug: newSlug });
 			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
 				1,
 			);
