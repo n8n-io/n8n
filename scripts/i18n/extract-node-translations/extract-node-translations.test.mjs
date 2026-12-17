@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,8 +53,8 @@ function listFiles(directory) {
 		.sort();
 }
 
-function runScript(args) {
-	const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT_PATH, ...args], {
+function runScript(args, scriptPath = SCRIPT_PATH) {
+	const { status, stdout, stderr } = spawnSync(process.execPath, [scriptPath, ...args], {
 		encoding: 'utf8',
 	});
 	return { status, stdout, stderr };
@@ -801,6 +802,25 @@ describe('command line', () => {
 
 		assert.equal(result.status, 1);
 		assert.equal(result.stderr, `${credentialsPath} must contain a JSON array.\n`);
+	});
+
+	it('runs when the path to the script is a symbolic link', () => {
+		const directory = createDirectory();
+		const nodesPath = join(directory, 'nodes.json');
+		const credentialsPath = join(directory, 'credentials.json');
+		const outputDir = join(directory, 'output');
+		const linkPath = join(directory, 'extract-node-translations-link.mjs');
+		writeJson(nodesPath, cliNodes);
+		writeJson(credentialsPath, cliCredentials);
+		symlinkSync(SCRIPT_PATH, linkPath);
+
+		const result = runScript(
+			['--nodes', nodesPath, '--credentials', credentialsPath, '--output', outputDir],
+			linkPath,
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')));
 	});
 
 	it('exits with 1 when an input file does not exist', () => {
