@@ -1,5 +1,9 @@
 import type { ModelConfig } from '@n8n/agents';
-import type { AgentChatModelNode } from '@n8n/api-types';
+import {
+	CHAT_MODEL_NODE_PROVIDER,
+	isAgentModelString,
+	type AgentChatModelNode,
+} from '@n8n/api-types';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { Container } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -22,7 +26,7 @@ import { NodeTypes } from '@/node-types';
 import type { ModelChoice } from '../builder/model-lookup.types';
 
 /** The credential of the agent selects the node, so the agent config needs no field for it. */
-export const CHAT_MODEL_NODE_PROVIDER = 'community';
+export { CHAT_MODEL_NODE_PROVIDER };
 
 const MODEL_PARAMETER_NAMES = ['model', 'modelName'];
 
@@ -122,8 +126,11 @@ export function listChatModelNodes(): AgentChatModelNode[] {
 	return [...nodes.values()];
 }
 
+/** An agent saves the model as `community/<id>`, so an id that fails this check cannot be picked. */
 function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
-	return options.map(({ name, value }) => ({ name, value: String(value) }));
+	return options
+		.map(({ name, value }) => ({ name, value: String(value) }))
+		.filter(({ value }) => isAgentModelString(`${CHAT_MODEL_NODE_PROVIDER}/${value}`));
 }
 
 type ModelListSource =
@@ -279,6 +286,7 @@ export async function buildChatModelNodeModel({
 			return await createOpenAiConfigModel(options, egressFilter, {
 				id: model,
 				assertAllowedUrl: assertAllowedRequestUrl,
+				modelUsageCredential: { id: credential.id },
 			});
 		},
 	);

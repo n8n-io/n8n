@@ -29,6 +29,8 @@ import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.se
 import type { PrometheusExecutionLedgerMetricsService } from '../prometheus/execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusLeaseMetricsService } from '../prometheus/lease-metrics.service';
+import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
+import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
@@ -78,6 +80,8 @@ describe('PrometheusMetricsService', () => {
 	let executionLedger: Mocked<PrometheusExecutionLedgerMetricsService>;
 	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	let lease: Mocked<PrometheusLeaseMetricsService>;
+	let license: Mocked<PrometheusLicenseMetricsService>;
+	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
@@ -117,6 +121,8 @@ describe('PrometheusMetricsService', () => {
 			executionLedger,
 			executionLimits,
 			lease,
+			license,
+			ssoLogin,
 			modelUsage,
 			databaseIndependentRoutes,
 		);
@@ -163,6 +169,8 @@ describe('PrometheusMetricsService', () => {
 		executionLedger = mock<PrometheusExecutionLedgerMetricsService>({ enabled: true });
 		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 		lease = mock<PrometheusLeaseMetricsService>({ enabled: true });
+		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
+		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
 
 		service = buildService();
@@ -207,6 +215,8 @@ describe('PrometheusMetricsService', () => {
 			expect(executionLedger.init).toHaveBeenCalledWith(app);
 			expect(executionLimits.init).toHaveBeenCalledWith(app);
 			expect(lease.init).toHaveBeenCalledWith(app);
+			expect(license.init).toHaveBeenCalledWith(app);
+			expect(ssoLogin.init).toHaveBeenCalledWith(app);
 			expect(modelUsage.init).toHaveBeenCalledWith(app);
 		});
 

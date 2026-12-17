@@ -127,7 +127,7 @@ const WAIT = { waitMs: 60_000 };
 function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const loader = mock<CallableWorkflowLoader>();
 	const policyChecker = mock<SubworkflowPolicyChecker>();
-	policyChecker.isCallableByProject.mockResolvedValue(true);
+	policyChecker.isCallableByProject.mockReturnValue(true);
 	const workflowRunner = mock<WorkflowRunner>();
 	const activeExecutions = mock<ActiveExecutions>();
 	activeExecutions.has.mockReturnValue(false);
@@ -270,7 +270,7 @@ describe('CallableWorkflowRunner', () => {
 			const { runner, loader, policyChecker } = setup();
 			const workflow = makeWorkflow();
 			loader.loadWorkflow.mockResolvedValue(workflow);
-			policyChecker.isCallableByProject.mockResolvedValue(false);
+			policyChecker.isCallableByProject.mockReturnValue(false);
 
 			await expect(runner.check(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual({
 				callable: false,
@@ -416,7 +416,7 @@ describe('CallableWorkflowRunner', () => {
 					new CallableWorkflowUnavailableError('not_published', 'not published'),
 				)
 				.mockResolvedValueOnce(draft);
-			policyChecker.isCallableByProject.mockResolvedValue(false);
+			policyChecker.isCallableByProject.mockReturnValue(false);
 
 			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true })).resolves.toEqual(
 				{ callable: false, reason: 'not_callable' },
