@@ -239,6 +239,8 @@ const selectedProvider = computed(() =>
 	props.providers.find((candidate) => candidate.provider === props.selected?.provider),
 );
 
+const MODEL_WARNING_ID = 'model-unavailable';
+
 const modelWarning = computed(() =>
 	!props.credentialMissing && props.modelUnavailable
 		? i18n.baseText('agents.modelPicker.modelUnavailable', {
@@ -250,9 +252,10 @@ const modelWarning = computed(() =>
 const credentialItems = computed<
 	Array<DropdownMenuItemProps<string, { balance?: AiGatewayBalancePillValue }>>
 >(() => [
-	// The menu says why the badge warns, above the credentials that can fix it.
+	// The menu says why the badge warns, above the credentials that can fix it. A disabled
+	// row, not a header, so it can have the warning icon and colour.
 	...(modelWarning.value
-		? [{ id: 'model-unavailable', label: modelWarning.value, header: true, disabled: true }]
+		? [{ id: MODEL_WARNING_ID, label: modelWarning.value, disabled: true }]
 		: []),
 	...(selectedProvider.value?.credentials ?? []).map((credential) => ({
 		id: credential.id,
@@ -663,6 +666,23 @@ defineExpose({ open: openPicker });
 						<ReuseCredentialTrigger />
 					</button>
 				</template>
+				<template #item-leading="{ item, ui }">
+					<N8nIcon
+						v-if="item.id === MODEL_WARNING_ID"
+						icon="triangle-alert"
+						size="large"
+						:class="[ui.class, $style.warningIcon, $style.warningRowIcon]"
+					/>
+				</template>
+				<template #item-label="{ item, ui }">
+					<N8nText
+						:class="[ui.class, item.id === MODEL_WARNING_ID && $style.warningText]"
+						size="medium"
+						:color="item.id === MODEL_WARNING_ID ? undefined : 'text-dark'"
+					>
+						{{ item.label }}
+					</N8nText>
+				</template>
 				<template #item-trailing="{ item, ui }">
 					<N8nBadge
 						v-if="item.data?.balance"
@@ -1068,6 +1088,18 @@ $form-fade-clearance: var(--spacing--xl);
 }
 
 /* The menu is as wide as the field, like a select. */
+/* On the first line of a warning that wraps. */
+.warningRowIcon.warningRowIcon {
+	align-self: flex-start;
+	margin-top: calc(var(--spacing--5xs) / 2);
+}
+
+/* The warning icon's colour. It wraps, where the menu's labels cut long text with an ellipsis. */
+.warningText.warningText {
+	color: var(--text-color--warning);
+	white-space: normal;
+}
+
 .credentialMenu {
 	min-width: var(--reka-dropdown-menu-trigger-width);
 }
