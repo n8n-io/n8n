@@ -161,6 +161,7 @@ describe('WorkflowExecutionService', () => {
 		versionedSettings(),
 		transactionRunner,
 		engineV2ActiveTriggers,
+		mock(),
 	);
 
 	const additionalData = mock<IWorkflowExecuteAdditionalData>({});
@@ -212,6 +213,7 @@ describe('WorkflowExecutionService', () => {
 				executionCrashService,
 				instanceWriteAccess,
 				versionedSettings(),
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -1161,6 +1163,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 			const user = mock<User>({ id: 'user-id' });
 			const workflowData = mock<IWorkflowBase>({ nodes: [webhookNode], connections: {} });
@@ -1763,6 +1766,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const runPayload: WorkflowRequest.FullManualExecutionFromKnownTriggerPayload = {
@@ -1844,6 +1848,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -2035,6 +2040,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 		});
 
@@ -2192,6 +2198,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2341,6 +2348,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2451,6 +2459,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2532,6 +2541,7 @@ describe('WorkflowExecutionService', () => {
 				versionedSettings(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2587,6 +2597,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -2677,6 +2688,7 @@ describe('WorkflowExecutionService', () => {
 					versionedSettings(['engine-v2']),
 					mock(),
 					mock(),
+					mock(),
 				);
 
 				await service.executeErrorWorkflow(
@@ -2729,6 +2741,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 				mock(),
 				mock(),
 			);

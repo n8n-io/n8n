@@ -1,5 +1,5 @@
 import type { ManualRunResponse } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import {
 	EventService,
 	InstanceWriteAccessService,
@@ -102,6 +102,7 @@ export class WorkflowExecutionService {
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly engineV2ActiveTriggers: EngineV2ActiveTriggers,
+		private readonly licenseState: LicenseState,
 	) {}
 
 	async runWorkflow(
@@ -623,7 +624,11 @@ export class WorkflowExecutionService {
 		// ponytail: drop the run data, so every "Execute step" is a full run.
 		// Upgrade path: load the real run data of the previous execution on the server.
 		const { redactionRules, redactionRulesManual } = workflowData.settings ?? {};
-		if (redactionRulesManual === true && redactionRules?.length) {
+		if (
+			redactionRulesManual === true &&
+			redactionRules?.length &&
+			this.licenseState.isDataRedactionLicensed()
+		) {
 			Reflect.deleteProperty(payload, 'runData');
 			Reflect.deleteProperty(payload, 'dirtyNodeNames');
 		}
