@@ -90,6 +90,19 @@ const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'] as const;
 const OPTION_TEXT_FIELDS = ['description', 'action'] as const;
 const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonText'] as const;
 
+/**
+ * Returns a copy with the translated label. The copy keeps the English label, because code in
+ * the editor makes decisions on the English text, for example to find a trigger node.
+ */
+function withTranslatedDisplayName<T extends { displayName: string; englishDisplayName?: string }>(
+	item: T,
+	displayName: string,
+): T {
+	if (displayName === item.displayName) return { ...item };
+
+	return { ...item, displayName, englishDisplayName: item.displayName };
+}
+
 function translateOption(
 	option: ParameterOption,
 	translations: TextTranslations,
@@ -129,10 +142,10 @@ function translateProperty(
 	translations: TextTranslations,
 	key: string,
 ): INodeProperties {
-	const translated = {
-		...property,
-		displayName: translations.translate(`${key}.displayName`, property.displayName),
-	};
+	const translated = withTranslatedDisplayName(
+		property,
+		translations.translate(`${key}.displayName`, property.displayName),
+	);
 
 	for (const field of PARAMETER_TEXT_FIELDS) {
 		const english = property[field];
@@ -208,8 +221,7 @@ export class DescriptionTranslator {
 		const displayName = header.translate('displayName', description.displayName);
 
 		return {
-			...description,
-			displayName,
+			...withTranslatedDisplayName(description, displayName),
 			description: header.translate('description', description.description),
 			defaults: this.translateDefaults(description, header, displayName),
 			properties: translateProperties(description.properties, nodeView),

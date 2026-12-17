@@ -89,6 +89,7 @@ describe('DescriptionTranslator', () => {
 
 		expect(translated).toEqual({
 			displayName: 'Correo Gmail',
+			englishDisplayName: 'Gmail',
 			name: GMAIL,
 			description: 'Usa la API de Gmail',
 			version: 2,
@@ -96,6 +97,7 @@ describe('DescriptionTranslator', () => {
 			properties: [
 				{
 					displayName: 'Recurso',
+					englishDisplayName: 'Resource',
 					name: 'resource',
 					type: 'options',
 					default: 'message',
@@ -119,6 +121,17 @@ describe('DescriptionTranslator', () => {
 			unmatchedKeys: 0,
 			unmatchedEnglishTexts: 0,
 		});
+	});
+
+	it('keeps no English label for a label without a translation', () => {
+		const translator = createTranslator({
+			[GMAIL]: { header: { description: 'Usa la API de Gmail' }, nodeView: {} },
+		});
+
+		const translated = translator.translateNode(gmail([messageId]));
+
+		expect(translated).not.toHaveProperty('englishDisplayName');
+		expect(translated.properties[0]).not.toHaveProperty('englishDisplayName');
 	});
 
 	describe('the default name of a new node', () => {
@@ -260,7 +273,13 @@ describe('DescriptionTranslator', () => {
 				placeholder: 'Añadir campo',
 				default: {},
 				options: [
-					{ displayName: 'Con copia', name: 'cc', type: 'string', default: '' },
+					{
+						displayName: 'Con copia',
+						englishDisplayName: 'CC',
+						name: 'cc',
+						type: 'string',
+						default: '',
+					},
 					{
 						displayName: 'Format',
 						name: 'format',
@@ -284,7 +303,15 @@ describe('DescriptionTranslator', () => {
 					{
 						displayName: 'Condiciones',
 						name: 'conditions',
-						values: [{ displayName: 'Campo', name: 'field', type: 'string', default: '' }],
+						values: [
+							{
+								displayName: 'Campo',
+								englishDisplayName: 'Field',
+								name: 'field',
+								type: 'string',
+								default: '',
+							},
+						],
 					},
 				],
 			},
@@ -391,6 +418,7 @@ describe('DescriptionTranslator', () => {
 			properties: [
 				{
 					displayName: 'Región',
+					englishDisplayName: 'Region',
 					name: 'region',
 					type: 'options',
 					default: 'eu',

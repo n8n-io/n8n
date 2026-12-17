@@ -735,4 +735,112 @@ describe('useActionsGenerator', () => {
 			expect(actions[APP_NAME].map((action) => action.name)).not.toContain(TRIGGER_NAME);
 		});
 	});
+
+	describe('nodes with translated labels', () => {
+		const APP_NAME = 'n8n-nodes-base.slack';
+		const TRIGGER_NAME = 'n8n-nodes-base.slackTrigger';
+		const app: INodeTypeDescription = {
+			...baseV2NodeWoProps,
+			name: APP_NAME,
+			displayName: 'Slack',
+			properties: [
+				{
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					noDataExpression: true,
+					options: [
+						{ name: 'Get', value: 'get' },
+						{ name: 'Create', value: 'create' },
+					],
+					default: 'get',
+				},
+			],
+		};
+		const eventsProperty: INodeProperties = {
+			displayName: 'Trigger On',
+			name: 'trigger',
+			type: 'multiOptions',
+			options: [
+				{ name: 'New Message', value: 'message' },
+				{ name: 'Reaction Added', value: 'reaction_added' },
+			],
+			default: [],
+		};
+		const trigger: INodeTypeDescription = {
+			...baseV2NodeWoProps,
+			name: TRIGGER_NAME,
+			displayName: 'Slack Trigger',
+			group: ['trigger'],
+			inputs: [],
+			properties: [eventsProperty],
+		};
+
+		// The form in which the backend sends a translated label
+		const translatedEventsProperty: INodeProperties = {
+			...eventsProperty,
+			displayName: 'Activar con',
+			englishDisplayName: 'Trigger On',
+			options: [
+				{ name: 'Mensaje nuevo', value: 'message' },
+				{ name: 'Reacción añadida', value: 'reaction_added' },
+			],
+		};
+		const translatedApp: INodeTypeDescription = {
+			...app,
+			displayName: 'Slack es',
+			englishDisplayName: 'Slack',
+		};
+		const translatedTrigger: INodeTypeDescription = {
+			...trigger,
+			displayName: 'Disparador de Slack',
+			englishDisplayName: 'Slack Trigger',
+			properties: [translatedEventsProperty],
+		};
+
+		/** The result without the text that a user sees. */
+		const structureOf = (nodes: INodeTypeDescription[]) => {
+			const { mergedNodes, actions } = generateMergedNodesAndActions(nodes, []);
+
+			return {
+				mergedNodes: mergedNodes.map(({ name, group }) => ({ name, group })),
+				actions: Object.fromEntries(
+					Object.entries(actions).map(([key, nodeActions]) => [
+						key,
+						nodeActions.map(({ name, actionKey, values, group }) => ({
+							name,
+							actionKey,
+							values,
+							group,
+						})),
+					]),
+				),
+			};
+		};
+
+		it('gives a trigger its events in English', () => {
+			const { actions } = structureOf([app, trigger]);
+
+			expect(actions[APP_NAME]).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ name: TRIGGER_NAME, actionKey: 'message' }),
+					expect.objectContaining({ name: TRIGGER_NAME, actionKey: 'reaction_added' }),
+				]),
+			);
+		});
+
+		it.each([
+			['the node names and the parameter labels', [translatedApp, translatedTrigger]],
+			[
+				'only the name of the trigger',
+				[app, { ...translatedTrigger, properties: [eventsProperty] }],
+			],
+			[
+				'only the label of the events parameter',
+				[app, { ...trigger, properties: [translatedEventsProperty] }],
+			],
+		])('gives the same nodes and actions with a translation of %s', (_case, translatedNodes) => {
+			expect(structureOf(translatedNodes)).toEqual(structureOf([app, trigger]));
+		});
+	});
 });

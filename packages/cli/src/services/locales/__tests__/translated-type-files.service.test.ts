@@ -139,7 +139,13 @@ describe('TranslatedTypeFilesService', () => {
 			'Slack',
 		]);
 		expect(readTypeFile('nodes.es.json')[0].properties).toEqual([
-			{ displayName: 'Recurso', name: 'resource', type: 'string', default: '' },
+			{
+				displayName: 'Recurso',
+				englishDisplayName: 'Resource',
+				name: 'resource',
+				type: 'string',
+				default: '',
+			},
 		]);
 		expect(readTypeFile('credentials.es.json')[0].properties[0].displayName).toBe('ID de cliente');
 		// A language without node files gets a copy with the English text

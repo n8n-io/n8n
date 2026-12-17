@@ -665,3 +665,15 @@ export const getThemedValue = <T extends string>(
 
 	return value[theme];
 };
+
+/**
+ * Returns the English label of a node type or a parameter. `displayName` can hold a translation,
+ * so code that makes a decision on the label must use this text. Text that a user sees, searches
+ * or sorts uses `displayName`.
+ */
+export function getEnglishDisplayName(item: {
+	displayName: string;
+	englishDisplayName?: string;
+}): string {
+	return item.englishDisplayName ?? item.displayName;
+}
