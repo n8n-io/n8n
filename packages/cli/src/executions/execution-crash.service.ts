@@ -7,6 +7,11 @@ import { InstanceSettings } from 'n8n-core';
 import type { CrashDetector } from '@/events/maps/relay.event-map';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 
+const RECOVERY_DETECTORS: ReadonlySet<CrashDetector> = new Set([
+	'queue-recovery',
+	'startup-recovery',
+]);
+
 /**
  * Marks executions as `crashed`. A crash transition runs no execution lifecycle
  * hooks, so the workflow statistics and the ledger `ended` rows are recorded from
@@ -29,7 +34,7 @@ export class ExecutionCrashService {
 		return await this.executionRepository.markAsCrashed(executionIds, (batch) => {
 			this.count(batch);
 			this.announce(batch, detector);
-			this.recordEnded(batch);
+			this.recordEnded(batch, detector);
 		});
 	}
 
@@ -107,10 +112,18 @@ export class ExecutionCrashService {
 		return crashed;
 	}
 
-	private recordEnded(executions: CrashedExecution[]) {
+	private recordEnded(executions: CrashedExecution[], detector?: CrashDetector) {
 		if (!this.executionLedger.isEnabled || executions.length === 0) return;
 
-		void this.executionLedger.recordEndedInSequence(executions.map(toEndedFactsFromCrash));
+		const facts = executions.map((execution) => {
+			const ended = toEndedFactsFromCrash(execution);
+			// Recovery knows when it found the run, not when the run stopped.
+			if (detector && RECOVERY_DETECTORS.has(detector) && ended.outcome === 'crashed') {
+				ended.runtimeMs = 0;
+			}
+			return ended;
+		});
+		void this.executionLedger.recordEndedInSequence(facts);
 	}
 
 	private count(executions: CrashedExecution[]) {
