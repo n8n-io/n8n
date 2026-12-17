@@ -26,6 +26,7 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 
 | Provider | Services | What it serves |
 | --- | --- | --- |
+| `gmail` | `gmail` | Gmail calls of the Gmail node (part 1): send, read and list messages, labels, label changes, threads, OAuth2 refresh. |
 | `slack` | `slack` | Web API calls of the Slack node: messages, channels, users. |
 | `linear` | `linear` | The Linear MCP server (7 tools) and the GraphQL queries of the Linear node. |
 | `google-sheets` | `google-sheets`, `google` | Sheets v4 and the Drive file calls of the Google Sheets node. |
@@ -60,8 +61,9 @@ export const jiraProvider: ProviderDefinition = {
 - `n8n.credentialTypes` names the credential types the service stands in for. Set
   `signingSecretField` when the trigger node checks a signature (for example `signatureSecret`
   of `slackApi`): the test chat fills that field with the secret of the tenant.
-- `sharedHostDefault: true` makes a service answer a host that several services share, whatever
-  the node. Use it only when its token is valid for each API on that host.
+- `sharedHostDefault: true` makes a service answer a host that several services share, when the
+  service of the node does not serve that host or is not in scope. Use it only when its token is
+  valid for each API on that host.
 - `version`: a Gym keeps the saved records of another version, or of a provider it does not
   have, as they are, and does not serve that provider in the tenant.
 
@@ -89,9 +91,11 @@ proves it with no reference Gym installed:
 
 1. `conformance.ts` of the provider lists the cases: requests as the n8n node sends them, in
    order, on one tenant. A case can keep a value of its reply for a later case (`keep`) and mask
-   paths that each Gym derives from its own counters (`mask`).
+   paths that each Gym derives from its own counters (`mask`). `headersOf` reads the memo, which
+   also holds the credential of each service as `credential.<slug>`.
 2. `__tests__/golden.json` holds the replies of the reference Gym to the cases, in two modes: `plain` (a
-   tenant as n8n opens it) and `seeded` (the reference tenant got its default world first).
+   tenant as n8n opens it) and `seeded` (the reference tenant got its default world first), or
+   only the modes in `PROVIDER_CONFORMANCE[<id>].modes` (Gmail: `seeded`).
 3. `__tests__/conformance.test.ts` calls `describeConformance('<id>')`. It runs the cases on this
    Gym, flattens each reply to `path -> value` and compares each path with the golden file.
 4. `conformance-allowed.ts` lists the differences that are accepted. Each entry names the calls,

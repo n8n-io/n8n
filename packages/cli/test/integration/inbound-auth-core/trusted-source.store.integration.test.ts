@@ -787,7 +787,11 @@ describe('TrustedSourceStore (integration)', () => {
 			const holder = await save();
 
 			const row = await byIssuer();
-			expect(holder).toEqual({ id: row.id, issuer: SSO_ISSUER });
+			expect(holder).toEqual({
+				id: row.id,
+				issuer: SSO_ISSUER,
+				changes: [{ id: row.id, issuer: SSO_ISSUER, change: 'created' }],
+			});
 			expect(row).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin', status: 'unchecked' });
 			expect(row.config).not.toContain('sso-secret');
 			const source = await loadSource(row.id);
@@ -810,8 +814,9 @@ describe('TrustedSourceStore (integration)', () => {
 			});
 			await rows.update({ id: admin.id }, { status: 'healthy', metadata: '{"documents":[]}' });
 
-			await save();
+			const { changes } = await save();
 
+			expect(changes).toEqual([{ id: admin.id, issuer: SSO_ISSUER, change: 'updated' }]);
 			expect(await rows.count()).toBe(1);
 			const row = await rows.findOneByOrFail({ id: admin.id });
 			expect(row).toMatchObject({
@@ -833,22 +838,38 @@ describe('TrustedSourceStore (integration)', () => {
 		it('updates the login of the same source on the next save', async () => {
 			await save();
 
-			await save({ enabled: false });
+			const { id, changes } = await save({ enabled: false });
 
+			expect(changes).toEqual([{ id, issuer: SSO_ISSUER, change: 'updated' }]);
 			expect(await rows.count()).toBe(1);
 			expect((await loadSource((await byIssuer()).id)).config['sso-login']?.oidc?.enabled).toBe(
 				false,
 			);
 		});
 
+		it('writes nothing when the save holds the same settings', async () => {
+			await save();
+			const before = await byIssuer();
+
+			const { id, changes } = await save();
+
+			expect(id).toBe(before.id);
+			expect(changes).toEqual([]);
+			expect((await byIssuer()).updatedAt).toEqual(before.updatedAt);
+		});
+
 		it('moves the login to the new provider and deletes a source left without surfaces', async () => {
 			await save();
 			const old = await byIssuer();
 
-			await save({ issuer: 'https://other-sso.example.com' });
+			const { changes } = await save({ issuer: 'https://other-sso.example.com' });
 
 			expect(await rows.findOneBy({ id: old.id })).toBeNull();
 			const moved = await byIssuer('https://other-sso.example.com');
+			expect(changes).toEqual([
+				{ id: old.id, issuer: SSO_ISSUER, change: 'deleted' },
+				{ id: moved.id, issuer: 'https://other-sso.example.com', change: 'created' },
+			]);
 			expect((await loadSource(moved.id)).config['sso-login']?.oidc?.clientId).toBe('sso-client');
 			expect(await store.getByIssuer(SSO_ISSUER)).toBeUndefined();
 		});
@@ -861,8 +882,12 @@ describe('TrustedSourceStore (integration)', () => {
 			});
 			await save();
 
-			await save({ issuer: 'https://other-sso.example.com' });
+			const { id, changes } = await save({ issuer: 'https://other-sso.example.com' });
 
+			expect(changes).toEqual([
+				{ id: admin.id, issuer: SSO_ISSUER, change: 'login-removed' },
+				{ id, issuer: 'https://other-sso.example.com', change: 'created' },
+			]);
 			const kept = await loadSource(admin.id);
 			expect(kept.config.surfaces).toEqual({ trigger: {} });
 			expect(kept.config['sso-login']).toBeUndefined();
@@ -1273,7 +1298,9 @@ describe('TrustedSourceStore (integration)', () => {
 			// Prime the list, so the test fails if the removal stops invalidating it.
 			expect(ids(await store.listBySurface('sso-login'))).toEqual([saml.id, oidc.id].sort());
 
-			expect(await store.removeSsoLogin('saml')).toEqual([{ id: saml.id, issuer: SAML_ISSUER }]);
+			expect(await store.removeSsoLogin('saml')).toEqual([
+				{ id: saml.id, issuer: SAML_ISSUER, change: 'deleted' },
+			]);
 
 			expect(await rows.findOneBy({ issuer: SAML_ISSUER })).toBeNull();
 			expect(ids(await store.listBySurface('sso-login'))).toEqual([oidc.id]);

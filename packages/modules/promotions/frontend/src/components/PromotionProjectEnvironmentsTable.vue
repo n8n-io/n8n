@@ -61,9 +61,17 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	{
 		title: i18n.baseText('settings.promotions.projectEnvironments.table.repository'),
 		key: 'remote',
-		width: 144,
+		width: 128,
 		disableSort: true,
 		resize: false,
+	},
+	{
+		title: i18n.baseText('settings.promotions.projectEnvironments.table.branch'),
+		key: 'branch',
+		width: 96,
+		disableSort: true,
+		resize: false,
+		value: () => undefined,
 	},
 	{
 		title: i18n.baseText('generic.project'),
@@ -96,7 +104,10 @@ const actions = computed(
 			props.environments.map((environment) => {
 				const hasSeveralProjects = environment.projects.length > 1;
 				const items: Array<ActionDropdownItem<RowAction>> = [
-					{ label: i18n.baseText('generic.edit'), id: 'edit' },
+					{
+						label: i18n.baseText('settings.promotions.projectEnvironments.menu.editEnvironment'),
+						id: 'edit',
+					},
 					...environment.projects.map(
 						(project): ActionDropdownItem<RowAction> => ({
 							label: hasSeveralProjects
@@ -185,14 +196,14 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 			</div>
 		</template>
 		<template #[`item.remote`]="{ item }">
-			<div :class="$style.repository">
-				<N8nText :class="$style.ellipsis" :title="item.remote.remoteUrl">
-					{{ promotionRepositoryLabel(item.remote) }}
-				</N8nText>
-				<N8nText :class="$style.ellipsis" size="small" color="text-light">
-					{{ promotionEnvironmentBranch(item) }}
-				</N8nText>
-			</div>
+			<N8nText :class="$style.ellipsis" :title="item.remote.remoteUrl">
+				{{ promotionRepositoryLabel(item.remote) }}
+			</N8nText>
+		</template>
+		<template #[`item.branch`]="{ item }">
+			<N8nText :class="$style.ellipsis" :title="promotionEnvironmentBranch(item)">
+				{{ promotionEnvironmentBranch(item) }}
+			</N8nText>
 		</template>
 		<template #[`item.projects`]="{ item }">
 			<div v-if="item.projects.length > 0">
@@ -293,6 +304,8 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 }
 
 .ellipsis {
+	display: block;
+	min-width: 0;
 	@include utils.utils-ellipsis;
 }
 

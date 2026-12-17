@@ -326,10 +326,7 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 		expect(assignments.getProjectLimits).toHaveBeenCalledWith('project-1');
 		expect(result).toEqual({
 			source: 'policy',
-			policyId: 'policy-1',
-			policyName: 'Standard',
-			periodUnit: 'month',
-			maxExecutions: 100,
+			policy: { id: 'policy-1', name: 'Standard', periodUnit: 'month', maxExecutions: 100 },
 		});
 	});
 
@@ -342,22 +339,16 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 
 		expect(await controller.getProjectExecutionLimit(req, res, 'project-1')).toEqual({
 			source: 'project',
-			policyId: null,
-			policyName: null,
-			periodUnit: 'week',
-			maxExecutions: null,
+			policy: { id: null, name: null, periodUnit: 'week', maxExecutions: null },
 		});
 	});
 
-	it('getProjectExecutionLimit maps null to source none', async () => {
+	it('getProjectExecutionLimit maps null to source none with no policy', async () => {
 		assignments.getProjectLimits.mockResolvedValue(null);
 
 		expect(await controller.getProjectExecutionLimit(req, res, 'project-1')).toEqual({
 			source: 'none',
-			policyId: null,
-			policyName: null,
-			periodUnit: null,
-			maxExecutions: null,
+			policy: null,
 		});
 	});
 
@@ -378,10 +369,7 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, actor);
 		expect(result).toEqual({
 			source: 'project',
-			policyId: null,
-			policyName: null,
-			periodUnit: 'week',
-			maxExecutions: 5,
+			policy: { id: null, name: null, periodUnit: 'week', maxExecutions: 5 },
 		});
 	});
 
@@ -398,10 +386,7 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, actor);
 		expect(result).toEqual({
 			source: 'policy',
-			policyId: 'policy-1',
-			policyName: 'Standard',
-			periodUnit: 'month',
-			maxExecutions: 100,
+			policy: { id: 'policy-1', name: 'Standard', periodUnit: 'month', maxExecutions: 100 },
 		});
 	});
 

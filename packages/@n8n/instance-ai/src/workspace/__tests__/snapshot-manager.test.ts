@@ -251,7 +251,7 @@ describe('SnapshotManager.ensureImage', () => {
 		const daytonaB = makeFakeDaytona();
 		daytonaA.snapshot.create.mockResolvedValue({ name: 'ignored-a' });
 		daytonaB.snapshot.create.mockResolvedValue({ name: 'ignored-b' });
-		const managerA = new SnapshotManager('daytonaio/sandbox:0.5.0', NOOP_LOGGER, '1.123.0');
+		const managerA = new SnapshotManager(undefined, NOOP_LOGGER, '1.123.0');
 		const managerB = new SnapshotManager('node:24', NOOP_LOGGER, '1.123.0');
 
 		const snapshotA = await managerA.createSnapshot(daytonaA as never);
@@ -260,7 +260,7 @@ describe('SnapshotManager.ensureImage', () => {
 		expect(snapshotA).toBe(SNAPSHOT_NAME);
 		expect(snapshotB).toBe(SNAPSHOT_NAME);
 		expect(daytonaA.snapshot.create.mock.calls[0][0].image.dockerfile).toContain(
-			'FROM daytonaio/sandbox:0.5.0',
+			'FROM daytonaio/sandbox:0.11.0',
 		);
 		expect(daytonaB.snapshot.create.mock.calls[0][0].image.dockerfile).toContain('FROM node:24');
 	});

@@ -37,6 +37,7 @@
     "n8n-workflow": "workspace:*",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",
+    "vue-i18n": "catalog:frontend",
     "vue-router": "catalog:frontend"
   },
   "devDependencies": {

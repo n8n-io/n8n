@@ -36,7 +36,7 @@ const COMMUNITY_PACKAGE_API_SCOPES: ApiKeyScope[] = [
 const communityPackagesService = mockInstance(CommunityPackagesService);
 const communityNodeTypesService = mockInstance(CommunityNodeTypesService);
 const mockedExecuteNpmCommand = vi.mocked(executeNpmCommand);
-mockInstance(LoadNodesAndCredentials);
+const loadNodesAndCredentials = mockInstance(LoadNodesAndCredentials);
 const installedTypeRestrictions = mockInstance(InstalledTypeRestrictionsProxy);
 
 const mockedVettedPackage = mock<CommunityNodeType>({
@@ -277,13 +277,15 @@ describe('Community packages (Public API)', () => {
 			);
 		});
 
-		it('should return the policy restrictions for the installed node types', async () => {
+		it('should return the policy restrictions for the installed node and credential types', async () => {
 			const packageName = mockPackageName();
 			const node = mockNode(packageName);
 			const pkg = mockPackage({ packageName, installedNodes: [node] });
 			const policyRestrictions: PackagePolicyRestrictions = {
 				nodeTypes: [{ type: node.type, blockedOn: 'projects', optInAvailable: false }],
+				credentialTypes: [{ type: 'exampleApi', blockedOn: 'instance', optInAvailable: true }],
 			};
+			loadNodesAndCredentials.getPackageCredentialTypes.mockReturnValue(['exampleApi']);
 			communityPackagesService.parseNpmPackageName.mockReturnValue(parsedNpmPackageName);
 			communityPackagesService.findInstalledPackage.mockResolvedValue(null);
 			communityPackagesService.checkNpmPackageStatus.mockResolvedValue({ status: 'OK' });
@@ -299,6 +301,7 @@ describe('Community packages (Public API)', () => {
 			expect(response.body.policyRestrictions).toStrictEqual(policyRestrictions);
 			expect(installedTypeRestrictions.describeRestrictions).toHaveBeenCalledWith({
 				nodeTypes: [node.type],
+				credentialTypes: ['exampleApi'],
 			});
 		});
 
