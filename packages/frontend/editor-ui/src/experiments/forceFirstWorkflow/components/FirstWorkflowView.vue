@@ -801,9 +801,18 @@ function skipSlackTarget() {
 	finishConnecting();
 }
 
+// A sign-in can finish after the user went back or changed an answer. What it made then does not
+// belong to the step that the user sees. Every connect gets a number, and going back ends it.
+let connectAttempt = 0;
+const connectContext = () =>
+	`${phase.value}:${connectTarget.value}:${digestOptions.value.provider}:${stage.value}`;
+
 /** The sign-in popup has to open from the click, so nothing awaits before the OAuth flow starts. */
 async function connectSelected() {
 	const credentialType = connectCredentialType();
+	const attempt = ++connectAttempt;
+	const context = connectContext();
+	const isCurrent = () => attempt === connectAttempt && context === connectContext();
 	hasConnectFailed.value = false;
 	stopWatchingCredentials?.();
 
@@ -820,7 +829,7 @@ async function connectSelected() {
 				if (!created) return;
 
 				stopWatchingCredentials?.();
-				await onConnected(created);
+				if (isCurrent()) await onConnected(created);
 			},
 		);
 		uiStore.openNewCredential(credentialType);
@@ -831,7 +840,9 @@ async function connectSelected() {
 	const credential = await credentialOAuth.createAndAuthorize(credentialType, connectNodeType(), {
 		workflowId: workflowId.value,
 	});
-	isConnecting.value = false;
+	// A newer connect owns the flag now.
+	if (attempt === connectAttempt) isConnecting.value = false;
+	if (!isCurrent()) return;
 
 	if (!credential) {
 		hasConnectFailed.value = true;
@@ -882,6 +893,7 @@ async function goBackFromStep() {
 	if (!isBackAvailable.value || isTesting.value) return;
 
 	stopWatchingCredentials?.();
+	connectAttempt += 1;
 	isConnecting.value = false;
 	hasConnectFailed.value = false;
 	isTestSuccessful.value = false;
@@ -1116,6 +1128,8 @@ async function onPublished() {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/mixins';
+
 .view {
 	--chat--width: 28rem;
 
@@ -1205,13 +1219,8 @@ async function onPublished() {
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	scrollbar-gutter: stable;
-	scrollbar-width: thin;
-	scrollbar-color: transparent transparent;
-	mask-image: linear-gradient(to bottom, transparent 0, #000 var(--spacing--lg));
-
-	&:hover {
-		scrollbar-color: var(--border-color) transparent;
-	}
+	@include mixins.hoverable-scroll-bar;
+	@include mixins.scroll-mask(top, var(--spacing--lg));
 }
 
 // Under the heading the chat fades out, and the chat leaves room so its first step can show below it.
@@ -1307,6 +1316,7 @@ async function onPublished() {
 .actions {
 	display: flex;
 	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: var(--spacing--xs);
 
 	@media (prefers-reduced-motion: no-preference) {

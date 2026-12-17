@@ -65,7 +65,7 @@ const i18n = useI18n();
 @keyframes pop {
 	0% {
 		opacity: 0;
-		transform: scale(0.6);
+		transform: scale(0.95);
 	}
 	70% {
 		transform: scale(1.06);

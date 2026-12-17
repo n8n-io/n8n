@@ -401,6 +401,27 @@ describe('FirstWorkflowView', () => {
 			expect(createAndAuthorize).toHaveBeenCalledTimes(1);
 		});
 
+		it('ignores a sign-in that finishes after the user changed the email answer', async () => {
+			let finishSignIn: (credential: { id: string; name: string }) => void = () => {};
+			createAndAuthorize.mockReset().mockReturnValue(
+				new Promise((resolve) => {
+					finishSignIn = resolve;
+				}),
+			);
+			const view = renderView();
+			await answerTheQuestions(view);
+
+			await fireEvent.click(await view.findByTestId('first-workflow-connect-button'));
+			await fireEvent.click(view.getByTestId('first-workflow-option-outlook'));
+			// The card holds the answer for a moment before the flow takes it.
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			finishSignIn({ id: 'cred-1', name: 'Account' });
+			await flushPromises();
+
+			expect(view.queryByTestId('first-workflow-connect-done')).not.toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+		});
+
 		it('keeps the question of the email in the chat, with the answer chosen', async () => {
 			const view = renderView();
 			await answerTheQuestions(view);
