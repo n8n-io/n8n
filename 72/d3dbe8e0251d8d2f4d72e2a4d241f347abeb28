@@ -1,0 +1,29 @@
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.vue
+  s_bc8c702bc683f3::t_e2daf49f1feb9a 46-47,65,74,94-103
+packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.test.ts
+  s_bc8c702bc683f3::t_5fcf5f862e0ff8 102
+  s_bc8c702bc683f3::t_fb53fdae5b9375 101,103-111
+  s_bc8c702bc683f3::t_7d3ff72823306b 112-132
+packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.vue
+  s_bc8c702bc683f3::t_e2daf49f1feb9a 44-48,50,75-78,86,125-127,204-205
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc8c702bc683f3::t_e2daf49f1feb9a 6497
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.test.ts
+  s_bc8c702bc683f3::t_2c582ca1f2e351 186-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "72d3dbe8e0251d8d2f4d72e2a4d241f347abeb28",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
