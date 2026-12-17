@@ -140,7 +140,12 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
+		new AgentChatRelayService(
+			messageQueue,
+			previewStreams,
+			agentChatAttachmentService,
+			mock<AgentTurnPlacement>({ mayOpenStream: () => true }),
+		),
 		plans,
 		goalBasedTelemetry,
 		agentTestScenariosService,

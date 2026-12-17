@@ -473,6 +473,8 @@ export async function executeWorkflow(
 			} catch (error) {
 				clearTimeout(timeoutId);
 				if (error instanceof Error && error.message.includes('timed out')) {
+					// The time limit counts queue time too. Read the status before the stop changes it.
+					const neverStarted = await hasNotStarted(executionId);
 					try {
 						activeExecutions.stopExecution(
 							executionId,
@@ -484,7 +486,9 @@ export async function executeWorkflow(
 					return {
 						executionId,
 						status: 'error',
-						error: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+						error: neverStarted
+							? `Execution did not start within ${timeoutMs}ms because it waited in the queue, and was cancelled`
+							: `Execution timed out after ${timeoutMs}ms and was cancelled`,
 					};
 				}
 				throw error;
@@ -538,6 +542,16 @@ async function stopInstrumentedRun(
 			`The workflow ${reason}, and its execution ${executionId} could not be stopped. Stop it in the executions list.`,
 			{ cause: error },
 		);
+	}
+}
+
+/** A queued execution stays `new` until a worker or a concurrency slot picks it up. */
+async function hasNotStarted(executionId: string): Promise<boolean> {
+	try {
+		const execution = await Container.get(ExecutionPersistence).findSingleExecution(executionId);
+		return execution?.status === 'new';
+	} catch {
+		return false;
 	}
 }
 
