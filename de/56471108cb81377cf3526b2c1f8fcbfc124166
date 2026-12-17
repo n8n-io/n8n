@@ -1,0 +1,32 @@
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.sub-workflow-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_7bc21455c78c2f 1-182
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_99d11afd1e03bc 387-389,426-435
+  s_e6bf957dae2e40::t_289cd9165d4983 390-391
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  s_e6bf957dae2e40::t_fb8c352a67c1d1 527-545
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_e6bf957dae2e40::t_7c1227347095c4 18-21
+  s_e6bf957dae2e40::t_41a63f418d81d6 22,354-355
+  s_e6bf957dae2e40::t_e4af548c80219a 343-353
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_b6d7b62547fcc2 68-69,1511-1549
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_d77785621fce0b 264-268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de56471108cb81377cf3526b2c1f8fcbfc124166",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
