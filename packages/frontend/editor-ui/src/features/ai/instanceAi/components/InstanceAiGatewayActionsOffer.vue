@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Card under the reply that built a workflow or an Agent. It offers the Gateway
- * credits actions that fit the build, and adds all of them with one click. The
- * Assistant then adds them and tests the build again. The dismiss action is a
+ * Card under the reply that built or changed an Agent, and on a blank Agent. It
+ * offers the Gateway credits actions that fit, and adds all of them with one click.
+ * In the Assistant, the Assistant then adds them and tests the Agent again. The dismiss action is a
  * peer of the CTA, as on the other suggestion cards of the thread.
  */
 import { N8nBadge, N8nButton, N8nText, N8nTooltip } from '@n8n/design-system';
@@ -15,12 +15,10 @@ import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsO
 withDefaults(
 	defineProps<{
 		chips: GatewayActionChip[];
-		/** What the actions would be added to, named in the title. */
-		targetType?: 'workflow' | 'agent';
 		/** Shows the link to the full list. Hidden where the host cannot open it. */
 		showMoreTools?: boolean;
 	}>(),
-	{ targetType: 'workflow', showMoreTools: false },
+	{ showMoreTools: false },
 );
 
 defineEmits<{
@@ -39,13 +37,7 @@ useNodeTypesLoad();
 	<div :class="$style.root" data-test-id="instance-ai-gateway-actions-offer">
 		<div :class="$style.text">
 			<N8nText bold color="text-dark">
-				{{
-					i18n.baseText(
-						targetType === 'agent'
-							? 'instanceAi.gatewayActions.titleAgent'
-							: 'instanceAi.gatewayActions.titleWorkflow',
-					)
-				}}
+				{{ i18n.baseText('instanceAi.gatewayActions.title') }}
 			</N8nText>
 			<N8nText step="xs" color="text-base">
 				{{ i18n.baseText('instanceAi.gatewayActions.subtitle') }}

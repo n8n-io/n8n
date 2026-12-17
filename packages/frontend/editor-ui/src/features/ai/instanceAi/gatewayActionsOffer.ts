@@ -10,18 +10,18 @@ export interface GatewayActionChip {
 	/** What the action does, shown on hover. */
 	description?: string;
 	iconUrl?: string;
-	/** Phrases that tell the action fits a workflow, with words joined by `-`. */
+	/** Phrases that tell the action fits an Agent, with words joined by `-`. */
 	tags: readonly string[];
 }
 
 export interface GatewayActionsOffer {
-	/** The workflow or Agent that the offered actions would be added to. */
+	/** The Agent that the offered actions would be added to. */
 	targetId: string;
 	/** The offered actions that the draft does not attach yet. Never empty. */
 	chips: GatewayActionChip[];
 }
 
-/** The parts of a workflow node that the offer reads. */
+/** The parts of an Agent, as nodes, that the offer reads. */
 export interface GatewayActionsOfferNode {
 	type: string;
 	name: string;
@@ -30,7 +30,7 @@ export interface GatewayActionsOfferNode {
 
 export interface GatewayActionsOfferInput {
 	isRunSettled: boolean;
-	/** The workflow or Agent that the reply built or, under an answer, the latest one in the thread. */
+	/** The Agent that the reply built or, under an answer, the latest one in the thread. */
 	latestBuildId: string | null;
 	/**
 	 * Whether the reply to the latest user message built it. Under a reply that
@@ -44,7 +44,7 @@ export interface GatewayActionsOfferInput {
 	actions: readonly GatewayActionChip[];
 	/** The latest user message: the build request or the question. */
 	requestText: string;
-	/** The workflow nodes, or an Agent as nodes (`agentToOfferNodes`). `undefined` until loaded. */
+	/** The Agent as nodes (`agentToOfferNodes`). `undefined` until loaded. */
 	builtNodes: readonly GatewayActionsOfferNode[] | undefined;
 	attachedSlugs: readonly string[];
 	/** Actions the user picked in the @ menu for this draft. Removing their pill must not offer them. */
@@ -71,7 +71,7 @@ export function agentChangeOf(
 }
 
 /**
- * An Agent in the shape the offer reads for a workflow: its config as the text
+ * An Agent in the shape the offer reads: its config as the text
  * to match, and each MCP server as a node of its type, so an action that the
  * Agent already has is left out.
  */
@@ -168,8 +168,8 @@ function buildText(requestText: string, nodes: readonly GatewayActionsOfferNode[
 }
 
 /**
- * The offer under the latest reply, or `null`. It needs a workflow whose test
- * run worked and a reply that is over, so it never delays or replaces the
+ * The offer under the latest reply, or `null`. It needs an Agent whose last
+ * test did not fail and a reply that is over, so it never delays or replaces the
  * answer. It offers only actions that fit, and only while Gateway credits can
  * pay for them.
  */
@@ -181,10 +181,10 @@ export function getGatewayActionsOffer(
 	if (!input.isAiGatewayEnabled || input.balance === undefined || input.balance <= 0) return null;
 	if (!input.builtNodes) return null;
 
-	const inWorkflow = new Set(input.builtNodes.map((node) => node.type));
+	const inAgent = new Set(input.builtNodes.map((node) => node.type));
 	const hidden = new Set(input.hiddenSlugs);
 	const missing = input.actions.filter(
-		(action) => !inWorkflow.has(action.nodeTypeName) && !hidden.has(action.slug),
+		(action) => !inAgent.has(action.nodeTypeName) && !hidden.has(action.slug),
 	);
 	const text = input.replyBuilt
 		? buildText(input.requestText, input.builtNodes)

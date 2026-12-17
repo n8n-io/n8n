@@ -1095,7 +1095,6 @@ function handleNewThreadClick() {
 							<InstanceAiGatewayActionsOffer
 								v-if="activeGatewayActionsOffer"
 								:chips="activeGatewayActionsOffer.chips"
-								:target-type="activeGatewayActionsOffer.targetType"
 								@add-all="addAllGatewayActions"
 								@dismiss="dismissGatewayActionsOffer"
 							/>

@@ -1439,7 +1439,6 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							<InstanceAiGatewayActionsOffer
 								v-if="activeGatewayActionsOffer"
 								:chips="activeGatewayActionsOffer.chips"
-								:target-type="activeGatewayActionsOffer.targetType"
 								show-more-tools
 								@add-all="addAllGatewayActions"
 								@dismiss="dismissGatewayActionsOffer"

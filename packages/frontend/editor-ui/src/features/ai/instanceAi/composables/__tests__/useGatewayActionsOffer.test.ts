@@ -5,20 +5,14 @@ import type { McpRegistryServerResponse } from '@n8n/api-types';
 import type { ArtifactToolCall, ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 
 const fetchMcpRegistryCatalog = vi.fn();
-const getWorkflow = vi.fn();
 const getAgent = vi.fn();
 const fetchWallet = vi.fn();
-const latestBuild = ref<{ workflowId: string; toolCallId: string } | undefined>();
-const latestRuns = ref(new Map<string, { executionId: string; status: 'success' | 'error' }>());
 const aiGateway = { balance: 5 as number | undefined, fetchWallet };
 const settings = { isAiGatewayEnabled: true };
 const adoptionNudges = { isInExperiment: true, shouldShowNudges: true, trackExposure: vi.fn() };
 
 vi.mock('@/features/shared/toolsConnection/mcpRegistry.api', () => ({
 	fetchMcpRegistryCatalog: (...args: unknown[]) => fetchMcpRegistryCatalog(...args),
-}));
-vi.mock('@/app/api/workflows', () => ({
-	getWorkflow: (...args: unknown[]) => getWorkflow(...args),
 }));
 vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGateway }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
@@ -29,15 +23,6 @@ vi.mock(
 );
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	getAgent: (...args: unknown[]) => getAgent(...args),
-}));
-// The helpers find the workflow build, and its run, only in the `build` tool call.
-const hasBuildCall = (turns: ArtifactTurn[]) =>
-	turns.some(({ toolCalls }) => toolCalls.some(({ toolCallId }) => toolCallId === 'build'));
-vi.mock('@/features/ai/instanceAi/canvasPreview.utils', () => ({
-	getBuildResult: (toolCall: ArtifactToolCall) =>
-		toolCall.toolCallId === 'build' ? latestBuild.value : undefined,
-	getExecutionResultsByWorkflow: (turns: ArtifactTurn[]) =>
-		hasBuildCall(turns) ? latestRuns.value : new Map(),
 }));
 
 import { useGatewayActionsOffer } from '@/features/ai/instanceAi/composables/useGatewayActionsOffer';
@@ -60,24 +45,29 @@ function turn(
 	return { id, role, isLive: false, toolCalls };
 }
 
-const buildCall: ArtifactToolCall = {
+function agentChange(toolCallId = 'agent-change', agentId = 'agent-1'): ArtifactToolCall {
+	return {
+		toolCallId,
+		toolName: 'agent_builder_patch_config',
+		args: {},
+		result: { configMutated: true, agentId, projectId: 'p-1' },
+		isLoading: false,
+	};
+}
+
+const workflowBuild: ArtifactToolCall = {
 	toolCallId: 'build',
 	toolName: 'workflow_builder_build_workflow',
 	args: {},
-	isLoading: false,
-};
-const agentChange: ArtifactToolCall = {
-	toolCallId: 'agent-change',
-	toolName: 'agent_builder_patch_config',
-	args: {},
-	result: { configMutated: true, agentId: 'agent-1', projectId: 'p-1' },
+	result: { success: true, workflowId: 'wf-1' },
 	isLoading: false,
 };
 
-const buildReply = [turn('user'), turn('assistant', 'build-reply', [buildCall])];
-const agentReply = [turn('user'), turn('assistant', 'agent-reply', [agentChange])];
+const agentReply = [turn('user'), turn('assistant', 'agent-reply', [agentChange()])];
 // A later question, and a reply that only answers it.
-const answerReply = [...buildReply, turn('user', 'question'), turn('assistant', 'answer')];
+const answerReply = [...agentReply, turn('user', 'question'), turn('assistant', 'answer')];
+
+const agent = (config: Record<string, unknown>) => ({ name: 'Research assistant', config });
 
 // Each test stops its scope, so a watcher of an earlier test cannot call the mocks.
 let scope: EffectScope | undefined;
@@ -85,7 +75,7 @@ let scope: EffectScope | undefined;
 function setup(options: { isStreaming?: boolean; attachedSlugs?: string[] } = {}) {
 	const isStreaming = ref(options.isStreaming ?? false);
 	const attachedSlugs = ref(options.attachedSlugs ?? []);
-	const artifactTurns = ref<ArtifactTurn[]>(buildReply);
+	const artifactTurns = ref<ArtifactTurn[]>(agentReply);
 	const requestText = ref('Send me the news every morning');
 	const hiddenSlugs = ref<string[]>([]);
 	scope = effectScope();
@@ -110,14 +100,12 @@ describe('useGatewayActionsOffer', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		latestBuild.value = { workflowId: 'wf-1', toolCallId: 'tc-1' };
-		latestRuns.value = new Map([['wf-1', { executionId: 'ex-1', status: 'success' }]]);
 		aiGateway.balance = 5;
 		settings.isAiGatewayEnabled = true;
 		adoptionNudges.isInExperiment = true;
 		adoptionNudges.shouldShowNudges = true;
 		fetchMcpRegistryCatalog.mockResolvedValue([searchTheWeb]);
-		getWorkflow.mockResolvedValue({ nodes: [{ type: 'n8n-nodes-base.slack', name: 'Slack' }] });
+		getAgent.mockResolvedValue(agent({ instructions: 'Summarize the news for me' }));
 	});
 
 	it('skips catalog requests outside the experiment', async () => {
@@ -128,13 +116,12 @@ describe('useGatewayActionsOffer', () => {
 		expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
 	});
 
-	it('offers the actions after a build whose test run worked', async () => {
+	it('offers the actions that fit after an Agent build', async () => {
 		const { offer } = setup();
 		await flushPromises();
 
 		expect(offer.value).toEqual({
-			targetId: 'wf-1',
-			targetType: 'workflow',
+			targetId: 'agent-1',
 			chips: [
 				{
 					slug: searchTheWeb.slug,
@@ -146,7 +133,16 @@ describe('useGatewayActionsOffer', () => {
 			],
 		});
 		expect(fetchWallet).toHaveBeenCalled();
-		expect(getWorkflow).toHaveBeenCalledWith({}, 'wf-1');
+		expect(getAgent).toHaveBeenCalledWith({}, 'p-1', 'agent-1');
+	});
+
+	// The experiment is about Agents, so a workflow build gets no card.
+	it('offers nothing after a workflow build', async () => {
+		const { offer, artifactTurns } = setup();
+		artifactTurns.value = [turn('user'), turn('assistant', 'build-reply', [workflowBuild])];
+		await flushPromises();
+
+		expect(offer.value).toBeNull();
 	});
 
 	describe('adoption experiment', () => {
@@ -167,8 +163,9 @@ describe('useGatewayActionsOffer', () => {
 		});
 
 		it('tracks no exposure when no offer applies', async () => {
-			latestRuns.value.set('wf-1', { executionId: 'ex-1', status: 'error' });
-			setup();
+			getAgent.mockResolvedValue(agent({ instructions: 'Add each form entry to a sheet' }));
+			const { requestText } = setup();
+			requestText.value = 'Build a form helper';
 			await flushPromises();
 
 			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
@@ -178,11 +175,6 @@ describe('useGatewayActionsOffer', () => {
 	// Nothing loads for a card the user would not see.
 	it.each<[string, () => void]>([
 		['while the run is going', () => {}],
-		['without a build', () => (latestBuild.value = undefined)],
-		[
-			'when the test run failed',
-			() => latestRuns.value.set('wf-1', { executionId: 'ex-1', status: 'error' }),
-		],
 		['when Gateway credits are off', () => (settings.isAiGatewayEnabled = false)],
 	])('loads nothing %s', async (name, arrange) => {
 		arrange();
@@ -191,7 +183,16 @@ describe('useGatewayActionsOffer', () => {
 
 		expect(offer.value).toBeNull();
 		expect(fetchMcpRegistryCatalog).not.toHaveBeenCalled();
-		expect(getWorkflow).not.toHaveBeenCalled();
+		expect(getAgent).not.toHaveBeenCalled();
+	});
+
+	it('loads nothing without an Agent change', async () => {
+		const { offer, artifactTurns } = setup();
+		artifactTurns.value = [turn('user'), turn('assistant')];
+		await flushPromises();
+
+		expect(offer.value).toBeNull();
+		expect(getAgent).not.toHaveBeenCalled();
 	});
 
 	it('shows the offer once the run settles', async () => {
@@ -205,18 +206,62 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value?.chips).toHaveLength(1);
 	});
 
-	// After the Assistant adds the actions, the next run shows the new nodes.
-	it('reads the workflow again after a new run', async () => {
+	// After the Assistant adds the actions, the next change shows the new MCP servers.
+	it('reads the Agent again after a new change', async () => {
+		const { offer, artifactTurns } = setup();
+		await flushPromises();
+		getAgent.mockResolvedValue(
+			agent({
+				instructions: 'Summarize the news for me',
+				mcpServers: [
+					{ name: 'Search the web', metadata: { nodeTypeName: searchTheWeb.nodeTypeName } },
+				],
+			}),
+		);
+
+		artifactTurns.value = [
+			turn('user'),
+			turn('assistant', 'agent-reply', [agentChange(), agentChange('agent-change-2')]),
+		];
+		await flushPromises();
+
+		expect(getAgent).toHaveBeenCalledTimes(2);
+		expect(offer.value).toBeNull();
+	});
+
+	it('leaves out an action that the Agent already has as an MCP server', async () => {
+		getAgent.mockResolvedValue(
+			agent({
+				instructions: 'Summarize the news for me',
+				mcpServers: [
+					{ name: 'Search the web', metadata: { nodeTypeName: searchTheWeb.nodeTypeName } },
+				],
+			}),
+		);
 		const { offer } = setup();
 		await flushPromises();
-		getWorkflow.mockResolvedValue({
-			nodes: [{ type: searchTheWeb.nodeTypeName, name: 'Search the web' }],
-		});
 
-		latestRuns.value = new Map([['wf-1', { executionId: 'ex-2', status: 'success' }]]);
+		expect(offer.value).toBeNull();
+	});
+
+	it.each([
+		{ toolName: 'agent_builder_call_agent', error: 'The model refused' },
+		{ toolName: 'agent_builder_call_agent', result: { status: 'error' } },
+		{ toolName: 'call_agent', result: { status: 'error' } },
+	])('skips an offer after a failed test %o', async (failure) => {
+		const failedCall: ArtifactToolCall = {
+			toolCallId: 'call',
+			...failure,
+			args: {},
+			isLoading: false,
+		};
+		const { offer, artifactTurns } = setup();
+		artifactTurns.value = [
+			turn('user'),
+			turn('assistant', 'agent-reply', [agentChange(), failedCall]),
+		];
 		await flushPromises();
 
-		expect(getWorkflow).toHaveBeenCalledTimes(2);
 		expect(offer.value).toBeNull();
 	});
 
@@ -230,49 +275,58 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
-	it('shows no offer when loading the workflow fails', async () => {
-		getWorkflow.mockRejectedValue(new Error('gone'));
+	it('shows no offer when loading the Agent fails', async () => {
+		getAgent.mockRejectedValue(new Error('gone'));
 		const { offer } = setup();
 		await flushPromises();
 
 		expect(offer.value).toBeNull();
 	});
 
-	it('does not count the previous workflow’s nodes while loading a new build', async () => {
-		const { isStreaming, offer } = setup();
+	it('does not count the previous Agent while loading a new one', async () => {
+		const { isStreaming, offer, artifactTurns } = setup();
 		await flushPromises();
 		expect(offer.value).not.toBeNull();
 		isStreaming.value = true;
 		await flushPromises();
 		adoptionNudges.trackExposure.mockClear();
-		getWorkflow.mockResolvedValue({ nodes: [{ type: searchTheWeb.nodeTypeName, name: 'Search' }] });
-		latestBuild.value = { workflowId: 'wf-2', toolCallId: 'tc-2' };
-		latestRuns.value = new Map([['wf-2', { executionId: 'ex-2', status: 'success' }]]);
+		getAgent.mockResolvedValue(
+			agent({
+				instructions: 'Summarize the news',
+				mcpServers: [{ name: 'Search', metadata: { nodeTypeName: searchTheWeb.nodeTypeName } }],
+			}),
+		);
+		artifactTurns.value = [
+			turn('user'),
+			turn('assistant', 'agent-reply', [agentChange('agent-change-2', 'agent-2')]),
+		];
 		isStreaming.value = false;
 		await flushPromises();
 		expect(offer.value).toBeNull();
 		expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
 	});
 
-	it('keeps the offer of a newer build when the load of an older build fails later', async () => {
+	it('keeps the offer of a newer Agent when the load of an older one fails later', async () => {
 		let failOlderLoad: (error: Error) => void = () => {};
-		getWorkflow.mockReturnValueOnce(
+		getAgent.mockReturnValueOnce(
 			new Promise((_resolve, reject) => {
 				failOlderLoad = reject;
 			}),
 		);
-		const { offer } = setup();
+		const { offer, artifactTurns } = setup();
 		await flushPromises();
 
-		latestBuild.value = { workflowId: 'wf-2', toolCallId: 'tc-2' };
-		latestRuns.value = new Map([['wf-2', { executionId: 'ex-2', status: 'success' }]]);
+		artifactTurns.value = [
+			turn('user'),
+			turn('assistant', 'agent-reply', [agentChange('agent-change-2', 'agent-2')]),
+		];
 		await flushPromises();
-		expect(offer.value?.targetId).toBe('wf-2');
+		expect(offer.value?.targetId).toBe('agent-2');
 
 		failOlderLoad(new Error('gone'));
 		await flushPromises();
 
-		expect(offer.value?.targetId).toBe('wf-2');
+		expect(offer.value?.targetId).toBe('agent-2');
 	});
 
 	it('leaves out the actions picked in the @ menu', async () => {
@@ -284,16 +338,9 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
-	it('offers nothing when no action fits the request', async () => {
-		const { offer, requestText } = setup();
-		requestText.value = 'Add each form entry to a sheet';
-		await flushPromises();
-
-		expect(offer.value).toBeNull();
-	});
-
 	describe('under a reply that only answers a question', () => {
 		it('offers the actions that the question names', async () => {
+			getAgent.mockResolvedValue(agent({ instructions: 'Answer support questions' }));
 			const { offer, artifactTurns, requestText } = setup();
 			artifactTurns.value = answerReply;
 			requestText.value = 'What is the best way to get the news too?';
@@ -302,7 +349,7 @@ describe('useGatewayActionsOffer', () => {
 			expect(offer.value?.chips.map(({ slug }) => slug)).toEqual([searchTheWeb.slug]);
 		});
 
-		// Most answers name no task: they must not cost a wallet or workflow request.
+		// Most answers name no task: they must not cost a wallet or Agent request.
 		it('loads nothing more when the question names no task', async () => {
 			const { offer, artifactTurns, requestText } = setup();
 			await flushPromises();
@@ -314,84 +361,7 @@ describe('useGatewayActionsOffer', () => {
 
 			expect(offer.value).toBeNull();
 			expect(fetchWallet).not.toHaveBeenCalled();
-			expect(getWorkflow).not.toHaveBeenCalled();
-		});
-	});
-
-	// On par with a workflow: the actions would become MCP servers of the Agent.
-	describe('after an Agent build', () => {
-		const agent = (config: Record<string, unknown>) => ({ name: 'Research assistant', config });
-
-		beforeEach(() => {
-			getAgent.mockResolvedValue(agent({ instructions: 'Summarize the news for me' }));
-		});
-
-		it('offers the actions that fit the Agent config', async () => {
-			const { offer, artifactTurns, requestText } = setup();
-			await flushPromises();
-			getWorkflow.mockClear();
-			artifactTurns.value = agentReply;
-			requestText.value = 'Build a chat agent';
-			await flushPromises();
-
-			expect(offer.value).toMatchObject({
-				targetId: 'agent-1',
-				targetType: 'agent',
-				chips: [{ slug: searchTheWeb.slug }],
-			});
-			expect(getAgent).toHaveBeenCalledWith({}, 'p-1', 'agent-1');
-			expect(getWorkflow).not.toHaveBeenCalled();
-		});
-
-		it('leaves out an action that the Agent already has as an MCP server', async () => {
-			getAgent.mockResolvedValue(
-				agent({
-					instructions: 'Summarize the news for me',
-					mcpServers: [
-						{ name: 'Search the web', metadata: { nodeTypeName: searchTheWeb.nodeTypeName } },
-					],
-				}),
-			);
-			const { offer, artifactTurns } = setup();
-			artifactTurns.value = agentReply;
-			await flushPromises();
-
-			expect(offer.value).toBeNull();
-		});
-
-		it.each([
-			{ toolName: 'agent_builder_call_agent', error: 'The model refused' },
-			{ toolName: 'agent_builder_call_agent', result: { status: 'error' } },
-			{ toolName: 'call_agent', result: { status: 'error' } },
-		])('skips an offer after a failed test %o', async (failure) => {
-			const failedCall: ArtifactToolCall = {
-				toolCallId: 'call',
-				...failure,
-				args: {},
-				isLoading: false,
-			};
-			const { offer, artifactTurns } = setup();
-			artifactTurns.value = [
-				turn('user'),
-				turn('assistant', 'agent-reply', [agentChange, failedCall]),
-			];
-			await flushPromises();
-
-			expect(offer.value).toBeNull();
-		});
-
-		it('under an answer, uses the Agent when the thread built it after the workflow', async () => {
-			const { offer, artifactTurns, requestText } = setup();
-			artifactTurns.value = [
-				...buildReply,
-				...agentReply,
-				turn('user', 'question'),
-				turn('assistant', 'answer'),
-			];
-			requestText.value = 'Can it also read the news?';
-			await flushPromises();
-
-			expect(offer.value?.targetId).toBe('agent-1');
+			expect(getAgent).not.toHaveBeenCalled();
 		});
 	});
 
@@ -401,7 +371,7 @@ describe('useGatewayActionsOffer', () => {
 		await flushPromises();
 		expect(offer.value).not.toBeNull();
 
-		artifactTurns.value = [...buildReply, turn('user')];
+		artifactTurns.value = [...agentReply, turn('user')];
 		await flushPromises();
 
 		expect(offer.value).toBeNull();

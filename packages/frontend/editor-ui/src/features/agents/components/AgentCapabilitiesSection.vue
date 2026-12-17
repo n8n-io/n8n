@@ -1060,7 +1060,6 @@ function openExistingSubAgentModal(subAgent: {
 			<InstanceAiGatewayActionsOffer
 				v-if="section === 'tools' && blankAgentGatewayActions.length > 0"
 				:chips="blankAgentGatewayActions"
-				target-type="agent"
 				show-more-tools
 				@add-all="addBlankAgentGatewayActions"
 				@dismiss="dismissBlankAgentGatewayActions"

@@ -3938,7 +3938,6 @@ describe('AssistantAgentThreadView', () => {
 			gatewayActionsOffer.current = {
 				targetId: 'agent-1',
 				chips: [readWebPage],
-				targetType: 'agent',
 			};
 			const { findByTestId, queryByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
@@ -3974,9 +3973,8 @@ describe('AssistantAgentThreadView', () => {
 		it('shows the card again when the chat refuses the send', async () => {
 			sendHostMessage.mockResolvedValue('busy');
 			gatewayActionsOffer.current = {
-				targetId: 'wf-1',
+				targetId: 'agent-1',
 				chips: [readWebPage],
-				targetType: 'workflow',
 			};
 			const { findByTestId, getByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
@@ -3992,9 +3990,8 @@ describe('AssistantAgentThreadView', () => {
 		it('waits for the user to answer a pending interaction before offering tools', async () => {
 			isBusy.value = true;
 			gatewayActionsOffer.current = {
-				targetId: 'wf-1',
+				targetId: 'agent-1',
 				chips: [readWebPage],
-				targetType: 'workflow',
 			};
 			const { findByTestId, queryByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
@@ -4007,9 +4004,8 @@ describe('AssistantAgentThreadView', () => {
 
 		it('hides the card on dismiss until the offer changes', async () => {
 			gatewayActionsOffer.current = {
-				targetId: 'wf-1',
+				targetId: 'agent-1',
 				chips: [readWebPage],
-				targetType: 'workflow',
 			};
 			const { findByTestId, queryByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
@@ -4021,18 +4017,16 @@ describe('AssistantAgentThreadView', () => {
 			expect(sendHostMessage).not.toHaveBeenCalled();
 
 			gatewayActionsOffer.current = {
-				targetId: 'wf-2',
+				targetId: 'agent-2',
 				chips: [readWebPage],
-				targetType: 'workflow',
 			};
 			expect(await findByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
 		});
 
 		it('opens the @ menu for more tools', async () => {
 			gatewayActionsOffer.current = {
-				targetId: 'wf-1',
+				targetId: 'agent-1',
 				chips: [readWebPage],
-				targetType: 'workflow',
 			};
 			const { findByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
