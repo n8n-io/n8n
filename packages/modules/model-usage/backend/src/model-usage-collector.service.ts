@@ -136,7 +136,9 @@ export class ModelUsageCollector implements ModelUsageSink {
 
 	write(record: ModelUsageRecord) {
 		this.emitMetric('model-usage-call-captured', {
-			callerType: record.context.callerType,
+			// A record can arrive as JSON without a context. It is counted here and dropped below.
+			callerType: record.context?.callerType ?? 'unknown',
+			// Only the metric label: a label cannot be empty. The row keeps NULL.
 			capturedBy: record.capturedBy ?? 'unknown',
 		});
 		if (this.buffer.length >= MAX_BUFFERED_RECORDS) return this.drop();

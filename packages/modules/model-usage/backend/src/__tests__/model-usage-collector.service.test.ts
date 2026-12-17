@@ -375,6 +375,26 @@ describe('ModelUsageCollector', () => {
 			]);
 		});
 
+		it('counts a record without a context or a capture point as unknown, and never throws', async () => {
+			const captured = emitted('model-usage-call-captured');
+			const withoutContext = { ...record('broken'), context: undefined };
+			const { capturedBy: _, ...withoutCapturePoint } = record('call-1');
+
+			expect(() => collector.write(withoutContext as unknown as ModelUsageRecord)).not.toThrow();
+			collector.write(withoutCapturePoint);
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			expect(captured).toEqual([
+				{ callerType: 'unknown', capturedBy: 'langchain' },
+				{ callerType: 'node', capturedBy: 'unknown' },
+			]);
+			expect(collector.malformedRecords).toBe(1);
+			// The label is only for the metric: the row keeps no capture point.
+			expect(insertedRows()).toEqual([
+				expect.objectContaining({ callId: 'call-1', capturedBy: null }),
+			]);
+		});
+
 		it('reports the written rows and how many of them have no price', async () => {
 			const written = emitted('model-usage-rows-written');
 
