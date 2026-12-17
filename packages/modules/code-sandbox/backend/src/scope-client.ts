@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CodeSandboxClient } from './code-sandbox-client';
+import { GroupDeleteSender, type ExecutionStop } from './group-delete-sender';
 import type { ScopeKey } from './scope-key';
 import type { CodeTaskOutcome } from './task-outcome';
 
@@ -24,6 +25,8 @@ const FULL_WAIT_DEADLINE_MS = 30_000;
 const FULL_RETRY_DELAY_MS = 200;
 const FULL_RETRY_MAX_DELAY_MS = 1_000;
 const CACHE_SIZE = 1_000;
+/** With more open groups, the group that is open for the longest time gets no close. */
+const MAX_OPEN_GROUPS = 10_000;
 
 export class CodeSandboxesFullError extends OperationalError {
 	constructor() {
@@ -37,10 +40,14 @@ export class ScopeClient {
 
 	private readonly lastShards = new LruCache<string, number>(CACHE_SIZE);
 
+	/** The groups in which this process started a task after their last close. */
+	private readonly openGroups = new LruCache<string, true>(MAX_OPEN_GROUPS);
+
 	constructor(
 		private readonly client: CodeSandboxClient,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly logger: Logger,
+		private readonly groupDeleteSender: GroupDeleteSender,
 	) {}
 
 	async runTask(
@@ -48,6 +55,7 @@ export class ScopeClient {
 		options: SandboxOptions,
 		task: CodeTask,
 	): Promise<CodeTaskOutcome> {
+		this.openGroupOf(scopeKey);
 		try {
 			return await this.runInScope(scopeKey, options, task);
 		} finally {
@@ -55,6 +63,27 @@ export class ScopeClient {
 				// Not awaited, so a slow delete does not delay the task outcome
 				void this.releaseScope(scopeKey, options);
 			}
+		}
+	}
+
+	/**
+	 * Closes the group of the execution that stopped, when this process started a task in the
+	 * group after its last close. Returns at once and never throws. A later task of the
+	 * execution gets a new sandbox.
+	 */
+	closeExecutionGroup(executionId: string, stop: ExecutionStop): void {
+		const group = this.executionGroup(executionId);
+		if (this.openGroups.peek(group)) {
+			this.openGroups.delete(group);
+			this.groupDeleteSender.send(group, stop);
+		}
+	}
+
+	/** Marks the group of the scope as open. A scope with no group marks nothing. */
+	private openGroupOf(scopeKey: ScopeKey): void {
+		const group = this.sandboxGroup(scopeKey);
+		if (group) {
+			this.openGroups.set(group, true);
 		}
 	}
 
@@ -171,7 +200,12 @@ export class ScopeClient {
 
 	/** Returns the group of the execution of the scope. A scope with no execution has no group. */
 	private sandboxGroup({ executionId }: ScopeKey) {
-		return executionId ? `${this.instanceHash()}:e:${executionId}` : undefined;
+		return executionId ? this.executionGroup(executionId) : undefined;
+	}
+
+	/** Returns the group of the sandboxes of the execution. */
+	private executionGroup(executionId: string) {
+		return `${this.instanceHash()}:e:${executionId}`;
 	}
 
 	/** Returns a hash of the instance id. An instance id can be any string, and its hash always follows the group rule of the sandbox service. */
