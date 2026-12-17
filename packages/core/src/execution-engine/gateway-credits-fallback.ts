@@ -26,7 +26,7 @@ const GATEWAY_CREDITS_CREDENTIAL: INodeCredentialsDetails = {
 const CREDENTIAL_FAILURE_STATUS_CODES = new Set([401, 402, 403, 429]);
 
 const CREDENTIAL_FAILURE_MESSAGE =
-	/invalid[\s_-]*(api[\s_-]*)?key|incorrect api key|api key not valid|unauthori[sz]ed|authentication|insufficient[\s_-]*quota|exceeded your current quota|quota exceeded|credit balance is too low|insufficient credits|payment required|rate[\s_-]*limit|too many requests|permission denied|forbidden/i;
+	/invalid[\s_-]*(api[\s_-]*)?key|incorrect api key|api key not valid|unauthori[sz]ed|authentication|authorization failed|insufficient[\s_-]*quota|exceeded your current quota|quota exceeded|credit balance is too low|insufficient credits|payment required|rate[\s_-]*limit|too many requests|permission denied|forbidden/i;
 
 /** How deep to follow `cause` links of wrapped errors. */
 const MAX_ERROR_DEPTH = 5;
@@ -113,14 +113,24 @@ export function getErrorItem(result: unknown): unknown {
  * only nodes that are not candidates (for example a memory, a tool, or a root node
  * with its own credential), no candidate is switched, because the error does not
  * come from a credential with the backup turned on.
+ *
+ * A root node without credentials (for example an Agent) wraps the errors of its
+ * sub-nodes. Some of these errors do not name the sub-node, for example a rate limit
+ * after the retries of the model, so a name of such a root node does not count.
  */
-export function selectFailedCandidates(error: unknown, candidates: INode[]): INode[] {
+export function selectFailedCandidates(
+	error: unknown,
+	rootNode: INode,
+	candidates: INode[],
+): INode[] {
+	const rootHasCredentials = Object.keys(rootNode.credentials ?? {}).length > 0;
 	let namesOtherNode = false;
 	for (const entry of getErrorChain(error)) {
 		const failedName = isRecord(entry.node) ? entry.node.name : undefined;
 		if (typeof failedName !== 'string') continue;
 		const match = candidates.find((candidate) => candidate.name === failedName);
 		if (match) return [match];
+		if (failedName === rootNode.name && !rootHasCredentials) continue;
 		namesOtherNode = true;
 	}
 	return namesOtherNode ? [] : candidates;

@@ -10,6 +10,7 @@ import { NodeConnectionTypes, createRunExecutionData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import {
+	getErrorItem,
 	getGatewayCreditsFallbackCandidates,
 	isCredentialFailure,
 	selectFailedCandidates,
@@ -52,6 +53,10 @@ describe('gateway credits fallback helpers', () => {
 			expect(isCredentialFailure(httpError(code))).toBe(true);
 		});
 
+		test('returns true for a status in the response of the error', () => {
+			expect(isCredentialFailure({ message: 42, response: { status: 401 } })).toBe(true);
+		});
+
 		test('returns true for a status in a wrapped cause', () => {
 			const error = new Error('Agent failed', { cause: { status: 401, message: 'nope' } });
 			expect(isCredentialFailure(error)).toBe(true);
@@ -59,6 +64,10 @@ describe('gateway credits fallback helpers', () => {
 
 		test('returns true for a quota message without a status', () => {
 			expect(isCredentialFailure(new Error('You exceeded your current quota'))).toBe(true);
+			// The message of a 401 NodeApiError, the only text in an error item.
+			expect(
+				isCredentialFailure({ message: 'Authorization failed - please check your credentials' }),
+			).toBe(true);
 		});
 
 		test.each(['400', '404', '500'])('returns false for HTTP %s', (code) => {
@@ -98,28 +107,64 @@ describe('gateway credits fallback helpers', () => {
 		});
 	});
 
+	describe('getErrorItem', () => {
+		test.each([
+			['an engine request', { actions: [], metadata: {} }],
+			['no output', { data: undefined }],
+			['an empty output', { data: [[]] }],
+			['an item without an error', { data: [[{ json: { ok: true } }]] }],
+			['an item with error: false', { data: [[{ json: { error: false } }]] }],
+		])('returns undefined for %s', (_, result) => {
+			expect(getErrorItem(result)).toBeUndefined();
+		});
+
+		test('returns a text error as an object with a message', () => {
+			expect(getErrorItem({ data: [[{ json: { error: 'Invalid API key' } }]] })).toEqual({
+				message: 'Invalid API key',
+			});
+		});
+
+		test('returns an object error as it is', () => {
+			const error = { message: 'Invalid API key', httpCode: '401' };
+			expect(getErrorItem({ data: [[{ json: { error } }]] })).toBe(error);
+		});
+	});
+
 	describe('selectFailedCandidates', () => {
-		const root = createNodeData({ name: 'Agent', type: types.passThrough });
+		const agent = createNodeData({ name: 'Agent', type: types.passThrough });
+		const vectorStore = nodeWithCredentials('Vector Store', {
+			pineconeApi: { id: 'pinecone-1', name: 'My Pinecone' },
+		});
 		const a = createNodeData({ name: 'A', type: types.passThrough });
 		const b = createNodeData({ name: 'B', type: types.passThrough });
 		const memory = createNodeData({ name: 'Memory', type: types.passThrough });
 
 		test('picks the candidate named by the error, also under the error of the root node', () => {
 			const wrapped = Object.assign(new Error('Agent failed', { cause: httpError('401', b) }), {
-				node: root,
+				node: agent,
 			});
-			expect(selectFailedCandidates(wrapped, [a, b])).toEqual([b]);
+			expect(selectFailedCandidates(wrapped, agent, [a, b])).toEqual([b]);
 		});
 
 		test('picks all candidates when the error names no node', () => {
-			expect(selectFailedCandidates(httpError('401'), [a, b])).toEqual([a, b]);
+			expect(selectFailedCandidates(httpError('401'), agent, [a, b])).toEqual([a, b]);
+		});
+
+		test('picks all candidates when the error names only a root node without credentials', () => {
+			// For example a rate limit of the model after its retries, wrapped by the Agent.
+			const wrapped = Object.assign(new Error('Agent failed', { cause: httpError('429') }), {
+				node: agent,
+			});
+			expect(selectFailedCandidates(wrapped, agent, [a, b])).toEqual([a, b]);
 		});
 
 		test('picks no candidate when the error names only nodes that are not candidates', () => {
 			const subNodeError = new Error('Agent failed', { cause: httpError('403', memory) });
-			expect(selectFailedCandidates(subNodeError, [a, b])).toEqual([]);
-			// For example a Vector Store whose own credential fails, with opted-in embeddings.
-			expect(selectFailedCandidates(httpError('401', root), [a, b])).toEqual([]);
+			expect(selectFailedCandidates(subNodeError, agent, [a, b])).toEqual([]);
+			// A root node whose own credential fails, with opted-in embeddings.
+			expect(selectFailedCandidates(httpError('401', vectorStore), vectorStore, [a, b])).toEqual(
+				[],
+			);
 		});
 	});
 
@@ -133,6 +178,16 @@ describe('gateway credits fallback helpers', () => {
 		expect(credentials.openAiApi.id).toBe('cred-1');
 
 		restore();
+		expect(workflow.getNode('node')?.credentials).toBe(credentials);
+	});
+
+	test('switchToGatewayCredits does not change a node without the backup', () => {
+		const credentials = ownCredential(false);
+		const node = nodeWithCredentials('node', credentials);
+		const workflow = buildWorkflow(node);
+
+		switchToGatewayCredits(workflow, [node]);
+
 		expect(workflow.getNode('node')?.credentials).toBe(credentials);
 	});
 });
@@ -252,6 +307,29 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 		expect(taskData.metadata?.gatewayCreditsFallback).toEqual({ nodes: ['Model'] });
 		expect(workflow.getNode('Memory')?.credentials).toEqual({
 			postgres: { id: 'pg-1', name: 'My database' },
+		});
+	});
+
+	test('switches the chat model when the Agent wraps a rate limit that names no sub-node', async () => {
+		const { agent, workflow, workflowExecute, runNode } = setupAgent();
+		const seenModelCredentials: Array<INodeCredentials | undefined> = [];
+		runNode
+			.mockImplementationOnce(async () => {
+				seenModelCredentials.push(workflow.getNode('Model')?.credentials);
+				throw Object.assign(new Error('Agent failed', { cause: httpError('429') }), {
+					node: agent,
+				});
+			})
+			.mockImplementationOnce(async () => {
+				seenModelCredentials.push(workflow.getNode('Model')?.credentials);
+				return { data: [[{ json: { ok: true } }]] } satisfies IRunNodeResponse;
+			});
+
+		const result = await workflowExecute.processRunExecutionData(workflow);
+
+		expect(seenModelCredentials).toEqual([ownCredential(), { openAiApi: gatewayCredential }]);
+		expect(result.data.resultData.runData.Agent[0].metadata?.gatewayCreditsFallback).toEqual({
+			nodes: ['Model'],
 		});
 	});
 

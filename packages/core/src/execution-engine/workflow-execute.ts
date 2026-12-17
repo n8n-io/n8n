@@ -1980,7 +1980,7 @@ export class WorkflowExecute {
 			);
 			if (this.isCancelled || remaining.length === 0 || !isCredentialFailure(error)) return;
 
-			const toSwitch = selectFailedCandidates(error, remaining);
+			const toSwitch = selectFailedCandidates(error, executionData.node, remaining);
 			if (toSwitch.length === 0) return;
 			Logger.debug('Credential failed, running the node again with Gateway credits', {
 				node: executionData.node.name,

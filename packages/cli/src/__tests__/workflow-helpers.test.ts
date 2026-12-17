@@ -239,6 +239,31 @@ describe('replaceInvalidCredentials', () => {
 		} as unknown as IWorkflowBase;
 	}
 
+	it('should keep the backup choice of each node when a credential name resolves from the cache', async () => {
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValueOnce([
+			{ id: 'cred-1', name: 'My Cred' } as CredentialsEntity,
+		]);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: null, name: 'My Cred', __aiGatewayFallback: true },
+		});
+		workflow.nodes.push({
+			...workflow.nodes[0],
+			id: 'node-2',
+			name: 'HTTP Request 2',
+			credentials: { openAiApi: { id: null, name: 'My Cred' } },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(credentialsRepository.findByNameAndTypeInProject).toHaveBeenCalledTimes(1);
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'My Cred',
+			__aiGatewayFallback: true,
+		});
+		expect(workflow.nodes[1].credentials!.openAiApi).toEqual({ id: 'cred-1', name: 'My Cred' });
+	});
+
 	it('should keep the Gateway credits backup choice when the credential ID resolves', async () => {
 		credentialsRepository.findOneBy.mockResolvedValueOnce({
 			id: 'cred-1',
