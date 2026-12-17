@@ -22,7 +22,8 @@
     }
   },
   "files": [
-    "dist/**/*"
+    "dist/**/*",
+    "assets/**/*"
   ],
   "scripts": {
     "clean": "rimraf dist .turbo",
