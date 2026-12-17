@@ -1288,7 +1288,7 @@ describe('AgentValidationService — structured issues', () => {
 					vectorStores: [
 						{
 							provider: 'qdrant',
-							name: 'product-docs',
+							name: 'product_docs',
 							credential: 'qdrant-cred',
 							useWhen: 'Search product docs',
 							embedding: {
@@ -1323,7 +1323,7 @@ describe('AgentValidationService — structured issues', () => {
 				{
 					code: 'invalid_value',
 					path: 'vectorStores.0.name',
-					capability: { kind: 'vectorStore', id: 'product-docs', index: 0 },
+					capability: { kind: 'vectorStore', id: 'product_docs', index: 0 },
 				},
 			]),
 		);
