@@ -220,6 +220,28 @@ describe('DataTableSizeValidator', () => {
 			await validator.validateSize(fetchSizeFn, time2);
 			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
 		});
+
+		it('does not cache a measurement that started before a reset', async () => {
+			let finishMeasurement: (value: { totalBytes: number; dataTables: object }) => void = () => {};
+			fetchSizeFn.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishMeasurement = resolve)),
+			);
+			const time1 = new Date('2024-01-01T00:00:00Z');
+			const owner = validator.getCachedSizeData(fetchSizeFn, time1);
+			const waiter = validator.getCachedSizeData(fetchSizeFn, time1);
+
+			validator.reset();
+			finishMeasurement({ totalBytes: 100 * 1024 * 1024, dataTables: {} });
+			await expect(owner).resolves.toMatchObject({ totalBytes: 100 * 1024 * 1024 });
+			await expect(waiter).resolves.toMatchObject({ totalBytes: 100 * 1024 * 1024 });
+
+			fetchSizeFn.mockResolvedValueOnce({ totalBytes: 10 * 1024 * 1024, dataTables: {} });
+			const time2 = new Date('2024-01-01T00:00:00.500Z');
+			await expect(validator.getCachedSizeData(fetchSizeFn, time2)).resolves.toMatchObject({
+				totalBytes: 10 * 1024 * 1024,
+			});
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	describe('recordGrowth', () => {

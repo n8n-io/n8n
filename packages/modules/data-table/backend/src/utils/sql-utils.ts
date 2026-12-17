@@ -383,6 +383,7 @@ export function toTableId(tableName: DataTableUserTableName) {
 }
 
 export const POSTGRES_QUERY_CANCELED = '57014';
+export const POSTGRES_LOCK_NOT_AVAILABLE = '55P03';
 
 export function getPostgresErrorCode(error: unknown): string | undefined {
 	const driverError = (error as { driverError?: { code?: unknown } } | null)?.driverError;

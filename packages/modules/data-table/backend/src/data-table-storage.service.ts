@@ -8,10 +8,16 @@ import type { DataTableInfo } from 'n8n-workflow';
 import { DataTableRowsRepository } from './data-table-rows.repository';
 import { DataTableRepository } from './data-table.repository';
 import type { DataTablesStorageData, DataTableStorageMeasurement } from './data-table.types';
-import { getPostgresErrorCode, POSTGRES_QUERY_CANCELED } from './utils/sql-utils';
+import {
+	getPostgresErrorCode,
+	POSTGRES_LOCK_NOT_AVAILABLE,
+	POSTGRES_QUERY_CANCELED,
+} from './utils/sql-utils';
 import { getStorageWarningThreshold } from './utils/storage-quota';
 
 const USED_STORAGE_SCAN_TIMEOUT_MS = 2 * Time.seconds.toMilliseconds;
+// A scan that waits behind a schema change or a clear must not count as a slow scan.
+const USED_STORAGE_SCAN_LOCK_TIMEOUT_MS = 200;
 const USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS = 10 * Time.minutes.toMilliseconds;
 const USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS = 1 * Time.minutes.toMilliseconds;
 
@@ -88,12 +94,20 @@ export class DataTableStorageService {
 				async (ctx) =>
 					await this.dataTableRowsRepository.measureUsedStorage(
 						dataTableIds,
-						USED_STORAGE_SCAN_TIMEOUT_MS,
+						{
+							statementMs: USED_STORAGE_SCAN_TIMEOUT_MS,
+							lockMs: USED_STORAGE_SCAN_LOCK_TIMEOUT_MS,
+						},
 						ctx,
 					),
 			);
 		} catch (error) {
-			if (getPostgresErrorCode(error) === POSTGRES_QUERY_CANCELED) {
+			const code = getPostgresErrorCode(error);
+			if (code === POSTGRES_LOCK_NOT_AVAILABLE) {
+				this.logger.debug(
+					'Data table used storage scan waited for a lock, using allocated storage',
+				);
+			} else if (code === POSTGRES_QUERY_CANCELED) {
 				// A scan that timed out will most likely time out again on the next writes.
 				this.usedStorageScanPausedAt = Date.now();
 				this.usedStorageScanPausedUntil =

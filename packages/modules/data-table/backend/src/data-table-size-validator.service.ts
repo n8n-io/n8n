@@ -15,6 +15,7 @@ export class DataTableSizeValidator {
 	private lastCheck: Date | undefined;
 	private cachedSizeData: DataTablesStorageData | undefined;
 	private pendingCheck: Promise<DataTablesStorageData> | null = null;
+	private generation = 0;
 
 	constructor(
 		private readonly globalConfig: GlobalConfig,
@@ -36,23 +37,23 @@ export class DataTableSizeValidator {
 		fetchSizeDataFn: () => Promise<DataTablesStorageData>,
 		now = new Date(),
 	): Promise<DataTablesSizeData> {
-		// If there's a pending check, wait for it to complete
-		if (this.pendingCheck) {
-			this.cachedSizeData = await this.pendingCheck;
-		} else {
-			// Check if we need to refresh the size data
-			if (this.shouldRefresh(now)) {
-				this.pendingCheck = fetchSizeDataFn();
-				try {
-					this.cachedSizeData = await this.pendingCheck;
-					this.lastCheck = now;
-				} finally {
-					this.pendingCheck = null;
-				}
-			}
-		}
+		if (this.pendingCheck) return await this.pendingCheck;
+		if (!this.shouldRefresh(now)) return this.cachedSizeData!;
 
-		return this.cachedSizeData!;
+		const generation = this.generation;
+		const check = fetchSizeDataFn();
+		this.pendingCheck = check;
+		try {
+			const result = await check;
+			// After a reset, the result can still hold storage that a clear or a delete freed.
+			if (generation === this.generation) {
+				this.cachedSizeData = result;
+				this.lastCheck = now;
+			}
+			return result;
+		} finally {
+			if (this.pendingCheck === check) this.pendingCheck = null;
+		}
 	}
 
 	async validateSize(
@@ -132,6 +133,7 @@ export class DataTableSizeValidator {
 	}
 
 	reset() {
+		this.generation++;
 		this.lastCheck = undefined;
 		this.cachedSizeData = undefined;
 		this.pendingCheck = null;

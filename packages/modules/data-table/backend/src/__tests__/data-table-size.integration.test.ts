@@ -3,6 +3,8 @@ import { GlobalConfig } from '@n8n/config';
 import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { randomBytes } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { createUser } from './fixtures/users';
 
@@ -620,6 +622,17 @@ describe('Data Table Size Tests', () => {
 							await dataTableService.upsertRow(id, project1.id, { filter: filter('eq', 99), data }),
 						164,
 					],
+					[
+						'CSV import',
+						async (id: string) => {
+							const { uploadDir } = Container.get(GlobalConfig).dataTable;
+							const fileId = randomBytes(8).toString('hex');
+							await mkdir(uploadDir, { recursive: true });
+							await writeFile(join(uploadDir, fileId), `text\n${data.text}\n${data.text}\n`);
+							await dataTableService.importCsvToExistingTable(id, project1.id, fileId);
+						},
+						2 * 164,
+					],
 				])('%s', async (_, write, expectedBytes) => {
 					const { id } = await dataTableService.createDataTable(project1.id, {
 						name: 'estimate',
@@ -641,6 +654,35 @@ describe('Data Table Size Tests', () => {
 					const after = await validator.getCachedSizeData(fetch);
 					expect(after.totalBytes - before.totalBytes).toBe(expectedBytes);
 				});
+			});
+
+			it.each([
+				['waits too long for a lock', '55P03'],
+				['fails for another reason', '42P01'],
+			])('scans again on the next measurement when the scan %s', async (_, code) => {
+				await createTableWithRows('scan-failure');
+				vi.spyOn(
+					Container.get(DataTableRowsRepository),
+					'measureUsedStorage',
+				).mockRejectedValueOnce(Object.assign(new Error('scan failed'), { driverError: { code } }));
+
+				expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
+				expect((await measure(ALWAYS_SCAN)).measurement).toBe('used');
+			});
+
+			it('keeps the lock timeout of the transaction that clears a table', async () => {
+				const id = await createTableWithRows('clear-lock-timeout');
+
+				const lockTimeout = await dataTableRepository.manager.transaction(async (em) => {
+					await em.query("SET LOCAL lock_timeout = '3s'");
+					await Container.get(DataTableRowsRepository).clearRows(id, em);
+					const [row]: Array<{ lock_timeout: string }> = await em.query(
+						"SELECT current_setting('lock_timeout') AS lock_timeout",
+					);
+					return row.lock_timeout;
+				});
+
+				expect(lockTimeout).toBe('3s');
 			});
 
 			describe('after a scan timed out', () => {

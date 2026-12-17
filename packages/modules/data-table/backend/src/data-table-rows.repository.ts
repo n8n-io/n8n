@@ -51,8 +51,9 @@ type QueryBuilder = SelectQueryBuilder<any>;
 
 const CLEAR_ROWS_LOCK_TIMEOUT_MS = 500;
 
-// The fixed tuple header of a Postgres row, without its null bitmap.
-const ESTIMATED_POSTGRES_ROW_HEADER_BYTES = 24;
+// The tuple header (24 bytes) and the line pointer (4 bytes) of a Postgres row. The null
+// bitmap and the alignment padding are left out.
+const ESTIMATED_POSTGRES_ROW_OVERHEAD_BYTES = 28;
 
 /**
  * Converts filter conditions to SQL WHERE clauses with parameters.
@@ -592,14 +593,15 @@ export class DataTableRowsRepository {
 	 */
 	async measureUsedStorage(
 		dataTableIds: string[],
-		timeoutMs: number,
+		timeouts: { statementMs: number; lockMs: number },
 		ctx: OperationContext,
 	): Promise<Map<string, number>> {
 		const sizes = new Map<string, number>();
 		if (dataTableIds.length === 0) return sizes;
 
 		const em = this.table.managerFor(ctx);
-		await em.query(`SET LOCAL statement_timeout = ${Number(timeoutMs)}`);
+		await em.query(`SET LOCAL statement_timeout = ${Number(timeouts.statementMs)}`);
+		await em.query(`SET LOCAL lock_timeout = ${Number(timeouts.lockMs)}`);
 
 		const columnNames = new Map<string, string[]>(
 			dataTableIds.map((id) => [id, [...DATA_TABLE_SYSTEM_COLUMNS]]),
@@ -619,7 +621,7 @@ export class DataTableRowsRepository {
 			// Per column, pg_column_size reads the stored size of a TOAST value without fetching
 			// it. On the whole row it would fetch every TOAST value.
 			const rowBytes = [
-				`${ESTIMATED_POSTGRES_ROW_HEADER_BYTES}`,
+				`${ESTIMATED_POSTGRES_ROW_OVERHEAD_BYTES}`,
 				...(columnNames.get(id) ?? []).map(
 					(name) => `COALESCE(pg_column_size(t.${quoteIdentifier(name, 'postgres')}), 0)`,
 				),
