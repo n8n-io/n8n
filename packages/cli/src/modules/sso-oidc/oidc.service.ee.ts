@@ -18,6 +18,7 @@ import {
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import type { TrustedSource } from '@n8n/inbound-auth';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'crypto';
 import { Cipher, InstanceSettings } from 'n8n-core';
@@ -29,7 +30,7 @@ import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
-import { JwtService, UrlService } from '@n8n/backend-services';
+import { EventService, JwtService, UrlService } from '@n8n/backend-services';
 import {
 	applyAuthenticationMethod,
 	assertAuthenticationMethodCanBeEnabled,
@@ -47,6 +48,12 @@ import {
 	OIDC_ID_TOKEN_PURPOSE,
 	OIDC_PREFERENCES_DB_KEY,
 } from './constants';
+import {
+	parseOidcLoginPath,
+	type OidcLoginFallbackReason,
+	type OidcLoginFallbackStage,
+	type OidcLoginPath,
+} from './oidc-login-path';
 import { parseStoredOidcSettings, type StoredOidcSettings } from './oidc-settings';
 import { toOidcSettings } from './oidc-trusted-source';
 import { OidcTrustedSourceSyncService } from './oidc-trusted-source-sync.service';
@@ -81,11 +88,46 @@ const DEFAULT_OIDC_RUNTIME_CONFIG: OidcRuntimeConfig = {
 	discoveryEndpoint: new URL('http://n8n.io/not-set'),
 };
 
-/** The settings of one login step. */
-type OidcLogin = { config: OidcRuntimeConfig };
+/**
+ * The settings of one login step, and where they come from. `fallbackReason` is set when the
+ * step could not use the trusted source.
+ */
+type OidcLogin = {
+	path: OidcLoginPath['path'];
+	config: OidcRuntimeConfig;
+	fallbackReason?: OidcLoginFallbackReason;
+};
 
-/** A login, or a connection test. A test tells the admin why it cannot run. */
-type OidcLoginMode = 'login' | 'test';
+const toLoginPath = ({ path, fallbackReason }: OidcLogin): OidcLoginPath =>
+	fallbackReason ? { path, fallbackReason } : { path };
+
+/** The authorization URL of a login start, and the signed state and nonce for the cookies. */
+type OidcAuthorization = { url: URL; state: string; nonce: string };
+
+/** A callback that signed the user in. */
+type OidcSignedIn = { user: Person; idToken?: string; loginPath: OidcLoginPath };
+
+/**
+ * A callback on the trusted-source path failed after it used the code, or the provider sent no
+ * code. The login starts again with the settings row.
+ */
+type OidcLoginRestart = { restart: OidcAuthorization };
+
+type OidcCallback = { callbackUrl: URL; storedState: string; storedNonce: string };
+
+type OidcTokens = openidClientTypes.TokenEndpointResponse &
+	openidClientTypes.TokenEndpointResponseHelpers;
+
+/** What a callback does when one step fails. `reason` names the step. */
+type RecoverStep = (
+	reason: OidcLoginFallbackReason,
+	error: unknown,
+) => Promise<OidcSignedIn | OidcLoginRestart>;
+
+/** The settings-row path has no fallback, so a failed step fails the callback, as before. */
+const failAsBefore: RecoverStep = async (_reason, error) => {
+	throw error;
+};
 
 /**
  * Serialises arbitrary error causes for logging. `util.inspect` is circular-ref
@@ -128,6 +170,7 @@ export class OidcService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly trustedSourceSync: OidcTrustedSourceSyncService,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly eventService: EventService,
 	) {}
 
 	async init() {
@@ -138,7 +181,7 @@ export class OidcService {
 			await this.loadOpenIdClient();
 		}
 		// Not awaited: the start does not wait for the provider. With the SSO trusted source flag on,
-		// the login refuses until a source holds it.
+		// the login uses the settings row until a source holds it.
 		void this.trustedSourceSync.syncOnStartup({
 			readSettings: async () => await this.readStoredSettings(),
 			discoverIssuer: async (settings) => await this.discoverIssuer(settings),
@@ -175,8 +218,10 @@ export class OidcService {
 	/**
 	 * The signed state also carries the in-app destination the user asked for
 	 * before the login, so the callback can send them there instead of `/`.
+	 * With the SSO trusted source flag on, it also carries the path that the start
+	 * chose: the code works only once, so the callback must use the same settings.
 	 */
-	generateState(testMode = false, redirectUrl?: string) {
+	generateState(testMode = false, redirectUrl?: string, loginPath?: OidcLoginPath) {
 		const state = `n8n_state:${randomUUID()}`;
 		const payload: Record<string, unknown> = { state };
 		if (testMode) {
@@ -185,21 +230,32 @@ export class OidcService {
 		if (redirectUrl && redirectUrl !== '/') {
 			payload.redirectUrl = redirectUrl;
 		}
+		if (loginPath) {
+			payload.loginPath = loginPath.path;
+			if (loginPath.fallbackReason) payload.loginFallbackReason = loginPath.fallbackReason;
+		}
 		return {
 			signed: this.jwtService.sign('oidcState', payload, { expiresIn: '15m' }),
 			plaintext: state,
 		};
 	}
 
-	verifyState(signedState: string): { state: string; testMode?: boolean; redirectUrl?: string } {
+	verifyState(signedState: string): {
+		state: string;
+		testMode?: boolean;
+		redirectUrl?: string;
+		loginPath?: OidcLoginPath;
+	} {
 		let state: string;
 		let testMode: boolean | undefined;
 		let redirectUrl: unknown;
+		let loginPath: OidcLoginPath | undefined;
 		try {
 			const decodedState = this.jwtService.verify('oidcState', signedState);
 			state = decodedState?.state;
 			testMode = decodedState?.testMode;
 			redirectUrl = decodedState?.redirectUrl;
+			loginPath = parseOidcLoginPath(decodedState?.loginPath, decodedState?.loginFallbackReason);
 		} catch (error) {
 			this.logger.error('Failed to verify state', { error });
 			throw new BadRequestError('Invalid state');
@@ -229,6 +285,7 @@ export class OidcService {
 			state,
 			testMode,
 			...(typeof redirectUrl === 'string' && { redirectUrl }),
+			...(loginPath && { loginPath }),
 		};
 	}
 
@@ -274,32 +331,100 @@ export class OidcService {
 	}
 
 	/**
-	 * Throws when the OIDC login is off. With the SSO trusted source flag on, the source that holds
-	 * the login decides, and the authentication method must be OIDC too.
+	 * Throws when the OIDC login is off. `path` is the path of a login that already ran, so the
+	 * check uses the settings of that login. On the trusted-source path, the source decides. When
+	 * the source cannot be read again, the settings row decides, because the save writes both in
+	 * one transaction. The authentication method must be OIDC too.
 	 */
-	async assertOidcLoginEnabled(): Promise<void> {
-		this.assertLoginEnabled(await this.loginFor('login'));
+	async assertOidcLoginEnabled(path: OidcLoginPath['path']): Promise<void> {
+		if (path === 'trusted-source' && isSsoLoginThroughTrustedSourceEnabled()) {
+			const read = await this.readLoginSource();
+			if (read.ok) {
+				this.assertLoginEnabled(read.settings.loginEnabled);
+				return;
+			}
+			if (this.isLoginEnabled(this.oidcConfig.loginEnabled)) {
+				this.reportFallback('callback', read.reason, read.detail);
+			}
+		}
+		this.assertLoginEnabled(this.oidcConfig.loginEnabled);
 	}
 
-	private assertLoginEnabled({ config }: OidcLogin): void {
-		if (!config.loginEnabled || !isOidcCurrentAuthenticationMethod()) {
+	private isLoginEnabled(loginEnabled: boolean): boolean {
+		return loginEnabled && isOidcCurrentAuthenticationMethod();
+	}
+
+	private assertLoginEnabled(loginEnabled: boolean): void {
+		if (!this.isLoginEnabled(loginEnabled)) {
 			throw new ForbiddenError('OIDC login is not enabled');
 		}
 	}
 
-	async generateLoginUrl(
-		redirectUrl?: string,
-	): Promise<{ url: URL; state: string; nonce: string }> {
-		const login = await this.loginFor('login');
-		this.assertLoginEnabled(login);
+	async generateLoginUrl(redirectUrl?: string): Promise<OidcAuthorization> {
+		const login = await this.loginFor('login-start');
+		this.assertLoginEnabled(login.config.loginEnabled);
 		await this.loadOpenIdClient();
-		const configuration = await this.configurationFor(login, 'login');
+		if (login.path === 'settings-row')
+			return await this.authorize(login, 'login-start', redirectUrl);
 
-		const state = this.generateState(false, redirectUrl);
+		// On the trusted-source path, a failed step starts the login with the settings row.
+		let configuration: openidClientTypes.Configuration;
+		try {
+			configuration = await this.configurationFor(login, 'login-start');
+		} catch (error) {
+			return await this.authorizeOnSettingsRow(
+				'login-start',
+				'discovery-failed',
+				error,
+				redirectUrl,
+			);
+		}
+		try {
+			return await this.authorizeWith(configuration, login, 'login-start', redirectUrl);
+		} catch (error) {
+			return await this.authorizeOnSettingsRow(
+				'login-start',
+				'unexpected-error',
+				error,
+				redirectUrl,
+			);
+		}
+	}
+
+	/** The authorization URL of a login start with the settings of `login`. */
+	private async authorize(
+		login: OidcLogin,
+		stage: OidcLoginFallbackStage,
+		redirectUrl?: string,
+	): Promise<OidcAuthorization> {
+		const configuration = await this.configurationFor(login, stage);
+		return await this.authorizeWith(configuration, login, stage, redirectUrl);
+	}
+
+	private async authorizeWith(
+		configuration: openidClientTypes.Configuration,
+		login: OidcLogin,
+		stage: OidcLoginFallbackStage,
+		redirectUrl?: string,
+	): Promise<OidcAuthorization> {
+		const state = this.generateState(stage === 'test', redirectUrl, this.statePathOf(login));
 		const nonce = this.generateNonce();
-
 		const url = await this.buildAuthorizationUrl(configuration, login.config, state, nonce);
 		return { url, state: state.signed, nonce: nonce.signed };
+	}
+
+	/**
+	 * Reports the failed step and starts the login with the settings row. The state records the
+	 * settings row, so the callback of this start does not fall back again.
+	 */
+	private async authorizeOnSettingsRow(
+		stage: OidcLoginFallbackStage,
+		reason: OidcLoginFallbackReason,
+		error: unknown,
+		redirectUrl?: string,
+	): Promise<OidcAuthorization> {
+		const row = await this.fallBackOrThrow(stage, reason, error);
+		return await this.authorize(row, stage, redirectUrl);
 	}
 
 	private async buildAuthorizationUrl(
@@ -337,24 +462,100 @@ export class OidcService {
 	/**
 	 * Completes the authorization code flow and resolves the n8n user. Also
 	 * returns the raw ID token so the controller can persist it for OIDC
-	 * RP-Initiated Logout (`id_token_hint`).
+	 * RP-Initiated Logout (`id_token_hint`), and the path of the login, so the
+	 * controller can check again with the same settings that the login is on.
+	 *
+	 * On the trusted-source path, a failed step reports the fallback and uses the settings row. The
+	 * code works only once: while it is unused, the callback uses it with the settings row. After
+	 * that, the result is a restart: a new login start with the settings row.
 	 */
 	async loginUser(
 		callbackUrl: URL,
 		storedState: string,
 		storedNonce: string,
-	): Promise<{ user: Person; idToken?: string }> {
-		const login = await this.loginFor('login');
-		this.assertLoginEnabled(login);
+	): Promise<OidcSignedIn | OidcLoginRestart> {
+		const login = await this.callbackLogin(storedState, 'callback');
+		this.assertLoginEnabled(login.config.loginEnabled);
 		await this.loadOpenIdClient();
-		const configuration = await this.configurationFor(login, 'login');
+		const callbackRequest: OidcCallback = { callbackUrl, storedState, storedNonce };
+
+		// The user said no at the provider, so a new start only asks again.
+		const providerError = callbackUrl.searchParams.get('error');
+		if (login.path === 'settings-row' || providerError === 'access_denied') {
+			return await this.completeCallback(login, callbackRequest, failAsBefore);
+		}
+
+		return await this.completeCallback(login, callbackRequest, async (reason, error) => {
+			const row = await this.fallBackOrThrow('callback', reason, error);
+			if (reason === 'discovery-failed' && providerError === null) {
+				// n8n did not send the code yet, so the settings row can still use it.
+				return await this.completeCallback(row, callbackRequest, failAsBefore);
+			}
+			const { redirectUrl } = this.verifyState(storedState);
+			return { restart: await this.authorize(row, 'callback', redirectUrl) };
+		});
+	}
+
+	/**
+	 * Exchanges the code with the settings of `login` and resolves the user. A failed step calls
+	 * `recover` with its reason. An invalid state or nonce, and a refused user, fail at once.
+	 */
+	private async completeCallback(
+		login: OidcLogin,
+		{ callbackUrl, storedState, storedNonce }: OidcCallback,
+		recover: RecoverStep,
+	): Promise<OidcSignedIn | OidcLoginRestart> {
+		let configuration: openidClientTypes.Configuration;
+		try {
+			configuration = await this.configurationFor(login, 'callback');
+		} catch (error) {
+			return await recover('discovery-failed', error);
+		}
 
 		const { state: expectedState } = this.verifyState(storedState);
 		const expectedNonce = this.verifyNonce(storedNonce);
 
-		let tokens;
+		let tokens: OidcTokens;
 		try {
-			tokens = await this.openidClient.authorizationCodeGrant(configuration, callbackUrl, {
+			tokens = await this.exchangeCode(configuration, callbackUrl, expectedState, expectedNonce);
+		} catch (error) {
+			const reason = callbackUrl.searchParams.has('error') ? 'idp-error' : 'code-exchange-failed';
+			return await recover(reason, error);
+		}
+
+		let claims: openidClientTypes.IDToken;
+		try {
+			claims = this.readClaims(tokens);
+		} catch (error) {
+			return await recover('token-invalid', error);
+		}
+
+		let userInfo: openidClientTypes.UserInfoResponse | openidClientTypes.IDToken;
+		try {
+			userInfo = await this.readUserInfo(configuration, tokens, claims);
+		} catch (error) {
+			return await recover('userinfo-failed', error);
+		}
+
+		try {
+			const user = await this.resolveUser(login.config, claims, userInfo);
+			return { user, idToken: tokens.id_token, loginPath: toLoginPath(login) };
+		} catch (error) {
+			// n8n refused the user. The rules are the same on both paths, so a fallback refuses again.
+			if (error instanceof BadRequestError || error instanceof ForbiddenError) throw error;
+			return await recover('unexpected-error', error);
+		}
+	}
+
+	/** Exchanges the code once. openid-client checks the state, the nonce and the ID token. */
+	private async exchangeCode(
+		configuration: openidClientTypes.Configuration,
+		callbackUrl: URL,
+		expectedState: string,
+		expectedNonce: string,
+	): Promise<OidcTokens> {
+		try {
+			return await this.openidClient.authorizationCodeGrant(configuration, callbackUrl, {
 				expectedState,
 				expectedNonce,
 			});
@@ -362,7 +563,9 @@ export class OidcService {
 			this.logTokenExchangeError(error);
 			throw new BadRequestError('Invalid authorization code');
 		}
+	}
 
+	private readClaims(tokens: OidcTokens): openidClientTypes.IDToken {
 		let claims;
 		try {
 			claims = tokens.claims();
@@ -374,17 +577,31 @@ export class OidcService {
 		if (!claims) {
 			throw new ForbiddenError('No claims found in the OIDC token');
 		}
+		return claims;
+	}
 
-		let userInfo;
+	/** The UserInfo response, or the ID token claims when the provider has no UserInfo endpoint. */
+	private async readUserInfo(
+		configuration: openidClientTypes.Configuration,
+		tokens: OidcTokens,
+		claims: openidClientTypes.IDToken,
+	): Promise<openidClientTypes.UserInfoResponse | openidClientTypes.IDToken> {
 		try {
-			userInfo = configuration.serverMetadata().userinfo_endpoint
+			return configuration.serverMetadata().userinfo_endpoint
 				? await this.openidClient.fetchUserInfo(configuration, tokens.access_token, claims.sub)
 				: claims;
 		} catch (error) {
 			this.logger.error('Failed to fetch user info', { cause: safeStringify(error) });
 			throw new BadRequestError('Invalid token');
 		}
+	}
 
+	/** Finds, links or creates the n8n user of the claims. Throws when n8n refuses the user. */
+	private async resolveUser(
+		config: OidcRuntimeConfig,
+		claims: openidClientTypes.IDToken,
+		userInfo: openidClientTypes.UserInfoResponse | openidClientTypes.IDToken,
+	): Promise<Person> {
 		if (!userInfo.email) {
 			throw new BadRequestError('An email is required');
 		}
@@ -412,7 +629,7 @@ export class OidcService {
 
 			await this.applySsoProvisioning(openidUser.user, claims, userInfo);
 
-			return { user: openidUser.user, idToken: tokens.id_token };
+			return openidUser.user;
 		}
 
 		const foundPerson = await this.personRepository.findByEmailWithAuthIdentities(email);
@@ -420,7 +637,7 @@ export class OidcService {
 		if (foundPerson) {
 			// Linking to an existing account uses the email as the key, so only do it
 			// when the IdP says the email is verified.
-			this.assertEmailVerified(userInfo.email_verified, login.config);
+			this.assertEmailVerified(userInfo.email_verified, config);
 
 			this.logger.debug(
 				`OIDC login: User with email ${userInfo.email} already exists, linking OIDC identity.`,
@@ -435,7 +652,7 @@ export class OidcService {
 			await this.authIdentityRepository.save(id);
 			await this.applySsoProvisioning(foundPerson, claims, userInfo);
 
-			return { user: foundPerson, idToken: tokens.id_token };
+			return foundPerson;
 		}
 
 		const user = await this.userRepository.manager.transaction(async (trx) => {
@@ -464,7 +681,7 @@ export class OidcService {
 
 		await this.applySsoProvisioning(user, claims, userInfo);
 
-		return { user, idToken: tokens.id_token };
+		return user;
 	}
 
 	/**
@@ -511,31 +728,24 @@ export class OidcService {
 	 * `end_session_endpoint`, in which case sign-out is local to n8n only.
 	 */
 	async generateEndSessionUrl(idToken: string): Promise<URL | undefined> {
-		const config = await this.logoutConfig();
-
+		const login = await this.loginFor('logout');
 		// RP-Initiated Logout is opt-in: when disabled, sign-out stays local to n8n.
-		if (!config?.rpInitiatedLogoutEnabled) {
+		if (!login.config.rpInitiatedLogoutEnabled) {
 			return undefined;
 		}
 
 		await this.loadOpenIdClient();
-		const configuration = await this.getOidcConfiguration(config);
-		return this.buildEndSessionUrl(configuration, idToken);
-	}
-
-	/**
-	 * The settings for the logout URL. With the SSO trusted source flag on, they come from the
-	 * source. The n8n session is already gone, so when the source cannot be used, sign-out stays
-	 * local to n8n.
-	 */
-	private async logoutConfig(): Promise<OidcRuntimeConfig | undefined> {
-		if (!isSsoLoginThroughTrustedSourceEnabled()) return this.oidcConfig;
-		const read = await this.readLoginSource();
-		if (!read.ok) {
-			this.logger.warn(`OIDC RP-initiated logout skipped: ${read.cause}`);
-			return undefined;
+		let configuration: openidClientTypes.Configuration;
+		try {
+			configuration = await this.configurationFor(login, 'logout');
+		} catch (error) {
+			if (login.path === 'settings-row') throw error;
+			// On the trusted-source path, a failed discovery uses the settings row.
+			const row = await this.fallBackOrThrow('logout', 'discovery-failed', error);
+			if (!row.config.rpInitiatedLogoutEnabled) return undefined;
+			configuration = await this.configurationFor(row, 'logout');
 		}
-		return { ...read.settings, discoveryEndpoint: new URL(read.settings.discoveryEndpoint) };
+		return this.buildEndSessionUrl(configuration, idToken);
 	}
 
 	private buildEndSessionUrl(
@@ -569,66 +779,45 @@ export class OidcService {
 	}
 
 	/** Test mode runs also when the login is off, so it does not check that the login is on. */
-	async generateTestLoginUrl(): Promise<{ url: URL; state: string; nonce: string }> {
+	async generateTestLoginUrl(): Promise<OidcAuthorization> {
 		await this.loadOpenIdClient();
 		const login = await this.loginFor('test');
-		const configuration = await this.configurationFor(login, 'test');
-
-		const state = this.generateState(true);
-		const nonce = this.generateNonce();
-
-		const url = await this.buildAuthorizationUrl(configuration, login.config, state, nonce);
-		return { url, state: state.signed, nonce: nonce.signed };
+		return await this.authorize(login, 'test');
 	}
 
+	/**
+	 * With the SSO trusted source flag on, `loginPath` tells the admin where the settings of the
+	 * test came from, and why.
+	 */
 	async processTestCallback(
 		callbackUrl: URL,
 		storedState: string,
 		storedNonce: string,
-	): Promise<{ claims: Record<string, unknown>; userInfo: Record<string, unknown> }> {
+	): Promise<{
+		claims: Record<string, unknown>;
+		userInfo: Record<string, unknown>;
+		loginPath?: OidcLoginPath;
+	}> {
 		await this.loadOpenIdClient();
-		const login = await this.loginFor('test');
+		const login = await this.callbackLogin(storedState, 'test');
 		const configuration = await this.configurationFor(login, 'test');
 
 		const { state: expectedState } = this.verifyState(storedState);
 		const expectedNonce = this.verifyNonce(storedNonce);
 
-		let tokens;
-		try {
-			tokens = await this.openidClient.authorizationCodeGrant(configuration, callbackUrl, {
-				expectedState,
-				expectedNonce,
-			});
-		} catch (error) {
-			this.logTokenExchangeError(error);
-			throw new BadRequestError('Invalid authorization code');
-		}
-
-		let claims;
-		try {
-			claims = tokens.claims();
-		} catch (error) {
-			this.logger.error('Failed to extract claims from tokens', { error });
-			throw new BadRequestError('Invalid token');
-		}
-
-		if (!claims) {
-			throw new ForbiddenError('No claims found in the OIDC token');
-		}
-
-		let userInfo;
-		try {
-			userInfo = configuration.serverMetadata().userinfo_endpoint
-				? await this.openidClient.fetchUserInfo(configuration, tokens.access_token, claims.sub)
-				: claims;
-		} catch (error) {
-			this.logger.error('Failed to fetch user info', { cause: safeStringify(error) });
-			throw new BadRequestError('Invalid token');
-		}
+		const tokens = await this.exchangeCode(
+			configuration,
+			callbackUrl,
+			expectedState,
+			expectedNonce,
+		);
+		const claims = this.readClaims(tokens);
+		const userInfo = await this.readUserInfo(configuration, tokens, claims);
 
 		return {
 			claims: { ...claims },
 			userInfo: { ...userInfo },
+			...(isSsoLoginThroughTrustedSourceEnabled() && { loginPath: toLoginPath(login) }),
 		};
 	}
 
@@ -964,54 +1153,130 @@ export class OidcService {
 
 	/**
 	 * The settings of a login step. With the SSO trusted source flag off, the settings row, as
-	 * before. With the flag on, only the source that holds the OIDC login.
-	 * @throws when the flag is on and the step cannot use the source
+	 * before. With the flag on, the source that holds the OIDC login. When the step cannot read
+	 * that source, it uses the settings row and reports the fallback.
 	 */
-	private async loginFor(mode: OidcLoginMode): Promise<OidcLogin> {
-		if (!isSsoLoginThroughTrustedSourceEnabled()) {
-			// Test mode reads the saved row, as before.
-			return { config: mode === 'test' ? await this.loadConfig(true) : this.oidcConfig };
-		}
+	private async loginFor(stage: OidcLoginFallbackStage): Promise<OidcLogin> {
+		if (!isSsoLoginThroughTrustedSourceEnabled()) return await this.rowLogin(stage);
+
 		const read = await this.readLoginSource();
-		if (!read.ok) throw this.refuse(mode, read.cause);
+		if (!read.ok) return await this.rowFallback(stage, read.reason, read.detail);
 		const { settings } = read;
-		return { config: { ...settings, discoveryEndpoint: new URL(settings.discoveryEndpoint) } };
+		return {
+			path: 'trusted-source',
+			config: { ...settings, discoveryEndpoint: new URL(settings.discoveryEndpoint) },
+		};
 	}
 
 	/**
-	 * The trusted source that holds the OIDC login, with its settings. Read from the database on
-	 * each call, as the SAML login does, so a save on another instance applies at once. The login
-	 * takes only the settings from the source and runs discovery as before, so the status and the
-	 * stored documents of the source do not count. `cause` is in plain words, because test mode
-	 * shows it to the admin.
+	 * The settings of a callback. The code works only once, so the callback uses the path that the
+	 * start chose. The settings row serves a state without a path, as before.
+	 */
+	private async callbackLogin(storedState: string, stage: 'callback' | 'test'): Promise<OidcLogin> {
+		if (!isSsoLoginThroughTrustedSourceEnabled()) return await this.rowLogin(stage);
+
+		const { loginPath } = this.verifyState(storedState);
+		if (loginPath?.path === 'trusted-source') return await this.loginFor(stage);
+		// The start reported the fallback. Keep its reason for the result of a connection test.
+		const login = await this.rowLogin(stage);
+		login.fallbackReason = loginPath?.fallbackReason;
+		return login;
+	}
+
+	/** The settings row. The login reads it from memory. Test mode reads the saved row, as before. */
+	private async rowLogin(stage: OidcLoginFallbackStage): Promise<OidcLogin> {
+		return {
+			path: 'settings-row',
+			config: stage === 'test' ? await this.loadConfig(true) : this.oidcConfig,
+		};
+	}
+
+	/**
+	 * The settings row, after the step could not read the source. A row that turns the login off
+	 * refuses the login, so no user signs in through the fallback, and the step reports nothing.
+	 * A connection test runs also when the login is off, so it always reports.
+	 */
+	private async rowFallback(
+		stage: OidcLoginFallbackStage,
+		reason: OidcLoginFallbackReason,
+		detail: string,
+	): Promise<OidcLogin> {
+		const login = await this.rowLogin(stage);
+		login.fallbackReason = reason;
+		if (stage === 'test' || this.isLoginEnabled(login.config.loginEnabled)) {
+			this.reportFallback(stage, reason, detail);
+		}
+		return login;
+	}
+
+	/**
+	 * The settings row, after a step on the trusted-source path failed with `error`. When the row
+	 * turns the login off, there is nothing to fall back to, so it throws `error`.
+	 */
+	private async fallBackOrThrow(
+		stage: OidcLoginFallbackStage,
+		reason: OidcLoginFallbackReason,
+		error: unknown,
+	): Promise<OidcLogin> {
+		const row = await this.rowFallback(stage, reason, ensureError(error).message);
+		if (!this.isLoginEnabled(row.config.loginEnabled)) throw error;
+		return row;
+	}
+
+	/** Logs one fallback and sends the event. The event has only bounded values. */
+	private reportFallback(
+		stage: OidcLoginFallbackStage,
+		reason: OidcLoginFallbackReason,
+		detail?: string,
+	): void {
+		this.logger.error(
+			'The OIDC login could not use the trusted source, so it falls back to the saved OIDC settings',
+			{
+				stage,
+				reason,
+				detail,
+			},
+		);
+		this.eventService.emit('oidc-login-fallback-used', { reason, stage });
+	}
+
+	/** The path for the signed state. With the flag off, the state has no path, as before. */
+	private statePathOf(login: OidcLogin): OidcLoginPath | undefined {
+		return isSsoLoginThroughTrustedSourceEnabled() ? toLoginPath(login) : undefined;
+	}
+
+	/**
+	 * The trusted source that holds the OIDC login, with its settings, or why the login cannot use
+	 * it. Read from the database on each call, as the SAML login does, so a save on another
+	 * instance applies at once. The login takes only the settings from the source and runs
+	 * discovery as before, so the status and the stored documents of the source do not count.
 	 */
 	private async readLoginSource(): Promise<
-		{ ok: true; source: TrustedSource; settings: OidcConfigDto } | { ok: false; cause: string }
+		| { ok: true; settings: OidcConfigDto }
+		| { ok: false; reason: 'source-unreadable' | 'no-holder'; detail: string }
 	> {
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
-			return { ok: false, cause: 'the inbound-auth-core module is not active' };
+			return {
+				ok: false,
+				reason: 'source-unreadable',
+				detail: 'the inbound-auth-core module is not active',
+			};
 		}
-		const source = await Container.get(TrustedSourceDbStore).findSsoLoginSource('oidc');
+		let source: TrustedSource | undefined;
+		try {
+			source = await Container.get(TrustedSourceDbStore).findSsoLoginSource('oidc');
+		} catch (error) {
+			return { ok: false, reason: 'source-unreadable', detail: ensureError(error).message };
+		}
 		const settings = source ? toOidcSettings(source.config) : undefined;
 		if (!source || !settings) {
-			return { ok: false, cause: 'no single trusted source holds the OIDC login' };
+			return {
+				ok: false,
+				reason: 'no-holder',
+				detail: 'no single trusted source holds the OIDC login',
+			};
 		}
-		return { ok: true, source, settings };
-	}
-
-	/**
-	 * Logs why the step cannot go on. A login shows the user no detail. Test mode shows the cause,
-	 * so the admin can correct the source.
-	 */
-	private refuse(
-		mode: OidcLoginMode,
-		cause: string,
-		loginError: Error = new ForbiddenError('OIDC login is not enabled'),
-	): Error {
-		this.logger.warn(`OIDC ${mode} refused: ${cause}`);
-		return mode === 'test'
-			? new UserError(`Cannot test the OIDC login of the trusted source: ${cause}`)
-			: loginError;
+		return { ok: true, settings };
 	}
 
 	/**
@@ -1020,10 +1285,10 @@ export class OidcService {
 	 */
 	private async configurationFor(
 		login: OidcLogin,
-		mode: OidcLoginMode,
+		stage: OidcLoginFallbackStage,
 	): Promise<openidClientTypes.Configuration> {
 		// Test mode reads the settings for each test, so it also runs discovery each time, as before.
-		if (mode === 'test') {
+		if (stage === 'test') {
 			return await this.createProxyAwareConfiguration(
 				login.config.discoveryEndpoint,
 				login.config.clientId,
