@@ -41,10 +41,17 @@ export function parseDate(
 				timezone = `Etc/GMT-${offset * 1}`;
 			}
 
+			const targetZone = timezone || 'Etc/UTC';
 			if (options.fromFormat) {
-				parsedDate = DateTime.fromFormat(date as string, options.fromFormat);
+				parsedDate = DateTime.fromFormat(date as string, options.fromFormat, {
+					zone: targetZone,
+					setZone: true,
+				});
 			} else {
-				parsedDate = DateTime.fromISO(moment(date).toISOString());
+				const parsedMoment = moment.tz(date as string, targetZone);
+				parsedDate = parsedMoment.isValid()
+					? DateTime.fromISO(parsedMoment.toISOString(true))
+					: DateTime.invalid('unparsable');
 			}
 		}
 
